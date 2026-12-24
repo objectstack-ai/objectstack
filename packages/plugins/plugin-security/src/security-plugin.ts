@@ -689,6 +689,13 @@ interface RlsFilterOptions {
    */
   dropPlatformOwnershipFloor?: boolean;
   /**
+   * [ruling record 8033782226] The post-image check of the engine's own
+   * referential write (`isBareReferentialWrite`): only a DECLARED `check`
+   * judges it. A policy's `using`, standing in for a `check` it does not
+   * declare, asks what the caller may reach, which this write is not asked.
+   */
+  declaredCheckOnly?: boolean;
+  /**
    * [#40216] For a Modify All holder whose by-id `update` had its floor
    * replaced ({@link dropPlatformOwnershipFloor}): the declared write
    * authority, asked again with the bypass withheld and at the holder's own
@@ -1344,10 +1351,10 @@ export { describeHighPrivilegeBits } from '@objectstack/spec/security';
  */
 export function writeCheckPolicies(
   applicable: RowLevelSecurityPolicy[],
-  opts: { keepOwnershipFloor: boolean },
+  opts: { keepOwnershipFloor: boolean; declaredCheckOnly?: boolean },
 ): RowLevelSecurityPolicy[] {
   const declared = applicable.filter((p) => policyDeclaresClause(p, 'check'));
-  if (declared.length > 0) return declared;
+  if (declared.length > 0 || opts.declaredCheckOnly) return declared;
   return applicable.filter(
     (p) => policyDeclaresClause(p, 'using') && (opts.keepOwnershipFloor || !isPlatformOwnershipFloorPolicy(p)),
   );

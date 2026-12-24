@@ -216,8 +216,9 @@ describe('a write a hook makes during the clearing gains nothing', () => {
 
 describe('a field that stands beside the link is the person\'s write', () => {
   // A middleware in front of the authorization adds a field to the clear.
-  const widened = async (holder: object) => {
-    const h = await boot([grants({ rcr_target: FULL, rcr_holder: holder })], (engine) => {
+  const widened = async (holder: object, fields?: Record<string, unknown>) => {
+    const set = { ...grants({ rcr_target: FULL, rcr_holder: holder }), ...(fields ? { fields } : {}) } as PermissionSet;
+    const h = await boot([set], (engine) => {
       engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
         if (op.operation === 'update' && op.referentialClear) op.data = { ...op.data, note: 'beside' };
         await next();
@@ -232,6 +233,14 @@ describe('a field that stands beside the link is the person\'s write', () => {
     const r = await widened(FULL);
     expect(r.err).toBe(null);
     expect(r.row).toMatchObject({ target: null, note: 'beside' });
+  });
+
+  it('is written though the person may not edit the link, and refused when the person may not edit the field', async () => {
+    const locked = (field: string) => ({ [`rcr_holder.${field}`]: { readable: true, editable: false } });
+    expect((await widened(FULL, locked('target'))).row).toMatchObject({ target: null, note: 'beside' });
+    const r = await widened(FULL, locked('note'));
+    expect(r.err).toMatchObject({ code: 'PERMISSION_DENIED', details: { forbiddenFields: ['note'] } });
+    expect(r.row).toMatchObject({ target: r.t.id, note: 'as it was' });
   });
 
   it('is refused to a person who may not', async () => {

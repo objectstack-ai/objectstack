@@ -2020,7 +2020,18 @@ export function buildSharingMiddleware(
         // its twin, the authored policies' own scope ORed into the bulk write
         // scope, sits in the bulk branch below (#37535, ruling record
         // 7190344023 (2a), which replaced the #6736 deferral).
-        if (!(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
+        //
+        // [ruling record 8033782226] Not asked of the engine's own referential
+        // write: the `set_null` clear of one lookup on a record that points at
+        // a deleted one, and the restore's re-link of it. The delete is what the
+        // person was authorized for, and the author chose what happens to the
+        // link. Told by the engine's mark on the OPERATION, which names the row,
+        // the lookup and the value it wrote; ⛔ never by a key of the execution
+        // context. Another field beside the lookup is the person's write.
+        const mark = verb === 'update' ? ctx.referentialClear : undefined;
+        const engineReferentialWrite = mark?.id === String(id) &&
+          Object.entries(ctx.data ?? {}).every(([key, value]) => key === 'id' || (key === mark.field && Object.is(value, mark.value)));
+        if (!engineReferentialWrite && !(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
           // [ADR-0111 D10] A fail-closed delete denial gets a specific,
           // greppable reason so the "edit-share does not grant delete"
           // tightening is diagnosable rather than a mystery 403.

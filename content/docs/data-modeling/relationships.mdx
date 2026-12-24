@@ -101,6 +101,22 @@ parent_account: Field.lookup('account', {
 })
 ```
 
+### When the referenced record is deleted
+
+`deleteBehavior` on the lookup says what a delete of the referenced record does to the records that
+point at it:
+
+- **`set_null`**, the default of a lookup: the link is emptied and the record stays.
+- **`restrict`**: the delete is refused while a record points at it.
+- **`cascade`**: the records that point at it are deleted with it.
+
+`set_null` asks the person who deletes for no right on the records that hold the link, not even to see
+them: the delete is what they are allowed to do, and the emptied link is the consequence you declared.
+Only that field changes. The same person's restore from the recycle bin puts the link back, and the
+audit log says who deleted and what the link held. If a record must keep its link, declare
+`deleteBehavior: 'restrict'`, which refuses the delete for everyone. See
+[what still refuses the delete](/docs/protocol/objectql/types#lookup).
+
 ### Related Lists
 
 Child records automatically appear in related lists when a lookup points to the parent.

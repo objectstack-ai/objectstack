@@ -148,20 +148,20 @@ const READER: PermissionSet = {
 } as unknown as PermissionSet;
 
 // ---------------------------------------------------------------------------
-// #12597 fixtures — one per guard that must SURVIVE the CRUD exemption.
+// #12597 fixtures — one per guard the referential clear used to meet, or meets.
 //
-// Each is `LINE_LEAD` plus exactly one guard, so a refusal can only come from
-// that guard: the object-level CRUD check is exempted for this write, and every
-// arm asserts the ADR-0112 envelope of the gate it names rather than the bare
-// fact of a refusal (a suite that only asked "was it refused?" would stay green
-// if the exemption regressed and the CRUD check answered instead).
+// Each is `LINE_LEAD` plus exactly one guard, so an answer can only come from
+// that guard. Ruling record 8033782226 divides them: a guard that asks what the
+// CALLER may do to the holder is not asked of the clear (guards 1 and 2), one
+// that judges the ROW is (guard 3). An arm that still refuses asserts the
+// ADR-0112 envelope of the gate it names, not the bare fact of a refusal.
 // ---------------------------------------------------------------------------
 
 /**
  * Guard 1 — FIELD-LEVEL security on the FK column itself. Nothing else about
  * `LINE_LEAD` changes: the caller still holds no object grant on B, so the CRUD
  * check is exempted exactly as in the positive case and FLS is the only gate
- * left that can speak.
+ * that could speak. By ruling 8033782226 it does not.
  */
 const FLS_LOCKED_LEAD: PermissionSet = {
   name: 'ehr_fls_lead',
@@ -313,7 +313,11 @@ function makeStubDriver() {
 
 interface LogRecord { msg: string; meta?: Record<string, unknown> }
 
-async function boot(sets: PermissionSet[] = [LINE_LEAD], extraObjects: Array<{ name: string }> = []) {
+async function boot(
+  sets: PermissionSet[] = [LINE_LEAD],
+  extraObjects: Array<{ name: string }> = [],
+  extraServices: Record<string, unknown> = {},
+) {
   const info: LogRecord[] = [];
   const engineLogger = {
     info: vi.fn((msg: string, meta?: Record<string, unknown>) => { info.push({ msg, meta }); }),
@@ -337,6 +341,7 @@ async function boot(sets: PermissionSet[] = [LINE_LEAD], extraObjects: Array<{ n
       get: async (t: string, name: string) => (t === 'permission' ? sets.find((s: any) => s?.name === name) : schemas[t]),
       list: async () => sets,
     },
+    ...extraServices,
   };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -419,8 +424,9 @@ describe('#12166 — pre-delete reference check runs as SYSTEM (ruling A)', () =
     // than merely stale. ⛔ The `cascade` arm is untouched and still requires
     // the caller's own delete authority on the child rows.
     //
-    // The exemption's fences — FLS, the RLS `using` row scope and the RLS
-    // post-image `check` all still refusing — are pinned one describe below.
+    // Ruling record 8033782226 then dropped every other question about the
+    // caller's reach over the holder; what still judges the row is pinned one
+    // describe below.
     const h = await boot();
     const p = await h.seed('os_ehr_product', { name: 'Widget' });
     const a = await h.seed('os_ehr_andon_record', { product: p.id });
@@ -534,19 +540,19 @@ describe('#12166 constraint 3 — the ledger records BOTH halves', () => {
 });
 
 // ---------------------------------------------------------------------------
-// #12597 — the FK-clear write is exempt from the object-level CRUD check, and
-// from THAT CHECK ALONE (maintainer ruling 2026-08-28, second round, option B).
+// #12597, then ruling record 8033782226 — a delete empties a `set_null` link
+// without asking the person for any right on the record that holds it.
 //
-// The round-1 measurement is why the exemption is marker-scoped rather than
-// `isSystem`: `security-plugin.ts`'s `isSystem` short-circuit is TOTAL (the
-// repo's own page says so — `content/docs/permissions/system-context.mdx`:
-// "Elevation is total, and it is not granular"), and it would have switched off
-// three guards that answer questions referential integrity does not ask. Those
-// three are the pins below; each names the gate's own envelope, so a refusal
-// migrating between gates reddens instead of reading as "still refused".
+// #12597's second round (2026-08-28, option B) exempted the clear from the
+// object-level CRUD check alone and pinned three guards as surviving. Ruling
+// 8033782226 (#44797) narrows what survives to what judges the ROW: field-level
+// security on the link and the row scope of a policy's `using` ask about the
+// person, so GUARD 1 and GUARD 2 below are INVERTED by it; a declared `check`
+// is the author's rule about the row, so GUARD 3 stands. It is still not
+// `isSystem`, whose bypass would switch off the wall and the `check` too.
 // ---------------------------------------------------------------------------
 
-describe('#12597 — the referential FK clear is exempt from the object-level CRUD check', () => {
+describe('#12597, ruling 8033782226 — the referential FK clear asks for no right on the holder', () => {
   it('THE CONTRACT: full delete on A + NOTHING on B + a non-empty referencing table ⇒ the delete succeeds and the FK is cleared', async () => {
     const h = await boot();
     const p = await h.seed('os_ehr_product', { name: 'Widget' });
@@ -581,63 +587,58 @@ describe('#12597 — the referential FK clear is exempt from the object-level CR
     expect(cleanupContexts.length).toBe(1);
     expect(cleanupContexts[0]?.userId).toBe('u_lead');
     expect(cleanupContexts[0]?.isSystem).not.toBe(true);
-    // …and it is the server-derived marker, not an identity switch, that the
-    // exemption keys on (#3023; stamped in `cascadeDeleteRelations`).
+    // The declared `HookContext.referentialFieldClear` marker is projected off
+    // this key (#3023); the exemption itself reads the operation's own mark.
     expect(cleanupContexts[0]?.__referentialFieldClear).toBe(true);
   });
 
-  it('GUARD 1 — field-level security on the FK column still refuses, and the FK is unchanged', async () => {
+  it('GUARD 1 — INVERTED by ruling 8033782226: field-level security on the FK column does not stop the clear', async () => {
     const h = await boot([FLS_LOCKED_LEAD]);
     const p = await h.seed('os_ehr_product', { name: 'Widget' });
     const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_other' });
 
     const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
 
-    expect(err).not.toBe(null);
-    expect(err.code).toBe('PERMISSION_DENIED');
-    expect(err.statusCode ?? err.status).toBe(403);
-    // The FLS gate's own envelope — it names the field it refused, which is what
-    // distinguishes it from the CRUD denial the exemption removed.
-    expect(err.details?.object).toBe('os_ehr_andon_record');
-    expect(err.details?.forbiddenFields).toContain('product');
-    // Nothing moved: neither the FK nor the delete it was blocking.
-    expect(h.stores.get('os_ehr_andon_record')?.get(a.id)?.product).toBe(p.id);
-    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
+    expect(err).toBe(null);
+    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(false);
+    expect(h.stores.get('os_ehr_andon_record')?.get(a.id)).toMatchObject({ owner_id: 'u_other' });
+    expect(h.stores.get('os_ehr_andon_record')?.get(a.id)?.product ?? null).toBe(null);
   });
 
-  it('GUARD 2 — the RLS `using` row scope on the referencing object still refuses, and the FK is unchanged', async () => {
-    const h = await boot([RLS_USING_LEAD]);
+  it('GUARD 2 — INVERTED by ruling 8033782226: the RLS `using` row scope does not stop the clear, in scope or out of it', async () => {
+    // `owner_id == current_user.id` holds for the second row alone, and the
+    // policy declares no `check`, so its `using` does not judge the new row.
+    for (const owner of ['u_other', 'u_lead']) {
+      const h = await boot([RLS_USING_LEAD]);
+      const p = await h.seed('os_ehr_product', { name: 'Widget' });
+      const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: owner });
+
+      const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+
+      expect(err).toBe(null);
+      expect(h.stores.get('os_ehr_andon_record')?.get(a.id)?.product ?? null).toBe(null);
+      expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(false);
+    }
+  });
+
+  it('GUARD 2 CONTROL — the same `using` still refuses the same person an ordinary update of the row', async () => {
+    // With an edit grant on B, so the row scope is what answers.
+    const set = {
+      ...RLS_USING_LEAD,
+      objects: { ...RLS_USING_LEAD.objects, os_ehr_andon_record: { allowRead: true, allowEdit: true, viewAllRecords: true } },
+    } as unknown as PermissionSet;
+    const h = await boot([set]);
     const p = await h.seed('os_ehr_product', { name: 'Widget' });
-    // Out of the caller's row scope: `owner_id == current_user.id` does not hold.
     const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_other' });
 
-    const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+    const err = await h.engine
+      .update('os_ehr_andon_record', { id: a.id, product: null }, { context: h.caller() } as any)
+      .then(() => null, (e: any) => e);
 
-    expect(err).not.toBe(null);
-    expect(err.code).toBe('PERMISSION_DENIED');
-    expect(err.statusCode ?? err.status).toBe(403);
-    // The row gate's own envelope: it names the ROW, and its developer sentence
-    // says row-level security — the CRUD denial says neither.
-    expect(err.details?.object).toBe('os_ehr_andon_record');
-    expect(err.details?.recordId).toBe(a.id);
-    expect(err.developerMessage).toContain('row-level security');
+    expect(err?.code).toBe('PERMISSION_DENIED');
+    expect(err?.details?.recordId).toBe(a.id);
+    expect(err?.developerMessage).toContain('row-level security');
     expect(h.stores.get('os_ehr_andon_record')?.get(a.id)?.product).toBe(p.id);
-    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
-  });
-
-  it('GUARD 2 CONTROL — the same policy admits the write when the row IS in scope', async () => {
-    // Without this arm, GUARD 2 is also satisfied by the exemption never firing
-    // at all: "refused" would be indistinguishable from "the CRUD check answered
-    // first". Here the ONLY thing that changes is the row's owner.
-    const h = await boot([RLS_USING_LEAD]);
-    const p = await h.seed('os_ehr_product', { name: 'Widget' });
-    const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_lead' });
-
-    const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
-
-    expect(err).toBe(null);
-    expect(h.stores.get('os_ehr_andon_record')?.get(a.id)?.product ?? null).toBe(null);
-    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(false);
   });
 
   it('GUARD 3 — the RLS post-image `check` still refuses, and the FK is unchanged', async () => {
@@ -662,6 +663,142 @@ describe('#12597 — the referential FK clear is exempt from the object-level CR
     expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
   });
 
+  it('GUARD 3 judges the stored row, though the person cannot read it', async () => {
+    // The `check` reads `owner_id`, which the clear does not send, and the
+    // person holds no grant on B at all: the row is read as the platform.
+    const checked = (check: string) => ({
+      ...LINE_LEAD,
+      rowLevelSecurity: [{ name: 'andon_owner_rule', object: 'os_ehr_andon_record', operation: 'update', check }],
+    }) as unknown as PermissionSet;
+    const clear = async (check: string) => {
+      const h = await boot([checked(check)]);
+      const p = await h.seed('os_ehr_product', { name: 'Widget' });
+      const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_other' });
+      const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+      return { code: err?.code ?? null, message: err?.developerMessage, kept: h.stores.get('os_ehr_andon_record')?.get(a.id)?.product === p.id };
+    };
+    expect(await clear("owner_id == 'u_other'")).toMatchObject({ code: null, kept: false });
+    const refused = await clear("owner_id == 'u_third'");
+    expect(refused).toMatchObject({ code: 'PERMISSION_DENIED', kept: true });
+    expect(refused.message).toContain('row-level CHECK');
+  });
+
+  it('a capability the holder requires for an edit is not asked of the clear', async () => {
+    const vault = { ...ANDON, name: 'os_ehr_vault', requiredPermissions: { update: ['manage_vault'] } };
+    const set = {
+      ...LINE_LEAD,
+      objects: { ...LINE_LEAD.objects, os_ehr_vault: { allowRead: true, allowEdit: true, viewAllRecords: true, modifyAllRecords: true } },
+    } as unknown as PermissionSet;
+    const h = await boot([set], [vault]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const v = await h.seed('os_ehr_vault', { product: p.id });
+
+    // The premise: the same person's own edit is refused for the capability.
+    const edit = await h.engine
+      .update('os_ehr_vault', { id: v.id, product: null }, { context: h.caller() } as any)
+      .then(() => null, (e: any) => e);
+    expect(edit?.details?.missingPermissions).toEqual(['manage_vault']);
+
+    expect(await h.deleteAs('os_ehr_product', p.id, h.caller())).toBe(null);
+    expect(h.stores.get('os_ehr_vault')?.get(v.id)?.product ?? null).toBe(null);
+  });
+
+  it('edit access to the parent document is not asked of the clear on a line of it', async () => {
+    const doc = { ...ANDON, name: 'os_ehr_doc', fields: { ...ANDON.fields, product: undefined } };
+    delete (doc.fields as Record<string, unknown>).product;
+    const line = {
+      name: 'os_ehr_doc_line', label: 'Doc Line', sharingModel: 'controlled_by_parent',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        organization_id: { name: 'organization_id', type: 'text' as const },
+        doc: { name: 'doc', type: 'master_detail' as const, reference: 'os_ehr_doc', required: true },
+        product: { name: 'product', type: 'lookup' as const, reference: 'os_ehr_product' },
+      },
+    };
+    const h = await boot([LINE_LEAD], [doc, line]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const d = await h.seed('os_ehr_doc', { owner_id: 'u_other' });
+    const l = await h.seed('os_ehr_doc_line', { doc: d.id, product: p.id });
+
+    expect(await h.deleteAs('os_ehr_product', p.id, h.caller())).toBe(null);
+    expect(h.stores.get('os_ehr_doc_line')?.get(l.id)).toMatchObject({ doc: d.id });
+    expect(h.stores.get('os_ehr_doc_line')?.get(l.id)?.product ?? null).toBe(null);
+  });
+
+  it('the organization wall holds: a holder of another organization refuses the clear, and the delete with it', async () => {
+    const walled = {
+      'org-scoping': { name: 'com.objectstack.org-scoping' },
+      tenancy: { posture: 'isolated' },
+    };
+    const clear = async (organization: string) => {
+      const h = await boot([LINE_LEAD], [], walled);
+      const p = await h.seed('os_ehr_product', { name: 'Widget', organization_id: 'org-1' });
+      const a = await h.seed('os_ehr_andon_record', { product: p.id, organization_id: organization });
+      const err = await h.deleteAs('os_ehr_product', p.id, { ...h.caller(), organizationId: 'org-1' });
+      return { err, holder: h.stores.get('os_ehr_andon_record')?.get(a.id), id: a.id, product: p.id };
+    };
+    const own = await clear('org-1');
+    expect(own.err).toBe(null);
+    expect(own.holder?.product ?? null).toBe(null);
+
+    const foreign = await clear('org-2');
+    expect(foreign.err?.code).toBe('PERMISSION_DENIED');
+    expect(foreign.err?.details).toMatchObject({ object: 'os_ehr_andon_record', recordId: foreign.id });
+    expect(foreign.holder?.product).toBe(foreign.product);
+  });
+
+  it('a write a hook makes while the clear runs is an ordinary write of the person', async () => {
+    // B's hook writes a record of a third object, which the person may not
+    // edit: refused when the person edits B, and refused when a delete clears B.
+    const ledger = { ...ANDON, name: 'os_ehr_ledger', fields: { ...ANDON.fields, note: { name: 'note', type: 'text' as const } } };
+    const set = {
+      ...LINE_LEAD,
+      objects: { ...LINE_LEAD.objects, os_ehr_andon_record: { allowRead: true, allowEdit: true, viewAllRecords: true, modifyAllRecords: true } },
+    } as unknown as PermissionSet;
+    const h = await boot([set], [ledger]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_other' });
+    const row = await h.seed('os_ehr_ledger', { note: 'as it was', owner_id: 'u_other' });
+    h.engine.registerHook('beforeUpdate', async (ctx: any) => {
+      await ctx.api.object('os_ehr_ledger').update({ id: row.id, note: 'rewritten' });
+    }, { object: 'os_ehr_andon_record' });
+
+    const edit = await h.engine
+      .update('os_ehr_andon_record', { id: a.id, organization_id: 'org-1' }, { context: h.caller() } as any)
+      .then(() => null, (e: any) => e);
+    const del = await h.deleteAs('os_ehr_product', p.id, h.caller());
+
+    for (const err of [edit, del]) {
+      expect(err?.code).toBe('PERMISSION_DENIED');
+      expect(err?.details).toMatchObject({ object: 'os_ehr_ledger', operation: 'update' });
+    }
+    expect(h.stores.get('os_ehr_ledger')?.get(row.id)?.note).toBe('as it was');
+    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
+  });
+
+  it('a hook\'s write while the clear runs may not hand a record to somebody else, and a record it creates is the person\'s', async () => {
+    const full = { allowRead: true, allowCreate: true, allowEdit: true };
+    const set = { ...LINE_LEAD, objects: { ...LINE_LEAD.objects, os_ehr_andon_record: full, os_ehr_ledger: full } } as unknown as PermissionSet;
+    const ledger = { ...ANDON, name: 'os_ehr_ledger' };
+    const run = async (write: (api: any, rowId: string) => Promise<unknown>) => {
+      const h = await boot([set], [ledger]);
+      const p = await h.seed('os_ehr_product', { name: 'Widget' });
+      await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_lead' });
+      const row = await h.seed('os_ehr_ledger', { owner_id: 'u_lead' });
+      h.engine.registerHook('beforeUpdate', async (ctx: any) => { await write(ctx.api, row.id); }, { object: 'os_ehr_andon_record' });
+      const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+      return { err, rows: [...(h.stores.get('os_ehr_ledger')?.values() ?? [])], id: row.id };
+    };
+
+    const transfer = await run((api, id) => api.object('os_ehr_ledger').update({ id, owner_id: 'u_third' }));
+    expect(transfer.err?.code).toBe('PERMISSION_DENIED');
+    expect(transfer.rows.map((r) => r.owner_id)).toEqual(['u_lead']);
+
+    const created = await run((api) => api.object('os_ehr_ledger').insert({ organization_id: 'org-1' }));
+    expect(created.err).toBe(null);
+    expect(created.rows.map((r) => r.owner_id)).toEqual(['u_lead', 'u_lead']);
+  });
+
   it('THE CONVERSE, again: the exemption is not a delete gate — a caller without delete rights on the TARGET is still refused', async () => {
     // The exemption widens which deletes SUCCEED; it must not widen who may ask.
     // This arm would go green if the exemption had been spelled anywhere that a
@@ -681,10 +818,9 @@ describe('#12597 — the referential FK clear is exempt from the object-level CR
   });
 
   it('an ORDINARY update on the referencing object is untouched by the exemption', async () => {
-    // The exemption keys on a marker the engine stamps on its own cleanup write
+    // The exemption keys on the mark the engine puts on its own cleanup write
     // and nothing else. A caller who edits the same object directly, with the
-    // same grants, still meets the object-level CRUD check — the marker is the
-    // whole difference, so this is what proves the exemption is scoped to it.
+    // same grants, still meets the object-level CRUD check.
     const h = await boot();
     const p = await h.seed('os_ehr_product', { name: 'Widget' });
     const a = await h.seed('os_ehr_andon_record', { product: p.id, owner_id: 'u_other' });
@@ -704,7 +840,7 @@ describe('#12597 — the referential FK clear is exempt from the object-level CR
 // ---------------------------------------------------------------------------
 // #18682 — the referential FK clear resolves no relationship a rule reads.
 //
-// The cleanup UPDATE is exempt from the object-level CRUD check (the describe
+// The cleanup UPDATE asks for no right on the referencing object (the describe
 // above), so a deleter holding NO grant on the referencing object reaches its
 // validation rules. A rule there that reads one hop through a lookup, handed
 // the related row under system authority, would decide the delete by a value

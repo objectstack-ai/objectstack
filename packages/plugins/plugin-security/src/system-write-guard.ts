@@ -123,8 +123,8 @@ function isUserContextWrite(context: any): boolean {
  *
  * ⛔ Never the `__referentialFieldClear` CONTEXT key: a write a hook issues
  * through `ctx.api` during the cleanup inherits it, and must still meet this
- * guard as the user write it is. FLS and RLS on the cleared row are
- * untouched: they run after this guard, as #12597 left them.
+ * guard as the user write it is. What the rest of the middleware asks of this
+ * write is {@link isBareReferentialWrite}'s to say.
  */
 export interface EngineReferentialClear {
   /** The delete walk's clear, or the recycle-bin restore's re-link of it (and that re-link's undo). */
@@ -160,7 +160,29 @@ export function fieldsBesideReferentialWrite(
   return patch;
 }
 
-/** Is this operation the engine's referential write, with no other field beside the lookup? */
+/**
+ * [ruling record 8033782226] Is this operation the engine's own referential
+ * write: the `set_null` delete walk's clear of one lookup, or the recycle-bin
+ * restore's re-link of it (and that re-link's undo)?
+ *
+ * Deleting a record is the act the person was authorized for; that a link
+ * pointing at it empties follows from the author's `deleteBehavior`, and asks
+ * the person for no right on the record that holds the link. So the
+ * authorization middleware skips every check that asks what the CALLER may do
+ * to the holder (the object grant, a required capability, the row scope of a
+ * policy's `using`, edit access to the parent document, field-level security,
+ * the ownership-transfer grant), and record sharing skips its by-id gate. What
+ * judges the ROW stays: the organization wall, a declared `check`, the
+ * engine-owned bucket below, validation rules, a required link, app hooks.
+ *
+ * True only for an `update` that carries the engine's mark on the OPERATION
+ * and writes that one lookup and nothing else. With another field beside it
+ * every one of those checks runs, and the ones that read the patch field by
+ * field leave the lookup out ({@link fieldsBesideReferentialWrite}).
+ *
+ * ⛔ Never the `__referentialFieldClear` CONTEXT key: it is an execution
+ * context's, so it says nothing about which operation carries it.
+ */
 export function isBareReferentialWrite(
   operation: string,
   clear: EngineReferentialClear | undefined,

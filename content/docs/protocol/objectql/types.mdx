@@ -748,6 +748,25 @@ const opportunities = await engine.find('opportunity', {
 - `restrict`: Prevent deletion if references exist
 - `cascade`: Delete this record when referenced record is deleted
 
+> **Whose rights `set_null` asks for.** The delete needs the person's right to delete the
+> referenced record, and nothing on the records that point at it. Emptying the link is the
+> declared consequence of that delete, so it passes whether or not the person may see or edit
+> the record that holds the link: object and field permissions, a required capability, record
+> sharing, the parent of a `controlled_by_parent` line and the row scope of a policy's `using`
+> are not asked. That is the default of a `lookup` too. It covers that one field and nothing
+> else: the same person cannot empty the link by an edit, and a write an app hook makes while
+> the link empties is an ordinary write of that person. A restore from the recycle bin re-links
+> on the same terms.
+>
+> What judges the record itself still refuses the delete, and nothing moves: a `required`
+> link, a validation rule, a policy's declared `check`, an app hook, an approval that locks
+> the record, and the organization wall. `cascade` deletes whole records and keeps asking for
+> the person's right to delete each of them. An author who wants the reference to stop the
+> delete writes `restrict`.
+>
+> The audit entry of the record that lost its link names the person who deleted, the link as
+> it was in `old_value`, and `record.reference_cleared` as `event` in `metadata`.
+
 > **Residual shape of a multi-value reference.** An optional `multiple: true` lookup
 > emptied by member removal is stored as `null`, the same as one never set. That is
 > not a cascade convention: the representation binds every writer — cascade repair,

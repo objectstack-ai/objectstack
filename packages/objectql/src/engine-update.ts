@@ -395,7 +395,9 @@ export class UpdateFacet {
          : undefined;
      // [#40712] The same engine-issued clear, handed to the middleware chain on
      // the operation itself (never on the inheritable context): the engine-owned
-     // write guard admits exactly this write (ruling record 7879607008).
+     // write guard admits exactly this write (ruling record 7879607008), and no
+     // right on the holder is asked of the caller for it (ruling record
+     // 8033782226).
      if (referentialClear && referentialClearOption) {
        opCtx.referentialClear = { kind: referentialClearOption.kind, id: String(id), ...referentialClear };
      }

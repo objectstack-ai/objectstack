@@ -4314,10 +4314,15 @@ export interface OperationContext {
    * `value` is what the engine wrote to `field`: a reader exempts that key at
    * that value, and any other key beside it is a write like any other.
    *
-   * Read by `@objectstack/plugin-security`'s ADR-0103 engine-owned write guard,
-   * which admits this one write on an engine-owned object (ruling record
-   * 7879607008): clearing a reference to a row an operator deletes is
-   * integrity maintenance, not the operator's write to that table.
+   * Read by the authorization middlewares, for which clearing a reference to a
+   * row the caller may delete is integrity maintenance and not the caller's
+   * write to the record that holds it:
+   *  - `@objectstack/plugin-security`'s ADR-0103 engine-owned write guard
+   *    admits this one write on an engine-owned object (ruling record
+   *    7879607008), and its data middleware asks for no right on the holder
+   *    (ruling record 8033782226), while the organization wall and a declared
+   *    row-level `check` still judge the row;
+   *  - `@objectstack/plugin-sharing`'s by-id gate does not ask record sharing.
    */
   referentialClear?: Readonly<{ kind: 'clear' | 'relink'; id: string; field: string; value: unknown }>;
 }
