@@ -107,7 +107,7 @@ ACTIONS.push({
 const CASE_DEF = { name: CASE, fields: {}, actions: ACTIONS };
 const schemaOf = (n: string) => (n === CASE ? CASE_DEF : n === ARTICLE ? { name: ARTICLE, fields: {} } : undefined);
 
-const ec = (userId: string, extra: Record<string, unknown> = {}) =>
+const ec = (userId: string, extra: Record<string, unknown> = {}): { isSystem?: boolean; [key: string]: unknown } =>
     ({ userId, tenantId: 'org_1', positions: [], permissions: [], systemPermissions: [], ...extra });
 
 function boot() {
