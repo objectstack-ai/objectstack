@@ -222,6 +222,7 @@ describe('which keys name an object', () => {
   const judge = (page: AnyRec) =>
     validatePageObjectBindings({ objects: OBJECTS, pages: [page] }, { wholeCollection: true }).map((f) => f.path);
   const block = (component: AnyRec) => judge(pageOf([component]));
+  const API_SOURCE = { provider: 'api', read: { url: '/api/v1/ops/summary' } };
 
   it.each<[string, AnyRec, string[]]>([
     ['dataSource.object before the object prop', { ...grid('ops_ticket'), dataSource: { object: 'ghost' } }, ['.dataSource.object']],
@@ -233,10 +234,14 @@ describe('which keys name an object', () => {
     ['a line panel\'s parent', { type: 'record:line_items', properties: { childObject: 'ops_ticket', parentObject: 'ghost' } }, ['.properties.parentObject']],
     ['a details block with its own binding', { type: 'record:details', dataSource: { object: 'ghost' } }, ['.dataSource.object']],
     ['one object named twice by one block: once', { type: 'object-master-detail-form', properties: { objectName: 'ops_ticket', details: [{ childObject: 'ghost' }, { childObject: 'ghost' }] } }, ['.properties.details[0].childObject']],
+    // An API source binds `data` in the block's expressions; the grid still queries the object it names.
+    ['a grid that reads an API and names an object too', { ...grid('ghost'), dataSource: API_SOURCE }, ['.properties.objectName']],
     // Quiet.
     ['a component type outside the tables', { type: 'acme:heatmap', properties: { objectName: 'ghost' } }, []],
     ['rows written into the page', grid('ghost', { data: [{ name: 'a' }] }), []],
-    ['rows read from an API', grid('ghost', { data: { provider: 'api' } }), []],
+    ['rows written into the page as a value source', grid('ghost', { data: { provider: 'value', items: [{ name: 'a' }] } }), []],
+    ['an element that reads an API', { type: 'element:number', dataSource: API_SOURCE, properties: { field: 'total' } }, []],
+    ['a grid that reads an API and names no object', { type: 'object-grid', dataSource: API_SOURCE, properties: { columns: ['total'] } }, []],
     ['a name filled in at render time', grid('{page.object}'), []],
     ['a list-view\'s objectName, which it does not read', { type: 'list-view', properties: { objectName: 'ghost' } }, []],
   ])('%s', (_label, component, keys) => {

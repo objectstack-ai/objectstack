@@ -41,8 +41,10 @@
  * failed reads, so there it is refused like any block.
  *
  * Not judged: a component type outside the field check's two tables, rows
- * written into the page or read from an API, a name filled in at render time
- * (`{…}`), and the blocks inside a `kind: 'html'` / `'react'` page's `source`.
+ * written into the page, a block that reads an API (`dataSource.provider:
+ * 'api'`) and names no object, a name filled in at render time (`{…}`), and the
+ * blocks inside a `kind: 'html'` / `'react'` page's `source`. A block that
+ * reads an API and names an object too still queries it, so it is judged.
  *
  * ## The verdict, by what the caller can see
  *

@@ -13,7 +13,7 @@ const PAGE_BINDING_SCOPE =
   'page\'s own `object`, `interfaceConfig.source` and `record.object`, where one object is reported once, at the ' +
   'first key that names it. A block that inherits the page\'s object is not reported again. The block\'s fields stay ' +
   'unjudged while its object does not resolve. Not judged: a component type the page field check does not read, rows written into ' +
-  'the page or read from an API, a draft save, and a stored page until its next save.';
+  'the page, a block that reads an API and names no object, a draft save, and a stored page until its next save.';
 
 /** The save's one exception, the same for both ids. */
 const LEFT_OUT_WHEN_ABSENT =
