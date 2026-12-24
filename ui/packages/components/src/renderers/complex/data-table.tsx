@@ -25,7 +25,7 @@ import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize }
 import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext, useReportRecordChanges } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -2244,6 +2244,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // objectstack#44855 — on a record page, its actions wait for a cell that is
+  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
+  // page asks first and may drop them here.
+  useReportRecordChanges({
+    unsaved: pendingChanges.size > 0,
+    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
+    discard: () => {
+      setPendingChanges(new Map());
+      setCellErrors(new Map());
+      setRowRefusals(new Map());
+      setFailureNotice(null);
+    },
+  });
   // objectstack#44385 — the list around the table hears which records have an
   // edit under way: from the editor's opening until its save has settled, the
   // host's question and its conflict dialog included.

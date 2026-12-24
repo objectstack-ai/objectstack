@@ -478,7 +478,9 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   declared on its throw; a body that crashes (a `TypeError`) has none, and REST
   answers it `500` `INTERNAL_ERROR`.
 - A body that fails is logged with its place: `at` names the body, line and
-  column, and `sourceLine` holds the text of that line. A crash prints at the
+  column, and `sourceLine` holds the text of that line. For a `handler` from
+  `logic/`, `source` names the file and line it was written on, read from the
+  source maps the build keeps in `body-maps/` beside the artifact. A crash prints at the
   default level; for a refusal (a thrown business error, a refused write) run
   the test with `OS_LOG_LEVEL=info`. The rejected error itself does not hold it.
 - A callable the build could not lower is bundled into
