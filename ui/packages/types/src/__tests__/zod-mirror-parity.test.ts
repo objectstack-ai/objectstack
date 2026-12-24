@@ -154,7 +154,10 @@
  *     a delta to this number; count the registry. Nothing asserts it against a written
  *     one, so this line is prose and can rot; the pin that cannot is the one
  *     comparing the two halves to each other.
- *   - **51 entries** in `KnownDrift`, **91 keys** across them — 51 / 92 until
+ *   - **51 entries** in `KnownDrift`, **92 keys** across them — 51 / 91 until
+ *     objectstack#43830 declared `TableColumn.cellValue`, a runtime slot beside
+ *     `cell` in the `data-display.zod.ts#TableColumnSchema` entry: the key count
+ *     moved, the entry count did not; 51 / 92 until
  *     objectstack#35827 retired `DataTableSchema.onBatchSave` with the staged
  *     edit model: its TS face is `never` now and its mirror arm refuses it as
  *     retired, so it LEFT the `data-display.zod.ts#DataTableSchema` entry: the
@@ -2573,8 +2576,11 @@ interface KnownDrift {
     // shape: `data-table` calls it with the column's key when the column menu's
     // "Hide column" is picked; `ObjectGrid` forwards its host's handler.
     | 'onColumnHide';
-  /** RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`. */
-  'data-display.zod.ts#TableColumnSchema': 'cell';
+  /**
+   * RUNTIME SLOT (objectui#7759 group E, the objectui#6124 shape): `data-table`, `ObjectGrid` and `VirtualGrid` call `col.cell(value, row)`.
+   * `cellValue` is one too: `data-table` calls `col.cellValue(row)`; `ObjectGrid` supplies it.
+   */
+  'data-display.zod.ts#TableColumnSchema': 'cell' | 'cellValue';
   /**
    * RUNTIME SLOT (objectui#6124), arrived with objectui#7804's `TreeViewSchema`
    * slice — a NEW entry here, not growth on an existing one, because

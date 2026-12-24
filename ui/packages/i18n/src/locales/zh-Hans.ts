@@ -332,6 +332,9 @@ const zh = {
       copy: '复制值',
       show: '显示二维码',
       hide: '隐藏二维码',
+      alt: '二维码',
+      tooLong: '内容太长，无法生成二维码。',
+      failed: '二维码未能生成。请隐藏后重新显示以重试。',
     },
     relativeDate: {
       overdue: '逾期 {{count}} 天',
@@ -768,6 +771,11 @@ const zh = {
     yes: '是',
     no: '否',
     systemFields: '系统字段',
+    // A column that shows a field of the related record.
+    relatedColumn: {
+      noAccess: '无权查看',
+      sortUnsupported: '关联字段暂不支持',
+    },
     // objectui#10881 — the grouped grid's two refusals: over a data source
     // that cannot answer the group header query, and over rows a host
     // handed in while declaring them one page of more. `queryGroupHeaders`
@@ -1665,6 +1673,8 @@ const zh = {
     impersonatedActor: '{{admin}}代{{user}}操作',
     agentActor: 'AI 员工 {{agent}}（以{{user}}身份）',
     agentRun: '运行 {{run}}',
+    connectedAppActor: '{{app}}（以{{user}}身份）',
+    connectedApp: '已连接的应用',
     unknownUser: '未知用户',
     // Record meta footer (audit provenance)。createdBy/updatedBy 后面跟的是
     // 操作者("创建人 Dev Admin · 5 分钟前");created/updated 是无操作者时的
@@ -2129,6 +2139,34 @@ const zh = {
         last_90_days: '近 90 天',
         next_30_days: '未来 30 天',
       },
+      bound: {
+        tomorrow: '明天',
+        now: '现在',
+        week_start: '本周第一天',
+        week_end: '本周最后一天',
+        month_start: '本月初',
+        month_end: '本月末',
+        quarter_start: '本季度初',
+        quarter_end: '本季度末',
+        year_start: '今年年初',
+        year_end: '今年年末',
+        last_week_start: '上周第一天',
+        last_week_end: '上周最后一天',
+        last_month_start: '上月初',
+        last_month_end: '上月末',
+        last_quarter_start: '上季度初',
+        last_quarter_end: '上季度末',
+        last_year_start: '去年年初',
+        last_year_end: '去年年末',
+        next_week_start: '下周第一天',
+        next_week_end: '下周最后一天',
+        next_month_start: '下月初',
+        next_month_end: '下月末',
+        next_quarter_start: '下季度初',
+        next_quarter_end: '下季度末',
+        next_year_start: '明年年初',
+        next_year_end: '明年年末',
+      },
     },
   },
   appDesigner: {
@@ -2542,6 +2580,7 @@ const zh = {
       groups: {
         general: '通用',
         navigation: '导航',
+        record: '这条记录',
         aiChat: 'AI 助手',
       },
       openCommandPalette: '打开命令面板',
@@ -2552,6 +2591,9 @@ const zh = {
       toggleChatsList: '切换对话列表',
       goHome: '返回首页',
       toggleRelated: '显示 / 隐藏右栏',
+      editRecord: '编辑这条记录',
+      newTask: '为这条记录新建任务',
+      newNote: '为这条记录新建备忘',
     },
     reportIndex: {
       title: '报表',
@@ -5787,6 +5829,9 @@ const zh = {
       hidden: '隐藏的字段',
       empty: '没有匹配的字段',
       addable: '尚未加入视图',
+      related: '关联对象的字段',
+      openRelated: '「{{label}}」的字段',
+      relatedLoading: '正在加载字段…',
       add: '添加{{label}}',
       show: '显示{{label}}',
       hide: '隐藏{{label}}',

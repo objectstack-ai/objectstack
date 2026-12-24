@@ -24,7 +24,15 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import { effectiveUiReadonlyWhen, fieldReadOnlyByHand, fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
+import {
+  declaresUnitCode,
+  effectiveUiReadonlyWhen,
+  fieldReadOnlyByHand,
+  fieldStaticallyReadOnlyByHand,
+  isExpressionComputedField,
+  quantityUnitCodePointers,
+  withUnitCodePointer,
+} from '@object-ui/core';
 
 /**
  * Minimal shape of a MASTER-DETAIL CHILD object's schema, as returned by
@@ -246,6 +254,27 @@ function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | u
 }
 
 /**
+ * The `unitConfig` of a unit code child field, carried onto its text column in
+ * memory (objectstack#44333), so the cell is the record form's unit picker and
+ * not a box for the raw code. Which fields are unit code fields is the form's
+ * answer (`withUnitCodePointer`): one declaring `unitMode: 'code'`, or the
+ * `unitField` a `record`-mode quantity of the same child object names. Like the
+ * picker keys above, never an authored `formColumns` key: the spec's inline
+ * column declares no `unitConfig`. A column an author gave another type keeps
+ * the control that type draws.
+ */
+function withUnitCode(
+  col: GridColumn,
+  d: Record<string, unknown> | null | undefined,
+  childSchema: ChildObjectSchemaLike | undefined,
+): GridColumn {
+  if (col.type !== 'text' || !d || typeof d !== 'object') return col;
+  const pointers = quantityUnitCodePointers(Object.values(childSchema?.fields ?? {}));
+  const unitField = withUnitCodePointer(d, pointers.get(col.name));
+  return declaresUnitCode(unitField) ? ({ ...col, unitConfig: unitField.unitConfig } as GridColumn) : col;
+}
+
+/**
  * Find the field on the child object that points back to the parent — the
  * master_detail/lookup field whose `reference` is the parent object. Prefer
  * `master_detail` over `lookup` when both exist.
@@ -366,7 +395,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withLookupPicker(col, d);
+  return withUnitCode(withLookupPicker(col, d), d, childSchema);
 }
 
 /**
@@ -462,9 +491,10 @@ export function hydrateColumns(
       if (col.type === 'currency') reportCurrencyColumnScale(col, childSchema?.name, false);
       // explicit type — respect the author's choice, save the child field's
       // hand lock, which no authored column may open (objectstack#36806), and
-      // its lookup's picker keys, which no column declares (objectstack#41749)
+      // its lookup's picker keys and its unit code, which no column declares
+      // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withLookupPicker(withHandLock(col, def, childSchema), def);
+      return withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -495,7 +525,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withLookupPicker(next, d);
+    return withUnitCode(withLookupPicker(next, d), d, childSchema);
   });
 }
 

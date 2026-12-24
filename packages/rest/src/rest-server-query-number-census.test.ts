@@ -46,7 +46,7 @@
  * ## Keys
  *
  * A site is keyed `<anchor> » <coercion text>`: the anchor is the route it sits
- * in (`GET ${dataPath}/:object/export`, read from the registration's `method`
+ * in (`verb ${dataPath}/:object/export`, read from the registration's `method`
  * and `path`) or else the named function or method around it. Line numbers are
  * not used — this file is edited several times a day. Editing a ledgered
  * coercion changes its key and reddens this file on purpose: an edited read
@@ -61,6 +61,8 @@ import ts from 'typescript';
 // `.js` on purpose — NodeNext resolution requires the extension.
 import { RestServer } from './rest-server.js';
 import { REST_SERVER_REGISTRAR_FILES } from './rest-server-registrar-files.js';
+// The route modules load ObjectQL lazily; pay that load at collection, never in a clocked case.
+import '@objectstack/objectql';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SOURCE_FILE = 'rest-server.ts';
@@ -184,7 +186,8 @@ const LEDGER: readonly LedgerRow[] = [
             + 'mapped to the ImportJobProgress DTO — no request value reaches it.',
     })),
     {
-        site: 'GET ${dataPath}/:object/export » Number(q.page)',
+        // `verb` is GET and POST: one handler behind both export doors ([#44103]).
+        site: 'verb ${dataPath}/:object/export » Number(q.page)',
         disposition: 'exempt',
         reason: '`page` sets only the CHUNK size of the export\'s own `findData` loop (clamped to '
             + '[50, 5000], default 500). An unreadable value (`abc`, empty, blank) is answered exactly '

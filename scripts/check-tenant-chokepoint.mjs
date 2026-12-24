@@ -269,6 +269,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-field-mapping.ts',
   'packages/drivers/driver-sql/src/sql-driver-filter-helpers.ts',
   'packages/drivers/driver-sql/src/sql-driver-in-list-ceiling.ts',
+  'packages/drivers/driver-sql/src/sql-driver-increment.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-grain.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-order.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-order-federated.ts',

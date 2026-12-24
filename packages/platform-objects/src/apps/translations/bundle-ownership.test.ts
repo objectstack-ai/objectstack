@@ -69,20 +69,17 @@ const OWNED_OBJECTS = new Set([
   'sys_setting', 'sys_platform_setting', 'sys_secret', 'sys_setting_audit', 'sys_platform_setting_audit', 'sys_migration', 'sys_exchange_rate', 'sys_unit', 'sys_standard_unit_setting',
   'sys_work_calendar', 'sys_work_calendar_exception',
   'sys_migration_journal', 'sys_metadata_activation', 'sys_trusted_key',
+  'sys_lifecycle_state', 'sys_recycle_bin', 'sys_seed_landed_key',
   // work — the built-in tasks and notes
   'sys_task', 'sys_note',
 ]);
 
 /**
  * Objects this package defines that its bundles leave out, each with the reason.
- * An object a person can open or pick by name belongs in the extract config,
- * not here.
+ * Empty today: Studio's object pickers list every system object by name, so each
+ * one has a name a person reads, also where it has no data API.
  */
-const NOT_TRANSLATED: Readonly<Record<string, string>> = {
-  sys_lifecycle_state: 'no data API, so its rows are never listed; only its name shows in object pickers, translated next (#43681)',
-  sys_recycle_bin: 'no data API, the Recycle Bin page has its own texts; only its name shows in object pickers, translated next (#43681)',
-  sys_seed_landed_key: 'no data API, so its rows are never listed; only its name shows in object pickers, translated next (#43681)',
-};
+const NOT_TRANSLATED: Readonly<Record<string, string>> = {};
 
 /** Every object definition the package's barrels export, the extract config's reach. */
 const DEFINED = [identityObjects, auditObjects, metadataObjects, systemObjects, workObjects, { SysMetadataCommitObject }]

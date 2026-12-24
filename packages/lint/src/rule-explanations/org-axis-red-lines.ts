@@ -20,9 +20,8 @@ export const ORG_AXIS_PERMISSION_INHERITANCE_EXPLANATION: RuleExplanation = {
       '`parent_organization_id` builds a second permission hierarchy beside the business-unit tree. It ' +
       'would not grant what it appears to either: a Layer-1 policy cannot widen the engine\'s Layer 0 ' +
       'wall, which it sits behind.',
-    'Cross-organization visibility comes from MEMBERSHIP: under the `group` tenancy posture the Layer 0 ' +
-      'wall is `organization_id IN accessible_org_ids`, so a user who should see several organizations is ' +
-      'made a member of each (ADR-0105 D2). For a hierarchy INSIDE one organization, use the business-unit ' +
+    'Cross-organization visibility comes from MEMBERSHIP: a user who should see several organizations is ' +
+      'made a member of each and works in one at a time (ADR-0105 D2). For a hierarchy INSIDE one organization, use the business-unit ' +
       'tree: `unit_and_subordinates` sharing, or a depth scope anchored on `sys_user_position`.',
     'An error: it mirrors a real enforcement property, the Layer 0 wall\'s independence, so the failure ' +
       'moves from a rule that silently grants nothing to an authoring fix.',

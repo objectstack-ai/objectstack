@@ -184,7 +184,7 @@ describe('validateOrgAxisRedLines — ① no permission inheritance on the org a
       path: 'permissions[0].rowLevelSecurity[0].using',
     });
     // The fix-it must point at membership, the mechanism that actually works.
-    expect(findings[0].hint).toMatch(/accessible_org_ids/);
+    expect(findings[0].hint).toMatch(/member of each, working in one at a time/);
   });
 
   it('flags a `check` clause too (write-side inheritance is the same defect)', () => {
@@ -322,7 +322,7 @@ describe('validateOrgAxisRedLines — ① no permission inheritance on the org a
     });
     expect(findings[0].message).toMatch(/^RLS using reads `parent_organization_id`/);
     expect(`${findings[0].where} ${findings[0].message}`).not.toMatch(/permission set/);
-    expect(findings[0].hint).toMatch(/accessible_org_ids/);
+    expect(findings[0].hint).toMatch(/member of each, working in one at a time/);
   });
 
   it('flags a default row scope `check` that walks the org parent', () => {
@@ -1067,7 +1067,7 @@ describe('[#22161] one-line fixes — the two org-axis ids', () => {
     const facts: Record<string, readonly string[]> = {
       [ORG_AXIS_PERMISSION_INHERITANCE]: [
         'Cross-organization visibility comes from MEMBERSHIP',
-        '`organization_id IN accessible_org_ids`',
+        'made a member of each and works in one at a time',
         'a Layer-1 policy cannot widen the engine\'s Layer 0 wall',
         '`unit_and_subordinates` sharing, or a depth scope anchored on `sys_user_position`',
       ],
