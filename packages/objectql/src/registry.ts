@@ -3704,17 +3704,17 @@ export class SchemaRegistry {
     return PlatformGlobalFacet.getPackagedFieldPatchBases.call(platformGlobalHost.of(this), name);
   }
 
-  /**
-   * [#28574] {@link extendContributionRefusal}, asked of the registry by the
-   * metadata doors (which reach this registry through the engine and do not
-   * import this package).
-   */
+  /** [#28574] {@link extendContributionRefusal}, for the metadata doors, which reach this registry through the engine and do not import this package. */
   extendContributionRefusal(
     schema: { name?: unknown; defaultRowScope?: unknown; membershipKeys?: unknown },
     packageId: string | undefined,
   ): Error | undefined {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts`.
     return PlatformGlobalFacet.extendContributionRefusal(schema, packageId);
+  }
+
+  /** [#44447] What an insert of `row` would be refused for, asked by the same doors. Its contract is on the facet's method. */
+  newRowRefusal(schema: { fields: Record<string, any>; validations?: unknown[] }, row: Record<string, unknown>): Error | undefined {
+    return PlatformGlobalFacet.newRowRefusal(schema, row);
   }
 
   /**

@@ -514,6 +514,7 @@
     "getMetadataTypeSchema": "src/kernel/metadata-type-schemas.ts#getMetadataTypeSchema (function)",
     "getOverrideTypeClassification": "src/kernel/customization-package.ts#getOverrideTypeClassification (function)",
     "isConsumerInstallable": "src/kernel/plugin.zod.ts#isConsumerInstallable (function)",
+    "isCustomerLayerPackage": "src/kernel/organization-customization-package.ts#isCustomerLayerPackage (function)",
     "isCustomizationPackage": "src/kernel/customization-package.ts#isCustomizationPackage (function)",
     "isCustomizationPairOf": "src/kernel/customization-package.ts#isCustomizationPairOf (function)",
     "isKnownPlatformCapability": "src/kernel/platform-capabilities.ts#isKnownPlatformCapability (function)",

@@ -1,13 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { isCustomizationPackage } from './customization-package';
 import type { MetadataType } from './metadata-plugin.zod';
 
 /**
  * # The organization customization package (ADR-0146 D3, as amended 2026-12-09)
  *
  * The deployment has ONE fixed package that holds the positions and the
- * permission sets an administrator creates in Setup, and the shared views made
- * on the platform's own objects, shown as 「组织定制」. The maintainer's rulings
+ * permission sets an administrator creates in Setup, and the shared views and
+ * the added fields of the platform's own objects, shown as 「组织定制」. The maintainer's rulings
  * fix that it exists, that it is a dedicated package taking the types listed in
  * {@link ORGANIZATION_CUSTOMIZATION_METADATA_TYPES} and no other (ruling
  * records 7541385016, choices A and B, and 8013899317), and its id (ruling record 7549422592); its namespace and its English
@@ -58,25 +59,27 @@ export const ORGANIZATION_CUSTOMIZATION_NAMESPACE = 'org_customization';
 export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customization';
 
 /**
- * The metadata types the package takes: positions, permission sets and views,
- * and no other type (ruling record 7541385016, choice A, and merge question 18
- * for the first two; ruling record 8013899317 and ADR-0146 D3, "The interface
- * stage", for a view). No door judges a view's object for this package: the
- * dependency closure and the override gate bind it as they bind any package's.
- * The type gate refuses a save, a publish, a move-in, an install, an item
+ * The metadata types the package takes: positions, permission sets, views and
+ * object extensions, and no other type (ruling record 7541385016, choice A, and
+ * merge question 18 for the first two; ruling record 8013899317 and ADR-0146
+ * D3, "The interface stage", for a view and an extension). An extension is
+ * taken of the objects `EXTENSIBLE_IDENTITY_OBJECTS` lists
+ * (`@objectstack/spec/system`), which the extension gate judges. No door judges
+ * a view's object for this package: the dependency closure and the override
+ * gate bind it as they bind any package's. The type gate refuses a save, a publish, a move-in, an install, an item
  * rollback or a commit revert that brings any other type into it. What a
  * create offers is decided by the types the
  * served package row says it takes (`admittedTypes`, merge question 18),
  * never by a client reading this constant.
  */
 export const ORGANIZATION_CUSTOMIZATION_METADATA_TYPES = Object.freeze(
-  ['position', 'permission', 'view'] as const satisfies readonly MetadataType[],
+  ['position', 'permission', 'view', 'object_extension'] as const satisfies readonly MetadataType[],
 );
 
 /**
  * The types whose create names the package ahead of the other writable ones
- * (ADR-0146 merge question 25). For a view it is listed in its ordinary place:
- * it is a view's home only when the view's object is the platform's.
+ * (ADR-0146 merge question 25). For a view or an extension it is listed in its
+ * ordinary place: it is their home only when their object is the platform's.
  */
 const NAMED_FIRST_TYPES: readonly MetadataType[] = Object.freeze(['position', 'permission']);
 
@@ -99,4 +102,16 @@ export function isOrganizationCustomizationMetadataType(type: unknown): boolean 
  */
 export function isOrganizationCustomizationNamedFirst(type: unknown): boolean {
   return typeof type === 'string' && (NAMED_FIRST_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Whether what this package adds to another package's object is the customer's
+ * own layer: a base's paired `.custom` package, or the organization
+ * customization package. The customer's names are kept apart from every
+ * package's there: a field and a validation rule end in `__c`, and a rule
+ * never replaces a package's rule. The one reading for the save gate and the
+ * registry's fold.
+ */
+export function isCustomerLayerPackage(id: unknown): boolean {
+  return isCustomizationPackage(id) || isOrganizationCustomizationPackage(id);
 }

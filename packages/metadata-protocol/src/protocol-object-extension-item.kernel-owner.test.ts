@@ -25,6 +25,7 @@ const PAIR = `${APP}.custom`;
 const AUTH = 'com.objectstack.plugin-auth';
 const CLOUD = 'com.objectstack.cloud-control';
 const WORK = 'com.objectstack.platform-objects.work';
+const ORG = 'com.objectstack.organization-customization';
 
 const manifests: Record<string, Record<string, unknown>> = {
     [APP]: { id: APP, type: 'app', namespace: 'todo' },
@@ -34,11 +35,13 @@ const manifests: Record<string, Record<string, unknown>> = {
     [`${AUTH}.custom`]: { id: `${AUTH}.custom`, type: 'module', namespace: 'sys_custom', dependencies: { [AUTH]: '^18' } },
     [CLOUD]: { id: CLOUD, type: 'plugin', scope: 'cloud' },
     [WORK]: { id: WORK, type: 'plugin', scope: 'project', namespace: 'work' },
+    [ORG]: { id: ORG, type: 'module', scope: 'project', namespace: 'org_customization' },
 };
 /** object → its owner's package id. */
 const owners: Record<string, string> = {
     sys_user: AUTH,
     sys_session: AUTH,
+    sys_organization: AUTH,
     cloud_tenant: CLOUD,
     sys_task: WORK,
     todo_task: APP,
@@ -64,15 +67,18 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         ['a `system` kernel object (plugin-auth\'s users)', 'sys_user', AUTH, 'system'],
         ['another `system` kernel object (sessions)', 'sys_session', AUTH, 'system'],
         ['a `cloud` kernel object', 'cloud_tenant', CLOUD, 'cloud'],
-    ])('%s: VALIDATION_ERROR / 400 at `extend`, naming the object, its package and scope', (_kind, target, owner, scope) => {
+    ])('%s: VALIDATION_ERROR / 400 at `extend`, naming the object, its package and scope, and where its fields go', (_kind, target, owner, scope) => {
         const err = ask(PAIR, target);
         expect(err?.code).toBe('VALIDATION_ERROR');
         expect(err?.status).toBe(400);
         expect(err?.issues?.map((i) => i.path)).toEqual(['extend']);
         expect(err?.message.split('. ')[0]).toBe(
             `Object extension '${target}' in package '${PAIR}': object '${target}' is a kernel object (package `
-            + `'${owner}', scope '${scope}'), and no kernel object takes fields or rules from another package in this version`,
+            + `'${owner}', scope '${scope}'), ${target === 'sys_user'
+                ? `which takes fields and rules from package '${ORG}' only`
+                : 'which takes no fields or rules from another package'}`,
         );
+        expect(err!.message.includes('Save it there, or keep')).toBe(target === 'sys_user');
         expect(err!.message.length).toBeLessThanOrEqual(500);
     });
 
@@ -80,6 +86,34 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
         const err = ask(APP, 'sys_user');
         expect([err?.code, err?.status]).toEqual(['VALIDATION_ERROR', 400]);
         expect(err?.message).toContain(`object 'sys_user' is a kernel object (package '${AUTH}', scope 'system')`);
+    });
+
+    it('the installed organization customization package extends Users and Organizations, and no other kernel object', () => {
+        expect(ask(ORG, 'sys_user')).toBeUndefined();
+        expect(ask(ORG, 'sys_organization')).toBeUndefined();
+        expect(ask(ORG, 'sys_session')?.issues?.map((i) => i.path)).toEqual(['extend']);
+        expect(ask(ORG, 'cloud_tenant')?.issues?.map((i) => i.path)).toEqual(['extend']);
+        // The package is the id AND the namespace: a package under the id with another namespace is an author's.
+        const other = { ...registry, getPackage: (id: string) => (id === ORG ? { manifest: { id, namespace: 'mine' } } : registry.getPackage(id)) };
+        expect(ask(ORG, 'sys_user', other)?.issues?.map((i) => i.path)).toEqual(['extend']);
+    });
+
+    it.each<[string, Record<string, unknown>, string | undefined]>([
+        ['a formula', { fields: { f__c: { type: 'formula', expression: { dialect: 'cel', source: 'record.seed_hash' } } } }, 'fields.f__c.expression.source'],
+        ['a formula by key', { fields: { f__c: { type: 'formula', expression: "record['seed_hash']" } } }, 'fields.f__c.expression'],
+        ['a default', { fields: { f__c: { type: 'text', defaultValue: { dialect: 'cel', source: 'record.seed_hash' } } } }, 'fields.f__c.defaultValue.source'],
+        ['a rule\'s condition', { validations: [{ type: 'script', name: 'r__c', message: 'm', condition: { dialect: 'cel', source: 'previous.seed_hash == null' } }] }, 'validations[0].condition.source'],
+        ['a rule\'s field', { validations: [{ type: 'format', name: 'r__c', message: 'm', field: 'seed_hash', regex: '^a' }] }, 'validations[0].field'],
+        ['CONTROL: a longer name', { fields: { f__c: { type: 'formula', expression: { dialect: 'cel', source: 'record.seed_hash_date' } } } }, undefined],
+        ['CONTROL: an ordinary column', { fields: { f__c: { type: 'formula', expression: { dialect: 'cel', source: 'record.email' } } } }, undefined],
+    ])('the organization customization package names no internal column of the platform: %s', (_what, body, path) => {
+        const definition = { name: 'sys_user', fields: { email: { type: 'text' }, seed_hash: { type: 'text', internal: true }, seed_hash_date: { type: 'date' } } };
+        const reg = { ...registry, getObjectOwner: (name: string) => ({ ...registry.getObjectOwner(name)!, definition }) };
+        const refused = objectExtensionItemRefusal('object_extension', {
+            item: { extend: 'sys_user', ...body }, name: 'sys_user', binding: ORG, registry: reg as never, scope: undefined,
+        }) as Refusal;
+        expect(refused?.issues?.map((i) => i.path)).toEqual(path && [path]);
+        if (path) expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining("names 'seed_hash'") });
     });
 
     it('CONTROL: an object of a business package the platform delivers (`project` scope) is admitted', () => {
@@ -128,20 +162,25 @@ describe('storedKernelObjectExtensionLine — the boot names a stored row that e
         const line = storedKernelObjectExtensionLine('sys_user', PAIR, registry as never);
         expect(line).toBe(
             `[Protocol] [metadata_kernel_object_extension] stored object_extension/sys_user of package '${PAIR}' extends `
-            + `kernel object 'sys_user' (package '${AUTH}', scope 'system'), which takes no fields or rules from another `
-            + 'package in this version. Registered anyway, so every field it adds is still served and behaves as before; '
+            + `kernel object 'sys_user' (package '${AUTH}', scope 'system'), which takes no fields or rules from this `
+            + 'package. Registered anyway, so every field it adds is still served and behaves as before; '
             + 'its next save, publish or restore is refused (400), as the upgrade entry object-extension-kernel-object-refused says. '
             + `Keep the data in an object of your own package with a lookup to 'sys_user', then delete the row `
             + `(DELETE /api/v1/meta/object_extension/sys_user naming package '${PAIR}').`,
         );
     });
 
-    it('in a kernel package\'s own pair (18.3.0): served as it is until the whitelist version, no move asked', () => {
+    it('in a kernel package\'s own pair (18.3.0): served as it is, no move asked', () => {
         const line = storedKernelObjectExtensionLine('sys_user', `${AUTH}.custom`, registry as never);
         expect(line).toContain(`extends kernel object 'sys_user' (package '${AUTH}', scope 'system')`);
-        expect(line).toContain(`The row is in the pair of kernel package '${AUTH}', which is served as it is until the kernel `
-            + 'whitelist version re-identifies it (ADR-0146 D3): leave it in place.');
+        expect(line).toContain(`The row is in the pair of kernel package '${AUTH}', which an earlier version created and which stays `
+            + 'served as it is (ADR-0146 D3): leave it in place.');
         expect(line).not.toContain('DELETE');
+    });
+
+    it('no line for a row the gate admits: the organization customization package on Users', () => {
+        expect(storedKernelObjectExtensionLine('sys_user', ORG, registry as never)).toBeUndefined();
+        expect(storedKernelObjectExtensionLine('sys_session', ORG, registry as never)).toContain('which takes no fields or rules from this package');
     });
 
     it('CONTROL: no line for a business package\'s object, an app\'s object, an unknown object or no registry', () => {
