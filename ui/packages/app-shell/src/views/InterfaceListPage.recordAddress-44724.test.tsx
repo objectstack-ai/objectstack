@@ -4,9 +4,11 @@
  *
  * The page took the app from the second segment of `window.location.pathname`,
  * which under `/_console` is the word `apps`; and its new-tab address was the
- * bare router path, outside the console. Rendered through the real page, the
- * real `ListView` and grid, under a real browser router whose basename is on
- * the window's own address. The oracle for the new tab is react-router's `Link`.
+ * bare router path, outside the console. The grid's record link was no anchor,
+ * so a Ctrl or middle click on it never reached a new tab at all. Rendered
+ * through the real page, `ListView`, grid and gallery, under a real browser
+ * router whose basename is on the window's own address. The oracle for the new
+ * tab is react-router's `Link`.
  */
 
 import * as React from 'react';
@@ -27,6 +29,7 @@ vi.mock('./RecordDetailView.js', () => ({ RecordDetailView: () => null }));
 import { ActionProvider, AdapterCtx, MetadataCtx, SchemaRendererProvider } from '@object-ui/react';
 import '@object-ui/components';
 import '@object-ui/plugin-grid';
+import '@object-ui/plugin-list';
 import { InterfaceListPage } from './InterfaceListPage';
 
 const APP = 'com.example.crm';
@@ -48,7 +51,9 @@ function LocationProbe() {
 }
 const location = () => screen.getByTestId('location').textContent;
 
-function mount(basename: string, recordAction: 'page' | 'drawer', path = PAGE) {
+type Mode = 'page' | 'drawer' | 'none';
+
+function mount(basename: string, recordAction: Mode, path = PAGE, face: 'grid' | 'gallery' = 'grid') {
   window.history.replaceState(null, '', `${basename}${path}`);
   const dataSource = {
     find: vi.fn(async () => ({ data: [ROW], total: 1 })),
@@ -72,9 +77,12 @@ function mount(basename: string, recordAction: 'page' | 'drawer', path = PAGE) {
   const page = {
     name: 'visits',
     label: 'Visits',
-    // A grid editable in place selects a cell on a click; the row click under
-    // test is the read-only grid's.
-    interfaceConfig: { source: OBJECT, columns: ['name', 'status'], recordAction, userActions: { editInline: false } },
+    interfaceConfig: {
+      source: OBJECT,
+      columns: ['name', 'status'],
+      recordAction,
+      appearance: { allowedVisualizations: [face] },
+    },
   };
   const listPage = <InterfaceListPage page={page} />;
   render(
@@ -98,7 +106,19 @@ function mount(basename: string, recordAction: 'page' | 'drawer', path = PAGE) {
   );
 }
 
-const rowCell = () => screen.findByText(ROW.status, undefined, { timeout: 5000 });
+const WAIT = { timeout: 5000 };
+const nameLink = () => screen.findByTestId('primary-field-link', undefined, WAIT);
+/** A gallery card hands the page its click event, the grid's row does not. */
+const card = async () => (await screen.findByText(ROW.name, undefined, WAIT)).closest('[role="listitem"]') as HTMLElement;
+
+const NEW_TAB_CLICKS = [
+  ['page', 'Ctrl', { ctrlKey: true }],
+  ['page', 'Cmd', { metaKey: true }],
+  ['page', 'middle', { button: 1 }],
+  ['drawer', 'Ctrl', { ctrlKey: true }],
+  ['drawer', 'Cmd', { metaKey: true }],
+  ['drawer', 'middle', { button: 1 }],
+] as const;
 
 let open: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -118,40 +138,54 @@ afterEach(() => {
 });
 
 describe.each([['/_console'], ['']])('objectstack#44724 — record address, console served at "%s"', (basename) => {
-  it('page mode: a row click opens the record in the same app', async () => {
+  it('page mode: a click opens the record in the same app', async () => {
     mount(basename, 'page');
-    fireEvent.click(await rowCell());
+    fireEvent.click(await nameLink());
     await waitFor(() => expect(location()).toBe(RECORD));
     expect(window.location.pathname).toBe(`${basename}${RECORD}`);
     expect(open).not.toHaveBeenCalled();
   });
 
-  it('drawer mode: a row click stays on the page and names the record', async () => {
+  it('drawer mode: a click stays on the page and names the record', async () => {
     mount(basename, 'drawer');
-    fireEvent.click(await rowCell());
+    fireEvent.click(await nameLink());
     await waitFor(() => expect(location()).toBe(`${PAGE}?recordId=v%2F1`));
     expect(open).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['page', 'Ctrl', { ctrlKey: true }],
-    ['page', 'Cmd', { metaKey: true }],
-    ['page', 'middle', { button: 1 }],
-    ['drawer', 'Ctrl', { ctrlKey: true }],
-    ['drawer', 'Cmd', { metaKey: true }],
-    ['drawer', 'middle', { button: 1 }],
-  ] as const)('%s mode: a %s click opens the same address in a new tab, basename included', async (mode, _key, init) => {
+  it.each(NEW_TAB_CLICKS)('%s mode, grid: a %s click is left to the browser on an anchor with the same address', async (mode, _key, init) => {
     mount(basename, mode);
-    fireEvent.click(await rowCell(), init);
+    const link = await nameLink();
+    expect(link.getAttribute('href')).toBe(`${basename}${RECORD}`);
+    expect(link.getAttribute('href')).toBe(screen.getByTestId('oracle').getAttribute('href'));
+    // Read last, where the browser would act on the click; then stop it.
+    let prevented: boolean | undefined;
+    const last = (e: Event) => { prevented = e.defaultPrevented; e.preventDefault(); };
+    window.addEventListener('click', last);
+    fireEvent.click(link, init);
+    window.removeEventListener('click', last);
+    expect(prevented).toBe(false);
+    expect(location()).toBe(PAGE);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it.each(NEW_TAB_CLICKS)('%s mode, gallery: a %s click opens the same address in a new tab', async (mode, _key, init) => {
+    mount(basename, mode, PAGE, 'gallery');
+    fireEvent.click(await card(), init);
     expect(open).toHaveBeenCalledTimes(1);
     expect(open.mock.calls[0]!.slice(0, 2)).toEqual([`${basename}${RECORD}`, '_blank']);
-    expect(screen.getByTestId('oracle').getAttribute('href')).toBe(`${basename}${RECORD}`);
     expect(location()).toBe(PAGE);
   });
 });
 
+it('objectstack#44724 — CONTROL: a page whose records open nothing draws no record address', async () => {
+  mount('/_console', 'none');
+  const name = await screen.findByText(ROW.name, undefined, WAIT);
+  expect(name.closest('a')).toBeNull();
+});
+
 it('objectstack#44724 — Studio’s preview, outside an app route, opens the app of the edited package', async () => {
   mount('/_console', 'page', `/studio/${APP}/page/visits`);
-  fireEvent.click(await rowCell());
+  fireEvent.click(await nameLink());
   await waitFor(() => expect(location()).toBe(RECORD));
 });

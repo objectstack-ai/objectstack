@@ -30,7 +30,7 @@
 import * as React from 'react';
 import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
-import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate } from '@object-ui/react';
+import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
 import { Database, FileText } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -423,6 +423,17 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
     },
     [recordAction, recordUrl, routerRootHref, navOverlay, setSearchParams],
   );
+  // The grid's record link is a real anchor only where a host publishes the
+  // record's address, and only an anchor opens in a new tab on a Ctrl, Cmd or
+  // middle click. The page's own object alone: a lookup keeps its plain value.
+  const recordLinks = React.useMemo<RelatedRecordActionsValue>(() => {
+    const opens = (objectName: string) => recordAction !== 'none' && objectName === cfg.source;
+    return {
+      resolve: () => ({}),
+      recordHref: (objectName, id) => (opens(objectName) ? documentHref(routerRootHref, recordUrl(id)) : null),
+      openRecord: (objectName, id) => { if (opens(objectName)) handleRecordClick({ id }); },
+    };
+  }, [recordAction, cfg.source, routerRootHref, recordUrl, handleRecordClick]);
   const closeRecordDrawer = React.useCallback(() => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete('recordId'); return n; });
   }, [setSearchParams]);
@@ -765,22 +776,24 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-auto">
-        <ListView
-          schema={schema}
-          dataSource={listDataSource}
-          userFilterSelections={initialUfSelections}
-          onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-          onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
-          onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
-          onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
-          // objectstack#33317 — `none` (authored, or a list-only source)
-          // opens nothing, so the grid draws no record link and no Open.
-          rowOpensRecord={recordAction !== 'none'}
-          // Studio's preview has no form to open (`openRecordForm` absent):
-          // the button is drawn all the same, because it is what shows the
-          // author the switch and its position, and a click opens nothing.
-          onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
-        />
+        <RelatedRecordActionsProvider value={recordLinks}>
+          <ListView
+            schema={schema}
+            dataSource={listDataSource}
+            userFilterSelections={initialUfSelections}
+            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+            onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
+            onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
+            onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
+            // objectstack#33317 — `none` (authored, or a list-only source)
+            // opens nothing, so the grid draws no record link and no Open.
+            rowOpensRecord={recordAction !== 'none'}
+            // Studio's preview has no form to open (`openRecordForm` absent):
+            // the button is drawn all the same, because it is what shows the
+            // author the switch and its position, and a click opens nothing.
+            onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
+          />
+        </RelatedRecordActionsProvider>
       </div>
       {navOverlay.isOverlay && (
         <NavigationOverlay
