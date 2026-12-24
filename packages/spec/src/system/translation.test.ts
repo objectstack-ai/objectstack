@@ -1029,6 +1029,8 @@ describe('translation unknown-key strictness', () => {
     ['an app translation', { apps: { crm: { label: 'CRM', nagivation: {} } } }, 'navigation'],
     ['a page translation', { pages: { home: { subtitel: 'Welcome' } } }, 'subtitle'],
     ['a dashboard widget', { dashboards: { sales: { widgets: { rev: { titel: 'Revenue' } } } } }, 'title'],
+    ['a widget empty state', { dashboards: { sales: { widgets: { rev: { emptyState: { mesage: 'None' } } } } } }, 'message'],
+    ['a widget empty-state link', { dashboards: { sales: { widgets: { rev: { emptyState: { link: { lable: 'Go' } } } } } } }, 'label'],
     ['a dashboard global filter', { dashboards: { sales: { globalFilters: { region: { lable: 'Region' } } } } }, 'label'],
     ['a metadata form field', { metadataForms: { object: { fields: { name: { helpTxt: 'x' } } } } }, 'helpText'],
   ])('rejects a typo in %s and names the key it meant', (_what, body, expected) => {

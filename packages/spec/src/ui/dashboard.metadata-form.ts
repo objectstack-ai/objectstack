@@ -77,6 +77,7 @@ export const dashboardForm = defineMetadataForm({
             { field: 'id', label: 'Widget ID' },
             { field: 'title', label: 'Title' },
             { field: 'description', label: 'Description' },
+            { field: 'emptyState', label: 'Empty State', helpText: 'What a list or chart says when it has no rows: a heading, a message, an icon and one link. Leave it empty for the standard text. A widget that shows one number does not take it.' },
             { field: 'type', label: 'Visualization Type' },
             { field: 'chartConfig', label: 'Chart Configuration' },
             { field: 'colorVariant', label: 'Color Variant' },
