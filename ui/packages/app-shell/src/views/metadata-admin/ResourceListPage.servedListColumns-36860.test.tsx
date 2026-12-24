@@ -24,6 +24,7 @@ import { render, cleanup, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { METADATA_LIST_REGISTRY } from '@objectstack/spec/system';
 // Dynamic imports the page's anchors and editors reach, paid at collection
 // rather than inside a case's clocked window.
 import '@object-ui/plugin-detail';
@@ -42,9 +43,12 @@ const VIEWS: Record<string, unknown>[] = [
   { name: 'all_accounts', object: 'account', label: 'All accounts', viewKind: 'list', config: { type: 'kanban' } },
 ];
 
+// objectstack#39767 — a seed's stored body has no `name`; the server stamps it.
+const SEEDS: Record<string, unknown>[] = [{ name: 'demo_accounts', object: 'account', mode: 'upsert', records: [] }];
+
 const CLIENT = {
   list: async (type: string) =>
-    type === 'hook' ? HOOKS : type === 'agent' ? AGENTS : type === 'queue' ? QUEUES : type === 'skill' ? SKILLS : type === 'view' ? VIEWS : [],
+    type === 'hook' ? HOOKS : type === 'agent' ? AGENTS : type === 'queue' ? QUEUES : type === 'skill' ? SKILLS : type === 'view' ? VIEWS : type === 'seed' ? SEEDS : [],
 };
 
 // Headers as the server serves them to a zh-CN reader.
@@ -102,6 +106,14 @@ const QUEUE_ENTRY = {
 };
 // Control: a type that serves no list.
 const SKILL_ENTRY = { type: 'skill', label: 'Skill', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
+// The seed list as the spec declares it.
+const SEED_ENTRY = {
+  type: 'seed',
+  label: 'Seed Data',
+  allowEnvironmentOverlay: false,
+  allowRuntimeCreate: true,
+  list: METADATA_LIST_REGISTRY.seed,
+};
 const VIEW_ENTRY = {
   type: 'view',
   label: 'View',
@@ -122,7 +134,7 @@ vi.mock('./useMetadata', async (importOriginal) => ({
   useMetadataTypes: () => ({
     loading: false,
     error: null,
-    entries: [HOOK_ENTRY, AGENT_ENTRY, QUEUE_ENTRY, SKILL_ENTRY, VIEW_ENTRY],
+    entries: [HOOK_ENTRY, AGENT_ENTRY, QUEUE_ENTRY, SKILL_ENTRY, VIEW_ENTRY, SEED_ENTRY],
   }),
 }));
 
@@ -143,10 +155,13 @@ vi.mock('../../hooks/useTenancyPosture', async (importOriginal) => ({
 // Imported AFTER the mocks so the page picks them up.
 import { MetadataResourceListPage } from './ResourceListPage';
 import { registerBuiltinAnchors } from './anchors';
-import { registerMetadataResource } from './registry';
+import { listMetadataResources, registerMetadataResource } from './registry';
+import { withExtraColumns } from './servedListColumns';
+import { registerDefaultMetadataSchemas } from './default-schemas';
 import '../../services/builtinComponents';
 
 registerBuiltinAnchors();
+registerDefaultMetadataSchemas();
 registerMetadataResource({
   type: 'queue',
   listCells: { members: { render: (v) => `${Array.isArray(v) ? v.length : 0} people` } },
@@ -218,5 +233,26 @@ describe('the generic list reads the served columns (objectstack#36860)', () => 
   it('the view list keeps its derived display type through its console cell override', async () => {
     mount('view');
     expect((await rowOf('all_accounts')).slice(0, 2)).toEqual(['all_accounts', 'kanban']);
+  });
+});
+
+describe('the seed list names each seed (objectstack#39767)', () => {
+  it('leads with the seed name, then its object', async () => {
+    mount('seed');
+    expect((await headersOf()).slice(0, 3)).toEqual(['Name', 'Object', 'Mode']);
+    expect((await rowOf('demo_accounts')).slice(0, 3)).toEqual(['demo_accounts', 'account', 'upsert']);
+  });
+
+  it('is the only type whose served columns a console extra column leads', () => {
+    const lists = METADATA_LIST_REGISTRY as Record<string, { columns: Array<{ field: string; label?: string }> } | undefined>;
+    const registered = listMetadataResources();
+    expect(registered.length).toBeGreaterThan(20);
+    const led = registered.filter((config) => {
+      const served = (lists[config.type]?.columns ?? []).map((c) => ({ key: c.field, label: c.field }));
+      const shown = withExtraColumns(served, config.listExtraColumns, config.primaryKey ?? 'name');
+      // Every other type keeps its served columns first, in their order.
+      return !served.every((c, i) => shown[i]?.key === c.key);
+    });
+    expect(led.map((config) => config.type)).toEqual(['seed']);
   });
 });
