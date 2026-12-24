@@ -807,7 +807,7 @@ export function FilePreviewDialog({
               <thead className="sticky top-0 bg-muted">
                 <tr>
                   {header.map((cell, i) => (
-                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-left font-medium">
+                    <th key={i} className="whitespace-nowrap border-b px-2 py-1 text-start font-medium">
                       {cell}
                     </th>
                   ))}

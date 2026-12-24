@@ -7,8 +7,7 @@
  *
  *   1. **the status view** — one row per declared `oauth2`
  *      `authorization_code` instance (other auth kinds are not listed), with
- *      this organization's connection status and the server's reason, and a
- *      `degraded` instance's reason beside the connection that caused it.
+ *      this organization's connection status.
  *   2. **connect** — the sign-in window opens on the click, is detached from
  *      the page, and is sent to the URL the begin leg answered; the URL is
  *      never rendered. The page re-reads the status until the connect lands,
@@ -31,6 +30,9 @@
  *   6. **who connected it** (objectstack#44277) — the stored user id is shown
  *      as the user's name; while the name is being read, when it cannot be
  *      told, and when nobody is recorded, the line says only when.
+ *   7. **what a reason says to a person** (objectstack#44354) — a first
+ *      connection draws no reason; every other one is a sentence that says
+ *      what to do, with the server's own text behind Details.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -150,17 +152,8 @@ describe('the status view', () => {
     expect(within(row('notion')).queryByRole('button', { name: 'Disconnect' })).toBeNull();
 
     expect(within(row('hubspot')).getByText('Reconnect required')).toBeInTheDocument();
-    expect(screen.getByTestId('connection-reason-hubspot')).toHaveTextContent(REASON);
     expect(await within(row('hubspot')).findByText(/by Ada Lovelace$/)).toBeInTheDocument();
     expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
-  });
-
-  it('a degraded instance shows the server\'s reason beside the connection that caused it', async () => {
-    renderPage();
-    const degraded = await screen.findByTestId('connection-degraded-hubspot');
-    expect(degraded).toHaveTextContent('Degraded');
-    expect(degraded).toHaveTextContent(`reconnect required: ${REASON}`);
-    expect(screen.queryByTestId('connection-degraded-notion')).toBeNull();
   });
 
   it('a refused status read shows the server\'s words and offers no action', async () => {
@@ -177,6 +170,105 @@ describe('the status view', () => {
     expect(await screen.findByText('Could not load connector connections.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('connector-connections-empty')).toBeInTheDocument();
+  });
+});
+
+describe('what a reason says to a person (objectstack#44354)', () => {
+  const NOT_CONNECTED = "connector instance 'notion' is not connected: an administrator connects it (POST /api/v1/automation/connectors/notion/connection), and the next dispatch uses that connection (ADR-0143 D4)";
+  const MISSING = "credential 'NOTION_SECRET' is not set. Set it under Setup → Integrations & Developer → Connector Credentials (PUT /api/v1/automation/connectors/credential-refs/NOTION_SECRET) or as the environment variable 'NOTION_SECRET'";
+  const OUTAGE = 'connect ECONNREFUSED 10.0.0.7:443';
+
+  /** One Notion row: whether its declaration names a credential, its registry reason, and its connection. */
+  const notion = (credentialRef: string | undefined, degradedReason: string | undefined, connection: Partial<ConnectorConnectionState> = {}) => {
+    answer('GET', META, { status: 200, body: { items: [{ ...declared[1], auth: { ...declared[1].auth, ...(credentialRef ? { credentialRef } : {}) } }] } });
+    answer('GET', REGISTRY, {
+      status: 200,
+      body: envelope({ connectors: [{ name: 'notion', state: degradedReason ? 'degraded' : 'ready', ...(degradedReason ? { degradedReason } : {}), actions: [] }] }),
+    });
+    answer('GET', door('notion'), { status: 200, body: envelope(state('notion', connection)) });
+  };
+  /** The row's text a person sees with every Details closed. */
+  const visible = () => {
+    const copy = row('notion').cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('details > :not(summary)').forEach((el) => el.remove());
+    return copy.textContent ?? '';
+  };
+  /** The server's text is in a closed Details, and nowhere else in the row. */
+  const behindDetails = (text: string) => {
+    const kept = within(row('notion')).getByText(text);
+    const details = kept.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(details?.querySelector('summary')).toHaveTextContent('Details');
+    expect(visible()).not.toContain(text);
+  };
+
+  it('a first connection says only "Not connected" and Connect: no route, no decision number, no "Degraded"', async () => {
+    notion(undefined, NOT_CONNECTED);
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(within(row('notion')).getByText('Not connected')).toBeInTheDocument();
+    expect(within(row('notion')).getByRole('button', { name: 'Connect' })).toBeInTheDocument();
+    expect(row('notion').textContent).not.toMatch(/\/api\/|ADR-/);
+    expect(within(row('notion')).queryByText('Degraded')).toBeNull();
+    expect(row('notion').querySelector('details')).toBeNull();
+  });
+
+  it('an unconnected instance that names a credential says to check it first', async () => {
+    notion('NOTION_SECRET', MISSING);
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Before you connect, check that NOTION_SECRET is set in “Connector credentials”.');
+    expect(visible()).not.toMatch(/\/api\/|ADR-|Degraded/);
+    behindDetails(MISSING);
+  });
+
+  it('a connection that needs reconnecting says so once', async () => {
+    notion('NOTION_SECRET', REASON, { status: 'reconnect_required', statusReason: REASON });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('This connection stopped working: choose “Reconnect” and sign in to the vendor again.');
+    expect(visible()).not.toMatch(/Degraded|NOTION_SECRET/);
+    behindDetails(REASON);
+  });
+
+  it('a reconnect whose instance is degraded for another reason also names the credential to check', async () => {
+    notion('NOTION_SECRET', MISSING, { status: 'reconnect_required', statusReason: REASON });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('choose “Reconnect”');
+    expect(visible()).toContain('Before you connect, check that NOTION_SECRET is set in “Connector credentials”.');
+    behindDetails(REASON);
+    behindDetails(MISSING);
+  });
+
+  it('a connected instance that is degraded says what to check, or to wait and whom to ask', async () => {
+    notion('NOTION_SECRET', MISSING, { status: 'connected' });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Degraded');
+    expect(visible()).toContain('This connector isn\'t working right now: check NOTION_SECRET in “Connector credentials”, then refresh this page.');
+    behindDetails(MISSING);
+    cleanup();
+
+    notion(undefined, OUTAGE, { status: 'connected' });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Degraded');
+    expect(visible()).toContain('This connector isn\'t working right now: refresh this page in a few minutes, and if nothing changes, show the details to whoever runs this server.');
+    behindDetails(OUTAGE);
+  });
+
+  it('a connect that just landed is not called broken by the registry state read before it', async () => {
+    notion(undefined, NOT_CONNECTED);
+    answer('GET', door('notion'),
+      { status: 200, body: envelope(state('notion')) },
+      { status: 200, body: envelope(state('notion', { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z' })) });
+    answer('POST', door('notion'), { status: 200, body: envelope({ connector: 'notion', organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect' }));
+    expect(await within(await screen.findByTestId('connection-row-notion')).findByText('Connected')).toBeInTheDocument();
+    expect(visible()).not.toMatch(/Degraded|isn't working/);
   });
 });
 

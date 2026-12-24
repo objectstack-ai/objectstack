@@ -732,7 +732,7 @@ describe('aiSettingsManifest — several providers at once, a model list each, a
     // A legacy provider left at its manifest model reads that model as the default.
     const fresh = ruled();
     await fresh.setMany('ai', { provider: 'openai', openai_api_key: 'sk-openai-secret' });
-    expect(resolveAiModelConfiguration(await values(fresh)).defaultModel).toEqual({ provider: 'openai', model: 'gpt-4o' });
+    expect(resolveAiModelConfiguration(await values(fresh)).defaultModel).toEqual({ provider: 'openai', model: 'gpt-6-luna' });
   });
 
   it('a save that touches none of the model keys is never refused for them', async () => {
@@ -879,14 +879,16 @@ describe('the embedder section says what saving a provider sets off', () => {
 /**
  * The page prefills a model per provider and names others as examples; an
  * administrator who keeps either must not be handed a model its provider has
- * shut down. The list holds the names read as retired on the providers' own
- * pages. It asks no provider, so it cannot say that a name is still served.
+ * shut down. The list holds the names read on the providers' own pages as
+ * retired, or as having an announced end. It asks no provider, so it cannot
+ * say that a name is still served.
  */
 describe('aiSettingsManifest — no prefill or help text names a retired model', () => {
   const RETIRED = [
     'deepseek-chat', 'deepseek-reasoner',
     'claude-sonnet-4-20250514', 'claude-3-5-sonnet', 'claude-3.5-sonnet',
     'gemini-2.0-flash',
+    'gpt-4o', 'gpt-4o-mini',
     'qwen-turbo', 'qwen3-max',
     'Meta-Llama-3.1-8B-Instruct',
   ];

@@ -40,6 +40,7 @@ import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { sharedAdvancingRunToLogEntry } from './advancing-run-registry.js';
+import { firstServedWithin, historyWithin, pausedWithin, servedWithin, type RunReadScope, type ScopedRunEntry } from './run-organization-scope.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -75,6 +76,8 @@ export interface RunHistoryHost {
     readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
     readonly advancingRuns: EngineCollaborators['advancingRuns'];
+    readonly organizationOfRun: RunModule['organizationOfRun'];
+    readonly organizationOfEntry: RunModule['organizationOfEntry'];
 }
 
 /**
@@ -109,13 +112,21 @@ export async function listRuns(
     return (await this.listRunsPage(flowName, options)).runs;
 }
 
-/** The body of {@link AutomationEngine.listRunsPage}, moved unedited; that method's docblock is its contract. */
+/**
+ * The body of {@link AutomationEngine.listRunsPage}; that method's docblock is
+ * its contract. With `options.organizations` it lists the runs those
+ * organizations' members are served, by the rule and the two orderings of
+ * ./run-organization-scope.ts.
+ */
 export async function listRunsPage(
-    this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'suspendedRunToLogEntry' | 'logger' | 'runRecordToLogEntry'>,
+    this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'suspendedRunToLogEntry' | 'logger' | 'runRecordToLogEntry' | 'organizationOfRun' | 'organizationOfEntry'>,
     flowName: string,
-    options?: { limit?: number; status?: ExecutionStatus },
+    options?: { limit?: number; status?: ExecutionStatus } & RunReadScope,
 ): Promise<RunListResult> {
     const limit = options?.limit ?? 20;
+    const organizations = options?.organizations;
+    // A member of no organization is served no run, and nothing is read.
+    if (organizations?.length === 0) return { runs: [], hasMore: false };
     const inMem = this.executionLogs.filter(l => l.flowName === flowName);
 
     // [#8050] Durable PAUSED rows — the arm this merge was missing.
@@ -151,13 +162,15 @@ export async function listRunsPage(
     // every paused row in the deployment (see its own contract), so not
     // paying it on the monitoring queries is worth the one-line guard.
     const wantsPaused = options?.status === undefined || options.status === 'paused';
-    let durablePaused: ExecutionLogEntry[] = [];
+    let durablePaused: ScopedRunEntry[] = [];
     if (this.store && wantsPaused) {
         try {
-            const rows = await this.store.list();
+            const rows = organizations === undefined
+                ? await this.store.list()
+                : await pausedWithin(this.store, flowName, limit + 1, organizations);
             durablePaused = rows
                 .filter(r => r.flowName === flowName)
-                .map(r => this.suspendedRunToLogEntry(r));
+                .map(r => ({ entry: this.suspendedRunToLogEntry(r), organization: () => this.organizationOfRun(r) }));
         } catch (err) {
             // #6499 — driver text to the structured slot; `warn(message,
             // meta?)`, meta SECOND (no `Error` slot on `warn`).
@@ -184,7 +197,7 @@ export async function listRunsPage(
     // ring-buffer eviction. In-memory entries are the freshest (they carry
     // full step detail); durable rows backfill runs the process no longer
     // holds. Best-effort: a history-read failure degrades to in-memory only.
-    let durable: ExecutionLogEntry[] = [];
+    let durable: ScopedRunEntry[] = [];
     if (this.store?.listHistory) {
         try {
             // [#19543] `limit + 1`, not `limit` — the over-read that makes
@@ -192,8 +205,10 @@ export async function listRunsPage(
             // saturated window and a complete one identical; one extra row
             // tells them apart, and `.slice(0, limit)` below drops it again
             // so nothing on the wire widens.
-            const rows = await this.store.listHistory(flowName, limit + 1);
-            durable = rows.map(r => this.runRecordToLogEntry(r));
+            const rows = organizations === undefined
+                ? await this.store.listHistory(flowName, limit + 1)
+                : await historyWithin(this.store, flowName, limit + 1, organizations);
+            durable = rows.map(r => ({ entry: this.runRecordToLogEntry(r), organization: () => r.organizationId }));
         } catch (err) {
             // #6499 — the datasource driver's text to the structured slot;
             // see `forgetSuspendedRun`'s catch above for the full mechanism
@@ -237,10 +252,10 @@ export async function listRunsPage(
     // row (`persistSuspendedRun` then `recordLog`, and again on re-suspend),
     // so it is never the older of the two; across a restart the ring is
     // empty and cannot mask anything.
-    const byId = new Map<string, ExecutionLogEntry>();
-    for (const e of durablePaused) byId.set(e.id, e);
-    for (const e of durable) byId.set(e.id, e);
-    for (const e of inMem) byId.set(e.id, e); // freshest wins
+    const byId = new Map<string, ScopedRunEntry>();
+    for (const r of durablePaused) byId.set(r.entry.id, r);
+    for (const r of durable) byId.set(r.entry.id, r);
+    for (const e of inMem) byId.set(e.id, { entry: e, organization: () => this.organizationOfEntry(e) }); // freshest wins
 
     // [#7359] The wire has always declared `?status=`, but it reached
     // neither the contract nor this method, so the filter was dropped at
@@ -278,9 +293,12 @@ export async function listRunsPage(
     const status = options?.status;
     const merged = status === undefined
         ? [...byId.values()]
-        : [...byId.values()].filter(e => e.status === status);
-    const ordered = merged
-        .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));
+        : [...byId.values()].filter(r => r.entry.status === status);
+    const newestFirst = merged
+        .sort((a, b) => (b.entry.startedAt ?? '').localeCompare(a.entry.startedAt ?? ''));
+    // Judged after the merge: the entry that answers for a run is the one whose
+    // organization decides, so no older entry of it is served in its place.
+    const ordered = (await firstServedWithin(options, newestFirst, limit + 1)).map(r => r.entry);
     // [#19543] The comparison is against the ORDERED, FILTERED set, not
     // against what any single source returned: a row can reach `ordered`
     // from the ring or the paused arm without the history arm knowing, and
@@ -378,8 +396,26 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * is about; it says only what a store failure becomes. Where one of these
  * extra reads fails, the default read answers the ring entry and says so, and
  * the strict read throws the failure, as it does for the other reads.
+ *
+ * With `options.organizations`, a run those organizations' members are not
+ * served answers `null`, as an unknown id does. {@link answeringRun} settles
+ * which source answers, and the organization of that one source decides, once
+ * and here, so every way a run is found is judged.
  */
-export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+export async function getRun(this: GetRunHost, runId: string, options?: { strict?: boolean } & RunReadScope): Promise<ExecutionLogEntry | null> {
+    // A member of no organization is served no run, and nothing is read.
+    if (options?.organizations?.length === 0) return null;
+    const run = await answeringRun.call(this, runId, options);
+    return run && await servedWithin(options, run) ? run.entry : null;
+}
+
+/** The members {@link getRun} and the reads it makes use. */
+type GetRunHost = Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns' | 'organizationOfRun' | 'organizationOfEntry'>;
+
+/** The entry that answers for `runId`, beside its run's organization: {@link getRun}'s reading of the sources. */
+async function answeringRun(this: GetRunHost, runId: string, options?: { strict?: boolean }): Promise<ScopedRunEntry | null> {
+    const ofRing = (entry: ExecutionLogEntry): ScopedRunEntry => ({ entry, organization: () => this.organizationOfEntry(entry) });
+    const ofRow = (row: RunRecord): ScopedRunEntry => ({ entry: this.runRecordToLogEntry(row), organization: () => row.organizationId });
     // [#38708] A run this process is advancing answers `running`, before the
     // ring and the store are read, on the default read and the strict read
     // alike: its pause row is gone and no later row exists yet, so the ring's
@@ -387,7 +423,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     // leftovers. This process is the one moving it, so nothing is later
     // evidence. The mark ends at the run's next ring entry, which answers then.
     const advancing = this.advancingRuns.get(runId);
-    if (advancing) return advancingRunToLogEntry(advancing);
+    if (advancing) return { entry: advancingRunToLogEntry(advancing), organization: () => this.organizationOfRun(advancing) };
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
     // 'completed'/'failed'/'cancelled'). Scanning forwards returned the stale
@@ -403,7 +439,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     // `failed` one, which another process may have put back since (#39122,
     // {@link failedEntryUnlessPutBack}).
     if (inMem && isTerminalRunStatus(inMem.status)) {
-        return inMem.status === 'failed' && this.store ? failedEntryUnlessPutBack.call(this, runId, inMem, options) : inMem;
+        return inMem.status === 'failed' && this.store ? failedEntryUnlessPutBack.call(this, runId, inMem, options) : ofRing(inMem);
     }
     // [#40798] A run ANOTHER process is advancing, read off the entry it keeps
     // in the cluster KV while it resumes the run (./advancing-run-registry.ts;
@@ -432,7 +468,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
                 if (options?.strict) throw err;
             }
         }
-        if (!ended) return sharedAdvancingRunToLogEntry(runId, shared);
+        if (!ended) return { entry: sharedAdvancingRunToLogEntry(runId, shared), organization: () => shared.organizationId };
     }
     // Durable fallback: after a restart (or ring-buffer eviction) the run's
     // terminal history row still answers "what happened, at which node?".
@@ -453,7 +489,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     if (this.store?.loadTerminal) {
         try {
             const rec = await this.store.loadTerminal(runId);
-            if (rec && !inMem) return this.runRecordToLogEntry(rec);
+            if (rec && !inMem) return ofRow(rec);
             terminal = rec;
         } catch (err) {
             // #6499 — driver text to the structured slot; see
@@ -495,7 +531,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     // No terminal row: the ring's own non-terminal entry answers, as it did
     // before the terminal row was asked, and the suspension row is not read
     // for it. Only a terminal row outranks the ring here.
-    if (inMem) return inMem;
+    if (inMem) return ofRing(inMem);
     // [#8050] …and the PAUSED fallback, so run-detail and `listRuns` answer
     // out of one story. The card measured both surfaces failing together
     // after a restart — list returning zero rows AND this method 404ing —
@@ -514,7 +550,7 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     if (this.store) {
         try {
             const suspended = await this.store.load(runId);
-            if (suspended) return this.suspendedRunToLogEntry(suspended);
+            if (suspended) return { entry: this.suspendedRunToLogEntry(suspended), organization: () => this.organizationOfRun(suspended) };
         } catch (err) {
             // #6499 / #4632: same verdict as the terminal probe above —
             // FUNCTIONAL, so `warn`. The suspension row is intact and the
@@ -549,14 +585,16 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
  * to what this process last saw), and is thrown on a strict read.
  */
 async function terminalRowUnlessParked(
-    this: Pick<RunHistoryHost, 'store' | 'runRecordToLogEntry' | 'logger'>,
+    this: Pick<GetRunHost, 'store' | 'runRecordToLogEntry' | 'logger' | 'organizationOfEntry'>,
     runId: string,
     terminal: RunRecord,
     inMem: ExecutionLogEntry,
     options?: { strict?: boolean },
-): Promise<ExecutionLogEntry> {
+): Promise<ScopedRunEntry> {
     const store = this.store;
-    if (!store) return this.runRecordToLogEntry(terminal);
+    const ofRing: ScopedRunEntry = { entry: inMem, organization: () => this.organizationOfEntry(inMem) };
+    const ofRow = (): ScopedRunEntry => ({ entry: this.runRecordToLogEntry(terminal), organization: () => terminal.organizationId });
+    if (!store) return ofRow();
     let parked: SuspendedRun | null;
     try {
         parked = await store.load(runId);
@@ -574,9 +612,9 @@ async function terminalRowUnlessParked(
             describeThrownForLog(err),
         );
         if (options?.strict) throw err;
-        return inMem;
+        return ofRing;
     }
-    return parked ? inMem : this.runRecordToLogEntry(terminal);
+    return parked ? ofRing : ofRow();
 }
 
 /**
@@ -598,18 +636,19 @@ async function terminalRowUnlessParked(
  * this process last saw), and is thrown on a strict read.
  */
 async function failedEntryUnlessPutBack(
-    this: Pick<RunHistoryHost, 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns'>,
+    this: Pick<GetRunHost, 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns' | 'organizationOfRun' | 'organizationOfEntry'>,
     runId: string,
     inMem: ExecutionLogEntry,
     options?: { strict?: boolean },
-): Promise<ExecutionLogEntry> {
+): Promise<ScopedRunEntry> {
     const store = this.store!;
+    const ofRing: ScopedRunEntry = { entry: inMem, organization: () => this.organizationOfEntry(inMem) };
     try {
         const parked = await store.load(runId);
-        if (parked) return this.suspendedRunToLogEntry(parked);
+        if (parked) return { entry: this.suspendedRunToLogEntry(parked), organization: () => this.organizationOfRun(parked) };
         const row = store.loadTerminal ? await store.loadTerminal(runId) : null;
         const later = row ? this.runRecordToLogEntry(row) : null;
-        if (later && endedSince(later, inMem)) return later;
+        if (row && later && endedSince(later, inMem)) return { entry: later, organization: () => row.organizationId };
     } catch (err) {
         this.logger.warn(
             options?.strict
@@ -622,10 +661,10 @@ async function failedEntryUnlessPutBack(
             describeThrownForLog(err),
         );
         if (options?.strict) throw err;
-        return inMem;
+        return ofRing;
     }
     const shared = await this.advancingRuns.readShared(runId, options?.strict);
-    return shared ? sharedAdvancingRunToLogEntry(runId, shared) : inMem;
+    return shared ? { entry: sharedAdvancingRunToLogEntry(runId, shared), organization: () => shared.organizationId } : ofRing;
 }
 
 /**

@@ -45,9 +45,9 @@ import { SysSyncRun } from './sys-sync-run.object.js';
 import {
     ObjectStoreSyncRunLedger,
     SYNC_RUN_OBJECT,
-    closeInterruptedSyncRuns,
     type SyncRunLedgerEngine,
 } from './sync-run-ledger.js';
+import { InterruptedSyncRuns } from './interrupted-sync-runs.js';
 import type {
     ConnectorCredentialRef,
     ConnectorCredentialSetRequest,
@@ -138,6 +138,7 @@ import {
     DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW,
     type SuspendedRunStoreEngine,
 } from './suspended-run-store.js';
+import { bindRunRowOrganizationGate, type MiddlewareEngine } from './run-row-organization-gate.js';
 import { ObjectStoreFlowDispatchStore } from './flow-dispatch-store.js';
 import {
     backfillStoredReferencePackagesAtBoot,
@@ -1899,6 +1900,8 @@ export class AutomationServicePlugin implements Plugin {
     private syncRunObjectRegistered = false;
     /** [ADR-0153 D7] Said once: a pull ran with no run ledger. */
     private syncRunLedgerAbsenceSaid = false;
+    /** [ADR-0153 D7] What judges, at the boot, the runs that read `running`. */
+    private interruptedSyncRuns?: InterruptedSyncRuns;
     /** The context `init()` received — what {@link pullConnectorSource} resolves its services through. */
     private ctx?: PluginContext;
     /**
@@ -2092,7 +2095,8 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * [ADR-0153 D7] At boot, close every pull a stopped server left `running`:
-     * `failed`, reason `interrupted`, its committed read position untouched.
+     * `failed`, reason `interrupted`, its committed read position untouched. One
+     * another server of the cluster still runs is left ({@link InterruptedSyncRuns}).
      * A store that cannot be written leaves those rows reading `running`, which
      * is said once at `error` — the next pull still starts from the right
      * position, because the position is read by commit time, never by status.
@@ -2101,8 +2105,9 @@ export class AutomationServicePlugin implements Plugin {
         const ledger = this.syncRunLedgerOf(ctx);
         if (!ledger) return;
         const engine = this.resolveDataEngine(ctx) as unknown as SyncRunLedgerEngine;
+        this.interruptedSyncRuns = new InterruptedSyncRuns(engine, this.syncLeases, ctx.logger);
         try {
-            await closeInterruptedSyncRuns(engine, ctx.logger);
+            await this.interruptedSyncRuns.close();
         } catch (err) {
             ctx.logger.error(
                 `[Automation] ${SYNC_RUN_OBJECT}: the pulls a stopped server left running could not be closed at boot — they keep `
@@ -2543,6 +2548,13 @@ export class AutomationServicePlugin implements Plugin {
         // stored rows (`os migrate meta --stored`) must not store a flow
         // credential back into a definition either. Registering it arms nothing.
         this.registerCredentialChannelOnProtocol(ctx);
+
+        // [ADR-0093 D8.1] Who reads a run's row is a member of its organization:
+        // the generic data door's half of the rule, bound whichever run store
+        // is chosen, since rows written earlier are read there all the same.
+        let gated: Partial<MiddlewareEngine> | undefined;
+        try { gated = ctx.getService<Partial<MiddlewareEngine>>('objectql'); } catch { /* no data engine, so no rows to read */ }
+        if (typeof gated?.registerMiddleware === 'function') bindRunRowOrganizationGate(gated as MiddlewareEngine);
 
         // ── Inert mode (#4454) — an engine, and nothing armed ─────────────────
         // A one-shot tool (`os migrate meta --stored`) needs this engine for one
@@ -6783,6 +6795,8 @@ export class AutomationServicePlugin implements Plugin {
         await this.flowSyncQueue;
         // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
         await this.syncPurger.stop();
+        // [ADR-0153 D7] No run record is judged after shutdown.
+        this.interruptedSyncRuns?.stop();
         this.clearDeclarativeRetryTimer();
         this.degradedInstances.clear();
         // Tear down materialized provider-bound connectors (ADR-0097) — e.g. an

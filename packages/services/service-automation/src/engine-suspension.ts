@@ -388,6 +388,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resumeInternal> = {
             resuming: this.resuming,
             advancingRuns: this.collaborators.advancingRuns,
+            readRunOrganization: (...a) => this.parked.readRunOrganization(...a),
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
