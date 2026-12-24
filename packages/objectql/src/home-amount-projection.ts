@@ -72,6 +72,7 @@ import {
   type RecordCurrencyPath,
 } from './validation/record-currency-code.js';
 import { ValidationError } from './validation/record-validator.js';
+import { extensionResultFaultOf } from './extension-results.js';
 
 // The conversion arithmetic and the document date live in `@objectstack/formula`
 // (`home-amount-arithmetic.ts`), the one copy this projection and the form's
@@ -118,6 +119,15 @@ export interface HomeAmountPlanEntry {
   readonly rateDateIsInstant: boolean;
   /** `homeAmount.rateField`: where the rate used is stored. */
   readonly rateField: string;
+  /**
+   * What is wrong with the declaration, on an object an extension gave it
+   * (`extension-results.ts`). Such an entry refuses the write of its amount and
+   * does nothing else: no other field of it is set, and the fields it named
+   * keep what a write sends ({@link homeAmountOutputs}).
+   */
+  readonly fault?: string;
+  /** How to correct it, where that is not to correct or delete the declaration. */
+  readonly remedy?: string;
 }
 
 /**
@@ -132,6 +142,12 @@ export function planHomeAmounts(schema: unknown): HomeAmountPlanEntry[] {
   if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return [];
   const plan: HomeAmountPlanEntry[] = [];
   for (const [amountField, def] of Object.entries(fields as Record<string, unknown>)) {
+    const noted = extensionResultFaultOf(schema, amountField);
+    if (noted) {
+      // It may declare no `homeAmount` any more, and a refusal reads none of these.
+      plan.push({ amountField, codeField: '', homeField: '', rateDateField: '', rateDateIsInstant: false, rateField: '', ...noted });
+      continue;
+    }
     const codeField = recordCurrencyFieldOf(def);
     if (codeField === undefined) continue;
     const home = (def as { currencyConfig?: { homeAmount?: unknown } }).currencyConfig?.homeAmount;
@@ -148,6 +164,11 @@ export function planHomeAmounts(schema: unknown): HomeAmountPlanEntry[] {
   return plan;
 }
 
+/** The fields the engine alone writes for `plan`: the home amounts and the rates used. */
+export function homeAmountOutputs(plan: readonly HomeAmountPlanEntry[]): string[] {
+  return plan.flatMap((entry) => (entry.fault === undefined ? [entry.homeField, entry.rateField] : []));
+}
+
 /**
  * The keys whose presence in an update payload makes the projection run for
  * `entry`. For an amount that follows its parent's code the code's key is the
@@ -155,6 +176,7 @@ export function planHomeAmounts(schema: unknown): HomeAmountPlanEntry[] {
  * that parent's code, as a written sibling code converts.
  */
 function projectionInputs(entry: HomeAmountPlanEntry): readonly string[] {
+  if (entry.fault !== undefined) return [entry.amountField];
   return [entry.amountField, recordCurrencyInputOf(entry), entry.rateDateField, entry.homeField, entry.rateField];
 }
 
@@ -414,7 +436,7 @@ export interface HomeAmountWrite {
  *
  * @throws HomeCurrencyUnsetError   no usable `localization.currency`
  * @throws ExchangeRateMissingError no rate row in force on the document date
- * @throws ValidationError          a foreign amount with a blank document date
+ * @throws ValidationError          a foreign amount with a blank document date, or a declaration with a fault
  */
 export async function projectHomeAmounts(
   plan: readonly HomeAmountPlanEntry[],
@@ -431,6 +453,15 @@ export async function projectHomeAmounts(
   if (unfollowed.length > 0) image = (await followParentCurrencyCodes(unfollowed, [image], serving.parentRows))(image);
   for (const entry of plan) {
     const amountValue = image[entry.amountField];
+    if (entry.fault !== undefined) {
+      if (isRecordCurrencyBlank(amountValue)) continue;
+      throw new ValidationError([{
+        field: entry.amountField,
+        code: 'invalid_value',
+        message: `'${entry.amountField}' of '${write.object}' cannot be converted into the home currency: ${entry.fault}. The record was not `
+          + `written. ${entry.remedy ?? 'Correct the declaration of the field, or delete its `homeAmount`'}`,
+      }]);
+    }
     if (isRecordCurrencyBlank(amountValue)) {
       out[entry.homeField] = null;
       out[entry.rateField] = null;
@@ -500,7 +531,7 @@ export function settleBulkHomeAmounts(
   const out: Record<string, unknown> = { ...patch };
   const refused: Array<{ field: string; code: 'invalid_value'; message: string }> = [];
   for (const entry of touched) {
-    for (const name of [entry.homeField, entry.rateField]) {
+    for (const name of homeAmountOutputs([entry])) {
       delete out[name];
       if (projected.length === 0) continue;
       const first = projected[0]![name];

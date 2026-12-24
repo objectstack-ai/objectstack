@@ -16,7 +16,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { CurrencyConfigSchema } from './field.zod';
-import { ObjectSchema } from './object.zod';
+import { ObjectExtensionSchema, ObjectSchema } from './object.zod';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 
 const HOME = { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' } as const;
@@ -309,5 +309,41 @@ describe('`homeAmount.rateField` declares no `scale` below the rate\'s twelve de
     })] });
     expect(r.success).toBe(false);
     expect(r.error!.issues.map((i) => i.path.join('.'))).toEqual([`objects.0.${AT}.rateField`]);
+  });
+});
+
+describe('an object extension judges `homeAmount` over the fields it adds', () => {
+  const FEE = {
+    fee: { ...BASE_FIELDS.amount, currencyConfig: { ...RECORD, homeAmount: { field: 'fee_home', rateDate: 'invoice_date', rateField: 'fee_rate' } } },
+    fee_home: BASE_FIELDS.amount_home,
+    fee_rate: BASE_FIELDS.amount_rate,
+  };
+  const issues = (fields: Record<string, unknown>) => {
+    const r = ObjectExtensionSchema.safeParse({ extend: 'invoice', fields });
+    return r.success ? [] : r.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+  };
+
+  it('takes one whose two results it adds; the code and the document date may be the object\'s own', () => {
+    expect(issues(FEE)).toEqual([]);
+  });
+
+  it.each([
+    ['fee_home', 'field', /`fee_home: Field\.currency\(\{ readonly: true \}\)`/],
+    ['fee_rate', 'rateField', /`fee_rate: Field\.number\(\{ readonly: true \}\)`/],
+  ])('refuses a result it does not add, `%s`, with the remedy', (name, key, example) => {
+    const { [name as 'fee_home']: _left, ...rest } = FEE;
+    const [issue, ...more] = issues(rest);
+    expect(more).toEqual([]);
+    expect(issue!.path).toBe(`fields.fee.currencyConfig.homeAmount.${key}`);
+    expect(issue!.message).toContain('which this extension of `invoice` does not add');
+    expect(issue!.message).toContain('If `fee` is an amount of the object, declare both result fields of the object again');
+    expect(issue!.message).toMatch(example);
+  });
+
+  it('asks of what it adds what an object is asked', () => {
+    const refused = (change: Record<string, unknown>) => issues({ ...FEE, ...change }).map((i) => i.message);
+    expect(refused({ fee_home: { ...FEE.fee_home, readonly: false } })).toEqual([expect.stringContaining('does not declare `readonly: true`')]);
+    expect(refused({ fee_rate: { ...FEE.fee_rate, scale: 4 } })).toEqual([expect.stringContaining('below the 12 decimal places')]);
+    expect(refused({ invoice_date: { type: 'text' } })).toEqual([expect.stringContaining('a `text` field on object `invoice`')]);
   });
 });

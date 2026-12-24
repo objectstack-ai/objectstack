@@ -366,6 +366,13 @@ export const Invoice = ObjectSchema.create({
 The names `amount_home` and `amount_rate` are a convention, not a contract: the platform
 never injects these columns and never looks them up by name.
 
+In an object extension, `field` and `rateField` name fields the extension adds itself, under
+names the object does not have; `rateDate` and `currencyField` may be the object's own. An
+extension that declares a converting amount of the object again keeps its `homeAmount` as it
+is and declares the two result fields again beside it, as the object declares them. Where the
+extension names a field of the object as a result, or declares the object's amount in another
+way, a write of that amount is refused and the server's log names it.
+
 ### The exchange rates
 
 Rates live in the organization's **Exchange Rates** (Setup, the `sys_exchange_rate`

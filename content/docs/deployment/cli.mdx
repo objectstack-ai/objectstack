@@ -2215,6 +2215,10 @@ command fails. A walk cut short by `--max-records` also exits 1: rows past the b
 not looked at. Idempotent: re-running until it lists nothing and changes nothing *is* the
 verification, which is why it records no flag.
 
+Where the object refuses the update of a row (a rule, a locked record, an object whose rows
+take no updates), that row is reported as a failed write and keeps the run open: the command
+exits 1 while one is left.
+
 #### `os migrate recompute-base-quantities`
 
 A quantity that declares `baseQuantity` is converted into its base unit when it is written,
@@ -2249,7 +2253,9 @@ organization.
 An apply writes both kinds that change. It writes only the base quantity and the factor
 used, and `updated_at` keeps its stored value, so a consumer that syncs by `updated_at` does
 not see a recomputed row. Each one is an ordinary write: hooks and validation rules run, and
-parent summaries move with it. A row that a rule refuses is reported and the others are written.
+parent summaries move with it. A row whose update the object refuses (a rule, a locked record,
+an object whose rows take no updates) is reported as a failed write, keeps the run open and
+makes the command exit 1; the others are written.
 
 **Rows it cannot convert are listed and skipped**, each with the field to correct:
 

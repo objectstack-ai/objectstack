@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { strictObject } from '../shared/strict-object';
+import { resultNotAdded } from './extension-result';
 
 // [ADR-0158 U7 R2; L4; Open items 4 and 6] The key `unitConfig.baseQuantity`:
 // a `record`-mode quantity declares, by pointer, where the engine stores it
@@ -132,10 +133,7 @@ export function refuseDishonestBaseQuantity(
       }
       if (extension && target !== name && !has(target)) {
         if (key !== 'factorField') {
-          refuse(key, `which this extension of \`${objectName}\` does not add. The engine writes that column for \`${name}\` alone, so `
-            + `the extension declares it too. If \`${name}\` is a quantity of the object, declare both result fields of the object again `
-            + `in \`fields\`, as the object does. If the extension adds \`${name}\`, add a field under a name the object does not have, `
-            + `e.g. \`${declare.replace(/^base/, name)}\`, and point at it.`);
+          refuse(key, resultNotAdded(objectName, name, 'a quantity', declare.replace(/^base/, name)));
         }
         return undefined;
       }

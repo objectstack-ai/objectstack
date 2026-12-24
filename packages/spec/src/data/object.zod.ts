@@ -36,6 +36,7 @@ import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
 import { refuseDishonestClosedStates } from './closed-states';
 import { refuseDishonestSuggestFrom } from './field-suggest-from';
 import { refuseDishonestBaseQuantity } from './base-quantity';
+import { resultNotAdded } from './extension-result';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -2922,13 +2923,17 @@ const HOME_AMOUNT_RATE_SCALE = 12;
  *    value in the same column.
  *
  * Judged against the AUTHORED (parsed) field map, so a field an extension or
- * the registry adds is not a candidate. Not judged on `ObjectExtensionSchema`,
- * for the reason {@link refuseDishonestRecordCurrencyField} gives.
+ * the registry adds is not a candidate. `ObjectExtensionSchema` calls it too,
+ * with `extension`: `field` and `rateField` are results, which the extension
+ * adds itself (one column, one writer), so both are judged in full there.
+ * `rateDate` is only read and may name a field of the extended object, which
+ * the extension does not hold: one it does not add is left to the engine.
  */
 function refuseDishonestHomeAmount(
   ownName: unknown,
   fields: unknown,
   ctx: z.RefinementCtx,
+  { extension = false }: { extension?: boolean } = {},
 ): void {
   if (fields === null || typeof fields !== 'object') return;
   const objectName = typeof ownName === 'string' ? ownName : '<unnamed>';
@@ -2991,8 +2996,19 @@ function refuseDishonestHomeAmount(
       });
     };
 
+    // On an extension, a result it does not add: refused here, and the pointer is not judged further.
+    const refuseNotAdded = (key: 'field' | 'rateField', target: string, example: string): boolean => {
+      if (!extension || target === name || has(target)) return false;
+      ctx.addIssue({
+        code: 'custom',
+        path: [...base, key],
+        message: `${at}.${key}\` names \`${target}\`, ${resultNotAdded(objectName, name, 'an amount', example)}`,
+      });
+      return true;
+    };
+
     // `field` — a stored `dynamic`-mode `currency` sibling, claimed by this amount alone.
-    if (typeof home.field === 'string') {
+    if (typeof home.field === 'string' && !refuseNotAdded('field', home.field, `${name}_home: Field.currency({ readonly: true })`)) {
       const target = home.field;
       const candidates = Object.keys(map).filter((k) => k !== name && isHomeCandidate(map[k]!) && !homeOwner.has(k));
       const remedy = `\`homeAmount.field\` must name a stored \`currency\` field of this object in \`dynamic\` mode — `
@@ -3034,7 +3050,7 @@ function refuseDishonestHomeAmount(
     }
 
     // `rateDate` — a declared `date` / `datetime` sibling.
-    if (typeof home.rateDate === 'string') {
+    if (typeof home.rateDate === 'string' && (!extension || has(home.rateDate))) {
       const target = home.rateDate;
       const t = map[target];
       if (!has(target) || typeof t?.type !== 'string' || !HOME_AMOUNT_RATE_DATE_TYPES.has(t.type)) {
@@ -3060,7 +3076,7 @@ function refuseDishonestHomeAmount(
     // another pointer exactly when the spellings are equal. A path and a one-segment sibling never
     // share (the child's own code and its parent's are two values), nor do two paths through two
     // different `master_detail` fields (two parent rows).
-    if (typeof home.rateField === 'string') {
+    if (typeof home.rateField === 'string' && !refuseNotAdded('rateField', home.rateField, `${name}_rate: Field.number({ readonly: true })`)) {
       const target = home.rateField;
       const t = map[target];
       const holder = rateOwner.get(target);
@@ -7666,6 +7682,8 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
   // [ADR-0158 U7 R2] The object's rule, over the fields this extension adds:
   // a base quantity and its factor are stored in fields of its own.
   refuseDishonestBaseQuantity(extension.extend, extension.fields, ctx, { extension: true });
+  // [ADR-0144 D5] …and so are a home amount and its rate.
+  refuseDishonestHomeAmount(extension.extend, extension.fields, ctx, { extension: true });
   // [ADR-0146 D10] A `__c` name is the customer's own field, not a patch target…
   refuseExtensionFieldPatchKeys(extension.fieldPatches, ctx);
   // …and a field the extension takes over in `fields` is not one either.

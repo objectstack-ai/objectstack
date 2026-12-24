@@ -864,3 +864,79 @@ describe('a line whose amount follows its header\'s currency is converted from t
     expect(Object.keys(line(id)).filter((k) => k.includes('.'))).toEqual([]);
   });
 });
+
+describe('an object extension stores a result in a field it adds itself', () => {
+  const amount = (homeAmount?: object) => ({ type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', ...(homeAmount ? { homeAmount } : {}) } });
+  const HOME = { type: 'currency', readonly: true };
+  const RATE = { type: 'number', readonly: true };
+  const FEE = { field: 'fee_home', rateDate: 'invoice_date', rateField: 'fee_rate' };
+  const row = { title: 'i1', currency_code: 'USD', invoice_date: '2026-03-15' };
+  let t: Awaited<ReturnType<typeof boot>>;
+  let warn: ReturnType<typeof vi.spyOn>;
+  const extend = (fields: object) => t.engine.registry.registerObject({ name: 'fx_invoice', fields } as any, 'com.example.freight', undefined, 'extend');
+  const stored = (id: unknown) => t.storeFor('fx_invoice').get(id as string);
+  const named = () => warn.mock.calls.map(([line]: unknown[]) => String(line)).filter((line: string) => line.includes('is refused.'));
+  beforeEach(async () => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    t = await boot();
+    t.rate('USD', '2026-01-01', 0.5);
+    return () => warn.mockRestore();
+  });
+
+  it('with results of its own, both amounts convert', async () => {
+    extend({ fee: amount(FEE), fee_home: HOME, fee_rate: RATE });
+    const { id } = await t.engine.insert('fx_invoice', { ...row, amount: 10, fee: 3 });
+    expect(stored(id)).toMatchObject({ amount_home: 20, amount_rate: 0.5, fee_home: 6, fee_rate: 0.5 });
+    expect(named()).toEqual([]);
+  });
+
+  it.each([
+    ['field', { fee: amount({ ...FEE, field: 'amount_home' }), fee_rate: RATE }, 'amount_home'],
+    ['rateField', { fee: amount({ ...FEE, rateField: 'amount_rate' }), fee_home: HOME }, 'amount_rate'],
+  ])('a `%s` the object declares itself: the write of that amount is refused on every path, and the object\'s own converts', async (key, fields, name) => {
+    extend(fields);
+    const { id } = await t.engine.insert('fx_invoice', { ...row, amount: 10 });
+    expect(stored(id)).toMatchObject({ amount_home: 20, amount_rate: 0.5 });
+    const says = `\`${key}\` names '${name}', which the object declares itself`;
+    for (const write of [
+      () => t.engine.insert('fx_invoice', { ...row, amount: 10, fee: 3 }),
+      () => t.engine.update('fx_invoice', { id, fee: 3 }),
+      () => t.engine.update('fx_invoice', { fee: 3 }, { where: { title: 'i1' }, multi: true } as EngineUpdateOptions),
+    ]) {
+      expect(await refusalOf(write())).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'fee', code: 'invalid_value' }], message: expect.stringContaining(says) });
+    }
+    const preview = await t.engine.validate('fx_invoice', { ...row, fee: 3 });
+    expect(preview).toMatchObject({ valid: false });
+    // A blank one has nothing to convert, by id and by filter, and the object's amount goes on converting.
+    await t.engine.update('fx_invoice', { id, fee: null, amount: 20 });
+    await t.engine.update('fx_invoice', { fee: null, amount: 30 }, { where: { title: 'i1' }, multi: true } as EngineUpdateOptions);
+    expect(stored(id)).toMatchObject({ amount_home: 60, amount_rate: 0.5 });
+    // The recompute refuses that amount and runs for the object's own.
+    const run = (field: string) => recomputeHomeAmounts(t.engine as any, console as any, { object: 'fx_invoice', field } as HomeAmountRecomputeOptions);
+    expect(await refusalOf(run('fee'))).toMatchObject({ code: 'INVALID_FIELD', message: expect.stringContaining(says) });
+    expect(await refusalOf(run('amount'))).toBeNull();
+    // Named once, and no reader of the metadata sees the note.
+    expect(named()).toEqual([expect.stringMatching(/"fx_invoice" from package "com\.example\.freight" declares `homeAmount` on "fee"/)]);
+    const served = t.engine.registry.getObject('fx_invoice') as any;
+    expect(Object.keys(served).concat(JSON.stringify(served), Object.getOwnPropertySymbols({ ...served }).map(String)).join()).not.toMatch(/declares itself|ResultFaults/);
+  });
+
+  it('the object\'s own amount, declared again with the same pointers, converts as before', async () => {
+    extend({ amount: { ...amount(HOME_AMOUNT), label: 'Total' }, amount_home: HOME, amount_rate: RATE });
+    const { id } = await t.engine.insert('fx_invoice', { ...row, amount: 10 });
+    expect(stored(id)).toMatchObject({ amount_home: 20, amount_rate: 0.5 });
+    expect(named()).toEqual([]);
+  });
+
+  it.each([
+    ['results of its own', { amount: amount(FEE), fee_home: HOME, fee_rate: RATE }],
+    ['no `homeAmount`', { amount: amount() }],
+    ['another type', { amount: { type: 'number' } }],
+  ])('declared again with %s, its write is refused, for nothing would write the object\'s result', async (_with, fields) => {
+    extend(fields);
+    const says = /nothing writes 'amount_home' of the object\..*declare its `homeAmount` and its two result fields in the extension as the object does/;
+    const e = await refusalOf(t.engine.insert('fx_invoice', { ...row, amount: 10 }));
+    expect(e).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'amount' }], message: expect.stringMatching(says) });
+    expect(named()).toEqual([expect.stringMatching(says)]);
+  });
+});
