@@ -51,7 +51,7 @@ import { Lock, PanelLeft } from 'lucide-react';
 // for you" is announced instead of being an unlabelled block. `AppContent.tsx`
 // already reaches it through `PreviewDraftEmptyState`, so the eager graph
 // gains no new module.
-import { Button, DataEmptyState } from '@object-ui/components';
+import { Button, DataEmptyState, DataLoadingState } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
@@ -137,7 +137,14 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
 
   if (menuEmpty === null) {
     // The stored menu is being read: no answer is drawn until it decides which.
-    return <div className="h-full w-full" data-testid="app-no-access-pending" />;
+    // objectstack#44777: the page says it is loading meanwhile, where the answer
+    // will be. This is the page a new blank app opens on, and it was empty for
+    // as long as the read took.
+    return (
+      <div className="flex h-full w-full items-center justify-center p-8" data-testid="app-no-access-pending">
+        <DataLoadingState message={t('common.loading', { defaultValue: 'Loading…' })} />
+      </div>
+    );
   }
 
   if (menuEmpty && packageId) {
