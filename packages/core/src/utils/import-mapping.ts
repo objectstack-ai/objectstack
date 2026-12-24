@@ -11,6 +11,7 @@
  */
 
 import {
+    IMPORT_REQUIRED_HEADER_MARK,
     importMappingEntryTargets,
     indexImportMappingTargets,
     judgeImportMappingTarget,
@@ -182,6 +183,12 @@ export interface ApplyMappingOptions {
  * Apply the artifact's fieldMapping pipeline to raw parsed rows (headers as
  * in the source file). Returns NEW rows containing only mapped targets.
  *
+ * [#44464] A source is read by its exact name. When the row has no such key,
+ * the header the import template writes for a required column is read in its
+ * place (`Code *` for `Code`, `IMPORT_REQUIRED_HEADER_MARK`), so the platform's
+ * own template imports through a mapping. A marked header that is itself a
+ * source of the mapping stays that source's.
+ *
  * [#20149] Assembly of a compound field. Every target naming a declared part
  * (`mailing_address.street`, …) is written into ONE value under the field's
  * own key (`mailing_address: { street, city, … }`), before the engine sees the
@@ -221,6 +228,14 @@ export function applyMappingToRows(
         }
     }
     const trim = options.trimWhitespace !== false;
+    const sources = new Set(artifact.fieldMapping.flatMap(importMappingEntrySources));
+    const has = (row: Record<string, unknown>, key: string): boolean => Object.prototype.hasOwnProperty.call(row, key);
+    const cell = (row: Record<string, unknown>, source: string): unknown => {
+        const marked = source + IMPORT_REQUIRED_HEADER_MARK;
+        return !has(row, source) && has(row, marked) && !sources.has(marked)
+            ? row[marked]
+            : row[source];
+    };
 
     const out: Array<Record<string, unknown>> = [];
     for (const row of rows) {
@@ -242,7 +257,7 @@ export function applyMappingToRows(
             switch (transform) {
                 case 'none':
                 case 'lookup': { // lookup values resolve downstream via metaMap
-                    write(first(entry.target), row[first(entry.source)]);
+                    write(first(entry.target), cell(row, first(entry.source)));
                     break;
                 }
                 case 'constant': {
@@ -254,20 +269,20 @@ export function applyMappingToRows(
                 case 'lowercase': {
                     // A blank cell is never transformed and stays blank, as on
                     // the inline door; any value that is not a string passes through.
-                    const raw = row[first(entry.source)];
+                    const raw = cell(row, first(entry.source));
                     write(first(entry.target), typeof raw === 'string' && !isBlank(raw, options.nullValues)
                         ? IMPORT_TEXT_TRANSFORMS[transform](raw)
                         : raw);
                     break;
                 }
                 case 'map': {
-                    const raw = row[first(entry.source)];
+                    const raw = cell(row, first(entry.source));
                     const valueMap = entry.params?.valueMap ?? {};
                     write(first(entry.target), typeof raw === 'string' && raw in valueMap ? valueMap[raw] : raw);
                     break;
                 }
                 case 'split': {
-                    const raw = row[first(entry.source)];
+                    const raw = cell(row, first(entry.source));
                     const targets = Array.isArray(entry.target) ? entry.target : [entry.target];
                     const parts = typeof raw === 'string' ? raw.split(sep) : [];
                     targets.forEach((t, i) => { write(t, parts[i]?.trim()); });
@@ -275,7 +290,7 @@ export function applyMappingToRows(
                 }
                 case 'join': {
                     write(first(entry.target), importMappingEntrySources(entry)
-                        .map((s) => row[s])
+                        .map((s) => cell(row, s))
                         .filter((v) => v !== undefined && v !== null && v !== '')
                         .join(sep));
                     break;

@@ -3,6 +3,8 @@
 // alternative to hand-building the column mapping. The server owns the rename +
 // transform pipeline; the wizard only picks a mapping by name and previews it.
 
+import { IMPORT_REQUIRED_HEADER_MARK } from '@objectstack/spec/data';
+
 export interface SavedMappingEntry {
   source: string | string[];
   target: string | string[];
@@ -88,29 +90,44 @@ export function savedMappingEntrySources(e: SavedMappingEntry): string[] {
 
 const looseHeader = (h: string) => h.trim().toLowerCase();
 
+/** A header without the mark the import template puts on a required column. */
+const unmarkedHeader = (h: string) => {
+  const loose = looseHeader(h);
+  return loose.endsWith(IMPORT_REQUIRED_HEADER_MARK) ? looseHeader(loose.slice(0, -IMPORT_REQUIRED_HEADER_MARK.length)) : loose;
+};
+
 /**
  * The file column each of a mapping's source headers is read from. The same
- * spelling wins; otherwise a header that differs only in letter case or outer
- * spaces, unless it is itself another source of the mapping. A column feeds one
- * source header. A header the file repeats is read from its last column.
+ * spelling wins; then a header that differs only in letter case or outer spaces;
+ * then one the import template marked as required (`Code *` for `Code`). A header
+ * that is itself another source of the mapping is never taken from it. A column
+ * feeds one source header. A header the file repeats is read from its last column.
  */
 function matchSourceHeaders(m: SavedMapping, headers: string[]): Map<string, number> {
   const sources = new Set((m.fieldMapping ?? []).flatMap(savedMappingEntrySources));
   const exact = new Map<string, number>();
   const loose = new Map<string, number>();
+  const unmarked = new Map<string, number>();
   headers.forEach((h, idx) => {
     if (!h) return;
     exact.set(h, idx);
-    if (!sources.has(h)) loose.set(looseHeader(h), idx);
+    if (sources.has(h)) return;
+    loose.set(looseHeader(h), idx);
+    unmarked.set(unmarkedHeader(h), idx);
   });
   const out = new Map<string, number>();
-  for (const source of sources) {
-    const key = looseHeader(source);
-    const idx = exact.get(source) ?? loose.get(key);
-    if (idx === undefined) continue;
-    out.set(source, idx);
-    if (!exact.has(source)) loose.delete(key);
-  }
+  const taken = new Set<number>();
+  const match = (columnOf: (source: string) => number | undefined) => {
+    for (const source of sources) {
+      const idx = out.has(source) ? undefined : columnOf(source);
+      if (idx === undefined || taken.has(idx)) continue;
+      out.set(source, idx);
+      taken.add(idx);
+    }
+  };
+  match((source) => exact.get(source));
+  match((source) => loose.get(looseHeader(source)));
+  match((source) => unmarked.get(looseHeader(source)));
   return out;
 }
 

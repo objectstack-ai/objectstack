@@ -454,6 +454,7 @@
     "IMPORT_BOOLEAN_FALSE_TOKENS": "src/data/import-coercion.ts#IMPORT_BOOLEAN_FALSE_TOKENS (const)",
     "IMPORT_BOOLEAN_TRUE_TOKENS": "src/data/import-coercion.ts#IMPORT_BOOLEAN_TRUE_TOKENS (const)",
     "IMPORT_REFERENCE_TYPES": "src/data/import-coercion.ts#IMPORT_REFERENCE_TYPES (const)",
+    "IMPORT_REQUIRED_HEADER_MARK": "src/data/import-coercion.ts#IMPORT_REQUIRED_HEADER_MARK (const)",
     "IMPORT_TARGET_ALWAYS_ADDRESSABLE_COLUMNS": "src/data/import-mapping-target.ts#IMPORT_TARGET_ALWAYS_ADDRESSABLE_COLUMNS (const)",
     "INLINE_CREDENTIAL_REFUSED": "src/data/driver/common.zod.ts#INLINE_CREDENTIAL_REFUSED (const)",
     "INSTANT_TYPES": "src/data/field-value-types.ts#INSTANT_TYPES (const)",

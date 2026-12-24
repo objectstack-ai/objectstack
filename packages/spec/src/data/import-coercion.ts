@@ -45,3 +45,13 @@ export const IMPORT_REFERENCE_TYPES: ReadonlySet<string> = new Set([
   ...REFERENCE_VALUE_TYPES,
   'reference',
 ]);
+
+/**
+ * What the import template appends to the header of a required column
+ * (`Code` → `Code *`), so the person filling it in sees which columns may not
+ * stay blank. One definition for the writer and both readers: the template
+ * route appends it, and the server's mapping pipeline and the Import Wizard
+ * read a header carrying it as the column without it. A header spelled exactly
+ * as a mapping's source always wins over the marked one.
+ */
+export const IMPORT_REQUIRED_HEADER_MARK = ' *';
