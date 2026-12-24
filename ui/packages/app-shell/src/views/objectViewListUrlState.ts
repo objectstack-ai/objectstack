@@ -23,7 +23,7 @@ import {
     userFilterParamsKey,
     acceptGroupingConfig,
     type ListStatePatch,
-    type ListUrlFieldGate,
+    listFieldGate,
     type ListUrlState,
     type ListUrlStateSchemas,
     type ListSortRule,
@@ -97,7 +97,7 @@ export function acceptStoredFilters(
             const nested = acceptStoredFilters(entry as ListFilterGroupPreference, acceptField);
             if (nested !== entry) dropped = true;
             if (nested) conditions.push(nested);
-        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field && !acceptField(entry.field)) {
+        } else if (isRecord(entry) && typeof entry.field === 'string' && entry.field && !acceptField(entry.field, 'filter')) {
             dropped = true;
         } else {
             conditions.push(entry);
@@ -326,9 +326,7 @@ export function useObjectViewListUrlState({
         // older than the field's deletion) or one this user cannot read is
         // dropped. Field-level permissions gate only once loaded — the same
         // gate `ListView` puts on its columns.
-        const acceptField: ListUrlFieldGate = (field: string) =>
-            !!objectDef.fields?.[field]
-            && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+        const acceptField = listFieldGate(objectDef, perms);
         const carried = userFilterParamsKey(searchParams);
         // An arrival is no reload, and no Discard: the address it brought is
         // the list asked for.
