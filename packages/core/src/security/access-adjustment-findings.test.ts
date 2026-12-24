@@ -441,7 +441,8 @@ describe('a field cell is judged against the object as it is served', () => {
       expect(beside('crm_account'), name).toBeUndefined();
       expect(judged(V410, 'fax', { readable: false }, beside), name).toEqual([['in_force_narrower_than_app', at('fax'), null]]);
     }
-    // The caller that hands no reader at all.
+    // A caller that hands no reader at all: a side read off the body alone, and one built by hand without the member.
+    expect(appAccessSideOf(V410)).not.toHaveProperty('fieldsBeside');
     const [f] = classifyAccessAdjustments(
       [row('permission_extension', SET, { extend: SET, package: CRM, fields: { 'crm_account.fax': { readable: false } } })],
       { current: () => appAccessSideOf(V410) },
@@ -451,13 +452,25 @@ describe('a field cell is judged against the object as it is served', () => {
     expect(judged(V410, 'fax', { readable: false }, fieldsBesideApp(registry([own()]), CRM))).toEqual([['orphan_harmless', at('fax'), null]]);
   });
 
-  it('a field the app renamed: a closed cell is lost on the old name, also where another layer still carries that name', () => {
+  it('a field the app renamed: while another layer carries a field of the old name, every cell is judged on that field', () => {
     const beside = fieldsBesideApp(registry([own(), extend(PAIR, { phone: text })]), CRM);
     expect(judged(V410, 'phone', { readable: false, editable: true }, beside)).toEqual([
-      ['orphan_tightening_lost', at('phone'), 'crm_account.mobile'],
-      // An open cell is judged on the field that is there.
+      ['in_force_narrower_than_app', at('phone'), null],
       ['equal_to_app', at('phone', 'editable'), null],
     ]);
+    // CONTROL: with no layer that carries it, the closed cell is lost under the new name.
+    expect(judged(V410, 'phone', { readable: false, editable: true }, fieldsBesideApp(registry([own()]), CRM))).toEqual([
+      ['orphan_tightening_lost', at('phone'), 'crm_account.mobile'],
+      ['orphan_harmless', at('phone', 'editable'), 'crm_account.mobile'],
+    ]);
+  });
+
+  it('each app\'s sides are read once, however many rows its pair holds', () => {
+    const asked: string[] = [];
+    const rows = [SET, 'crm_manager'].map((name) => row('permission_extension', name, { extend: name, package: CRM, fields: { 'crm_account.name': { readable: false } } }));
+    const side = (version: Def, label: string) => (base: string) => { asked.push(`${label} ${base}`); return appAccessSideOf(version); };
+    expect(classifyAccessAdjustments(rows, { current: side(V410, 'current'), previous: side(V400, 'previous') })).toHaveLength(2);
+    expect(asked).toEqual([`current ${CRM}`, `previous ${CRM}`]);
   });
 
   it('a field another package added and renamed: lost under the new name, and in force while the old one is there', () => {

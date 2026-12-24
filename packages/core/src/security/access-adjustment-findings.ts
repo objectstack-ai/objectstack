@@ -58,9 +58,9 @@
  *    something (a field cell `false`; a position row that removes a set);
  *    otherwise `orphan_harmless`. With no declaration it was deleted:
  *    harmless. A field another package added and renamed is read the same way.
- *    The app's own rename is judged first: the values live on under the new
- *    name, so the tightening is lost there even where something beside the
- *    app still carries a field of the old one.
+ *    A rename is evidence only where the old name is gone. While the object
+ *    still carries a field of that name, the platform moves no values off it
+ *    (`renamedFrom`, `field.zod.ts`), so its cells are judged on that field.
  *  - A permission set declares no earlier name, so nothing tells a deleted set
  *    from a renamed one. A `permission_extension` row whose set the app no
  *    longer ships is `orphan_tightening_lost` whenever any of its cells
@@ -200,8 +200,8 @@ export interface AppAccessSide {
   readonly positions: ReadonlyMap<string, Bag>;
   /** Permission set name → its definition. */
   readonly permissionSets: ReadonlyMap<string, Bag>;
-  /** The fields each object carries beside this version of the app (`fieldsBesideApp`). */
-  readonly fieldsBeside: FieldsBesideApp;
+  /** The fields each object carries beside this version of the app (`fieldsBesideApp`). Absent: not read, as an `undefined` answer. */
+  readonly fieldsBeside?: FieldsBesideApp;
 }
 
 function byName(items: unknown[]): Map<string, Bag> {
@@ -236,13 +236,13 @@ function itemBodies(body: unknown): unknown[] {
  * cells hands `fieldsBesideApp` (`access-adjustment-fields.ts`); without it
  * nothing beside the app was read, so no field cell is taken for an orphan.
  */
-export function appAccessSideOf(body: unknown, fieldsBeside: FieldsBesideApp = () => undefined): AppAccessSide {
+export function appAccessSideOf(body: unknown, fieldsBeside?: FieldsBesideApp): AppAccessSide {
   const bodies = itemBodies(body);
   return {
     objects: byName(bodies.flatMap(objectList)),
     positions: byName(bodies.flatMap((from) => resolveStackCollection(from, 'positions'))),
     permissionSets: byName(bodies.flatMap((from) => resolveStackCollection(from, 'permissions'))),
-    fieldsBeside,
+    ...(fieldsBeside !== undefined ? { fieldsBeside } : {}),
   };
 }
 
@@ -349,18 +349,17 @@ function renamedField(fields: Iterable<readonly [string, unknown]>, field: strin
 /**
  * A field the app's version of an object it ships does not declare: whether
  * the object carries it all the same (from beside the app, or as a column the
- * platform adds), and the field it lives on under where a rename is declared
- * (module doc, the rename evidence). A field the app declares, and one of an
- * object the app does not ship, is served and was never renamed.
+ * platform adds), and, when it does not, the field it lives on under where a
+ * rename is declared (module doc, the rename evidence). A field the app
+ * declares, and one of an object the app does not ship, is served.
  */
 function fieldStanding(side: AppAccessSide, objectName: string, field: string): { served: boolean; renamed?: string } {
   const object = side.objects.get(objectName);
   const declared = isBag(object?.fields) ? object.fields : {};
   if (object === undefined || Object.prototype.hasOwnProperty.call(declared, field)) return { served: true };
-  const beside = side.fieldsBeside(objectName);
-  const served = beside === undefined || beside.has(field) || resolveInjectedSystemColumns(object).names.has(field);
-  // A rename beside the app says where the field went only when it is gone.
-  return { served, renamed: renamedField(Object.entries(declared), field) ?? (served ? undefined : renamedField(beside, field)) };
+  const beside = side.fieldsBeside?.(objectName);
+  if (beside === undefined || beside.has(field) || resolveInjectedSystemColumns(object).names.has(field)) return { served: true };
+  return { served: false, renamed: renamedField(Object.entries(declared), field) ?? renamedField(beside, field) };
 }
 
 /** The position that declares `name` an earlier name, if one does. */
@@ -554,7 +553,7 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     const { renamed, served } = fieldStanding(side, objectName, field);
     for (const [cell, value] of Object.entries(cells as Bag)) {
       if (value === undefined) continue;
-      if (served && !(renamed !== undefined && value === false)) {
+      if (served) {
         scalar('fields', key, cell, value);
         continue;
       }
@@ -595,9 +594,11 @@ export function compareAccessAdjustmentFindings(a: AccessAdjustmentFinding, b: A
 export function classifyAccessAdjustments(rows: readonly AccessAdjustmentRow[], sides: AccessAdjustmentSides): AccessAdjustmentFinding[] {
   const empty = appAccessSideOf(undefined);
   const out: AccessAdjustmentFinding[] = [];
+  // Each app's sides are read once, however many rows its pair holds.
+  const read = new Map<string, { side: AppAccessSide; previous: AppAccessSide | undefined }>();
   for (const row of rows) {
-    const side = sides.current(row.base) ?? empty;
-    const previous = sides.previous?.(row.base);
+    if (!read.has(row.base)) read.set(row.base, { side: sides.current(row.base) ?? empty, previous: sides.previous?.(row.base) });
+    const { side, previous } = read.get(row.base)!;
     if (row.type === OBJECT_EXTENSION_TYPE) classifyObjectRow(row, side, previous, out);
     else if (row.type === POSITION_EXTENSION_TYPE) classifyPositionRow(row, side, previous, out);
     else classifyPermissionRow(row, side, previous, out);

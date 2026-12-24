@@ -556,7 +556,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'GET /security/access-adjustment-findings', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 D2 — every cell of every access adjustment row of every app\'s paired `.custom` package (`object_extension` '
       + '`sharingModel`, `position_extension`, `permission_extension`), classified by the one classification the upgrade plan and the '
-      + 'boot report read (`classifyAccessAdjustments`) against the app body installed now. Answer `{ findings, apps }`: findings in '
+      + 'boot report read (`classifyAccessAdjustments`) against the app body installed now and the fields its '
+      + 'objects carry beside it (`fieldsBesideApp`). Answer `{ findings, apps }`: findings in '
       + 'listing order, the fail-open classes first with `requiresAcknowledgement`; `apps` names each app with an adjustment and the '
       + 'version judged against. READ-ONLY: writes, cleans and re-targets nothing. 503 '
       + '`SERVICE_UNAVAILABLE` when the registry is absent or its read throws. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and '
@@ -566,7 +567,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   // [ADR-0168 R8, #41806] The package access census door, beside the findings door.
   { route: 'GET /security/package-access-census', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 R8 — what disabling or uninstalling the package `?package=ID` does to access. For an app\'s paired `.custom` '
-      + 'package: each adjusted cell in force, classified by `classifyAccessAdjustments` against the app as installed, with its '
+      + 'package: each adjusted cell in force, classified by `classifyAccessAdjustments` against the app as installed and the '
+      + 'fields its objects carry beside it but for the pair\'s own (`fieldsBesideApp`), with its '
       + 'direction (`tightening` stops applying and access returns to the app default; `widening` is taken back), labelled; counts '
       + 'of the other adjustments and of the custom fields; `packageDisabled` for a pair already disabled. For an app, and for a pair '
       + 'about its app: every place outside them that names one of the app\'s permission sets (`references`). READ-ONLY. 400 '
