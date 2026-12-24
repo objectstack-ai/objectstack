@@ -8,6 +8,8 @@
  * that trades names, or a chain. Every field then carries the value of the
  * remote column the map names for it, in whatever order the map lists its
  * entries, through every door that answers rows and every door that writes.
+ * Where the database ignores the case of a column name, the map may spell a
+ * column in another case than the table does.
  *
  * SQLite always runs; the live cells run where the suite provisions them
  * (`OS_TEST_POSTGRES_URL`, `OS_TEST_MYSQL_URL`, `OS_TEST_MSSQL_URL`,
@@ -156,6 +158,63 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         });
         expect(pairs.map((g: any) => ({ ...g })).sort((x, y) => (x[first] < y[first] ? -1 : 1)))
           .toEqual(REMOTE_ROWS.map(presented).map((r) => ({ [first]: r[first], [second]: r[second], top: r[fields[2]] })));
+      });
+    });
+
+    // PostgreSQL and Oracle tell the two spellings apart, so there the map names no column of the table.
+    describe.skipIf(cell.id === 'pg' || cell === ORACLE_CELL)(`external column map in another case than the table's (${cell.label})`, () => {
+      let driver: SqlDriver;
+      let knex: Knex;
+      const stored = async () => (await knex(REMOTE).select('*').orderBy('id')).map((r: any) => ({ ...r }));
+
+      beforeEach(async () => {
+        driver = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as any);
+        await driver.connect();
+        knex = driver.getKnex();
+        await knex.schema.dropTable(REMOTE).catch(() => {});
+        await knex.schema.createTable(REMOTE, (t) => {
+          t.string('id', 40).notNullable().primary();
+          t.string('alpha', 40);
+          t.string('beta', 40);
+        });
+        driver.registerExternalObject({
+          name: 'ext_case',
+          external: { remoteName: REMOTE, columnMap: { ID: 'id', ALPHA: 'title' } },
+          fields: { title: { type: 'text' }, beta: { type: 'text' } },
+        });
+      });
+
+      afterEach(async () => {
+        await knex?.schema.dropTable(REMOTE).catch(() => {});
+        await driver?.disconnect();
+      });
+
+      it('create answers the stored row, with a given and a generated key', async () => {
+        expect({ ...(await driver.create('ext_case', { id: 'n1', title: 't-1', beta: 'b-1' })) }).toEqual({ id: 'n1', title: 't-1', beta: 'b-1' });
+        const made = await driver.create('ext_case', { title: 't-2', beta: 'b-2' });
+        expect({ ...made }).toEqual({ id: expect.stringMatching(/./), title: 't-2', beta: 'b-2' });
+        expect(await stored()).toHaveLength(2);
+        expect(await stored()).toEqual(expect.arrayContaining([
+          { id: 'n1', alpha: 't-1', beta: 'b-1' }, { id: made.id, alpha: 't-2', beta: 'b-2' },
+        ]));
+      });
+
+      it('bulkCreate answers the stored rows in the order given, with given and generated keys', async () => {
+        const made = (await driver.bulkCreate('ext_case', [
+          { id: 'z1', title: 't-1', beta: 'b-1' }, { title: 't-2', beta: 'b-2' }, { id: 'a1', title: 't-3', beta: 'b-3' },
+        ])) as Array<Record<string, unknown>>;
+        expect(made.map((r) => ({ ...r }))).toEqual([
+          { id: 'z1', title: 't-1', beta: 'b-1' },
+          { id: expect.stringMatching(/./), title: 't-2', beta: 'b-2' },
+          { id: 'a1', title: 't-3', beta: 'b-3' },
+        ]);
+        expect((await stored()).map((r) => r.id).sort()).toEqual(made.map((r) => r.id).sort());
+      });
+
+      it('distinct answers the stored values', async () => {
+        for (const n of [1, 2, 2]) await knex(REMOTE).insert({ id: `r${Math.random()}`, alpha: `t-${n}`, beta: 'b' });
+        expect([...(await driver.distinct('ext_case', 'title'))].sort()).toEqual(['t-1', 't-2']);
+        expect(await driver.distinct('ext_case', 'title', { title: 't-2' })).toEqual(['t-2']);
       });
     });
   });

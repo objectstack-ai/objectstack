@@ -22,6 +22,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 // #40029: `customizeOverride.ts` loads the override schema on demand; pay that
 // transform at collection, not inside a case (check:test-source-alias).
@@ -37,6 +38,7 @@ import {
 } from './StudioCustomizeControls';
 import {
   ensureCustomizationPackage,
+  customerPackageOf,
   listedCustomizationPairOf,
   listedPackageVersion,
   parseListedPackageManifests,
@@ -199,6 +201,13 @@ describe('what the package list says of a base (objectstack#28562)', () => {
   it('its pair when the list lists one, else none: the read never spells a pair that is not there', () => {
     expect(listedCustomizationPairOf(listed(true, '4.0.0'), BASE)).toBe(PAIR);
     expect(listedCustomizationPairOf(listed(false, '4.0.0'), BASE)).toBeNull();
+  });
+
+  it("the customer's package of it (objectstack#42776): its pair, and for a package the platform ships the organization's", () => {
+    expect(customerPackageOf({ manifest: { scope: 'project' } }, BASE)).toBe(PAIR);
+    expect(customerPackageOf({}, BASE)).toBe(PAIR);
+    expect(customerPackageOf({ manifest: { scope: 'system' } }, 'com.objectstack.setup')).toBe(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
+    expect(customerPackageOf({ manifest: { scope: 'cloud' } }, 'com.objectstack.cloud')).toBe(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
   });
 });
 

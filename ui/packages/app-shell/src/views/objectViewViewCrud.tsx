@@ -136,7 +136,7 @@ export function reportViewNotSaved(err: unknown, locale: string): boolean {
         const designerLocale = designerLocaleOf(locale);
         // A catalogue that fails to load leaves the built-in English answer.
         await loadStudioCatalogue(designerLocale).catch(() => undefined);
-        const text = runtimeCreateRefusalText(err, 'view', designerLocale);
+        const text = runtimeCreateRefusalText(err, designerLocale);
         if (text) toast.error(text);
     });
     return true;

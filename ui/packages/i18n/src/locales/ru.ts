@@ -1944,13 +1944,14 @@ const ru = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Данных пока нет",
-      message: "Виджет успешно загружен, но запрос пока не вернул ни одной записи.",
+      title: "Нечего показать",
+      message: "Сейчас здесь ничего нет.",
       sourceLabel: "Источник данных:",
     },
     loading: "Загрузка…",

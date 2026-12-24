@@ -296,23 +296,55 @@ export function isCandidate(relPath, source) {
 /**
  * Run one self-test and hand back everything it said.
  *
+ * `timedOut` reads the error CODE: `spawnSync` also sends SIGTERM to a child that
+ * overflows `maxBuffer`, so the signal cannot tell the two apart.
+ *
  * @param {string} relPath
+ * @param {{ timeoutMs?: number, maxBuffer?: number }} [limits]
  */
-export function runSelfTest(relPath) {
+export function runSelfTest(relPath, { timeoutMs = TIMEOUT_MS, maxBuffer = 64 * 1024 * 1024 } = {}) {
   const abs = join(ROOT, relPath);
   const argv = relPath.endsWith('.sh') ? ['bash', [abs, '--self-test']] : ['node', [abs, '--self-test']];
   const r = spawnSync(argv[0], argv[1], {
     cwd: ROOT,
     encoding: 'utf8',
-    timeout: TIMEOUT_MS,
-    maxBuffer: 64 * 1024 * 1024,
+    timeout: timeoutMs,
+    maxBuffer,
   });
   return {
     spawnError: r.error ? String(r.error.message) : null,
-    timedOut: r.signal === 'SIGTERM' && Boolean(r.error),
+    timedOut: r.error?.code === 'ETIMEDOUT',
+    timeoutMs,
     output: `${r.stdout ?? ''}\n${r.stderr ?? ''}`,
     bytes: (r.stdout ?? '').length + (r.stderr ?? '').length,
   };
+}
+
+/**
+ * Why this gate read no verdict out of one run, or null when its output can be scanned.
+ * Out of time is asked FIRST: it is also a spawn error, and `spawnSync node ETIMEDOUT`
+ * alone reads as a finding against whichever pull request was in the queue.
+ *
+ * @param {string} relPath
+ * @param {{ spawnError: string | null, timedOut: boolean, timeoutMs: number, bytes: number }} r
+ * @returns {string | null}
+ */
+export function unreadReason(relPath, r) {
+  if (r.timedOut) {
+    return (
+      `${relPath} --self-test RAN OUT OF TIME: it had ${r.timeoutMs / 1000} seconds and was stopped before it finished. ` +
+      'NOTHING was tested about its output, so this is not a finding against the pull request. ' +
+      'The fix is to make that self-test cheaper, never to skip it.'
+    );
+  }
+  if (r.spawnError) return `${relPath} --self-test could not be run: ${r.spawnError}`;
+  if (r.bytes === 0) {
+    return (
+      `${relPath} --self-test printed nothing at all, so this gate read no output from it. ` +
+      'An unread self-test is not a clean one (#4690).'
+    );
+  }
+  return null;
 }
 
 function main() {
@@ -349,14 +381,8 @@ function main() {
   const findings = [];
   for (const relPath of candidates) {
     const r = runSelfTest(relPath);
-    if (r.spawnError) refuse(`${relPath} --self-test could not be run: ${r.spawnError}`);
-    if (r.timedOut) refuse(`${relPath} --self-test did not finish within ${TIMEOUT_MS / 1000}s, so its output was never read.`);
-    if (r.bytes === 0) {
-      refuse(
-        `${relPath} --self-test printed nothing at all, so this gate read no output from it. ` +
-          'An unread self-test is not a clean one (#4690).',
-      );
-    }
+    const unread = unreadReason(relPath, r);
+    if (unread) refuse(unread);
     for (const f of scanOutput(r.output)) findings.push({ script: relPath, ...f });
   }
 
@@ -431,6 +457,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'innocent output': 4,
   'prefilter reads CODE, never prose': 5,
   'end to end on a real self-test that prints workflow-command prose': 7,
+  'a self-test that could not be read says why': 6,
   'the population is imported, never re-walked': 9,
   'the scripts/ population is declared here': 6,
 });
@@ -438,7 +465,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the registry's own size is pinned too. Adding a battery raises
 // this number; removing one is the same ⛔ deliberate edit as lowering a count.
-const SELF_TEST_BATTERY_FLOOR = 8;
+const SELF_TEST_BATTERY_FLOOR = 9;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -548,6 +575,30 @@ function selfTest() {
     // N2: the specimen must be one this gate's real sweep runs, not a file only this case reads.
     const population = collectPopulation();
     ok(population.refusal === null && population.population.includes(target), `${target} is not in the collected population, so the end-to-end case scans a script the sweep never runs`);
+  }
+
+  // ── Out of time, any other spawn error, and silence are three answers ────
+  // Real children under a short limit: a hand-built result would pin what this file
+  // believes `spawnSync` returns, which is the half that was wrong.
+  battery('a self-test that could not be read says why');
+  {
+    const target = 'scripts/ci/lane-verdict.mjs';
+    const late = runSelfTest(target, { timeoutMs: 1 });
+    ok(late.timedOut, `a run stopped by its time limit was not read as out of time (${late.spawnError})`);
+    const said = unreadReason(target, late) ?? '';
+    ok(
+      [target, '0.001 seconds', 'RAN OUT OF TIME', 'NOTHING was tested', 'not a finding against the pull request'].every((part) => said.includes(part)),
+      `an out-of-time refusal must name the script, the seconds it had, and that nothing was tested: ${said}`,
+    );
+    const flooded = runSelfTest(target, { maxBuffer: 1 });
+    ok(flooded.spawnError !== null && !flooded.timedOut, 'a run stopped for printing too much was read as out of time');
+    ok(
+      (unreadReason(target, flooded) ?? '').endsWith(`could not be run: ${flooded.spawnError}`),
+      'a spawn error that is not the time limit lost its own message',
+    );
+    const readable = { spawnError: null, timedOut: false, timeoutMs: 1, bytes: 1 };
+    ok((unreadReason(target, { ...readable, bytes: 0 }) ?? '').includes('printed nothing at all'), 'a silent self-test was not refused');
+    ok(unreadReason(target, readable) === null, 'a self-test that was read was refused');
   }
 
   // ── The population is the sibling gate's, and this file takes no walk (#15414) ──
@@ -777,7 +828,7 @@ function selfTest() {
   console.log(
     'check-self-test-workflow-commands --self-test: both measured parse rules pinned (legacy form ' +
       'anywhere in a line, current form only at line start), the innocent-output and Perl-namespace ' +
-      'cases, the comment mask in both directions, one end-to-end run of a real self-test that prints workflow-command prose, and the ' +
+      'cases, the comment mask in both directions, one end-to-end run of a real self-test that prints workflow-command prose, an out-of-time run told apart from any other unread one, and the ' +
       'imported population held against the live tree with no second walk taken here, and the '
       + 'scripts/ population this gate declares to the dispatch derivation held set-equal to that walk' +
       ` — ${declaredBatteries.length} declared batteries, ${totalCases} cases registered, every battery` +
