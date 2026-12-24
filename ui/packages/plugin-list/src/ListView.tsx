@@ -1635,6 +1635,10 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // objectstack#31893 — a 400 `INVALID_FIELD` that names the refused field.
   'list.loadErrorUnknownColumnMessage': 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
   'list.loadErrorUnknownFieldMessage': 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+  'list.loadErrorRelatedLimitTitle': 'Too many related records match',
+  'list.loadErrorRelatedLimitMessage': 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
+  'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
+  'list.loadErrorRelatedUnsupportedMessage': 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
   // Load DENIED BY THE OBJECT — the server answered 404 `OBJECT_API_DISABLED`
   // or 405 `OBJECT_API_METHOD_NOT_ALLOWED`. This is not "no records", not a
   // permission grant anyone can give, and not something a retry can change:
@@ -1959,6 +1963,25 @@ function refusedQueryField(err: unknown): string | null {
   if (e?.code !== 'INVALID_FIELD') return null;
   const field = e.details?.field;
   return typeof field === 'string' && field.trim() !== '' ? field : null;
+}
+
+/** What the server states about a related-record condition it refused (objectstack#43834). */
+type RefusedRelatedCondition =
+  | { reason: 'relation_filter_limit'; field: string; limit: number }
+  | { reason: 'relation_filter_unsupported'; field: string };
+
+/**
+ * Why the server refused a condition on a related record's field, or `null`
+ * for any other failure (objectstack#43834). Read from the answer's structured
+ * `details` only, never its sentence, as {@link refusedQueryField} does.
+ */
+function refusedRelatedCondition(err: unknown): RefusedRelatedCondition | null {
+  const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown } } | null | undefined;
+  if (e?.code !== 'INVALID_FILTER') return null;
+  const { reason, field, limit } = e.details ?? {};
+  if (typeof field !== 'string') return null;
+  if (reason === 'relation_filter_unsupported') return { reason, field };
+  return reason === 'relation_filter_limit' && typeof limit === 'number' ? { reason, field, limit } : null;
 }
 
 /**
@@ -3020,6 +3043,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // panel names it, and the column that asked for it when it is one of this
   // view's columns. `null` = not such a refusal.
   const [loadErrorRefusedField, setLoadErrorRefusedField] = React.useState<string | null>(null);
+  // objectstack#43834 — the related-record condition the server refused.
+  const [loadErrorRelated, setLoadErrorRelated] = React.useState<RefusedRelatedCondition | null>(null);
   // Start in loading state when we will fetch from a dataSource so the empty
   // state doesn't flash before the first effect runs. Inline data (schema.data
   // as an array or a `value` provider) starts as not-loading.
@@ -4473,6 +4498,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // The search path above keeps its own panel; this read is for every
     // other `INVALID_FIELD` (objectstack#31893).
     setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
+    setLoadErrorRelated(refusedRelatedCondition(err));
   };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
@@ -7572,6 +7598,24 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     return t('list.loadErrorUnknownFieldMessage', { field: loadErrorRefusedField, object: objectName });
   })();
+  // objectstack#43834 — a refused related-record condition says which reference
+  // field to narrow, by its label. The filter bar above stays usable. A field
+  // that no condition of this list crosses (a deeper hop's), or one the reader
+  // is not offered, is not named: the general panel stands.
+  const relatedRefusalCopy = (() => {
+    if (!loadErrorRelated || !relatedConditions.lookups.has(loadErrorRelated.field)) return null;
+    const lookup = ownFilterFields.find((f) => f.value === loadErrorRelated.field)?.label;
+    if (!lookup) return null;
+    return loadErrorRelated.reason === 'relation_filter_limit'
+      ? {
+          title: t('list.loadErrorRelatedLimitTitle'),
+          message: t('list.loadErrorRelatedLimitMessage', { lookup, limit: loadErrorRelated.limit.toLocaleString(displayLocale) }),
+        }
+      : {
+          title: t('list.loadErrorRelatedUnsupportedTitle'),
+          message: t('list.loadErrorRelatedUnsupportedMessage', { lookup }),
+        };
+  })();
   const compactPosture = compact && paginate && surfaceDrawsFetchedRows;
   const compactTitle = compactPosture
     ? (resolveInlineI18nLabel(schema.label, displayLocale)
@@ -9151,7 +9195,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               ? <AlertTriangle className="h-12 w-12 text-destructive/60" />
               : <ShieldAlert className="h-12 w-12 text-destructive/60" />}
             iconWrapperClassName="mb-3"
-            title={t(
+            title={relatedRefusalCopy ? relatedRefusalCopy.title : t(
               loadErrorKind === 'api-disabled' ? 'list.loadErrorApiDisabledTitle'
                 : loadErrorKind === 'forbidden' ? 'list.loadErrorForbiddenTitle'
                   : loadErrorKind === 'unauthorized' ? 'list.loadErrorUnauthorizedTitle'
@@ -9165,6 +9209,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // verdict) is quoted, with its code below — the network sentence is
             // only for a request that got no answer (objectstack#29704).
             message={loadErrorIsSearchRefusal ? loadError
+              : relatedRefusalCopy ? relatedRefusalCopy.message
               : loadErrorKind === 'rejected' && refusedFieldCopy ? refusedFieldCopy
               : loadErrorKind === 'network' && loadErrorAnswer ? loadErrorAnswer.message
               : t(
@@ -9189,12 +9234,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 {loadErrorAnswer.code}
               </code>
             ) : null}
-            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' ? null : (
+            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || relatedRefusalCopy ? null : (
               // No Retry for an `enable`-block denial or a permission refusal
               // (403). Neither verdict is one a retry can change (the first is
               // a pure function of the object's metadata, the second a grant
               // only an administrator can give), so every retry re-fetches the
-              // identical refusal — offering the button is the same wrong
+              // identical refusal (as it does for a refused related-record
+              // condition, objectstack#43834) — offering the button is the same wrong
               // advice as "check your connection", just spelled as a control.
               // A transient failure (network, 5xx) keeps it.
               <Button

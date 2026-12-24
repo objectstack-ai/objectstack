@@ -317,6 +317,8 @@ export interface RelatedConditions {
   loading: ReadonlySet<string>;
   /** The words for a field no condition can name any more. */
   goneLabel: string;
+  /** The reference fields the held conditions cross: what a refusal of one is about. */
+  lookups: ReadonlySet<string>;
 }
 
 /**
@@ -348,6 +350,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     ...(filters.conditions ?? []).map((c) => c.field).filter((name) => relationPathOf(name)),
   ])]);
   const held = React.useMemo(() => JSON.parse(heldKey) as string[], [heldKey]);
+  const lookups = React.useMemo(() => new Set(held.map((path) => relationPathOf(path)!.lookup)), [held]);
   const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: held });
 
   const choices = useRelatedFieldChoices({
@@ -403,7 +406,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
     ...offered.filter(([, list]) => list.some(([name]) => offeredColumn(name)?.status === 'pending')).map(([lookup]) => lookup),
   ]);
   const loading = React.useMemo(() => new Set(JSON.parse(loadingKey) as string[]), [loadingKey]);
-  return { scope, sources, loading, goneLabel: t('listConditions.related.gone') };
+  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups };
 }
 
 /**
@@ -416,7 +419,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
 export function withRelatedConditionFields<T extends ConditionField>(
   own: ReadonlyArray<T>,
   candidates: ReadonlyArray<ConditionField>,
-  { sources, loading, goneLabel }: Omit<RelatedConditions, 'scope'>,
+  { sources, loading, goneLabel }: Pick<RelatedConditions, 'sources' | 'loading' | 'goneLabel'>,
   toField: (source: RelatedConditionSource) => T,
 ): T[] {
   if (sources.length === 0 && loading.size === 0) return [...own];
