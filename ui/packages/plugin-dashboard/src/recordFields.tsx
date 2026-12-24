@@ -299,6 +299,8 @@ export interface FieldMeta {
    * and only with it: they cap the places its unit is drawn at.
    */
   scale?: number;
+  /** A quantity's declared digit grouping, copied beside {@link unitConfig} and only with it. */
+  useGrouping?: boolean;
   /**
    * The field def's declared upper bound, which on a `percent` field is its
    * STORAGE statement: the spec's `percentScaleOf` reads a fraction unless
@@ -419,7 +421,11 @@ export function buildFieldMeta(params: BuildFieldMetaParams): FieldMeta {
     format: overrides.format ?? meta?.format,
     currency: overrides.currency ?? resolveFieldCurrency(meta),
     ...(recordCurrencyField(meta) !== undefined && { currencyConfig: meta.currencyConfig }),
-    ...(declaresQuantityUnit(meta) && { unitConfig: meta.unitConfig, scale: meta.scale }),
+    ...(declaresQuantityUnit(meta) && {
+      unitConfig: meta.unitConfig,
+      scale: meta.scale,
+      useGrouping: meta.useGrouping,
+    }),
     // The storage statement of a `percent` field (objectui#11475), from the
     // schema def only — see `FieldMeta.max`.
     ...(typeof meta?.max === 'number' && { max: meta.max }),

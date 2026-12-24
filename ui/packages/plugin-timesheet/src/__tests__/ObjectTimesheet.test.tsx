@@ -479,4 +479,13 @@ describe('ObjectTimesheet: a unit in a row heading (objectstack#44732)', () => {
   it('a unit code the quantity points at reads by its name', async () => {
     expect(await headings(['project', 'pack_unit'], [entry('r1', 4, 'BOX', 'org_a')])).toEqual([['Apollo', 'Box of 12']]);
   });
+
+  it('"Add row" opens the unit picker for a field a quantity points at', async () => {
+    await headings(['project', 'pack_unit'], [entry('r1', 4, 'BOX', 'org_a')]);
+    fireEvent.click(screen.getByTestId('timesheet-add-row'));
+    const dialog = within(await screen.findByTestId('timesheet-add-row-dialog'));
+    fireEvent.click(await dialog.findByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: /kilogram/ }));
+    expect(dialog.getByRole('combobox').textContent).toContain('kilogram');
+  });
 });

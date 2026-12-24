@@ -348,22 +348,39 @@ describe('a candidate quantity shows its unit on both surfaces (objectstack#4473
     );
   });
 
-  it("the dropdown's option preview", async () => {
-    const dataSource = source();
+  const openOptions = async (dataSource: ReturnType<typeof source>, lookupColumns: string[]) => {
     render(
       <SchemaRendererContext.Provider value={{ dataSource } as any}>
         <LookupField
           value={undefined}
           onChange={() => {}}
           dataSource={dataSource as any}
-          field={{ reference: 'material', displayField: 'name', lookupColumns: ['name', 'weight', 'pieces'] } as never}
+          field={{ reference: 'material', displayField: 'name', lookupColumns } as never}
         />
       </SchemaRendererContext.Provider>,
     );
     await act(async () => {
       fireEvent.click(screen.getByTestId('lookup-trigger'));
     });
+  };
+
+  it("the dropdown's option preview", async () => {
+    const dataSource = source();
+    await openOptions(dataSource, ['name', 'weight', 'pieces']);
     await waitFor(() => expect(cells('[data-lookup-preview="weight"]')).toEqual(WEIGHTS));
     expect(new Set(readsOf(dataSource))).toEqual(new Set([undefined]));
+  });
+
+  it('the option preview says the unit once: beside its quantity, and by itself where there is no quantity', async () => {
+    const rows = [
+      { id: 'm1', name: 'Tea', weight: 500, weight_unit: 'GRM', pieces: 3, organization_id: 'org_a' },
+      { id: 'm2', name: 'Empty', weight: null, weight_unit: 'KGM', pieces: 3, organization_id: 'org_a' },
+    ];
+    const dataSource = source();
+    dataSource.find.mockImplementation(async (object: string) => ({
+      data: object === 'material' ? (rows as never) : object === 'sys_unit' ? UNITS : [], total: rows.length,
+    }));
+    await openOptions(dataSource, ['name', 'weight_unit', 'weight', 'pieces']);
+    await waitFor(() => expect(cells('[data-lookup-preview]')).toEqual(['500.00 gram', '3', 'kilogram', '3']));
   });
 });

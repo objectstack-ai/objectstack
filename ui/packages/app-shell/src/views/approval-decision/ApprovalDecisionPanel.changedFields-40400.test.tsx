@@ -40,6 +40,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 
 import { AdapterCtx, MetadataCtx, RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
+import { ChangedFieldLine } from './ChangedFields';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 
 const QUOTE = {
@@ -175,7 +176,7 @@ describe('a quantity on the request page shows its unit (objectstack#44732)', ()
   const submitted = { id: 'm_1', name: 'Cups', weight: 4, weight_unit: 'BOX', pieces: 3, organization_id: 'org_a' };
   const read = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\u00a0/g, ' ');
 
-  it('each value in the unit of its own row', async () => {
+  const mountMaterial = (request: Record<string, unknown>) => {
     const units = [
       { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
       { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
@@ -186,31 +187,66 @@ describe('a quantity on the request page shows its unit (objectstack#44732)', ()
       find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? units : [] })),
     };
     const metadata = { objects: [MATERIAL], getItem: async () => MATERIAL };
-    const request = {
-      ...BASE, object_name: 'material', record_id: 'm_1', payload: submitted, opening_reading: submitted,
-      prior_values: { weight: 500, weight_unit: 'GRM', pieces: 2 },
-    };
     render(
       <MetadataCtx.Provider value={metadata as never}>
         <AdapterCtx.Provider value={dataSource as never}>
           <SchemaRendererProvider dataSource={dataSource as never}>
-            <RecordContextProvider objectName="sys_approval_request" recordId="areq_1" data={request}>
+            <RecordContextProvider
+              objectName="sys_approval_request"
+              recordId="areq_1"
+              data={{ ...BASE, object_name: 'material', record_id: 'm_1', ...request }}
+            >
               <ApprovalDecisionRenderer />
+              <ChangedFieldLine request={{ object_name: 'material', ...request }} />
             </RecordContextProvider>
           </SchemaRendererProvider>
         </AdapterCtx.Provider>
       </MetadataCtx.Provider>,
     );
+  };
+  const sides = (el: Element | null) => [
+    read(el?.querySelector('[data-changed-before]')).replace(/^Before: /, ''),
+    read(el?.querySelector('[data-changed-requested]')).replace(/^Requested: /, ''),
+  ];
+
+  it('each value in the unit of its own row', async () => {
+    mountMaterial({
+      payload: submitted, opening_reading: submitted,
+      prior_values: { weight: 500, weight_unit: 'GRM', pieces: 2 },
+    });
     const card = await screen.findByTestId('changed-fields');
-    const change = (key: string) => [
-      read(rowOf(card, key).querySelector('[data-changed-before]')).replace(/^Before: /, ''),
-      read(rowOf(card, key).querySelector('[data-changed-requested]')).replace(/^Requested: /, ''),
-    ];
+    const change = (key: string) => sides(rowOf(card, key));
     await waitFor(() => expect(change('weight')).toEqual(['500 gram', '4 Box of 12']));
     expect(change('weight_unit')).toEqual(['gram', 'Box of 12']);
     expect(change('pieces')).toEqual(['2', '3']);
     const snapshot = screen.getByTestId('submitted-record');
     await waitFor(() => expect(read(snapshot)).toContain('Current value:9 kilogram'));
     expect(read(snapshot)).toContain('4 Box of 12');
+  });
+
+  // The save asked for 600 gram; a step before this request rewrote it to 0.6 kilogram.
+  const saved = { ...submitted, weight: 600, weight_unit: 'GRM' };
+  const { weight_unit: _unit, ...savedWithoutUnit } = saved;
+  it.each([
+    ['the unit the save left alone', { payload: saved, prior_values: { weight: 500 } }, '500 gram'],
+    ['no unit where the submitted record does not say it', { payload: savedWithoutUnit, prior_values: { weight: 500 } }, '500'],
+    ['no unit where it was blank before the save', { payload: saved, prior_values: { weight: 500, weight_unit: null } }, '500'],
+  ])('an old value never takes the unit a later step wrote: %s', async (_case, request, before) => {
+    mountMaterial({ ...request, opening_reading: { ...submitted, weight: 0.6, weight_unit: 'KGM' } });
+    const card = await screen.findByTestId('changed-fields');
+    await waitFor(() => expect(sides(rowOf(card, 'weight'))).toEqual([before, '0.6 kilogram']));
+    // The inbox row says the same.
+    await waitFor(() => expect(sides(screen.getByTestId('inbox-changed-field'))).toEqual([before, '0.6 kilogram']));
+  });
+
+  it('a reader who may not read the unit field sees both numbers alone', async () => {
+    DENIED.add('material.weight_unit');
+    try {
+      mountMaterial({ payload: saved, opening_reading: saved, prior_values: { weight: 500, weight_unit: 'KGM' } });
+      const card = await screen.findByTestId('changed-fields');
+      expect(sides(rowOf(card, 'weight'))).toEqual(['500', '600']);
+    } finally {
+      DENIED.delete('material.weight_unit');
+    }
   });
 });

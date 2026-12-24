@@ -56,7 +56,7 @@ import { ArrowRight } from 'lucide-react';
 import { changedFieldsOf, type ChangedField, type ChangedFieldsSource } from './changedFieldsPlan.js';
 import { FieldFace, isBlank, servedValueText } from './submittedFieldFace.js';
 import type { SubmittedRecordModel } from './SubmittedRecord.js';
-import type { FieldDef, FieldDefs } from './submittedRecordPlan.js';
+import { submittedValues, type FieldDef, type FieldDefs } from './submittedRecordPlan.js';
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -93,12 +93,21 @@ function ChangedValue({ objectName, fields, fieldKey, value, record }: {
   );
 }
 
-/** The two rows a changed value is judged against: the record before, and as requested. */
-function rowsOf(request: ChangedFieldsSource, snapshot: Record<string, unknown>) {
+/**
+ * The record the prior values are judged against: the run's submitted record
+ * (`payload`) with those values put back. The save that started the approval
+ * produced `payload`, so a field `prior_values` does not name held the same
+ * value before it. A quantity's unit is read off this row.
+ *
+ * ⛔ Never filled from `requested`, the record as this request opened: a step in
+ * between may have rewritten the unit, and the old number would take the new
+ * one. Only fields `requested` holds are kept, so a field this reader may not
+ * read is in neither row, and a number whose unit is unknown stands alone.
+ */
+function recordBefore(request: ChangedFieldsSource, requested: Record<string, unknown>): Record<string, unknown> {
+  const payload = isPlainObject(request.payload) ? request.payload : {};
   const prior = isPlainObject(request.prior_values) ? request.prior_values : {};
-  const opening = isPlainObject(request.opening_reading) ? request.opening_reading : {};
-  const requested = { ...snapshot, ...opening };
-  return { before: { ...requested, ...prior }, requested };
+  return Object.fromEntries(Object.entries({ ...payload, ...prior }).filter(([key]) => key in requested));
 }
 
 /**
@@ -128,7 +137,9 @@ export function ChangedFieldsCard({ model, request, className }: {
 
   const tr = (key: string, defaultValue: string) => String(t(`approvalsInbox.${key}`, { defaultValue }));
   const fields = model.face === 'declared' ? model.objectDef.fields : null;
-  const { before, requested } = rowsOf(request, model.snapshot);
+  // The model's snapshot is the record as this request opened, over the submitted one.
+  const requested = model.snapshot;
+  const before = recordBefore(request, requested);
   const labelOf = (key: string) => {
     const declared = model.objectDef.fields[key]?.label;
     const fallback = typeof declared === 'string' && declared !== '' ? declared : key;
@@ -227,8 +238,8 @@ export function ChangedFieldLine({ request, className }: {
   const served = typeof labels[first.key] === 'string' && labels[first.key] !== '' ? String(labels[first.key]) : first.key;
   const declared = def?.[first.key]?.label;
   const label = def ? fieldLabel(objectName, first.key, typeof declared === 'string' && declared !== '' ? declared : served) : served;
-  const snapshot = isPlainObject(request.payload) ? request.payload : {};
-  const { before, requested } = rowsOf(request, snapshot);
+  const requested = submittedValues(isPlainObject(request.payload) ? request.payload : {}, request.opening_reading);
+  const before = recordBefore(request, requested);
   const more = changed.length - 1;
   return (
     <span

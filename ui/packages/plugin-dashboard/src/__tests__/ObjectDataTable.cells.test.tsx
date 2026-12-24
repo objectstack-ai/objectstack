@@ -175,20 +175,20 @@ describe('ObjectDataTable type-aware cells', () => {
  * own unit, and a plain number stays a plain number.
  */
 describe('ObjectDataTable: a quantity column (objectstack#44732)', () => {
-  it("draws each row's own unit", async () => {
-    const quantity = { type: 'number', label: 'Weight', scale: 2, unitConfig: { unitMode: 'record', unitField: 'weight_unit' } };
+  it("draws each row's own unit, groups as the field says, and the unit column reads by its name", async () => {
+    const quantity = { type: 'number', label: 'Weight', scale: 2, useGrouping: false, unitConfig: { unitMode: 'record', unitField: 'weight_unit' } };
     const ds = makeDataSource(
       [
-        { weight: 500, weight_unit: 'GRM', pieces: 3 },
+        { weight: 5000, weight_unit: 'GRM', pieces: 3 },
         { weight: 6.8, weight_unit: 'KGM', pieces: 3 },
         { weight: 7, pieces: 3 },
       ],
       { fields: { weight: quantity, weight_unit: { type: 'text', label: 'Unit' }, pieces: { type: 'number', label: 'Pieces' } } },
     );
-    render(<ObjectDataTable schema={{ type: 'object-data-table', objectName: 'material', columns: ['weight', 'pieces'] } as any} dataSource={ds} />);
+    render(<ObjectDataTable schema={{ type: 'object-data-table', objectName: 'material', columns: ['weight', 'weight_unit', 'pieces'] } as any} dataSource={ds} />);
     await waitFor(() =>
       expect([...document.querySelectorAll('tbody td')].map((td) => (td.textContent ?? '').replace(/\u00a0/g, ' '))).toEqual([
-        '500.00 gram', '3', '6.80 kilogram', '3', '7.00', '3',
+        '5000.00 gram', 'gram', '3', '6.80 kilogram', 'kilogram', '3', '7.00', '', '3',
       ]),
     );
   });
