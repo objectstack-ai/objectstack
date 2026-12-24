@@ -124,7 +124,7 @@ describe('console pages under zh (objectui#13460, second pass)', () => {
     expect(container.textContent).not.toMatch(LEAK);
   });
 
-  it('Audit Log: every column header of the entries table, the IP one included', async () => {
+  it('Audit Log: every column header of the entries table, and the address label under the actor', async () => {
     // One entry, so the table (and its header row) is drawn instead of the empty state.
     vi.stubGlobal(
       'fetch',
@@ -136,8 +136,10 @@ describe('console pages under zh (objectui#13460, second pass)', () => {
     page(<AuditLogPage />, 'zh');
     expect(await screen.findByText('10.0.0.1')).toBeTruthy();
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers).toContain(zhAudit.ipAddress);
-    expect(headers).not.toContain('IP');
+    expect(headers).toContain(zhAudit.actor);
+    expect(headers).not.toContain('Actor');
+    // The address has no column (objectstack#44759): it sits under the actor, named by the same key.
+    expect(screen.getByTestId('audit-row-address').title).toBe(zhAudit.ipAddress);
   });
 
   it('Flow Runs: the cards, and the sentences that name another control by its zh label', async () => {

@@ -504,6 +504,15 @@ const RECHARTS_TICK_SIZE = 6;
  */
 const AXIS_TICK_STYLE = { fill: 'hsl(var(--muted-foreground))' };
 
+/**
+ * Line and gap colours for the marks whose Recharts default is a literal.
+ * Undeclared, a grid is stroked `#ccc` and a pie or funnel segment `#fff`,
+ * which are the brightest things on a dark theme's card. A segment's stroke
+ * reads as the gap between segments, so it is the surface the chart sits on.
+ */
+const GRID_STROKE = 'hsl(var(--border))';
+const SEGMENT_GAP_STROKE = 'hsl(var(--card))';
+
 /** The axis tick text's font size: `ChartContainer`'s `text-xs`. */
 const AXIS_TICK_FONT_PX = 12;
 
@@ -2864,6 +2873,7 @@ function AdvancedChartImplInner({
   const gridProps = {
     vertical: xAxisSpec?.showGridLines === true,
     horizontal: showYGrid,
+    stroke: GRID_STROKE,
   };
 
   // Spec `xAxis.position` — which side the category axis sits on, or the side
@@ -3136,6 +3146,7 @@ function AdvancedChartImplInner({
             dataKey={pieDataKey}
             nameKey={xAxisKey || 'name'}
             innerRadius={innerRadius}
+            stroke={SEGMENT_GAP_STROKE}
             strokeWidth={5}
             paddingAngle={2}
             outerRadius="85%"
@@ -3237,6 +3248,7 @@ function AdvancedChartImplInner({
             dataKey={dataKey}
             data={funnelData}
             nameKey={xAxisKey}
+            stroke={SEGMENT_GAP_STROKE}
             {...animProps}
             {...funnelClickProps}
           >
@@ -3535,7 +3547,7 @@ function AdvancedChartImplInner({
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
         <RadarChart key={seriesOrderKey} data={data}>
-          <PolarGrid />
+          <PolarGrid stroke={GRID_STROKE} />
           <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
           <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />

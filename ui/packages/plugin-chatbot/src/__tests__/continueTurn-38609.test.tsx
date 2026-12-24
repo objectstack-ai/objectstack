@@ -26,10 +26,12 @@
  *   the hook offers no resume and no Continue is drawn.
  * - A restored answer keeps its turn end through API mode's store rebuild, so
  *   Continue survives a refresh.
+ * - The text a resume adds starts a paragraph of its own, and an answer it was
+ *   added to stays unfolded when the stream ends (objectstack#44703).
  */
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TURN_END_PART_TYPE } from '@objectstack/spec/ai';
 import { ChatbotEnhanced, type ChatbotEnhancedMessage } from '../ChatbotEnhanced';
@@ -319,5 +321,94 @@ describe('Continue through the chat runtime (objectstack#38609)', () => {
     expect(sent.messageId).toBe('a1');
     await waitFor(() => expect(screen.getAllByText(/The other two exclude contractors\./)).toHaveLength(1));
     expect(screen.getAllByText(/Marked it as won\./)).toHaveLength(1);
+  });
+});
+
+describe('the text Continue adds (objectstack#44703)', () => {
+  const OLD = 'Two policies are still unread. **I cannot tell yet.**';
+  const NEW = '**Contractors are covered** by three of the five.';
+  const done = { ...END, reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 1 };
+  const chart = { type: 'data-chart', id: 'c1', data: { chartType: 'bar', data: [{ x: 'a', y: 1 }], xAxisKey: 'x', series: [{ dataKey: 'y' }] } };
+  const text = (value: string) => ({ type: 'text', text: value });
+  const end = (data: unknown) => ({ type: TURN_END_PART_TYPE, data });
+  const map = (...parts: unknown[]) => uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts } as never);
+
+  it('starts a paragraph of its own, and marks the answer as continued', () => {
+    const message = map(text(OLD), end(END), { type: 'step-start' }, text(NEW), end(done));
+    expect(message.content).toBe(`${OLD}\n\n${NEW}`);
+    expect(message.content).not.toContain('****');
+    expect(message.continued).toBe(true);
+    // Through the seam the renderers read, too.
+    expect(toRuntimeMessages([message])[0]!.continued).toBe(true);
+  });
+
+  it('separates every resume, and only its first text', () => {
+    const message = map(text('One.'), end(END), text('Two, '), text('still two.'), end({ ...END, resumesLeft: 1 }), text('Three.'), end(done));
+    expect(message.content).toBe('One.\n\nTwo, still two.\n\nThree.');
+  });
+
+  it('keeps a chart at its place in the joined text, on either side of the resume', () => {
+    const message = map(text(OLD), end(END), chart, text(NEW), { ...chart, id: 'c2' }, end(done));
+    expect(message.charts?.map((c) => c.textOffset)).toEqual([OLD.length, message.content.length]);
+  });
+
+  it('CONTROL: parts that no resume separates join as they came', () => {
+    const plain = map(text('An answer '), { type: 'step-start' }, text('in two parts.'), end(done));
+    expect(plain.content).toBe('An answer in two parts.');
+    expect(plain).not.toHaveProperty('continued');
+    // An end that offered no Continue is carried on by no resume.
+    const closed = map(text('An answer '), end(done), text('in two parts.'));
+    expect(closed.content).toBe('An answer in two parts.');
+    expect(closed).not.toHaveProperty('continued');
+  });
+
+  it('CONTROL: a resume that has added no text yet, or carries on an empty answer, changes nothing', () => {
+    const waiting = map(text(OLD), end(END), text(''));
+    expect(waiting.content).toBe(OLD);
+    expect(waiting).not.toHaveProperty('continued');
+    const empty = map(end(END), text(NEW), end(done));
+    expect(empty.content).toBe(NEW);
+    expect(empty).not.toHaveProperty('continued');
+  });
+
+  describe('on an answer taller than two viewports', () => {
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.hasAttribute('data-chat-answer-body') ? 6000 : 0;
+        },
+      });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+      if (height) Object.defineProperty(Element.prototype, 'scrollHeight', height);
+    });
+    const drawn = () => document.querySelector('[data-chat-answer]')!;
+
+    it('is on screen when the stream ends, in its own paragraph, and the reader can still fold the answer', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => resumedStream('a1')));
+      render(<Host />);
+      // CONTROL: before Continue the long answer is folded as ever.
+      await waitFor(() => expect(drawn()).toHaveAttribute('data-folded', 'true'));
+
+      // A fold the reader chose before pressing Continue does not hide the new text either.
+      fireEvent.click(screen.getByRole('button', { name: 'Show full answer' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse' }));
+      expect(drawn()).toHaveAttribute('data-folded', 'true');
+
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('continue-turn-button'));
+      });
+      const added = await screen.findByText(/^\s*The other two exclude contractors\.$/);
+      await waitFor(() => expect(screen.queryByTestId('continue-turn')).toBeNull());
+      const collapse = await screen.findByRole('button', { name: 'Collapse' });
+      expect(drawn()).not.toHaveAttribute('data-folded');
+      expect(added.closest('p')).not.toBe(screen.getByText(TEXT).closest('p'));
+
+      fireEvent.click(collapse);
+      expect(drawn()).toHaveAttribute('data-folded', 'true');
+    });
   });
 });

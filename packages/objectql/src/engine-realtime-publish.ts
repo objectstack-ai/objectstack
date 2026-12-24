@@ -71,6 +71,7 @@ import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 // [#27884] The one row of capability-gated stored metadata types — the row the
 // `/meta` type gate and the engine's stored-row read gate read.
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
+import { stripSearchCompanion } from './search-companion.js';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
 import type { ObjectQL } from './engine.js';
 
@@ -179,7 +180,8 @@ function redactEventMetadataBody(
  * generic-data-path non-exposure rules — credential-class fields MASKED,
  * `internal: true` fields OMITTED — by the ONE helper every external write
  * response already goes through (`omitInternalFieldsFromWriteResponse`,
- * `@objectstack/core`). ⛔ Never a second copy of that rule here.
+ * `@objectstack/core`). ⛔ Never a second copy of that rule here. The search
+ * companion column (`__search`) is left out as well, as it is from every answer.
  *
  * The event is an external exit of the write: its subscribers (outbound
  * deliveries, search indexes, flows that snapshot the record) store or forward
@@ -198,6 +200,7 @@ function projectEventRecordBody(
   if (body === undefined) return body;
   const copy = { ...body };
   omitInternalFieldsFromWriteResponse(schema, copy);
+  stripSearchCompanion(copy);
   return copy;
 }
 

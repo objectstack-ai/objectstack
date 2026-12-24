@@ -523,7 +523,9 @@ export class SuspendedRunsModule {
     }
 
     /** {@link SuspendedRunsModule.loadSuspendedRun} without the degradation: a store read failure
-     *  THROWS instead of reading as "no such run".
+     *  THROWS instead of reading as "no such run". So does a failed read of the
+     *  history of a run held in memory only: such a run is served only when its
+     *  history can be read and does not say that it has ended.
      *
      *  [#13617] STORE-AUTHORITATIVE. When a {@link SuspendedRunStore} is
      *  configured, the store answers and {@link SuspendedRunsModule.suspendedRuns} answers only for
