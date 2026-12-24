@@ -489,8 +489,9 @@ export async function resolvePredicateRelated(
 ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
   const unbound = () => undefined;
   // ⛔ A referential FK clear resolves NOTHING. `cascadeDeleteRelations`
-  // stamps `__referentialFieldClear` on its cleanup UPDATE, and plugin-security
-  // exempts an update carrying it from its object-level CRUD check — so the
+  // stamps `__referentialFieldClear` on the context of its cleanup UPDATE, and
+  // plugin-security asks no right on the referencing object for that one write
+  // (it reads `OperationContext.referentialClear`, never this key) — so the
   // cleanup reaches this seam for a deleter holding no grant on the
   // referencing object, and a system read here would let a traversing rule's
   // verdict decide their delete: one bit of a related record they cannot

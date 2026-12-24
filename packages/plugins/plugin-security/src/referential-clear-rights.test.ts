@@ -127,6 +127,11 @@ async function boot(sets: PermissionSet[], before?: (engine: ObjectQL) => void, 
 
 /** The agent's own ceiling: more than the person it acts for holds. */
 const AGENT_SET = grants({ rcr_target: FULL, rcr_holder: FULL, rcr_vault: FULL }, 'rcr_agent');
+/** Every right on a target of their own, no read of another's, and nothing on a holder. */
+const OWN_TARGETS = {
+  ...grants({ rcr_target: { ...OWN, allowDelete: true, allowRestoreOwnDeleted: true } }),
+  rowLevelSecurity: [{ name: 'own_targets', object: 'rcr_target', operation: 'all', using: 'owner_id = current_user.id' }],
+} as unknown as PermissionSet;
 const person = { userId: PERSON, tenantId: ORG, positions: [], permissions: [] };
 const agent = { userId: AGENT, tenantId: ORG, positions: [], permissions: [AGENT_SET.name], onBehalfOf: { userId: PERSON } };
 
@@ -163,6 +168,39 @@ describe('the clear itself needs no edit right on the holder', () => {
     expect(await h.update('rcr_holder', { id: holder.id, note: 'x' }, agent)).toMatchObject({ code: 'PERMISSION_DENIED' });
     expect(await h.delete(t.id, agent)).toBe(null);
     expect((await h.row('rcr_holder', holder.id)).target).toBe(null);
+  });
+});
+
+describe('a link that holds several records, for a person who can read neither the holder nor the other record', () => {
+  const several = async () => {
+    const h = await boot([OWN_TARGETS], undefined, [BIN]);
+    const mine = await h.seed('rcr_target', { owner_id: PERSON });
+    const [kept, third] = [await h.seed('rcr_target', { owner_id: OTHER }), await h.seed('rcr_target', { owner_id: OTHER })];
+    const holder = await h.seed('rcr_holder', { targets: [mine.id, kept.id], owner_id: OTHER });
+    // The premise: of the three targets, the person reads their own.
+    expect(await h.engine.find('rcr_target', { context: person } as never)).toMatchObject([{ id: mine.id }]);
+    return { h, mine, kept, third, targets: async () => [...(await h.row('rcr_holder', holder.id)).targets].sort() };
+  };
+
+  it('the delete passes, and the other record stays linked', async () => {
+    const { h, mine, kept, targets } = await several();
+    expect(await h.delete(mine.id, person)).toBe(null);
+    expect(await targets()).toEqual([kept.id]);
+  });
+
+  it('the restore passes, and both records are linked again', async () => {
+    const { h, mine, kept, targets } = await several();
+    expect(await h.delete(mine.id, person)).toBe(null);
+    const [entry] = await h.rows('sys_recycle_bin');
+    expect(await h.restore(String(entry.id), person)).toBe(null);
+    expect(await targets()).toEqual([mine.id, kept.id].sort());
+  });
+
+  it('a record the link did not hold is checked, as on every update', async () => {
+    const { h, mine, kept, third, targets } = await several();
+    h.onHolder((c) => { c.input.data.targets = [kept.id, third.id]; });
+    expect(await h.delete(mine.id, person)).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ code: 'reference_not_found', value: third.id }] });
+    expect(await targets()).toEqual([mine.id, kept.id].sort());
   });
 });
 

@@ -46,7 +46,7 @@ import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
-import { referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
@@ -1928,7 +1928,8 @@ export class UpdateFacet {
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
                const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema, hookContext.input.data as Record<string, unknown>,
+                 updateSchema,
+                 referencesBesideStoredMembers(hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field),
                  opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
                  async () => [priorRecord],
                );
