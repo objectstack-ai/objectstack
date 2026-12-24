@@ -31,7 +31,7 @@ import { HANDOFF_VERIFIED_PARAM } from './handoffRedirect';
 const AUTH_BASE = `${import.meta.env.VITE_SERVER_URL || ''}/api/v1/auth`;
 
 export function VerifyEmailPage() {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const [params] = useSearchParams();
   const token = params.get('token');
   // The server's landing for a hand-off sign-in's mail: it verified already.
@@ -77,16 +77,21 @@ export function VerifyEmailPage() {
         const res = await fetch(`${AUTH_BASE}/verify-email?${query}`, {
           method: 'GET',
           credentials: 'include',
+          // The server words a refusal in the language this states; unset, the
+          // browser would state its own, not the console's.
+          headers: { 'Accept-Language': language },
         });
         const data = (await res.json().catch(() => null)) as {
           status?: unknown;
           message?: unknown;
+          userMessage?: unknown;
           twoFactorRedirect?: unknown;
         } | null;
         const verifiedPendingSecondFactor = res.ok && data?.twoFactorRedirect === true;
         if (!res.ok || (data?.status !== true && !verifiedPendingSecondFactor)) {
-          const serverMessage =
-            !res.ok && typeof data?.message === 'string' ? data.message : '';
+          const serverMessage = res.ok
+            ? undefined
+            : [data?.userMessage, data?.message].find((text): text is string => typeof text === 'string');
           throw new Error(
             serverMessage || (res.ok ? '' : `Verification failed: ${res.status}`),
           );
@@ -108,7 +113,7 @@ export function VerifyEmailPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, t, handoffLanding, serverError]);
+  }, [token, t, language, handoffLanding, serverError]);
 
   return (
     <AuthLayout>

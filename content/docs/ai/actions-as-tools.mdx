@@ -20,16 +20,16 @@ is connected is listed with `unavailable` (see below). No cloud service and no O
 runtime are required.
 
 <Callout type="warn">
-**Action bodies run as trusted code (#2849).** Unlike the object CRUD tools —
+**Action bodies run as trusted code.** Unlike the object CRUD tools —
 where every read/write is bounded by the caller's row-level security — a
 `script`/`body` action's handler executes with the app's **full data
 authority**: its internal `engine.insert/update/delete/find` calls carry no
 caller context, so they bypass RLS/FLS (the SECURITY-DEFINER model many actions
 rely on for cross-object writes like convert-lead). The boundary is therefore at
 **invoke time**, not inside the body: `ai.exposed` (author opt-in) +
-`requiredPermissions` (ADR-0066) decide what an agent may trigger. Expose an
+`requiredPermissions` decide what an agent may trigger. Expose an
 action to AI only when its body is safe to run on behalf of anyone the gate lets
-through. Flow actions differ — they honour the flow's `runAs` (ADR-0049) with
+through. Flow actions differ — they honour the flow's `runAs` with
 the caller's identity forwarded.
 </Callout>
 
@@ -120,7 +120,7 @@ action is an opt-in too, and it needs no flag, unless the action is on a system
 object (`sys_*`). An action with neither is
 invisible to agents and fail-closed at invocation, even for a caller who holds
 every required capability — because the body runs trusted, author opt-in, not a
-data-layer backstop, is the boundary (#2849).
+data-layer backstop, is the boundary.
 </Callout>
 
 ## What gets exposed
@@ -133,7 +133,7 @@ not edit, is listed with `unavailable`, as above; a refusal that depends on the
 record is answered by the run). An action on a system object
 (`sys_*`) is offered only on its own `ai.exposed: true` — the object's name is
 not a second opt-in to clear, and no deployment switch opens one that is not
-flagged — and then runs behind every gate below, as on any other object (#27681).
+flagged — and then runs behind every gate below, as on any other object.
 The stored-metadata tables (`sys_metadata`, `sys_metadata_history`) are the one
 exception: their actions stay refused even when flagged; read and change those
 through the metadata API.
@@ -147,8 +147,8 @@ through the metadata API.
 Console-only types (`url`, `modal`, `form`) are always skipped.
 
 Two gates are single-sourced with the REST route and applied at invoke time: the
-`ai.exposed` opt-in (#2849) and an action's declared `requiredPermissions`
-(ADR-0066), enforced as the caller — so `list_actions` hides, and `run_action`
+`ai.exposed` opt-in and an action's declared `requiredPermissions`,
+enforced as the caller — so `list_actions` hides, and `run_action`
 refuses, anything the author did not expose to AI or the user could not invoke
 through the API. Destructive actions (`mode: 'delete'` or `variant: 'danger'`,
 or `ai.requiresConfirmation: true`) are reported with
@@ -322,7 +322,7 @@ Two different boundaries apply, and it matters which:
   and needs no separate "agent permission" surface.
 - **Business actions** are gated at **invoke time**, then run trusted. The
   caller context decides *whether* an action fires and which record it loads, but
-  a `script`/`body` handler's own reads/writes are **not** RLS-bounded (#2849).
+  a `script`/`body` handler's own reads/writes are **not** RLS-bounded.
 
 On the open MCP path the action gate works like this:
 
@@ -357,7 +357,7 @@ same RLS context through the runtime's built-in data tools and its
 action tools. From a custom server route you pass the actor explicitly.
 Omitting `toolExecutionContext` (or its `actor`) is **not** a system fallback:
 the contract fails closed and data tools run as an unauthenticated, RLS-on
-principal that sees nothing (#2991). Trusted internal callers (cron jobs,
+principal that sees nothing. Trusted internal callers (cron jobs,
 migrations) that genuinely need full authority opt in explicitly with
 `toolExecutionContext: { isSystem: true }` — a deliberate, greppable elevation,
 never the consequence of a forgotten field.

@@ -144,6 +144,23 @@ describe('masterDetailTx — pure helpers', () => {
     expect(sumRows(undefined as any, 'amount')).toBe(0);
   });
 
+  // A field with two decimals refuses a total that carries what binary addition
+  // left behind, and the whole save with it (objectstack#45063).
+  it.each([
+    ['the three amounts of the card', [71.05, 720, 1451851.84], 1452642.89],
+    ['0.1 and 0.2', [0.1, 0.2], 0.3],
+    ['a negative amount', [0.3, -0.1], 0.2],
+    ['amounts of different scales', [4.35, 2.125, 0.1], 6.575],
+    ['an amount in exponent form', [1e-7, 0.7, 0.1], 0.8000001],
+    ['amounts given as text', ['71.05', '720', '1451851.84'], 1452642.89],
+  ])('sumRows adds %s exactly', (_name, amounts, total) => {
+    expect(sumRows(amounts.map((amount) => ({ amount })), 'amount')).toBe(total);
+  });
+
+  it('sumRows keeps the decimals an amount has: it does not round them away', () => {
+    expect(sumRows([{ amount: 1.005 }, { amount: 2 }], 'amount')).toBe(3.005);
+  });
+
   it('sumRows skips a seeded line nobody edited, as the save does', () => {
     // Two seeded `initialRows` lines still on a non-zero default amount and one
     // edited line: only the edited line is saved, so only it counts.
