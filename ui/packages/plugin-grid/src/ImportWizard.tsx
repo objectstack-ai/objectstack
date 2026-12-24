@@ -1498,7 +1498,7 @@ const ImportUndoOutcomeNotice: React.FC<{
         <p className="text-muted-foreground">{t('grid.import.moreErrors', { count: refusals.length - UNDO_REFUSAL_LIMIT })}</p>
       )}
       {unrecorded && (
-        <p className="mt-3 flex items-start gap-2 rounded-md border border-amber-400/40 bg-amber-50 p-3 text-amber-900 first:mt-0 dark:bg-amber-950/30 dark:text-amber-200">
+        <p className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-warning-subtle-foreground first:mt-0">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{t('grid.import.undoUnrecorded', { from: unrecorded.fromRow, to: unrecorded.toRow })}</span>
         </p>
