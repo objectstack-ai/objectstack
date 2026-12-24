@@ -341,7 +341,7 @@ describe('validate_expression answers the gate on relationship traversal (#32640
     balance: { type: 'lookup', label: 'Balance', reference: BAL, required: true },
   };
   const balFields = {
-    remaining: { type: 'number', label: 'Remaining' },
+    remaining: { type: 'number', label: 'Remaining', required: true },
     owner: { type: 'lookup', label: 'Owner', reference: REQ },
   };
   const leaveBridge = (): McpDataBridge => ({
