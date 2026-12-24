@@ -141,9 +141,12 @@ describe('「新建空白应用」 opens the name-only dialog in place (ruling r
 describe('the dialog stays on screen until the new app has drawn (objectstack#44777)', () => {
   /** The app route: one gate's frame, then the next gate's, then the app. */
   function renderApp() {
-    let navigate!: NavigateFunction;
+    const router: { navigate?: NavigateFunction } = {};
     function Navigator() {
-      navigate = useNavigate();
+      const navigate = useNavigate();
+      React.useEffect(() => {
+        router.navigate = navigate;
+      }, [navigate]);
       return null;
     }
     function AppRoute() {
@@ -173,7 +176,7 @@ describe('the dialog stays on screen until the new app has drawn (objectstack#44
     return {
       advance: () => act(async () => void window.dispatchEvent(new Event('test:next-gate'))),
       go: (to: string | number, options?: { replace?: boolean }) =>
-        act(async () => void (typeof to === 'number' ? navigate(to) : navigate(to, options))),
+        act(async () => void (typeof to === 'number' ? router.navigate!(to) : router.navigate!(to, options))),
     };
   }
 
