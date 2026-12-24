@@ -272,7 +272,7 @@ Cursor, a local model, …). See the [AI Capabilities guide](/docs/ai).
 
 | Variable | Type | Default | Description |
 |:---|:---|:---|:---|
-| `AI_GATEWAY_MODEL` | string | — | Vercel AI Gateway model id (for example `openai/gpt-4.1-mini` or `anthropic/claude-sonnet-4-5`). When set, the AI service boots with the gateway adapter before trying direct providers. |
+| `AI_GATEWAY_MODEL` | string | — | Vercel AI Gateway model id (for example `openai/gpt-6-luna` or `anthropic/claude-sonnet-4.6`). When set, the AI service boots with the gateway adapter before trying direct providers. |
 | `AI_GATEWAY_API_KEY` | string | — | Vercel AI Gateway API key. Required by the gateway SDK for real gateway calls; by itself it does not select the gateway adapter. Pair it with `AI_GATEWAY_MODEL`. |
 | `OPENAI_API_KEY` | string | — | Selects the direct OpenAI adapter when no gateway model is configured. Default model: `gpt-6-luna`. |
 | `ANTHROPIC_API_KEY` | string | — | Selects the direct Anthropic adapter when gateway and OpenAI are not configured. Default model: `claude-sonnet-4-6`. |
