@@ -502,7 +502,7 @@ export const ar: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-4o-mini وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
+          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-6-luna وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -603,7 +603,10 @@ export const ar: PlatformTranslationData = {
           label: 'الحد الأقصى لطول العنوان (أحرف)',
           help: 'حد صارم لطول العنوان المُنشأ. أي زيادة تُقتطع على الخادم.',
         },
-        temperature: { label: 'درجة الحرارة', help: '0 = حتمي، 2 = إبداعي جدًا.' },
+        temperature: {
+          label: 'درجة الحرارة',
+          help: '0 = حتمي، 2 = إبداعي جدًا. يستخدم المساعد المدمج 0.2 إلى أن تُغيَّر هذه القيمة. ويحتفظ كل وكيل أو طلب له درجة حرارة خاصة به بقيمته. وبعض النماذج تتجاهل هذا الإعداد، ولا سيما النماذج التي تفكّر قبل الإجابة.',
+        },
         max_tokens: { label: 'الحد الأقصى لرموز الإخراج', help: 'حد صارم لعدد الرموز المولَّدة في كل استجابة.' },
         request_timeout_ms: { label: 'مهلة الطلب (ملّي ثانية)' },
         trace_enabled: {

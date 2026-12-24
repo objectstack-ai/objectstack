@@ -228,10 +228,10 @@ export function MetadataDiagnosticsPage() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium w-[28%]">
+                    <th className="px-3 py-2 text-start font-medium w-[28%]">
                       {t('engine.diagnostics.col.name', locale)}
                     </th>
-                    <th className="px-3 py-2 text-left font-medium">
+                    <th className="px-3 py-2 text-start font-medium">
                       {t('engine.diagnostics.col.issues', locale)}
                     </th>
                   </tr>

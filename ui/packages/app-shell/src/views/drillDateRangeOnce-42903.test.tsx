@@ -5,8 +5,9 @@
  * The real dashboard and the real standard list. The data source plays
  * the server: `queryDataset` counts the window it is sent and answers the
  * `[gte, lt)` it counted by in `drillRanges` (service-analytics'
- * `drill-window.ts`: a bare day on a date-time column is midnight UTC), and
- * `find` applies whatever filter the drill's list sends.
+ * `drill-window.ts`: a bare day on a date-time column is the organization's
+ * day, ADR-0053 D-D1 items 11-14), and `find` applies whatever filter the
+ * drill's list sends. The organization is in Asia/Shanghai, UTC+8 all year.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -31,17 +32,21 @@ const DEFINITION = {
 };
 
 type Deal = Record<string, string>;
-/** Rows on both sides of each edge of October to December 2026. */
+/** Rows on both sides of each edge of October to December 2026, `created_at` at Shanghai's midnight. */
 const DEALS: Deal[] = [
-  { id: 'd1', name: 'Before', stage: 'won', close_date: '2026-09-30', due_date: '2026-10-05', created_at: '2026-09-30T23:59:59.000Z' },
-  { id: 'd2', name: 'First', stage: 'won', close_date: '2026-10-01', due_date: '2026-10-05', created_at: '2026-10-01T00:00:00.000Z' },
+  { id: 'd1', name: 'Before', stage: 'won', close_date: '2026-09-30', due_date: '2026-10-05', created_at: '2026-09-30T15:59:59.000Z' },
+  { id: 'd2', name: 'First', stage: 'won', close_date: '2026-10-01', due_date: '2026-10-05', created_at: '2026-09-30T16:00:00.000Z' },
   { id: 'd3', name: 'Middle', stage: 'open', close_date: '2026-11-15', due_date: '2026-11-20', created_at: '2026-11-15T08:00:00.000Z' },
-  { id: 'd4', name: 'Last', stage: 'won', close_date: '2026-12-31', due_date: '2027-01-05', created_at: '2026-12-31T23:59:59.000Z' },
-  { id: 'd5', name: 'After', stage: 'won', close_date: '2027-01-01', due_date: '2027-01-05', created_at: '2027-01-01T00:00:00.000Z' },
+  { id: 'd4', name: 'Last', stage: 'won', close_date: '2026-12-31', due_date: '2027-01-05', created_at: '2026-12-31T15:59:59.000Z' },
+  { id: 'd5', name: 'After', stage: 'won', close_date: '2027-01-01', due_date: '2027-01-05', created_at: '2026-12-31T16:00:00.000Z' },
 ];
 
 const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10);
-const inWindow = (row: Deal, field: string, [from, to]: [string, string]) => row[field] >= from && row[field] < nextDay(to);
+/** Where the server cuts `field` for a bare `day`: the day itself, or its first instant in Shanghai. */
+const startOf = (field: string, day: string) =>
+  field === 'created_at' ? new Date(`${day}T00:00:00+08:00`).toISOString() : day;
+const inWindow = (row: Deal, field: string, [from, to]: [string, string]) =>
+  row[field] >= startOf(field, from) && row[field] < startOf(field, nextDay(to));
 
 /** The filter the drill's list reads by: its AST, the platform's whole-day `<=` included. */
 function matches(node: any, row: Deal): boolean {
@@ -52,9 +57,11 @@ function matches(node: any, row: Deal): boolean {
   const [field, op, value] = node as [string, string, string];
   const have = row[field];
   if (op === '=' || op === 'equals') return have === value;
-  if (op === '>=') return have >= value;
-  if (op === '<' || op === 'before') return have < value;
-  if (op === '<=') return /^\d{4}-\d{2}-\d{2}$/.test(value) ? have < nextDay(value) : have <= value;
+  const isDay = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const bound = isDay ? startOf(field, value) : value;
+  if (op === '>=') return have >= bound;
+  if (op === '<' || op === 'before') return have < bound;
+  if (op === '<=') return isDay ? have < startOf(field, nextDay(value)) : have <= value;
   throw new Error(`unread operator: ${JSON.stringify(node)}`);
 }
 
@@ -69,10 +76,8 @@ const server = (stageRows: string[] | null) => ({
       windows.every((w) => inWindow(row, w.dimension, w.dateRange))
       && conditionsOf(selection.runtimeFilter).every(([f, c]) =>
         typeof c === 'string' ? row[f] === c : inWindow(row, f, [c.$gte, c.$lte])));
-    const ranges = Object.fromEntries(windows.map((w) => {
-      const instant = w.dimension === 'created_at' ? 'T00:00:00.000Z' : '';
-      return [w.dimension, { field: w.dimension, gte: `${w.dateRange[0]}${instant}`, lt: `${nextDay(w.dateRange[1])}${instant}` }];
-    }));
+    const ranges = Object.fromEntries(windows.map(({ dimension: field, dateRange: [from, to] }) =>
+      [field, { field, gte: startOf(field, from), lt: startOf(field, nextDay(to)) }]));
     const rows = stageRows
       ? stageRows.map((stage) => ({ stage, n: counted.filter((r) => r.stage === stage).length }))
       : [{ n: counted.length, n__compare: 1 }];
@@ -148,8 +153,8 @@ async function chips(): Promise<string[]> {
 }
 
 const CLOSE = ['Close date: ≥ Oct 1, 2026', 'Close date: before Jan 1, 2027'];
-/** Midnight UTC is where the query cuts a bare day, 8 AM in Shanghai. */
-const CREATED = ['Created: ≥ Oct 1, 2026, 08:00 AM', 'Created: before Jan 1, 2027, 08:00 AM'];
+/** The query cuts a bare day at the organization's midnight, the zone the page shows. */
+const CREATED = ['Created: ≥ Oct 1, 2026, 12:00 AM', 'Created: before Jan 1, 2027, 12:00 AM'];
 
 describe('a dashboard drill lists its date range once (#42903)', () => {
   it('a KPI with its own window on a date column', async () => {

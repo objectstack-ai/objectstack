@@ -529,7 +529,7 @@ export const de: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
+          description: 'Nutzt den /compat-Endpunkt, daher wird das Modell als provider/model geschrieben (z. B. openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Hinweis: alibaba/qwen* wird von Cloudflare /compat NICHT unterstützt — für Qwen den Anbieter DashScope verwenden.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -640,7 +640,10 @@ export const de: PlatformTranslationData = {
           label: 'Max. Titellänge (Zeichen)',
           help: 'Harte Obergrenze für den erzeugten Titel. Längeres wird serverseitig abgeschnitten.',
         },
-        temperature: { label: 'Temperatur', help: '0 = deterministisch, 2 = sehr kreativ.' },
+        temperature: {
+          label: 'Temperatur',
+          help: '0 = deterministisch, 2 = sehr kreativ. Der integrierte Assistent verwendet 0.2, bis dieser Wert geändert wird. Ein Agent oder eine Anfrage mit eigener Temperatur behält diese. Manche Modelle ignorieren die Einstellung, vor allem solche, die vor der Antwort nachdenken.',
+        },
         max_tokens: { label: 'Max. Ausgabe-Tokens', help: 'Harte Obergrenze für die pro Antwort erzeugten Tokens.' },
         request_timeout_ms: { label: 'Anfrage-Timeout (ms)' },
         trace_enabled: {
