@@ -1,14 +1,17 @@
 # Product overview films
 
-One command records a film (3840 x 2160) from the really running product. There are two in English, and a set of
-eight shorts in Chinese and in English:
+One command records a film (3840 x 2160) from the really running product. There are two in English, one of them
+also in Chinese, and a set of eight shorts in Chinese and in English:
 
 ```bash
 # HotCRM, about 70 seconds, to /tmp/film/hotcrm-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out /tmp/film
 
-# ObjectStack itself, about 80 seconds, to /tmp/film/platform-overview-en.mp4
+# ObjectStack itself, about 100 seconds, to /tmp/film/platform-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out /tmp/film
+
+# The same film in Chinese, about 110 seconds, to /tmp/film/platform-overview-zh.mp4
+node docs/screenshots/product-demo/render-product-demo.mjs --film platform --lang zh --voice <recordings> --out /tmp/film
 
 # Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
@@ -33,9 +36,9 @@ The films are not committed.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
    admin's key and with a read-only key, and stops if the second one is not refused.
-3. Speaks the narration on this machine, with no account and no API key. The shorts take theirs from recordings
-   instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in the storyboard,
-   and `narrate-qwen.py` speaks them (see below).
+3. Speaks the narration on this machine, with no account and no API key. The Chinese films and the shorts take theirs
+   from recordings instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in the
+   storyboard, and `narrate-qwen.py` speaks them (see below). The other English films take recordings too, when `--voice` names them.
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is
@@ -47,7 +50,7 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 - For the platform film, this workspace built: `pnpm install`, `pnpm build`, `pnpm console:build`.
 - For the HotCRM film, a HotCRM checkout with `pnpm install` done. Pass it with `--hotcrm`; the default is `../hotcrm`,
   next to this repository. The film shows the platform version that checkout installs.
-- For the Chinese shorts, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
+- For a Chinese film, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
 - The preinstalled Chromium (`PLAYWRIGHT_BROWSERS_PATH`, default `/opt/pw-browsers`).
 - `ffmpeg` with `libx264`, Python 3.12 or 3.13 with `venv`, and `npm`.
 - Access to the npm and PyPI registries on the first run. Later runs use
@@ -66,14 +69,19 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 | `compose.py`, `soundtrack.py`, `narrate.py`, `narrate-qwen.py` | picture, score and sounds, voice |
 
 A moment in a scene is a share of its length (`0.4`) or a spoken word: `"@board"` is when the voice says
-"board", `"@board-0.3"` is 0.3 s earlier, and a final `!` moves it to the nearest half beat.
+"board", `"@board-0.3"` is 0.3 s earlier, and a final `!` moves it to the nearest half beat. The moments of the
+platform film name English words; `cues` in a scene's Chinese text says which of its words stands for each.
+
+In Chinese the platform film renames the people and records it shows, through the API, before it walks the app
+(`names` and `records` in `platform.json`). Labels come from the console's own Chinese; a few steps of the budget
+flow have English names in the showcase, and stay English on screen.
 
 To check single frames without encoding a film, run a recording once with `--keep`, then
 `compose.py <work>/<film>/timeline.json <dir> --size 1920 --still 0,12.5`.
 
-## The voice of the shorts
+## The recorded voice
 
-`narrate-qwen.py` speaks the lines of the shorts with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
+`narrate-qwen.py` speaks the lines of a storyboard with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
 recorder does not call it: it needs Python 3.12, its own packages, a 4.5 GB model and access to huggingface.co.
 
 ```bash
@@ -81,14 +89,16 @@ cd docs/screenshots/product-demo
 uv venv --python 3.12 /tmp/tts
 VIRTUAL_ENV=/tmp/tts uv pip install -r requirements-qwen.txt --extra-index-url https://download.pytorch.org/whl/cpu
 /tmp/tts/bin/hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --revision 0c0e3051f131929182e2c023b9537f8b1c68adfe --local-dir /tmp/qwen
-/tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen
-/tmp/tts/bin/python -I narrate-qwen.py shorts-en.json /tmp/voice-en --model /tmp/qwen --lang en
+/tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen    # or platform.json
+/tmp/tts/bin/python -I narrate-qwen.py shorts-en.json /tmp/voice-en --model /tmp/qwen --lang en    # or platform.json
 ```
 
 Listen to every line, and take one that is unclear, or off in pitch from its neighbours, again with
 `--only <film>-<line> --seed <n>`. The recorded Chinese films use seed 7, but seed 8 for `access-2`, `lead-form-0`,
 `lead-form-4`, `discount-0`, `add-field-1` and `add-field-2`, and seed 10 for the line every film closes on
 (`access-4`, `lead-form-5`, `discount-5` and `add-field-4`).
+
+The platform film uses seed 7 in both languages, but in Chinese seed 8 for `platform-4` and `platform-8`.
 
 ## What is downloaded, and under which licence
 

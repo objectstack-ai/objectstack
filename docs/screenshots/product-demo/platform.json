@@ -78,7 +78,59 @@
         "auditorKey": "a read-only key",
         "systemSection": "System information",
         "createdBy": "Created by",
-        "adminName": "Dev Admin"
+        "adminName": "Dev Admin",
+        "codeNote": "TypeScript · comment lines omitted",
+        "terminal": "terminal",
+        "thisRun": "this run",
+        "client": "any MCP client",
+        "answer": "the answer",
+        "decoded": "text field decoded"
+      }
+    },
+    "zh": {
+      "browserLocale": "zh-CN",
+      "names": {"admin": "陈立", "auditor": "周敏"},
+      "records": {
+        "showcase_team": {"Experience": "体验组", "Platform": "平台组"},
+        "showcase_project": {"Website Relaunch": "官网改版", "Data Platform": "数据平台", "Compliance Audit": "合规审计", "Mobile App": "移动应用", "Legacy Sunset": "旧系统下线"},
+        "showcase_task": {"Audit current IA": "梳理现有信息架构", "Design system": "设计规范", "Build homepage": "开发首页", "SEO migration plan": "搜索优化迁移方案", "Content backlog": "内容待办", "Ingest pipeline": "数据接入管道", "Warehouse schema": "数仓表结构", "PII access review": "个人信息访问审查", "Evidence collection": "收集审计证据", "App wireframes": "应用线框图"}
+      },
+      "newTeam": {"name": "数据组", "lead": "grace@example.com", "capacity_hours": 120},
+      "labels": {
+        "teams": "团队",
+        "seededTeams": ["体验组", "平台组"],
+        "newTeam": "新建团队",
+        "task": "设计规范",
+        "tasks": "任务",
+        "board": "任务看板",
+        "calendar": "任务日历",
+        "gantt": "团队排期",
+        "dashboard": "交付运营",
+        "tiles": {"active": "进行中的项目", "risk": "风险项目（红色）", "review": "待评审", "budget": "总预算", "status": "任务状态分布", "priority": "优先级构成"},
+        "taskObject": "任务",
+        "layoutTab": "字段布局",
+        "layoutFields": ["标题", "项目", "处理人"],
+        "sourceTab": "源码",
+        "flow": "项目预算审批",
+        "nodes": {"start": "On Large Budget", "manager": "经理审核", "decision": "Budget Above $500k?", "executive": "高管审核", "approved": "Approved", "rejected": "Rejected"},
+        "project": "合规审计",
+        "inbox": "审批中心",
+        "openNext": "处理后打开下一条",
+        "pending": "待审批",
+        "approve": "通过",
+        "confirm": "确认",
+        "approved": "通过",
+        "adminKey": "管理员的密钥",
+        "auditorKey": "只读密钥",
+        "systemSection": "系统信息",
+        "createdBy": "创建人",
+        "adminName": "陈立",
+        "codeNote": "TypeScript · 省略注释行",
+        "terminal": "终端",
+        "thisRun": "本次运行",
+        "client": "任意 MCP 客户端",
+        "answer": "返回结果",
+        "decoded": "text 字段已解码"
       }
     }
   },
@@ -89,8 +141,14 @@
       "snap": "@vocabulary-0.2",
       "text": {
         "en": {
-          "say": "Point an agent at an empty repo, and you get a one-off codebase. Give it a vocabulary instead.",
-          "lines": ["Point an agent at an empty repo", "You get a **one-off codebase**", "Give it a **vocabulary**"]
+          "say": "AI can write your business software. Would you run it? Point an agent at an empty repo, and you get a one-off codebase. Give it a vocabulary instead: objects, views, flows, permissions.",
+          "lines": ["AI can write it. **Would you run it?**", "Empty repo in, **one-off code** out", "Give it a **vocabulary**"],
+          "cues": {"and you": "Point"}
+        },
+        "zh": {
+          "say": "AI 写的企业软件，凭什么敢用？让它在空仓库里写，出来的是一堆一次性代码。不如先给它一套词汇：对象、视图、流程、权限。",
+          "lines": ["AI 写的企业软件，**凭什么敢用？**", "空仓库里写，出来的是**一次性代码**", "先给它**一套词汇**"],
+          "cues": {"vocabulary": "词汇", "and you": "让它", "Give": "不如"}
         }
       },
       "lines": [
@@ -106,9 +164,15 @@
       "enter": "dive",
       "text": {
         "en": {
-          "say": "This is a team. One object, three fields, typed, in your repository.",
+          "say": "This is a team. One object, three fields, typed, in your own repository.",
           "headline": "One object. **Three fields.**",
           "line": "A business object, defined in TypeScript, in your repository"
+        },
+        "zh": {
+          "say": "这是一个团队对象。一个对象，三个字段，带类型，放在你自己的仓库里。",
+          "headline": "一个对象，**三个字段**",
+          "line": "业务对象用 TypeScript 定义，就在你的仓库里",
+          "cues": {"three": "三个", "fields": "字段", "typed": "带类型"}
         }
       },
       "states": [[0, "code0"], ["@three!", "code1"], ["@fields!", "code2"], ["@typed!", "code3"]],
@@ -129,6 +193,12 @@
           "say": "Start the runtime, and it is already an app, with a REST API and an MCP server.",
           "headline": "Start the runtime. **It is an app.**",
           "line": "A Console, a REST API and an MCP server, from the same definition"
+        },
+        "zh": {
+          "say": "把运行时启动起来，它已经是一个应用，有 REST 接口，也有 MCP 服务。",
+          "headline": "启动运行时，**就是一个应用**",
+          "line": "控制台、REST 接口、MCP 服务，都来自同一份定义",
+          "cues": {"already": "已经", "app": "应用", "an app": "应用"}
         }
       },
       "states": [[0.0, "term0"], [0.1, "term1"], [0.17, "term2"], [0.24, "term3"], [0.31, "term4"], [0.38, "term5"]],
@@ -173,9 +243,15 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "The same tasks as a grid, a board, a calendar, a gantt chart. Views are declared, not coded.",
+          "say": "The same tasks as a grid, a board, a calendar, a Gantt chart. Views are declared, not coded page by page.",
           "headline": "Views, **declared, not coded**",
           "line": "One object, eight kinds of view in one file"
+        },
+        "zh": {
+          "say": "同一批任务，可以是表格，看板，日历，甘特图。视图是声明出来的，不用一页一页写。",
+          "headline": "视图靠**声明**，不靠一页页写",
+          "line": "一个对象，八种视图，写在同一个文件里",
+          "cues": {"board": "看板", "calendar": "日历", "gantt": "甘特图", "declared": "声明"}
         }
       },
       "states": [[0, "grid"], ["@board!", "board"], ["@calendar!", "calendar"], ["@gantt!", "gantt"]],
@@ -242,9 +318,14 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "Dashboards too: KPIs and charts, bound to live data.",
+          "say": "Dashboards too: metrics and charts, bound to live data.",
           "headline": "Dashboards, **bound to live data**",
           "line": "The numbers are queries, not pictures"
+        },
+        "zh": {
+          "say": "仪表盘也一样，指标和图表，直接连着实时数据。",
+          "headline": "仪表盘，**连着实时数据**",
+          "line": "数字是查出来的，不是画上去的"
         }
       },
       "states": [[0, "dashboard"]],
@@ -270,9 +351,16 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "Prefer clicking? Studio shows the same metadata, drawn.",
-          "headline": "Prefer clicking? **Same metadata.**",
-          "line": "Studio reads the definitions your code declares"
+          "say": "Prefer clicking? Studio opens the same definition.",
+          "headline": "Prefer clicking? **Same definition.**",
+          "line": "Studio reads the files in your repository",
+          "cues": {"metadata": "definition"}
+        },
+        "zh": {
+          "say": "更习惯点鼠标？Studio 里打开的，是同一份定义。",
+          "headline": "习惯点鼠标？**同一份定义**",
+          "line": "Studio 读的，就是仓库里的那一份",
+          "cues": {"same": "同一份", "metadata": "定义"}
         }
       },
       "states": [[0, "layout"], ["@same!", "source"]],
@@ -293,9 +381,15 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "Automation is a graph. A large budget goes to a manager, then, above five hundred thousand, to an executive.",
+          "say": "Automation is a graph. A large budget goes to a manager first, then, above five hundred thousand, to an executive.",
           "headline": "Automation is **a graph**",
           "line": "Approvals, decisions and waits, as steps you can read"
+        },
+        "zh": {
+          "say": "自动化是一张图。大额预算先给经理批，超过五十万，再给高管批。",
+          "headline": "自动化，**是一张图**",
+          "line": "审批、判断、等待，每一步都看得懂",
+          "cues": {"large": "大额", "manager": "经理", "above": "超过", "five": "五十万", "executive": "高管"}
         }
       },
       "states": [[0, "flow"]],
@@ -321,9 +415,16 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "Requests wait in a queue, with a full audit trail.",
-          "headline": "Approvals, **in a queue**",
-          "line": "Who asked, who decided, and when"
+          "say": "Requests wait in one queue. Open one, and decide. Who asked and who approved is on record.",
+          "headline": "Approvals, **in one queue**",
+          "line": "Who asked, who decided, and when",
+          "cues": {"queue": "Open one", "full": "Who asked"}
+        },
+        "zh": {
+          "say": "申请都进审批中心，点开就能批。谁提的，谁批的，都有记录。",
+          "headline": "申请，**都在审批中心**",
+          "line": "谁提的，谁批的，什么时候批的",
+          "cues": {"queue": "点开", "full": "谁提的"}
         }
       },
       "states": [[0, "inbox"], ["@queue!", "request"], ["@full+0.6!", "approved"]],
@@ -353,9 +454,16 @@
       "enter": "whip",
       "text": {
         "en": {
-          "say": "Agents are users too. Over MCP, an agent creates a record, and the runtime records who did it.",
+          "say": "Agents are users too. Create a record over MCP, the way an agent would, and the runtime writes down who did it.",
           "headline": "Agents are **users too**",
-          "line": "An MCP call goes through the same runtime as a click"
+          "line": "An MCP call goes through the same runtime as a click. This one is sent by a script",
+          "cues": {"creates": "Create a record", "records who": "writes down"}
+        },
+        "zh": {
+          "say": "智能体也是用户。同样是通过 MCP 新建一条记录，运行时会记下，是谁建的。",
+          "headline": "智能体，**也是用户**",
+          "line": "MCP 调用和点鼠标，走同一个运行时。演示请求由脚本发出",
+          "cues": {"creates": "新建", "runtime": "运行时", "records who": "记下", "who did": "是谁"}
         }
       },
       "states": [[0, "teams"], ["@creates+0.7!", "teamsAfter"], ["@runtime+0.1!", "record"]],
@@ -395,9 +503,16 @@
       "enter": "cut",
       "text": {
         "en": {
-          "say": "Send the same call with a read-only key, and the runtime refuses. The same permissions as a human.",
+          "say": "Send the same call with a read-only key, and the runtime refuses. An agent can do what its person can do, and no more.",
           "headline": "Same call. **Refused.**",
-          "line": "A key can do what its person can do, and no more"
+          "line": "A key never outranks the person behind it",
+          "cues": {"same permissions": "An agent can", "human": "and no more"}
+        },
+        "zh": {
+          "say": "换成只读密钥，发同样的请求，运行时直接拒绝。人有什么权限，它就有什么权限。",
+          "headline": "同样的请求，**被拒绝**",
+          "line": "密钥能做的，不会超过它背后的那个人",
+          "cues": {"read-only": "只读", "runtime": "运行时", "refuses": "拒绝", "same permissions": "人有什么", "human": "它就有"}
         }
       },
       "states": [[0, "teamsAfter"], ["@same permissions!", "auditorTeams"]],
@@ -436,8 +551,13 @@
       "tail": 3.4,
       "text": {
         "en": {
-          "say": "AI writes it. The runtime runs it. Agents operate it. You own it. The ontology is the software.",
+          "say": "AI writes it. The runtime runs it. Agents operate it. You own it. That definition is your business ontology. The ontology is the software.",
           "lines": ["ObjectStack", "AI-writable|Executable|Agent-operable|You own it", "The ontology **is the software.**", "npm create objectstack@latest"]
+        },
+        "zh": {
+          "say": "AI 来写，运行时来跑，智能体来操作，归你所有。这份定义，就是业务的本体。本体即软件。",
+          "lines": ["ObjectStack", "AI 可写|可执行|智能体可操作|归你所有", "本体**即软件**", "npm create objectstack@latest"],
+          "cues": {"AI writes": "AI 来写", "The runtime": "运行时", "Agents": "智能体", "You own": "归你", "The ontology": "本体即", "software": "即软件"}
         }
       },
       "lines": [

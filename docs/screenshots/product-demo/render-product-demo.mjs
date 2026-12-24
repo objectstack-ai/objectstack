@@ -4,7 +4,7 @@
 // render-product-demo: record a product film from the really running product.
 //
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
-//   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film platform [--lang zh --voice <dir>] --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
@@ -81,7 +81,7 @@ function run(cmd, argv, { code = 6, what = cmd, ...options } = {}) {
 
 // ── what the run needs ───────────────────────────────────────────────────────
 
-async function preflight(film, storyboard) {
+async function preflight(film, storyboard, lang) {
   const out = opt('--out');
   if (!out) throw new Refusal(2, 'say where the film goes: --out <dir>');
   const root = film.checkout();
@@ -89,7 +89,7 @@ async function preflight(film, storyboard) {
     if (!existsSync(join(root, file)) || !readFileSync(join(root, file), 'utf8').includes(text)) throw new Refusal(5, `the film says "${says}", but ${file} no longer contains \`${text}\``);
   };
   for (const { says, file, text } of storyboard.sourceFacts) for (const t of text) holds(says, file, t);
-  for (const { chips = [] } of film.stories(storyboard).flatMap((s) => s.scenes)) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
+  for (const { chips = [] } of film.stories(storyboard, lang).flatMap((s) => s.scenes)) for (const { file, key } of chips) holds(`${file} ${key}`, join(storyboard.sources, file), key);
   const executablePath = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? '/opt/pw-browsers', 'chromium');
   if (!existsSync(executablePath)) throw new Refusal(2, `no preinstalled Chromium at ${executablePath}: set PLAYWRIGHT_BROWSERS_PATH; this script never runs playwright install`);
   for (const tool of ['ffmpeg', 'ffprobe', 'python3', 'npm', 'tar']) {
@@ -97,7 +97,9 @@ async function preflight(film, storyboard) {
   }
   const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
-  film.preflight?.(storyboard);
+  if (lang === 'zh') preflightChinese();
+  if (opt('--voice')) preflightVoice(film.stories(storyboard, lang));
+  else if (lang === 'zh' || film.recorded) throw new Refusal(2, 'this film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), root, executablePath };
 }
@@ -233,33 +235,38 @@ const hotcrmCheckout = () => {
   return root;
 };
 
+/** A Chinese film and the shorts take their voice from recordings; another English film is spoken here unless `--voice` is given. */
+const recording = (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`);
+
+function preflightVoice(stories) {
+  for (const story of stories) for (const i of story.scenes.keys()) if (!existsSync(recording(story, i))) throw new Refusal(2, `no recording at ${recording(story, i)}`);
+}
+
+function preflightChinese() {
+  // The screens are drawn with this machine's fonts, unlike the titles.
+  const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
+  if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
+}
+
 /** The short HotCRM films, one storyboard for each language they are recorded in. */
 const shorts = (lang, storyboard) => ({
-  lang,
+  langs: [lang],
   storyboard,
+  recorded: true,
   icon: null, // the ObjectOS mark, beside this script
   playwright: 'package.json',
   checkout: hotcrmCheckout,
   /** Several films from one set of screens: they share the music and the colours, and each has its own scenes. */
   stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-${lang}` })),
-  voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
-  preflight(storyboard) {
-    if (!opt('--voice')) throw new Refusal(2, 'the short films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
-    for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
-    if (lang !== 'zh') return;
-    // The screens are drawn with this machine's fonts, unlike the titles.
-    const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
-    if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
-  },
-  async record({ root, storyboard, ...run }) {
-    const base = await bootHotcrm(root, lang === 'en' ? undefined : storyboard.languages[lang].browserLocale);
-    return captureShorts({ ...run, base, storyboard });
+  async record({ root, storyboard: board, ...run }) {
+    const base = await bootHotcrm(root, lang === 'en' ? undefined : board.languages[lang].browserLocale);
+    return captureShorts({ ...run, base, storyboard: board });
   },
 });
 
 const FILMS = {
   hotcrm: {
-    lang: 'en',
+    langs: ['en'],
     storyboard: 'storyboard.json',
     icon: 'assets/icon.svg',
     playwright: 'package.json',
@@ -271,9 +278,9 @@ const FILMS = {
     },
   },
   platform: {
-    lang: 'en',
+    langs: ['en', 'zh'],
     storyboard: 'platform.json',
-    stories: (storyboard) => [{ ...storyboard, file: 'platform-overview-en', seconds: { min: 70, max: 100 } }],
+    stories: (storyboard, lang) => [{ ...storyboard, id: 'platform', file: `platform-overview-${lang}`, seconds: { min: 70, max: 125 } }],
     icon: 'apps/docs/public/logo.svg',
     playwright: 'examples/app-showcase/package.json',
     checkout() {
@@ -312,11 +319,12 @@ async function main() {
   const name = opt('--film') ?? 'hotcrm';
   const film = Object.hasOwn(FILMS, name) ? FILMS[name] : undefined;
   if (!film) throw new Refusal(2, `there is no film "${name}": --film takes ${Object.keys(FILMS).join(' or ')}`);
-  const { lang } = film;
+  const lang = opt('--lang') ?? film.langs[0];
+  if (!film.langs.includes(lang)) throw new Refusal(2, `the film "${name}" is made in ${film.langs.join(' and ')}, not "${lang}"`);
   const storyboard = JSON.parse(readFileSync(join(HERE, film.storyboard), 'utf8'));
-  const { out, root, executablePath } = await preflight(film, storyboard);
+  const { out, root, executablePath } = await preflight(film, storyboard, lang);
   log('→ tools');
-  const spoken = !film.voice; // the narration is synthesised here, not handed in
+  const spoken = lang !== 'zh' && !opt('--voice'); // the narration is synthesised here, not handed in
   const [inter, plex, cjk, model, voices] = await Promise.all([
     PACKAGES.font, PACKAGES.mono, lang === 'zh' && PACKAGES.cjk, spoken && PACKAGES.model, spoken && PACKAGES.voices,
   ].map((p) => p && fetchPackage(p)));
@@ -333,7 +341,7 @@ async function main() {
     const shots = await film.record({ root, storyboard, browser, fonts, text: { id: lang, ...storyboard.languages[lang] }, dir: work, log });
     await stopServer();
 
-    for (const story of film.stories(storyboard)) {
+    for (const story of film.stories(storyboard, lang)) {
       const dir = join(work, story.file);
       mkdirSync(dir);
       log(`→ narration and titles (${story.file})`);
@@ -344,7 +352,7 @@ async function main() {
         await run(python, ['-I', join(HERE, 'narrate.py'), lines, join(dir, 'voice'), '--shards', model, '--voices', join(voices, 'voices')], { what: 'narrate.py' });
         files = story.scenes.map((_, i) => join(dir, 'voice', `line-${i}.wav`));
       } else {
-        files = story.scenes.map((_, i) => film.voice(story, i));
+        files = story.scenes.map((_, i) => recording(story, i));
       }
       const takes = await Promise.all(files.map(async (file) => ({ file, seconds: await duration(file) })));
       await drawTitles({

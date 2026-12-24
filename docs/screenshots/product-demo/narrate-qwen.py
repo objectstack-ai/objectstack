@@ -5,8 +5,8 @@
     python -I narrate-qwen.py shorts.json out-dir --model <model dir> [--lang en] [--voice aiden]
         [--only lead-form | --only lead-form-2] [--seed 7]
 
-The lines are what each scene of the short films says; the result is out-dir/<film>-<n>.wav, one per line,
-for `render-product-demo.mjs --film shorts --voice out-dir` (`shorts-en.json` and `--film shorts-en` for English): 24 kHz mono, trimmed, and all at one level.
+The lines are what each scene of the short films says, or of platform.json; the result is out-dir/<film>-<n>.wav,
+one per line, for `render-product-demo.mjs --voice out-dir`: 24 kHz mono, trimmed, and all at one level.
 A CPU is enough, at two to three seconds of work for a second of speech. When a line comes out badly, take
 that line again with another seed. The same seed, versions, thread count and kind of CPU give the same take.
 """
@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -85,7 +86,8 @@ def main():
 
     if sha256(os.path.join(a.model, 'model.safetensors')) != MODEL_SHA256:
         sys.exit('the Qwen3-TTS model does not match its pinned sha256')
-    stories = json.load(open(a.storyboard, encoding='utf-8'))['films']
+    board = json.load(open(a.storyboard, encoding='utf-8'))
+    stories = board.get('films') or {Path(a.storyboard).stem: board}
     films = {film: [scene['text'][a.lang]['say'] for scene in story['scenes']] for film, story in stories.items()}
     lines = [(film, f'{film}-{i}', line) for film in films for i, line in enumerate(films[film])]
     unknown = set(a.only or ()) - {name for film, take, _ in lines for name in (film, take)}
@@ -102,9 +104,12 @@ def main():
                 text = text.replace(written, spoken)
             torch.manual_seed(a.seed)
             start = time.time()
+            limit = 20 + (4 if a.lang == 'zh' else 2) * len(text)  # in tokens of 0.08 s; a line takes about 3 for a Chinese character, 1 for a letter
             (audio,), rate = tts.generate_custom_voice(
-                text=text, language=lang['name'], speaker=a.voice or lang['voice'], instruct=lang['style'])
+                text=text, language=lang['name'], speaker=a.voice or lang['voice'], instruct=lang['style'], max_new_tokens=limit)
             audio = np.asarray(audio, dtype=np.float64)
+            if len(audio) / rate > (limit - 4) * 0.08:
+                sys.exit(f'{take} ran on without an end; take it with another --seed: {line}')
             if len(audio) < rate * 0.5 or np.abs(audio).max() < 0.05:
                 sys.exit(f'{take} came out silent: {line}')
             audio = finish(audio, rate)
