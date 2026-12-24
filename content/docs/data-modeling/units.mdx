@@ -125,8 +125,10 @@ does not come out in whole pieces:
 ```ts
 { type: 'script', name: 'whole_pieces', severity: 'error',
   message: 'This line must come out in whole pieces.',
-  condition: "record.base_unit_code == 'H87' && record.base_quantity != floor(record.base_quantity)" }
+  condition: "record.base_unit_code == 'H87' && record.base_quantity != null && record.base_quantity != floor(record.base_quantity)" }
 ```
+
+The check for `null` lets a line with a blank quantity through.
 
 **Changing the unit of a record that holds an app factor needs the factor in the same
 write.** The old factor belongs to the old unit: "1 box" changed to "1 piece" would
@@ -151,6 +153,9 @@ by its unit field, `base_unit_code` above, and a roll-up of it is refused.
 - The engine sees a changed unit, not a changed item. When a line moves to another item with
   the same unit and another pack size, the app must send the new factor.
 - A form that sends every field on save converts the record again, by the ratio of that day.
+- A field that stores the result of an `expression` is calculated before the conversion, so
+  one that reads `base_quantity` holds the number of the write before. Use a `formula` field,
+  which is calculated when the record is read.
 - A draft keeps the factor it was saved with. An app that converts when it posts a document
   writes the factor again at that moment.
 - A quantity with more decimals than the base field's `scale` is rounded, in the same unit
