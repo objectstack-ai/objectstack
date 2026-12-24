@@ -193,7 +193,7 @@ const ToolBindingSchema = lazySchema(() => z.discriminatedUnion('type', [
   error: (issue) => (issue.code === 'invalid_union'
     ? `A tool record's \`binding.type\` is 'action' or 'flow': write ${BINDING_FORMS}.`
     : undefined),
-}).describe('[PLANNED — no tool record runs yet] The action or flow this tool runs: { type: "action", objectName?, name, input? } or { type: "flow", name, input? }. Required on every authored tool record.'));
+}).describe('The action or flow this tool runs: { type: "action", objectName?, name, input? } or { type: "flow", name, input? }. Required on every authored tool record.'));
 
 type ToolBinding = z.input<typeof ToolBindingSchema>;
 
@@ -271,7 +271,7 @@ const REQUIRES_CONFIRMATION_RULE =
  * platform registration stamped (`_provenance: 'platform'`, written only by
  * `register(…, { origin: 'platform' })`). Such a record stands outside the
  * authored-record rules below by provenance (A4); the boot mirror of the
- * platform's own tools is meant to be one, once it registers with that origin.
+ * platform's own tools is one: it registers with that origin.
  *
  * Where the stamp is trusted: the doors that store a record strip it (the save
  * door before its parse, every store write but the platform registration) or
@@ -426,11 +426,18 @@ function refineToolRecord(
  * rule by provenance; the stack parse refuses the stamp on an authored record
  * ({@link isPlatformToolRecord} says where it is trusted). `defineTool` is the
  * authoring constructor and applies every rule: a platform tool definition is
- * not built through it. No tool
- * record runs yet: the tool-record door that resolves a binding has landed,
- * but no host calls it until the cloud registration of ADR-0109's M2 ships,
- * and until then the describe text below keeps saying so (A1, "Docs follow
- * the runtime").
+ * not built through it.
+ *
+ * ## Where a record runs (ADR-0109 amendment A1, A12)
+ *
+ * A server that runs the in-product AI service (cloud
+ * `@objectstack/service-ai`: hosted environments and the enterprise edition)
+ * registers each bound record as a tool of the `ask` assistant. Its handler
+ * calls the tool-record door (`dispatchToolRecord` in `@objectstack/runtime`),
+ * which reads the record live, checks its reach and forwards to the target's
+ * own door. A server without that service registers none, so a record runs
+ * nothing there; and no record is served over MCP, where an action's own
+ * `ai.exposed` decides (A12).
  *
  * ## The policy fields (ADR-0109 amendment, "Policy fields")
  *
@@ -473,12 +480,14 @@ export const ToolSchema = lazySchema(() => strictObject({
    * Optional JSON Schema for the tool output.
    *
    * ⚠️ EXPERIMENTAL — NOT ENFORCED. Nothing reads this key on a tool record:
-   * an authored `tool` record never becomes a runtime tool definition. Output
-   * validation does exist, but it lives on the ACTION — the cloud AI runtime
-   * validates an action's result against `action.ai.outputSchema` and withholds
-   * one that does not conform. Steer authors there.
+   * the tool the AI service registers for a bound record carries its name,
+   * description and `parameters`, and not this key. Output validation does
+   * exist, but on the ACTION's own generated tool (`action_*`): the cloud AI
+   * runtime validates that tool's result against `action.ai.outputSchema` and
+   * withholds one that does not conform. A call made through a tool record,
+   * one bound to that same action included, is not validated.
    */
-  outputSchema: z.record(z.string(), z.unknown()).optional().describe('[EXPERIMENTAL — not enforced] JSON Schema for tool output; nothing reads it on a tool record — declare it as `ai.outputSchema` on the action, where the cloud AI runtime validates the action result against it.'),
+  outputSchema: z.record(z.string(), z.unknown()).optional().describe('[EXPERIMENTAL — not enforced] JSON Schema for tool output; nothing reads it on a tool record. `ai.outputSchema` on an action is enforced by the cloud AI runtime on the result of the tool generated from that action (`action_*`), not on a call made through a tool record.'),
 
   /**
    * Associated object name, shown with the tool (Studio's tool preview renders
@@ -508,7 +517,7 @@ export const ToolSchema = lazySchema(() => strictObject({
    * binding's to say.
    */
   effect: z.enum(TOOL_EFFECT_VALUES, { error: () => TOOL_EFFECT_VALUE_RULE }).optional().describe(
-    "[PLANNED — no tool record runs yet] Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking) or 'write' (every call waits for the asking person's confirmation). Required on a flow binding; refused on an action binding.",
+    "Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking; a base app's flow bound from its customization package is confirmed all the same) or 'write' (every call waits for the asking person's confirmation). Required on a flow binding; refused on an action binding.",
   ),
 
   /**
@@ -520,7 +529,7 @@ export const ToolSchema = lazySchema(() => strictObject({
    * its one value ("Not decided by this amendment" point 5).
    */
   requiresConfirmation: z.literal(true, { error: () => REQUIRES_CONFIRMATION_RULE }).optional().describe(
-    '[PLANNED — no tool record runs yet] true: the asking person confirms every call of this tool before it runs, and an AI service account cannot use it. Only tightens: omit it rather than writing false.',
+    'true: the asking person confirms every call of this tool before it runs, and an AI service account cannot use it. Only tightens: omit it rather than writing false.',
   ),
 
   // `category`, `permissions`, `active` and `builtIn` were REMOVED by the
@@ -549,7 +558,7 @@ export const ToolSchema = lazySchema(() => strictObject({
   // ADR-0010 — runtime protection envelope (internal — set by loader).
   ...MetadataProtectionFields,
 
-}).superRefine(refineToolRecord).describe('AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition. Every authored record names the action or flow it will run in `binding` (required); the tool-record door resolves it, and no host calls that door yet.'));
+}).superRefine(refineToolRecord).describe('AI tool definition: a tool of the in-product AI assistant that runs the action or flow named in `binding` (required on every authored record). A record holds no code: this schema has no `implementation`/`handler` field. A server with the AI service (cloud `@objectstack/service-ai`: hosted environments and the enterprise edition) offers each bound record to the `ask` assistant and runs it as the asking person; an open-source server without that service runs none. A record is not served over MCP, where `ai.exposed` on the action decides.'));
 
 export type Tool = z.input<typeof ToolSchema>;
 

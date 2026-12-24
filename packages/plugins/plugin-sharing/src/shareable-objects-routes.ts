@@ -34,6 +34,10 @@ import { SharingRulesNotRunningError, type ShareableObject } from './shareable-o
  * `http.server` service and registers on `IHttpServer`, as the share-link
  * family does; `sharing-route-ledger.ts` records it.
  *
+ * A kernel with no HTTP server of its own (a hosted environment kernel, whose
+ * host owns the socket) hands the same registration to its host through
+ * `SHARING_HTTP_DOORS_SERVICE` (`sharing-plugin.ts`).
+ *
  * ## Who may ask — the sharing-rule administrators
  *
  * In order, before anything is read:

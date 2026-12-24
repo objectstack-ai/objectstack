@@ -523,6 +523,7 @@
     "isKnownPlatformCapability (function)",
     "isManifestPackageId (function)",
     "isOrganizationCustomizationMetadataType (function)",
+    "isOrganizationCustomizationNamedFirst (function)",
     "isOrganizationCustomizationPackage (function)",
     "isOverridableMetadataType (function)",
     "isStoredMetadataBodyObject (function)",

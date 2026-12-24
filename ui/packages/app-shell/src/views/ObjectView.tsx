@@ -134,7 +134,7 @@ import { useSavedListState } from './listToolbarFilterFold.js';
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
-import { listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
+import { listFieldGate, listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 import { kanbanDraftToSave } from './objectViewOptions.js';
 import { loadCapabilityAudience } from './capabilityAudience.js';
@@ -796,9 +796,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
-    const acceptListField = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+    const acceptListField = listFieldGate(objectDef, perms);
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).

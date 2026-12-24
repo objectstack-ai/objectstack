@@ -154,8 +154,8 @@ const SURFACES: Surface[] = [
         expect(text).toMatch(/Their save: /);
         return text;
       }),
-    de: /Their save: 4\.3\.2020, 15:30:00/,
-    en: /Their save: 3\/4\/2020, 3:30:00\sPM/,
+    de: /Their save: 4\. März 2020 3:30 pm/,
+    en: /Their save: Mar 4, 2020 3:30 pm/,
   },
 ];
 

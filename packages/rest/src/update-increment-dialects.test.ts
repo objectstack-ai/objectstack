@@ -14,6 +14,11 @@
  *  - a hook that changes the number itself refuses the write;
  *  - in a caller's own transaction the change is rolled back with it.
  *
+ * Each dialect runs twice. On the default datasource the engine holds a row
+ * lock. On a second datasource it opens no transaction, so the statement
+ * compares and the buyers of one row wait in line (`increment-line.ts` in
+ * objectql), which is also how a remote Turso database is served.
+ *
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
@@ -64,7 +69,7 @@ const OBJECTS = [
 ];
 
 describe('[#44246] by-id update `increment` inside a transaction of another datasource', () => {
-  it('refuses a business object as every write there is, and a log object with 428, and writes nothing', async () => {
+  it('refuses a business object as every write there is, and writes a log object outside that transaction, by the compare', async () => {
     const sqlite = () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     const first = new SqlDriver(sqlite() as any);
     const second = new SqlDriver(sqlite() as any);
@@ -85,13 +90,28 @@ describe('[#44246] by-id update `increment` inside a transaction of another data
       await engine.transaction(async (context: any) => {
         await expect(engine.update(ITEM, { id: 'i1' }, { context, increment: { qty: { by: -1 } } } as never))
           .rejects.toMatchObject({ name: 'CrossDatasourceTransactionWriteError' });
-        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
-          .rejects.toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
-        // The control: a plain update of the log is let through there.
+        // As a plain update of the log is let through there.
         await engine.update(LOG, { id: 'l1', hits: 5 }, { context } as never);
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1, max: 6 } } } as never)).resolves.toMatchObject({ hits: 6 });
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1, max: 6 } } } as never))
+          .rejects.toMatchObject({ code: 'INCREMENT_OUT_OF_BOUNDS', status: 409 });
+        // Another writer moves the number between the read and the statement: the compare refuses.
+        const statement = second.incrementById.bind(second);
+        second.incrementById = async (...args) => {
+          await second.update(LOG, 'l1', { hits: 3 }, { bypassTenantAudit: true } as never);
+          return statement(...args);
+        };
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never))
+          .rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
       });
+      // Undone: the increment's own number is the last one written, and it stays.
+      await expect(engine.transaction(async (context: any) => {
+        delete (second as { incrementById?: unknown }).incrementById;
+        await expect(engine.update(LOG, { id: 'l1' }, { context, increment: { hits: { by: 1 } } } as never)).resolves.toMatchObject({ hits: 4 });
+        throw new Error('undo');
+      })).rejects.toThrow('undo');
       expect(Number((await engine.findOne(ITEM, { where: { id: 'i1' } } as never) as any).qty)).toBe(10);
-      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits)).toBe(5);
+      expect(Number((await engine.findOne(LOG, { where: { id: 'l1' } } as never) as any).hits), 'written outside the transaction, so it stays').toBe(4);
     } finally {
       await engine.destroy().catch(() => {});
     }
@@ -105,10 +125,10 @@ const CELLS: readonly Cell[] = [
   { id: 'mysql', label: 'live mysql', env: 'OS_TEST_MYSQL_URL', config: () => (process.env.OS_TEST_MYSQL_URL ? { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } : null) },
 ];
 
-for (const cell of CELLS) {
+for (const cell of CELLS) for (const locked of [true, false]) {
   const config = cell.config();
   describe.skipIf(!config)(
-    `[#44246] by-id update \`increment\` — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    `[#44246] by-id update \`increment\` — ${cell.label}, ${locked ? 'row lock' : 'second datasource, compare'}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
     () => {
       let engine: ObjectQL;
       let driver: SqlDriver;
@@ -128,9 +148,15 @@ for (const cell of CELLS) {
         driver = new SqlDriver(config as any);
         await dropTables();
         engine = new ObjectQL();
-        engine.registerDriver(driver as never, true);
+        if (locked) {
+          engine.registerDriver(driver as never, true);
+        } else {
+          engine.registerDriver(new SqlDriver(CELLS[0]!.config() as any) as never, true);
+          Object.defineProperty(driver, 'name', { value: 'stock_db' });
+          engine.registerDriver(driver as never);
+        }
         await engine.init();
-        for (const object of OBJECTS) engine.registry.registerObject(object as any);
+        for (const object of OBJECTS) engine.registry.registerObject({ ...object, ...(locked ? {} : { datasource: 'stock_db' }) } as any);
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
         // A table built before number columns were decimal: one 4-byte float beside the others.
@@ -171,6 +197,43 @@ for (const cell of CELLS) {
         await expect(change({ qty: { by: -11, min: 0 } })).rejects.toMatchObject({ code: 'INCREMENT_OUT_OF_BOUNDS', field: 'qty' });
         await expect(change({ qty: { by: -11 } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
         expect(Number((await stored()).qty)).toBe(10);
+      });
+
+      it('moves the roll-up over its field once, and leaves one over another field alone, in a deferral scope too', async () => {
+        const writes: string[] = [];
+        const update = driver.update.bind(driver);
+        driver.update = (object, ...rest) => { writes.push(object); return update(object, ...rest); };
+        const shelf = async () => Number(((await engine.findOne(SHELF, { where: { id: 's1' } } as never)) as any).on_hand);
+        // The second datasource is outside `engine.transaction()`, so there the scope stands alone.
+        const inOne = (body: (context: any) => Promise<unknown>) => (locked ? engine.transaction(body) : body(undefined));
+        const shelfWrites = () => writes.splice(0).filter((object) => object === SHELF).length;
+        try {
+          await change({ qty: { by: -3 } });
+          expect([await shelf(), shelfWrites()]).toEqual([7, 1]);
+          await change({ price: { by: 0.2 } });
+          expect([await shelf(), shelfWrites()], 'no roll-up reads the price').toEqual([7, 0]);
+          // The scope records both and recomputes once, over the stored rows.
+          await inOne((context) => engine.deferSummaryRecompute(async () => {
+            await change({ qty: { by: -2 } }, {}, { context });
+            await change({ qty: { by: -1 } }, {}, { context });
+          }));
+          expect([await shelf(), shelfWrites()]).toEqual([4, 1]);
+          // A write that opens its own transaction for the lock recomputes inside it, each its own.
+          await engine.deferSummaryRecompute(async () => {
+            await change({ qty: { by: -1 } });
+            await change({ qty: { by: -1 } });
+          });
+          expect([await shelf(), shelfWrites()]).toEqual([2, locked ? 2 : 1]);
+          // A scope whose reads are current: a read between the two sees the first.
+          await inOne((context) => engine.deferSummaryRecompute(async () => {
+            await change({ qty: { by: -1 } }, {}, { context });
+            expect(Number(((await engine.findOne(SHELF, { where: { id: 's1' }, context } as never)) as any).on_hand)).toBe(1);
+            await change({ qty: { by: -1, min: 0 } }, {}, { context });
+          }, { readsCurrent: true }));
+          expect(await shelf()).toBe(0);
+        } finally {
+          driver.update = update;
+        }
       });
 
       it('40 buyers of 10: ten succeed, thirty get the 409, none is lost, and the roll-up agrees', async () => {
@@ -215,11 +278,17 @@ for (const cell of CELLS) {
           onBefore = undefined;
           await ctx.api.object(ITEM).update({ id: 'i1', qty: 50 });
         };
-        await expect(change({ qty: { by: -1 } })).rejects.toThrow(/'beforeUpdate' hook changed 'qty'/);
-        expect(Number((await stored()).qty)).toBe(10);
+        if (locked) {
+          await expect(change({ qty: { by: -1 } })).rejects.toThrow(/'beforeUpdate' hook changed 'qty'/);
+          expect(Number((await stored()).qty)).toBe(10);
+        } else {
+          // No transaction to take the hook's own write back, and no way to tell it from another caller's.
+          await expect(change({ qty: { by: -1 } })).rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+          expect(Number((await stored()).qty)).toBe(50);
+        }
       });
 
-      it('a hook that moves the write to another transaction refuses it', async () => {
+      it.runIf(locked)('a hook that moves the write to another transaction refuses it', async () => {
         onBefore = (ctx) => { ctx.input.options = { ...ctx.input.options, transaction: {} }; };
         await expect(change({ qty: { by: -1 } })).rejects.toThrow(/moved the write to another transaction/);
         onBefore = undefined;
@@ -256,7 +325,7 @@ for (const cell of CELLS) {
         await expect(engine.update(ITEM, { id: 'nope' }, { increment: { qty: { by: 1 } } } as never)).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND' });
       });
 
-      it('in a caller\'s transaction it is rolled back with the rest, and two in one transaction add up', async () => {
+      it.runIf(locked)('in a caller\'s transaction it is rolled back with the rest, and two in one transaction add up', async () => {
         await expect(engine.transaction(async (context: any) => {
           await change({ qty: { by: -3, min: 0 } }, {}, { context });
           await change({ qty: { by: -3, min: 0 } }, {}, { context });
@@ -303,7 +372,7 @@ for (const cell of CELLS) {
         expect([after.name, Number(after.qty)]).toEqual(['Bolt', 10]);
       });
 
-      it('holds the row from the read to the end of the write, and sends the bound with the statement', async () => {
+      it.runIf(locked)('holds the row from the read to the end of the write, and sends the bound with the statement', async () => {
         const calls: string[] = [];
         const handles = new Set<unknown>();
         const findOne = driver.findOne.bind(driver);
@@ -328,6 +397,71 @@ for (const cell of CELLS) {
         }
         expect(calls).toEqual(['lock in transaction', 'write {"qty":{"by":-3,"min":0}} in transaction']);
         expect(handles.size, 'one transaction for both').toBe(1);
+      });
+
+      // Declared only where it applies: a skipped block inside a skipped cell gets
+      // no outcome from vitest, and check-test-completeness counts it as missing.
+      if (!locked) describe('with no lock to hold', () => {
+        it('a number another process moved after the read refuses the write: 409 CONCURRENT_UPDATE, nothing written', async () => {
+          // Past the engine, as a second server process writes.
+          onBefore = async () => { await driver.update(ITEM, 'i1', { qty: 8 }); };
+          await expect(change({ qty: { by: -3, min: 0 } }, { name: 'x' })).rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+          onBefore = undefined;
+          const after = await stored();
+          expect([after.name, Number(after.qty)]).toEqual(['Bolt', 8]);
+          await change({ qty: { by: -3, min: 0 } });
+          expect(Number((await stored()).qty)).toBe(5);
+        });
+
+        it('a hook that throws gives its place free: the buyers behind it are served', async () => {
+          let calls = 0;
+          onBefore = () => { if (calls++ % 2 === 0) throw new Error('not today'); };
+          const started = performance.now();
+          const results = codes(await Promise.allSettled(Array.from({ length: 6 }, () => change({ qty: { by: -1, min: 0 } }))));
+          expect(results.filter((c) => c === 'ok')).toHaveLength(3);
+          expect(Number((await stored()).qty)).toBe(7);
+          expect(performance.now() - started).toBeLessThan(5_000);
+        });
+
+        it('a hook that changes the same row by an amount does not wait for its own caller', async () => {
+          onBefore = async (ctx) => {
+            onBefore = undefined;
+            await ctx.api.object(ITEM).update({ id: 'i1' }, { increment: { qty: { by: -1, min: 0 } } });
+          };
+          const started = performance.now();
+          await expect(change({ qty: { by: -3, min: 0 } })).rejects.toMatchObject({ code: 'CONCURRENT_UPDATE' });
+          expect(Number((await stored()).qty)).toBe(9);
+          expect(performance.now() - started).toBeLessThan(5_000);
+        });
+
+        it('two rows changed crosswise from two hooks do not block each other', async () => {
+          await engine.insert(ITEM, { id: 'i2', name: 'Nut', shelf: 's1', qty: 10 } as never);
+          const other: Record<string, string> = { i1: 'i2', i2: 'i1' };
+          let waiting = 0;
+          let bothIn: () => void = () => {};
+          const both = new Promise<void>((resolve) => { bothIn = resolve; });
+          onBefore = async (ctx) => {
+            // Only the two outer writes: each has its turn on its own row before either goes for the other's.
+            if (ctx.input.data.name !== 'outer') return;
+            if (++waiting === 2) bothIn();
+            await both;
+            await ctx.api.object(ITEM).update({ id: other[ctx.input.id] }, { increment: { price: { by: 1 } } }).catch(() => {});
+          };
+          for (const id of ['i1', 'i2']) await engine.update(ITEM, { id, price: 1 } as never);
+          const started = performance.now();
+          const results = codes(await Promise.allSettled(['i1', 'i2'].map((id) =>
+            engine.update(ITEM, { id, name: 'outer' }, { increment: { qty: { by: -1, min: 0 } } } as never))));
+          expect(performance.now() - started).toBeLessThan(5_000);
+          expect(results).toEqual(['ok', 'ok']);
+          for (const id of ['i1', 'i2']) expect([Number((await stored(id)).qty), Number((await stored(id)).price)]).toEqual([9, 2]);
+        });
+
+        it("in a transaction of the object's own datasource the row is locked after all, and rolled back with it", async () => {
+          const transaction = await driver.beginTransaction();
+          await change({ qty: { by: -3, min: 0 } }, {}, { context: { transaction } });
+          await driver.rollback(transaction);
+          expect(Number((await stored()).qty)).toBe(10);
+        });
       });
     },
   );
