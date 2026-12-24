@@ -33,9 +33,10 @@
  * [#43139] A key column that is not declared a key may be NULL. When nothing
  * fills such a number, SQL Server and Oracle store the row with no key, where
  * no id reaches it again, so the insert is refused before it is sent
- * ({@link missingKeyError}). Two cases are left to the database as before,
- * because the catalog does not say what the row gets: a view, and a table with
- * a trigger that may set the key.
+ * ({@link missingKeyError}). Three cases are left to the database as before,
+ * because the catalog does not say what the row gets: a view, a table with a
+ * trigger that may set the key, and on Oracle a table the login holds no
+ * `INSERT` grant on, whose triggers it may not be shown.
  *
  * An id sent as `null` or as an empty text is no key either, so a row of an
  * external table carrying one is a row without a key ({@link dropEmptyKey}).
@@ -245,9 +246,10 @@ async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
 /**
  * The owner is resolved as `oracleRawUuidColumns` resolves it.
  *
- * Only a trigger that runs before the row is stored can set its key. One is
- * hidden from a login whose right to insert is `INSERT ANY TABLE` and no grant
- * on the table, so for such a login nothing is said to be unfilled. A default
+ * Only a trigger that runs before the row is stored can set its key. One can
+ * be hidden from a login whose right to insert is `INSERT ANY TABLE` and no
+ * `INSERT` grant on the table, so for such a login nothing is said to be
+ * unfilled. A default
  * once given can only be taken back as `DEFAULT NULL`, which fills nothing.
  */
 async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {

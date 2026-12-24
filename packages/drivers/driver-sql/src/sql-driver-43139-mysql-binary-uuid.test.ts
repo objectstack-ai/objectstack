@@ -464,24 +464,33 @@ const oracleKeys = { identity: 'NUMBER GENERATED ALWAYS AS IDENTITY', number_key
 declareDialectCell(ORACLE_CELL, 'an empty key at create', (c) =>
   declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)', unfilled: NO_KEY }));
 
-/** A login that may insert by a system privilege is not shown the trigger that fills a key. No grant on the table stands for one here. */
-declareDialectCell(ORACLE_CELL, 'a key of a table the login holds no grant to insert into', (c) => {
-  it('is left to the database', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+/** A login that inserts by a system privilege may not be shown the trigger that fills a key. No `INSERT` grant on the table stands for one here. */
+declareDialectCell(ORACLE_CELL, 'a key of a table of another owner', (c) => {
+  const NO_GRANT = "NOT EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT')";
+  /** What the driver makes for a number column that may be empty and that no default, identity or visible trigger fills. */
+  const sourceOf = async (which: string): Promise<unknown> => {
     const driver = new SqlDriver({ ...(c.config() as object), schemaMode: 'external' } as never);
     try {
       const [found] = (await driver.getKnex().raw(
         `SELECT c.OWNER, c.TABLE_NAME, c.COLUMN_NAME FROM ALL_TAB_COLUMNS c JOIN ALL_TABLES t ON t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME
-          WHERE c.OWNER <> USER AND c.DATA_TYPE = 'NUMBER' AND c.NULLABLE = 'Y' AND c.DEFAULT_LENGTH IS NULL
-            AND NOT EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT')
-            AND ROWNUM = 1`,
+          WHERE c.OWNER <> USER AND c.DATA_TYPE = 'NUMBER' AND c.NULLABLE = 'Y' AND c.DEFAULT_LENGTH IS NULL AND c.IDENTITY_COLUMN = 'NO'
+            AND NOT EXISTS (SELECT 1 FROM ALL_TRIGGERS g WHERE g.TABLE_OWNER = c.OWNER AND g.TABLE_NAME = c.TABLE_NAME)
+            AND ${which} AND ROWNUM = 1`,
       )) as unknown as Array<{ OWNER: string; TABLE_NAME: string; COLUMN_NAME: string }>;
-      expect(found, 'a table of another owner with a number column that may be empty').toBeDefined();
+      expect(found, `a dictionary table where ${which}`).toBeDefined();
       driver.registerExternalObject({
         name: 'foreign', external: { remoteName: found!.TABLE_NAME, remoteSchema: found!.OWNER, columnMap: { [found!.COLUMN_NAME]: 'id' } }, fields: { id: { type: 'text' } },
       } as never);
-      expect(await insertKeySource(driver as never, 'foreign')).toBe('database');
+      return await insertKeySource(driver as never, 'foreign').catch((error: { code?: unknown }) => error.code);
     } finally {
       await driver.disconnect();
     }
+  };
+  it('is left to the database where the login holds no grant to insert', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+    expect(await sourceOf(NO_GRANT)).toBe('database');
+  });
+  it('is refused where the login holds one', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+    // Every login may insert into the plan table.
+    expect(await sourceOf("c.TABLE_NAME = 'PLAN_TABLE$'")).toBe('VALIDATION_FAILED');
   });
 });

@@ -29,7 +29,9 @@
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
  * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
- * A column whose type was not read refuses nothing, as before. A host with a
+ * A column whose type was not read refuses nothing, as before, but for a
+ * fixed-read leaf on MySQL, which is not compiled then
+ * (`InternalHelpersFacet.fixedReadLeafSubquery`). A host with a
  * catalog of its own ({@link KeyColumnHost.keyCatalog}) is stricter: there a
  * read that fails is thrown.
  *
