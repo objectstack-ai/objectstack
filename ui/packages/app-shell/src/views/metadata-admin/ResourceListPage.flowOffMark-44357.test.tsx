@@ -267,6 +267,9 @@ describe('the "switched off" mark in Studio\'s list of flows (objectstack#44357)
     await listed('digest');
     await waitFor(() => expect(statusReads()).toBe(1));
     expect(marked()).toEqual([]);
+    // The mark's room is kept, unseen and unread, so the columns do not move when it lands.
+    expect(within(nameCell('digest')).getByTestId('flow-off-room')).toHaveClass('invisible');
+    expect(within(nameCell('digest')).getByTestId('flow-off-room')).toHaveAttribute('aria-hidden', 'true');
     await act(async () =>
       land(rowsAnswer({ name: 'digest', enabled: false, bound: false }, { name: 'running', enabled: true, bound: true })),
     );

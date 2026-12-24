@@ -71,7 +71,7 @@ function subscribe(redraw: () => void): () => void {
 }
 const neverAsked = () => () => {};
 
-/** The "Switched off" badge of one flow in the Studio list; nothing for a flow that is on or whose state is not known. */
+/** The "Switched off" badge of one flow in the Studio list; no mark for a flow that is on or whose state is not known. */
 export function FlowOffMark({ item, writable, locale }: {
   /** The flow as the list serves it. */
   item: Record<string, unknown>;
@@ -89,9 +89,17 @@ export function FlowOffMark({ item, writable, locale }: {
   // Which packages are writable is still being read: neither source is known to be the flow's.
   const undecided = !ownStatus && !host?.packageId && writable.status === 'loading';
   const ledger = React.useSyncExternalStore(ownStatus || undecided ? neverAsked : subscribe, () => rows);
-  if (undecided || (!ownStatus && ledger === null)) return null;
   const row = ownStatus || !ledger ? undefined : flowRailStates(ledger, [packageId, pairIdOf(packageId) ?? packageId])[String(item.name)];
-  if (isFlowSwitchedOn(item.status, row)) return null;
+  const known = ownStatus || (!undecided && ledger !== null);
+  if (!known || isFlowSwitchedOn(item.status, row)) {
+    // The table's columns are sized by their cells: a mark that can land late
+    // keeps its room, so none moves when it does. On a phone nothing is beside it.
+    return ownStatus ? null : (
+      <Badge tone="neutral" className="invisible shrink-0 px-1.5 py-0 max-md:hidden" aria-hidden="true" data-testid="flow-off-room">
+        {t('engine.studio.auto.off', locale)}
+      </Badge>
+    );
+  }
   return (
     <Badge tone="neutral" className="shrink-0 px-1.5 py-0" data-testid="flow-off-mark">
       {t('engine.studio.auto.off', locale)}
