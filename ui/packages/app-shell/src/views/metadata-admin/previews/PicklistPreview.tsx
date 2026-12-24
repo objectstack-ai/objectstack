@@ -124,8 +124,8 @@ function OptionTable({ picklist, options, locale }: { picklist: string; options:
     <table className="w-full text-xs">
       <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
         <tr>
-          <th className="px-2 py-1 text-left font-medium">{tr('engine.picklistPreview.colLabel', locale)}</th>
-          <th className="px-2 py-1 text-left font-medium">{tr('engine.picklistPreview.colValue', locale)}</th>
+          <th className="px-2 py-1 text-start font-medium">{tr('engine.picklistPreview.colLabel', locale)}</th>
+          <th className="px-2 py-1 text-start font-medium">{tr('engine.picklistPreview.colValue', locale)}</th>
         </tr>
       </thead>
       <tbody>

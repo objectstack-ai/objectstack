@@ -58,24 +58,24 @@ describe('row-actions column sticky-right', () => {
     const actionsCell = screen.getAllByTestId('row-action-inline-open')[0].closest('td');
     expect(actionsCell).not.toBeNull();
     expect(actionsCell!.className).toContain('sticky');
-    expect(actionsCell!.className).toContain('right-0');
+    expect(actionsCell!.className).toContain('end-0');
   });
 
   it('preserves the default left-freeze of the first column despite the auto-pin', async () => {
     const { container } = renderGrid();
     await waitFor(() => expect(screen.getByText('Alice')).toBeInTheDocument());
-    // First body column (Name) must still be frozen-left (sticky, not right-0).
+    // First body column (Name) must still be frozen-left (sticky, not end-0).
     const firstCell = screen.getByText('Alice').closest('td');
     expect(firstCell).not.toBeNull();
     expect(firstCell!.className).toContain('sticky');
-    expect(firstCell!.className).not.toContain('right-0');
+    expect(firstCell!.className).not.toContain('end-0');
     // Sanity: the frozen column pins to the left edge, not the right.
-    expect(container.querySelector('td.right-0')).not.toBeNull(); // the actions column
+    expect(container.querySelector('td.end-0')).not.toBeNull(); // the actions column
   });
 
   it('pins the actions COLUMN HEADER to the right, not just the body cells', async () => {
     // Regression: the header's own `relative` position class (added for the
-    // resize handle) was clobbering the injected `sticky right-0` via
+    // resize handle) was clobbering the injected `sticky end-0` via
     // tailwind-merge, so the title scrolled away while its cells stayed pinned.
     renderGrid();
     await waitFor(() => expect(screen.getAllByTestId('row-action-inline-open').length).toBeGreaterThan(0));
@@ -83,7 +83,7 @@ describe('row-actions column sticky-right', () => {
     const actionsHeader = headers[headers.length - 1];
     expect(actionsHeader).toBeTruthy();
     expect(actionsHeader.className).toContain('sticky');
-    expect(actionsHeader.className).toContain('right-0');
+    expect(actionsHeader.className).toContain('end-0');
     expect(actionsHeader.className).not.toContain('relative');
   });
 
@@ -131,23 +131,23 @@ describe('row-actions overlay while the table overflows (objectstack#40009)', ()
       expect(headerKeys()).toEqual(['name', 'amount', '_actions']);
       const actionsHeader = document.querySelector('th[data-column-key="_actions"]') as HTMLElement;
       expect(actionsHeader.className).toContain('sticky');
-      expect(actionsHeader.className).toContain('right-0');
+      expect(actionsHeader.className).toContain('end-0');
       // No width, no padding, no edge rule; the label is hidden from view and
       // kept as the header's accessible name.
       expect(actionsHeader.className).toContain('w-0!');
       expect(actionsHeader.className).toContain('p-0');
-      expect(actionsHeader.className).not.toContain('border-l');
+      expect(actionsHeader.className).not.toContain('border-s');
       expect(actionsHeader.className).toContain('[&>*]:sr-only');
       expect(screen.getByRole('columnheader', { name: 'Actions' })).toBe(actionsHeader);
       const cell = screen.getAllByTestId('row-action-trigger')[0].closest('td')!;
       expect(cell.className).toContain('sticky!');
-      expect(cell.className).toContain('right-0');
+      expect(cell.className).toContain('end-0');
       expect(cell.className).toContain('w-0!');
       expect(cell.className).toContain('overflow-visible');
-      expect(cell.className).not.toContain('border-l');
+      expect(cell.className).not.toContain('border-s');
       // The name column alone is frozen, as declared.
       expect(screen.getByText('Alice').closest('td')!.className).toContain('sticky');
-      expect(screen.getByText('Alice').closest('td')!.className).not.toContain('right-0');
+      expect(screen.getByText('Alice').closest('td')!.className).not.toContain('end-0');
     } finally {
       restore();
     }
@@ -161,7 +161,7 @@ describe('row-actions overlay while the table overflows (objectstack#40009)', ()
       const cluster = screen.getAllByTestId('row-actions-overlay')[0];
       const classes = cluster.className.split(/\s+/);
       expect(classes).toEqual(expect.arrayContaining([
-        'absolute', 'right-1', 'opacity-0',
+        'absolute', 'end-1', 'opacity-0',
         'group-hover/row:opacity-100',
         'group-focus-within/row:opacity-100',
         'has-[[data-state=open]]:opacity-100',

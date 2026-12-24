@@ -108,6 +108,18 @@ export interface ChatbotEnhancedMessage {
    */
   turnId?: string | null;
   /**
+   * The ids of the other stored rows this message was drawn from, on a message
+   * restored from history: the store keeps one answer as several rows, and
+   * `id` is the first one's. The conversation window can name any of them.
+   */
+  rowIds?: readonly string[];
+  /**
+   * The assistant sees the conversation from this message on, and not the
+   * messages before it directly. `useObjectChat` puts it on one message at
+   * most (`markWindowStart`); the chat draws the line above that message.
+   */
+  windowStart?: boolean;
+  /**
    * The stored files a user turn carries, lifted from its `file` parts
    * (objectstack#39249): the bubble draws an image as a thumbnail and any
    * other file as a chip, each opening the stored file.

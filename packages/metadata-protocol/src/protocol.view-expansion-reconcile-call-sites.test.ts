@@ -178,6 +178,10 @@ const WRITES: ReadonlyArray<{ readonly member: string; readonly verb: string; re
     // [#38150] A refused move into a package puts back each loose row no transaction covered (the
     // objects; every row on a runtime that cannot roll back), and writes the registry back through.
     { member: 'undoLanded', verb: 'repo.put(', route: { sameMember: 'applyRegistryWriteThrough' } },
+    // [#44074] The saves of a refused package install, taken back: a replaced row written back through,
+    // a created one removed and healed.
+    { member: 'putBack', verb: 'repo.put(', route: { sameMember: 'applyRegistryWriteThrough' } },
+    { member: 'putBack', verb: 'repo.delete(', route: { sameMember: 'restoreArtifactRegistryView' } },
     // [ADR-0159 D5] A `form` save, publish or delete removes (or re-saves) the old-shape `view` row of
     // its name in the same transaction; each door heals the registry from the rows handed back.
     { member: 'applyOldShapeFormRowRemovals', verb: 'repo.delete(', route: { handedTo: 'module callers', then: 'healOldShapeFormRowRemovals' } },
@@ -297,6 +301,8 @@ describe('[#29985] the census reads the modules the split moved bodies to', () =
                 'protocol-stored-form-apply.ts: writeStoredFormCopies',
                 'protocol-stored-form-apply.ts: takeStoredFormRows',
                 'protocol-stored-form-apply.ts: takeStoredFormRows',
+                'protocol-undo-saves.ts: putBack',
+                'protocol-undo-saves.ts: putBack',
             ]);
     });
 });

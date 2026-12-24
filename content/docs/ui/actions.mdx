@@ -381,6 +381,12 @@ appears on every surface that word covers:
 header's buttons and put it straight into the header's 「More」 (`⋯`) menu, set
 `component: 'action:menu'` on it.
 
+On the selection bar, a `visible` or `disabled` that reads the record is evaluated once per
+selected record. The run covers the records that pass, and its dialog says how many it skips.
+When `visible` passes for none, the button is left out; when `disabled` holds for every
+record left, the button is grey and shows the action's `disabledReason`. An action that runs
+once for the whole selection (`execution: 'aggregate'`) receives only the records that pass.
+
 <Callout type="info">
 Protocol 19 replaced the page-part words: `list_toolbar` is `list`, `list_item` is
 `record_row`, `record_header` and `record_more` are `record_page` (`record` when the action

@@ -15,7 +15,7 @@
  * this hook knows which surface a row belongs to.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 // One parse for one contract. `detectPendingApproval` is the live mapper's own
 // reader of the framework HITL envelope, exported (objectui#8442) so this
 // hydration path cannot grow a second dialect of it (Commandment #0.1).
@@ -57,6 +57,11 @@ export interface HydratedUIMessage {
    * rating routes address it. Absent on a cache restore.
    */
   turnId?: string | null;
+  /**
+   * The ids of the other stored rows {@link toUIMessages} folded into this
+   * message. Absent when it is drawn from one row, and on a cache restore.
+   */
+  rowIds?: string[];
 }
 
 export interface UseChatConversationOptions {
@@ -358,6 +363,7 @@ function messageCacheKey(conversationId: string): string {
  * also exported so an explicit logout path can invoke it directly.
  */
 export function purgeChatCaches(): void {
+  conversationReads.clear();
   try {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -375,6 +381,7 @@ export function purgeChatCaches(): void {
   } catch {
     /* ignore — private mode, quota, disabled storage */
   }
+  conversationReadListeners.forEach((listener) => listener());
 }
 
 /**
@@ -581,6 +588,54 @@ export interface ServerConversation {
   messages?: ServerMessage[];
   /** `AiConversationSchema.metadata` (`@objectstack/spec/api`), as the conversation routes return it. */
   metadata?: Record<string, unknown>;
+  /**
+   * `AiConversationSchema.conversationWindow`: from which row on the assistant
+   * sees the conversation. Only the read by id says it. Kept as it came: the
+   * chat parses it on its own, so a bad one never costs the messages.
+   */
+  conversationWindow?: unknown;
+}
+
+/** What the last read of a conversation said about its window (`ConversationRead` of `@object-ui/plugin-chatbot`). */
+interface HeldConversationRead {
+  conversationWindow?: unknown;
+  messages?: ReadonlyArray<Pick<ServerMessage, 'id' | 'role' | 'turnId' | 'turnEnd'>>;
+  readAt: number;
+}
+
+/**
+ * The last read of each conversation, by its id. {@link fetchConversation}
+ * writes it, so every reader counts alike: the resolve, the host's own read of
+ * a deep link, and the looks after a stopped or broken stream.
+ */
+const conversationReads = new Map<string, HeldConversationRead>();
+const conversationReadListeners = new Set<() => void>();
+
+function holdConversationRead(id: string, readAt: number, conversation: ServerConversation | null): void {
+  // A 200 answer whose body is `null` says nothing about the conversation.
+  if (!conversation) return;
+  const { conversationWindow, messages } = conversation;
+  const held = conversationReads.get(id);
+  // Two reads can cross: the one sent last is the newer.
+  if (held && held.readAt > readAt) return;
+  conversationReads.set(id, {
+    readAt,
+    conversationWindow,
+    // Kept with no window too: their turn ends say whether the store has the turn that just ran.
+    messages: messages?.map(({ id: rowId, role, turnId, turnEnd }) => ({ id: rowId, role, turnId, turnEnd })),
+  });
+  conversationReadListeners.forEach((listener) => listener());
+}
+
+function subscribeConversationReads(listener: () => void): () => void {
+  conversationReadListeners.add(listener);
+  return () => void conversationReadListeners.delete(listener);
+}
+
+/** The last read of `conversationId` in this tab, for `useObjectChat({ conversationRead })`; `undefined` before any. */
+export function useConversationRead(conversationId: string | undefined): HeldConversationRead | undefined {
+  const read = () => (conversationId ? conversationReads.get(conversationId) : undefined);
+  return useSyncExternalStore(subscribeConversationReads, read, read);
 }
 
 function contentToParts(content: unknown): HydratedUIMessagePart[] {
@@ -724,22 +779,36 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
   // own (a `tool` row, or an assistant row with no content) goes onto the last
   // message its turn drew: a stopped turn stores no answer after the stop, so
   // its end can sit on a `tool` row (`AiConversationMessageSchema.turnEnd`).
+  const turnsLastMessage = (row: ServerMessage): HydratedUIMessage | undefined => {
+    const turnId = typeof row.turnId === 'string' && row.turnId.length > 0 ? row.turnId : undefined;
+    return open && open.turnId === turnId
+      ? open.message
+      : turnId
+        ? [...out].reverse().find((message) => message.turnId === turnId)
+        : undefined;
+  };
   const endOnTurnsLastMessage = (row: ServerMessage) => {
     if (!row.turnEnd || typeof row.turnEnd !== 'object') return;
-    const turnId = typeof row.turnId === 'string' && row.turnId.length > 0 ? row.turnId : undefined;
-    const target =
-      open && open.turnId === turnId
-        ? open.message
-        : turnId
-          ? [...out].reverse().find((message) => message.turnId === turnId)
-          : undefined;
-    if (target) target.parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
+    turnsLastMessage(row)?.parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
+  };
+  // The message each tool call was drawn in, and the ids of the rows an answer
+  // holds besides its own: the conversation window (`conversationWindow`) can
+  // name any row, and the line goes above the message that holds it. A row
+  // with nothing to draw is its turn's answer's, never the person's message's.
+  const messageByCallId = new Map<string, HydratedUIMessage>();
+  const keepRowId = (message: HydratedUIMessage | undefined, row: ServerMessage) => {
+    if (message?.role !== 'assistant' || typeof row.id !== 'string' || row.id === message.id) return;
+    message.rowIds = [...(message.rowIds ?? []), row.id];
   };
   rows.forEach((row, idx) => {
     const role = row.role as HydratedUIMessage['role'] | 'tool';
     if (role === 'tool') {
       mergeToolResultsInto(row.content, toolPartByCallId);
       endOnTurnsLastMessage(row);
+      const caller = contentToParts(row.content)
+        .map((part) => (typeof part.toolCallId === 'string' ? messageByCallId.get(part.toolCallId) : undefined))
+        .find(Boolean);
+      keepRowId(caller ?? turnsLastMessage(row), row);
       return;
     }
     if (role !== 'user' && role !== 'assistant' && role !== 'system') return;
@@ -751,6 +820,7 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
       contentToParts(row.content);
     if (parts.length === 0) {
       endOnTurnsLastMessage(row);
+      keepRowId(turnsLastMessage(row), row);
       return;
     }
     if (role === 'assistant') {
@@ -783,6 +853,7 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
     const placeholder = role === 'assistant' ? storedStepPlaceholder(parts) : undefined;
     if (role === 'assistant' && open && turnId === open.turnId) {
       foldIntoAnswer(open, parts, placeholder);
+      keepRowId(open.message, row);
     } else {
       const message: HydratedUIMessage = {
         id: row.id ?? `msg-${idx}`,
@@ -796,6 +867,10 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
         const text = parts.find((part) => part.type === 'text' && part.text === placeholder);
         if (text && parts.every((part) => part.type !== 'text' || part === text)) open.placeholder = text;
       }
+    }
+    const drawn = open?.message ?? out[out.length - 1];
+    for (const part of parts) {
+      if (role === 'assistant' && typeof part.toolCallId === 'string') messageByCallId.set(part.toolCallId, drawn);
     }
     // A row that called no tool is its answer's end: the next row starts a new message.
     if (open && placeholder === undefined) open = undefined;
@@ -904,12 +979,15 @@ export function aiMessageRowsToServerMessages(rows: RawAiMessageRow[] | undefine
 }
 
 export async function fetchConversation(apiBase: string, id: string): Promise<ServerConversation | null> {
+  const readAt = Date.now();
   const res = await authFetch(`${apiBase}/conversations/${encodeURIComponent(id)}`, {
     credentials: 'include',
   });
   if (res.status === 404 || res.status === 403) return null;
   if (!res.ok) throw Object.assign(new Error(`GET conversation failed: ${res.status}`), { status: res.status });
-  return (await res.json()) as ServerConversation;
+  const conversation = (await res.json()) as ServerConversation | null;
+  holdConversationRead(id, readAt, conversation);
+  return conversation;
 }
 
 async function createConversation(

@@ -93,6 +93,7 @@ import {
   readPositionGrantsInForce,
   securityCatalogReaderOf,
   type PermissionSetExceptionHolder,
+  type SecurityCatalogEntry,
 } from '@objectstack/core';
 import { measureServerTiming } from '@objectstack/observability';
 import { BUILTIN_IDENTITY_PLATFORM_ADMIN, EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec';
@@ -123,6 +124,7 @@ import {
   computeReadPartialMaskRules,
   foldFieldRequiredPermissions,
 } from './security-plugin-object-inputs.js';
+import { catalogLabelOf, labelTranslation } from './security-catalog-labels.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
 
 /**
@@ -136,6 +138,7 @@ export interface PositionAccessHost {
   readonly metadata: SecurityPlugin['metadata'];
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
+  readonly resolveKernelService: SecurityPlugin['resolveKernelService'];
   readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
   canReadObject: SecurityPlugin['canReadObject'];
   dbLoaderForContext: SecurityPlugin['dbLoaderForContext'];
@@ -620,7 +623,8 @@ function verbsOf(entry: PositionObjectAccessEntry): ObjectAccessVerbs {
  * object. A set's positions and people are `describePermissionSetReach`'s, the
  * read `describePermissionSetUsage` serves; a position's holders are
  * `countPositionHolders`', as the overview counts them. Each count behind the
- * read of the rows it counts.
+ * read of the rows it counts. A row's label is the one Setup's lists show the
+ * caller, in `context.locale` ({@link catalogLabelOf}).
  */
 export async function describeObjectAccess(
   this: PositionAccessHost,
@@ -645,6 +649,8 @@ export async function describeObjectAccess(
     return objectAccessEntryOf.call(this, name, merged[name] as EffectiveObjectPermission | undefined, sets, heldThroughOnePost(sets), false);
   };
 
+  const labels = labelTranslation(this.resolveKernelService?.('i18n'), typeof context?.locale === 'string' ? context.locale : undefined);
+
   // The sets: every catalog holder of a set, each alone; a switched-off one grants nothing.
   const setEntries = (await catalog.list('permission'))
     .filter((entry) => typeof entry?.name === 'string' && entry.name !== '');
@@ -662,6 +668,7 @@ export async function describeObjectAccess(
     if (!access) continue;
     permissionSets.push({
       permissionSet: entry.name,
+      label: catalogLabelOf(labels, 'permission', { name: entry.name, label: entry.definition.label, packageId }),
       packageId,
       ...verbsOf(access),
       // The baseline is applied at set resolution, never by a position or a
@@ -676,11 +683,13 @@ export async function describeObjectAccess(
   }
 
   // The positions, as the overview lists them.
-  const positionNames = [...new Set(
-    (await catalog.list('position'))
-      .map((entry) => entry.name)
-      .filter((position) => typeof position === 'string' && position !== '' && position !== GUEST_POSITION && position !== PLATFORM_ADMIN_POSITION),
-  )].sort();
+  const positionEntries = new Map<string, SecurityCatalogEntry>();
+  for (const entry of await catalog.list('position')) {
+    const position = entry.name;
+    if (typeof position !== 'string' || position === '' || position === GUEST_POSITION || position === PLATFORM_ADMIN_POSITION) continue;
+    if (!positionEntries.has(position)) positionEntries.set(position, entry);
+  }
+  const positionNames = [...positionEntries.keys()].sort();
   const holders = tenantId && await this.canReadObject('sys_user_position', context)
     ? await countPositionHolders(this.ql, tenantId, positionNames)
     : undefined;
@@ -690,8 +699,10 @@ export async function describeObjectAccess(
     const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context, inForce);
     const access = await entryFor(sets.map((s) => s.set));
     if (!access) continue;
+    const entry = positionEntries.get(position);
     positions.push({
       position,
+      label: catalogLabelOf(labels, 'position', { name: position, label: entry?.definition.label, packageId: entry?.packageId }),
       holderCount: holders ? holders.get(position) ?? null : null,
       ...verbsOf(access),
       grantedBy: access.grantedBy,
