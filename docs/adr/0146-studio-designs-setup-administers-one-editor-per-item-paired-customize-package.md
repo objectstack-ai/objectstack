@@ -42,6 +42,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended by note** (2026-12-22, card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786), on ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783, maintainer verbatim 「开发人员定制就不应该限制软件包」): the bullet "No kernel object is customizable in this version" of [D3](#d3) speaks of the customer's layer, and does not read on a package shipped as code that extends Users or Organizations. 19.0.0 shipped without the kernel whitelist, which was scheduled for v20 and now comes after the developer stage. The note of this date under that bullet says what it records and what it does not move. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
 · **Amended by note** (2026-12-23, card [#42515](https://github.com/objectstack-ai/objectstack/issues/42515), on the maintainer's ruling of 2026-12-22 at 21:21Z, given by a tap, as ruling record [`7968260606`](https://github.com/objectstack-ai/objectstack/issues/42515#issuecomment-7968260606) carries it, verbatim 「先整体检查,系统自带授权照收」 on 「「组织定制」装进另一个环境时,遇到对方没有的对象,怎么处理?(#42515)」): an install of the organization customization package's export judges every item before it writes one. If one is refused, no item is written, and one `422 INVALID_METADATA` lists each refused position and permission set with the objects the target does not have. By the ruling, a grant on a missing object is accepted when a permission set the platform ships in the target grants on that object too. The save door's own rule, older than the ruling and not part of it, also accepts one on an object that the set of the same name already published in the target's package grants on. Any other grant on a missing object is refused. This answers the paragraph "Not decided" of the 2026-12-21 note under [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), except its last sentence; the note of this date there says what is ruled and what stays open, and [D3](#d3) and merge question 22 each gain a pointer to it. A third pointer of this date, in [D11](#d11), sends the reader of the **Close** bullet to the ADR-0150 D3 note of 2026-12-22 (card #42036). These are add-only: no sentence of this record is rewritten. The note describes what PR [#43530](https://github.com/objectstack-ai/objectstack/pull/43530) ships and lands after it. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #42515.
 · **Amended by note** (2026-12-23, card [#43814](https://github.com/objectstack-ai/objectstack/issues/43814), on the answer of the objectstack seat on that card, [comment 7989867356](https://github.com/objectstack-ai/objectstack/issues/43814#issuecomment-7989867356), which is not a ruling of the maintainer): an install of the organization customization package over a permission set that kept a grant on an object gone since stays accepted, as a save of that set is. The case was run through the install: the set then has the access the file gives, the grant opens nothing while the object is absent, and it is in force when the App is installed again. The second note of this date under [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge) says what was measured and names the pin; it takes up one of the two questions the first note of this date leaves under "Still not decided". It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
+· **Amended in place** (2026-12-24, card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763) of epic [#38172](https://github.com/objectstack-ai/objectstack/issues/38172), on three rulings the maintainer gave that day: by a tap at 00:01Z, as ruling record [`8013899317`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8013899317) on #42761 carries it, verbatim 「开始，存进组织定制」; by a tap at 03:13Z, as ruling record [`8018737222`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8018737222) on #42783 carries it, verbatim 「同事都能看到」; and in words at 04:45Z, as ruling record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761 carries them and [D3](#d3) quotes them): the interface stage starts, as the platform's standard ability opened for the platform's own objects. The organization customization package is their customer's layer: it also takes a new shared view of a platform object and a new field on Users and Organizations, with the standard field types and standard permissions. No platform pair is created ([D3](#d3), "The interface stage"; [D10](#d10); merge questions 24 to 31). It declares: no code card starts before the PR cut from #42763 is approved.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -668,6 +669,9 @@ Studio's package list leaves out — form one suite, and the suite has one pair,
   heuristic over `sys_`, `cloud_` and `ai_`, which answers true for `sys_custom_<short>` and is one of the
   heuristics to retire; and `customizable` is judged at every write into the platform pair, by the package of the
   overridden object, not only at the ensure door.
+  *(Amended 2026-12-24, ruling records `8013899317` and `8020921410`: no platform pair is created, and what opens is
+  a new field and a new shared view, in the organization customization package. "The interface stage" below lists
+  the sentences of this paragraph and its bullets that no longer hold.)*
 
 > **Note (2026-12-22, card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786), ruling record
 > [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783).** Add-only: no
@@ -753,6 +757,9 @@ rulings of 2026-12-09, given in the project chat of the card thread's project, a
 id and that an install over it adds and updates items and deletes none (merge questions 17 and 22). Everything else
 below is the card's text or this record's, and is listed for the merge (merge questions 16 to 23).
 
+*(Amended 2026-12-24, card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763), ruling record `8013899317`: the bullets below are the text of 2026-12-09. "The
+interface stage", after them, says what the package also takes and which of their sentences no longer hold.)*
+
 - **A dedicated package, not the platform pair.** Its id is `com.objectstack.organization-customization`, by the
   maintainer's ruling of 2026-12-09, and its namespace is `org_customization`, this record's choice. Both are fixed
   constants of the spec (merge question 17). It is not `com.objectstack.kernel.custom` in `sys_custom`: the ensure
@@ -792,6 +799,68 @@ below is the card's text or this record's, and is listed for the merge (merge qu
   an item from one package to another: that is a later card. So a package that already holds one can still be
   disabled with it, and the warning before that is #40301's. A loose one stays loose until the move-in door moves
   it (merge question 18).
+
+**The interface stage: the package is the customer's layer of the platform's own objects** (amended 2026-12-24, card
+[#42763](https://github.com/objectstack-ai/objectstack/issues/42763) of epic [#38172](https://github.com/objectstack-ai/objectstack/issues/38172); ruling records [`8013899317`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8013899317) and
+[`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761 and
+[`8018737222`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8018737222) on #42783). It declares; nothing below is built when it
+merges.
+
+- **The rule.** A platform object is customized as the object of an installed App is, and this package is to the
+  platform's objects what `<app id>.custom` is to an App's. The platform is not an App, so **no platform pair is
+  created**, in this version or a later one. The maintainer started the stage on the question
+  「开始做界面定制吗？管理员在界面上给「用户」「组织」加的字段和共享视图，存进现有的「组织定制」」, with the choice, verbatim, 「开始，存进组织定制」; its text as
+  shown, verbatim: 「不另建定制包；「组织定制」不再只收岗位和权限集。约 13–15 个 PR，有 p1、p2 时先让路。」 The maintainer then asked,
+  verbatim, 「这些不应该是平台的标准能力吗？为什么要针对这两个表定制」, and agreed in words to the rule as ruling record
+  `8020921410` carries it, 「应用对象没有的东西，「用户」「组织」也不单独做；只保留登录表必须的两项，即不丢新字段的值，以及拒绝会让人无法注册的字段。」:
+
+  > 2026-12-24 04:45Z 「同意，用 fable 改卡」
+
+- **A new shared view of any platform object.** The package takes the type `view`, and nothing of its own judges the
+  view's object. Two rules that bind every package bound it. A view's object lies inside the package's dependency
+  closure (`packages/lint/src/runtime-gate.ts#narrowObjectsToPackageClosure`), and this package declares no
+  dependency, so the object is the platform's. And only an object's own pair declares an override ([D2](#d2)), so no
+  view the platform ships is changed. Q-b of 2026-11-28 is superseded for a new shared view of every list of a system
+  app; it stands for a report.
+- **A new field on Users and Organizations.** The package takes an `object_extension` of a platform object that the
+  platform declares as taking a customer's fields. The first two are Users and Organizations (ruling record
+  6691217245), and another object is one more name in that declaration (merge question 24). "The kernel whitelist" in
+  this record now names that declaration and nothing else. The field is a real column on the object's own table
+  (ruling record [`7932468829`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7932468829) on #42783, verbatim
+  「直接加在这两张表上」), added through Studio's standard Add field, with the standard field types. [D10](#d10) has its rules.
+- **Standard permissions decide who reads and who writes an added field**, as for a field that a developer's package
+  adds (point 3 of the D2 Amendment of [ADR-0092](./0092-sys-user-profile-field-delegation.md)). No default of its
+  own is built. Whoever may read a person's row reads the field: the choice, verbatim, 「同事都能看到」; its text as shown,
+  verbatim: 「和现有的姓名、邮箱一样，不用新开发。添加时会提示；要保密就在权限集里关掉，关掉后本人也看不到。」 A person may change their own value until an
+  administrator locks the field with a permission set: the option agreed to, 「全部按平台标准能力」, reads, verbatim,
+  「员工默认能改自己的新字段（如工号）；要锁定或保密，管理员用权限集设置。约 10 个 PR。」 That changes question 5 of ruling record 7932468829,
+  「默认管理员填、本人只读」. It also drops the notice in the Add field window that ruling record `8018737222` named: the
+  window is the standard one, and the docs say who sees and who changes the field.
+- **Two things exist only because these are sign-in tables.** The identity write guard keeps the value of an added
+  field, where today it knows the fields of packages shipped as code only
+  (`packages/plugins/plugin-auth/src/package-added-fields.ts#packageAddedFields`). And an extension that would stop
+  people from signing up is refused when the item is saved, published or restored ([D10](#d10)).
+- **Two more creates ensure the package and save naming it**: the console's save of a shared view in a system app,
+  and Studio's Add field on the two objects. Neither raises the ask, and the kernel still defaults no create into the
+  package (merge question 19).
+- **What stays refused, each by a rule that exists.** Every other type, by the package's type gate (merge question
+  18): a report, a dataset, an import mapping, a form, a page, a translation. An override of a view, a form or a page
+  the platform ships. A field on any other platform object
+  (`packages/metadata-protocol/src/protocol-object-extension-item.ts#objectExtensionItemRefusal`). The field layout,
+  the related lists, the action layout and the default visibility of a platform object, which only an object's own
+  pair declares ([D10](#d10)). A kernel package still has no pair: the pair ensure door refuses it, and Studio offers
+  no Customize on a kernel object.
+- **What no longer holds above.** In the bullet "No kernel object is customizable in this version": "so no platform
+  pair is created in this version" (none is, in any version); that the next version opens the whitelist for "`__c`
+  fields, forms, views and page layouts" (a new field and a new shared view open, with the cards of this amendment;
+  the release is merge question 28); the declared `isSystem` reading as a prerequisite (this package holds no object,
+  so no `sys_custom_<short>` name is made); and "`customizable` is judged at every write into the platform pair" (the
+  extension gate judges the object). The paragraph "The kernel is one platform suite with one platform pair" and
+  merge questions 8 and 9 describe a package that is not built; what that paragraph says of an App's pair stands. In
+  this package's bullets: "holding positions and permission sets only", "and no other type", "The platform pair keeps
+  its one purpose", and, for a shared view, "So Q-b of 2026-11-28 stands". Ruling record `8013899317` says what it
+  supersedes "for these items only": 「专用新包,只收岗位和权限集」 (ruling record 7541385016) and 「只收岗位和权限集(维持)」 (ruling
+  record 7867403089) on #40333, and the platform pair.
 
 **On top, one surface.** Studio opens HotCRM and the designer sees **one** HotCRM: the pillar rails list the base's
 items (read-only, viewable with the [D1](#d1) tools) and the pair's items (writable) **in the same list**, the latter
@@ -1137,6 +1206,27 @@ rules added:
 Studio's "add field" on a base object ([D3](#d3)'s one surface) writes exactly this: an extension in `.custom`, the
 name suffixed, the base untouched (N-23c).
 
+**On Users and Organizations** (amended 2026-12-24, card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763), ruling
+record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761). A field that the organization
+customization package adds ([D3](#d3), "The interface stage") is a customer's field: it ends in `__c`, and for the
+reservation above this package stands where a `.custom` package does. Every standard field type is taken, and no list
+of types or attributes is kept. The extension is judged by the rules that judge every package's extension, and by
+none of its own. So a field may be required, the extension may add validation rules, and it may patch the display
+properties of a field the platform ships
+(`packages/spec/src/data/field-customization.ts#BASE_FIELD_DISPLAY_WHITELIST`). A package shipped as code may do all
+three on these objects today (merge question 31). A rule that this package adds is named as a `.custom` package's is
+(`packages/metadata-protocol/src/protocol-object-extension-item.ts#judgePairValidationRuleNames`): the name ends in
+`__c`, and is never one that a package's rule holds. The field layout, the related lists, the action layout and the
+default visibility stay an object's own pair's to declare
+(`packages/metadata-protocol/src/protocol-extension-arrangement.ts#judgeExtensionArrangement`). What would stop a
+person from signing up is refused by the judge that a developer's field passes
+(`packages/metadata-protocol/src/protocol-extension-sign-up-refusal.ts#judgeExtensionSignUp`; point 7 of the D2
+Amendment of ADR-0092), asked at the save, the publish and a restore as it is at an install and at boot. A required
+field with no usable default is one such. That judge reads no validation rule today: the boot tries the rules and
+leaves out one that refuses every new row (`packages/objectql/src/extension-sign-up-boot.ts#ExtensionSignUpBoot`).
+No boot follows a save, so the judge gains that case before the gate opens. The field kinds that nobody has run on a
+sign-in table are measured before the gate opens (merge question 30).
+
 **A shared option list is extended, never replaced** (amended 2026-12-04, ruling record 7406020670 on
 [#39536](https://github.com/objectstack-ai/objectstack/issues/39536)). What holds for an object holds for the list a
 base ships as a `picklist` and binds its fields to. The list stays the base's: its type takes no runtime create, no
@@ -1355,6 +1445,7 @@ recorded sentences stay in their records; their Status lines carry the dated poi
 | **ADR-0126 §7.4** (surface) and **§9** first bullet — moved and lifted in part, not reversed | §7.4: "**Leaning D2 — a Setup page for packaged automation** (final call rides this ADR's merge)" · §9: "The ServiceNow-style overlay layer (badge / customization list / diff-vs-base / revert / upgrade skip-report) — recorded as the mature direction **if** customer pull for in-place customization appears; deferred again here." | The switch moves to the item in Studio and the Setup page retires after the landing counts ([D4](#d4)); badge, customization list and revert are chartered on served facts; the upgrade plan's advisory finding is chartered (amended 2026-11-06); a field-level diff-vs-base view and the skip-report as a merge tool stay deferred ([D2](#d2)). | `packages/runtime/src/domains/activation-gate.ts#refuseUngrantedActivationWrite` is unchanged (the authority stays the door's); the console binds it from Studio (`ui/packages/app-shell/src/views/setup/packagedFlows.ts#activationReading`). Cards N-04, N-15, N-24, N-28. |
 | **ADR-0070 D3** (select-or-create a base first) and **D4** (the package is the lifecycle unit) — the organization customization package (row added 2026-12-09, card #40333) | D3: "Every authoring surface follows the same contract; none silently defaults into a catch-all:" · D4: "**Delete**: deleting a writable package **cascades** to all its metadata items" · "**Duplicate**: clone a base into a new writable package" | A position or a permission set created in Setup lands, without a prompt, in the organization customization package ([D3](#d3)): one fixed package that takes two types, named by the interface on a form that says so, so neither a catch-all nor silent. That one package is not deleted, as the card asks (item 3 of its *Asked* list; merge question 21: "uninstall, which is also delete"), and not duplicated, by this record's own choice (merge question 21); it is exported as D4 says. D3's contract and D4 stand for every other create and every other package, and D1 stands: the kernel defaults no create into it. | That create does not raise the ask (`ui/packages/app-shell/src/views/metadata-admin/PackageCreateAsk.tsx#usePackageCreateAsk`); `packages/runtime/src/domains/packages.ts#isDisableablePackage` answers false for the package, and `packages/spec/src/api/package-api-assembled.zod.ts#SERVED_ROW_VERDICTS` gains the verdict for uninstall; the kernel's close (`packages/metadata-protocol/src/protocol-packageless-create.ts#packagelessCreateError`) is unchanged. Pins: new, cut under #40333. |
 | **ADR-0084** *Organization-level content* (the amendment of 2026-11-26, first and second bullets; the first note of 2026-12-03) — a position or a permission set created in Setup (row added 2026-12-09, card #40333) | "**There is no catch-all package.**" · "When no package resolves, the interface asks the person to pick a package or create one." · the note: "Q-a (answered A: Setup's new permission sets and positions ask for a package)" | For that create the ask is dropped and Q-a is reversed: the item lands in the organization customization package ([D3](#d3)). The first bullet is narrowed by that one package and no further: it takes two types, the kernel defaults nothing into it, and no package catches any other create, which still asks. Q-b and Q-d of the same note stand. | The ask and the pins of the row above. The type gate is new, judged where a save is judged (merge question 18). |
+| **ADR-0084** Q-b of the first note of 2026-12-03 — a new shared view made in a system app (row added 2026-12-24, card #42763) | "Q-b (answered C: a shared view or report made in a system app is refused, with a pointer, until a platform pair exists)" | No platform pair is created. A new shared view of a platform object is saved into the organization customization package, which also takes a new field on Users and Organizations ([D3](#d3), "The interface stage"). A report stays refused. | `packages/spec/src/kernel/organization-customization-package.ts#ORGANIZATION_CUSTOMIZATION_METADATA_TYPES` gains the two types (cards #42766 and #44447; pin `packages/metadata-protocol/src/protocol-organization-customization-package.test.ts`); the console's `ui/packages/app-shell/src/views/runtime-metadata-persistence.ts#resolveRuntimeCreatePackage` ensures the package for a view in a system app (card #42776) |
 
 Two anchors the epic's territory names are **not** superseded clauses and are listed so they are not read as one:
 `packages/spec/src/kernel/namespace-prefix.ts#deriveNamespaceFromPackageId` keeps its rule — an explicitly declared
@@ -1470,6 +1561,14 @@ door takes this id to the branch that writes items and deletes none, where as bu
 as code. The warning before a package that holds positions or permission sets is disabled is
 [#40301](https://github.com/objectstack-ai/objectstack/issues/40301)'s.
 
+**The 2026-12-24 amendment** is tracked by card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763) of epic
+[#38172](https://github.com/objectstack-ai/objectstack/issues/38172), and it declares as this record does: nothing of it is built
+when it merges, and no code card starts before it is approved. Eight cards: this text (#42763); the type `view`, at
+every door (#42766); the extension gate, and the sign-up judge at the save with its case for a validation rule
+(#44447); the write guard (#44451); the console's shared view in a system app (#42776); Studio's Add field on the two
+objects (#44452); the upgrade entry and the data skill (#44453); the docs, the QA items and the export dogfood
+(#42780).
+
 ## Status-line pointers
 
 The eight records this record supersedes in part or amends carry, on their Status line and nowhere else, a dated
@@ -1496,6 +1595,12 @@ the [Consequences](#consequences), is the count of 2026-10-31.
 ADR-0070 gains a third, in the second form, because no ruling of that record is reversed: its D1 note of 2026-12-03
 says "Setup's clone dialog asks for the landing package", and the pointer says that Studio's pages alone draw that
 dialog now, and that the one copy Setup makes names the organization customization package and raises no ask.
+
+**Amended 2026-12-24** (card #42763). Two pointers are added with this amendment. ADR-0084 gains one in the first
+form: Q-b of its first note of 2026-12-03, for a new shared view made in a system app; its row is the last of the
+[Supersede table](#supersede-table). ADR-0070 gains one in the second form: the exemption that its D1 note of
+2026-12-03 keeps for an overlay of a kernel item "until the platform pair's whitelist exists" waits for no pair
+(merge question 27). ADR-0092 and ADR-0105 carry a note of this date in their amendments.
 
 ## Decided here where the rulings were silent (for the maintainer's merge)
 
@@ -1559,6 +1664,7 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     so the row is not migrated: it stays as it is, served as [D8](#d8) item 1 says, and its package-less write stays
     open, as for any base whose pair that door refuses today. Closing that write with no pair to name would leave an
     administrator no way to change an existing kernel customization until the next version.
+    *(Amended 2026-12-24: no platform pair is created, so the row waits for none. Read merge question 27.)*
 11. **The App of a package is read from the declarations the registry holds, and a package that declares no App is
     its own unit** ([D3](#d3), amended 2026-11-06). Nothing in the tree persists which artifact delivered a package:
     `packages/spec/src/kernel/package-registry.zod.ts#InstalledPackageSourceSchema` records `code`, `marketplace` or
@@ -1611,6 +1717,8 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     A kernel one waits with [D11](#d11)'s kernel rows: served as it is until the whitelist version re-identifies it
     as the platform pair and lists the rows it cannot admit. Refusing or deleting such a pair would discard
     customer work this record's earlier text invited.
+    *(Amended 2026-12-24: a kernel pair is not re-identified, because no platform pair is created. Read merge
+    question 27.)*
 13. **A pillar address keeps redirecting to the item's metadata address after the pillar routes are deleted**
     ([D1](#d1), amended 2026-11-24). No ruling of epic #36890 speaks of bookmarks; the epic's plan cuts the
     redirects type by type and keeps them when the routes go. This record already retires routes that way — the
@@ -1676,6 +1784,9 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     into this package and refuses any other type. An install of this package whose body carries another type is
     refused whole. The package row serves the types it takes, so a create of another type does not offer this
     package. How Studio's menu draws a package that takes two types is its card's to say.
+    *(Amended 2026-12-24, card #42763: the gate still asks the type alone, with no body. It admits `view` and
+    `object_extension` too; what an extension extends is judged by the extension gate, not here. The package is
+    still offered first for a position or a permission set only: merge question 25.)*
 19. **Setup's create, and the creates beside it** ([D3](#d3), amended 2026-12-09). A position or a permission set
     created in Setup is saved and published as its type is today; only where it lands changes. Setup's copy of a
     permission set keeps the landing-package choice ruled on 2026-12-03 (ADR-0070 D1's note of that date), with
@@ -1864,6 +1975,65 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     copy per organization. Under a wall, creating it and writing into it are the operator's, by the rule that
     already governs an environment-level write there (ADR-0131 D12, items 7 and 8); a tenant administrator is
     refused at its ensure door and its write doors as at `.custom`'s. This amendment adds no exemption.
+24. **The platform objects that take a customer's field are one declaration in the spec, with two names**
+    ([D3](#d3), added 2026-12-24, card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763)). Users and
+    Organizations. It is the list the identity write guard reads today, moved into the spec. The extension gate, the
+    guard and Studio read it; a view needs no list. A third object is a new name, by the maintainer's ruling.
+    *Question for the merge: one list in the spec, and not a key that an object or a package declares? Recommended:
+    yes. A declared key is new authorable surface, and a package could open its own table to every administrator.*
+25. **The package is offered first for a position or a permission set only** ([D3](#d3), added 2026-12-24). Where a
+    create names no package, the refusal's list, MCP's message and the console's ask name this package ahead of the
+    rest for a type it takes (merge question 18). For a view that would be wrong: this package is a view's home only
+    when the view's object is the platform's. So for the two new types it is listed in its ordinary place.
+    *Question for the merge: first for those two types only? Recommended: yes.*
+26. **A value on Users is one per person across organizations** ([D3](#d3), added 2026-12-24). The field is defined
+    once for the deployment, because the package is the deployment's, and a person has one `sys_user` row (point 6 of
+    the D2 Amendment of ADR-0092). Ruling record 7932468829 lists this under "Not put". *Question for the merge:
+    accepted for the first release? Recommended: yes, and the docs say so. A value per organization needs
+    `sys_member`, which no ruling opens.*
+27. **A kernel pair made by 18.3.0, and a package-less row over a kernel item, stay served as they are, and no
+    conversion is built** ([D11](#d11), added 2026-12-24). This departs from merge questions 10 and 12, which had
+    both wait for the platform pair. The census of 2026-12-20 found neither in 64 of 64 production environments
+    ([comment 7882491322](https://github.com/objectstack-ai/objectstack/issues/42338#issuecomment-7882491322) on #42338);
+    self-hosted deployments are not measured. The exemption that keeps a package-less write over a kernel item open
+    (merge question 10) is not closed here. *Question for the merge: no conversion? Recommended: yes. If such a pair
+    or row is found, a conversion is a card cut on that deployment's facts.* Card #44447 rewords the two sentences in
+    code that promise the re-identification, and card [#42778](https://github.com/objectstack-ai/objectstack/issues/42778)
+    closes on this answer.
+28. **The stage ships in a 19.x minor** (added 2026-12-24). Ruling record
+    [`7879699303`](https://github.com/objectstack-ai/objectstack/issues/38172#issuecomment-7879699303) on #38172 (2026-12-20,
+    maintainer, verbatim: 「都按你的推荐」) put the whitelist into v20, and ruling record `8013899317` starts the stage
+    without naming a release. What the stage adds is additive: two types admitted into one package, and one
+    declaration in the spec. No stored row changes shape. *Question for the merge: a 19.x minor, and not v20?
+    Recommended: yes.*
+29. **An install of the package writes its object extensions first, then permission sets, positions and views, and
+    drops nothing** ([D3](#d3), added 2026-12-24). A permission set or a view may name a field that the same body
+    adds, so the check that judges the whole body before the first write (the note of 2026-12-23 under merge question
+    19) reads the body's fields too. A field that the target holds and the body leaves out stays, with its data
+    (merge question 22). *Question for the merge: this order, and no column dropped by an install? Recommended: yes.*
+30. **A field kind that the measurement finds unsafe is refused by the sign-up judge, for every package**
+    ([D10](#d10), added 2026-12-24). A lookup with a cascading delete, a master-detail, a formula, a summary, and
+    `unique` where people leave the value empty have not been run on a sign-in table. Card #44447 runs them first,
+    through today's code door. What stops a sign-up, or removes a person's row, becomes a rule of the judge. It then
+    binds a developer's package too, so it is a narrowing with its own upgrade entry. The ruling names sign-up only;
+    removing a row is this record's reading. *Question for the merge: one judge for both doors, and no list of
+    allowed types? Recommended: yes. A rule that only the interface's door asked would be the special case the ruling
+    removed.*
+31. **The general rules and the sign-up judge stand where ruling record 7932468829 put three limits** ([D10](#d10),
+    added 2026-12-24). Question 2 of that record (2026-12-22) kept an extension of these two objects from requiring
+    a field, from adding a validation rule and from changing a field the platform ships. The text of the option
+    chosen, verbatim: 「列表、筛选、导入都能用。不能必填、带校验或改自带字段；默认管理员填、本人只读。约 9 个 PR。」 The object of an installed App takes
+    all three from its pair, and a package shipped as code may declare all three on these two objects today. A
+    refusal of them would be code that exists for these two tables alone, which the rule of ruling record
+    `8020921410` removes. That record's list of what is still in force names the three limits. The list is the
+    reading of the seat that wrote the record, not the maintainer's words, so the question is put here. A required
+    field needs a usable default, which the judge asks for today. A patch needs nothing: the display properties it
+    may change alter no stored value, no validation verdict and no permission, which is D10's test for that list.
+    The translation of a patched label, which a pair holds, is not taken, because the package takes no
+    `translation` ([D3](#d3)). A validation rule needs one new case of the judge: a rule that refuses every new row
+    is refused. It binds every package, as in merge question 30, so it narrows a developer's package: today the
+    boot leaves such a rule out and the package still builds. *Question for the merge: the three limits give way,
+    and the judge reads validation rules? Recommended: yes.*
 
 ## Refs
 
@@ -1965,6 +2135,17 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   pointer of the same date in [D11](#d11): card [#42036](https://github.com/objectstack-ai/objectstack/issues/42036), PR
   [#43381](https://github.com/objectstack-ai/objectstack/pull/43381) for the refusal's sentence, and PR
   [#43610](https://github.com/objectstack-ai/objectstack/pull/43610) for the ADR-0150 D3 note of 2026-12-22.
+- Card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763) of epic [#38172](https://github.com/objectstack-ai/objectstack/issues/38172) (2026-12-24,
+  [D3](#d3) "The interface stage", [D10](#d10), merge questions 24 to 31): ruling record
+  [`8013899317`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8013899317) on
+  [#42761](https://github.com/objectstack-ai/objectstack/issues/42761) for the start, in the organization customization package;
+  ruling record [`8018737222`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8018737222) on
+  [#42783](https://github.com/objectstack-ai/objectstack/issues/42783) for who reads an added field; ruling record
+  [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761 for the platform's standard ability,
+  with the questions that led to it; ruling record
+  [`7932468829`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7932468829) on #42783 for the real columns, and for the three
+  limits that merge question 31 replaces; and [comment 8019814353](https://github.com/objectstack-ai/objectstack/issues/42771#issuecomment-8019814353) on
+  #42771 for the measurement that a stored shared view of a platform object is served to a member.
 - [#27356](https://github.com/objectstack-ai/objectstack/issues/27356) rows 12, 13, 14, 19, 20, 21 and their landed
   PRs #27376, #27927, #28076.
 - ADR-0005, ADR-0009, ADR-0010, ADR-0029, ADR-0048 (and its 2026-10-08 addendum), ADR-0070, ADR-0126, ADR-0131,
