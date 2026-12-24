@@ -663,10 +663,11 @@ function useActionsFold(
  * How many pixels the header's text needs beyond the room it has: positive
  * when the title or the description is clipped, negative by the slack left.
  *
- * - One row: the text block holds the icon, the title, the kind chip, the
- *   hairline and the description. The description is drawn at less than its
- *   content, so its content width is what is needed; so is the title's in the
- *   page bar, where the title shrinks too (`titleShrinks`).
+ * - One row: the text block holds the icon, the title, the kind chip and, in
+ *   the page bar, the hairline and the crumb. The crumb is drawn at less than
+ *   its content, so its content width is what is needed; so is the title's in
+ *   the page bar, where the title shrinks too (`titleShrinks`). On a phone the
+ *   description is under the row and takes no room in it.
  * - Setup: the title line and the description share one column, which needs
  *   the wider of the two.
  *
