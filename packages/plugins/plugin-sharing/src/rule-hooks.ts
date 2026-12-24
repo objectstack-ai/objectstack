@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { storedHookRow } from '@objectstack/core';
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
@@ -81,6 +82,8 @@ interface MinimalEngine {
     object?: string | string[];
     priority?: number;
     packageId?: string;
+    /** What the hook's effect on record access depends on (`IObjectQLEngine.registerHook`). An engine that does not read it runs the hook after every line. */
+    accessReads?: () => Promise<readonly unknown[] | undefined>;
   }): void;
   unregisterHooksByPackage(packageId: string): number;
   /**
@@ -286,7 +289,12 @@ export function bindRuleHooks(
   boundRuleObjects.set(engine, new Set(objects));
 
   for (const objectName of objects) {
-    const opts = { object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180 };
+    const opts = {
+      object: objectName, packageId: SHARING_RULE_HOOK_PACKAGE, priority: 180,
+      // [#44353] Read when the engine asks, never at the bind: a rule written by
+      // another process rebinds nothing here, and its criteria decide all the same.
+      accessReads: () => service.accessReadsOf(objectName),
+    };
 
     /** Recompute one record; never throws (a hook must not fail the write). */
     const recomputeRow = async (id: string, owed?: Set<string>): Promise<void> => {
@@ -383,7 +391,8 @@ export function bindRuleHooks(
 
     engine.registerHook('afterInsert', async (ctx: any) => {
       try {
-        const data = ctx?.result ?? ctx?.input?.data ?? {};
+        // The record as stored, whatever an app's hook answered.
+        const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
         // No follow-up after the commit: an insert ends nobody's access, and

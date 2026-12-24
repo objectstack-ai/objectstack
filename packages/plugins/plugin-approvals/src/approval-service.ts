@@ -265,6 +265,7 @@ import {
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
 import { supersededIds, supersededReturnedIds } from './approval-service/superseded.js';
+import { withoutLaterStepOpening } from './approval-service/later-step-opening.js';
 import {
   CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
   type TransitionClaim, type TransitionHost,
@@ -1133,6 +1134,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * {@link reportRefusedMirror}. On every other field the write keeps its
    * best-effort `warn`, as before.
    *
+   * **The write is its own copy.** A list the field declares as its default is
+   * copied for each record it is written to.
+   *
    * **The write carries the run's agent chain (ADR-0165 D6).** `agentChain`
    * is the chain of the run the request belongs to, as each caller reads it
    * (`requestAgentChain`), or `undefined` where the run had none or a
@@ -1178,7 +1182,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: value }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
@@ -10361,10 +10365,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       orderBy: [{ field: 'created_at', order: 'asc' }],
       context: SYSTEM_CTX,
     });
-    const actions = Array.isArray(rows) ? rows.map(rowFromAction) : [];
+    const thread = Array.isArray(rows) ? rows.map(rowFromAction) : [];
     // [ADR-0019 amendment R5, #40399] A `restore` row names its fields
-    // narrowed to the reader, as the snapshot.
-    await this.attachRestoreFields(actions, Array.isArray(rows) ? rows : [], req.object_name, context);
+    // narrowed to the reader, as the snapshot. Read by index against the
+    // stored rows, so before any row is left out.
+    await this.attachRestoreFields(thread, Array.isArray(rows) ? rows : [], req.object_name, context);
+    // [#44569] A later step's opening `submit` row is the system moving the
+    // approval on, not the submitter acting: it is not served on the timeline
+    // (`later-step-opening.ts`). The stored row stays.
+    const actions = await withoutLaterStepOpening(this.engine, requestId, thread, this.logger);
     // Timeline display: resolve the PERSON in `actor_id` to a name so the
     // audit trail never shows a raw identifier. The slot the action was taken
     // as travels beside it in `acted_as`, as stored — the "acting as" half of

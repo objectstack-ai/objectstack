@@ -298,6 +298,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordWriteCancelReason = 'Cancelled from the card',
       recordWriteOpenFormReason = 'Opened the full form instead',
       recordWriteDroppedLabel = 'Not included',
+      recordWriteDropReasonLabel = () => undefined,
       recordWriteUnnamedFileLabel = 'Attached file',
       recordWriteSubmittingLabel = 'Writing…',
       recordWriteWrittenLabel = 'Written',
@@ -737,6 +738,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       recordWriteCreateTitle,
       recordWriteUpdateTitle,
       recordWriteDroppedLabel,
+      recordWriteDropReasonLabel,
       recordWriteUnnamedFileLabel,
       recordWriteSubmittingLabel,
       recordWriteWrittenLabel,
@@ -1103,6 +1105,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         // (and its mounted chart) once the text arrives.
                         // objectui#13032 — a long answer folds only once its
                         // stream has ended; the streaming flag tells it when.
+                        // objectstack#44703 — one that Continue added to stays
+                        // open: a fold would hide the text just asked for.
                         // objectui#13037 — a record link in the answer opens
                         // the record through the same host opener as the
                         // `open_record` card.
@@ -1119,7 +1123,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                                 <AnswerCharts key={i} charts={block.charts} />
                               ) : hasVisibleProse ? (
                                 <React.Fragment key={i}>
-                                  <MessageResponse isAnimating={Boolean(message.streaming)}>
+                                  <MessageResponse isAnimating={Boolean(message.streaming)} defaultExpanded={message.continued}>
                                     {block.text}
                                   </MessageResponse>
                                   {message.streaming && i === lastTextBlock ? (

@@ -43,6 +43,7 @@ import {
   templateUnitExample,
 } from './import-template.js';
 import {
+  assembleFieldKeyedParts,
   coerceFieldValue,
   parseBooleanCell,
   parseDateCell,
@@ -346,6 +347,12 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
       expect(AddressValueSchema.safeParse('value' in read ? read.value : undefined).success, cell).toBe(false);
     }
     expect(AddressValueSchema.safeParse(Object.fromEntries(parts)).success).toBe(true);
+    // A column headed by the part, as the sentence says, fills that part.
+    const filled = assembleFieldKeyedParts(
+      [Object.fromEntries([['home', ''], ...parts.map(([part, cell]) => [`home.${part}`, cell])])],
+      { objectSchema: objectWith({ home: { type: 'address' } }) },
+    );
+    expect(filled).toMatchObject({ ok: true, rows: [{ home: Object.fromEntries(parts) }] });
     const index = indexImportMappingTargets(objectWith({ home: { type: 'address' } }))!;
     for (const locale of ['en', 'zh-CN']) {
       const sentence = templateText(locale).address('home');
