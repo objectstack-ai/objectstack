@@ -55,7 +55,7 @@ describe('a pass that could not confirm its grants', () => {
       { id: 'r1', name: 'a'.repeat(120) } as never,
       new Error('x'.repeat(2_000)),
     );
-    // `sharingFaultMessage` (`@objectstack/rest`, sharing-routes.ts) cuts at 500.
+    // The rule routes' `handleError` (`@objectstack/rest`, sharing-routes.ts) cuts at 500.
     expect(message.slice(0, 500)).toContain(`Remedy: ${RULE_PASS_REMEDY}. Cause: `);
   });
 

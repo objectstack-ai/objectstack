@@ -40,10 +40,10 @@
  * place, and the pass answers when they are done.
  *
  * The one exception is the engine's own (`runAwaitedAfterOpenUnitsCommit` in
- * objectql's `unit-detach.ts`): a transaction whose end the engine is not told
- * of, because its handle was opened on the driver directly or passed on from
- * another async context. For it there is no commit to wait for, so the later
- * runs run where they are, before that transaction commits.
+ * objectql's `unit-detach.ts`): a transaction opened on the driver directly,
+ * whose end the engine is never told of, and one the engine opened whose
+ * handle was passed on from another async context. Neither gives a commit to
+ * wait for here, so the later runs run where they are, before it commits.
  *
  * Every read of a rule pass is an ordinary engine read, and a datasource has
  * one connection for its reads and its writes, so a reading outside the
@@ -103,7 +103,7 @@ export const RULE_PASSES_REMEDY = `evaluate each of those rules again ${EVALUATE
 export class RulePassUnconfirmedError extends Error {
   /** The rule's name. */
   readonly rule: string;
-  /** What the later run failed with: a read, or a withdrawal. */
+  /** What the later run failed with: a read or a write of it. */
   readonly cause: unknown;
   constructor(rule: Pick<SharingRuleRow, 'id' | 'name'>, cause: unknown) {
     const name = String(rule.name ?? rule.id);

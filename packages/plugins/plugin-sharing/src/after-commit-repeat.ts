@@ -15,11 +15,12 @@
  * hook runs, so its one run is already the run after the commit and nothing is
  * repeated.
  *
- * The one exception is a transaction whose end the engine is not told of
- * (`runAwaitedAfterOpenUnitsCommit` in objectql's `unit-detach.ts`): one opened
- * on the driver directly, or whose handle was passed on from another async
- * context. For it no commit is reported, so there is no run after it: either
- * nothing is repeated, or the repeat runs where it is, before that commit.
+ * The one exception is the engine's own (`runAwaitedAfterOpenUnitsCommit` in
+ * objectql's `unit-detach.ts`): a transaction opened on the driver directly,
+ * whose end the engine is never told of, and one the engine opened whose
+ * handle was passed on from another async context. Neither gives a commit to
+ * wait for here: either nothing is repeated, or the repeat runs where it is,
+ * before that commit.
  *
  * The repeat is awaited by whoever opened the transaction, and dropped when it
  * rolls back. It cannot fail the write any more, so what it cannot do it

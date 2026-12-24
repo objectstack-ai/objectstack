@@ -280,7 +280,9 @@ export interface SharingPluginOptions {
  * Reconcile every rule once per boot: `evaluateRule` is idempotent
  * (diff-based grant/update/revoke), so repeated boots are no-ops.
  * Best-effort per rule — one broken rule must not block startup or its
- * siblings. Returns the number of rules successfully reconciled.
+ * siblings. Returns the number of rules successfully reconciled. A rule whose
+ * grants could not be confirmed is reported by the pass itself, on the rule
+ * service's own logger; `logger` here carries every other failure.
  *
  * [#4433] Callers must pass EVERY rule, not just the active ones. This pass is
  * the last line of defence for withdrawal: `evaluateRule` purges the grants of
