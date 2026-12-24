@@ -49,8 +49,8 @@ export const entry: SemanticMigration = {
     + 'the namespace every shipper declares (a package or a shipper that declares none, or that the registry does not '
     + 'list, meets the shipper; one id the registry does not list is judged by its namespace all the same: that of a '
     + 'stack of several packages, for the items the stack holds itself, outside its packages, which are judged in '
-    + 'the namespace the stack\'s own manifest declares; an action is excepted, left out of this change ([#44079 M2]) '
-    + 'until #44492 gives a stack\'s own action a namespace address, so a stack holds no action as such an item and an '
+    + 'the namespace the stack\'s own manifest declares; an action is excepted, left out of this change '
+    + 'until a stack\'s own action has a namespace address, so a stack holds no action as such an item and an '
     + 'action row bound to another namespace stays refused, not served), is not a name the platform requests by its bare spelling, does not depend on a '
     + 'shipper when the type is one a declared override applies to (flow, action, mapping, app, page, dataset, book), '
     + 'and whose body declares no overrides: '
@@ -114,7 +114,7 @@ export const entry: SemanticMigration = {
     + 'a shipper, its pair, a co-owner of its namespace, a package that declares no namespace or that the registry '
     + 'does not list (or beside a shipper that declares none; a stack that holds the item itself is judged in the namespace its '
     + 'manifest declares, though the registry lists no package under its id; an action is excepted, left out of this '
-    + 'change ([#44079 M2]) until #44492 gives a stack\'s own action a namespace address, so a stack holds no action '
+    + 'change until a stack\'s own action has a namespace address, so a stack holds no action '
     + 'as such an item and an action row bound to another namespace stays refused), a dependent of an overridable type, '
     + 'or of a bare name '
     + 'the platform requests, keeps its reading at its own address and on the read naming no package (a declined '
@@ -141,5 +141,5 @@ export const entry: SemanticMigration = {
     + 'GET /api/v1/meta/flow/NAME?package=ID of the row\'s package answers no item. '
     + 'For an action bound to a package of another namespace, under a name a stack holds itself: the save stays '
     + 'refused 403 NOT_OVERRIDABLE and no row of it is served, as before — action is left out of this change until '
-    + '#44492 gives a stack\'s own action a namespace address.',
+    + 'a stack\'s own action has a namespace address.',
 };
