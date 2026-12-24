@@ -85,6 +85,15 @@ interface ResolveOptions {
    * below), so this is the channel. Not called for an anonymous request.
    */
   onAdmission?: (admission: RequestAdmission) => void;
+  /**
+   * Resolve this request as if it presented no credential: no API key, no
+   * session, no access token and no forward credential is read, so the answer is
+   * the guest envelope a signed-out request gets, its organization resolution
+   * included. For a door that serves a signed-in caller as the guest
+   * (`HttpDispatcher.resolveGuestScope`). The request's own language preference
+   * is no credential and still applies.
+   */
+  signedOut?: boolean;
 }
 
 /**
@@ -187,7 +196,7 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
   // whose subject is banned as one that does not verify. One read of the
   // user's ban columns per credential resolved; a read that throws is the
   // branded store outage, and propagates as the class this door re-raises.
-  let forwardAgent = forwardAgentOf(opts.request, headers);
+  let forwardAgent = opts.signedOut ? undefined : forwardAgentOf(opts.request, headers);
   if (forwardAgent && await isOAuthSubjectBanned(ql, forwardAgent.userId)) forwardAgent = undefined;
   if (forwardAgent) {
     oauthPrincipal = {
@@ -196,7 +205,7 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
       scopes: forwardAgent.scopes,
       ...(forwardAgent.organizationId ? { organizationId: forwardAgent.organizationId } : {}),
     };
-  } else if (opts.acceptOAuthAccessToken) {
+  } else if (opts.acceptOAuthAccessToken && !opts.signedOut) {
     const jwtBearer = extractJwtBearer(headers);
     if (jwtBearer) {
       oauthBearerPresented = true;
@@ -243,7 +252,7 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
     // THIS session read) reaches that gate through `opts.onAdmission`, not
     // through this field, so the gate reads no second session for it.
     authGate: 'withhold',
-    credentials: 'api-key-and-session',
+    credentials: opts.signedOut ? 'session-only' : 'api-key-and-session',
     // This door admits an API key whether or not an auth service is wired.
     sessionApi: 'optional',
     // Session by provenance:
@@ -251,6 +260,7 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
     //    principal (positions/permissions/RLS still aggregate in the resolver);
     //  - JWT bearer presented but NOT verified → no session at all (no cookie
     //    fallback — a dead token must yield 401, not ambient session access);
+    //  - a caller served as signed out (`signedOut`) → no session at all;
     //  - otherwise → the auth service's read of this request.
     //
     // [ADR-0090 D10 · ruling record 6232069920, letter A] The established
@@ -272,7 +282,7 @@ export async function resolveExecutionContext(opts: ResolveOptions): Promise<Exe
           session: { userId: oauthPrincipal.userId, activeOrganizationId: oauthPrincipal.organizationId },
         },
       }
-      : oauthBearerPresented ? 'none' : 'request',
+      : oauthBearerPresented || opts.signedOut ? 'none' : 'request',
     // Authenticated → resolve reference timezone/locale/currency; a settings
     // lookup that rejects reads as no settings service.
     localization: { settings: () => opts.getService('settings') },

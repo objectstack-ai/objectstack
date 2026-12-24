@@ -197,6 +197,20 @@ describe('interpretFlowResponse — a 404 is terminal for a different reason (ob
         });
     });
 
+    it('reports a record the request names (`RECORD_NOT_FOUND`) beside the verdict, and only that code (objectstack#43185)', () => {
+        const out = interpretFlowResponse(
+            { ok: false, status: 404 },
+            errorEnvelope(404, 'RECORD_NOT_FOUND', 'Record not found'),
+            'Resume',
+        );
+        expect(out).toMatchObject({ kind: 'failed', retryable: false, recordNotFound: true, error: 'Record not found' });
+        expect(interpretFlowResponse(
+            { ok: false, status: 404 },
+            errorEnvelope(404, 'RUN_NOT_FOUND', 'No such suspended run'),
+            'Resume',
+        )).not.toHaveProperty('recordNotFound');
+    });
+
     it('holds for a BARE 404 with no envelope at all — status alone decides', () => {
         // A proxy or an unmounted route answers 404 with HTML; `json` is null
         // because parsing threw. The disposition must not depend on that.

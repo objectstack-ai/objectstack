@@ -905,6 +905,10 @@ export {
   owdForAudience,
 } from './external-owd-floor.js';
 
+// [ADR-0090 D11] An external member and a record without a person owner: which
+// objects the rule covers, and whether a row rule is still missing.
+export { isUnownedBusinessObject, externalNeedsRowRule } from './external-unowned-rows.js';
+
 // The caller-scoped "which of these parent records can the caller read?" probe
 // every parent-derived read gate asks (comments, activity, ledger, attachments,
 // mail). One owner for the body two packages had hand-copied.
