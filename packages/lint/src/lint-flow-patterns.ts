@@ -766,7 +766,7 @@ function scanFilterForDateEquality(
 //     there is refused at `error` by the build door (`validate-expressions`,
 //     the spec's one judge);
 //   - the TEXT slots (#22110, ADR-0032 D3: a notify `title` / `message` /
-//     `actionUrl`, an http `url` and each `headers` value, a screen `title` /
+//     `actionUrl` / `dedupKey`, an http `url` and each `headers` value, a screen `title` /
 //     `description`, an `end` `message` — `FLOW_NODE_TEXT_SLOTS`): they render
 //     the `{{ }}` holes of the formula template dialect;
 //   - every other config string (a plugin node's own config, a

@@ -2969,6 +2969,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Décroissant"
         }
       },
+      hideZeroRows: {
+        label: "Masquer les lignes à zéro",
+        helpText: "Omet les lignes dont tous les nombres sont à 0. Les totaux ne changent pas."
+      },
       drilldown: {
         label: "Exploration",
         helpText: "Cliquer sur une ligne/cellule agrégée pour ouvrir les enregistrements sous-jacents"
@@ -3007,6 +3011,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Ordre"
+      },
+      "blocks.hideZeroRows": {
+        label: "Masquer les lignes à zéro",
+        helpText: "Omet les lignes de ce bloc dont tous les nombres sont à 0. Les totaux ne changent pas."
       },
       runtimeFilter: {
         label: "Filtre d’exécution",

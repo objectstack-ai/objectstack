@@ -163,7 +163,7 @@ type FormulaUser = {
  * visitor's `id: null`). Only `id` and `positions` are kept, the two the
  * server binds.
  */
-function formulaUserOf(scope: Readonly<Record<string, unknown>> | null | undefined): FormulaUser | undefined {
+export function formulaUserOf(scope: Readonly<Record<string, unknown>> | null | undefined): FormulaUser | undefined {
   const user = scope?.current_user as { id?: unknown; positions?: unknown } | null | undefined;
   if (!user || typeof user !== 'object') return undefined;
   const id = typeof user.id === 'number' ? String(user.id) : user.id;

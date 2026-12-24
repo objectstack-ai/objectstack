@@ -10,9 +10,9 @@
  * objectui#12108 — a create form says when the server will fill a field.
  *
  * A `defaultValue` that is a CEL Expression envelope (or a runtime token such
- * as `NOW()`) is an instruction the server resolves at insert. The client
- * cannot evaluate it, so `schemaDefaults.ts` leaves the control EMPTY and the
- * submit omits the key (#4047 / #4068 / #4069). Until this card the field
+ * as `NOW()`) is an instruction the server resolves at insert. Where the form
+ * cannot work the value out, the control stays EMPTY and the submit omits the
+ * key (#4047 / #4068 / #4069). Until this card the field
  * opened empty, or on "Select an option", with nothing saying a value was
  * coming. The form renderer now draws "Set automatically when saved." under it,
  * in the field's description slot, while the field is empty.
@@ -20,7 +20,7 @@
  * Pinned here, through the public `ObjectForm` entry in every layout it
  * routes to, with the real registered field widgets:
  *
- *   1. the hint on a CEL default (text, date, select, number, boolean) and
+ *   1. the hint on such a CEL default (text, date, select, number, boolean) and
  *      on a runtime token, in every layout. A boolean is server-filled too
  *      (objectui#12121): the renderer seeds an unsupplied two-state control
  *      `false` (cloud#972) only when its default is not a runtime one, so a
@@ -51,6 +51,13 @@ const HINT = 'Set automatically when saved.';
 /** The canonical wire shape of a CEL default, as the server serves it. */
 const cel = (source: string) => ({ dialect: 'cel', source });
 
+/**
+ * A CEL default only the server can answer: it reads the instant of the insert.
+ * One the form can work out is shown instead of the hint (objectstack#44589,
+ * pinned in `computedDefaults-44589.test.tsx`).
+ */
+const atInsert = (source: string) => cel(`now() != null ? ${source} : ${source}`);
+
 const STAGES = [
   { label: 'Prospect', value: 'prospect' },
   { label: 'Won', value: 'won' },
@@ -62,12 +69,12 @@ const OBJECT_SCHEMA = {
     // No default: the field the user must fill, and the no-hint control.
     title: { type: 'text', label: 'Title', required: true },
     // CEL defaults across the widget families the card names.
-    code: { type: 'text', label: 'Code', defaultValue: cel("'D-' + string(1)") },
-    close_date: { type: 'date', label: 'Close date', required: true, defaultValue: cel('today()') },
-    stage: { type: 'select', label: 'Stage', required: true, defaultValue: cel("'prospect'"), options: STAGES },
-    amount: { type: 'number', label: 'Amount', defaultValue: cel('0') },
+    code: { type: 'text', label: 'Code', defaultValue: atInsert("'D-' + string(1)") },
+    close_date: { type: 'date', label: 'Close date', required: true, defaultValue: atInsert('today()') },
+    stage: { type: 'select', label: 'Stage', required: true, defaultValue: atInsert("'prospect'"), options: STAGES },
+    amount: { type: 'number', label: 'Amount', defaultValue: atInsert('0') },
     // A two-state control the server fills: not seeded `false` (objectui#12121).
-    active: { type: 'boolean', label: 'Active', defaultValue: cel('true') },
+    active: { type: 'boolean', label: 'Active', defaultValue: atInsert('true') },
     // A runtime token: the same classifier, so the same hint.
     reminded_at: { type: 'datetime', label: 'Reminded at', defaultValue: 'NOW()' },
     // An authored description beside a CEL default: both are drawn.
@@ -75,7 +82,7 @@ const OBJECT_SCHEMA = {
       type: 'text',
       label: 'Region',
       description: 'Sales region.',
-      defaultValue: cel("'emea'"),
+      defaultValue: atInsert("'emea'"),
     },
     // CONTROL: a literal default is seeded, exactly as before.
     status: {

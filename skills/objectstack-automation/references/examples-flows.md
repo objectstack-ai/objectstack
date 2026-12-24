@@ -11,9 +11,9 @@
 |:--|:--|
 | `autolaunched` | No user interaction: started by events, APIs or other flows |
 | `screen` | Shows UI screens |
-| `schedule` | Runs on a cron/interval cadence declared on the **start node's `config.schedule`**, or a **per-record date sweep** via `config.timeRelative` |
+| `schedule` | `SKILL.md` § Flows |
 | `record_change` | Fires on record create/update/delete. `autolaunched` + the same `record-*` binding behaves identically; `record_change` also opts into the trigger-readiness lint |
-| `api` | Inbound **webhook** (*Inbound webhook triggers*); a flow only ever started explicitly is `autolaunched` |
+| `api` | Inbound **webhook**; a flow only ever started explicitly is `autolaunched` |
 
 **A stepped form over one object that never branches** is no flow: an **objectstack-ui** named form view (`type: 'wizard'`) a `type: 'form'` action opens.
 
@@ -63,7 +63,7 @@ Built-in (plugins register more; a `type` none runs is refused at a server's pub
 |:--|:--|
 | `http` | Without `timeoutMs` it has no timeout and warns (`flow-http-timeout-missing`). Of the served definition only `signingSecret` and a start node's `secret` are withheld. `durable: true` is outbox-queued, else sent once in the background, unretried; no response |
 | `connector_action` | Or a plugin's action. `connectorConfig.input` is a value-slot map like `subflow` `input`. The `inputSchema` fit reads `required`, `type`, `items` and a key outside listed `properties`: a breach fails the step `VALIDATION_ERROR` (`fault`-routable); `os validate` does not judge that fit yet. Retried after a record change: drop the retry, or run the flow on demand / on a schedule |
-| `screen` | `config.fields[]`: `{ name, label, type, required, options, defaultValue }`, `type` in `SCREEN_FIELD_TYPES`; `'file'` resumes with the `sys_file` id bound to `name` — a later `create_record` / `update_record` writes it into a `file` field, which claims the file: collect first, write after the last screen. `'record_link'` (never `'record'`, an object field type) takes no input: it shows the `reference` record whose id `defaultValue` evaluates to, by display name, as a link to its record page: the result screen of a flow that created records, `{ name: 'account_link', type: 'record_link', reference: 'crm_account', defaultValue: { dialect: 'cel', source: 'account.id' } }` over a `create_record` `outputVariable: 'account'`. Both keys required; `required` / `options` / `placeholder` / `min` / `max` refused; a resume value under its name refused (`400 INVALID_SCREEN_INPUT`). A completed `end` `message` is refused and a markdown link in a screen `description` renders literally. Next / Submit and "Step N of M" are not authored: the engine reads the graph when the screen pauses and serves `progress`, which alone labels the button and draws the counter. A `decision`, `fault` edge, loop back, non-screen pause (`approval`, `wait`) or `subflow` after a screen means "Next", no count. `progress` in a node `config` is refused |
+| `screen` | `config.fields[]`: `{ name, label, type, required, options, defaultValue }`, `type` in `SCREEN_FIELD_TYPES`; `'file'` resumes with the `sys_file` id bound to `name` — a later `create_record` / `update_record` writes it into a `file` field, which claims the file: collect first, write after the last screen. `'record_link'` (never `'record'`, an object field type) takes no input: it shows the `reference` record whose id `defaultValue` evaluates to, by display name, as a link to its record page: the result screen of a flow that created records, `{ name: 'account_link', type: 'record_link', reference: 'crm_account', defaultValue: { dialect: 'cel', source: 'account.id' } }` over a `create_record` `outputVariable: 'account'`. Both keys required; `required` / `options` / `placeholder` / `min` / `max` refused; a resume value under its name refused (`400 INVALID_SCREEN_INPUT`). A completed `end` `message` is refused and a markdown link in a screen `description` renders literally. The engine reads the graph when the screen pauses and serves `progress`, which alone labels the button and draws "Step N of M". A `decision`, `fault` edge, loop back, non-screen pause (`approval`, `wait`) or `subflow` after a screen means "Next", no count. `progress` in a node `config` is refused. With a `title` or `description` and no fields it pauses by default where a person started the run (button, console), no `waitForInput: true` needed; `false` skips it, `true` stops every run. With `waitForInput` unset, a run no person started (record change, schedule, webhook, a call to a declared `type: 'flow'` endpoint) passes that screen. Over MCP `run_action` returns the paused screen with `fields: []`; `resume_run` with `values: {}` continues it |
 
 ## `notify` — the rest
 
@@ -304,12 +304,11 @@ reads the organization's `sys_queue` row.
 
 ### Flow Example — Auto-Escalate Overdue Cases
 
-> **Nodes connect via `edges`, not a `next` property.** The engine traverses
-> `flow.edges` (`{ source, target }`); a bare `next:` on a node is refused.
+> **Nodes connect via `edges`** (`{ source, target }`); a bare `next:` on a node is refused.
 > `update_record` selects rows with **`filter`** — an ObjectQL `where` **map**
 > of `field → value` / `field → { $operator: value }`, NOT the UI view-filter
 > `[{ field, operator, value }]` triples — and writes with **`fields`**
-> (one call updates *every* matching row, no per-row loop).
+> (one call updates *every* matching row).
 > `label` is **required** on the flow and on every node, and every path through
 > the graph must reach an `end` node.
 
@@ -342,7 +341,7 @@ export const EscalateOverdueCasesFlow = defineFlow({
         objectName: 'support_case',
         filter: {
           status: { $in: ['new', 'open'] },
-          due_date: { $lt: '{today}' }, // query placeholder → today's date at run time
+          due_date: { $lt: '{today}' }, // query placeholder
         },
         // `fields`, not `values`
         fields: { status: 'escalated' },
@@ -352,9 +351,8 @@ export const EscalateOverdueCasesFlow = defineFlow({
       id: 'notify_manager',
       type: 'connector_action',
       label: 'Notify Manager',
-      // NOT an `http` node with a Slack webhook url: the definition (`url` and
-      // `headers` included) is served to every member who can read flows. The
-      // `slack` connector (@objectstack/connector-slack) holds the bot token.
+      // NOT an `http` node with a Slack webhook url: the `slack` connector
+      // (@objectstack/connector-slack) holds the bot token.
       connectorConfig: {
         connectorId: 'slack',
         actionId: 'chat.postMessage',
@@ -420,8 +418,7 @@ As JSON, that literal without `defineFlow(...)`; its start node:
     "filter": { "status": "active" } } } }
 ```
 
-**Date EQUALITY never matches**, so a hand-rolled sweep filters windows, not
-days: a `date` field carries a time component, so `field == daysFromNow(N)` (or
+**Date EQUALITY never matches**: a `date` field carries a time component, so `field == daysFromNow(N)` (or
 `{ $in: [...] }`) silently returns nothing (build warns `flow-date-equality-filter`). Tier each threshold as a
 one-day **window** (`$gte`/`$lt`) — this `filter`, plus the same window at
 30 / 31 and at 60 / 61 as further `$or` entries:

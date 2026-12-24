@@ -6,7 +6,7 @@
  *
  * App-authored automation elevates by declaration: an action body always, a
  * hook by `runAs: 'system'` (or a system context it inherits, or its
- * `ctx.api.sudo()`), a flow by `runAs: 'system'`. An action body and a hook
+ * `ctx.api.sudo()`), a flow by `runAs: 'system'`, a scheduled job always. An action body and a hook
  * run `{ ...the caller's envelope, isSystem: true }`; a flow run's data nodes
  * run the envelope the automation engine builds from the run's own context
  * (`resolveRunDataContext`, service-automation: the user it runs for, that
@@ -118,7 +118,8 @@
  *
  * The rule is the caller's door, so it binds an elevation that carries one:
  * a principal (`userId`), or the guest entry's envelope (ADR-0138). An
- * elevation with no caller at all — a scheduled run, a record-change run fired
+ * elevation with no caller at all — a job (which runs as system, for the
+ * organization it declares or for none), a scheduled run, a record-change run fired
  * by a write that carried no user — has no door and no active organization to
  * miss, and is unchanged, in every segment: a run that began for no caller
  * stays unjudged after a human decision too, though the decider is then its

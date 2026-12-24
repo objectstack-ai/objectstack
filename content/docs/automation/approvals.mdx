@@ -806,6 +806,12 @@ Membership is judged on each request, whichever organization is active, and at
 every door that reads or acts on a request, the action link in a message
 included. A person whose membership has ended is answered as if the request did
 not exist, and their open slot stays on it until an administrator reassigns it.
+The notices of a request (a reminder, an SLA escalation) follow the same rule: a
+slot written as an email address names the person who holds that address, and
+is mailed while they are a member of the request's organization; an address no
+user holds is mailed as written. An action link decides for a person: none is
+issued or accepted for a slot that names a position or the platform
+administrators, or for a person who is banned.
 A platform administrator needs no membership. A request that names no
 organization is reached by a member of any organization; its slate is left as it
 was resolved, and each person on it is asked for a membership when they act.
@@ -1947,8 +1953,9 @@ platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
 the request. Where nothing goes on with the newer one after its send-back or its
 resubmission, because its flow run failed there or a process stopped in it, the
-sweep closes it without that, an hour later. Where the process stopped inside a
-run that the flow called (`subflow`, `map`), the run that carries the approval
+sweep closes it without that, an hour later, or once a turn of its walk after
+that where more requests are marked than one sweep reads. Where the process
+stopped inside a run that the flow called (`subflow`, `map`), the run that carries the approval
 still stands and the sweep does not close the request: recall the request, or
 cancel that run, the one in its `root_run_id`. An operator's repair of a run
 that failed has that hour, and no limit where no older outcome waits.
@@ -1957,6 +1964,25 @@ was approved, its values. One that ended with no decision counts as over once
 what it changed was put back, and the outcome then lands on the values it was
 decided on. A put-back that is tried again after that, because the app refused
 the status it writes or the process stopped, leaves the outcome as it landed.
+
+An approval does not open a further request once a newer approval was decided on
+the record, where the object closes on their shared status field at `approved`,
+the newer approval ended in a decision the object closes on, and the field reads
+a closed value. A `resubmit` is refused `409 INVALID_STATE` with nothing
+recorded, and the request can still be recalled. A later step opens no request
+and follows none of its out-edges: the flow run is cancelled, with the `subflow`
+runs waiting on it, and a batch (a `map` over records) goes on to its next item.
+A line on the request's timeline says why, and its submitter and the
+organization's administrators are told. What the flow already did stays done, and
+the status field is not written. The values the older approval changed are put
+back as where any approval ends without approving: beside a newer approval that
+was approved its values stay, and beside one that was rejected the record goes
+back to what stood before. Where the record was moved to an open value since, the
+approval goes on. Newer is the approval whose first request on the record opened
+later. This rule does not judge the first request of an approval. An approval
+whose steps name another status field, or none, goes on. Where the platform
+cannot read what was decided, a `resubmit` can be sent again, and a later step
+fails without opening a request. A `fault` edge does not handle that failure.
 
 A value written to a field of the record while a newer approval stood on it
 counts as not approved, whoever wrote it, the older approval's own flow included,

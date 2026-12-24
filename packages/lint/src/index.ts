@@ -53,6 +53,10 @@ export {
   // the ADR-0021 `include` clause its `runtimeFilter` really is subject to) and
   // `options.sortBy` against what the widget selects.
   WIDGET_FILTER_FIELD_UNKNOWN,
+  // [#44429] A widget's own filter, or a dashboard filter's effective field, on a
+  // field computed on read (`formula`), which has no column.
+  WIDGET_FILTER_FIELD_VIRTUAL,
+  DASHBOARD_FILTER_FIELD_VIRTUAL,
   WIDGET_FILTER_FIELD_NOT_INCLUDED,
   WIDGET_SORTBY_UNSELECTED,
 } from './validate-widget-bindings.js';
@@ -982,6 +986,8 @@ export type { ReportDateRangeFinding } from './validate-report-date-range.js';
 export {
   validateReportRuntimeFilters,
   REPORT_FILTER_FIELD_UNKNOWN,
+  // [#44429] A key naming a field computed on read, which has no column.
+  REPORT_FILTER_FIELD_VIRTUAL,
 } from './validate-report-runtime-filter.js';
 export type { ReportRuntimeFilterFinding } from './validate-report-runtime-filter.js';
 
@@ -1011,6 +1017,8 @@ export {
   DATASET_FIELD_UNKNOWN,
   DATASET_FIELD_NOT_INCLUDED,
   DATASET_FILTER_FIELD_UNKNOWN,
+  // [#44429] A filter key naming a field computed on read, which has no column.
+  DATASET_FILTER_FIELD_VIRTUAL,
 } from './validate-dataset-references.js';
 export type { DatasetRefFinding, DatasetRefSeverity } from './validate-dataset-references.js';
 
@@ -1022,6 +1030,18 @@ export {
   MAPPING_TARGET_FIELD_UNKNOWN,
 } from './validate-mapping-target-fields.js';
 export type { MappingTargetFieldFinding } from './validate-mapping-target-fields.js';
+
+// [#32062] A mapping that names a source, judged at save as `defineStack` judges
+// it at build: one function of the spec behind both.
+export {
+  validateSourcedMapping,
+  SOURCED_MAPPING_REFUSED,
+  SOURCED_MAPPING_NOT_EXACT,
+  SOURCED_MAPPING_RUN_REFUSED,
+  SOURCED_MAPPING_DELETIONS_UNMARKED,
+  SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
+} from './validate-sourced-mapping.js';
+export type { SourcedMappingFindingReport } from './validate-sourced-mapping.js';
 
 // A mapping's `connectorSource.connector` must name a declared `connectors[]`
 // entry whose provider a pull reads through (rest or openapi).
@@ -1569,11 +1589,18 @@ export type {
   AuthoringRule,
   AuthoringRuleContext,
   AuthoringRuleInputTier,
+  AuthoringRulePart,
   AuthoringRuleRun,
   AuthoringRuleTier,
   AuthoringSeverity,
   AuthoringSurface,
 } from './authoring-rules.js';
+
+// Which stack keys a rule reads, and whether it judges their entries or
+// resolves against them: how `os lint --item` tells the rules that can judge
+// one item alone. See `subject-reads.ts`.
+export { EVERY_STACK_KEY, recordStackReads } from './subject-reads.js';
+export type { RecordingStack } from './subject-reads.js';
 
 // A finding's USER-FACING sentence in the request's language (ruling record
 // 6819749037), rendered from the producers' own catalogs under the locale

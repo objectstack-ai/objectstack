@@ -33,6 +33,7 @@ import {
   AlertDialogCancel,
   Skeleton,
   toast,
+  ComputedDefaultsContext,
 } from '@object-ui/components';
 import { Loader2 } from 'lucide-react';
 
@@ -67,6 +68,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -277,6 +279,8 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   const uploadGate = useUploadGate();
   const previewMode = usePreviewMode();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   /**
    * The ONE field-gate step every layout draws through (`gateFormFields`,
@@ -995,7 +999,9 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
   ) : (
     <>
       {closedAffordanceNotice}
-      {renderContent()}
+      <ComputedDefaultsContext.Provider value={computedDefaults}>
+        {renderContent()}
+      </ComputedDefaultsContext.Provider>
     </>
   );
 
@@ -1097,7 +1103,7 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
                   disabled={isSubmitting || uploadGate.uploading}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                 </Button>
               )}

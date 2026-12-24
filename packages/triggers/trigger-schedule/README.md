@@ -102,6 +102,8 @@ deployment-disabled one is, never as a binding failure. The reason is the
 policy's `hostDisabledReason` when the host sets one, so a host that turns one
 kernel off for its own reason (a plan, say) can say so. Without it, the reason
 is the deployment's sentence, which names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED`.
+Setting it also stops the pull jobs a person starts by hand on that kernel
+(`POST /api/v1/automation/_sync-run`); the deployment switch does not.
 
 ## Error isolation
 

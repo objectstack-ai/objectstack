@@ -49,6 +49,8 @@ import { currencyCodeFieldNames, useUsedCurrencyCodes, withUsedCurrencyCodes } f
 import { usePatchingUpdateActions } from './actionRequirements';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
+import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
+import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
 import { useSuggestFrom } from './suggestFrom';
 
@@ -624,24 +626,7 @@ const useSafeFormTranslation = createSafeTranslation(
 // compute dirtiness ourselves with a comparison that treats all empty-ish
 // values as equivalent, so only a genuine edit (empty <-> meaningful, or one
 // meaningful value -> another) counts.
-const isEmptyish = (v: unknown): boolean =>
-  v === undefined ||
-  v === null ||
-  v === '' ||
-  (Array.isArray(v) && v.length === 0);
-
-const valuesEqualForDirty = (a: unknown, b: unknown): boolean => {
-  if (isEmptyish(a) && isEmptyish(b)) return true;
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return a === b;
-  }
-};
-
-/** Own-property test — a field can legitimately be named `constructor`. */
-const hasOwn = (o: Record<string, unknown>, k: string): boolean =>
-  Object.prototype.hasOwnProperty.call(o ?? {}, k);
+// The comparison itself is in `formValueEquality.ts`.
 
 const computeDirty = (
   baseline: Record<string, unknown>,
@@ -1359,7 +1344,7 @@ function renderFieldDescription(
           for the serverDefaultHint's reason: it is announced with the field. */}
       {suggestedHint && (
         <span
-          className="mb-0.5 mr-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
+          className="mb-0.5 me-1.5 inline-flex items-center rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
           data-ai-suggested="true"
         >
           {suggestedHint}
@@ -1368,7 +1353,7 @@ function renderFieldDescription(
       {/* objectstack#28106 — on an edit form, the stored value the suggestion
           replaces: the control shows the after, this line the before. */}
       {suggestedHint && suggestedBefore && (
-        <span className="mb-0.5 mr-1.5 inline-block text-xs" data-ai-before="true">
+        <span className="mb-0.5 me-1.5 inline-block text-xs" data-ai-before="true">
           {suggestedBefore}
         </span>
       )}
@@ -2729,16 +2714,18 @@ ComponentRegistry.register('form',
      * config (not hidden, read-only or disabled), so the person sees every
      * change and can undo it. A proposal for any other field is left out.
      */
-    const { drawnFieldNames, changeableFieldNames } = React.useMemo(() => {
+    const { drawnFieldNames, shownFieldNames, changeableFieldNames } = React.useMemo(() => {
       const drawn = new Set<string>();
+      const shown = new Set<string>();
       const changeable = new Set<string>();
       for (const f of fields as FormFieldConfig[]) {
         if (!f?.name || f.type === 'section-divider' || f.type === 'form-slot') continue;
         drawn.add(f.name);
+        if (!f.hidden) shown.add(f.name);
         if (f.hidden || (f as any).readonly === true || f.disabled === true) continue;
         changeable.add(f.name);
       }
-      return { drawnFieldNames: drawn, changeableFieldNames: changeable };
+      return { drawnFieldNames: drawn, shownFieldNames: shown, changeableFieldNames: changeable };
     }, [fields]);
 
     /** Field name → the tab that owns it (first claim wins). */
@@ -2962,6 +2949,9 @@ ComponentRegistry.register('form',
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ruleRecord, predicateScope]);
 
+    // Whose value each computed default's field holds (`computedDefaults.ts`).
+    const computedDefaults = useComputedDefaultLedger();
+
     // Clear-on-hide (`6a449fc49`) — the field's own `visibleWhen` turning it
     // invisible clears its value.
     //
@@ -3049,6 +3039,9 @@ ComponentRegistry.register('form',
       const cleared: string[] = [];
       for (const name of conditionallyHiddenFieldNames) {
         if (before.has(name)) continue;
+        // A computed default the form shows is nobody's input: the insert would
+        // store the same value for the absent key (objectstack#44589).
+        if (computedDefaults.owns(name)) continue;
         const current = form.getValues(name);
         if (current === undefined || current === null || current === '') continue;
         form.setValue(name, Array.isArray(current) ? [] : null, {
@@ -3194,8 +3187,10 @@ ComponentRegistry.register('form',
           // without re-entering their loading branch, so record B lands in the
           // still-mounted form and must not inherit an abandoned edit to A);
           // and a field the caller withdraws stops being the user's.
+          // A baseline key only a computed default put there is no opinion of
+          // the caller's: a value typed over that default is carried.
           !hasOwn(incoming, name) &&
-          !hasOwn(outgoing, name) &&
+          (!hasOwn(outgoing, name) || computedDefaults.joinedBaseline(name)) &&
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
@@ -3243,6 +3238,20 @@ ComponentRegistry.register('form',
       applySuggestedChanges(baselineRef.current);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [drawnFieldNames, suggestedChanges]);
+
+    // Below the reset, whose values it fills over; above the dirty watcher,
+    // which reads the baseline it keeps (objectstack#44589).
+    useComputedDefaults({
+      form,
+      ledger: computedDefaults,
+      watched,
+      shownFieldNames,
+      hiddenFieldNames: conditionallyHiddenFieldNames,
+      defaultValues: defaultValues as Record<string, unknown> | undefined,
+      baselineRef,
+      resetInFlightRef,
+      openingFillInFlightRef,
+    });
 
     // Watch for form changes - only track changes when onAction is available.
     // LAYOUT effect to stay in the same phase as the `defaultValues` reset
@@ -3409,6 +3418,8 @@ ComponentRegistry.register('form',
         try {
           for (const [name, parents] of lookups) {
             if (name === origin) continue;
+            // A computed default follows its inputs by itself.
+            if (computedDefaults.owns(name)) continue;
             if (parents.every((parent) => valuesEqualForDirty(before[parent], now[parent]))) continue;
             const current = form.getValues(name);
             if (isEmptyish(current)) continue;
@@ -4389,7 +4400,7 @@ ComponentRegistry.register('form',
                     // a11y attributes must not double as test hooks, which is
                     // how this one survived as long as it did.
                     <span
-                      className="text-destructive ml-1"
+                      className="text-destructive ms-1"
                       data-required-marker="true"
                       aria-hidden="true"
                     >
@@ -4443,7 +4454,11 @@ ComponentRegistry.register('form',
                   // re-scope as the user picks the parent field in THIS
                   // form, not read a stale record snapshot. Forwarded to
                   // data-source widgets only (see stripRegisteredFieldProps).
-                  dependentValues: ruleRecord,
+                  //
+                  // A computed default in a target of this lookup's own
+                  // `lookupAutofill` reads as empty, so a pick fills over it:
+                  // the pick is the more specific answer (objectstack#44589).
+                  dependentValues: computedDefaults.withoutOwn(ruleRecord, pickTargetsOf(field.field as Parameters<typeof pickTargetsOf>[0])),
                   // Field name → label for the SAME sibling fields
                   // `dependentValues` carries the values of, so a gated lookup
                   // can say "Select Account first" instead of naming the raw
@@ -4499,11 +4514,18 @@ ComponentRegistry.register('form',
                     !isCreateForm && CREATE_AUTOFILL_WIDGET_TYPES.has(normalizeFieldType(resolvedType))
                       ? undefined
                       : (patch: Record<string, unknown>, options?: { opening?: boolean }) => {
-                          if (options?.opening) baselineRef.current = { ...baselineRef.current, ...patch };
+                          // A pick owns what it fills, also when that equals the
+                          // computed default it replaces; one with nothing to
+                          // fill leaves that default shown (objectstack#44589).
+                          const writes = Object.entries(patch).filter(
+                            ([target, filled]) => !(isEmptyish(filled) && computedDefaults.owns(target)),
+                          );
+                          if (options?.opening) baselineRef.current = { ...baselineRef.current, ...Object.fromEntries(writes) };
                           const outerFill = openingFillInFlightRef.current;
                           openingFillInFlightRef.current = outerFill || !!options?.opening;
                           try {
-                            for (const [target, filled] of Object.entries(patch)) {
+                            for (const [target, filled] of writes) {
+                              computedDefaults.hold(target);
                               form.setValue(target, filled, {
                                 shouldDirty: !options?.opening,
                                 shouldValidate: !!form.getFieldState(target).error,
@@ -4902,7 +4924,7 @@ ComponentRegistry.register('form',
                       {erroredFieldTabs.has(group.key) && (
                         <span
                           aria-hidden="true"
-                          className="ml-1.5 size-1.5 rounded-full bg-destructive"
+                          className="ms-1.5 size-1.5 rounded-full bg-destructive"
                         />
                       )}
                     </TabsTrigger>
@@ -5014,7 +5036,7 @@ ComponentRegistry.register('form',
                 disabled={isSubmitting || disabled}
                 className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
               >
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {submitLabel ?? t('common.submit')}
               </Button>
               )}

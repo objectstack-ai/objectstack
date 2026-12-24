@@ -36,6 +36,7 @@ import {
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
     // [#42072] The locales a host's read advisor answers the layered read in.
     userTextLocalesOf,
+    importUnitName, readImportOrganizationUnits,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -426,6 +427,7 @@ import {
     buildImportTemplateWorkbook,
     describeTemplateColumns,
     resolveTemplateProjection,
+    templateCodeColumns,
     templateColumns,
     templateText,
     type TemplateProjectionSource,
@@ -564,6 +566,11 @@ function deniedConjunctName(
         }
     }
     return undefined;
+}
+
+/** What an export refusal of a related column's object adds to its sentence: the column it stops. */
+function columnCannotBeExported(column: string | undefined): string {
+    return column === undefined ? '' : `, so the column ${JSON.stringify(column)} cannot be exported`;
 }
 
 /**
@@ -2865,14 +2872,7 @@ export class RestServer {
     ): Promise<boolean> {
         const objectName = req?.params?.object;
         if (!objectName) return false;
-        // [#24031] The ONE object this gate judges, read by name — never the
-        // whole object list, whose decoration diagnosed every object on every
-        // request. A protocol with no by-name read is asked the list.
-        const obj = await this.loadObjectItem(p, environmentId, objectName);
-        // [#3770] Unknown object → no declared exposure policy to enforce here;
-        // the data path's registry gate 404s it. See the doc comment above.
-        if (!obj) return false;
-        const denial = apiAccessDenialFromEnable(obj.enable, objectName, operation, opts);
+        const denial = await this.apiAccessDenial(p, environmentId, objectName, operation, opts);
         if (denial) {
             res.status(denial.status).json(denial.body);
             return true;
@@ -2896,6 +2896,23 @@ export class RestServer {
             return true;
         }
         return false;
+    }
+
+    /** The exposure answer of {@link enforceApiAccess} for one object: its refusal, or `null` when the object exposes the operation. */
+    private async apiAccessDenial(
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        operation: string,
+        opts?: ApiAccessOpts,
+    ): Promise<{ status: number; body: Record<string, unknown> } | null> {
+        // [#24031] The ONE object this gate judges, read by name — never the
+        // whole object list, whose decoration diagnosed every object on every
+        // request. A protocol with no by-name read is asked the list.
+        const obj = await this.loadObjectItem(p, environmentId, objectName);
+        // [#3770] Unknown object → no declared exposure policy to enforce here;
+        // the data path's registry gate 404s it. See `enforceApiAccess`.
+        return obj ? apiAccessDenialFromEnable(obj.enable, objectName, operation, opts) : null;
     }
 
     /**
@@ -2987,21 +3004,60 @@ export class RestServer {
         objectName: string,
         context: any,
     ): Promise<boolean> {
-        const security = await this.resolveSecurityService(environmentId, req);
-        if (!security || typeof security.canExport !== 'function') return false;
-        let allowed: boolean;
-        try {
-            allowed = await security.canExport(objectName, context);
-        } catch {
-            allowed = false; // access-narrowing answer → a throw is a denial
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return false;
+        this.refuseExport(res, objectName);
+        return true;
+    }
+
+    /**
+     * How a direct export of `objectName` is refused, or `null`: by the
+     * object's own API settings first, then by the caller's permission, as the
+     * export door asks them of its `:object`. Asked of each object the related
+     * columns read (`judgeRelatedExport`, `./export-related-columns.ts`); the
+     * answer sends that refusal with the column named in it.
+     */
+    private async exportDenial(
+        req: any,
+        p: RestProtocol,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<((res: any, column: string) => void) | null> {
+        const closed = await this.apiAccessDenial(p, environmentId, objectName, 'export');
+        if (closed) {
+            return (res, column) => {
+                const body = { ...closed.body, error: `${String(closed.body.error)}${columnCannotBeExported(column)}`, column };
+                res.status(closed.status).json(body);
+            };
         }
-        if (allowed) return false;
+        if (await this.mayExportObject(req, environmentId, objectName, context)) return null;
+        return (res, column) => this.refuseExport(res, objectName, column);
+    }
+
+    /** The export question of {@link enforceExportPermission} for one object, with its fail stance. */
+    private async mayExportObject(
+        req: any,
+        environmentId: string | undefined,
+        objectName: string,
+        context: any,
+    ): Promise<boolean> {
+        const security = await this.resolveSecurityService(environmentId, req);
+        if (!security || typeof security.canExport !== 'function') return true;
+        try {
+            return await security.canExport(objectName, context);
+        } catch {
+            return false; // access-narrowing answer → a throw is a denial
+        }
+    }
+
+    /** The one refusal of the export axis. `column` is the related column that reads `objectName`, if one does. */
+    private refuseExport(res: any, objectName: string, column?: string): void {
         res.status(403).json({
             code: 'EXPORT_NOT_PERMITTED',
-            error: `Export is not permitted on object '${objectName}' for this user`,
+            error: `Export is not permitted on object '${objectName}' for this user${columnCannotBeExported(column)}`,
             object: objectName,
+            ...(column === undefined ? {} : { column }),
         });
-        return true;
     }
 
     /**
@@ -6208,6 +6264,7 @@ export class RestServer {
             enforceApiAccess: (...a) => this.enforceApiAccess(...a),
             enforceImportTemplateGates: (...a) => this.enforceImportTemplateGates(...a),
             enforceExportPermission: (...a) => this.enforceExportPermission(...a),
+            exportDenial: (...a) => this.exportDenial(...a),
             translateMetaItem: (...a) => this.translateMetaItem(...a),
             resolveMessageTranslator: (...a) => this.resolveMessageTranslator(...a),
             resolveSecurityService: (...a) => this.resolveSecurityService(...a),
@@ -6250,7 +6307,8 @@ export class RestServer {
      * [#18386] `GET {basePath}/data/:object/export?template=true` — the IMPORT
      * template: an xlsx workbook with a header row of the columns an import can
      * write, one example row, dropdowns for the closed value domains, and an
-     * instructions sheet. No data is read.
+     * instructions sheet. No record of the object is read; a unit column asks
+     * whether this caller's import reads the organization's units.
      *
      * It runs behind the IMPORT door's gates, not the export's
      * ({@link enforceImportTemplateGates}, [#20896] ruling A) — the object's
@@ -6344,7 +6402,17 @@ export class RestServer {
 
         const i18n = await this.resolveI18nService(environmentId, req).catch(() => undefined);
         const locale = this.extractLocale(req, i18n);
-        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels });
+        // [#44370] The sheet offers a unit's name only where this caller's import
+        // reads names, and as that import reads it: by the same translator, in
+        // the execution context's locale.
+        const codeColumns = templateCodeColumns(schema);
+        const readsUnitNames = fields.some((f) => codeColumns.get(f)?.kind === 'unit')
+            && await readImportOrganizationUnits(p, { context, environmentId }).catch(() => undefined) !== undefined;
+        const translate = readsUnitNames
+            ? await this.resolveMessageTranslator(environmentId, req).catch(() => undefined)
+            : undefined;
+        const unitName = readsUnitNames ? (code: string) => importUnitName(code, context?.locale, translate) : undefined;
+        const columns = describeTemplateColumns(schema, fields, { locale, referenceLabels, unitName });
         const workbook = await buildImportTemplateWorkbook(columns, { locale, projection });
         const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
 
