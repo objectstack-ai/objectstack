@@ -5,10 +5,14 @@
  * objectstack#26702).
  *
  * One row per declared `oauth2` `authorization_code` connector instance: the
- * instance's registry state (a `degraded` one with the server's reason beside
- * the connection that caused it), this organization's connection — `Not
- * connected`, `Connected` or `Reconnect required` with the reason the server
- * recorded — its scopes and dates, and Connect / Reconnect / Disconnect.
+ * instance's registry state when it says something the connection does not,
+ * this organization's connection (`Not connected`, `Connected` or `Reconnect
+ * required`), its scopes and dates, and Connect / Reconnect / Disconnect.
+ *
+ * The server's reasons (`degradedReason`, `statusReason`) are written for a
+ * log, so the row says what to do in the reader's language and keeps the
+ * server's text behind Details. Which sentence is chosen by the two states and
+ * by whether the declaration names a credential, never by reading that text.
  *
  * Connect opens the vendor's sign-in in its own window: the window is opened
  * on the click (a window opened after an await is blocked), detached from this
@@ -80,6 +84,7 @@ import {
   revokeConnection,
   type ConnectionListing,
   type ConnectionRead,
+  type ConnectionRow,
   type InstallerClientInput,
 } from './connectorConnections.js';
 
@@ -190,7 +195,18 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
 
   const applyConnection = (name: string, connection: ConnectionRead) => {
     setListing((cur) => (cur?.kind === 'listed'
-      ? { kind: 'listed', rows: cur.rows.map((r) => (r.instance.name === name ? { ...r, connection } : r)) }
+      ? {
+        kind: 'listed',
+        rows: cur.rows.map((r) => {
+          if (r.instance.name !== name) return r;
+          const same = r.connection.ok && connection.ok
+            && r.connection.state.status === connection.state.status
+            && r.connection.state.connectedAt === connection.state.connectedAt;
+          // The registry state was read before this connect or disconnect and
+          // is judged again by the server because of it: what was read is not said of it.
+          return same ? { ...r, connection } : { instance: r.instance, connection };
+        }),
+      }
       : cur));
   };
 
@@ -350,6 +366,68 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
     }
   };
 
+  /** What to do about a reason, and the server's own text one click away. */
+  const reasonNote = (sentence: string | null, serverText: string | undefined, testId: string) => (
+    <div className="max-w-sm space-y-0.5 text-xs text-muted-foreground" data-testid={testId}>
+      {sentence ? <p className="break-words">{sentence}</p> : null}
+      {serverText ? (
+        <details>
+          <summary className="cursor-pointer select-none">{t('detail.details', { defaultValue: 'Details' })}</summary>
+          <p className="mt-0.5 break-words">{serverText}</p>
+        </details>
+      ) : null}
+    </div>
+  );
+
+  /**
+   * What a degraded instance adds to its row, `null` when the connection says
+   * it all. An instance nobody connected yet is degraded because of that, and
+   * so is one held for its reconnect (both reasons are then one text). A
+   * declared credential that is not set degrades it first, whatever the
+   * connection says, and the page cannot tell which it is: then the row names
+   * the credential to check.
+   */
+  const degradedNote = ({ instance, descriptor, connection }: ConnectionRow): ReactNode => {
+    if (descriptor?.state !== 'degraded') return null;
+    const status = connection.ok ? connection.state.status : undefined;
+    const text = descriptor.degradedReason;
+    const ref = instance.credentialRef;
+    if (status === 'not_connected' && !ref) return null;
+    if (status === 'reconnect_required' && connection.ok && text === connection.state.statusReason) return null;
+    const credentialsPage = t('connectorCredentials.title', { defaultValue: 'Connector credentials' });
+    let sentence: string | null = null;
+    if (status === 'not_connected' || status === 'reconnect_required') {
+      if (ref) {
+        sentence = t('connectorConnections.credentialBeforeConnect', {
+          defaultValue: 'Before you connect, check that {{ref}} is set in “{{page}}”.',
+          ref,
+          page: credentialsPage,
+        });
+      }
+    } else if (ref) {
+      sentence = t('connectorConnections.notWorkingCredential', {
+        defaultValue: 'This connector isn\'t working right now: check {{ref}} in “{{page}}”, then refresh this page.',
+        ref,
+        page: credentialsPage,
+      });
+    } else {
+      sentence = t('connectorConnections.notWorking', {
+        defaultValue:
+          'This connector isn\'t working right now: refresh this page in a few minutes, and if nothing changes, show the details to whoever runs this server.',
+      });
+    }
+    return (
+      <div className="mt-1 space-y-0.5" data-testid={`connection-degraded-${instance.name}`}>
+        {status === 'not_connected' ? null : (
+          <Badge variant="outline" className={STATUS_CLASS.not_connected}>
+            {t('connectorConnections.instanceDegraded', { defaultValue: 'Degraded' })}
+          </Badge>
+        )}
+        {reasonNote(sentence, text, `connection-degraded-reason-${instance.name}`)}
+      </div>
+    );
+  };
+
   const statusLabel = (status: ConnectorConnectionState['status']) => (status === 'connected'
     ? t('connectorConnections.statusConnected', { defaultValue: 'Connected' })
     : status === 'reconnect_required'
@@ -402,7 +480,8 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
           </TableRow>
         </TableHeader>
         <TableBody>
-          {listing.rows.map(({ instance, descriptor, connection }) => {
+          {listing.rows.map((listed) => {
+            const { instance, connection } = listed;
             const name = instance.name;
             const state = connection.ok ? connection.state : undefined;
             const connectedAt = formatAt(state?.connectedAt);
@@ -414,16 +493,7 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
                 <TableCell className="align-top">
                   <p className="text-sm font-medium">{instance.label}</p>
                   <code className="font-mono text-xs text-muted-foreground">{name}</code>
-                  {descriptor?.state === 'degraded' ? (
-                    <div className="mt-1 space-y-0.5" data-testid={`connection-degraded-${name}`}>
-                      <Badge variant="outline" className={STATUS_CLASS.not_connected}>
-                        {t('connectorConnections.instanceDegraded', { defaultValue: 'Degraded' })}
-                      </Badge>
-                      {descriptor.degradedReason ? (
-                        <p className="max-w-sm text-xs text-muted-foreground">{descriptor.degradedReason}</p>
-                      ) : null}
-                    </div>
-                  ) : null}
+                  {degradedNote(listed)}
                 </TableCell>
                 <TableCell className="align-top">
                   {state ? (
@@ -431,11 +501,15 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
                       <Badge variant="outline" className={STATUS_CLASS[state.status]} data-status={state.status}>
                         {statusLabel(state.status)}
                       </Badge>
-                      {state.statusReason ? (
-                        <p className="max-w-sm text-xs text-destructive" data-testid={`connection-reason-${name}`}>
-                          {state.statusReason}
-                        </p>
-                      ) : null}
+                      {state.status === 'reconnect_required'
+                        ? reasonNote(
+                          t('connectorConnections.reconnectReason', {
+                            defaultValue: 'This connection stopped working: choose “Reconnect” and sign in to the vendor again.',
+                          }),
+                          state.statusReason,
+                          `connection-reason-${name}`,
+                        )
+                        : null}
                     </div>
                   ) : (
                     <p className="max-w-sm text-xs text-muted-foreground" data-testid={`connection-refused-${name}`}>

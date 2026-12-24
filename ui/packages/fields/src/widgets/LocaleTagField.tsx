@@ -216,7 +216,7 @@ export function LocaleTagField({
           <span className={cn('truncate', !current && 'text-muted-foreground')}>
             {current ? (options.find((option) => option.value === current)?.label ?? current) : t('common.select')}
           </span>
-          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <ChevronsUpDown className="ms-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[200px] p-0">
@@ -239,7 +239,7 @@ export function LocaleTagField({
                     onSelect={() => commit(option.value)}
                     data-organization={option.organization || undefined}
                   >
-                    <Check className={cn('mr-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')} />
+                    <Check className={cn('me-2 h-4 w-4', current === option.value ? 'opacity-100' : 'opacity-0')} />
                     {option.label}
                   </CommandItem>
                 ))}

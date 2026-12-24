@@ -16,20 +16,30 @@
  * `GET /openapi.json` confirm it: only packages of one namespace can contest a
  * route, and there an endpoint name has one holder.
  *
+ * A public form is asked the same way of the anonymous form doors' own
+ * resolution (`publicFormsOf`, `@objectstack/rest`): it is listed when a
+ * visitor who is not signed in is answered with THIS form at its slug. So a
+ * form whose link is off or past its expiry, one another body withdraws, and
+ * one the tenancy posture withholds are not listed.
+ *
  * ## Three answers
  *
- * A list; no key, when the app opens none (or nothing here serves endpoints);
- * and `null`, when the matcher could not be read, as the same answer's
+ * A list; no key, when the app opens none (or nothing here serves any);
+ * and `null`, when the matcher or the forms could not be read, as the same answer's
  * `accessAdjustments` says it. The app may then open some, so every surface
  * that draws the list says that it is missing.
  *
- * ## One list, more kinds later
+ * ## Two kinds
  *
- * Every element says its `kind`. Endpoints are the one kind today.
+ * Every element says its `kind`: an `endpoint`, or a public `form`, whose `path`
+ * is the page a person opens. An inbound webhook is not one of them: each post
+ * to it is verified with the signature of the app's own secret.
  */
 
-import type { PluginContext } from '@objectstack/core';
+import { isServiceNotRegisteredError, type PluginContext } from '@objectstack/core';
+import { publicFormsOf, type RestProtocol } from '@objectstack/rest';
 import type { IMetadataService } from '@objectstack/spec/contracts';
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 import type { InstalledManifestEntry, LocalManifestSource } from './local-manifest-source.js';
 
 /** One address an installed app opens to callers who are not signed in, as the ledger keeps it. */
@@ -47,6 +57,28 @@ type EndpointMatcher = Required<Pick<IMetadataService, 'matchEndpoint'>>;
 /** The slice of the package registry the questions are read from: the record the matcher reads too. */
 interface PackageRecords {
     getAllPackages(): ReadonlyArray<{ manifest?: { id?: string; apis?: unknown } }>;
+}
+
+/** What the anonymous form doors read: the `protocol` service, and the `tenancy` service when one is registered. */
+export interface PublicFormServices {
+    protocol: Pick<RestProtocol, 'getMetaItems'>;
+    tenancy?: unknown;
+}
+
+/** The page a public form is opened at, as Setup's Public forms list copies it: the Console's anonymous form route. */
+const PUBLIC_FORM_PAGE = '/_console/f/';
+
+/** The forms the packages in `packageIds` open, each asked of the anonymous form doors' own resolution. */
+async function openFormsOfPackages({ protocol, tenancy }: PublicFormServices, packageIds: readonly string[]): Promise<InstalledOpenAddress[]> {
+    if (packageIds.length === 0) return [];
+    const doors = publicFormsOf(protocol, tenancy);
+    const open: InstalledOpenAddress[] = [];
+    for (const form of await doors.list()) {
+        const slug = anonymousFormIntakeSlug(form?.sharing);
+        if (!slug || !packageIds.includes(form._packageId) || (await doors.at(slug))?.formItem !== form) continue;
+        open.push({ kind: 'form', method: 'GET', path: PUBLIC_FORM_PAGE + encodeURIComponent(slug), name: form.name, packageId: form._packageId });
+    }
+    return open;
 }
 
 /**
@@ -75,12 +107,15 @@ interface PackageRecords {
  * @param registry the package registry, the data engine's `registry`.
  * @param packageIds the manifest ids to list. For an app made of several
  *   packages, the id of each.
- * @throws whatever the matcher threw.
+ * @param forms the services the public form doors read. Without it the answer
+ *   names the endpoints alone, and the packages may open forms it does not name.
+ * @throws whatever the matcher, or the read of the forms, threw.
  */
 export async function openAddressesOfPackages(
     metadata: EndpointMatcher,
     registry: PackageRecords,
     packageIds: readonly string[],
+    forms?: PublicFormServices,
 ): Promise<InstalledOpenAddress[]> {
     const found = new Map<string, InstalledOpenAddress>();
     for (const { manifest } of registry.getAllPackages()) {
@@ -96,21 +131,47 @@ export async function openAddressesOfPackages(
             found.set(keyOf(address), address);
         }
     }
+    for (const address of forms ? await openFormsOfPackages(forms, packageIds) : []) found.set(keyOf(address), address);
     return [...found.values()].sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
 }
 
 /**
  * {@link openAddressesOfPackages}, asked of this kernel's own services, or
- * `undefined` when this composition cannot be asked: no metadata service with a
- * matcher, or no package registry.
+ * `undefined` when this composition cannot be asked for either kind: no metadata
+ * service with a matcher (or no package registry), and no `protocol` service.
  */
 async function openAddressesOf(ctx: PluginContext, unit: readonly string[]): Promise<InstalledOpenAddress[] | undefined> {
     let metadata: Partial<EndpointMatcher> | undefined;
     let registry: Partial<PackageRecords> | undefined;
+    let protocol: Partial<PublicFormServices['protocol']> | undefined;
     try { metadata = ctx.getService<Partial<IMetadataService>>('metadata'); } catch { /* no metadata service */ }
     try { registry = ctx.getService<{ registry?: Partial<PackageRecords> }>('objectql')?.registry; } catch { /* no data engine */ }
-    if (typeof metadata?.matchEndpoint !== 'function' || typeof registry?.getAllPackages !== 'function') return undefined;
-    return openAddressesOfPackages(metadata as EndpointMatcher, registry as PackageRecords, unit);
+    try { protocol = ctx.getService<Partial<PublicFormServices['protocol']>>('protocol'); } catch { /* no protocol service */ }
+    const forms = typeof protocol?.getMetaItems === 'function'
+        ? { protocol: protocol as PublicFormServices['protocol'], tenancy: await tenancyOf(ctx) }
+        : undefined;
+    if (typeof metadata?.matchEndpoint !== 'function' || typeof registry?.getAllPackages !== 'function') {
+        return forms && openAddressesOfPackages({ matchEndpoint: async () => undefined }, { getAllPackages: () => [] }, unit, forms);
+    }
+    return openAddressesOfPackages(metadata as EndpointMatcher, registry as PackageRecords, unit, forms);
+}
+
+/**
+ * The `tenancy` service as the form doors resolve it (`rest-api-plugin.ts`):
+ * absent only when it was never registered. One that failed to build rejects,
+ * because a form judged without its posture could be listed and not served.
+ */
+async function tenancyOf(ctx: PluginContext): Promise<unknown> {
+    const kernel = ctx.getKernel?.() as { getServiceAsync?: <T>(name: string) => Promise<T> } | undefined;
+    if (typeof kernel?.getServiceAsync !== 'function') {
+        try { return ctx.getService<unknown>('tenancy'); } catch { return undefined; }
+    }
+    try {
+        return await kernel.getServiceAsync<unknown>('tenancy');
+    } catch (err) {
+        if (isServiceNotRegisteredError(err)) return undefined;
+        throw err;
+    }
 }
 
 const keyOf = (address: InstalledOpenAddress): string => `${address.method} ${address.path}`;
@@ -202,7 +263,8 @@ export async function recordOpenAddresses(
             const kept = entry.openAddresses ?? [];
             if (!open || (entry.openAddresses !== null && JSON.stringify(open) === JSON.stringify(kept))) continue;
             const before = new Set(kept.map(keyOf));
-            const added = open.map(keyOf).filter((key) => !before.has(key));
+            const added = open.filter((address) => !before.has(keyOf(address)))
+                .map((address) => (address.kind === 'form' ? `public form ${address.path}` : keyOf(address)));
             if (added.length > 0) {
                 ctx.logger?.info?.(
                     `[MarketplaceInstallLocal] ${entry.manifestId} opens ${added.length} address(es) to callers who are not `
