@@ -174,7 +174,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "処理ノード",
-        help: "in_flight の間のノード ID"
+        help: "「送信中」の間のノード ID"
       },
       claimed_at: {
         label: "処理開始時刻（ミリ秒）"

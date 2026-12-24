@@ -370,7 +370,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ウィンドウ終了日時"
       },
       sealed_through: {
-        label: "封印済みの範囲",
+        label: "封印済みの終了日時",
         help: "封印処理が、このオブジェクトのすべてのチェーンについて完了していた最後のウィンドウの終了日時"
       },
       leaf_count: {

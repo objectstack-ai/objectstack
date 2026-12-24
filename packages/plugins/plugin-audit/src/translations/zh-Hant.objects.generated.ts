@@ -198,7 +198,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "附加內容的 JSON 序列化結果"
       },
       origin: {
-        label: "來源程式碼",
+        label: "來源",
         help: "透過動態寫入入口新增此項目的應用程式碼，格式為 \"<package>/<kind>:<name>\"（例如 \"com.acme.crm/action:send_email\"）。不是透過該入口寫入的項目為空。"
       },
       changed_fields: {

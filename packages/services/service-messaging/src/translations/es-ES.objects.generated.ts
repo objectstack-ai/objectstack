@@ -174,7 +174,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Reclamada por",
-        help: "ID del nodo mientras está in_flight"
+        help: "ID del nodo mientras el estado es Enviando"
       },
       claimed_at: {
         label: "Reclamada el (ms)"
@@ -383,7 +383,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       headers_json: {
         label: "Cabeceras JSON",
-        help: "Cabeceras de solicitud definidos para esta entrega: el lugar habitual de una credencial, por lo que nunca se devuelven por la ruta de datos general. El despachador los recupera con el acceso privilegiado del motor al reclamar la entrega."
+        help: "Cabeceras de solicitud definidas para esta entrega: el lugar habitual de una credencial, por lo que nunca se devuelven por la ruta de datos general. El despachador las recupera con el acceso privilegiado del motor al reclamar la entrega."
       },
       signature: {
         label: "Firma HMAC",
