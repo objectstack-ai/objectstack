@@ -184,6 +184,8 @@ describe('[#27744] the case batteries', () => {
     expect(count('floor', 'outage')).toBe(3);
     expect(count('floor', 'introspect')).toBe(1);
     expect(count('direct', 'filter')).toBe(FILTERS);
+    // Three windows for each watermark kind: instant, day, integer.
+    expect([count('floor', 'window'), count('direct', 'window')]).toEqual([9, 9]);
     expect(count('direct', 'count')).toBe(FILTER_LOGIC_CASES.length);
     expect(count('direct', 'find-one')).toBe(FILTER_LOGIC_CASES.length);
     expect(count('direct', 'paging')).toBe(
@@ -215,7 +217,7 @@ describe('[#27744] drivers that keep the contract pass', () => {
     expect(failed(report)).toEqual([]);
     expect(report.passed).toBe(true);
     expect(report.driver).toBe('conformance_fake');
-    const floorFilters = report.results.filter((r) => r.tier === 'floor' && r.group === 'filter');
+    const floorFilters = report.results.filter((r) => r.tier === 'floor' && (r.group === 'filter' || r.group === 'window'));
     expect(floorFilters.every((r) => r.pushdown === 'exact')).toBe(true);
     expect(report.results.filter((r) => r.group === 'order').every((r) => r.order === 'honoured')).toBe(true);
     expect(report.results.some((r) => r.status === 'not-offered')).toBe(false);
@@ -269,6 +271,29 @@ describe('[#27744] drivers that keep the contract pass', () => {
     }));
     // One shared setup per fixture, plus a fresh one per write probe.
     expect(torn.sort()).toEqual([...PLUGIN_DRIVER_CONFORMANCE_FIXTURE_NAMES, 'filter_logic', 'filter_logic'].sort());
+  });
+});
+
+describe('[ADR-0153 D2] the windows a sync-in pull reads', () => {
+  const WINDOW = 'floor/window/temporal/datetime: window 1, bounded on both sides';
+  const mapBounds = (from: string, to: string) => (where: unknown): unknown =>
+    JSON.parse(JSON.stringify(where ?? null).replaceAll(`"${from}"`, `"${to}"`)) ?? undefined;
+
+  it('a driver that pushes no bound passes, and its result says when a pull from it is refused', async () => {
+    const { cases, dispose } = createPluginDriverConformance(options({ pushdown: 'none' }));
+    const outcome = await cases.find((c) => c.id === WINDOW)!.run();
+    await dispose();
+    expect(outcome).toMatchObject({ status: 'pass', pushdown: 'superset', note: expect.stringContaining('sync_bounds_not_pushed') });
+  });
+
+  it.each([
+    ['> for >=', '$gte', '$gt', 'floor'],
+    ['<= for <', '$lt', '$lte', 'direct'],
+  ] as const)('a driver that sends %s fails the window whose bound is a stored value', async (_name, from, to, tier) => {
+    const report = await runPluginDriverConformance(options({ pushdown: 'exact', translate: mapBounds(from, to) as never }, { tiers: [tier] }));
+    for (const kind of ['temporal/datetime', 'temporal/date', 'filter_text/integer']) {
+      expect(failed(report)).toContain(`${tier}/window/${kind}: window 1, bounded on both sides`);
+    }
   });
 });
 

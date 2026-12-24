@@ -5596,6 +5596,137 @@ describe('runtime authoring gate — a stored page sort naming an unknown field 
     });
 });
 
+// #44030 — a page block whose column or filter names a field its object lacks is
+// refused at the save, as a sort is: the server answers the block's read
+// `400 INVALID_FIELD`, so the page saved green and drew an error. A name only
+// the renderer looks up saves, and comes back as an advisory.
+describe('runtime authoring gate — a page block naming an unknown field (#44030)', () => {
+    const OBJECT = 'help_ticket';
+    const ticket = {
+        name: OBJECT,
+        label: 'Ticket',
+        fields: { subject: { type: 'text', label: 'Subject' }, priority: { type: 'number', label: 'Priority' } },
+    };
+    function host(served: unknown = ticket) {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.listItems = (type: string) => (type === 'object' ? [served] : []);
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
+        return { protocol, rows };
+    }
+    const savePage = (protocol: any, component: unknown, mode?: string) => protocol.saveMetaItem({
+        packageId: TEST_PKG, type: 'page', name: 'ticket_page', ...(mode ? { mode } : {}),
+        item: { name: 'ticket_page', label: 'Tickets', type: 'app', regions: [{ name: 'main', components: [component] }] },
+    });
+    const activePages = (rows: Map<string, Row>) =>
+        Array.from(rows.values()).filter((r) => r.type === 'page' && r.state === 'active');
+    const AT = 'pages[0].regions[0].components[0].properties';
+
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+    });
+
+    const grid = (properties: Record<string, unknown>) =>
+        ({ type: 'object-grid', properties: { objectName: OBJECT, columns: ['subject'], ...properties } });
+
+    it.each([
+        ['column', grid({ columns: ['subject', 'subjcet'] }), 'columns[1]', '`columns`: field "subjcet" is not a field on object "help_ticket"'],
+        ['filter', grid({ filter: [{ field: 'subjcet', operator: 'equals', value: 'x' }] }), 'filter[0].field', '`filter`: field "subjcet" is not a field on object "help_ticket"'],
+    ])('refuses a %s: 422 INVALID_METADATA with the block, the property, the field and the nearest name; nothing stored', async (_slot, component, path, says) => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, component).catch((e: any) => e);
+        expect(err?.status, JSON.stringify(err?.issues ?? err?.message)).toBe(422);
+        expect(err.code).toBe('INVALID_METADATA');
+        expect((err.issues ?? []).filter((i: any) => i.rule === 'page-field-unknown')).toEqual([expect.objectContaining({
+            severity: 'error',
+            path: `${AT}.${path}`,
+            where: 'page "ticket_page" · object-grid',
+            message: expect.stringContaining(says),
+            hint: expect.stringContaining('Did you mean "subject"?'),
+        })]);
+        expect(activePages(rows)).toEqual([]);
+    });
+
+    it('saves a lane field the board only looks up, and returns the advisory', async () => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, { type: 'object-kanban', properties: { objectName: OBJECT, groupBy: 'subjcet' } });
+        expect(result).toMatchObject({ success: true });
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
+            ['page-field-unknown', 'warning', `${AT}.groupBy`],
+        ]);
+        expect(activePages(rows)).toHaveLength(1);
+    });
+
+    // The section still draws, with 0 or 1 in its heading, so the page saves.
+    // `os validate` keeps both as errors.
+    it.each([
+        ['a field the object lacks', 'subjcet', 'page-field-unknown', 'names the field "subjcet", which object "Ticket" does not have'],
+        ['a field that holds one value', 'priority', 'page-section-count-not-multi-value', 'counts the values of the field "priority" of object "Ticket"'],
+    ])('saves a section heading that counts %s, and returns the advisory', async (_what, field, rule, says) => {
+        const { protocol, rows } = host();
+        const component = { type: 'record:details', dataSource: { object: OBJECT }, properties: { sections: [
+            { label: '{{ count }} items', fields: ['subject'], count: { field } },
+        ] } };
+        const result = await savePage(protocol, component);
+        expect(result).toMatchObject({ success: true });
+        expect(result.advisories).toEqual([expect.objectContaining({
+            rule, severity: 'warning', path: `${AT}.sections[0].count.field`, userMessage: expect.stringContaining(says),
+        })]);
+        expect(activePages(rows)).toHaveLength(1);
+        const stack = {
+            objects: [ticket],
+            pages: [{ name: 'ticket_page', label: 'Tickets', type: 'app', regions: [{ name: 'main', components: [component] }] }],
+        } as any;
+        expect(runAuthoringRules('validate', { normalized: stack, parsed: stack })
+            .filter((f) => f.rule === rule).map((f) => f.severity)).toEqual(['error']);
+    });
+
+    it('publishes a page and the new field its column names in one batch; the page alone, before the object, is refused', async () => {
+        const draftBoth = async () => {
+            const made = host();
+            await made.protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: OBJECT, mode: 'draft',
+                item: { ...ticket, sharingModel: 'public_read_write', fields: { ...ticket.fields, resolution: { type: 'text', label: 'Resolution' } } } });
+            await savePage(made.protocol, grid({ columns: ['subject', 'resolution'] }), 'draft');
+            return made;
+        };
+        const alone = await draftBoth();
+        const err = await alone.protocol.publishMetaItem({ type: 'page', name: 'ticket_page', packageId: TEST_PKG }).catch((e: any) => e);
+        expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+        expect(err.issues.map((i: any) => [i.rule, i.path])).toEqual([['page-field-unknown', `${AT}.columns[1]`]]);
+        expect(activePages(alone.rows)).toEqual([]);
+
+        const together = await draftBoth();
+        const published = await together.protocol.publishPackageDrafts({ packageId: TEST_PKG });
+        expect(published, JSON.stringify(published)).toMatchObject({ success: true, failedCount: 0 });
+        expect(activePages(together.rows)).toHaveLength(1);
+    });
+
+    it('CONTROL — the same blocks on declared fields save with no advisories', async () => {
+        for (const component of [
+            grid({ columns: ['subject', 'priority'], filter: [{ field: 'priority', operator: 'greater_than', value: 1 }] }),
+            { type: 'object-kanban', properties: { objectName: OBJECT, groupBy: 'priority' } },
+            { type: 'record:highlights', dataSource: { object: OBJECT }, properties: { fields: ['subject'] } },
+        ]) {
+            const { protocol, rows } = host();
+            const result = await savePage(protocol, component);
+            expect(result).toMatchObject({ success: true });
+            expect('advisories' in result, JSON.stringify(result.advisories)).toBe(false);
+            expect(activePages(rows)).toHaveLength(1);
+        }
+    });
+
+    it('leaves a block on an object the save cannot see unjudged', async () => {
+        const { protocol } = host();
+        const result = await savePage(protocol, { type: 'object-grid', properties: { objectName: 'other_thing', columns: ['subjcet'] } });
+        expect(result).toMatchObject({ success: true });
+        expect((result.advisories ?? []).filter((a: any) => String(a.rule).startsWith('page-field-'))).toEqual([]);
+    });
+});
+
 // #30095 — an OBJECT whose own built-in list view sorts by a field the list
 // door refuses is refused at the object publish door. `validateSortableFields`
 // judged `listViews.*.sort` on `os validate` and on the view and page doors,

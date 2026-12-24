@@ -380,7 +380,7 @@ export const zhHant: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: '使用 /compat 端點，因此模型寫成 provider/model（例如 openai/gpt-4o-mini、anthropic/claude-sonnet-4.6）。注意：Cloudflare /compat 不支援 alibaba/qwen*——Qwen 請使用 DashScope 提供者。',
+          description: '使用 /compat 端點，因此模型寫成 provider/model（例如 openai/gpt-6-luna、anthropic/claude-sonnet-4.6）。注意：Cloudflare /compat 不支援 alibaba/qwen*——Qwen 請使用 DashScope 提供者。',
         },
         siliconflow: {
           title: '矽基流動 SiliconFlow',

@@ -537,8 +537,8 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       },
     },
     waitForInput: {
-      label: '等待输入',
-      help: '即使没有字段也暂停以展示此页面(消息 / 确认)。无字段且关闭此项则为服务端直通。',
+      label: '停下来等用户确认',
+      help: '默认开启。关闭后，只有文字的页面会直接跳过，用户看不到。',
     },
     objectName: { label: '对象表单', help: '渲染该对象完整的新建 / 编辑表单(含主从),而非扁平字段列表。' },
     idVariable: { label: '保存记录变量', help: '仅对象表单:绑定到已保存记录 id 的变量,供后续步骤使用。' },
