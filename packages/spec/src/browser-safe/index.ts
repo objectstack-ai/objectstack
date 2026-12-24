@@ -256,6 +256,7 @@ export {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from '../kernel/organization-customization-package';
 export {

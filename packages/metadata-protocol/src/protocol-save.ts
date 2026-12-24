@@ -599,8 +599,8 @@ export class ProtocolSaveFacet {
             const unbound = host.uninstalledNamedBaseRefusal(request);
             if (unbound) throw unbound;
             // [#40333, ADR-0146 D3 merge question 18] …and the type gate: the
-            // organization customization package takes positions and
-            // permission sets only. Registry reads only, before any store
+            // organization customization package takes positions,
+            // permission sets and views only. Registry reads only, before any store
             // read. See {@link organizationCustomizationTypeRefusal}.
             const wrongType = organizationCustomizationTypeRefusal(host.engine, request, 'save');
             if (wrongType) throw wrongType;
