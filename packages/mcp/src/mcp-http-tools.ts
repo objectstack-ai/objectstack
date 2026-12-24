@@ -107,6 +107,7 @@ import {
   type AIActionConfirmation,
   type AIToolDefinition,
   type ActionConfirmationRequiredDetails,
+  type ImportObjectOpts,
   type ImportObjectResult,
   type Logger,
   type RemoteTable,
@@ -920,7 +921,7 @@ export interface McpFederationBridge {
   importObject(
     datasource: string,
     remoteName: string,
-    opts: { name?: string; writable?: boolean },
+    opts: Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
   ): Promise<ImportObjectResult>;
 }
 
@@ -4259,15 +4260,27 @@ export function registerFederationTools(
             .boolean()
             .optional()
             .describe('Opt the object into writes. Default false: federated objects are read-only.'),
+          organizationScope: z
+            .union([z.literal('shared'), z.strictObject({ column: z.string().min(1) })])
+            .optional()
+            .describe(
+              'Whose rows the table holds. "shared": every organization reads the same rows. { column }: the ' +
+                'remote column that holds each row\'s organization id, so members read only their own ' +
+                'organization\'s rows. State one when the deployment keeps its organizations apart; do not ' +
+                'guess it, ask the user which one is true of the table.',
+            ),
         },
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args: { datasource: string; remoteName: string; name?: string; writable?: boolean }) => {
+    async (
+      args: { datasource: string; remoteName: string } & Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
+    ) => {
       try {
         const result = await bridge.importObject(args.datasource, args.remoteName, {
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.writable !== undefined ? { writable: args.writable } : {}),
+          ...(args.organizationScope !== undefined ? { organizationScope: args.organizationScope } : {}),
         });
         return textResult({ object: result });
       } catch (err) {

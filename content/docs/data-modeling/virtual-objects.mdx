@@ -464,6 +464,15 @@ What the reference test pins, under `isolated` with two organizations (block (h)
   three ways out in the error. The boot that runs the `single` posture owes no declaration:
   the first seven blocks of the reference test boot exactly such a stack.
 
+An import states the scope for you when you say whose rows the table holds. Studio asks it in
+the import dialog, on "Import selected" and in "Sync objects", wherever the posture is walled.
+Over the API (`POST /api/v1/datasources/<name>/external/tables/<table>/import`) and with the
+`import_object` tool it is `organizationScope`:
+
+- `"shared"` saves the object with `tenancy: { enabled: false }`.
+- `{ "column": "org_ref" }` imports that remote column as the object's `organization_id`. A
+  column the import does not have is refused with `400 EXTERNAL_IMPORT_ERROR`.
+
 A remote whose organization column has another name is mapped onto the wall's column with
 `external.columnMap: { org_ref: 'organization_id' }` on a built-in SQL driver or the OData
 driver, which apply the map; on a plugin driver, return the column as `organization_id`

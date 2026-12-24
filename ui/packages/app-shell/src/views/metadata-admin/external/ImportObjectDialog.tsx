@@ -15,6 +15,8 @@
  *      name may carry another prefix than the draft's. The object is
  *      read-only unless the author ticks "Allow writes", offered only when
  *      the datasource itself allows writes (ADR-0015 Gate 3 needs both).
+ *      Where organizations are kept apart, the author first says whose rows
+ *      the table holds ({@link OrganizationScopeChoice}).
  *
  * The dialog never mutates the remote schema — it only reads the draft and
  * asks for a local Object definition.
@@ -41,6 +43,7 @@ import {
 } from './api.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
+import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
 
 export interface ImportObjectDialogProps {
   datasource: string;
@@ -71,6 +74,16 @@ const failureOf = (err: unknown): string | typeof UNAVAILABLE => {
   return err instanceof Error ? err.message : String(err);
 };
 
+/** The remote columns a draft imports: each field's own remote name, where the draft renamed it. */
+function remoteColumnsOf(draft: ObjectDraft): string[] {
+  const { fields, external } = draft.definition as {
+    fields?: Record<string, unknown>;
+    external?: { columnMap?: Record<string, string> };
+  };
+  const remoteOf = new Map(Object.entries(external?.columnMap ?? {}).map(([remote, field]) => [field, remote]));
+  return Object.keys(fields ?? {}).map((field) => remoteOf.get(field) ?? field);
+}
+
 export function ImportObjectDialog({
   datasource,
   table,
@@ -86,6 +99,8 @@ export function ImportObjectDialog({
   const [draft, setDraft] = React.useState<ObjectDraft | null>(null);
   const [error, setError] = React.useState<string | typeof UNAVAILABLE | null>(null);
   const [writable, setWritable] = React.useState(false);
+  const scope = useOrganizationScope();
+  const { setValue: setScope, organizationScope } = scope;
   /** The name the server saved the object under. */
   const [importedName, setImportedName] = React.useState('');
 
@@ -97,6 +112,7 @@ export function ImportObjectDialog({
     setDraft(null);
     setError(null);
     setWritable(false);
+    setScope(undefined);
     (async () => {
       try {
         const d = await generateObjectDraft(datasource, table.name, {
@@ -114,14 +130,17 @@ export function ImportObjectDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, table, datasource]);
+  }, [open, table, datasource, setScope]);
 
   const handleImport = React.useCallback(async () => {
     if (!table) return;
     setPhase('importing');
     setError(null);
     try {
-      const object = await importRemoteTable(datasource, table, { writable: allowWrites === true && writable });
+      const object = await importRemoteTable(datasource, table, {
+        writable: allowWrites === true && writable,
+        organizationScope,
+      });
       setImportedName(object.name);
       setPhase('done');
       onImported?.(object.name);
@@ -129,7 +148,7 @@ export function ImportObjectDialog({
       setError(failureOf(err));
       setPhase('ready');
     }
-  }, [datasource, table, onImported, allowWrites, writable]);
+  }, [datasource, table, onImported, allowWrites, writable, organizationScope]);
 
   const remoteLabel = table ? [table.schema, table.name].filter(Boolean).join('.') : '';
   const errorText = error === UNAVAILABLE ? tr('engine.externalDatasource.unavailable', locale) : error;
@@ -217,6 +236,8 @@ export function ImportObjectDialog({
               </div>
             )}
 
+            <OrganizationScopeChoice state={scope} columns={remoteColumnsOf(draft)} disabled={phase === 'importing'} />
+
             {allowWrites && (
               <label className="flex items-center gap-2 text-xs">
                 <Checkbox
@@ -247,7 +268,7 @@ export function ImportObjectDialog({
               <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={phase === 'importing'}>
                 {tr('engine.cancel', locale)}
               </Button>
-              <Button onClick={handleImport} disabled={phase !== 'ready' || !draft}>
+              <Button onClick={handleImport} disabled={phase !== 'ready' || !draft || !scope.ready}>
                 {phase === 'importing' ? (
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.externalDatasource.import.importing', locale)}

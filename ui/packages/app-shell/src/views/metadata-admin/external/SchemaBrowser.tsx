@@ -26,6 +26,7 @@ import {
   type RemoteTableImport,
 } from './api.js';
 import { ImportObjectDialog } from './ImportObjectDialog.js';
+import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
 
@@ -61,6 +62,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [batchWritable, setBatchWritable] = React.useState(false);
+  const batchScope = useOrganizationScope();
   const [batch, setBatch] = React.useState<BatchState>({ phase: 'idle' });
 
   const load = React.useCallback(async () => {
@@ -123,9 +125,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     setBatch({ phase: 'running', done: 0, count: chosen.length });
     const results = await importRemoteTables(datasource, chosen, {
       writable: allowWrites === true && batchWritable,
+      organizationScope: batchScope.organizationScope,
       onProgress: (done) => setBatch({ phase: 'running', done, count: chosen.length }),
     });
     setSelected(new Set());
+    // The answer was about those tables; the next selection is asked again.
+    batchScope.setValue(undefined);
     setBatch({ phase: 'done', results });
   };
   const running = batch.phase === 'running';
@@ -158,6 +163,11 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
 
       {(selected.size > 0 || running) && (
         <div className="flex flex-wrap items-center gap-3">
+          {batchScope.asked && (
+            <div className="w-full">
+              <OrganizationScopeChoice state={batchScope} disabled={running} />
+            </div>
+          )}
           {allowWrites && (
             <label className="flex items-center gap-2 text-xs">
               <Checkbox
@@ -168,7 +178,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
               {tr('engine.externalDatasource.import.writable', locale)}
             </label>
           )}
-          <Button size="sm" className="ml-auto" onClick={() => void importSelected()} disabled={running}>
+          <Button size="sm" className="ml-auto" onClick={() => void importSelected()} disabled={running || !batchScope.ready}>
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
             <span className="ml-1.5">
               {batch.phase === 'running'

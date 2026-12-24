@@ -79,6 +79,21 @@ export interface ImportObjectOpts extends GenerateDraftOpts {
    * the datasource must also set `external.allowWrites`, ADR-0015 Gate 3).
    */
   writable?: boolean;
+  /**
+   * Whose rows the remote table holds, saved as the object's organization
+   * scope (ADR-0015 §10). A deployment under the `isolated` or `group` tenancy
+   * posture needs one on every external object:
+   *
+   *  - `'shared'`: every organization reads the same rows. The object is saved
+   *    with `tenancy: { enabled: false }`.
+   *  - `{ column }`: the remote column that holds each row's organization id.
+   *    It is imported as the object's `organization_id` field, so a member
+   *    reads only the rows of their own organization.
+   *
+   * Omitted, the object states only what its columns state: a remote
+   * `organization_id` column is imported as that field.
+   */
+  organizationScope?: 'shared' | { column: string };
 }
 
 /** Outcome of importing a remote table as a live federated object. */

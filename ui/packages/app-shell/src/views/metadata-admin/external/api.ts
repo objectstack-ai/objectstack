@@ -235,17 +235,19 @@ export async function validateDatasource(
  * the ANSWER's, not the draft's.
  *
  * Writes stay off unless asked for (ADR-0015 Gate 3, which also needs the
- * datasource's own `external.allowWrites`).
+ * datasource's own `external.allowWrites`). `organizationScope` is whose rows
+ * the table holds, asked where organizations are kept apart (objectstack#44402).
  */
 export async function importRemoteTable(
   datasource: string,
   table: RemoteTable,
-  opts: { writable?: boolean } = {},
+  opts: Pick<ImportObjectOpts, 'writable' | 'organizationScope'> = {},
 ): Promise<ImportObjectResult> {
   const url = `${externalBase(datasource)}/tables/${encodeURIComponent(table.name)}/import`;
   const body: ImportObjectOpts = {
     ...(table.schema ? { remoteSchema: table.schema } : {}),
     ...(opts.writable ? { writable: true } : {}),
+    ...(opts.organizationScope ? { organizationScope: opts.organizationScope } : {}),
   };
   const res = await authFetch(url, {
     method: 'POST',
@@ -285,7 +287,7 @@ export interface RemoteTableImport {
 export async function importRemoteTables(
   datasource: string,
   tables: readonly RemoteTable[],
-  opts: { writable?: boolean; onProgress?: (done: number) => void } = {},
+  opts: Pick<ImportObjectOpts, 'writable' | 'organizationScope'> & { onProgress?: (done: number) => void } = {},
 ): Promise<RemoteTableImport[]> {
   const results: RemoteTableImport[] = [];
   let pending = [...tables];
@@ -309,7 +311,10 @@ export async function importRemoteTables(
         continue;
       }
       try {
-        const object = await importRemoteTable(datasource, table, { writable: opts.writable });
+        const object = await importRemoteTable(datasource, table, {
+          writable: opts.writable,
+          organizationScope: opts.organizationScope,
+        });
         results.push({ table, name: object.name, review: object.review });
       } catch (err) {
         results.push({ table, review: draft.review, error: err instanceof Error ? err.message : String(err) });
