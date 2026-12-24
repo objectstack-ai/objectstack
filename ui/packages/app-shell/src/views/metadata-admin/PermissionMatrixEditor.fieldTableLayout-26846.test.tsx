@@ -40,6 +40,11 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
 

@@ -128,6 +128,10 @@ import { PageBlockInspector } from '../metadata-admin/inspectors/PageBlockInspec
 import { PageDefaultInspector } from '../metadata-admin/inspectors/PageDefaultInspector';
 import { FlowPreview } from '../metadata-admin/previews/FlowPreview';
 import { FlowInspector } from '../metadata-admin/inspectors/FlowInspector';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();

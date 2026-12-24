@@ -37,6 +37,10 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => h.client }));
 
 import { InspectorComboField } from './InspectorComboField';
 import { ObjectPicker } from './ObjectPicker';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 

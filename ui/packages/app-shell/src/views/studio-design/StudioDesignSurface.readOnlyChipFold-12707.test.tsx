@@ -96,6 +96,10 @@ import { t } from '../metadata-admin/i18n';
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
