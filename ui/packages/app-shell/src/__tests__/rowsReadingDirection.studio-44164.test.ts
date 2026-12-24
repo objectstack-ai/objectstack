@@ -60,6 +60,12 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     expect(src).toContain("cn(TD, wide, 'text-right tabular-nums')");
   });
 
+  // The canvas places its cards by coordinates from the left. A card itself is a row:
+  // its name stands beside its icon.
+  it('views/metadata-admin/previews/flow-canvas-parts.tsx: the row of a node card', () => {
+    expect(code('views/metadata-admin/previews/flow-canvas-parts.tsx')).toMatch(/'group flex w-full items-center [^']* text-start /);
+  });
+
   // The matrix's pinned columns name a side of the scroll pane: `data-scrolled-x`,
   // which draws their edge, is measured from the left.
   it('views/metadata-admin/PermissionMatrixEditor.tsx: every side but the pinned columns', () => {
