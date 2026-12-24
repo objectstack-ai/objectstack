@@ -103,7 +103,7 @@ export function useRelatedDeleteCopy(input: RelatedDeleteCopyInput): {
       );
     const openWith = (objectDef: unknown, cascadeLabels: readonly string[]) => {
       const label = objectName ? labelOf(objectName, objectDef) : '';
-      setCopy(recordDelete.confirmCopy({ objectName, t: latestRef.current.t, label, objectDef, cascadeLabels }, target));
+      setCopy(recordDelete.confirmCopy({ objectName: objectName ?? '', t: latestRef.current.t, label, objectDef, cascadeLabels }, target));
       open();
     };
     if (schemaReady && !readCascadeDeleteObjects(latestRef.current.objectSchema)?.length) {
