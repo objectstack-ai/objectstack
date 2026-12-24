@@ -73,12 +73,15 @@ describe('import and REST writes convert through the same engine path', () => {
   /** What the settings service was asked, and what it answers. */
   let settingsAsked: Array<{ ns: string; key: string | string[]; tenantId?: unknown }>;
   let home: string | undefined;
+  /** One organization's own answer, over `home`. */
+  let homeOf: Record<string, string>;
   let timezone: string | undefined;
 
   /** `grouped`: the settings service offers `getMany` (the real one does); otherwise `get` alone. */
   async function bootKernel(withSettings: boolean, grouped = true) {
     settingsAsked = [];
     home = 'CNY';
+    homeOf = {};
     timezone = undefined;
     kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     stub = makeStubDriver();
@@ -90,16 +93,16 @@ describe('import and REST writes convert through the same engine path', () => {
       await kernel.use({
         name: 'fake-settings', type: 'standard', version: '1.0.0',
         init: async (ctx: any) => {
-          const value = (key: string) => (key === 'currency' ? home : key === 'timezone' ? timezone : undefined);
+          const value = (key: string, tenantId: unknown) => (key === 'currency' ? homeOf[String(tenantId)] ?? home : key === 'timezone' ? timezone : undefined);
           ctx.registerService('settings', {
             async get(ns: string, key: string, c?: { tenantId?: unknown }) {
               settingsAsked.push({ ns, key, tenantId: c?.tenantId });
-              return { value: value(key) };
+              return { value: value(key, c?.tenantId) };
             },
             ...(grouped ? {
               async getMany(ns: string, keys: string[], c?: { tenantId?: unknown }) {
                 settingsAsked.push({ ns, key: keys, tenantId: c?.tenantId });
-                return Object.fromEntries(keys.map((k) => [k, { value: value(k) }]));
+                return Object.fromEntries(keys.map((k) => [k, { value: value(k, c?.tenantId) }]));
               },
             } : {}),
           });
@@ -272,15 +275,12 @@ describe('import and REST writes convert through the same engine path', () => {
       });
     }
 
-    it('is not judged for an organization the write does not say', async () => {
-      // The organization wall answers a caller who names another one: this refusal would tell its home currency.
-      await create({ currency: 'CNY', organization_id: 'org_b' }).catch((e: unknown) => {
-        expect(JSON.stringify(e)).not.toContain('home currency');
-      });
-      expect(settingsAsked.filter((a) => a.tenantId === 'org_b')).toEqual([]);
-      // A system write that names one is judged by that one's setting.
-      await expect(create({ currency: 'CNY', organization_id: 'org_b' }, { isSystem: true })).rejects.toMatchObject(refusal);
-      expect(settingsAsked.filter((a) => a.tenantId === 'org_b')).toHaveLength(1);
+    it.each([['a member of both', CALLER], ['a system write', { isSystem: true }]])('is judged by the organization the row names, for %s', async (_who, context) => {
+      objectql.setTenancyPostureProvider(() => 'group');
+      homeOf = { org_b: 'EUR' };
+      await create({ currency: 'CNY', organization_id: 'org_b' }, context);
+      await expect(create({ currency: 'EUR', organization_id: 'org_b' }, context)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(rates().map((r) => r.currency)).toEqual(['USD', 'CNY']);
     });
 
     it('a system create that names no organization is judged under the single posture only', async () => {

@@ -11,14 +11,13 @@
  * `previewHomeAmounts`. The home currency is the one the row would convert
  * under: that of the row's organization.
  *
- * Every writer is judged, system writes included. Two writes are not:
- *
- * - One whose organization is not known: a system create that names none
- *   outside the `single` posture. The deployment's own setting may not be that
- *   organization's.
- * - A create whose row names an organization other than the caller's. The
- *   organization wall answers it, and a refusal here would tell the caller
- *   another organization's home currency.
+ * Every writer is judged, system writes included, by the organization the row
+ * names, else by the caller's. A caller may name another organization of
+ * theirs (the `group` posture); one that is not theirs is refused by the
+ * security layer before a hook runs, so no refusal here tells its currency.
+ * One write is not judged: a system create that names no organization, outside
+ * the `single` posture. The deployment's own setting may not be that
+ * organization's.
  *
  * An update is judged when it writes the currency, the rate or the date
  * ({@link RATE_FIELDS}), so a row stored before this rule can still be deleted,
@@ -55,10 +54,7 @@ export function installExchangeRateHooks(
   engine.registerHook('beforeInsert', async (ctx: any) => {
     const row = ctx?.input?.data;
     if (!isRow(row)) return;
-    const own = organizationOf(row.organization_id);
-    const active = organizationOf(ctx?.session?.organizationId);
-    if (own !== undefined && own !== active && ctx?.session?.isSystem !== true) return;
-    await judge(row, own ?? active);
+    await judge(row, organizationOf(row.organization_id) ?? organizationOf(ctx?.session?.organizationId));
   }, options);
   engine.registerHook('beforeUpdate', async (ctx: any) => {
     const patch = ctx?.input?.data;
