@@ -147,7 +147,7 @@ import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
-import { publishCreated } from '../studio-design/studioSaveBar.js';
+import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -189,6 +189,7 @@ import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerpr
 import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { createDraftHoldsEdit } from './createDraftEdits.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
@@ -815,6 +816,10 @@ function MetadataResourceEditPageImpl({
   const [draft, setDraft] = React.useState<Record<string, unknown>>(() =>
     createMode ? { ...(config.createDefaults ?? {}), [identityField]: '' } : {},
   );
+  // objectstack#42846 — the create draft as nobody has touched it: the state
+  // above, plus the seed's defaults when they are folded in. What the draft
+  // holds beyond it is the author's (`createDraftHoldsEdit`).
+  const [untouchedCreateDraft, setUntouchedCreateDraft] = React.useState(draft);
   const { state: refsState, load: loadReferences } = useReferencesScan(client, type, name);
   const [loading, setLoading] = React.useState(!createMode);
   const [saving, setSaving] = React.useState(false);
@@ -921,14 +926,16 @@ function MetadataResourceEditPageImpl({
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
     const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
-    setDraft((prev) => {
+    const withDefaults = (prev: Record<string, unknown>) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
       const next = { ...prev };
       // A copy: the designer must never hold (and patch) the registry entry's own arrays.
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
-    });
+    };
+    setDraft(withDefaults);
+    setUntouchedCreateDraft(withDefaults);
   }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
@@ -2584,6 +2591,19 @@ function MetadataResourceEditPageImpl({
           return;
         }
       }
+      // objectstack#42846 — the item is live: said once, in the words the object
+      // designer's Save says it in, before the re-reads below, whose failure is
+      // no refusal of this save. A flow created switched off runs nothing yet,
+      // so its create says that, as the flow list's own create does.
+      const savedBody = itemToSave as Record<string, unknown>;
+      const savedLabel = typeof savedBody.label === 'string' && savedBody.label.trim() ? savedBody.label.trim() : savedName;
+      const createdOff = createMode && type === 'flow' && savedBody.status !== 'active';
+      toast.success(
+        createdOff
+          ? tFormat('engine.studio.auto.createdOff', locale, { name: savedLabel })
+          : tFormat('engine.studio.save.done', locale, { items: savedLabel }),
+        { id: STUDIO_SAVE_TOAST_ID },
+      );
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
       // package's own row, not another's.
@@ -3164,7 +3184,7 @@ function MetadataResourceEditPageImpl({
   // Used to surface an "unsaved" indicator next to the Save button.
   // Must be declared BEFORE any early returns to preserve hook order.
   const isDirty = React.useMemo(() => {
-    if (createMode) return Object.keys(draft).length > 0;
+    if (createMode) return createDraftHoldsEdit(draft, untouchedCreateDraft);
     const snap = draftSnapshotRef.current;
     if (!snap) return false;
     try {
@@ -3172,7 +3192,7 @@ function MetadataResourceEditPageImpl({
     } catch {
       return false;
     }
-  }, [draft, createMode]);
+  }, [draft, createMode, untouchedCreateDraft]);
 
   // objectstack#38833 — the item's draft state follows a change made outside
   // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
