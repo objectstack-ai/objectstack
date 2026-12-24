@@ -183,6 +183,8 @@ function records(
   );
   return ds;
 }
+/** The open dialog's text, its spaces plain. */
+const said = async () => (await screen.findByRole('dialog')).textContent!.replace(/\s/g, ' ');
 async function submitTitle(): Promise<void> {
   await screen.findByRole('dialog');
   const input = document.getElementById('quick-create-title') as HTMLInputElement;
@@ -305,30 +307,147 @@ describe.each(BROWSERS.filter(([, zone]) => !zone || DRIVEN))(
       expect(cellFor('December 15, 2026').className).not.toContain('opacity-50');
     });
 
-    it('records: a day clicked is created at that day\'s midnight on the display clock', async () => {
+    it('records: a day clicked is created at 09:00 to 10:00 on the display clock, and the dialog says so (objectstack#44737)', async () => {
       enter(undefined, browser);
       const ds = records([{ id: 't1', name: TITLE, starts_at: START }], { endDateField: 'ends_at' });
       await screen.findAllByLabelText(TITLE);
       declare(EAST);
       fireEvent.click(cellFor('December 12, 2026'));
-      expect((await screen.findByRole('dialog')).textContent).toContain('December 12, 2026');
+      expect(await said()).toContain('December 12, 2026 · 9:00 AM – 10:00 AM');
+      await submitTitle();
+      expect(await created(ds)).toEqual({
+        name: 'Retro',
+        starts_at: '2026-12-12T01:00:00.000Z',
+        ends_at: '2026-12-12T02:00:00.000Z',
+      });
+    });
+
+    it('records: with an all-day field bound, a day clicked is that whole day, flagged and drawn on that day alone (objectstack#44737)', async () => {
+      enter(undefined, browser);
+      const ds = records(
+        [{ id: 't1', name: TITLE, starts_at: START }],
+        { endDateField: 'ends_at', allDayField: 'whole_day' },
+        {},
+        { whole_day: { type: 'boolean' } },
+      );
+      ds.create.mockImplementation((async (_object: string, record: object) => ({ id: 't2', ...record })) as never);
+      await screen.findAllByLabelText(TITLE);
+      declare(EAST);
+      fireEvent.click(cellFor('December 12, 2026'));
+      expect(await said()).toContain('December 12, 2026 · All Day');
       await submitTitle();
       expect(await created(ds)).toEqual({
         name: 'Retro',
         starts_at: '2026-12-11T16:00:00.000Z',
-        ends_at: '2026-12-11T16:00:00.000Z',
+        ends_at: '2026-12-12T15:59:00.000Z',
+        whole_day: true,
+      });
+      await waitFor(() => expect(daysHolding('Retro')).toEqual(['December 12, 2026']));
+    });
+
+    it('records: an all-day field nobody may set by hand takes no flag, so the day keeps its hours (objectstack#44737)', async () => {
+      enter(undefined, browser);
+      const ds = records(
+        [{ id: 't1', name: TITLE, starts_at: START }],
+        { endDateField: 'ends_at', allDayField: 'whole_day' },
+        {},
+        { whole_day: { type: 'boolean', readonly: true } },
+      );
+      await screen.findAllByLabelText(TITLE);
+      declare(EAST);
+      fireEvent.click(cellFor('December 12, 2026'));
+      await submitTitle();
+      expect(await created(ds)).toEqual({
+        name: 'Retro',
+        starts_at: '2026-12-12T01:00:00.000Z',
+        ends_at: '2026-12-12T02:00:00.000Z',
       });
     });
 
-    it('records: a day whose midnight the clocks skip is created on that day, not the one before', async () => {
+    it('records: `date` fields hold the day clicked at both ends, and the dialog names no time (objectstack#44737)', async () => {
+      enter(undefined, browser);
+      const ds = records([{ id: 't1', name: TITLE, due_on: '2026-12-06' }], { startDateField: 'due_on', endDateField: 'done_on' }, {}, {
+        done_on: { type: 'date' },
+      });
+      await screen.findAllByLabelText(TITLE);
+      declare(EAST);
+      fireEvent.click(cellFor('December 12, 2026'));
+      const line = await said();
+      expect(line).toContain('On December 12, 2026');
+      expect(line).not.toMatch(/\d:\d\d/);
+      await submitTitle();
+      expect(await created(ds)).toEqual({ name: 'Retro', due_on: '2026-12-12', done_on: '2026-12-12' });
+    });
+
+    it('records: a day on which the clocks change is still 09:00 to 10:00 (objectstack#44737)', async () => {
+      enter(undefined, browser, '2026-10-29T18:00:00.000Z');
+      const ds = records([], { endDateField: 'ends_at' }, { data: [] });
+      declare(WEST);
+      await waitFor(() => expect(cells().length).toBe(42));
+      // The clocks go back at 02:00 on November 1st: 09:00 is PST, UTC-8.
+      fireEvent.click(cellFor('November 1, 2026'));
+      await submitTitle();
+      expect(await created(ds)).toEqual({
+        name: 'Retro',
+        starts_at: '2026-11-01T17:00:00.000Z',
+        ends_at: '2026-11-01T18:00:00.000Z',
+      });
+    });
+
+    it('week: a click on a row is one hour from there, never the row alone and never nothing (objectstack#44737)', () => {
+      enter(EAST, browser);
+      const click = (at: string) => {
+        cleanup();
+        const g = grid('week', []);
+        gesture(columnFor('December 8, 2026'), ['December 8, 2026', at], ['December 8, 2026', at]);
+        return g.selected();
+      };
+      expect(click('14:00')).toEqual(['2026-12-08T06:00:00.000Z', '2026-12-08T07:00:00.000Z']);
+      // The foot of the column still starts on this day.
+      expect(click('24:00')).toEqual(['2026-12-08T15:30:00.000Z', '2026-12-08T16:30:00.000Z']);
+    });
+
+    it('week: a drag over one row is that row (objectstack#44737)', () => {
+      enter(EAST, browser);
+      const g = grid('week', []);
+      gesture(columnFor('December 8, 2026'), ['December 8, 2026', '14:00'], ['December 8, 2026', '14:30']);
+      expect(g.selected()).toEqual(['2026-12-08T06:00:00.000Z', '2026-12-08T06:30:00.000Z']);
+    });
+
+    it('records: the hour the clocks repeat keeps its length from a row clicked (objectstack#44737)', async () => {
+      enter(undefined, browser, '2026-10-29T18:00:00.000Z');
+      const ds = records([], { endDateField: 'ends_at' });
+      await waitFor(() => expect(cells().length).toBe(42));
+      declare(WEST);
+      fireEvent.click(screen.getAllByRole('button').find((b) => /next/i.test(b.getAttribute('aria-label') ?? ''))!);
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
+      fireEvent.click(await screen.findByRole('option', { name: 'Week' }));
+      const column = () => screen.queryAllByLabelText(/November 1, 2026/).some((el) => el.classList.contains('select-none'));
+      for (let i = 0; i < 6 && !column(); i++) {
+        fireEvent.click(screen.getAllByRole('button').find((b) => /previous/i.test(b.getAttribute('aria-label') ?? ''))!);
+      }
+      layOutColumns();
+      gesture(columnFor('November 1, 2026'), ['November 1, 2026', '01:00'], ['November 1, 2026', '01:00']);
+      await submitTitle();
+      // 01:00 PDT to 01:00 PST.
+      expect(await created(ds)).toEqual({
+        name: 'Retro',
+        starts_at: '2026-11-01T08:00:00.000Z',
+        ends_at: '2026-11-01T09:00:00.000Z',
+      });
+    });
+
+    it('records: a whole day whose midnight the clocks skip starts on that day, not the one before', async () => {
       enter(undefined, browser, '2026-09-05T18:00:00.000Z');
-      const ds = records([{ id: 't1', name: TITLE, starts_at: '2026-09-08T18:00:00.000Z' }]);
+      const ds = records([{ id: 't1', name: TITLE, starts_at: '2026-09-08T18:00:00.000Z' }], { allDayField: 'whole_day' }, {}, {
+        whole_day: { type: 'boolean' },
+      });
       await screen.findAllByLabelText(TITLE);
       declare(SANTIAGO);
       fireEvent.click(cellFor('September 6, 2026'));
       await submitTitle();
       // 01:00 on the 6th in Santiago, that day's first instant.
-      expect(await created(ds)).toEqual({ name: 'Retro', starts_at: '2026-09-06T04:00:00.000Z' });
+      expect(await created(ds)).toEqual({ name: 'Retro', starts_at: '2026-09-06T04:00:00.000Z', whole_day: true });
     });
 
     it('records: rows dragged over name their times in the dialog and are created at them', async () => {
@@ -340,8 +459,7 @@ describe.each(BROWSERS.filter(([, zone]) => !zone || DRIVEN))(
       fireEvent.click(await screen.findByRole('option', { name: 'Week' }));
       layOutColumns();
       gesture(columnFor('December 8, 2026'), ['December 8, 2026', '09:00'], ['December 8, 2026', '11:30']);
-      const said = (await screen.findByRole('dialog')).textContent!.replace(/\s/g, ' ');
-      expect(said).toContain('December 8, 2026 · 9:00 AM – 11:30 AM');
+      expect(await said()).toContain('December 8, 2026 · 9:00 AM – 11:30 AM');
       await submitTitle();
       expect(await created(ds)).toEqual({
         name: 'Retro',
@@ -366,17 +484,17 @@ describe.each(BROWSERS.filter(([, zone]) => !zone || DRIVEN))(
       expect(await patched(dayed)).toEqual({ due_on: '2026-12-09' });
     });
 
-    it('records: the full form is handed the same instant', async () => {
+    it('records: the full form is handed the values the dialog would have written', async () => {
       enter(undefined, browser);
       const onEdit = vi.fn();
       // A required field the dialog cannot fill sends the click to the full form.
-      records([{ id: 't1', name: TITLE, starts_at: START }], {}, { onEdit }, {
+      records([{ id: 't1', name: TITLE, starts_at: START }], { endDateField: 'ends_at' }, { onEdit }, {
         project: { type: 'lookup', reference: 'project', required: true },
       });
       await screen.findAllByLabelText(TITLE);
       declare(EAST);
       fireEvent.click(cellFor('December 12, 2026'));
-      expect(onEdit).toHaveBeenCalledWith({ starts_at: '2026-12-11T16:00:00.000Z' });
+      expect(onEdit).toHaveBeenCalledWith({ starts_at: '2026-12-12T01:00:00.000Z', ends_at: '2026-12-12T02:00:00.000Z' });
     });
 
     it('records: `next_record` starts at the display zone\'s today', async () => {

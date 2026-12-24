@@ -28,6 +28,7 @@ import { errorCodeIs } from '@object-ui/types';
 import { CalendarView, type CalendarViewEvent } from './CalendarView';
 import { isTailwindColorToken } from './eventColorToken';
 import { getVisibleDateRange, gridDayWall, instantOnGrid, wallDayText } from './visibleDays';
+import { canFlagAllDay, daySpan, quickCreateDateLine, type QuickCreateSpan } from './quickCreateSpan';
 import {
   anchorDateFromResult,
   isCalendarRecordAnchor,
@@ -387,8 +388,7 @@ function toStoredDateValue(date: Date, declaredType: unknown, stored: unknown, t
 
 /**
  * {@link toStoredDateValue} for a time that is still a reading of the page's
- * clock (`toDisplayWallClock`): the day clicked, the rows dragged over, the
- * start of today.
+ * clock (`toDisplayWallClock`), such as the start of today.
  */
 function toStoredWallClock(
   wallClock: number,
@@ -422,26 +422,24 @@ function isDateOnlyField(declaredType: unknown, stored: unknown): boolean {
 }
 
 /**
- * The date values a quick-create writes, and the values its hand-off to the
- * host's full create form pre-fills (objectui#12291): the start field as the
- * day clicked (or the start of the range dragged), and the end field, when
- * the calendar binds one, as the range's end — the same day for a click.
- * Each in its stored form ({@link toStoredWallClock}).
+ * The values a quick-create writes for its span, and the ones its hand-off to
+ * the host's full create form pre-fills (objectui#12291): the start field, the
+ * end field when the calendar binds one, each in its stored form
+ * ({@link toStoredDateValue}), and the all-day flag of a whole-day span.
  */
-function quickCreateDateValues(
+function quickCreateSpanValues(
   config: ObjectCalendarConfig,
   fieldDefs: Record<string, { type?: unknown } | undefined> | undefined,
-  start: number,
-  end: number | undefined,
+  span: QuickCreateSpan,
   timeZone: string | undefined,
-): Record<string, string> {
-  const values: Record<string, string> = {
-    [config.startDateField]: toStoredWallClock(start, fieldDefs?.[config.startDateField]?.type, undefined, timeZone),
+): Record<string, string | boolean> {
+  const { startDateField, endDateField, allDayField } = config;
+  const stored = (field: string, at: Date) => toStoredDateValue(at, fieldDefs?.[field]?.type, undefined, timeZone);
+  return {
+    [startDateField]: stored(startDateField, span.start),
+    ...(endDateField ? { [endDateField]: stored(endDateField, span.end) } : {}),
+    ...(span.allDay && allDayField ? { [allDayField]: true } : {}),
   };
-  if (config.endDateField) {
-    values[config.endDateField] = toStoredWallClock(end ?? start, fieldDefs?.[config.endDateField]?.type, undefined, timeZone);
-  }
-  return values;
 }
 
 /** A field definition, as much of it as quick-create reads. */
@@ -558,6 +556,20 @@ function quickCreateLockedOwnFields(config: ObjectCalendarConfig, fieldsMeta: un
 interface UnscheduledRecord {
   id: string | number;
   title: string;
+}
+
+/**
+ * What the page calls one record of the object: the label the server serves,
+ * already translated (objectstack#30390), else the app's translation of it,
+ * else nothing. A machine name is never the fallback.
+ */
+function objectNoun(
+  objectSchema: { label?: unknown } | null | undefined,
+  objectName: string | undefined,
+  labels: ReturnType<typeof useSafeFieldLabel>,
+): string {
+  const served = typeof objectSchema?.label === 'string' ? objectSchema.label.trim() : '';
+  return served || (objectName && 'objectLabel' in labels ? labels.objectLabel({ name: objectName, label: '' }) : '');
 }
 
 /**
@@ -1496,12 +1508,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     }
 
     function rescheduleNotFoundMessage(): string {
-      // The label the server serves, already translated (objectstack#30390),
-      // else the app's translation of it, else no name at all: a machine name
-      // is never the fallback.
-      const served = typeof objectSchema?.label === 'string' ? objectSchema.label.trim() : '';
-      const object = served
-        || ('objectLabel' in labels ? labels.objectLabel({ name: schema.objectName as string, label: '' }) : '');
+      const object = objectNoun(objectSchema, schema.objectName, labels);
       return object
         ? t('calendar.rescheduleNotFound', {
             object,
@@ -1511,14 +1518,14 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     }
   }, [calendarConfig, schema.objectName, dataSource, data, tt, t, labels, objectSchema, predicateScope, timeZone]);
 
-  // Quick-create state: clicking an empty day cell opens a small dialog
-  // pre-filled with that date. On submit, dataSource.create() inserts a
-  // record and the mutation event triggers a refetch.
-  // `start` always set; `end` set for time-range drags from week/day grid.
-  // For month-cell click, `end` equals `start` and the dialog shows date-only.
-  // Both are readings of the page's clock (`toDisplayWallClock`), the day and
-  // rows the person chose, and become instants when they are written.
-  const [quickCreate, setQuickCreate] = useState<{ start: number; end?: number; title: string; submitting: boolean; error?: string } | null>(null);
+  // Quick-create state: clicking an empty day cell, or dragging over rows of
+  // the week / day grid, opens a small dialog for the span it will write. On
+  // submit, dataSource.create() inserts a record and the mutation event
+  // triggers a refetch.
+  const [quickCreate, setQuickCreate] = useState<{ span: QuickCreateSpan; title: string; submitting: boolean; error?: string } | null>(null);
+
+  // What the dialog says it creates; empty when nothing names the object.
+  const createdNoun = objectNoun(objectSchema, schema.objectName, labels);
 
   // Read at render rather than inside the callback below: `tt` is a fresh
   // closure on every render, so taking IT as a dependency would rebuild
@@ -1526,20 +1533,13 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // when the language does.
   const titleRequiredMessage = tt('calendar.titleRequired', 'Title is required');
 
-  const handleDateClickDefault = useCallback((day: Date) => {
-    if (!calendarConfig || !schema.objectName || !dataSource?.create) return;
-    setQuickCreate({ start: gridDayWall(day), title: '', submitting: false });
-  }, [calendarConfig, schema.objectName, dataSource]);
+  // A day clicked names no time, so it takes the default span (`daySpan`).
+  const flagsAllDay = canFlagAllDay(calendarConfig?.allDayField, new Map(quickCreateFieldEntries(objectSchema?.fields)));
 
-  const handleTimeRangeSelectDefault = useCallback((start: Date, end: Date) => {
+  const openQuickCreate = useCallback((span: QuickCreateSpan) => {
     if (!calendarConfig || !schema.objectName || !dataSource?.create) return;
-    setQuickCreate({
-      start: toDisplayWallClock(start, timeZone),
-      end: toDisplayWallClock(end, timeZone),
-      title: '',
-      submitting: false,
-    });
-  }, [calendarConfig, schema.objectName, dataSource, timeZone]);
+    setQuickCreate({ span, title: '', submitting: false });
+  }, [calendarConfig, schema.objectName, dataSource]);
 
   // objectui#12291 — can the dialog's write succeed on this object? It writes
   // the title field and the date fields, plus what `quickCreateFill` fills, so
@@ -1565,12 +1565,12 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // new record, no id, carrying the date values the dialog would have written.
   // ⛔ No lookup picker in the dialog and no guessed value in its write — the
   // full form is the one that asks for the lookup.
-  const handOffToCreateForm = useCallback((start: number, end?: number) => {
+  const handOffToCreateForm = useCallback((span: QuickCreateSpan) => {
     if (!calendarConfig || !schema.objectName || !onEdit) return;
     const fieldDefs = objectSchema?.fields as Record<string, { type?: unknown } | undefined> | undefined;
     // A date field read-only by hand is not prefilled: the form leaves it off.
     const locked = new Set(quickCreateLockedOwnFields(calendarConfig, objectSchema?.fields));
-    const values = quickCreateDateValues(calendarConfig, fieldDefs, start, end, timeZone);
+    const values = quickCreateSpanValues(calendarConfig, fieldDefs, span, timeZone);
     onEdit(Object.fromEntries(Object.entries(values).filter(([key]) => !locked.has(key))));
   }, [calendarConfig, schema.objectName, onEdit, objectSchema, timeZone]);
 
@@ -1580,12 +1580,15 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // (objectui#12082); the dialog when its write can succeed; otherwise the
   // hand-off; and NOTHING when there is no host form to hand off to — a dialog
   // that cannot succeed is never offered.
-  const handOffDay = onEdit ? (day: Date) => handOffToCreateForm(gridDayWall(day)) : undefined;
-  const handOffRange = onEdit
-    ? (start: Date, end: Date) => handOffToCreateForm(toDisplayWallClock(start, timeZone), toDisplayWallClock(end, timeZone))
-    : undefined;
-  const dayClickCreate = !quickCreateGranted ? undefined : quickCreateCanSucceed ? handleDateClickDefault : handOffDay;
-  const rangeSelectCreate = !quickCreateGranted ? undefined : quickCreateCanSucceed ? handleTimeRangeSelectDefault : handOffRange;
+  const createSpan = !quickCreateGranted
+    ? undefined
+    : quickCreateCanSucceed
+      ? openQuickCreate
+      : onEdit
+        ? handOffToCreateForm
+        : undefined;
+  const dayClickCreate = createSpan && ((day: Date) => createSpan(daySpan(day, flagsAllDay, timeZone)));
+  const rangeSelectCreate = createSpan && ((start: Date, end: Date) => createSpan({ start, end }));
 
   const submitQuickCreate = useCallback(async () => {
     if (!quickCreate || !calendarConfig) return;
@@ -1598,13 +1601,12 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
 
     setQuickCreate(qc => qc ? { ...qc, submitting: true, error: undefined } : qc);
     const { titleField } = calendarConfig;
-    // A `date` field is written as the calendar day clicked, a `datetime` as
-    // the instant (objectui#10866, `toStoredWallClock`); the end field, when
-    // bound, as the range's end or the same day.
+    // A `date` field is written as the calendar day, a `datetime` as the
+    // instant (objectui#10866, `toStoredDateValue`).
     const dateFieldDefs = objectSchema?.fields as Record<string, { type?: unknown } | undefined> | undefined;
     const payload: Record<string, any> = {
       [titleField || 'name']: title,
-      ...quickCreateDateValues(calendarConfig, dateFieldDefs, quickCreate.start, quickCreate.end, timeZone),
+      ...quickCreateSpanValues(calendarConfig, dateFieldDefs, quickCreate.span, timeZone),
     };
     // Auto-fill the required fields the dialog does not ask for, from the one
     // statement of what quick-create can fill (`quickCreateFill`) — the set
@@ -1953,8 +1955,8 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
       )}
 
       {/* Quick-create dialog: opens when the user clicks an empty day cell.
-          Pre-fills start_date (and end_date) with the clicked day; only the
-          title is asked for. Offered only on an object whose required fields
+          Its date line names the span it will write; only the title is asked
+          for. Offered only on an object whose required fields
           its write can carry (objectui#12291); the full record can be edited
           afterward via the standard detail page. */}
       <Dialog open={!!quickCreate} onOpenChange={(open) => {
@@ -1962,22 +1964,27 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
       }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{tt('calendar.newEvent', 'New event')}</DialogTitle>
+            <DialogTitle>
+              {createdNoun
+                ? t('form.createTitle', { object: createdNoun, defaultValue: 'Create {{object}}' })
+                : tt('calendar.newEvent', 'New event')}
+            </DialogTitle>
             <DialogDescription>
-              {quickCreate && (() => {
-                const { start, end } = quickCreate;
-                // The chosen rows themselves: a wall-clock reading is counted
-                // as UTC, so it is formatted there.
-                const datePart = new Date(start).toLocaleDateString(dialogLocale, {
-                  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
-                });
-                if (end !== undefined && end !== start) {
-                  const fmt = (wallClock: number) =>
-                    new Date(wallClock).toLocaleTimeString(dialogLocale, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
-                  return <>{datePart} · {fmt(start)} – {fmt(end)}</>;
-                }
-                return <>{t('calendar.onDate', { date: datePart, defaultValue: 'On {{date}}' })}</>;
-              })()}
+              {quickCreate && calendarConfig && quickCreateDateLine(
+                quickCreate.span,
+                {
+                  startIsDay: isDateOnlyField(objectSchema?.fields?.[calendarConfig.startDateField]?.type, undefined),
+                  endIsDay: calendarConfig.endDateField
+                    ? isDateOnlyField(objectSchema?.fields?.[calendarConfig.endDateField]?.type, undefined)
+                    : undefined,
+                },
+                dialogLocale,
+                timeZone,
+                {
+                  allDay: tt('calendar.allDay', 'All Day'),
+                  onDay: (date) => t('calendar.onDate', { date, defaultValue: 'On {{date}}' }),
+                },
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
