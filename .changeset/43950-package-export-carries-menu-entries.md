@@ -22,6 +22,6 @@ The `leftOut` list now also names the parts of an app that are not items: its co
 
 Two installs can now refuse a file that they accepted before, and say why. A server refuses a file whose app states that it does not support that version of the platform. An unmanaged install refuses an app that adds menu entries to another app, because a copy cannot carry them; install such an app managed.
 
-The dialog that deletes a package lists only the package's own items, as before.
+The dialog that deletes a package lists only the package's own items. Since the `leftOut` list was added, it showed that list as one more kind of item.
 
 Nothing to migrate. Export a package again to get the complete file.
