@@ -24,6 +24,10 @@
  *  - An empty or duplicate package name is flagged under its row and reported
  *    through `onChange`'s `valid` flag, which keeps the dialog's save
  *    disabled; nothing with such a row is sent.
+ *  - The name box offers the installed packages by their names and, on a
+ *    choice, fills in a range on the installed version (objectstack#44767);
+ *    any other id can still be typed. The list is a help only: where it
+ *    cannot be read the box takes a typed id, as before.
  *  - The ranges themselves are the server's to judge (`400 VALIDATION_ERROR`
  *    from the package doors, rendered by the dialog as before).
  */
@@ -31,7 +35,12 @@
 import * as React from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button, Input, Label } from '@object-ui/components';
-import { t } from './i18n.js';
+import { t, tFormat, type SupportedLocale } from './i18n.js';
+import { InspectorComboField, type InspectorComboOption } from './inspectors/InspectorComboField.js';
+import { usePickerLoad } from './loadState.js';
+import { installedVersionRange } from './packageDependencyRange.js';
+import type { ListedPackageSummary } from '../studio-design/packages-io.js';
+import { fetchListedPackageSummaries } from '../studio-design/packageSummaryRead.js';
 
 export type DependencyMap = Record<string, string>;
 
@@ -99,7 +108,19 @@ export interface PackageDependenciesEditorProps {
    */
   onChange: (next: DependencyMap, valid: boolean) => void;
   readOnly?: boolean;
-  locale?: string;
+  /** The package being edited: never offered as its own dependency. */
+  packageId?: string;
+  /** The listed packages, when the caller has read them. Absent, the editor reads them once it has a row. */
+  installed?: InstalledPackages;
+  locale?: SupportedLocale;
+}
+
+/** The listed packages by id: their names and installed versions. */
+export type InstalledPackages = ReadonlyMap<string, ListedPackageSummary>;
+
+/** Of the listed packages, the ones offered: the platform's own need no declaration (every package may use its objects). */
+function isOffered(p: ListedPackageSummary): boolean {
+  return p.manifest.scope !== 'system' && p.manifest.scope !== 'cloud';
 }
 
 export function PackageDependenciesEditor({
@@ -108,6 +129,8 @@ export function PackageDependenciesEditor({
   value,
   onChange,
   readOnly = false,
+  packageId,
+  installed,
   locale,
 }: PackageDependenciesEditorProps) {
   const labelId = React.useId();
@@ -135,6 +158,23 @@ export function PackageDependenciesEditor({
     onChange(map, nextProblems.every((p) => p === null));
   };
 
+  const reads = !installed && !readOnly && rows.length > 0;
+  const read = usePickerLoad(reads ? fetchListedPackageSummaries : null);
+  const packages = installed ?? (read.status === 'loaded' ? read.data : undefined);
+
+  /** What one row's name box offers: the installed packages no other row names, by name. */
+  const optionsFor = (row: Row): InspectorComboOption[] => {
+    const taken = new Set(rows.filter((r) => r.id !== row.id).map((r) => r.name.trim()));
+    return [...(packages?.values() ?? [])]
+      .filter((p) => p.id === row.name || (isOffered(p) && p.id !== packageId && !taken.has(p.id)))
+      .map((p) => ({ value: p.id, label: p.name }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.value.localeCompare(b.value));
+  };
+  const rangeFor = (name: string) => installedVersionRange(packages?.get(name)?.manifest.version);
+  /** Take a package; its range follows unless the author wrote one of their own. */
+  const choose = (row: Row, name: string) =>
+    update(row.id, { name, ...(row.range === '' || row.range === rangeFor(row.name) ? { range: rangeFor(name) } : {}) });
+
   const update = (id: number, patch: Partial<Row>) =>
     commit(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
@@ -158,22 +198,33 @@ export function PackageDependenciesEditor({
           return (
             <div key={row.id} className="space-y-1" data-testid="package-dependency-row">
               <div className="flex items-center gap-2">
-                <Input
-                  aria-label={nameLabel}
-                  aria-invalid={problem ? true : undefined}
-                  value={row.name}
-                  onChange={(e) => update(row.id, { name: e.target.value })}
-                  placeholder="@acme/core"
-                  readOnly={readOnly}
-                  className="h-9 flex-1 font-mono text-xs"
-                />
+                {readOnly ? (
+                  <Input aria-label={nameLabel} value={row.name} readOnly className="h-9 flex-1 font-mono text-xs" />
+                ) : (
+                  <div className="w-0 min-w-0 flex-1">
+                    <InspectorComboField
+                      ariaLabel={nameLabel}
+                      triggerAria={problem ? { 'aria-invalid': true } : undefined}
+                      value={row.name}
+                      onCommit={(name) => choose(row, name)}
+                      options={optionsFor(row)}
+                      loading={read.status === 'loading'}
+                      placeholder={t('engine.packages.dependencies.pick', locale)}
+                      searchPlaceholder={t('engine.packages.dependencies.search', locale)}
+                      emptyText={t('engine.packages.dependencies.noMatch', locale)}
+                      nameOnHover
+                      mono
+                      className="h-9"
+                    />
+                  </div>
+                )}
                 <Input
                   aria-label={rangeLabel}
                   value={row.range}
                   onChange={(e) => update(row.id, { range: e.target.value })}
                   placeholder="^1.0.0"
                   readOnly={readOnly}
-                  className="h-9 w-32 shrink-0 font-mono text-xs"
+                  className="h-9 w-24 shrink-0 font-mono text-xs sm:w-32"
                 />
                 {!readOnly && (
                   <Button
@@ -189,6 +240,18 @@ export function PackageDependenciesEditor({
                   </Button>
                 )}
               </div>
+              {!readOnly && packages?.has(row.name) && (
+                <p className="flex min-w-0 flex-wrap gap-x-2 text-[11px] text-muted-foreground" data-testid="package-dependency-installed">
+                  <span className="truncate font-mono">{row.name}</span>{' '}
+                  {packages.get(row.name)?.manifest.version && (
+                    <span>
+                      {tFormat('engine.packages.dependencies.installed', locale, {
+                        version: packages.get(row.name)?.manifest.version ?? '',
+                      })}
+                    </span>
+                  )}
+                </p>
+              )}
               {problem && (
                 <p className="text-xs text-destructive" role="alert" data-testid="package-dependency-problem">
                   {t(

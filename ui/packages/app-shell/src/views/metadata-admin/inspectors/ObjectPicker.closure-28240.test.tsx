@@ -14,18 +14,20 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const OWN = 'com.default.acme-custom';
 const SHOWCASE = 'com.example.showcase';
+const CRM = 'com.example.crm';
 
 const h = vi.hoisted(() => {
   const CATALOG: Array<Record<string, unknown>> = [
     { name: 'acme_invoice', label: 'Invoice', _packageId: 'com.default.acme-custom' },
     { name: 'showcase_task', label: 'Task', isSystem: false, _packageId: 'com.example.showcase' },
     { name: 'showcase_expense_report', label: 'Expense Report', isSystem: false, _packageId: 'com.example.showcase' },
+    { name: 'crm_customer', label: 'Customer', isSystem: false, _packageId: 'com.example.crm' },
     { name: 'sys_user', label: 'User', isSystem: true, _packageId: 'com.objectstack.plugin-auth' },
     // A tenant overlay row names no package: nothing bounds it, the gate keeps it.
     { name: 'overlay_note', label: 'Note' },
@@ -42,19 +44,31 @@ import { t, tFormat } from '../i18n';
 // The picker imports the lint module lazily; warmed here so its first load is
 // paid at import, not inside a test's bounded wait.
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 /** What `GET /api/v1/packages` answers: the acme package's manifest declares `deps`. */
 let deps: Record<string, string> = {};
 let packagesOk = true;
-const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+let ownWritable = true;
+/** The bodies the package edit door was sent. */
+const patched: Array<Record<string, unknown>> = [];
+const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (!url.includes('/api/v1/packages')) throw new Error(`unexpected fetch ${url}`);
+  if (init?.method === 'PATCH') {
+    const body = JSON.parse(String(init.body)) as { dependencies?: Record<string, string> };
+    patched.push(body);
+    if (body.dependencies) deps = body.dependencies;
+    return new Response(JSON.stringify({ success: true, data: { manifest: { id: OWN } } }), { status: 200 });
+  }
   if (!packagesOk) return new Response(JSON.stringify({ success: false, error: { code: 'X', message: 'down' } }), { status: 503 });
   const body = {
     success: true,
     data: [
-      { manifest: { id: OWN, name: 'Acme Custom', version: '0.1.0', dependencies: deps }, writable: true },
+      { manifest: { id: OWN, name: 'Acme Custom', version: '0.1.0', dependencies: deps }, writable: ownWritable },
       { manifest: { id: SHOWCASE, name: 'Showcase', version: '1.0.0' }, writable: false },
+      { manifest: { id: CRM, name: 'Acme CRM', version: '7.1.0' }, writable: false },
     ],
   };
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -63,6 +77,8 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
 beforeEach(() => {
   deps = {};
   packagesOk = true;
+  ownWritable = true;
+  patched.length = 0;
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -109,21 +125,21 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     expect(pickable()).toEqual(['acme_invoice', 'overlay_note']);
     expect(option('showcase_task')).toBeNull();
     expect(document.querySelector('[data-outside-toggle]')).toHaveTextContent(
-      tFormat('engine.inspector.objectPicker.showOutside', 'en-US', { count: 2 }),
+      tFormat('engine.inspector.objectPicker.showOutside', 'en-US', { count: 3 }),
     );
 
     // Searching finds it, disabled, under the reason and the door to declare.
     await userEvent.type(input, 'task');
     const task = option('showcase_task') as HTMLElement;
     expect(task).toHaveAttribute('aria-disabled', 'true');
-    expect(task.querySelector('[data-outside-from]')).toHaveTextContent(SHOWCASE);
+    expect(task.querySelector('[data-outside-from]')).toHaveTextContent('Showcase');
     expect(document.querySelector('[data-outside-reason]')).toHaveTextContent('Acme Custom can use only its own objects');
     await userEvent.click(task);
     expect(onCommit).not.toHaveBeenCalled();
   });
 
   it('CONTROL: a declared dependency\'s objects are offered and commit', async () => {
-    deps = { [SHOWCASE]: '^1.0.0' };
+    deps = { [SHOWCASE]: '^1.0.0', [CRM]: '^7.0.0' };
     const { input, onCommit } = renderPicker();
     await openAndSettle(input);
     await waitFor(() => expect(option('showcase_task')).not.toBeNull());
@@ -155,15 +171,85 @@ describe('ObjectPicker — only the package closure is pickable (objectstack#282
     expect(onCommit).toHaveBeenCalledWith('sys_user');
   });
 
-  it('the declare row opens the package edit dialog when the package is writable', async () => {
+  /** The one Dependencies row the dialog shows, as `[package, range]`. */
+  const rowsOf = (dialog: HTMLElement) =>
+    within(dialog)
+      .queryAllByTestId('package-dependency-row')
+      .map((row) => [
+        within(row).getByLabelText('Package').textContent,
+        (within(row).getByLabelText('Version range') as HTMLInputElement).value,
+      ]);
+
+  it('[objectstack#44767] each outside package has its own declare row, and it arrives filled in: Save needs nothing typed', async () => {
+    const { input, onCommit } = renderPicker();
+    await openAndSettle(input);
+    await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());
+    await userEvent.click(document.querySelector('[data-outside-toggle]') as HTMLElement);
+    // Under each package's own row, by name: its objects.
+    const outside = [...document.querySelectorAll('[data-outside-declare],[data-object-name][aria-disabled]')].map(
+      (el) => el.getAttribute('data-outside-declare') ?? el.getAttribute('data-object-name'),
+    );
+    expect(outside).toEqual([CRM, 'crm_customer', SHOWCASE, 'showcase_expense_report', 'showcase_task']);
+    const declare = document.querySelector(`[data-outside-declare="${CRM}"]`) as HTMLElement;
+    expect(declare).toHaveTextContent('Acme CRM');
+    expect(declare).toHaveTextContent(t('engine.inspector.objectPicker.declareDependency', 'en-US'));
+
+    const readsBefore = fetchMock.mock.calls.length;
+    await userEvent.click(declare);
+    const dialog = await screen.findByRole('dialog');
+    expect(rowsOf(dialog)).toEqual([['Acme CRM', '^7.0.0']]);
+    // The version came off the read the closure already made.
+    expect(fetchMock.mock.calls.length).toBe(readsBefore);
+
+    await userEvent.click(within(dialog).getByTestId('package-form-submit'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patched.map((b) => b.dependencies)).toEqual([{ [CRM]: '^7.0.0' }]);
+
+    // The closure is read again: that package's object is pickable, the other package's is not.
+    await waitFor(() => expect(input).toHaveFocus());
+    await waitFor(() => expect(pickable()).toContain('crm_customer'));
+    expect(pickable()).not.toContain('showcase_task');
+    await userEvent.click(option('crm_customer') as HTMLElement);
+    expect(onCommit).toHaveBeenCalledWith('crm_customer');
+  });
+
+  it('[objectstack#44767] a dependency declared already keeps its row; the new one joins it', async () => {
+    deps = { [SHOWCASE]: '>=1.0.0' };
+    const { input } = renderPicker();
+    await openAndSettle(input);
+    await userEvent.type(input, 'customer');
+    await waitFor(() => expect(document.querySelector('[data-outside-declare]')).not.toBeNull());
+    await userEvent.click(document.querySelector('[data-outside-declare]') as HTMLElement);
+    expect(rowsOf(await screen.findByRole('dialog'))).toEqual([
+      ['Showcase', '>=1.0.0'],
+      ['Acme CRM', '^7.0.0'],
+    ]);
+  });
+
+  it('[objectstack#44767] keyboard only: type, arrow to the package, Enter opens the dialog, Escape returns to the box', async () => {
+    const { input } = renderPicker();
+    await openAndSettle(input);
+    await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());
+    await userEvent.keyboard('customer');
+    // The reason, then the package's row.
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    expect(rowsOf(dialog)).toEqual([['Acme CRM', '^7.0.0']]);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(patched).toHaveLength(0);
+  });
+
+  it('[objectstack#44767] a package that cannot be edited offers no declare row, only the reason', async () => {
+    ownWritable = false;
     const { input } = renderPicker();
     await openAndSettle(input);
     await waitFor(() => expect(document.querySelector('[data-outside-toggle]')).not.toBeNull());
     await userEvent.click(document.querySelector('[data-outside-toggle]') as HTMLElement);
-    const declare = document.querySelector('[data-outside-declare]') as HTMLElement;
-    expect(declare).toHaveTextContent(t('engine.inspector.objectPicker.declareDependency', 'en-US'));
-    await userEvent.click(declare);
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(document.querySelector('[data-outside-reason]')).not.toBeNull();
+    expect(document.querySelector('[data-outside-declare]')).toBeNull();
+    expect(option('crm_customer')?.querySelector('[data-outside-from]')).toHaveTextContent('Acme CRM');
   });
 
   it('an unreadable package list narrows nothing: every object is offered and the server judges', async () => {

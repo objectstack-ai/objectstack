@@ -2021,6 +2021,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
+  'engine.packages.dependencies.pick': '选择软件包…',
+  'engine.packages.dependencies.search': '搜索软件包或输入 ID…',
+  'engine.packages.dependencies.noMatch': '没有匹配的已安装软件包。',
+  'engine.packages.dependencies.installed': '已安装 {version}',
   // `add10d8f9` — help text for the package manifest form.
   //
   // The LABELS above have always been translated while the help line under

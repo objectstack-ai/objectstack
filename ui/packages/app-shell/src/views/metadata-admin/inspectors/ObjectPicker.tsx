@@ -50,9 +50,11 @@
  *   package, an object outside its closure — not its own, not a declared
  *   dependency's, not the platform's — is one the publish gate refuses after
  *   the author has built on it. Such objects are listed last, disabled, in a
- *   group that starts collapsed, under the reason and a *Declare a dependency*
- *   door to the package's edit dialog; a declaration made there re-reads the
- *   closure and the object becomes pickable. The closure is the gate's own
+ *   group that starts collapsed, under the reason and, for each package they
+ *   come from, a *Declare a dependency* door to the edited package's dialog
+ *   with that package and a range on its installed version filled in
+ *   (objectstack#44767); a declaration made there re-reads the closure and
+ *   the object becomes pickable. The closure is the gate's own
  *   (`objectPickerClosure.ts`); where it cannot be read nothing is disabled.
  *
  * - **At rest it reads as the label (objectui#12303).** While the input does
@@ -76,6 +78,7 @@ import { useMetadataClient } from '../useMetadata.js';
 import { usePickerLoad } from '../loadState.js';
 import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
 import { PackageFormDialog } from '../PackageFormDialog.js';
+import { installedVersionRange } from '../packageDependencyRange.js';
 import { usePackageObjectClosure } from './objectPickerClosure.js';
 
 /** One object the picker can offer, read off one served list entry. */
@@ -239,8 +242,10 @@ type Row =
   | { kind: 'option'; id: string; entry: ObjectCatalogEntry; disabled?: boolean }
   | { kind: 'system-toggle'; id: string }
   | { kind: 'outside-toggle'; id: string }
-  /** The reason the outside group is disabled, and the door to declare a dependency when the package is writable. */
-  | { kind: 'declare'; id: string; enabled: boolean };
+  /** Why the outside group is disabled. */
+  | { kind: 'reason'; id: string }
+  /** One package outside objects come from, with the door to declare a dependency on it. */
+  | { kind: 'declare'; id: string; packageId: string };
 
 interface Section {
   key: GroupKey;
@@ -323,7 +328,19 @@ export function ObjectPicker({
   const [active, setActive] = React.useState(-1);
   const [systemOpen, setSystemOpen] = React.useState(false);
   const [outsideOpen, setOutsideOpen] = React.useState(false);
-  const [declaring, setDeclaring] = React.useState(false);
+  // The outside package a dependency is being declared on, while the dialog is open.
+  const [declaring, setDeclaring] = React.useState<string | null>(null);
+  // The dialog has no trigger of its own to give the focus back to: this input
+  // takes it when the dialog closes, and its list opens again with it.
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const declared = React.useRef(false);
+  React.useEffect(() => {
+    if (declaring !== null) declared.current = true;
+    else if (declared.current) {
+      declared.current = false;
+      inputRef.current?.focus();
+    }
+  }, [declaring]);
   // objectsOnly — the text last refused, so the picker can say it is no object:
   // either no object is chosen, or the stored one is kept.
   const [refused, setRefused] = React.useState<string | null>(null);
@@ -333,6 +350,9 @@ export function ObjectPicker({
   // objectstack#28240 — the names the edited package's closure admits; `null`
   // narrows nothing.
   const admitted = React.useMemo(() => (closure ? closure.admittedNames(entries) : null), [closure, entries]);
+
+  // An outside package as the author knows it: its name, else its id.
+  const packageName = React.useCallback((id: string) => closure?.listed.get(id)?.name ?? id, [closure]);
 
   const sections = React.useMemo<Section[]>(() => {
     const matches = (e: ObjectCatalogEntry) =>
@@ -352,12 +372,29 @@ export function ObjectPicker({
     const other = pick('other').filter(matches).map(optionRow);
     const systemAll = pick('system');
     const outsideAll = pick('outside');
-    const outsideRow = (entry: ObjectCatalogEntry): Row => ({ kind: 'option', id: '', entry, disabled: true });
-    const packageName = t('engine.inspector.objectPicker.groupPackage', locale);
+    // The reason once, then each package's objects under that package's door.
+    // A package that cannot be edited here draws no door.
+    const outsideRows = (outside: ObjectCatalogEntry[]): Row[] => {
+      const byPackage = new Map<string, ObjectCatalogEntry[]>();
+      for (const e of outside) {
+        const from = e.packageId ?? '';
+        byPackage.set(from, [...(byPackage.get(from) ?? []), e]);
+      }
+      return [
+        { kind: 'reason', id: '' },
+        ...[...byPackage]
+          .sort(([a], [b]) => packageName(a).localeCompare(packageName(b)) || a.localeCompare(b))
+          .flatMap(([from, members]): Row[] => [
+            ...(from && closure?.pkg.writable === true ? [{ kind: 'declare' as const, id: '', packageId: from }] : []),
+            ...members.map((entry): Row => ({ kind: 'option', id: '', entry, disabled: true })),
+          ]),
+      ];
+    };
+    const ownName = t('engine.inspector.objectPicker.groupPackage', locale);
     const otherName = t('engine.inspector.objectPicker.groupOther', locale);
     const systemName = t('engine.inspector.objectPicker.groupSystem', locale);
     const out: Section[] = [];
-    if (own.length) out.push({ key: 'package', name: packageName, headed: true, rows: own });
+    if (own.length) out.push({ key: 'package', name: ownName, headed: true, rows: own });
     // With no package group above it, the other objects are simply the list,
     // and draw no heading.
     if (other.length) out.push({ key: 'other', name: otherName, headed: own.length > 0, rows: other });
@@ -374,22 +411,21 @@ export function ObjectPicker({
     }
     // Last, disabled: what this package may not reference (objectstack#28240).
     const outsideName = t('engine.inspector.objectPicker.groupOutside', locale);
-    const declareRow: Row = { kind: 'declare', id: '', enabled: closure?.pkg.writable === true };
     if (query) {
-      const found = outsideAll.filter(matches).map(outsideRow);
-      if (found.length) out.push({ key: 'outside', name: outsideName, headed: true, rows: [declareRow, ...found] });
+      const found = outsideAll.filter(matches);
+      if (found.length) out.push({ key: 'outside', name: outsideName, headed: true, rows: outsideRows(found) });
     } else if (outsideAll.length) {
       out.push({
         key: 'outside',
         name: outsideName,
         headed: false,
-        rows: [{ kind: 'outside-toggle', id: '' }, ...(outsideOpen ? [declareRow, ...outsideAll.map(outsideRow)] : [])],
+        rows: [{ kind: 'outside-toggle', id: '' }, ...(outsideOpen ? outsideRows(outsideAll) : [])],
       });
     }
     let i = 0;
     for (const s of out) for (const r of s.rows) r.id = `${optionIdBase}-${i++}`;
     return out;
-  }, [entries, query, editingPackageId, admitted, closure, systemOpen, outsideOpen, locale, optionIdBase]);
+  }, [entries, query, editingPackageId, admitted, closure, packageName, systemOpen, outsideOpen, locale, optionIdBase]);
 
   const rows = React.useMemo(() => sections.flatMap((s) => s.rows), [sections]);
   const systemCount = React.useMemo(
@@ -462,13 +498,12 @@ export function ObjectPicker({
       return;
     }
     if (row.kind === 'declare') {
-      if (!row.enabled) return;
       close();
-      setDeclaring(true);
+      setDeclaring(row.packageId);
       return;
     }
     // Outside the closure: listed so the author learns why, never committed.
-    if (row.disabled) return;
+    if (row.kind === 'reason' || row.disabled) return;
     setRefused(null);
     commit(row.entry.name);
   };
@@ -510,6 +545,7 @@ export function ObjectPicker({
       )}
       <div className="relative">
         <Input
+          ref={inputRef}
           id={inputId}
           role="combobox"
           aria-label={label ? undefined : ariaLabel}
@@ -626,6 +662,24 @@ export function ObjectPicker({
                       </div>
                     );
                   }
+                  if (row.kind === 'reason') {
+                    return (
+                      <div
+                        key={row.id}
+                        id={row.id}
+                        role="option"
+                        aria-selected={isActive}
+                        aria-disabled
+                        className={cn('rounded-sm px-2 py-1', isActive && 'bg-accent text-accent-foreground')}
+                      >
+                        <span data-outside-reason="" className="block text-[11px] leading-snug text-muted-foreground">
+                          {tFormat('engine.inspector.objectPicker.outsideReason', locale, {
+                            package: closure?.pkg.name ?? editingPackageId ?? '',
+                          })}
+                        </span>
+                      </div>
+                    );
+                  }
                   if (row.kind === 'declare') {
                     return (
                       <div
@@ -633,28 +687,18 @@ export function ObjectPicker({
                         id={row.id}
                         role="option"
                         aria-selected={isActive}
-                        aria-disabled={row.enabled ? undefined : true}
-                        data-outside-declare=""
+                        data-outside-declare={row.packageId}
+                        title={row.packageId}
                         onClick={() => choose(row)}
                         className={cn(
-                          'flex flex-col gap-0.5 rounded-sm px-2 py-1',
-                          row.enabled && 'cursor-pointer',
+                          'flex cursor-pointer items-baseline gap-2 rounded-sm px-2 pb-1 pt-1.5 text-[11px] font-medium',
                           isActive && 'bg-accent text-accent-foreground',
                         )}
                       >
-                        <span data-outside-reason="" className="text-[11px] leading-snug text-muted-foreground">
-                          {tFormat('engine.inspector.objectPicker.outsideReason', locale, {
-                            package: closure?.pkg.name ?? editingPackageId ?? '',
-                          })}
+                        <span className="min-w-0 truncate">{packageName(row.packageId)}</span>{' '}
+                        <span className="ms-auto shrink-0 text-primary underline-offset-2 hover:underline">
+                          {t('engine.inspector.objectPicker.declareDependency', locale)}
                         </span>
-                        {row.enabled && (
-                          <>
-                            {' '}
-                            <span className="text-[11px] font-medium text-primary underline-offset-2 hover:underline">
-                              {t('engine.inspector.objectPicker.declareDependency', locale)}
-                            </span>
-                          </>
-                        )}
                       </div>
                     );
                   }
@@ -700,7 +744,7 @@ export function ObjectPicker({
                         <>
                           {' '}
                           <span data-outside-from="" className="truncate text-[10px] text-muted-foreground">
-                            {tFormat('engine.inspector.objectPicker.outsideFrom', locale, { package: entry.packageId })}
+                            {tFormat('engine.inspector.objectPicker.outsideFrom', locale, { package: packageName(entry.packageId) })}
                           </span>
                         </>
                       )}
@@ -735,10 +779,15 @@ export function ObjectPicker({
           mode="edit"
           open
           onOpenChange={(next) => {
-            if (!next) setDeclaring(false);
+            if (!next) setDeclaring(null);
           }}
           manifest={closure.pkg.manifest}
-          onSaved={() => setDeclaring(false)}
+          dependency={{
+            id: declaring,
+            range: installedVersionRange(closure.listed.get(declaring)?.manifest.version),
+          }}
+          installed={closure.listed}
+          onSaved={() => setDeclaring(null)}
         />
       )}
       {catalog.status === 'error' && (
