@@ -74,8 +74,8 @@ import {
  *    companion columns its boot provisions are in the schema view too.
  *  - **`PlatformObjectsPlugin`**, when absent — `serve` step 5c, composed on
  *    every served boot.
- *  - **What `os serve` mounts AROUND the stack — `os migrate plan`, `apply` and
- *    `unmapped-columns` only** (`servedPlatform`, #22506, {@link composeServedPlatform}): the auth
+ *  - **What `os serve` mounts AROUND the stack — where the caller asks: `os
+ *    migrate plan` and `apply`, `os audit verify` and others** (`servedPlatform`, #22506, {@link composeServedPlatform}): the auth
  *    family behind `serve`'s auth gate, the provider of every capability its
  *    resolver mounts (the stack's `requires` and the always-on slate), and the
  *    REST API plugin — each through the rule `serve` reads, each for its
