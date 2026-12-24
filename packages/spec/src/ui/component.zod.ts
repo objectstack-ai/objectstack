@@ -433,17 +433,39 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'events', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `events` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`responsive` / `style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
+/**
+ * `events` is not in the set above: the node refuses it too (#44412, a
+ * `retiredKey()` tombstone on `PageComponentSchema`), so "move it to the node"
+ * would send the author from one refusal to the next.
+ */
+const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_EVENTS_KEYS',
+    keys: ['events'],
+    prescription:
+      'No block runs `events`, here or on the component node, where it was retired. Delete it and '
+      + 'write what the click should do on a block that has one: `drillDown` on a chart, an object\'s '
+      + 'action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, '
+      + 'or the inline `action` of an `element:button`.',
+  };
+
+/** The node keys and the retired `events`: what every props row refuses the same way. */
+const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
+  COMPONENT_NODE_KEYS_GUIDANCE,
+  COMPONENT_EVENTS_GUIDANCE,
+];
+
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_VISIBILITY_GUIDANCE,
-  COMPONENT_NODE_KEYS_GUIDANCE,
+  ...COMPONENT_NODE_GUIDANCE,
 ];
 
 /**
@@ -2466,7 +2488,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
  *
  * Two deliberate departures from this file's own defaults:
  *
- * - `guidanceSets` carries only `COMPONENT_NODE_KEYS_GUIDANCE`, because this
+ * - `guidanceSets` carries only `COMPONENT_NODE_GUIDANCE`, because this
  *   is the one record component whose PROPS carry a real visibility predicate:
  *   the renderer evaluates `properties.visible` (via `toPredicateInput` +
  *   `useCondition` — the same pipeline as every action button), so `visible`
@@ -2488,7 +2510,7 @@ export type RecordAlertAction = z.input<typeof RecordAlertActionSchema>;
 export const RecordAlertProps = strictObject({
   surface: 'this `record:alert`',
   history: PROPS_HISTORY,
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: {
     // ADR-0089 made `visibleWhen` canonical for the component-NODE predicate,
     // and `visibility` is the pre-ADR-0089 page spelling — an author bringing
@@ -4269,7 +4291,7 @@ const ACTION_NODE_GUIDANCE = {
 export const ActionButtonPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:button`',
   history: actionBlockHistory('action:button'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: ACTION_NODE_GUIDANCE,
 }, {
@@ -4378,7 +4400,7 @@ export type ActionButtonPropsParsed = z.infer<typeof ActionButtonPropsSchema>;
 export const ActionIconPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:icon`',
   history: actionBlockHistory('action:icon'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: ACTION_NODE_ALIASES,
   guidance: {
     ...ACTION_NODE_GUIDANCE,
@@ -4777,7 +4799,7 @@ const actionMenuMember = () => (actionMenuMemberOnce ??= buildActionMenuMember()
 export const ActionGroupPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:group`',
   history: actionBlockHistory('action:group'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
   guidance: {
     name: '`action:group` reads no group-level `name` — nothing renders, forwards or keys on it. '
@@ -4840,7 +4862,7 @@ export type ActionGroupPropsParsed = z.infer<typeof ActionGroupPropsSchema>;
 export const ActionMenuPropsSchema = lazySchema(() => strictObject({
   surface: 'this `action:menu`',
   history: actionBlockHistory('action:menu'),
-  guidanceSets: [COMPONENT_NODE_KEYS_GUIDANCE],
+  guidanceSets: COMPONENT_NODE_GUIDANCE,
   aliases: { visibleWhen: 'visible', visibility: 'visible' },
 }, {
   actions: z.array(actionMenuMember()).optional()

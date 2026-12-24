@@ -570,7 +570,6 @@ Components are the building blocks placed inside regions.
 | `id` | `string` | optional | Unique component instance identifier |
 | `label` | `string` | optional | Display label |
 | `properties` | `Record<string, unknown>` | optional | Component-specific configuration (default `{}` — many components carry no props) |
-| `events` | `Record<string, string>` | optional | Event handlers (action expressions) |
 | `style` | `object` | optional | CSS styles |
 | `className` | `string` | optional | CSS class names |
 | `responsiveStyles` | `object` | optional | **Preferred** SDUI styling channel (ADR-0065): **desktop-first** per-breakpoint scoped style maps, compiled to id-scoped CSS at render. Keys are `large` (the unconditional base), then `medium` / `small` / `xsmall` as `max-width` overrides. Prefer design tokens, e.g. `{ large: { padding: 'var(--space-8)' }, small: { padding: 'var(--space-4)' } }`. Use over ad-hoc `style` / `className` for metadata-authored pages. |
@@ -586,6 +585,8 @@ The `type` field is a union of the standard `PageComponentType` enum and any cus
 - **Elements:** `element:text`, `element:number`, `element:image`, `element:divider`, `element:button`, `element:record_picker`, `element:text_input` (`element:filter` and `element:form` were retired in v17.x — no renderer ever shipped for either, and an authored node of either type is refused at the schema door — `definePage()`, `os validate`, `os build` — with that prescription at the node's path, bare node included. List surfaces own their filtering via a view's `userFilters` quick-filter bar or the list toolbar's filter builder; for forms use the object-bound `object-form` block, which is rendered and designer-publishable)
 
 Components may also carry `dataSource` (a per-element data binding — see below), `responsiveStyles` (per-breakpoint scoped CSS, ADR-0065), and `aria` configuration. Custom string types are also accepted for project-specific widgets. (The former `responsive` layout block was retired in v17.x — no renderer ever applied it; see the upgrade guide.)
+
+What a click does is written on the block that takes it, never on the component itself: `drillDown` on a chart, an object's action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, or the inline `action` of an `element:button`. The former `events` map was retired in 19.1.0: nothing ever read it, and `os validate`, `os build` and a save refuse it.
 
 ### Opening a page button from the address [#page-action-address]
 
