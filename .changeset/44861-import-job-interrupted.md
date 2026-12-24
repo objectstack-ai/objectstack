@@ -1,12 +1,12 @@
 ---
 "@objectstack/rest": patch
 "@objectstack/core": patch
-"@objectstack/spec": patch
+"@objectstack/spec": minor
 "@objectstack/platform-objects": patch
 ---
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 fix(rest): a background import cut off by a server restart ends, and can be undone
 
