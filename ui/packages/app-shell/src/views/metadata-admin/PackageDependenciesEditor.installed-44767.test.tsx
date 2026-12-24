@@ -141,6 +141,24 @@ describe('PackageDependenciesEditor — the name box offers the installed packag
     expect(nameOf(rows()[0])).toHaveTextContent('Customers');
   });
 
+  it('while the list is being read the box says that, not that nothing matches', async () => {
+    let answer = () => {};
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    const serve = fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      await gate;
+      return serve(url, init);
+    }));
+    openEdit();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add dependency' }));
+    await userEvent.click(nameOf(rows()[0]));
+    expect(screen.getByRole('listbox')).toHaveTextContent('Loading…');
+    expect(screen.queryByText('No installed package matches.')).toBeNull();
+    answer();
+    await waitFor(() => expect(offered()).toEqual(['HotCRM', 'Next', 'Stock']));
+    expect(screen.getByRole('listbox')).not.toHaveTextContent('Loading…');
+  });
+
   it('a list that cannot be read leaves the box taking a typed id', async () => {
     listOk = false;
     openEdit();

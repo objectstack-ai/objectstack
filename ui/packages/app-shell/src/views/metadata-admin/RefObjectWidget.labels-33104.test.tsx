@@ -181,6 +181,19 @@ describe('ref:object is a list to search (objectstack#44757)', () => {
     expect(written()).toBeUndefined();
   });
 
+  it('with an object chosen, a search that matches nothing says so, and clearing the search brings the list back', async () => {
+    const { trigger, onChange } = renderField({ object: 'hr_order' });
+    await openSelect(trigger);
+    const search = screen.getByPlaceholderText('Search objects…');
+    await userEvent.type(search, 'zzz');
+    expect(offered()).toEqual([]);
+    expect(screen.getByRole('listbox')).toHaveTextContent('No object matches. Choose one from the list.');
+    await userEvent.clear(search);
+    expect(offered()).toEqual(['— None —', 'Order crm_order', 'Order hr_order', 'Customer crm_customer', 'User sys_user']);
+    expect(screen.getByRole('listbox')).not.toHaveTextContent('No object matches.');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('a stored name the list does not hold is shown as it is, and opening the list writes nothing', async () => {
     const { trigger, onChange } = renderField({ object: 'gone_object' });
     expect(trigger).toHaveTextContent('gone_object');

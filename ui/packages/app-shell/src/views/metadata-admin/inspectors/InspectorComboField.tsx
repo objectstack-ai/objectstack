@@ -280,6 +280,7 @@ export function InspectorComboField({
   const trimmed = search.trim();
   const showCustom =
     allowCustom && !!trimmed && !options.some((o) => o.value === trimmed);
+  const showEmptyValue = !!emptyLabel && !trimmed;
   // The custom row's sentence is the locale's; the typed text is a slot in it.
   const [customLead, customTail = ''] = t('engine.inspector.combo.useCustom', locale).split('{value}');
 
@@ -330,8 +331,11 @@ export function InspectorComboField({
         <Command shouldFilter={false}>
           <CommandInput value={search} onValueChange={setSearch} placeholder={searchPlaceholder} />
           <CommandList>
-            {!showCustom && filtered.length === 0 && !emptyLabel && <CommandEmpty>{emptyText}</CommandEmpty>}
-            {emptyLabel && !trimmed && (
+            {/* Drawn only where no row is: neither the typed text nor the empty value's row below. */}
+            {!showCustom && filtered.length === 0 && !showEmptyValue && (
+              <CommandEmpty>{loading ? t('engine.inspector.combo.loading', locale) : emptyText}</CommandEmpty>
+            )}
+            {showEmptyValue && (
               <CommandGroup>
                 <CommandItem value="__empty__" onSelect={() => commit('')}>
                   <Check className={cn('h-3.5 w-3.5', value === '' ? 'opacity-100' : 'opacity-0')} />
