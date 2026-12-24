@@ -2048,8 +2048,8 @@ function ApprovalsQueue() {
         behind the info icon, and Refresh at the right, in one row across the
         page's full width, above the padded body. It stays below `sm`, as this
         page's header always has: on the component route the phone bar names
-        the app, not this page. There it draws the icon, title and Refresh;
-        the header itself hides the subtitle below `sm`. */}
+        the app, not this page. On a phone the header draws the icon, title and
+        Refresh, and the subtitle on a line under them (objectstack#44686). */}
     <ConsolePageHeader
       title={tr('title', 'Approvals Inbox')}
       subtitle={tr('subtitle', 'Review and act on approval requests.')}

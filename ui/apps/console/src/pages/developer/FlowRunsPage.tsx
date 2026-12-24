@@ -278,9 +278,10 @@ function FlowRunsPageBody() {
   return (
     <div>
     {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: icon chip, title, and the
-        subtitle beside the title from `sm` up, in one row across the page
-        above the padded body. Below `sm` the header hides the subtitle. */}
+        a dashboard and the Approvals Inbox draw: icon, title, and the
+        subtitle behind the info icon, in one row across the page above the
+        padded body. On a phone the header draws the subtitle on a line under
+        that row (objectstack#44686). */}
     <ConsolePageHeader
       title={t('console.developer.flowRuns.title', { defaultValue: 'Flow Runs' })}
       subtitle={t('console.developer.flowRuns.subtitle', {

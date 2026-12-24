@@ -95,4 +95,31 @@ describe('the description on a phone (objectstack#44686)', () => {
     act(() => toggle()!.click());
     expect(description()).toHaveClass('line-clamp-4');
   });
+
+  it('opened, it scrolls in a height of its own, so its end and its button stay in reach', () => {
+    // The header does not scroll with the page: a text taller than the screen
+    // would put both past the edge. Read as classes, jsdom does no layout.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1100);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(88);
+    render(<PageHeader title="Stock" subtitle={LONG} />);
+    expect(description()).not.toHaveAttribute('tabindex');
+
+    act(() => toggle()!.click());
+    expect(description()).toHaveClass('max-h-[40dvh]', 'overflow-y-auto');
+    // The keyboard scrolls it too.
+    expect(description()).toHaveAttribute('tabindex', '0');
+    // The button is beside the scrolling text, not in it.
+    expect(description()).not.toContainElement(toggle());
+  });
+
+  it('on paper it is whole, folded or opened, and the button is not printed', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1100);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(88);
+    render(<PageHeader title="Stock" subtitle={LONG} />);
+    expect(description()).toHaveClass('print:line-clamp-none');
+    expect(toggle()).toHaveClass('print:hidden');
+
+    act(() => toggle()!.click());
+    expect(description()).toHaveClass('print:max-h-none', 'print:overflow-visible');
+  });
 });

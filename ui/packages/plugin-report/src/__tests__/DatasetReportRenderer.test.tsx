@@ -16,7 +16,7 @@
  *    the selection, scoped per sub-selection, and part of the refetch key
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { ComponentRegistry } from '@object-ui/core';
@@ -1907,9 +1907,17 @@ describe('DatasetReportRenderer — on a phone (objectstack#44687)', () => {
     expect(screen.getByTestId('report-phone-lines').querySelector('table')).toBeNull();
     expect(screen.getByTestId('report-phone-head')).toHaveTextContent('Item · Item code · Warehouse · BinQuantity');
     expect(textsOf('report-phone-detail')).toEqual([
-      'Hex bolt M8ITM-0001 · Main warehouse · A-041,250',
-      'Washer M8ITM-0002 · Main warehouse · A-058',
+      'Hex bolt M8ITM-0001 · Main warehouse · A-04Quantity 1,250',
+      'Washer M8ITM-0002 · Main warehouse · A-05Quantity 8',
     ]);
+    // The measure's name is on the line for a screen reader alone: the eye has
+    // it in the head.
+    expect(screen.getByRole('button', { name: /Washer M8.*Quantity 8$/ })).toBeInTheDocument();
+    expect(within(screen.getAllByTestId('report-phone-measure')[0]).getByText('Quantity')).toHaveClass('sr-only');
+    // Each separator belongs to the name after it, and the row clips what
+    // stands before its start: a head that wraps leaves none at a line's end.
+    const names = Array.from(screen.getByTestId('report-phone-head').querySelectorAll('[data-report-name]'));
+    expect(names.map((name) => name.textContent)).toEqual(['Item', ' · Item code', ' · Warehouse', ' · Bin']);
     expect(screen.queryByTestId('report-phone-total')).toBeNull();
     // Print keeps the table.
     expectTableForPrintOnly();
@@ -1969,13 +1977,13 @@ describe('DatasetReportRenderer — on a phone (objectstack#44687)', () => {
     const lines = Array.from(screen.getByTestId('report-phone-lines').querySelectorAll('li')).map((li) => li.textContent);
     expect(lines).toEqual([
       'Main warehouse',
-      'Hex bolt M81,250',
-      'Washer M88',
-      'SubtotalMain warehouse1,258',
+      'Hex bolt M8Quantity 1,250',
+      'Washer M8Quantity 8',
+      'SubtotalMain warehouseQuantity 1,258',
       'North yard',
-      'Hex bolt M840',
-      'SubtotalNorth yard40',
-      'Total1,298',
+      'Hex bolt M8Quantity 40',
+      'SubtotalNorth yardQuantity 40',
+      'TotalQuantity 1,298',
     ]);
     expectTableForPrintOnly();
     // A subtotal opens its whole group; the grand total and a group's line open nothing.

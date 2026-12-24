@@ -564,10 +564,11 @@ export function AuditLogPage() {
   return (
     <div>
     {/* The console's one page header (objectui#12553), the one an object list,
-        a dashboard and the Approvals Inbox draw: icon chip, title, the
-        subtitle beside the title from `sm` up, and Refresh at the right, in
-        one row across the page above the padded body. Below `sm` the header
-        hides the subtitle and keeps the icon, title and Refresh. */}
+        a dashboard and the Approvals Inbox draw: icon, title, the
+        subtitle behind the info icon, and Refresh at the right, in one row
+        across the page above the padded body. On a phone the header keeps the
+        icon, title and Refresh in that row and draws the subtitle on a line
+        under it (objectstack#44686). */}
     <ConsolePageHeader
       title={pageTitle}
       subtitle={t('console.system.auditLog.subtitle', {

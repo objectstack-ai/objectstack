@@ -465,7 +465,7 @@ row. Object lists and dashboards draw it, and a console page outside this packag
 imports it to draw the same header. The secondary line is read behind an info
 icon beside the title from 768px up. On a phone, below 768px, it is a line under
 that row, which wraps; one longer than four lines folds, with a button that opens
-it.
+it. Opened, it takes at most 40% of the screen's height and scrolls in it.
 
 Its props are the exported `ConsolePageHeaderProps`: `title` (required),
 `subtitle`, `icon` (a rendered element, sized by the chip), `iconTile` (an

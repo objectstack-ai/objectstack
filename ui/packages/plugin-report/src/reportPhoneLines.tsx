@@ -29,9 +29,6 @@ import type { ReportTableSnapshot } from './ReportExport';
 /** The console's phone breakpoint, below which lists draw cards too (objectstack#27058). */
 export const REPORT_PHONE_WIDTH = 768;
 
-/** Between two names of one row, as a list's phone card separates its parts. */
-const SEPARATOR = ' · ';
-
 const TAP_CLASS =
   'cursor-pointer touch-manipulation transition-colors hover:bg-accent/40 active:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
@@ -67,6 +64,28 @@ export interface ReportPhoneLinesProps {
 const INDENT = ['ps-3', 'ps-6', 'ps-9', 'ps-12'] as const;
 const indentOf = (level: number) => INDENT[Math.min(level, INDENT.length - 1)];
 
+/**
+ * Names on one line that wraps between them, separated as a list's phone card
+ * separates its parts. A separator belongs to the name after it and stands in
+ * that name's start padding. The row reaches that far past its own start and
+ * clips there, so the separator of a name that begins a new line is not drawn,
+ * and no line ends with one.
+ */
+function JoinedNames({ names }: { names: readonly string[] }) {
+  return (
+    <span className="block min-w-0 overflow-hidden">
+      <span className="-ms-2.5 flex flex-wrap">
+        {names.map((name, at) => (
+          <span key={at} className="relative min-w-0 ps-2.5 wrap-anywhere" data-report-name="">
+            {at > 0 && <span className="absolute start-0 w-2.5 text-center">{' · '}</span>}
+            {name}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 /** A row's names: the first as its title, the others under it. */
 function Names({ names }: { names: readonly string[] }) {
   const [title, ...others] = names;
@@ -74,7 +93,9 @@ function Names({ names }: { names: readonly string[] }) {
     <span className="block min-w-0 flex-1 wrap-anywhere">
       <span className="block text-sm leading-5">{title}</span>
       {others.length > 0 && (
-        <span className="block text-xs leading-xs-prose font-normal text-muted-foreground">{others.join(SEPARATOR)}</span>
+        <span className="block text-xs leading-xs-prose font-normal text-muted-foreground">
+          <JoinedNames names={others} />
+        </span>
       )}
     </span>
   );
@@ -97,7 +118,7 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
     <div className="overflow-hidden rounded-md border" data-testid="report-phone-lines">
       {dimensions > 0 && (
         <div className="flex items-end justify-between gap-3 bg-muted/40 px-3 py-2 text-xs font-medium" data-testid="report-phone-head">
-          <span className="min-w-0 wrap-anywhere">{dimensionLabels.join(SEPARATOR)}</span>
+          <JoinedNames names={dimensionLabels} />
           {beside && <span className="max-w-[45%] shrink-0 text-end wrap-anywhere">{measureLabels[0]}</span>}
         </div>
       )}
@@ -132,7 +153,14 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
             <>
               {dimensions > 0 && <Names names={names} />}
               {beside ? (
-                <Measure text={texts[dimensions]} total={kind !== 'detail'} onOpen={line ? drillOf(at, 0) : undefined} className="max-w-[55%] shrink-0 text-end" />
+                <Measure
+                  label={measureLabels[0]}
+                  labelInHead
+                  text={texts[dimensions]}
+                  total={kind !== 'detail'}
+                  onOpen={line ? drillOf(at, 0) : undefined}
+                  className="max-w-[55%] shrink-0 text-end"
+                />
               ) : (
                 <span className="grid w-full grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] items-end gap-x-4 gap-y-1.5">
                   {measureLabels.map((label, m) => (
@@ -175,15 +203,21 @@ export function ReportPhoneLines({ snapshot, dimensions, lines, drillOf }: Repor
   );
 }
 
-/** One measure of a line, under its name where the line holds more than one. */
+/**
+ * One measure of a line, under its name. The one measure of a line has its
+ * name in the head above the lines, so there the line's own is for a screen
+ * reader alone.
+ */
 function Measure({
   label,
+  labelInHead = false,
   text,
   total,
   onOpen,
   className,
 }: {
-  label?: string;
+  label: string;
+  labelInHead?: boolean;
   text: string;
   /** A subtotal's or the grand total's, drawn in its line's own weight. */
   total: boolean;
@@ -192,7 +226,9 @@ function Measure({
 }) {
   const body = (
     <>
-      {label !== undefined && (
+      {labelInHead ? (
+        <span className="sr-only">{label} </span>
+      ) : (
         <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">{label}</span>
       )}
       <span className={cn('block text-sm tabular-nums wrap-anywhere', !total && 'font-medium')}>{text}</span>
@@ -203,13 +239,13 @@ function Measure({
     <button
       type="button"
       onClick={onOpen}
-      className={cn('-mx-1 rounded px-1 py-1 text-start', label === undefined && 'min-h-11', className, TAP_CLASS)}
+      className={cn('relative -mx-1 rounded px-1 py-1 text-start', labelInHead && 'min-h-11', className, TAP_CLASS)}
       data-testid="report-phone-measure"
     >
       {body}
     </button>
   ) : (
-    <span className={cn('block', className)} data-testid="report-phone-measure">
+    <span className={cn('relative block', className)} data-testid="report-phone-measure">
       {body}
     </span>
   );
@@ -242,7 +278,7 @@ export function ReportPhoneMatrix({ snapshot, dimensions, totalRow, totalColumns
         <thead>
           <tr>
             <th scope="col" className={cn(nameClass, 'top-0 z-20 border-t-0 bg-muted align-bottom text-xs font-medium wrap-anywhere')}>
-              {snapshot.header.slice(0, dimensions).join(SEPARATOR)}
+              <JoinedNames names={snapshot.header.slice(0, dimensions)} />
             </th>
             {cellLabels.map((label, c) => (
               <th

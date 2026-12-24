@@ -6,8 +6,12 @@
  * the line `ColumnPage` draws under its title.
  *
  * `PageHeader` stays in place while the page scrolls, so a text longer than
- * four lines is folded to four, with a button that opens it whole. The text is
- * in the page either way: assistive technology reads all of it.
+ * four lines is folded to four, with a button that opens it. Opened, it takes
+ * at most 40% of the screen's height and scrolls in it, with the button beside
+ * it: a text taller than the screen would otherwise put its own end, and the
+ * button, out of reach. The text is in the page either way: assistive
+ * technology reads all of it. On paper it is whole and the button is not
+ * drawn.
  */
 
 import * as React from 'react';
@@ -41,8 +45,12 @@ export function PageHeaderPhoneDescription({ children }: { children: React.React
         id={textId}
         className={cn(
           'min-w-0 flex-1 text-sm leading-sm-prose text-muted-foreground wrap-anywhere',
-          !open && 'line-clamp-4',
+          open
+            ? 'max-h-[40dvh] overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring print:max-h-none print:overflow-visible'
+            : 'line-clamp-4 print:line-clamp-none',
         )}
+        // The keyboard scrolls it.
+        tabIndex={open ? 0 : undefined}
         data-testid="page-header-description"
       >
         {children}
@@ -52,7 +60,7 @@ export function PageHeaderPhoneDescription({ children }: { children: React.React
           type="button"
           variant="ghost"
           size="icon"
-          className="-mb-2.5 -me-3 size-11 shrink-0 text-muted-foreground"
+          className="-mb-2.5 -me-3 size-11 shrink-0 text-muted-foreground print:hidden"
           aria-label={t('dashboard.config.field.description', { defaultValue: 'Description' })}
           aria-expanded={open}
           aria-controls={textId}

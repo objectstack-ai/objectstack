@@ -290,14 +290,14 @@ report sets it per block.
 
 ## On a phone
 
-Below 768px, the width where lists draw cards, the table does not scroll
-sideways. A `tabular` or `summary` report draws each row as a line: the first
-dimension, the others under it, and the measure beside them. With more than one
-measure each stands under its own name below the row's names, so none is cut. A
-`matrix` keeps its row names and its column headers in place while the cells
-scroll, and shades its end edge while more columns remain. The drills are the
-table's own. Print and the Export control still give the table. An embedding
-host sets nothing: the renderer reads the window's width.
+Below 768px, the width where lists draw cards, a `tabular` or `summary` report
+draws each row as a line and nothing scrolls sideways: the first dimension, the
+others under it, and the measure beside them. With more than one measure each
+stands under its own name below the row's names, so none is cut. A `matrix`
+stays a grid whose cells scroll sideways: its row names and its column headers
+stay in place, and its end edge is shaded while more columns remain. The drills
+are the table's own. Print and the Export control still give the table. An
+embedding host sets nothing: the renderer reads the window's width.
 
 ## The Export control
 
