@@ -43,11 +43,13 @@ const authored = <T>(where: T): T => markFilterSubtreeProvenance(where, 'author'
  */
 function transportWithCapturingClient() {
   const calls: Array<{ sql: string; args: any[] }> = [];
-  const client = {
+  const client: Record<string, any> = {
     execute: vi.fn(async (stmt: any) => {
       calls.push({ sql: stmt.sql ?? String(stmt), args: stmt.args ?? [] });
       return { rows: [], columns: [] };
     }),
+    // [#44126] A row write arrives as one batch: the write, then its read-back.
+    batch: vi.fn(async (stmts: any[]) => Promise.all(stmts.map((stmt) => client.execute(stmt)))),
     close: vi.fn(),
   };
   const t = new RemoteTransport();

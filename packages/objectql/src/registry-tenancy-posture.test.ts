@@ -96,20 +96,15 @@ describe('#5262 — SchemaRegistry keys its multi-tenant default off OS_TENANCY_
     expect(indexesTenantColumn(stored)).toBe(true);
   });
 
-  it('`group` is a walled posture too — not just `isolated`', () => {
-    // The registry asks `postureEnforcesWall`, the spec's own vocabulary,
-    // instead of comparing against `'isolated'`. `group` walls organizations
-    // just as much (ADR-0105 D1); it only widens READ scope to the membership
-    // set, and `organization_id IN (...)` needs the index every bit as much as
-    // `organization_id = ?` does.
-    expect(indexesTenantColumn(registerUnder({ posture: 'group' }))).toBe(true);
-  });
-
   it('legacy-boolean-only deployment keeps working — back-compat via the posture resolver', () => {
     // Nothing already deployed changes behaviour: `resolveTenancyPosture()`
     // falls back to `OS_MULTI_ORG_ENABLED` when the posture knob is unset, so
     // the pre-ADR-0105 configuration still resolves to `isolated`.
     expect(indexesTenantColumn(registerUnder({ legacy: 'true' }))).toBe(true);
+  });
+
+  it('`group` is refused at construction, so a bare engine does not start under it either', () => {
+    expect(() => registerUnder({ posture: 'group' })).toThrow(/OS_TENANCY_POSTURE=isolated/);
   });
 
   it('single-org deployments still leave the column unindexed', () => {

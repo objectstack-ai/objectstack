@@ -913,6 +913,77 @@ function sweepEngine(driver: SqlDriver, objects: LifecycleObjectLike[]): Lifecyc
     };
 }
 
+describe('[ADR-0153 D2] a refused row the position has passed stays listed (./refused-rows.integration.test.ts)', () => {
+    /** An amount over 100 is refused. */
+    const CAPPED = { ...TARGET, fields: { ...TARGET.fields, amount: { ...TARGET.fields.amount, max: 100 } } };
+    const openRows = async (h: Harness) =>
+        (await runRows(h.ql)).filter((r) => r.open_refused_rows != null).map((r) => [Boolean(r.holds_position), ((r.open_refused_rows as Rec).rows as Rec[]).map((o) => o.key)]);
+
+    it('the next run stays degraded until the row is written', async () => {
+        const h = await harness([{ no: 'A-1', at: at(1000), amount: 999 }, { no: 'A-2', at: at(9000) }], { runs: true, target: CAPPED });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect([second.pulled, second.summary.errors, second.openRefused]).toEqual([1, 0, { rows: 1, atLeast: false }]);
+        expect(await openRows(h)).toEqual([[true, ['A-1']]]);
+
+        await h.erp.knex.raw('update ERP_ORDERS set AMOUNT = 5, UPDATED_AT = ? where ORDER_NO = ?', [at(10_000), 'A-1']);
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await runRows(h.ql)).map((r) => r.status)).toEqual(['degraded', 'degraded', 'completed']);
+        expect(await openRows(h)).toEqual([]);
+    });
+
+    it('a full run that no longer refuses the row clears it, though the source deleted the row', async () => {
+        const h = await harness([{ no: 'A-1', at: at(1000), amount: 999 }, { no: 'A-2', at: at(9000) }], { runs: true, target: CAPPED });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        await h.erp.knex.raw('delete from ERP_ORDERS where ORDER_NO = ?', ['A-1']);
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        h.meta.mapping.set(MAPPING.name, { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, full: true } });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect((await runRows(h.ql)).map((r) => r.status)).toEqual(['degraded', 'degraded', 'completed']);
+        expect(await openRows(h)).toEqual([]);
+    });
+
+    it('a server that stops after a window committed keeps the row that window refused, and the sweep keeps it too', async () => {
+        const h = await harness([
+            { no: 'A-1', at: at(100), amount: 999 }, { no: 'A-2', at: at(300) }, { no: 'A-3', at: at(8000) },
+        ], { runs: true, target: CAPPED });
+        // The stop: nothing after the first commit reaches the record, the close included.
+        const ledger = h.deps.runs!;
+        const commit = ledger.commit.bind(ledger);
+        const close = ledger.close.bind(ledger);
+        ledger.commit = async (...args) => { await commit(...args); throw new Error('stopped'); };
+        ledger.close = async () => {};
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }).catch(() => {});
+        ledger.commit = commit;
+        ledger.close = close;
+        await closeInterruptedSyncRuns(h.ql as never, { debug() {}, info() {}, warn() {}, error() {} } as never);
+        expect((await runRows(h.ql)).map((r) => [r.status, r.failure_reason, r.watermark_committed])).toEqual([['failed', 'interrupted', at(300)]]);
+        await sweepSyncRuns(h, 31);
+        expect(await openRows(h)).toEqual([[true, ['A-1']]]);
+
+        const next = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+        expect([next.summary.errors, next.openRefused]).toEqual([0, { rows: 1, atLeast: false }]);
+    });
+});
+
+/** One sweep of the run record, `days` from now. */
+async function sweepSyncRuns(h: Harness, days: number): Promise<void> {
+    const object: LifecycleObjectLike = {
+        name: SysSyncRun.name,
+        lifecycle: (SysSyncRun as any).lifecycle,
+        fields: SysSyncRun.fields as any,
+    };
+    const silent = { info() {}, warn() {}, debug() {}, error() {} };
+    const service = new LifecycleService({
+        getEngine: () => sweepEngine(h.main, [object]),
+        logger: silent,
+        now: () => Date.now() + days * 86_400_000,
+        initialDelayMs: 1,
+        sweepIntervalMs: 10,
+    } as any);
+    await service.sweep();
+}
+
 describe('[ADR-0153 D7] retention never removes the run that holds a mapping\'s read position', () => {
     it('one sweep past the window: the superseded run goes, the position holder and a running run stay', async () => {
         const h = await harness(THREE, { runs: true });
@@ -924,20 +995,7 @@ describe('[ADR-0153 D7] retention never removes the run that holds a mapping\'s 
             ['completed', false], ['completed', true], ['running', false],
         ]);
 
-        const object: LifecycleObjectLike = {
-            name: SysSyncRun.name,
-            lifecycle: (SysSyncRun as any).lifecycle,
-            fields: SysSyncRun.fields as any,
-        };
-        const silent = { info() {}, warn() {}, debug() {}, error() {} };
-        const service = new LifecycleService({
-            getEngine: () => sweepEngine(h.main, [object]),
-            logger: silent,
-            now: () => Date.now() + 31 * 86_400_000,
-            initialDelayMs: 1,
-            sweepIntervalMs: 10,
-        } as any);
-        await service.sweep();
+        await sweepSyncRuns(h, 31);
         expect((await runRows(h.ql)).map((r) => [r.status, r.watermark_committed ?? null, Boolean(r.holds_position)])).toEqual([
             ['completed', at(5000), true], ['running', null, false],
         ]);
@@ -1189,6 +1247,29 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
         expect(result.source === 'datasource' && result.deletes).toMatchObject({ note: 'ignored', marked: 0 });
         expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': false, 'A-3': false });
+    });
+
+    it.each([
+        ['by absence', undefined],
+        ['by deletedField', 'amount'],
+    ])('a mark that fails part-way (%s) leaves the count of the rows it marked on the failed run', async (_how, deletedField) => {
+        const mapping = { ...FULL, datasourceSource: { ...FULL.datasourceSource, ...(deletedField ? { deletedField } : {}) } };
+        // One watermark for all, so the source answers them in one batch.
+        const h = await harness(THREE.map((r) => ({ ...r, at: at(1000), amount: 0 })), { mapping, runs: true });
+        await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+        // Every row is to be marked: gone from the source, or sent with a truthy value.
+        await h.erp.knex.raw(deletedField ? 'update ERP_ORDERS set AMOUNT = 5' : "delete from ERP_ORDERS where ORDER_NO <> 'A-1'");
+        const update = h.deps.protocol.updateData;
+        let marked = 0;
+        h.deps.protocol.updateData = async (args) => {
+            if ((args.data as Rec)._sync_deleted_at != null && ++marked === 2) throw new Error('the store went away');
+            return update(args);
+        };
+        await expect(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB })).rejects.toThrow('the store went away');
+        expect(Object.values(await marks(h.ql)).filter(Boolean)).toHaveLength(1);
+        const run = await lastRun(h.ql);
+        expect({ status: run.status, read: Number(run.read_count), marked: Number(run.marked_deleted_count) })
+            .toEqual({ status: 'failed', read: deletedField ? 3 : 1, marked: 1 });
     });
 
     it('an incremental source reads deletedField: a truthy value marks the row, a falsy one clears it', async () => {

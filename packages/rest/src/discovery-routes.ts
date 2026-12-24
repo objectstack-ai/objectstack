@@ -595,6 +595,7 @@ export const OBJECT_DATA_ROUTE_API_GATES: Readonly<Record<string, readonly Objec
     'POST /import': [{ operation: 'import' }],
     'POST /import/jobs': [{ operation: 'import' }],
     'GET /export': [{ operation: 'export' }],
+    'POST /export': [{ operation: 'export' }],
     'GET /change-owner/cascades': [{ operation: 'update' }],
     'POST /change-owner': [{ operation: 'update' }],
     'POST /{id}/change-owner': [{ operation: 'update' }],

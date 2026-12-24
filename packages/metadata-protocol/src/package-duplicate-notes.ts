@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598] What `duplicatePackage` changes in a copied item because the copy
+ * [#43598, #43631] What `duplicatePackage` changes in a copied item because the copy
  * stands beside its original, and how the answer says so.
  *
  *  - {@link withoutPublicLink} — a public form's address belongs to one form
@@ -11,12 +11,16 @@
  *    alone, never on whether the form is switched on: a form holds its address
  *    switched on or off, so a copy that kept the link of a switched-off form
  *    would leave the original refused when it is switched on again.
+ *  - {@link switchedOffWebhook} — a copied webhook names the original's
+ *    receiver, so switched on it would send the copy's test records there from
+ *    the first save. It arrives switched off, and its author switches it on.
  *  - {@link copiedAppNaming} — a package is named by its app (ADR-0084,
  *    amendment of 2026-11-26, item 2). The one app of a copy takes the name the
  *    caller gave the copy; a copied translation gives up its label for that
  *    app, or it would answer the original's name in that language.
  *
- * Both answer new bodies and leave what they were handed as it was.
+ * {@link besideOriginal} is the one door to the first two. Each answers new
+ * bodies and leaves what it was handed as it was.
  */
 
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
@@ -28,6 +32,19 @@ export type DuplicatePackageNote = NonNullable<DuplicatePackageResponse['notes']
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A copied item as it is handed to a judge below: its type as stored, singular or plural, and its name in the copy. */
+interface CopiedItem { type: string; name: string; body: unknown }
+/** The body to store in place of the source's, and what the answer says of it. */
+interface ChangedCopy { body: Record<string, unknown>; note: DuplicatePackageNote }
+
+/**
+ * What the copy changes in an item because its original stands beside it, and
+ * the note that says so; `undefined` when the item is copied as it is.
+ */
+export function besideOriginal(item: CopiedItem): ChangedCopy | undefined {
+    return withoutPublicLink(item) ?? switchedOffWebhook(item);
+}
+
 /**
  * The body of a copied form without its public link, and the note that says
  * so; `undefined` when the item is no form, or names no link.
@@ -36,9 +53,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * anonymous intake needs all three, so without the link nothing is open, and
  * giving the form a new link is the one step that opens it again.
  */
-export function withoutPublicLink(
-    item: { type: string; name: string; body: unknown },
-): { body: Record<string, unknown>; note: DuplicatePackageNote } | undefined {
+export function withoutPublicLink(item: CopiedItem): ChangedCopy | undefined {
     if (pluralToSingular(item.type) !== 'form' || !isRecord(item.body) || !isRecord(item.body.sharing)) return undefined;
     const { publicLink, ...sharing } = item.body.sharing;
     if (typeof publicLink !== 'string' || publicLink === '') return undefined;
@@ -52,6 +67,25 @@ export function withoutPublicLink(
             code: 'form_public_link_removed',
             publicLink,
         },
+    };
+}
+
+/**
+ * The body of a copied webhook switched off, and the note that says so;
+ * `undefined` when the item is no webhook, or already says it is off.
+ *
+ * Judged on the body alone, where an absent `isActive` is on (the schema's
+ * default). A switch of the original in the activation ledger is not read: it
+ * is kept under the original's package and switches no other package's webhook
+ * (ADR-0150 D4), so the copy's own body decides whether it sends. The note
+ * leaves the `url` out, which can carry a token.
+ */
+export function switchedOffWebhook(item: CopiedItem): ChangedCopy | undefined {
+    if (pluralToSingular(item.type) !== 'webhook' || !isRecord(item.body) || item.body.isActive === false) return undefined;
+    const label = item.body.label as DuplicatePackageNote['label'];
+    return {
+        body: { ...item.body, isActive: false },
+        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'webhook_switched_off' },
     };
 }
 

@@ -65,7 +65,15 @@ export const reportForm = defineMetadataForm({
           // widgets (no `type` here).
           fields: [
             { field: 'by', label: 'Sort By' },
-            { field: 'direction', label: 'Direction' },
+            {
+              field: 'direction',
+              label: 'Direction',
+              // Named, or the select lists the raw `asc` / `desc`.
+              options: [
+                { value: 'asc', label: 'Ascending' },
+                { value: 'desc', label: 'Descending' },
+              ],
+            },
           ],
         },
         { field: 'drilldown', helpText: 'Click a summarized row or cell to open the records behind it.' },

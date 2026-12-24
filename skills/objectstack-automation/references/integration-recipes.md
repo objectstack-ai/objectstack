@@ -1,10 +1,10 @@
 # Integration recipes — a declared connector per archetype
 
-The rule is `SKILL.md` § Integrations are declared, not coded; this file is the
+The rule is `SKILL.md` § Integrations are declared, not coded; these are the
 shapes. Each recipe is what the **app author** declares (a `connectors:` entry,
 the fields the answer lands in, a flow dispatching `connector_action`) and the
 one thing the **customer's administrator** supplies: the value behind
-`auth.credentialRef` — an environment variable of that name (wins), or a
+`auth.credentialRef`: an environment variable of that name (wins), or a
 value set in the running app at `PUT /api/v1/automation/connectors/credential-refs/:ref`;
 an unset ref leaves its instance degraded until set. Keep `automation` in
 `requires` whenever a connector is declared. Full guide: https://objectstack.ai/docs/automation/connectors.
@@ -24,8 +24,8 @@ an unset ref leaves its instance degraded until set. Keep `automation` in
   or `paramName` for a query-string key); `basic`;
   `signed` on `openapi` / `rest` (`scheme`
   `aliyun-acs3-hmac-sha256`, `tencentcloud-tc3-hmac-sha256` or `alipay-v3`,
-  `keyId`) signs each request — WeChat Pay has no scheme yet: blocked;
-  `oauth2` / `app-credential`: recipe 6. A secret in a url path has no variant — use a
+  `keyId`) signs each request; WeChat Pay has no scheme yet: blocked;
+  `oauth2` / `app-credential`: recipe 6. A secret in a url path has no variant: use a
   token-authenticated connector. `authentication: { token }` is refused at `os validate`.
 - `defineConnector` and `defineFlow` register in `defineStack`.
 
@@ -114,12 +114,12 @@ export const WarehouseApi = defineConnector({
 ```ts
 import { defineFlow } from '@objectstack/spec';
 export const CarrierCallback = defineFlow({
-  name: 'carrier_callback', label: 'Carrier status callback', type: 'api',
+  name: 'carrier_callback', label: 'Carrier callback', type: 'api',
   runAs: 'system',
   nodes: [
     { id: 'start', type: 'start', label: 'POST …/hooks/carrier_callback/carrier',
       config: { hookId: 'carrier', secretRef: 'CARRIER_HOOK_SECRET' } },
-    { id: 'apply', type: 'update_record', label: 'Apply status', config: {
+    { id: 'apply', type: 'update_record', label: 'Apply', config: {
       objectName: 'shipment', filter: { tracking_no: { dialect: 'cel', source: 'record.tracking_no' } },
       fields: { status: { dialect: 'cel', source: 'record.status' } } } },
     { id: 'end', type: 'end', label: 'End' },
@@ -128,10 +128,12 @@ export const CarrierCallback = defineFlow({
 });
 ```
 
-`requires: ['automation', 'triggers']`. The sender signs each post
-under `CARRIER_HOOK_SECRET` (*Signature* bullet below). A vendor signing
-its own header adds, keyed by that ref, `signature: { signs: 'body', header:
-'X-DocuSign-Signature-1', algorithm: 'hmac-sha256', encoding: 'base64' }`.
+`requires: ['automation', 'triggers']`; signing: *Signature* bullet below.
+A vendor's own header adds `signature`, keyed by `secretRef`. Raw body
+(DocuSign Connect): `{ signs: 'body', header: 'X-DocuSign-Signature-1',
+algorithm: 'hmac-sha256', encoding: 'base64' }`. A `t=…,v1=…` header (Stripe):
+`{ signs: 'timestamp.body', header: 'Stripe-Signature', algorithm: 'hmac-sha256',
+encoding: 'hex', timestampElement: 't', digestElement: 'v1' }`.
 
 ## 5 · Vendor with no machine-readable spec — write the document by hand
 
@@ -187,26 +189,26 @@ Still never park a short-lived token behind a `bearer` ref.
 
 ## Inbound webhook (`api`) triggers (ADR-0041 Tier 1)
 
-`POST /api/v1/automation/hooks/:flowName/:hookId`, configured on the
+`POST /api/v1/automation/hooks/:flowName/:hookId`, set on the
 **start node `config`**:
 
 | `config` key | Purpose |
 |:--|:--|
-| `hookId` | URL path token (default `'default'`). **Rotate it to revoke** a leaked endpoint |
-| `secretRef` / `secret` | HMAC-SHA256 secret, **one required** (else refused at registration and `os validate`). Ship `secretRef: 'NAME'`: an env var the deployment fills, not `OS_*`; unfilled ⇒ `503`. Never a literal |
+| `hookId` | URL path token (default `'default'`). **Rotate it to revoke** a leaked URL |
+| `secretRef` / `secret` | HMAC-SHA256 secret, **one required** (else refused at registration and `os validate`). Ship `secretRef: 'NAME'`, never a literal: a deployment-filled env var, not `OS_*`; unfilled ⇒ `503` |
 
-- **Signature:** `x-objectstack-signature: t=<unix seconds>,v1=<hex>` — HMAC of `<t>.<raw body>`; `t` within 300 s. Vendor-signed: `config.signature` replaces it (recipe 4).
-- **Idempotency:** `x-idempotency-key` dedupes retries — delivery is at-least-once: author the flow idempotent.
-- **Queue-backed:** it ACKs `202` and enqueues; the flow runs on the consumer.
-- The JSON body is the flow's trigger record (`record.*` / bare fields) plus `params`.
-- **A flow name two packages hold:** the bare hook answers `401 INVALID_SIGNATURE` whatever the signature (cause: server log only). Each package's flow answers only at `…/hooks/:namespace/:flowName/:hookId`, by its `manifest.namespace` (`_env`: a flow no package ships).
-- **A disabled package's flow:** that `401` at both addresses, nothing enqueued; once enabled, a sender's retry gets `202`.
+- **Signature:** `x-objectstack-signature: t=<unix seconds>,v1=<hex>`: HMAC of `<t>.<raw body>`; `t` within 300 s. `config.signature` (recipe 4) replaces it.
+- **Idempotency:** `x-idempotency-key` dedupes retries; delivery is at-least-once: author the flow idempotent.
+- **Queue-backed:** it enqueues, ACKs `202`; a consumer runs the flow.
+- The JSON body is the trigger record (`record.*` / bare fields) plus `params`.
+- **A flow name two packages hold:** the bare hook answers `401 INVALID_SIGNATURE` whatever the signature (cause: server log). Each answers only at `…/hooks/:namespace/:flowName/:hookId`, its `manifest.namespace` (`_env`: no package ships it).
+- **A disabled package's flow:** that `401` at both addresses, nothing enqueued; once enabled, a retry gets `202`.
 
 ## When the answer is platform code
 
-Platform code only when one holds — and then it is the platform's, filed as a
-card, the app still writing none: the protocol is not HTTP; the work writes
+Platform code (the platform's, filed as a card; the app writes none) only when
+one holds: the protocol is not HTTP; the work writes
 identity objects (users, units, positions); it processes files locally; one fixed
 action contract spans several vendors; the callback is signed in no form
-`config.signature` declares. A document the loader cannot take yet (YAML, Swagger 2.0,
-`$ref`) is a gap named against its platform card.
+`config.signature` declares. A document the loader cannot take (YAML, Swagger 2.0,
+`$ref`) is a gap on its platform card.

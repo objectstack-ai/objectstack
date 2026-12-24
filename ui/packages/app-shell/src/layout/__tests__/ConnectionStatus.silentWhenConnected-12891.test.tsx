@@ -42,6 +42,11 @@ describe('ConnectionStatus is silent when connected (objectui#12891)', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('renders nothing while the environment starts: ConnectionBanner says it (objectstack#43217)', () => {
+    const { container } = render(<ConnectionStatus state="waking" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it.each(['connecting', 'reconnecting', 'disconnected', 'error'] as const)(
     'control: %s still draws its chip',
     (state) => {

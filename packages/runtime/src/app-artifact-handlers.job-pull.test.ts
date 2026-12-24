@@ -30,10 +30,6 @@
  *     the body's `ctx.api` envelope (against the REAL QuickJS sandbox), the
  *     handler's `executionContext` — and as `{ isSystem: true }` with none;
  *   - `isolated` (switch on): a job declaring none is NOT scheduled, at `error`;
- *   - `group`: an undeclared `body` or `handler` job is scheduled and named once
- *     at `warn`; an undeclared `pull` job is NOT scheduled, at `error` (ADR-0153
- *     D8, whose judge and boot refusal are pinned in
- *     `pull-job-organization.test.ts`);
  *   - `single`: an undeclared job is scheduled, silently;
  *   - an unreadable posture fails closed; with the switch OFF it is never read.
  */
@@ -49,7 +45,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { CronJobAdapter, IntervalJobAdapter } from '@objectstack/service-job';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
-import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
+import { collectJobNameCollisions, collectJobsWithoutBody, jobDeclaringPackages, pullRunOutcomeOf, scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 // The source under test reaches `@objectstack/metadata` by dynamic import
 // (`app-plugin.ts`); paid here, at collection, not inside a case's clock.
 import '@objectstack/metadata';
@@ -163,6 +159,19 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         const outcome = (await h.run('orders_pull_hourly')) as { outcome: string; reason?: string };
         expect(outcome.outcome).toBe('degraded');
         expect(outcome.reason).toContain('3 of 5');
+    });
+
+    it.each([
+        [{ rows: 2, atLeast: false }, '2 row(s) an earlier pull refused are still not written'],
+        [{ rows: 200, atLeast: true }, 'at least 200 row(s) an earlier pull refused are still not written'],
+        [{ rows: 0, atLeast: true }, 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'],
+    ])('[ADR-0153 D2] a pull that refused nothing is degraded while an earlier one\'s refused rows are not written: %o', (openRefused, says) => {
+        const result = { mapping: 'crm', targetObject: 'contact', connector: 'crm_api', action: 'list', pulled: 0, openRefused,
+            summary: { total: 0, processed: 0, created: 0, updated: 0, skipped: 0, errors: 0, ok: 0, cancelled: false } };
+        expect(pullRunOutcomeOf(result)).toEqual({
+            outcome: 'degraded',
+            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull`,
+        });
     });
 
     it('a pull that carried no records completes — nothing new is not degraded', async () => {
@@ -412,46 +421,6 @@ describe('#20281 stage ③ (Q2-O1): under isolated, a job that declares no organ
         const h = harness();
         const out = await h.schedule([{ ...PULL_JOB, organization: '' }]);
         expect(out.missingOrganization).toEqual(['orders_pull_hourly']);
-    });
-});
-
-describe('#20281 stage ③ (Q2-O1): under group, an undeclared job is scheduled and named once', () => {
-    withPosture('group');
-
-    const body = { language: 'js', capabilities: ['api.read'], source: "await ctx.api.object('tick').find({});" };
-
-    it('schedules every body and handler job; one warn names only the undeclared ones', async () => {
-        const h = harness();
-        const out = await h.schedule(
-            [
-                { name: 'bare_body', schedule: INTERVAL, body },
-                { name: 'bare_fn', schedule: INTERVAL, handler: 'sweep' },
-                { name: 'scoped_body', schedule: INTERVAL, body, organization: 'org_a' },
-            ],
-            { functions: { sweep: async () => undefined } },
-        );
-
-        expect(out.bodies).toEqual(['bare_body', 'scoped_body']);
-        expect(out.handlers).toEqual(['bare_fn']);
-        expect(out.missingOrganization).toEqual([]);
-        expect(h.said('error')).toEqual([]);
-        const warns = h.said('warn').filter((m) => m.includes('NO acting organization'));
-        expect(warns).toHaveLength(1);
-        expect(warns[0]).toContain('bare_body, bare_fn');
-        expect(warns[0]).not.toContain('scoped_body');
-    });
-
-    it('[ADR-0153 D8] an undeclared pull job is NOT scheduled and is said once at error; the declared one is scheduled', async () => {
-        const h = harness();
-        const out = await h.schedule([PULL_JOB, { ...PULL_JOB, name: 'scoped_pull', organization: 'org_a' }]);
-
-        expect(out.pulls).toEqual(['scoped_pull']);
-        expect(out.missingOrganization).toEqual(['orders_pull_hourly']);
-        expect([...h.scheduled.keys()]).toEqual(['scoped_pull']);
-        const errors = h.said('error');
-        expect(errors).toHaveLength(1);
-        expect(errors[0]).toContain("'orders_pull_hourly'");
-        expect(h.said('warn')).toEqual([]);
     });
 });
 

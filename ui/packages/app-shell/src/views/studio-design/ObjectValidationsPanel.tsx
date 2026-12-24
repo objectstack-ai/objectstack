@@ -108,7 +108,7 @@
  */
 
 import React from 'react';
-import { Plus, Trash2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react';
+import { Plus, Trash2, ShieldAlert, ChevronDown, ChevronRight, AlertCircle } from 'lucide-react';
 import {
   Popover,
   PopoverTrigger,
@@ -125,6 +125,13 @@ import {
 } from '@object-ui/components';
 import { ConditionBuilder, RECORD_CONDITION_SUBJECTS } from '../metadata-admin/inspectors/ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from '../metadata-admin/inspectors/expression-envelope.js';
+import {
+  DraftVerdictBodyContext,
+  DraftVerdictContext,
+  serverHoldAt,
+  valueAtPath,
+  type ServerDiagnosticEntry,
+} from '../metadata-admin/draftVerdict.js';
 import { readFields, toFieldNameOrEmpty } from '../metadata-admin/previews/object-fields-io.js';
 import { declaredFieldOptions } from '../metadata-admin/previews/useObjectFields.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
@@ -520,6 +527,81 @@ function missingPart(rule: ValidationRuleDraft): MissingPart | null {
   return missingGuard(rule);
 }
 
+/**
+ * objectstack#43492 — the served errors that name the input at `path` or
+ * something inside it (a branch's JSON holds a whole rule: `then.condition`,
+ * `otherwise.then.when`, `then.regex`), while `value` still reads there as the
+ * server judged it. The terms are the condition inputs' own (`serverHoldAt`);
+ * a judged object (a JSON schema, an expression's envelope) is compared by what
+ * it holds, since that reader compares text. The host provides every rule at its
+ * position (`refusedPublishVerdict.ts`), however the server spelled it. Shown
+ * only: the pillar holds a refused Save by rule.
+ */
+function useServerErrorsIn(path: string | undefined, value: unknown): readonly ServerDiagnosticEntry[] {
+  const verdict = React.useContext(DraftVerdictContext);
+  const judged = React.useContext(DraftVerdictBodyContext);
+  if (!path || !judged || typeof judged !== 'object') return [];
+  const reading = (v: unknown) => expressionSource(v) || JSON.stringify(v);
+  return (verdict?.errors ?? []).flatMap((error) => {
+    if (error.path !== path && !error.path.startsWith(`${path}.`)) return [];
+    const now = error.path === path ? value : valueAtPath(value, error.path.slice(path.length + 1));
+    const was = valueAtPath(judged, error.path);
+    if (was && typeof was === 'object') return reading(now) === reading(was) ? [error] : [];
+    return serverHoldAt({ valid: false, errors: [error] }, judged, error.path, expressionSource(now));
+  });
+}
+
+/** What the publish refuses in the input above it, as served and as the condition editor draws it. */
+function ServerErrors({ id, errors }: { id: string; errors: readonly ServerDiagnosticEntry[] }) {
+  if (errors.length === 0) return null;
+  return (
+    <ul id={id} className="mt-1 space-y-1" aria-live="polite">
+      {errors.map((e, i) => (
+        <li key={i} className="flex items-start gap-1.5 text-2xs text-destructive" data-testid="rule-server-error">
+          <AlertCircle className="mt-px h-3 w-3 shrink-0" />
+          <span>{e.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A `format` rule's pattern, with what the publish refuses in it. */
+function PatternField({
+  value,
+  onChange,
+  disabled,
+  locale,
+  verdictPath,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  locale: string;
+  /** Where the served verdict locates this pattern (`validations.1.regex`); omitted, none is read. */
+  verdictPath?: string;
+}) {
+  const errorsId = React.useId();
+  const errors = useServerErrorsIn(verdictPath, value);
+  return (
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.regex', locale)}</span>
+        <input
+          value={value}
+          disabled={disabled}
+          placeholder="^[A-Z]{2}\\d{4}$"
+          aria-invalid={errors.length > 0 || undefined}
+          aria-describedby={errors.length > 0 ? errorsId : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          className={`w-full rounded border bg-background px-2 py-1 font-mono text-[12px] ${DISABLED_LOOK}`}
+        />
+      </label>
+      <ServerErrors id={errorsId} errors={errors} />
+    </div>
+  );
+}
+
 /** A JSON <textarea> that keeps invalid text local and only commits parsed objects. */
 function JsonField({
   label,
@@ -527,12 +609,15 @@ function JsonField({
   onCommit,
   disabled,
   locale,
+  verdictPath,
 }: {
   label: string;
   value: unknown;
   onCommit: (parsed: unknown) => void;
   disabled?: boolean;
   locale: string;
+  /** Where the served verdict locates this value (`validations.1.then`); omitted, none is read. */
+  verdictPath?: string;
 }) {
   const serialized = React.useMemo(() => {
     if (value == null) return '';
@@ -549,33 +634,42 @@ function JsonField({
     setText(serialized);
     setErr(null);
   }, [serialized]);
+  const errorsId = React.useId();
+  const served = useServerErrorsIn(verdictPath, value);
+  // The verdict judged the committed value, not text still being typed over it.
+  const errors = text === serialized ? served : [];
   return (
-    <label className="block">
-      <span className="mb-1 block text-[11px] text-muted-foreground">{label}</span>
-      <textarea
-        value={text}
-        disabled={disabled}
-        spellCheck={false}
-        rows={5}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const raw = text.trim();
-          if (!raw) {
-            setErr(null);
-            onCommit(undefined);
-            return;
-          }
-          try {
-            onCommit(JSON.parse(raw));
-            setErr(null);
-          } catch {
-            setErr(t('engine.studio.rules.invalidJson', locale));
-          }
-        }}
-        className={`w-full rounded border bg-background px-2 py-1 font-mono text-[11px] ${DISABLED_LOOK}`}
-      />
-      {err && <span className="mt-1 block text-[11px] text-destructive">{err}</span>}
-    </label>
+    <div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] text-muted-foreground">{label}</span>
+        <textarea
+          value={text}
+          disabled={disabled}
+          spellCheck={false}
+          rows={5}
+          aria-invalid={err !== null || errors.length > 0 || undefined}
+          aria-describedby={errors.length > 0 ? errorsId : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            const raw = text.trim();
+            if (!raw) {
+              setErr(null);
+              onCommit(undefined);
+              return;
+            }
+            try {
+              onCommit(JSON.parse(raw));
+              setErr(null);
+            } catch {
+              setErr(t('engine.studio.rules.invalidJson', locale));
+            }
+          }}
+          className={`w-full rounded border bg-background px-2 py-1 font-mono text-[11px] ${DISABLED_LOOK}`}
+        />
+        {err && <span className="mt-1 block text-[11px] text-destructive">{err}</span>}
+      </label>
+      <ServerErrors id={errorsId} errors={errors} />
+    </div>
   );
 }
 
@@ -631,6 +725,7 @@ function RuleTypeFields({
   editorKey: string;
 }) {
   const captionId = React.useId();
+  const verdictPathOf = (slot: string) => (ruleIndex >= 0 ? `validations.${ruleIndex}.${slot}` : undefined);
   const heldHint = <HeldHint locale={locale} />;
   const fieldSelect = (label: string, value: string | undefined, onSet: (v: string) => void) => (
     <div>
@@ -724,7 +819,7 @@ function RuleTypeFields({
         /* objectstack#27644 — where the draft's served verdict locates this
            guard (`validations.1.condition`, a conditional's `.when`): what the
            publish refuses there holds the Data pillar's autosave. */
-        verdictPath={ruleIndex >= 0 ? `validations.${ruleIndex}.${guard}` : undefined}
+        verdictPath={verdictPathOf(guard)}
       />
       {missing === 'rule' && heldHint}
     </div>
@@ -809,16 +904,13 @@ function RuleTypeFields({
               options={BUILTIN_FORMATS.map((f) => ({ value: f, label: f || t('engine.studio.rules.formatNone', locale) }))}
             />
           </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.rules.regex', locale)}</span>
-            <input
-              value={typeof rule.regex === 'string' ? rule.regex : ''}
-              disabled={disabled}
-              placeholder="^[A-Z]{2}\\d{4}$"
-              onChange={(e) => patch({ regex: e.target.value || undefined })}
-              className={`w-full rounded border bg-background px-2 py-1 font-mono text-[12px] ${DISABLED_LOOK}`}
-            />
-          </label>
+          <PatternField
+            value={typeof rule.regex === 'string' ? rule.regex : ''}
+            onChange={(next) => patch({ regex: next || undefined })}
+            disabled={disabled}
+            locale={locale}
+            verdictPath={verdictPathOf('regex')}
+          />
         </>
       );
     case 'json_schema':
@@ -831,6 +923,7 @@ function RuleTypeFields({
             onCommit={(parsed) => patch({ schema: (parsed as Record<string, unknown>) ?? {} })}
             disabled={disabled}
             locale={locale}
+            verdictPath={verdictPathOf('schema')}
           />
         </>
       );
@@ -845,6 +938,7 @@ function RuleTypeFields({
               onCommit={(parsed) => patch({ then: parsed })}
               disabled={disabled}
               locale={locale}
+              verdictPath={verdictPathOf('then')}
             />
             {missing === 'then' && heldHint}
           </div>
@@ -854,6 +948,7 @@ function RuleTypeFields({
             onCommit={(parsed) => patch({ otherwise: parsed })}
             disabled={disabled}
             locale={locale}
+            verdictPath={verdictPathOf('otherwise')}
           />
         </>
       );

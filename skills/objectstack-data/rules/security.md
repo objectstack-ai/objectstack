@@ -302,7 +302,7 @@ without them reads the partial value:
 Organization count is a **deployment posture** fact, never object metadata.
 `single` (default) = one logical tenant: the bootstrapped Default Organization
 only, a second refused (`403`); sub-units are business units. Tenants as
-`sys_organization` rows need a walled posture (`group`/`isolated`; open core,
+`sys_organization` rows need a walled posture (`isolated`; open core,
 ADR-0132): ⛔ never `single` + your own RLS. See ADR-0093,
 https://objectstack.ai/docs/deployment/tenancy-modes.
 

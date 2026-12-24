@@ -145,6 +145,7 @@ import { CatalogItemActiveSwitch } from './CatalogActiveSwitch.js';
 import { holdingOfRead, holdingPackage, type PermissionSetHolding } from './permission-set-holder.js';
 import { isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { errorCodeIs } from '@object-ui/types';
 import { formatMetadataError, readDraftChanges, type DraftChange, type MetadataError } from '@object-ui/data-objectstack';
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog.js';
@@ -2552,7 +2553,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             <Button variant="ghost" onClick={() => setDestructive(null)}>{t('engine.cancel')}</Button>
             <Button
               variant="destructive"
-              onClick={() => destructive && doSave(true, destructive.pending)}
+              onClick={() => destructive && withAdvisoriesHeldPerItem(() => doSave(true, destructive.pending))}
               disabled={saving}
             >
               {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}

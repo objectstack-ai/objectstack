@@ -46,6 +46,7 @@ import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
 import type { ParamDialogState } from '../views/ActionParamDialog.js';
 import { resolveParamDialogCompanion } from '../views/actionDialogCompanion.js';
+import { actionRefusalText } from '../views/actionRefusalText.js';
 import { localizeDialogNotices } from '../views/ActionDialogNotices.js';
 import { ActionResultDialog, type ResultDialogState } from '../views/ActionResultDialog.js';
 import { FlowRunner, type ScreenSpec } from '../views/FlowRunner.js';
@@ -87,6 +88,20 @@ const ActionParamDialog = React.lazy(() =>
 );
 
 const FALLBACK_USER = { id: 'current-user', name: 'Demo User', isPlatformAdmin: false };
+
+/**
+ * Whether the open param dialog shows `message` for the refused run `result`
+ * (objectstack#43605). The dialog draws the run's refusal text
+ * (`actionRefusalText`) as the refusal box, or as the marks on the params it
+ * names; a toast saying the same sentence repeats it,
+ * is announced a second time, and on a phone lies over Confirm. A toast whose
+ * sentence the dialog does not draw (an authored `errorMessage`) is kept.
+ */
+function dialogShowsRefusal(result: ActionResult | undefined, message: string): boolean {
+  if (!result || result.success) return false;
+  const text = actionRefusalText(result)?.trim();
+  return !!text && text === message.trim();
+}
 
 /**
  * Extract a human-readable message from an error response body — shared with
@@ -258,6 +273,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // Promise-based confirm / param / result dialogs.
   const [confirmState, setConfirmState] = useState<ConfirmDialogState>({ open: false, message: '' });
   const [paramState, setParamState] = useState<ParamDialogState>({ open: false, params: [] });
+  // The error toasts raised while the open param dialog runs its action
+  // (objectstack#43605); `null` when no dialog run is in flight.
+  const dialogRunToasts = useRef<Array<{ message: string; raise: () => void }> | null>(null);
   const [resultDialogState, setResultDialogState] = useState<ResultDialogState>({ open: false });
   // The paused `screen`-node flows awaiting user input, shown one after
   // another (objectstack#36931 — a per-record bulk run can pause many).
@@ -414,7 +432,20 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         resolve,
         // The runner's `run`, so Confirm runs the action from inside the
         // dialog and a refusal keeps what the user typed (objectui#13161).
-        run,
+        // Its error toasts are held while it runs, and only those whose
+        // sentence the dialog does not show are raised (objectstack#43605).
+        run: run && (async (values: Record<string, any>) => {
+          const held: Array<{ message: string; raise: () => void }> = [];
+          dialogRunToasts.current = held;
+          let result: ActionResult | undefined;
+          try {
+            result = await run(values);
+            return result;
+          } finally {
+            if (dialogRunToasts.current === held) dialogRunToasts.current = null;
+            for (const toastHeld of held) if (!dialogShowsRefusal(result, toastHeld.message)) toastHeld.raise();
+          }
+        }),
         // The panel above the params (objectstack#30205).
         // The action's declared `preflight` read joins the same slot
         // (objectstack#31808): judged against the params the runner handed
@@ -436,7 +467,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     ? { id: user.id, name: user.name, avatar: user.image, isPlatformAdmin: (user as any)?.isPlatformAdmin ?? false, systemPermissions }
     : { ...FALLBACK_USER, systemPermissions };
 
-  const toastHandler = useCallback<ToastHandler>((message, options) => {
+  const raiseToast = useCallback<ToastHandler>((message, options) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
     // Undo the success variant carries. A failed run passes neither, and
@@ -489,6 +520,18 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         : {}),
     });
   }, [undoCtl]);
+
+  // A refusal raised while the param dialog runs its action waits for the run's
+  // answer: the dialog shows it in its panel, the one place it is announced, so
+  // the same sentence gets no toast (objectstack#43605). Every other toast,
+  // and a refusal with no dialog on screen, is raised at once.
+  const toastHandler = useCallback<ToastHandler>((message, options) => {
+    if (options?.type === 'error' && dialogRunToasts.current) {
+      dialogRunToasts.current.push({ message: String(message), raise: () => raiseToast(message, options) });
+      return;
+    }
+    raiseToast(message, options);
+  }, [raiseToast]);
 
   // The app an in-place hop is hosted under (objectui#13379): the inbox's own
   // answer to the same question — `resolveHostAppSegment` over the shell's

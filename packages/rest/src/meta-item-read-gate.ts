@@ -65,8 +65,13 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc, UnreachedBookDoc } from '@objectstack/spec/system';
-import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
+import type {
+    AudienceCaller, Book, DocAudienceReader, ItemTranslationI18n, ResolvedBook, ResolveOptions, ResolverDoc, UnreachedBookDoc,
+} from '@objectstack/spec/system';
+import {
+    deploymentTranslateOptions, itemOwnerPackageId, itemTranslateOptions, preferredLocaleFromHeader, renderOperationMessage,
+    resolveBundleLocale,
+} from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { canonicalMetaUrlType, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
@@ -96,6 +101,7 @@ import { logError, logWarn } from './log.js';
 import { listUnopenedBookDocs, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
+import { resolveNavDatasetAdmission, type NavDatasetAdmissionGate, type NavDatasetReads } from './meta-app-nav-dataset-admission.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
@@ -223,6 +229,13 @@ export interface MetaItemReadGateSources extends MetaReadGateAudienceSources, Me
     /** Where the nav-servability prune log records what it has already said (one line per key). */
     readonly navPruneLogged: Set<string>;
     /**
+     * [#42700] What the app navigation's dataset arm reads: the protocol, and
+     * the analytics service whose verdict it asks
+     * (`./meta-app-nav-dataset-admission.ts`). Absent, the arm judges nothing
+     * and every entry is served.
+     */
+    readonly navDatasetReads?: NavDatasetReads;
+    /**
      * [#7557, #24210] Does the by-name read withhold this item because its
      * owning package is disabled? Withheld means the plain read, under the
      * same `?package=` scope, serves no `item` while its kept protection
@@ -344,7 +357,8 @@ export interface MetaReadGatePolicy {
     arms: 'all' | 'per-caller';
     /**
      * The `app` arm (the unpublished gate, `requiredPermissions`, the
-     * docs-audience entry arm).
+     * docs-audience entry arm, the dataset entry arm of
+     * `./meta-app-nav-dataset-admission.ts`).
      *
      * `gate` — the plain read's app answer: its refusal, or the pruned app,
      * for EVERY caller, authors included: read-to-display is per user.
@@ -1174,6 +1188,11 @@ export function withheldSkillInstructions(stored: unknown, served: unknown): str
  * - [#19790] DOCS AUDIENCE (ADR-0046 §6.7): drops a `type: 'doc'` entry the
  *   caller may not read — see `docAudienceGate`. Fails CLOSED, unlike the
  *   two gates above: no gate means every `doc` entry is dropped.
+ * - [#42700] DATASET ADMISSION: drops a `type: 'dashboard'` entry, and a
+ *   `type: 'report'` entry that names its report, when this caller is refused
+ *   EVERY dataset behind it — see `datasetAdmissionGate`, built by
+ *   `./meta-app-nav-dataset-admission.ts`. Fails OPEN: one readable part, or
+ *   anything undecided, keeps the entry.
  *
  * NOT gated here: `visible` (CEL) at any level, and `requiresObject` — both
  * are still evaluated client-side only. That asymmetry is deliberate and
@@ -1191,6 +1210,12 @@ export function withheldSkillInstructions(stored: unknown, served: unknown): str
  * object this layer cannot find is therefore SERVED, not pruned — the
  * `requiresObject` pin and #3770's "no declared policy ⇒ nothing to
  * enforce" both survive unchanged.
+ *
+ * Nor is a `type: 'object'` entry whose object this caller may not READ: the
+ * console leaves that one out, from the permissions it already holds
+ * (`ui/packages/app-shell/src/utils/navObjectReadGate.ts`). It cannot do the
+ * same for a dashboard or a report, whose datasets it does not know, which is
+ * why the dataset arm is here.
  *
  * `app` is `null` when the app should be withheld from the user entirely, and
  * a shallow copy with filtered `navigation` / `areas` otherwise — the original
@@ -1251,6 +1276,7 @@ export function filterAppForUserWithReason(
     serviceGate?: (name: string) => boolean,
     servabilityGate?: NavServabilityGate,
     docAudienceGate?: NavDocAudienceGate,
+    datasetAdmissionGate?: NavDatasetAdmissionGate,
 ): { app: any | null; withheld?: 'unpublished' | 'permission' | 'service' } {
     if (!item || typeof item !== 'object') return { app: item };
     // ADR-0045 §3 (as revised 2026-08, #4829) — the publish gate. An
@@ -1308,6 +1334,9 @@ export function filterAppForUserWithReason(
             // why a whole APP was withheld, and an app this arm empties is
             // still served, exactly as one emptied by `requiredPermissions`.
             if (e.type === 'doc' && (!docAudienceGate || !docAudienceGate(e))) continue;
+            // [#42700] DATASET ADMISSION — a dashboard or a named report this
+            // caller is refused every dataset of (`./meta-app-nav-dataset-admission.ts`).
+            if (datasetAdmissionGate && !datasetAdmissionGate(e)) continue;
             // [#7912] SERVABILITY — the gate this filter had no vocabulary
             // for. A `type: 'object'` entry names its destination in
             // `objectName`; the object's own `enable` block decides whether
@@ -1443,8 +1472,9 @@ export function filterAppForUser(
     serviceGate?: (name: string) => boolean,
     servabilityGate?: NavServabilityGate,
     docAudienceGate?: NavDocAudienceGate,
+    datasetAdmissionGate?: NavDatasetAdmissionGate,
 ): any | null {
-    return filterAppForUserWithReason(item, sysPerms, serviceGate, servabilityGate, docAudienceGate).app;
+    return filterAppForUserWithReason(item, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate).app;
 }
 
 /**
@@ -1855,8 +1885,8 @@ async function docGateKind(
  *    caller. `permission` → `403 PERMISSION_DENIED` (#8013, the one
  *    withheld reason the ruling lets report itself); `unpublished` and
  *    `service` → the absence answer (ADR-0045 §3: an unpublished app is
- *    externally unobservable). [#7912] The servability gate and [#19790] the
- *    docs-audience entry arm ride along.
+ *    externally unobservable). [#7912] The servability gate, [#19790] the
+ *    docs-audience entry arm and [#42700] the dataset entry arm ride along.
  *    [ruling 5856774816] Under `app: 'author-exempt'` — the layered view,
  *    `/diff` and [#20290] the plain read's `?state=draft` — a caller who
  *    may write the app is served it as stored, unpruned, and every other
@@ -1938,6 +1968,7 @@ export function createMetaItemReadGate(
             serviceGate?: (n: string) => boolean;
             servabilityGate?: NavServabilityGate;
             docAudienceGate?: NavDocAudienceGate;
+            datasetAdmissionGate?: NavDatasetAdmissionGate;
             /** [ruling 5856774816] Serve the stored app unpruned — see `MetaReadGatePolicy.app`. */
             authorExempt: boolean;
         };
@@ -1970,7 +2001,11 @@ export function createMetaItemReadGate(
             const docAudienceGate = authorExempt
                 ? undefined
                 : await resolveNavDocAudience(sources, documents);
-            return { ctx, sysPerms, serviceGate, servabilityGate, docAudienceGate, authorExempt };
+            // [#42700] Likewise the dataset arm, over the same documents.
+            const datasetAdmissionGate = authorExempt
+                ? undefined
+                : await resolveNavDatasetAdmission(sources.navDatasetReads, ctx, documents, sources.serviceProbe(ctx));
+            return { ctx, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate, authorExempt };
         })());
         return async (document) => {
             if (document == null) return serve(document);
@@ -1978,7 +2013,7 @@ export function createMetaItemReadGate(
             if (!gateInputs) return serve(document);
             const gated = filterAppForUserWithReason(
                 document, gateInputs.sysPerms, gateInputs.serviceGate,
-                gateInputs.servabilityGate, gateInputs.docAudienceGate);
+                gateInputs.servabilityGate, gateInputs.docAudienceGate, gateInputs.datasetAdmissionGate);
             if (gated.app == null) {
                 // [#8013] A PERMISSION denial is reported as one —
                 // everything else keeps answering absence. See
@@ -2183,8 +2218,8 @@ export function createMetaItemReadGate(
  *
  *  - `app` — for an authenticated caller, {@link filterAppForUser} over every
  *    app, all of them judged with ONE set of per-request inputs: the ADR-0057
- *    D10 service probe, [#7912] the nav-servability gate and [#19790] the
- *    docs-audience entry arm. An app withheld for ANY reason is left out — on
+ *    D10 service probe, [#7912] the nav-servability gate, [#19790] the
+ *    docs-audience entry arm and [#42700] the dataset entry arm. An app withheld for ANY reason is left out — on
  *    a list, unpublished, `requiredPermissions` and an absent service all
  *    mean "not in your list" (the by-name read is where they differ, #8013).
  *    An anonymous caller's list is returned untouched, as it always was: the
@@ -2251,8 +2286,13 @@ export function createMetaListReadGate(
             // [#19790] Likewise once for the whole list: books, holdings and
             // the doc corpus are per-request facts about this caller.
             const docAudienceGate = await resolveNavDocAudience(sources, items);
+            // [#42700] Likewise once: each dashboard, report and dataset is
+            // judged once, however many apps' entries open it.
+            const datasetAdmissionGate = await resolveNavDatasetAdmission(
+                sources.navDatasetReads, ctx, items, sources.serviceProbe(ctx));
             return items
-                .map((it: any) => filterAppForUser(it, sysPerms, serviceGate, servabilityGate, docAudienceGate))
+                .map((it: any) => filterAppForUser(
+                    it, sysPerms, serviceGate, servabilityGate, docAudienceGate, datasetAdmissionGate))
                 .filter((it: any) => it != null);
         };
     }
@@ -3692,8 +3732,9 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * `ResolveOptions.defaultLocale`. All three are feature-detected (optional on
  * `II18nService`): a service that declares none gets none — the serving
  * layer threads a declaration, it never invents one.
- * `RestServer.translateOptionsFor`, whose docblock carries the history,
- * delegates here.
+ *
+ * [#43800] For the metadata-TYPE listing alone, the platform's own text. An
+ * ITEM's options are {@link metaItemTranslateOptions}.
  *
  * [#36466] `locale` is the request's tag NEGOTIATED against the locales the
  * service holds ({@link negotiatedTranslationLocale}), the tag the server-side
@@ -3703,22 +3744,29 @@ export function translationBundleOf(i18n: unknown, reportFault?: (warning: strin
  * authored language, walked the chain to the default locale and read `客户`
  * where those readers name the same object `Account`.
  */
-export function metaTranslateOptions(
+export function metaTranslateOptions(i18n: unknown, locale: string): ResolveOptions {
+    return deploymentTranslateOptions(i18n as ItemTranslationI18n, negotiatedTranslationLocale(i18n, locale));
+}
+
+/**
+ * [#43800] {@link metaTranslateOptions} for one metadata ITEM, by the package
+ * that owns it: the deployment's chain when that package declares `i18n`, the
+ * request's locale alone, then the authored text, when it declares none
+ * (`itemTranslateOptions`, `@objectstack/spec/system`, the rule every reader
+ * asks). `packagedBase` is named first, so a customization of a package's item
+ * is that package's item still.
+ */
+export function metaItemTranslateOptions(
     i18n: unknown,
     locale: string,
-): { locale: string; fallbackChain?: string[]; defaultLocale?: string } {
-    const service: any = i18n;
-    const fallback = service && typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-    const source = service && typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-    const def = typeof source === 'string' && source.length > 0
-        ? source
-        : service && typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-    const opts: { locale: string; fallbackChain?: string[]; defaultLocale?: string } = {
-        locale: negotiatedTranslationLocale(service, locale),
-    };
-    if (typeof fallback === 'string' && fallback.length > 0) opts.fallbackChain = [fallback];
-    if (typeof def === 'string' && def.length > 0) opts.defaultLocale = def;
-    return opts;
+    packagedBase: unknown,
+    item: unknown,
+): ResolveOptions {
+    return itemTranslateOptions(
+        i18n as ItemTranslationI18n,
+        negotiatedTranslationLocale(i18n, locale),
+        itemOwnerPackageId(packagedBase, item),
+    );
 }
 
 /**
@@ -4063,7 +4111,7 @@ async function withoutStaleObjectPlural(
     input: Record<string, unknown>,
     translated: Record<string, unknown>,
     packagedBase: unknown,
-    translateOptions: Record<string, unknown>,
+    translateOptions: ResolveOptions,
     memo?: Map<string, Promise<unknown>>,
 ): Promise<Record<string, unknown>> {
     if (nonEmptyText(input.pluralLabel) !== undefined) return translated;
@@ -4215,8 +4263,9 @@ export async function translateMetaList(
             : (await pairTranslationBundleOf(p, metaType, item, pairBundles))
                 ?? (await objectPairRelatedListsBundleOf(p, metaType, item, packagedBase, pairBundles));
         const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, item?.name, packageBundles);
+        const options = metaItemTranslateOptions(i18n, locale, packagedBase, item);
         const out = translateMetadataDocument(metaType, item, bundle, {
-            ...metaTranslateOptions(i18n, locale),
+            ...options,
             packagedBase,
             ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
             ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
@@ -4225,7 +4274,7 @@ export async function translateMetaList(
         if (metaType === 'view') return withoutInventedViewLabel(item, out);
         // [#30391] A renamed object's plural, read once per base for the page.
         if (metaType === 'object') {
-            return withoutStaleObjectPlural(p, item, out, packagedBase, metaTranslateOptions(i18n, locale), pairBundles);
+            return withoutStaleObjectPlural(p, item, out, packagedBase, options, pairBundles);
         }
         return out;
     }));
@@ -4281,7 +4330,7 @@ export async function translateMetaDocument(
                 sources,
                 document as Record<string, unknown>,
                 bundle,
-                metaTranslateOptions(i18n, locale),
+                (packagedBase, view) => metaItemTranslateOptions(i18n, locale, packagedBase, view),
             );
         }
     }
@@ -4299,8 +4348,9 @@ export async function translateMetaDocument(
             ?? (await objectPairRelatedListsBundleOf(p, metaType, document, packagedBase, pairBundles));
     // [#33952] Each patching package's own translations: a patched field slot's second rank.
     const patchBundles = p === undefined ? undefined : await patchTranslationBundlesOf(p, metaType, (document as any)?.name);
+    const options = metaItemTranslateOptions(i18n, locale, packagedBase, document);
     const translated = translateMetadataDocument(metaType, document as any, bundle, {
-        ...metaTranslateOptions(i18n, locale),
+        ...options,
         packagedBase,
         ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
         ...(patchBundles !== undefined ? { patchBundles: patchBundles as any } : {}),
@@ -4310,7 +4360,7 @@ export async function translateMetaDocument(
         // [#30391] A renamed object's plural.
         return withoutStaleObjectPlural(
             p, document as Record<string, unknown>, translated as Record<string, unknown>, packagedBase,
-            metaTranslateOptions(i18n, locale), pairBundles,
+            options, pairBundles,
         );
     }
     return translated;
@@ -4357,7 +4407,7 @@ async function translateMetaViewContainer(
     sources: MetaListTranslationSources,
     container: Record<string, unknown>,
     bundle: unknown,
-    options: ReturnType<typeof metaTranslateOptions>,
+    optionsFor: (packagedBase: unknown, view: unknown) => ResolveOptions,
 ): Promise<Record<string, unknown>> {
     const object = deriveViewContainerObject(container);
     // The registrars file nothing they cannot bind, so no read serves such a container.
@@ -4367,11 +4417,14 @@ async function translateMetaViewContainer(
         import('@objectstack/spec/ui'),
     ]);
     const protocol = await sources.resolveProtocol();
-    const translate = (view: Record<string, unknown>, baseName: unknown): Record<string, unknown> =>
-        translateView(view as any, bundle as any, {
-            ...options,
-            packagedBase: packagedObjectBaseOf(protocol, 'view', baseName),
+    const translate = (view: Record<string, unknown>, baseName: unknown): Record<string, unknown> => {
+        const packagedBase = packagedObjectBaseOf(protocol, 'view', baseName);
+        // [#43800] An expanded view is owned by the package of its container.
+        return translateView(view as any, bundle as any, {
+            ...optionsFor(packagedBase, itemOwnerPackageId(view) === undefined ? container : view),
+            packagedBase,
         }) as unknown as Record<string, unknown>;
+    };
 
     // The container's own strings. The key the registry files it under is its
     // `name` when it carries one (a source registrar refuses a `name` that is

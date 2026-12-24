@@ -135,7 +135,7 @@ import {
   type StudioHeld,
   type StudioRefusal,
 } from './metadataError.js';
-import { refusedRules, refusedSaveOf, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
+import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
@@ -192,6 +192,7 @@ import {
   BaseFieldDisplayPatchContext,
 } from './StudioCustomizeControls.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import {
   FieldDisplayTranslationContext,
   useFieldDisplayTranslationBuffer,
@@ -669,6 +670,17 @@ export function DataPillar({
   // Each load and each save's re-read replaces both; the later one wins.
   const [objVerdict, setObjVerdict] = React.useState<ServerDiagnostics | undefined>(undefined);
   const [objVerdictBody, setObjVerdictBody] = React.useState<unknown>(undefined);
+  // objectstack#44267 — and the buffer that load installed, to see what was
+  // edited since; the panel is handed the verdict with every rule at its position.
+  const [objVerdictLoaded, setObjVerdictLoaded] = React.useState<Record<string, unknown> | null>(null);
+  const draftStanding = React.useMemo(
+    () => standingDraftVerdict(objVerdict, objVerdictBody, objVerdictLoaded, objDraft),
+    [objVerdict, objVerdictBody, objVerdictLoaded, objDraft],
+  );
+  // objectstack#42818 — a refused Save's own findings come first: they judged
+  // what is on the page. objectstack#39471 — the object's served verdict is on
+  // its served rules, not the extension's, so an extension is handed none.
+  const rulesStanding = refusalStanding ?? (pairRules ? null : draftStanding);
   const objVerdictSeq = React.useRef(0);
   // Either source closes the door: a malformed field formula and a malformed
   // rule guard are both unsaveable, and neither excuses the other.
@@ -785,6 +797,7 @@ export function DataPillar({
       objVerdictSeq.current += 1;
       setObjVerdict(undefined);
       setObjVerdictBody(undefined);
+      setObjVerdictLoaded(null);
       setObjRefused(null);
       setDirty(false);
     };
@@ -857,6 +870,7 @@ export function DataPillar({
         const draftVerdict = draftEnvelopeDiagnostics(draftRead.answer);
         setObjVerdict(editedItemDiagnostics({ hasDraft: !!draftBody, draftDiagnostics: draftVerdict, layered: lay }));
         setObjVerdictBody(draftBody && draftVerdict ? draftBody : lay.effective);
+        setObjVerdictLoaded(authored.body);
         setObjDraftFor(`object:${current.name}`);
         // objectstack#36904 — the header's label, icon and colour: the draft
         // when there is one (a draft-only object's own label, objectui#11843),
@@ -2051,7 +2065,7 @@ export function DataPillar({
           </AlertDialogHeader>
           <ul className="max-h-64 space-y-1 overflow-auto text-sm">
             {destructive?.findings.map((f, i) => (
-              <li key={i} className="border-l-2 border-amber-500 pl-2">
+              <li key={i} className="border-s-2 border-amber-500 ps-2">
                 {f.message}
               </li>
             ))}
@@ -2067,7 +2081,7 @@ export function DataPillar({
                 if (!destructive) return;
                 setDestructive(null);
                 const label = current?.label || destructive.name;
-                void doSave(destructive).then((result) => {
+                void withAdvisoriesHeldPerItem(() => doSave(destructive)).then((result) => {
                   if (result.kind === 'saved') toast.success(tFormat('engine.studio.save.done', locale, { items: label }));
                 });
               }}
@@ -2315,12 +2329,8 @@ export function DataPillar({
                   <span className="font-mono text-xs">{current.name}</span>
                 </div>
               ) : viewMode === 'rules' ? (
-                // objectstack#39471 — the object's served verdict indexes its
-                // served rules, not the extension's, so none is handed down there.
-                // objectstack#42818 — a refused Save's own findings come first: they
-                // judged what is on the page, on either mount.
-                <DraftVerdictContext.Provider value={refusalStanding?.verdict ?? (pairRules ? undefined : objVerdict)}>
-                  <DraftVerdictBodyContext.Provider value={refusalStanding?.judged ?? (pairRules ? undefined : objVerdictBody)}>
+                <DraftVerdictContext.Provider value={rulesStanding?.verdict}>
+                  <DraftVerdictBodyContext.Provider value={rulesStanding?.judged}>
                     <ObjectValidationsPanel
                       draft={pairRules ? pairRules.draft : objDraft}
                       onPatch={pairRules ? pairRules.onPatch : onPatch}
