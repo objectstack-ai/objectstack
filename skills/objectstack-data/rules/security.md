@@ -19,11 +19,10 @@ export const salesUser = definePermissionSet({
 
 - `permissionSets:` is **refused at load** (`Unrecognized key(s) on this stack definition`, naming the key).
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
-  `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) decide
-  whether the caller can use the object. Record scope:
-  `viewAllRecords` / `modifyAllRecords` (bypass sharing) widen which records the
-  caller reaches; from v19 they open no field (use `viewAllFields`). Fields: § Field
-  visibility.
+  `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) open the
+  object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
+  sharing and widen the records reached; from v19 they open no field (use
+  `viewAllFields`). Fields: § Field visibility.
 - `allowDelete` removes only rows the caller owns, on `private`, `public_read` and
   `public_read_write`: ⚠️ not a creator who no longer owns it; no `edit` share widens it.
   `{ allowRead: true, allowDelete: true, writeScope: 'org' }` or `modifyAllRecords: true`
@@ -47,7 +46,7 @@ export const salesUser = definePermissionSet({
 
 ## Assigning a permission set to a user
 
-Declaring a set grants nobody anything: an assignment is **data**, a
+A declared set grants nobody: an assignment is **data**, a
 **`sys_user_permission_set`** row with `user_id`, `permission_set` (the set's
 machine **`name`**), a future `valid_until`, a `reason`, optional `valid_from`
 (half-open window) and `organization_id` (`null` = every org context). The gate
@@ -65,23 +64,26 @@ it is refused `409 RESOURCE_CONFLICT`, naming each holder.
 Only a tenant admin, or a delegated `adminScope` with `manageAssignments`
 for that set and user, may grant; CRUD bits on the table do not.
 
-**Grant looks inert?** Check in order: the set is switched off; the window has
+**Grant looks inert?** Check in order: the set switched off; the window
 passed; `organization_id` mismatch; then explain (step 3 below).
 
 ## Built from a description? Check every position's writes
 
-The commonest build miss is a position refused a write the description gives it.
-After writing the sets, in order:
+Refused writes: the commonest build miss. After writing the sets, in order:
 
-1. List each position's writes from the description: object and verb.
+1. List each position's writes from the description: object, verb, and whose rows:
+   its own or others' ("organization-wide", "every order").
 2. Find each in a set it names, or the `isDefault` one:
    `allowCreate` / `allowEdit` / `allowDelete` beside `allowRead`. Missing ⇒ add it,
-   unless only a `runAs: 'system'` flow makes that write.
-3. Once published, for a user holding each position, ask per verb
+   unless only a `runAs: 'system'` flow makes that write. Others' rows on `private` /
+   `public_read` take `writeScope: 'org'` beside `allowEdit`: ⛔ never for a
+   position kept to its own or its team's rows. A `controlled_by_parent` detail takes
+   its own verbs, none from its master, and that `writeScope` on the master.
+3. Once published, ask per position holder and verb
    `GET /api/v1/security/explain?object=&operation=&userId=` (`create`, `update`,
-   `delete`): it answers from the enforcing code path, and `allowed: false` names the
-   layer that `denies`. That is the object; for `update` / `delete` add `&recordId=` of a
-   row another user owns and read `record.visible` (sharing, `writeScope`). Explaining
+   `delete`): it answers from the enforcing code path; `allowed: false` names the
+   layer that `denies`. That is the object: for `update` / `delete` add `&recordId=` of
+   another user's row and read `record.visible` (sharing, `writeScope`). Explaining
    another user takes `manage_users`, administering one of their organizations, or a
    delegated `adminScope` covering them.
 
@@ -134,8 +136,8 @@ definePermissionSet({ name: 'crm_own_rows', objects: {}, rowLevelSecurity: [
 ] });
 ```
 
-A `check` over a field the request never names refuses a plain create ("add a
-task" answers 403). Give the tying field a default the check admits:
+A `check` over a field the request omits refuses a plain create ("add a task"
+answers 403). Give that field a default the check admits:
 `defaultValue: 'current_user'` fills an omitted `user` field before `check` is
 judged, so `own_tasks` admits a create naming no assignee.
 
@@ -146,13 +148,13 @@ traversal or subqueries: a compile error (ADR-0055), never dropped.
 
 | Placeholder | Resolves to |
 |:-|:-|
-| `current_user.id` | the caller's user id (ownership) |
-| `current_user.email` | the caller's email (ADR-0056) |
-| `current_user.organization_id` | the caller's tenant |
+| `current_user.id` | caller's user id (ownership) |
+| `current_user.email` | caller's email (ADR-0056) |
+| `current_user.organization_id` | caller's tenant |
 | `current_user.org_user_ids` | ids of users in the same org |
-| `current_user.positions` | the caller's positions (ADR-0090 D3) |
-| `current_user.queues` | the ownership queues the caller sits in (ADR-0142 D3) |
-| `current_user.KEY` | the set an object's `membershipKeys.KEY` declares |
+| `current_user.positions` | caller's positions (ADR-0090 D3) |
+| `current_user.queues` | ownership queues the caller sits in (ADR-0142 D3) |
+| `current_user.KEY` | set an object's `membershipKeys.KEY` declares |
 
 - ⚠️ A `select` policy only narrows the rows `sharingModel` gives: on
   `private`, a caller's own and shared rows. For others' rows choose
@@ -207,7 +209,7 @@ The person is a record: roster `employee` declares
   a parent's owner, parent optional → an optional master (relationships.md);
   one record, once → a sharing rule or a manual share; a team's records → a
   sharing rule whose `sharedWith: { type: 'queue', value: '<queue name>' }`
-  reaches an ownership queue's members (§ Ownership queues below).
+  reaches an ownership queue's members (§ Ownership queues).
 - A package's rule reads `value` as its package's queue, else the one
   holder in its declared `dependencies` closure plus `sys`, else (none
   declares it) an org's `sys_queue` row. Else it grants no one new, warned
@@ -240,8 +242,8 @@ The person is a record: roster `employee` declares
 
 ## Field visibility and `viewAllFields`
 
-Fields are visible by default: a field no set names follows the object grant,
-and across sets the most permissive answer wins. Write only exceptions:
+Fields are visible by default: a field no set names follows the object grant;
+across sets the most permissive wins. Write only exceptions:
 
 - **Ordinary:** nothing.
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
@@ -250,7 +252,7 @@ and across sets the most permissive answer wins. Write only exceptions:
 - **High-sensitivity** (salary, ID numbers): `requiredPermissions` on the
   field (§ Sensitive fields).
 
-"Reads every field" is `viewAllFields: true` on the object entry
+"Reads every field" is `viewAllFields: true`
 (`crm_account: { allowRead: true, viewAllFields: true }`), for admin-like sets:
 
 - A read vote on every field, later ones included; never an edit vote.
@@ -320,7 +322,7 @@ none:
   business RLS. A row with **null or absent** `organization_id`
   is **denied**.
   Under `single` the wall is inert.
-- The `viewAllRecords` superuser bit is **posture-gated and wall-blind**: it
+- The `viewAllRecords` superuser bit
   short-circuits **business RLS only**, on objects whose posture allows it
   (`access.default: 'private'`, `tenancy: { enabled: false }`, or a
   better-auth-managed identity table), and never crosses the Layer 0 wall —
@@ -335,13 +337,12 @@ none:
 > false }` alone switches the wall off for **every** caller, so any set with a
 > wildcard (`'*'`) read grant — the shipped `viewer_readonly`; not
 > `member_default`, which is explicit-allow — reads every row env-wide. `requiredPermissions` alone leaves a
-> tenant object whose untagged rows the wall denies to everyone (above). Posture model: ADR-0066.
+> tenant object whose untagged rows the wall denies to everyone. Posture model: ADR-0066.
 
 ## An installed app's access is adjusted in Setup, in place
 
-An administrator changes three things an installed app ships without copying
-them: an object's default visibility, a permission set's cells, the sets a
-position gives. Each is stored as a difference in the app's `.custom` pair, and
+An administrator changes three things an installed app ships, below,
+without copying them. Each is stored as a difference in the app's `.custom` pair;
 upgrades keep reaching the rest. Explain a stored one when asked; ⛔ never
 save, draft, delete or package one (the metadata requests and the pair's
 install refuse, naming Setup), never clone a set or copy a position or object
@@ -379,8 +380,8 @@ naming nothing; a **field deny added** to a shipped set is missing from every
 clone. Keep shipped names stable; else the release notes say
 what changed and what an administrator re-checks.
 
-**Renaming a position:** declare `renamedFrom: ['old_name']` on the renamed
-position, never delete and re-add (holders lose its sets). At boot its
+**Renaming a position:** declare `renamedFrom: ['old_name']` on it,
+never delete and re-add (holders lose its sets). At boot its
 holders (`sys_user_position`) move to the new name in every organization,
 idempotently. Only holders: no other reference to the old name is rewritten,
 Setup-authored ones included. Re-point your own source naming the old one: a
@@ -393,7 +394,7 @@ switched off, or a disabled claimant.
 ## Access depth — `readScope` / `writeScope`
 
 Beyond `SKILL.md` § Access depth: a scope widens the owner match
-(ADR-0057 D1): it resolves at request time into an `owner_id IN (…)` set and
+(ADR-0057 D1), resolving at request time into an `owner_id IN (…)` set and
 AND-injects like RLS. Open-core boundary ADR-0016: the plugin goes in
 `plugins[]`, and `defineStack` errors unless the stack declares
 `requires: ['hierarchy-security']`. The CLI only advises on a
@@ -404,9 +405,9 @@ missing or unwired plugin: `os validate` warns, `os verify --json` lists it in
 
 Every `ownership: 'user'` object carries a platform-injected `queue` column
 beside `owner_id` (an object declaring its own `queue` field is refused). A
-record **sits in** a queue when `owner_id` is empty and `queue` names it: the
-queue's members read and edit it (rows widen, verbs never: no delete). Declare
-the queue on the stack; a declared queue's members are positions only, an
+record **sits in** a queue when `owner_id` is empty and `queue` names it: its
+members read and edit it (rows widen, verbs never: no delete). Declare
+the queue on the stack: its declared members are positions only; an
 organization adds users and teams through `sys_queue_member` rows:
 
 <!-- os:check -->
