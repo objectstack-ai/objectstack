@@ -56,16 +56,17 @@ const hook = (name: string, object: string, who: string) => ({
   name, label: name, object, events: ['afterInsert'], runAs: 'system',
   body: js(`if (ctx.input.title) await ctx.api.object(ctx.input.title).insert({ who: '${who}' });`),
 });
-const flow = (name: string, step: Record<string, unknown>) => ({
+const flow = (name: string, ...steps: ReadonlyArray<Record<string, unknown>>) => ({
   // `screen`: a flow a person starts by name.
   name, label: name, type: 'screen', status: 'active', runAs: 'system',
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
-    { id: 'step', label: 'Step', ...step },
+    ...steps.map((step, i) => ({ id: `step${i}`, label: `Step ${i}`, ...step })),
     { id: 'end', type: 'end', label: 'End' },
   ],
-  edges: [{ id: 'e0', source: 'start', target: 'step' }, { id: 'e1', source: 'step', target: 'end' }],
+  edges: ['start', ...steps.map((_step, i) => `step${i}`)].map((source, i) => ({ id: `e${i}`, source, target: i < steps.length ? `step${i}` : 'end' })),
 });
+const ask = { type: 'screen', config: { title: 'Ask', fields: [{ name: 'comment', label: 'Comment', type: 'text' }] } };
 const create = (objectName: string, who: string) => ({ type: 'create_record', config: { objectName, fields: { who } } });
 
 /**
@@ -79,11 +80,14 @@ function pack(ns: Ns) {
       id: idOf(ns), name: ns, namespace: ns, version: '1.0.0', type: 'app',
       ...(ns === 'ownla' ? { dependencies: { [idOf('ownlb')]: '*' } } : {}),
       objects: [
-        ...['entry', 'open', 'nested_own', 'nested_other', 'sub_own', 'sub_other'].map((name) => ledger(`${ns}_${name}`)),
+        ...['entry', 'open', 'nested_own', 'nested_other', 'sub_own', 'sub_other', 'resumed'].map((name) => ledger(`${ns}_${name}`)),
         doc(`${ns}_doc`),
       ],
       actions: [
         ...targets.map((to) => action(`${ns}_post_${to}`, `${ns}_doc`, insertInto(`${to}_entry`, `${ns}-action`))),
+        ...['update', 'delete'].map((verb) => action(`${ns}_${verb}_own`, `${ns}_doc`,
+          `const [row] = await ctx.api.object('${ns}_entry').find({}); `
+          + `await ctx.api.object('${ns}_entry').${verb}(${verb === 'update' ? "{ who: 'changed' }, " : ''}{ where: { id: row.id } });`)),
         action(`${ns}_audit`, `${ns}_doc`, `await ctx.api.object('sys_audit_log').insert({ action: 'create', object_name: '${ns}_doc' });`),
         // Each sets off the other package's hook, and writes no ledger itself.
         ...[`${other(ns)}_nested_own`, `${ns}_nested_other`].map((into) => action(`${ns}_touch_${into}`, `${ns}_doc`,
@@ -99,7 +103,10 @@ function pack(ns: Ns) {
         // ownla depends on ownlb, so its flows may call ownlb's.
         ...(ns === 'ownlb'
           ? ['ownlb_sub_own', 'ownla_sub_other'].map((into) => flow(`ownlb_into_${into}`, create(into, 'ownlb-flow')))
-          : ['ownlb_sub_own', 'ownla_sub_other'].map((into) => flow(`ownla_call_${into}`, { type: 'subflow', config: { flowName: `ownlb_into_${into}` } }))),
+          : [
+              ...['ownlb_sub_own', 'ownla_sub_other'].map((into) => flow(`ownla_call_${into}`, { type: 'subflow', config: { flowName: `ownlb_into_${into}` } })),
+              ...['ownla_resumed', 'ownlb_resumed'].map((into) => flow(`ownla_ask_${into}`, ask, create(into, 'ownla-flow'))),
+            ]),
       ],
     },
   };
@@ -156,12 +163,14 @@ describe('an app inserts into its own append-only object', () => {
   /** Runs `act`, waits for its row, and answers the row and the kinds of body the notice named for `object`. */
   async function post(act: () => Promise<unknown>, object: string, who: string): Promise<{ row: any; told: string[] }> {
     warned = [];
+    const before = new Set((await rows(object, { who })).map((row) => row.id));
+    const added = async () => (await rows(object, { who })).filter((row) => !before.has(row.id));
     await act();
-    await expect.poll(async () => (await rows(object, { who })).length, { timeout: 10_000 }).toBe(1);
+    await expect.poll(async () => (await added()).length, { timeout: 10_000 }).toBe(1);
     const told = warned
       .filter((line) => line.includes(`Deprecated: inserting into '${object}' from `))
       .map((line) => /from (?:a|an) (\w+)/.exec(line)![1]!);
-    return { row: (await rows(object, { who }))[0], told };
+    return { row: (await added())[0], told };
   }
 
   /** How each kind of body is started, and the word the notice names it by. */
@@ -197,6 +206,25 @@ describe('an app inserts into its own append-only object', () => {
     const call = (into: string) => () => send('POST', `/automation/ownla_call_${into}/trigger`, {});
     expect((await post(call('ownlb_sub_own'), 'ownlb_sub_own', 'ownlb-flow')).told).toEqual([]);
     expect((await post(call('ownla_sub_other'), 'ownla_sub_other', 'ownlb-flow')).told).toEqual(['flow']);
+  }, 60_000);
+
+  it('a flow that waited is still its package\'s when it goes on, in this process and after a restart', async () => {
+    const start = async (into: string): Promise<string> => (await send('POST', `/automation/ownla_ask_${into}/trigger`, {})).data.runId;
+    const goOn = (into: string, runId: string) => () => send('POST', `/automation/ownla_ask_${into}/runs/${runId}/resume`, { inputs: { comment: 'go on' } });
+    const waits = await start('ownla_resumed');
+    expect((await post(goOn('ownla_resumed', await start('ownla_resumed')), 'ownla_resumed', 'ownla-flow')).told).toEqual([]);
+    expect((await post(goOn('ownlb_resumed', await start('ownlb_resumed')), 'ownlb_resumed', 'ownla-flow')).told).toEqual(['flow']);
+    await boot();
+    expect((await post(goOn('ownla_resumed', waits), 'ownla_resumed', 'ownla-flow')).told).toEqual([]);
+  }, 120_000);
+
+  it.each(['update', 'delete'])("the owner's own %s of a ledger row is refused, and the row stays as it was", async (verb) => {
+    const before = await rows('ownla_entry', {});
+    expect(before.length).toBeGreaterThan(0);
+    const res = await stack.apiAs(admin, 'POST', `/actions/ownla_doc/ownla_${verb}_own`, {});
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("added by the object's owner and never changed or deleted afterwards");
+    expect(await rows('ownla_entry', {})).toEqual(before);
   }, 60_000);
 
   /**

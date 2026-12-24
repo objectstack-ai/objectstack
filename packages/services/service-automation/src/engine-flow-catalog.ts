@@ -470,7 +470,7 @@ export class FlowCatalogModule {
         if (checksum !== undefined) this.flowChecksums.set(parsed, checksum);
         this.flowSlots.noteBody(key, checksum);
         this.flowArms.set(parsed, arm);
-        noteFlowBodyOwner(parsed, () => this.readSlots().flowBodyOwner(name, arm));
+        noteFlowBodyOwner(parsed, name, arm, this.readSlots);
         // [#39282] What an at-rest arming loaded the body past, keyed by the
         // parsed body as its arm is, so a replaced or withdrawn body takes its
         // findings with it; {@link getFlowRegistration} serves them. Said once

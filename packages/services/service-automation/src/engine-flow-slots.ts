@@ -26,7 +26,7 @@ import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
 import type { RegistrationCheckRefusal } from './flow-registration-checks.js';
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
-import { packageScopedRefusalMessage, PackageScopedNameRefusedError, shippedByPackage, storedInEnvironment, type AppAutomationOwner } from '@objectstack/core';
+import { packageScopedRefusalMessage, PackageScopedNameRefusedError } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { FlowSlotTable, isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
 import type {
@@ -467,30 +467,12 @@ export class FlowSlotsModule {
         const armed = this.flows.get(key);
         const arm = armed && this.flowArms.get(armed);
         const packageId = arm?.source === 'runtime' ? arm.holder ?? arm.packageId : undefined;
-        return packageId && this.holdsStoredFlow(this.flowSlotName(key), packageId) ? packageId : null;
-    }
-
-    /** Does the registry hold a STORED flow `name` of package `packageId` (`null`: of the environment, in no package)? */
-    private holdsStoredFlow(name: string, packageId: string | null): boolean {
-        if (packageId !== null && this.packagedFlowSlotOwner(name, packageId) !== undefined) return false;
+        if (!packageId) return null;
+        const name = this.flowSlotName(key);
+        if (this.packagedFlowSlotOwner(name, packageId) !== undefined) return null;
         const held = this.durableFlowHolder(name);
         const holders = held?.status === 'resolved' ? [held.holder] : held?.status === 'refused' ? held.candidates : [];
-        return holders.some((holder) =>
-            packageId === null ? holder.kind === 'environment' : holder.kind === 'package' && holder.packageId === packageId);
-    }
-
-    /**
-     * Whose flow a body armed under `name` from `arm` is, for what a run of it
-     * writes (`./flow-body-owner.ts`): the package that ships it, the pair a
-     * declared override is stored in, or the stored flow's package or the
-     * environment, as the registry holds it. `undefined` for a flow registered
-     * in code with no source: nothing says whose it is.
-     */
-    flowBodyOwner(name: string, arm: FlowContender): AppAutomationOwner | undefined {
-        if (arm.source === 'package') return shippedByPackage(arm.packageId);
-        if (arm.source === 'override') return arm.packageId ? storedInEnvironment(arm.packageId) : undefined;
-        const packageId = arm.holder ?? arm.packageId ?? null;
-        return this.holdsStoredFlow(name, packageId) ? storedInEnvironment(packageId) : undefined;
+        return holders.some((holder) => holder.kind === 'package' && holder.packageId === packageId) ? packageId : null;
     }
 
     /**
