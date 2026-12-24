@@ -1363,7 +1363,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // resubmitted round stays `returned`).
       const latest = approval[approval.length - 1] ?? row;
       // A newer approval took the record as this one was about to open a
-      // further request: its run is ended, and nothing of the record is written.
+      // further request: its run is ended, and the record's status is not written.
       if (isStopped(latest) && approval.some(isMarked)) {
         return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs) ? 'abandoned' : 'in_progress';
       }
@@ -2640,6 +2640,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actionRow: (request, action) => this.display.actionRow(request, action as any) as Promise<any>,
       clearApprovers: (request, now) => this.syncApproverIndex(String(request.id), [], request.organization_id ?? null, now),
       clearMarks: (requests) => this.clearMarks(requests),
+      putBackValues: async (request) => {
+        const { open } = await this.leftToOtherApprovals(request);
+        // Submitted again and closed since: put back as a recall from its revise window puts it back.
+        const revised = storedHeldReadings(request)?.send_back_reading !== undefined;
+        await this.noticeRefusedRestore(request, await this.restoreUnlessOpen(
+          open, { request: revised ? { ...request, status: 'returned' } : request, movedTest: !revised, actorId: null }, requestAgentChain(request),
+        ));
+      },
       tell: async (request) => {
         const admins = await this.holders.organizationAdministrators(request.organization_id ?? null);
         if ('failure' in admins) {
@@ -6206,7 +6214,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       object: String(raw.object_name), recordId: String(raw.record_id), rootRunId: raw.root_run_id, runId: raw.flow_run_id,
       statusField: parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any).approvalStatusField,
     });
-    if (newer) throw new NewerApprovalDecidedError(raw, newer, context && this.display.readerLabels(context)?.sentence);
+    if (newer) throw new NewerApprovalDecidedError(raw, context && this.display.readerLabels(context)?.sentence);
   }
 
   // ── Thread interactions (no flow movement) ───────────────────

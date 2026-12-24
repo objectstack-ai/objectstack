@@ -149,6 +149,14 @@ const FLOWS = [
     edge('second', 'after', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' }, edge('after', 'end'),
     ...(fault ? [edge('second', 'failed', undefined, 'fault')] : []), edge('failed', 'end'),
   ])),
+  // Its second step names nobody who could decide, and passes by itself.
+  flow('slow_before_passing', [
+    step('first', 'approval_status'), { id: 'slow', type: 'slow', label: 'Slow' },
+    step('second', 'approval_status', { approvers: [{ type: 'position', value: 'held_by_nobody' }], onEmptyApprovers: 'auto_approve' }), { id: 'after', type: 'passed', label: 'After' },
+  ], [
+    edge('start', 'first'), edge('first', 'slow', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('slow', 'second'),
+    edge('second', 'after', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' }, edge('after', 'end'),
+  ]),
   flow('calls_slow_between', [{ id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'slow_between' } }, { id: 'after', type: 'passed', label: 'After' }], [
     edge('start', 'call'), edge('call', 'after'), edge('after', 'end'),
   ]),
@@ -1558,11 +1566,11 @@ describe('an approval does not open a further request once a newer approval was 
     };
     return restore;
   }
-  /** Run `fn`, and leave what it stops to the reconciler: the approval that opened on the record first is judged by no door. */
-  async function withoutDoorOf<T>(fn: () => Promise<T>): Promise<T> {
+  /** Run `fn`, and leave what it stops to the reconciler: the first `count` approvals on the record are judged by no door. */
+  async function withoutDoorOf<T>(fn: () => Promise<T>, count = 1): Promise<T> {
     const judge = (svc as any).judgeApproval;
     (svc as any).judgeApproval = async (request: any, ...rest: unknown[]) =>
-      (String(request.id) === String((await requestsOn(String(request.record_id)))[0].id) ? 'undetermined' : judge.call(svc, request, ...rest));
+      ((await requestsOn(String(request.record_id))).slice(0, count).some((r) => String(r.id) === String(request.id)) ? 'undetermined' : judge.call(svc, request, ...rest));
     try { return await fn(); } finally { (svc as any).judgeApproval = judge; }
   }
   async function unreadable<T>(on: string, act: () => Promise<T>): Promise<T> {
@@ -1574,6 +1582,8 @@ describe('an approval does not open a further request once a newer approval was 
   const statuses = async (id: string) => (await requestsOn(id)).map((r) => r.status);
   const linesOf = async (request: string) =>
     (await ql.find('sys_approval_action', { where: { request_id: request }, context: SYS }) as any[]).map((a) => String(a.comment ?? ''));
+  /** The put-backs on the timeline of `request`. */
+  const putBacks = async (request: string) => ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYS }) as Promise<any[]>;
   const toldOf = (request: string) => notices.filter((n) => n.dedupKey === `approval-abandoned-${request}`);
   const runStatus = async (runId: string) => (await automation.getRun(runId))?.status;
   /** An approval sent back at 500, and a newer one at 900 decided since. */
@@ -1734,18 +1744,18 @@ describe('an approval does not open a further request once a newer approval was 
       expect(await statuses(id)).toEqual(['returned', 'approved']);
     });
 
-    it('that was taken before the newer approval was decided opens no request, and its request is closed', async () => {
+    it.each([['approve', 'approved', 900], ['reject', 'rejected', 100]] as const)('that was taken before the newer approval was decided (%s) opens no request, and its request is closed', async (decision, status, values) => {
       const id = await record(object);
       await approved('slow_on_resubmit', object, id, 500, null);
       await sendBack(await requestOf(id, 'pending'));
       const [older] = await requestsOn(id);
-      meanwhile = async () => { meanwhile = async () => undefined; await approved('one_step', object, id, 900); };
+      meanwhile = async () => { meanwhile = async () => undefined; await approved('one_step', object, id, 900, decision); };
 
       const answer = await resubmit(older);
 
       expect(answer.request.status).toBe('recalled');
-      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'approved', amount: 900 });
-      expect(await statuses(id)).toEqual(['recalled', 'approved']);
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: status, amount: values });
+      expect(await statuses(id)).toEqual(['recalled', status]);
       expect((await linesOf(older.id)).filter((line) => line.includes('a newer approval was decided on the record'))).toHaveLength(1);
       expect(toldOf(older.id)).toHaveLength(1);
       expect(await runStatus(older.flow_run_id)).toBe('cancelled');
@@ -1756,20 +1766,20 @@ describe('an approval does not open a further request once a newer approval was 
   describe('a later step', () => {
     const newerDecided = (id: string, decision: 'approve' | 'reject' = 'approve', on = object) => () => approved('one_step', on, id, 900, decision);
 
-    it.each(DECISIONS)('opens no request where the newer approval was decided with %s: the run is cancelled, and its request says why', async (decision, status) => {
+    // What no approval approved goes back, as where any approval ends without approving (ADR-0019 R1, R8).
+    it.each([['approve', 'approved', 900], ['reject', 'rejected', 100]] as const)('opens no request where the newer approval was decided with %s: the run is cancelled, and its request says why', async (decision, status, values) => {
       const id = await record(object);
       passed.length = 0;
-      let taken: any;
 
-      const first = await betweenSteps(object, id, async () => { await newerDecided(id, decision)(); taken = await recordOf(object, id); });
+      const first = await betweenSteps(object, id, newerDecided(id, decision));
 
-      expect(taken.approval_status).toBe(status);
-      expect(await recordOf(object, id)).toEqual(taken);
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: status, amount: values });
+      expect(await putBacks(first.id)).toHaveLength(decision === 'reject' ? 1 : 0);
       expect(await statuses(id)).toEqual(['approved', status]);
       expect(await runStatus(first.flow_run_id)).toBe('cancelled');
       const lines = (await linesOf(first.id)).filter((line) => line.includes('a newer approval was decided on the record'));
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain('What was already done stays done.');
+      expect(lines[0]).toContain('The status of the record was left as it is. What the flow already did stays done.');
       expect(toldOf(first.id)).toHaveLength(1);
       expect([...toldOf(first.id)[0].audience].sort()).toEqual(['boss', 'owner']);
       expect(await marks(id)).not.toContain(true);
@@ -1777,6 +1787,70 @@ describe('an approval does not open a further request once a newer approval was 
 
       expect(await judged()).toEqual({});
       expect(toldOf(first.id)).toHaveLength(1);
+      expect(await putBacks(first.id)).toHaveLength(decision === 'reject' ? 1 : 0);
+    });
+
+    it.each([[false, 'completed', ['after null']], [true, 'cancelled', []]] as const)('that would pass by itself is a step: beside a newer approval (%s) its run is %s', async (beside, status, after) => {
+      const id = await record(object);
+      passed.length = 0;
+
+      const first = await betweenSteps(object, id, beside ? newerDecided(id) : async () => undefined, 'slow_before_passing');
+
+      expect(await runStatus(first.flow_run_id)).toBe(status);
+      expect(passed).toEqual(after);
+      expect(await statuses(id)).toEqual(beside ? ['approved', 'approved'] : ['approved']);
+    });
+
+    it('leaves the values to another approval that is still open, and they go back where that one ends', async () => {
+      const id = await record(object);
+
+      const first = await betweenSteps(object, id, async () => { await newerDecided(id, 'reject')(); await approved('one_step_no_field', object, id, 1200, null); });
+
+      expect(await runStatus(first.flow_run_id)).toBe('cancelled');
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 1200 });
+      await svc.decide((await requestOf(id, 'pending')).id, { decision: 'reject', actorId: 'ann', comment: 'no' }, as('ann'));
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
+    });
+
+    it('keeps a value that somebody else has written since', async () => {
+      const id = await record(object);
+
+      const first = await betweenSteps(object, id, async () => { await newerDecided(id, 'reject')(); await ql.update(object, { id, amount: 700 }, { context: SYS }); });
+
+      expect(await runStatus(first.flow_run_id)).toBe('cancelled');
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 700 });
+      expect(await marks(id)).not.toContain(true);
+    });
+
+    it('puts the values back once, where the process stopped after that', async () => {
+      const id = await record(object);
+      const first = await withoutDoorOf(() => betweenSteps(object, id, newerDecided(id, 'reject')));
+      const { runs } = svc as any;
+      const cancel = runs.cancelRunsOfVoidedRequest;
+      runs.cancelRunsOfVoidedRequest = async () => { throw new Error('the process stopped'); };
+      try { await svc.reconcileMarkedApprovals(); } finally { runs.cancelRunsOfVoidedRequest = cancel; }
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 100 });
+      expect(await marks(id)).toEqual([true, false]);
+      await ql.update(object, { id, amount: 500 }, { context: SYS });
+
+      expect(await judged()).toEqual({ abandoned: 1 });
+
+      expect(await recordOf(object, id)).toMatchObject({ approval_status: 'rejected', amount: 500 });
+      expect(await putBacks(first.id)).toHaveLength(1);
+      expect(await runStatus(first.flow_run_id)).toBe('cancelled');
+    });
+
+    it('is put back before an older outcome on another status field is judged', async () => {
+      const id = await record('crm_bill');
+      await withoutDoor(() => approved('one_step_other_field', 'crm_bill', id, 300));
+      await withoutDoorOf(() => betweenSteps('crm_bill', id, newerDecided(id, 'reject', 'crm_bill')), 2);
+      const [oldest, stopped] = await requestsOn(id);
+      expect(await recordOf('crm_bill', id)).toMatchObject({ approval_status: 'rejected', other_status: 'pending', amount: 500 });
+
+      expect(await (svc as any).judgeApproval(oldest, 'a door')).toBe('in_progress');
+      await (svc as any).judgeApprovalAfterDoor(stopped, 'a door');
+
+      expect(await recordOf('crm_bill', id)).toMatchObject({ approval_status: 'rejected', other_status: 'approved', amount: 300 });
     });
 
     it('that is refused does not go on along a `fault` edge', async () => {

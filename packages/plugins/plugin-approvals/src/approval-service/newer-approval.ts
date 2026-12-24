@@ -51,8 +51,6 @@ export interface ApprovalOnRecord {
 export interface NewerApproval {
   /** Its newest request. */
   request: string;
-  /** What that request was decided with. */
-  status: string;
 }
 
 /**
@@ -129,7 +127,7 @@ export async function newerApprovalOnRecord(
     if (!wasDecided(a, field, closed, held) || !(timeOf(a.requests[0].created_at) > openedAt)) continue;
     // Where the record has more requests than one read takes, its first one may be missing.
     if (partial && !(timeOf(await firstOpenedAt(host, a.requests[0])) > openedAt)) continue;
-    return { request: String(a.newest.id), status: String(a.newest.status) };
+    return { request: String(a.newest.id) };
   }
   return undefined;
 }
@@ -149,11 +147,10 @@ async function firstOpenedAt(host: OverlapHost, request: Row): Promise<unknown> 
 export class NewerApprovalDecidedError extends Error {
   readonly userMessage: string;
 
-  constructor(request: { object_name?: unknown; record_id?: unknown }, newer: NewerApproval, render?: ApprovalSentenceRender) {
+  constructor(request: { object_name?: unknown; record_id?: unknown }, render?: ApprovalSentenceRender) {
     super(
-      `INVALID_STATE: a newer approval was decided on ${String(request.object_name)}/${String(request.record_id)} (request `
-      + `'${newer.request}', ${newer.status}), so this one opens no further request. Nothing was recorded. Recall the request to `
-      + 'end its approval: the status of the record stays with the newer one.',
+      `INVALID_STATE: a newer approval was decided on ${String(request.object_name)}/${String(request.record_id)}, so this one opens no further `
+      + 'request. Nothing was recorded. Recall the request to end its approval.',
     );
     this.name = 'NewerApprovalDecidedError';
     this.userMessage = (render ? render(approvalMessageKey('approvalResubmitRefusedNewerDecided'), {}) : undefined)

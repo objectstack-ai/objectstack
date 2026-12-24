@@ -11,16 +11,19 @@
  *     a pause no door resumes, so that no edge of the step is followed: no
  *     `reject` branch, no `fault` edge.
  *  2. **Once the run is parked** ({@link settleStoppedApproval}), by the door
- *     that moved it, or by the reconciler where none did: the run is cancelled
- *     with the runs that wait on it, a batch above them goes on, the request
- *     says why, its submitter and the organization's administrators are told,
- *     and the marks go.
+ *     that moved it, or by the reconciler where none did: the values this
+ *     approval changed are put back, the run is cancelled with the runs that
+ *     wait on it, a batch above them goes on, the request says why, its
+ *     submitter and the organization's administrators are told, and the marks go.
  *
- * Each part of the second step can be made again: a cancelled run is not
- * parked, the line has an id of its own, and the notice has one key. The marks
- * go last, so what a process left is finished by the next judgement.
+ * Each part of the second step can be made again: the put-back is noted, a
+ * cancelled run is not parked, the line has an id of its own, and the notice
+ * has one key. The marks go last, so what a process left is finished by the
+ * next judgement.
  *
- * The record is not written: its status and its values are the newer approval's.
+ * The status field is not written: it is the newer approval's. The values go
+ * back as where any approval ends without approving (ADR-0019 R1, R8), so what
+ * the last approved approval approved stays.
  *
  * A read that fails at the step is tried again, and then the step fails and
  * opens nothing: a request is never opened over a closed record because a read
@@ -47,7 +50,7 @@ const READ_RETRY_MS = [50, 200] as const;
 
 /** Why the approval ended, as its note, its line and the log say it. */
 const whyStopped = (newerRequest: string) => `a newer approval was decided on the record (request '${newerRequest}').`;
-const LEFT = 'The record was left to that one. What was already done stays done.';
+const LEFT = 'The status of the record was left as it is. What the flow already did stays done.';
 
 /** What the abandoned note of a stopped approval keeps of the stop, beside its reason. */
 interface Stop {
@@ -104,6 +107,8 @@ export interface StopHost {
   /** The timeline row of `request`. */
   actionRow(request: Row, action: Row): Promise<Row>;
   clearApprovers(request: Row, now: string): Promise<void>;
+  /** Put back the values the approval of `request` changed, as at any end without approving. A request that was put back is left. */
+  putBackValues(request: Row): Promise<void>;
   /** Tell the submitter and the administrators, once per request. */
   tell(request: Row): Promise<void>;
   clearMarks(requests: readonly Row[]): Promise<void>;
@@ -135,9 +140,9 @@ export async function stopBeforeOpening(host: StopHost, own: ApprovalOnRecord & 
         at, run: String(runId), newer: newer.request,
         ...(own.recordRunId ? { recordRun: own.recordRunId } : {}), ...(Object.keys(wake).length > 0 ? { wake } : {}),
       };
-      // `put_back_at`: there is nothing to put back, so no other approval waits for this one.
+      // Without `put_back_at` an older outcome waits until the values were put back.
       const noted = await host.note(latest, (note) => ({
-        at, reason: whyStopped(newer.request), put_back_at: at, status: LEFT, ...note, stopped: stop,
+        at, reason: whyStopped(newer.request), status: LEFT, ...note, stopped: stop,
       }), { unjudged_since: at });
       if (!noted) throw new Error(`the note on request '${String(latest.id)}' could not be written: its row kept changing`);
       throw new ApprovalStoppedError(String(latest.id), newer);
@@ -155,9 +160,13 @@ function wakeOf(context: unknown): DeletionWake {
   return deletionDelegationOf(segment && { ...segment, userId: segment.userId ?? segment.onBehalfOf?.userId } as ExecutionContext);
 }
 
+/** The abandoned note on `request`. */
+const abandonedNoteOf = (request: Row | undefined) =>
+  parseJson<Row>(request?.node_config_json, {})?.[ABANDONED_KEY] as { stopped?: Stop; put_back_at?: string } | undefined;
+
 /** The stop noted on `request`; `undefined` where its approval was not stopped. */
 function stopNotedOn(request: Row | undefined): Stop | undefined {
-  const note = parseJson<Row>(request?.node_config_json, {})?.[ABANDONED_KEY] as { stopped?: Stop } | undefined;
+  const note = abandonedNoteOf(request);
   return typeof note?.stopped?.run === 'string' ? note.stopped : undefined;
 }
 
@@ -201,6 +210,10 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
     await host.clearApprovers(latest, stamp);
   }
 
+  if (abandonedNoteOf(latest)?.put_back_at == null) {
+    await host.putBackValues(latest);
+    if (!(await host.note(latest, (note) => (note?.put_back_at != null ? undefined : { ...note, put_back_at: host.clock.now().toISOString() })))) return false;
+  }
   if (parked !== 'ended') {
     const { left } = await host.runs.cancelRunsOfVoidedRequest(id, stop.run, stop.recordRun, stop.wake, { newerRequest: stop.newer });
     if (left.length > 0 || await host.automation?.suspensionOf?.(stop.run)) return false;
@@ -216,7 +229,7 @@ export async function settleStoppedApproval(host: StopHost, latest: Row, marked:
   await host.tell(latest);
   await host.clearMarks(marked);
   host.logger?.info?.(
-    `[approvals] the approval of ${String(latest.object_name)}/${String(latest.record_id)} did not go on: ${why} Its run was cancelled; the record was not written.`,
+    `[approvals] the approval of ${String(latest.object_name)}/${String(latest.record_id)} did not go on: ${why} Its run was cancelled; the status of the record was not written.`,
     { request: id, run: stop.run, newer: stop.newer },
   );
   return true;
