@@ -488,9 +488,9 @@ export interface ObjectAccessPermissionSet extends ObjectAccessVerbs {
   permissionSet: string;
   /**
    * The set's name as Setup shows it to the caller: its label, translated into
-   * the context's `locale` as `GET /meta/permission` translates it, and the
-   * machine name where the set carries no label. Text for a person to read,
-   * never an address: two sets may share one label.
+   * the context's `locale` as `GET /meta/permission` translates it (as authored
+   * with no locale), and the machine name where the set carries no label. Text
+   * for a person to read, never an address: two sets may share one label.
    */
   label: string;
   /** The package that holds this definition of the set; `null` for the environment's own. */
@@ -1563,8 +1563,7 @@ export interface ISecurityService {
    * reaches are {@link describePermissionSetUsage}'s readings, which do not
    * count the member baseline (a set row says `baseline` instead); a
    * position's holders are counted as {@link describeAccessOverview} counts
-   * them. Each row also carries its name as Setup shows it in the context's
-   * `locale`; with no locale, the label as authored.
+   * them.
    *
    * Admits exactly the callers {@link describeAccessOverview} admits — a holder
    * of `studio.access` or a system caller — and refuses anyone else before
