@@ -40,7 +40,7 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAutomationElevationOf, markAppAutomationElevation, resolveUserAuthzGrants, withoutAppAutomationElevation } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, resolveUserAuthzGrants, withoutAppAutomationElevation } from '@objectstack/core';
 import type { EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
@@ -100,7 +100,7 @@ export class ScopedContextFacet {
   static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>): ScopedContext {
     const ctx = this.executionContext;
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
-    const api = new ScopedContext(inheritsElevation ? markAppAutomationElevation(ctx, 'hook') : ctx, this.engine);
+    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;
     return api;
   }
@@ -123,7 +123,7 @@ export class ScopedContextFacet {
     const elevated = { ...this.executionContext, isSystem: true };
     return this.derive(
       this.appAuthored && !appAutomationElevationOf(elevated)
-        ? markAppAutomationElevation(elevated, 'hook')
+        ? appAuthoredSystemContext('hook', elevated)
         : elevated,
     );
   }
@@ -145,9 +145,7 @@ export class ScopedContextFacet {
   /** The body of `ScopedContext#withRunAs`; the method's docblock there is its contract. */
   static withRunAs(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, runAs: Exclude<HookRunAs, 'inherit'>, ref: HookRunAsRef): IScopedContext {
     if (runAs === 'system') {
-      return this.derive(
-        markAppAutomationElevation({ ...this.executionContext, isSystem: true }, 'hook'),
-      );
+      return this.derive(appAuthoredSystemContext('hook', this.executionContext));
     }
     if (!this.executionContext.userId) return new UnscopedHookApi(ref);
     return this.derive({ ...this.executionContext, isSystem: false });
