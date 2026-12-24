@@ -13,13 +13,13 @@ no longer registered, and a row an older database still holds grants nothing.
 Positions carry **no capability of their own** — they only decide *who gets
 which sets*.
 
-> **Formerly "roles".** ADR-0090 D3 renamed the concept in one step and
-> reserved the word *role* platform-wide (the D7 publish linter rejects it in
+> **Formerly "roles".** The concept was renamed in one step and
+> the word *role* is reserved platform-wide (the publish linter rejects it in
 > security identifiers and labels). The vocabulary is now unambiguous:
 > **permission set** = capability, **position** = distribution,
 > **business unit** = hierarchy. The single exception is better-auth's
 > internal `sys_member.role` — the org-membership tier, a **closed** list of
-> `owner`, `admin`, `delegated_admin`, `member`, `external` and nothing else (ADR-0108). A
+> `owner`, `admin`, `delegated_admin`, `member`, `external` and nothing else. A
 > tier decides what you can *reach*; a position decides what you may *do*. To
 > invite someone straight into a position, use the invitation's `positions`
 > placement, not its membership tier — see
@@ -37,8 +37,7 @@ export const positions: Position[] = [
 
 ## Positions are flat — the hierarchy lives on business units
 
-Positions deliberately have **no `parent` link and form no tree** (ADR-0090
-D3, finalizing ADR-0057 D5). Re-adding a reporting tree here is the
+Positions deliberately have **no `parent` link and form no tree**. Re-adding a reporting tree here is the
 position-per-department explosion every mature RBAC deployment regrets.
 Visibility depth comes from two dedicated structures:
 
@@ -50,7 +49,7 @@ Visibility depth comes from two dedicated structures:
   `own_and_reports`.
 
 The depth grants (`own_and_reports`, `unit`, `unit_and_below`) are enforced by
-the enterprise edition only; on the open edition they behave as owner-only.
+the enterprise edition only; on the Community edition they behave as owner-only.
 
 **There is no implicit "managers see subordinates' records" grant.** Upward
 visibility is always an explicit opt-in: a sharing rule targeting a position
@@ -65,7 +64,7 @@ Assigning a position is a plain data row:
 await objectql.object('sys_user_position').insert({
   user_id: 'user123',
   position: 'sales_manager',          // the position's name in the security catalog
-  business_unit_id: 'bu_east',        // ADR-0090 Addendum: the assignment anchor
+  business_unit_id: 'bu_east',        // the assignment anchor
 });
 ```
 
@@ -135,7 +134,7 @@ is about to upgrade to these rules, the people whose reach changes, and the peop
 who own records and have a membership outside its dates, with the number of
 records and who no longer reaches them.
 
-Writes to `sys_user_position` are **governed** (ADR-0090 D12): tenant-level
+Writes to `sys_user_position` are **governed**: tenant-level
 admins pass; a delegated admin needs an `adminScope` covering the assignment
 (subtree + allowlisted sets, `granted_by` auto-stamped); anyone else —
 including holders of plain CRUD on the table — is denied.
@@ -143,7 +142,7 @@ including holders of plain CRUD on the table — is denied.
 ### A position's name has one definition
 
 An assignment carries the position's name alone, so a name has one definition in
-an environment: one package holds it, or the environment does (ADR-0150 D7).
+an environment: one package holds it, or the environment does.
 Saving, publishing or restoring a position whose name another holder defines is
 refused with `422 NAMESPACE_CONFLICT`, naming that holder, and nothing is
 written. Installing a package that ships such a name is refused too. A disabled
@@ -221,12 +220,12 @@ Resetting a customized position or set to the version its app ships is not a
 delete, and neither is moving an item into a package. Uninstalling an app is not
 judged.
 
-## Built-in identity positions (ADR-0068)
+## Built-in identity positions [#built-in-identity-positions-adr-0068]
 
 `current_user.positions` is a string array — the only canonical field (there
 is no singular `current_user.position` at runtime). The built-in names are
 declared by the platform — served by the security catalog, with no
-`sys_position` row (ADR-0131 D2):
+`sys_position` row:
 
 | Position | Meaning |
 |:---|:---|
@@ -237,7 +236,7 @@ declared by the platform — served by the security catalog, with no
 
 Test membership in RLS/CEL with `'org_admin' in current_user.positions`.
 
-## Audience anchors: `everyone` and `guest` (ADR-0090 D5/D9)
+## Audience anchors: `everyone` and `guest` [#audience-anchors-everyone-and-guest-adr-0090-d5d9]
 
 Two more built-in positions are **implicit** — they are never stored as
 assignment rows (the runtime rejects such rows) because whole principal
@@ -246,8 +245,8 @@ classes hold them automatically:
 - **`everyone`** — every authenticated user. Its sets are the deployment's
   *default grants*: the configured baseline (`member_default`) plus each
   package set an admin holding `manage_metadata` accepted. Receiving an
-  explicit grant never costs the baseline (the "fallback cliff" was abolished
-  by D5). Packages *suggest* a default via a set's `isDefault: true`; the
+  explicit grant never costs the baseline (the "fallback cliff" is abolished).
+  Packages *suggest* a default via a set's `isDefault: true`; the
   admin confirms each suggestion — nothing auto-binds (see
   [Permission Sets](/docs/permissions/permission-sets#package-suggestion--isdefault-adr-0090-d5)).
 - **`guest`** — every unauthenticated principal, which holds this position
@@ -273,4 +272,3 @@ instead.
 - [Permissions & Identity overview](/docs/permissions)
 - [Permission Sets](/docs/permissions/permission-sets)
 - [Sharing Rules](/docs/permissions/sharing-rules)
-- Design reference: `docs/design/permission-model.md` · Decision record: ADR-0090

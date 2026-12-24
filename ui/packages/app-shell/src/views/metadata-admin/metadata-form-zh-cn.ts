@@ -639,7 +639,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       basics: { label: '基础信息', description: '页面标识与模板' },
       data_context: { label: '数据上下文', description: '关联对象与变量' },
       layout: { label: '布局', description: '页面区块与组件' },
-      interface: { label: 'Interface（列表页）', description: 'Interface 模式（对标 Airtable）：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。' },
+      interface: { label: '界面（列表页）', description: '界面模式：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。' },
       advanced: { label: '高级设置', description: '启用状态、适用人群与无障碍' },
     },
     fields: {
@@ -648,7 +648,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       icon: { label: '图标', helpText: '导航菜单中显示的图标' },
       type: {
         label: '类型',
-        helpText: '页面种类。"List / Interface" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。',
+        helpText: '页面种类。“列表 / 界面页”把来源视图绑定为经过编排的界面——它的展现形式（表格 / 看板 / 日历 / …）是在“界面”分区中设置的可视化，不是页面类型。',
         // Pinned byte-equal to the platform pack, as above.
         options: { list: '列表 / 界面页', record: '记录页', home: '首页', app: '应用页', utility: '工具面板' },
       },
@@ -665,7 +665,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'regions.name': { label: '区域' },
       'regions.width': { label: '宽度', helpText: '区域的宽度。主区域只能为全宽。' },
       'regions.components': { label: '组件' },
-      interfaceConfig: { label: 'Interface 配置', helpText: '页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。' },
+      interfaceConfig: { label: '界面配置', helpText: '页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。' },
       'interfaceConfig.source': { label: '数据来源', helpText: '此页面读取数据的对象' },
       'interfaceConfig.columns': { label: '列', helpText: '要展示的列——直接在页面上定义（留空表示对象的全部字段）' },
       'interfaceConfig.filterBy': { label: '筛选条件', helpText: '页面始终生效的基础筛选——与列表工具栏相同的可视化构建器。' },
@@ -673,7 +673,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'interfaceConfig.sort.field': { label: '字段' },
       'interfaceConfig.sort.order': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
       'interfaceConfig.levels': { label: '层级', helpText: '要展示的层级（树形数据源）' },
-      'interfaceConfig.appearance': { label: '外观', helpText: '允许的可视化（Grid / Kanban / Calendar / …）与描述是否显示' },
+      'interfaceConfig.appearance': { label: '外观', helpText: '允许的可视化（表格 / 看板 / 日历 / …）与描述是否显示' },
       'interfaceConfig.userFilters': { label: '用户筛选器', helpText: '终端用户筛选栏：None（不显示筛选栏）/ Tabs（命名预设）/ Dropdown（按字段）。None 会移除该配置。' },
       'interfaceConfig.userActions': { label: '用户操作', helpText: '工具栏开关（搜索、排序、筛选、行高）' },
       'interfaceConfig.addRecord': { label: '添加记录', helpText: '添加记录的入口' },
@@ -695,7 +695,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
     },
   },
   agent: {
-    label: 'AI 代理',
+    label: 'AI 智能体',
     fields: {
       name: { label: '名称' },
       label: { label: '显示名称' },

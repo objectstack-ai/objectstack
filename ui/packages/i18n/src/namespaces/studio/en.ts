@@ -2104,7 +2104,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.createForm.page.name.label': 'Name',
   'engine.createForm.page.name.help': 'Page key (snake_case).',
   'engine.createForm.page.type.label': 'Page type',
-  'engine.createForm.page.type.help': 'List / Interface page = a data view (Airtable-style: columns, filters, visualizations). Record page renders one object record.',
+  'engine.createForm.page.type.help': 'List / Interface page = a data view (columns, filters, visualizations). Record page renders one object record.',
   'engine.createForm.page.object.label': 'Object',
   'engine.createForm.page.object.help': 'The object this page reads from — the data source for a list page, or the record object for a record page.',
   'engine.createForm.page.kind.label': 'Kind',
@@ -4848,7 +4848,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.continue': 'Continue',
   // objectstack#38149 — a create in an app that no package can take, said
   // instead of saving it outside every package.
-  'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
@@ -5302,8 +5301,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
   'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
   'engine.bookPreview.noDocuments': 'No published document is in this group.',
-  'engine.bookPreview.noPackageDocuments': 'No published document of this package is in this group.',
-  'engine.bookPreview.otherPackage': 'This group takes documents from the package {package}. They are not listed here.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',

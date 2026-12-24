@@ -173,6 +173,7 @@ export class SuspensionModule {
             recordLog,
             () => this.resuming,
             (runId) => this.admission.keepAdvance(runId),
+            (runId) => this.admission.storedUnderWay(runId),
         );
     }
 
@@ -446,9 +447,13 @@ export class SuspensionModule {
         return this.parked.rekeyFlow(from, to);
     }
 
-    /** `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract. */
+    /**
+     * `SuspendedRunsModule#persistSuspendedRun`; the method's docblock there is its contract.
+     * The run that waits for this one is marked first while it is under way here.
+     */
     persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return this.parked.persistSuspendedRun(run);
+        const marked = this.admission.markParentUnderWay(run);
+        return marked ? marked.then(() => this.parked.persistSuspendedRun(run)) : this.parked.persistSuspendedRun(run);
     }
 
     /**

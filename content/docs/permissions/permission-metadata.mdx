@@ -60,8 +60,8 @@ const salesUserPermission = {
 | :--- | :--- | :--- | :--- |
 | `name` | `string` | ✅ | Machine name (`snake_case`) |
 | `label` | `string` | optional | Display label |
-| `isDefault` | `boolean` | optional | [ADR-0090 D5] Baseline for the `everyone` position: an app-level default set is auto-bound at boot (guarded, idempotent); a package-shipped set instead becomes an install-time suggestion an admin confirms |
-| `adminScope` | `AdminScope` | optional | [ADR-0090 D12] Delegated-administration scope (BU subtree + assignable-set allowlist) |
+| `isDefault` | `boolean` | optional | Baseline for the `everyone` position: an app-level default set is auto-bound at boot (guarded, idempotent); a package-shipped set instead becomes an install-time suggestion an admin confirms |
+| `adminScope` | `AdminScope` | optional | Delegated-administration scope (BU subtree + assignable-set allowlist) |
 | `objects` | `Record<string, ObjectPermission>` | ✅ | Object-level permissions |
 | `fields` | `Record<string, FieldPermission>` | optional | Field-level security, keyed by `'object.field'` |
 | `systemPermissions` | `string[]` | optional | System-level capabilities |
@@ -97,10 +97,10 @@ objects: {
 | `modifyAllRecords` | Edit and delete all records regardless of sharing rules; `allowDelete: false` beside it is refused |
 
 > **Retired:** the former `allowRestore` / `allowPurge` keys were removed
-> (#12497, ADR-0049) — the `restore` / `purge` operations they claimed to gate
+> — the `restore` / `purge` operations they claimed to gate
 > did not exist then, so authoring them granted nothing. Authoring either key is
 > now a loud publish-time error carrying this prescription. The keys do not
-> return: the operations now exist with the recycle bin (ADR-0148), and their
+> return: the operations now exist with the recycle bin, and their
 > grants are `allowRestoreOwnDeleted` (restore the entries you deleted) and
 > `manageRecycleBin` (restore any entry, purge an entry, and empty an
 > object's entries).
@@ -108,7 +108,7 @@ objects: {
 > **Exactly one value is still accepted, and it is not an author's to write:**
 > the literal `false` that the published 17.x toolchain materialized into every
 > permission entry of every artifact it built. That emitted default parses as
-> inert residue and is silently **stripped** (#12840, so upgrading a runtime
+> inert residue and is silently **stripped** (so upgrading a runtime
 > does not kill artifacts nobody re-published) — a source that still writes
 > `allowRestore: false` therefore gets **no error and no key**. Every other
 > value is refused: `"false"`, `0`, `1`, `"true"` and `null` all fail exactly
@@ -120,7 +120,7 @@ objects: {
 > `'allowRestore' in permissions`, `if (permissions.allowRestore)` and
 > `permissions.allowRestore === true` all unable to fire. Only **pre-parse**
 > tooling reading raw source (a linter or migration tool over
-> `objectstack.json`) can tell legacy `false` residue from an ADR-0049
+> `objectstack.json`) can tell legacy `false` residue from an unenforced-property
 > violation — and it should say something different about each.
 
 ## Field Permissions
@@ -214,7 +214,7 @@ rowLevelSecurity: [
 ### Context Variables
 
 **Note:** A permission set cannot declare its own context values. The
-`contextVariables` field was removed in ADR-0105 D11 (enforce-or-remove) because
+`contextVariables` field was removed because
 the RLS compiler never read it. Conditions reference the built-in
 `current_user.*` variables described below, plus any set a registered membership
 resolver stages into `ExecutionContext.rlsMembership` (referenced as
@@ -222,22 +222,22 @@ resolver stages into `ExecutionContext.rlsMembership` (referenced as
 literal (`status = 'published'`).
 
 The built-in context variables available in RLS `using`/`check` clauses include
-`current_user.id`, `current_user.organization_id`, and `current_user.positions`
-(ADR-0068). `positions` is a **string array** — the canonical assignment field
-(D3 reserves the word "role"; there is no `current_user.roles`) — so test
+`current_user.id`, `current_user.organization_id`, and `current_user.positions`.
+`positions` is a **string array** — the canonical assignment field
+(the word "role" is reserved; there is no `current_user.roles`) — so test
 membership with CEL: `'org_admin' in current_user.positions` or
 `current_user.positions.exists(p, p == 'sales_manager')`. The framework-declared
 built-in position names are `platform_admin`, `org_owner`, `org_admin`, and
-`org_member`; `everyone`/`guest` are the implicit audience anchors (ADR-0090 D9).
-(`current_user.isPlatformAdmin` is the `PLATFORM_ADMIN` standing of
-ADR-0095 D3, resolved per request from the deployment's declared platform
+`org_member`; `everyone`/`guest` are the implicit audience anchors.
+(`current_user.isPlatformAdmin` is the `PLATFORM_ADMIN` standing,
+resolved per request from the deployment's declared platform
 administrators — see
 [the `PLATFORM_ADMIN` posture](/docs/permissions/authorization#combination-semantics-the-fixed-order).
 The `platform_admin` name in `positions` is projected from the same grant, so
 the two agree for every genuine administrator, but platform-operator gates read
-`current_user.isPlatformAdmin == true` (ADR-0068 D4), never the array.)
+`current_user.isPlatformAdmin == true`, never the array.)
 
-## Union semantics — no Profile tier (ADR-0090 D2)
+## Union semantics — no Profile tier [#union-semantics--no-profile-tier-adr-0090-d2]
 
 There is no Profile concept: permission sets are the only capability
 container and a user may hold any number of them. A user's effective
