@@ -4575,7 +4575,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           <div className="divide-y">
             {regularFields.map(([key, value]) => (
               <div key={key} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-4 py-3">
-                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-right sm:pt-0.5 uppercase tracking-wide shrink-0">
+                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-end sm:pt-0.5 uppercase tracking-wide shrink-0">
                   {formatFieldLabel(key)}
                 </span>
                 <div className="flex-1 min-w-0">
@@ -4595,7 +4595,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             <div className="divide-y divide-border/50">
               {metaFields.map(([key, value]) => (
                 <div key={key} className="flex items-center gap-4 px-4 py-2">
-                  <span className="text-xs text-muted-foreground w-1/3 text-right shrink-0">
+                  <span className="text-xs text-muted-foreground w-1/3 text-end shrink-0">
                     {formatFieldLabel(key)}
                   </span>
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
@@ -5007,7 +5007,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   )
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
-                {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
+                {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
@@ -5243,7 +5243,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           onClick={cycleRowHeight}
           title={`Row height: ${rowHeightMode}`}
         >
-          <RowHeightIcon className="h-3.5 w-3.5 mr-1.5" />
+          <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
           <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
         </Button>
       )}
@@ -5257,7 +5257,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               size="sm"
               className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
             >
-              <Download className="h-3.5 w-3.5 mr-1.5" />
+              <Download className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('grid.export')}</span>
             </Button>
           </PopoverTrigger>
@@ -5273,8 +5273,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   onClick={() => handleExport(format)}
                 >
                   {exportBusy
-                    ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                    : <Download className="h-3.5 w-3.5 mr-2" />}
+                    ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                    : <Download className="h-3.5 w-3.5 me-2" />}
                   {t('grid.exportAs', { format: format.toUpperCase() })}
                 </Button>
               ))}
