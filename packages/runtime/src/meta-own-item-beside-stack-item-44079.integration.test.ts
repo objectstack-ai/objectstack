@@ -218,7 +218,7 @@ const read = (p: Booted, type: string, packageId: string): Promise<string> => p.
   .getMetaItem({ type, name: NAME, packageId })
   .then((r: any) => `${r?.item?._packageId}: ${caption(r?.item)}`, (e: any) => `${e?.status} ${e?.code}`);
 /** The items of the name `packageId`'s own list holds. */
-const list = async (p: Booted, type: string, packageId: string): Promise<string[]> =>
+const list = async (p: Booted, type: string, packageId: string): Promise<(string | undefined)[]> =>
   ((await p.protocol.getMetaItems({ type, packageId })).items as any[]).filter((i) => i.name === NAME).map(caption);
 const storedRows = async (p: Booted): Promise<string[]> =>
   (await p.engine.find('sys_metadata', { where: { name: NAME }, context: { isSystem: true } } as never)).map((r: any) => `${r.package_id}:${r.state}`);
