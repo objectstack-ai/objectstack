@@ -440,9 +440,8 @@ describe('[#38301] a bundled item moves by the member its row holds', () => {
             expect(answer.outcome).toBe('moved');
             expect(savedLocales(host)).toEqual(['en-US']);
             expect(deletedMembers(host)).toEqual([undefined]);
-            // `writtenVersion` is the read-back of the target's row (ADR-0067 D3); this stub's store holds none.
             expect(host.recordPackageCommit.mock.calls.map((c: any[]) => c[0].items)).toEqual([[
-                { type: 'email_template', name: 'welcome', existedBefore: false, prevVersion: null, writtenVersion: null },
+                { type: 'email_template', name: 'welcome', existedBefore: false, prevVersion: null },
             ]]);
         }
     });

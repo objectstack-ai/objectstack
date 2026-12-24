@@ -693,9 +693,10 @@ the door is
   commit created that has been deleted since, nor about an item that already
   has its content from before the commit.
 - **No question about a restore the door refuses whatever is chosen.** The
-  comparison asks the restore's own judges about the body it would put back.
-  An item they refuse is in no question: it is named in `failed[]`, and
-  nothing is written for it.
+  comparison asks the restore's own judges about the row and the body it
+  would put back. An item they refuse is in no question: it is named in
+  `failed[]`, and nothing is written for it. A removal that is refused (an
+  item the commit created) is still judged by the walk, after the question.
 - **The caller chooses for the whole revert.** The same call with
   `laterEdits: 'keep'` leaves those items as they are and reverts the rest;
   `laterEdits: 'replace'` reverts them too. The answer names them in `kept[]`

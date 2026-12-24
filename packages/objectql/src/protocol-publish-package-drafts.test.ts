@@ -222,8 +222,8 @@ describe('protocol.publishPackageDrafts (ADR-0033 / ADR-0067 D2)', () => {
     // that was actually READ.
     expect(storedCommitItems()).toEqual([
       [
-        { type: 'object', name: 'course', existedBefore: true, prevVersion: 4, writtenVersion: 4 },
-        { type: 'object', name: 'student', existedBefore: false, prevVersion: null, writtenVersion: null },
+        { type: 'object', name: 'course', existedBefore: true, prevVersion: 4 },
+        { type: 'object', name: 'student', existedBefore: false, prevVersion: null },
       ],
     ]);
     // And the commit was really recorded — `recordCommit` swallows its own

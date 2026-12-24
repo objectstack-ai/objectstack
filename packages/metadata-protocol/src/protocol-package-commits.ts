@@ -1452,14 +1452,22 @@ export class ProtocolPackageCommitsFacet {
         // revert until the caller chooses; so does a choice that names a set
         // of findings other than the one standing now.
         // …except an item whose restore is refused whatever the caller
-        // chooses: the restore's own judge ({@link restoreWriteFor}, one
-        // derivation for the comparison and the walk) is asked first, and its
-        // refusal is that item's outcome in `failed[]`, with no question.
+        // chooses: the restore's own judges (the row it writes, then
+        // {@link restoreWriteFor}; one text for the comparison and the walk)
+        // are asked first, and the refusal is that item's outcome in
+        // `failed[]`, with no question.
         const restoreWrite = (it: CommitPlanItem) => host.restoreWriteFor(
             PLURAL_TO_SINGULAR[it.type] ?? it.type, it.name, commitPackageId,
             host.isArtifactBacked(it.type, it.name), 'protocol.revertCommit', request.actor,
         );
-        const compared = await compareCommitWithLive(host, row, items, (it, body) => restoreWrite(it).deriveRestoredBody(body));
+        /** The restore's refusals of the row it writes (the named base, the type gate): one text for the comparison and the walk. */
+        const refuseRestoreTarget = (it: CommitPlanItem): void => {
+            const target = { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: commitPackageId };
+            const refusal = host.namedBaseOverlayWriteRefusal({ ...target, ...memberOption(it.member) }, 'rollback')
+                ?? organizationCustomizationTypeRefusal(host.engine, target, 'rollback');
+            if (refusal) throw refusal;
+        };
+        const compared = await compareCommitWithLive(host, row, items, async (it, body) => { refuseRestoreTarget(it); return restoreWrite(it).deriveRestoredBody(body); });
         const staleFindingSet = request.findingSet !== undefined && request.findingSet !== compared.findingSet;
         if (compared.findings.length > 0 && (request.laterEdits === undefined || staleFindingSet)) {
             throw commitRevertConfirmationRequired(request.commitId, compared, staleFindingSet);
@@ -2042,20 +2050,10 @@ export class ProtocolPackageCommitsFacet {
                     // into `failed[]` with nothing written. The commit's other
                     // items still revert. The soft-remove limb above stays open:
                     // removing a row bound to the base writes nothing.
-                    const namedBase = host.namedBaseOverlayWriteRefusal(
-                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId, ...memberOption(member) },
-                        'rollback',
-                    );
-                    if (namedBase) throw namedBase;
                     // [#40333] …and the type gate, as {@link rollbackMetaItem}
                     // asks it: into `failed[]`, nothing written, the commit's
                     // other items still revert.
-                    const wrongType = organizationCustomizationTypeRefusal(
-                        host.engine,
-                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId },
-                        'rollback',
-                    );
-                    if (wrongType) throw wrongType;
+                    refuseRestoreTarget(it);
                     // [#33564] The version this restore replaces, or none when
                     // the row was deleted since and the restore writes it
                     // again: reverting the revert then removes it.

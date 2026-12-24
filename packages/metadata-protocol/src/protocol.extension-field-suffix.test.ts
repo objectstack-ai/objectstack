@@ -474,7 +474,7 @@ describe('[ADR-0146 D10] the restore doors refuse a stored version carrying a `_
         h.serveCommit(commitRow([{ type: 'object', name: 'probe_ticket', existedBefore: true, prevVersion: 2 }], BOUND));
         vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-        const res = await h.protocol.revertCommit({ commitId: 'c1', laterEdits: 'replace' });
+        const res = await h.protocol.revertCommit({ commitId: 'c1' });
 
         expect(res.revertedCount).toBe(0);
         expect(res.failed).toEqual([expect.objectContaining({ type: 'object', name: 'probe_ticket', code: 'VALIDATION_ERROR' })]);

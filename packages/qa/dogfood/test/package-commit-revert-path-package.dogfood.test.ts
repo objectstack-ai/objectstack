@@ -377,7 +377,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     expect(cleared.status, JSON.stringify(cleared.json)).toBe(200);
     expect(await servedLabel()).toBe(shipped);
 
-    const res = await call('POST', `/packages/${SHOWCASE}/commits/${edited}/revert`, { laterEdits: 'replace' });
+    const res = await call('POST', `/packages/${SHOWCASE}/commits/${edited}/revert`, {});
     expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(res.json?.data).toMatchObject({ success: false, revertedCount: 0, failedCount: 1 });
     expect(res.json?.data?.failed?.[0]).toMatchObject({ type: 'view', name: OVERLAY, code: 'NOT_OVERRIDABLE' });
