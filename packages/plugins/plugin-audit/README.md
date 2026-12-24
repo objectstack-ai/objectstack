@@ -19,8 +19,8 @@ rows, and they are read-only through the data API and in Setup), the
 
 ⚠️ **There is no audit service you call to log a record change.** Record-level audit rows
 are produced by `afterInsert` / `afterUpdate` / `afterDelete` hooks, not by application
-code. The one registered service slot (`audit`) is the **auth-event write ingress** and has
-exactly one method — see [The `audit` service slot](#the-audit-service-slot) below.
+code. The registered service slot (`audit`) is the **write ingress for events no record hook
+sees** — see [The `audit` service slot](#the-audit-service-slot) below.
 
 ## Installation
 
@@ -51,8 +51,9 @@ await kernel.use(
 );
 ```
 
-`AuditPluginOptions` declares two keys: `readAudit`, and `getLocale` (the language activity
-summaries are written in — [below](#activity-summary-language--getlocale)). `readAudit`
+`getLocale` sets the language activity summaries are written in
+([below](#activity-summary-language--getlocale)), and `datasetQueryAudit: { datasets: [...] }`
+opts saved datasets in to `dataset_query` rows. `readAudit`
 accepts exactly three settings, no others:
 
 | Option | Default | Meaning |
@@ -101,7 +102,9 @@ it at `kernel:ready`. If no engine is available it logs a warning and installs n
 ## What lands on the ledger
 
 `sys_audit_log.action` is a closed enum. Every value has a writer in the platform, and
-these are the only values that are ever written:
+these are the only values that are ever written. "The `audit` slot" is
+[the service this plugin registers](#the-audit-service-slot): the package named there hands it an
+event, and this package writes the row.
 
 | `action` | Written by | On |
 |---|---|---|
@@ -113,16 +116,25 @@ these are the only values that are ever written:
 | `purge` | `installRecycleBinRemovalAudit` (this package) | a recycle-bin entry purged, or an object's bin emptied (one row per organization whose entries went, each with its own count): who removed it for good, never what it held |
 | `login` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session start |
 | `logout` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session end |
-| `login_failed` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a refused password sign-in (`/sign-in/email`) that names an existing account |
+| `login_failed` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a refused password sign-in (`/sign-in/email`) that names an existing account, and a sign-in the IP allow-list refuses, bounded per client address, whether or not an account is found (ADR-0069 D5) |
 | `account_locked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | the refused sign-in that stamps the account lockout (`lockoutThreshold`, ADR-0069 D2) |
 | `identity_linked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a sign-in method's identity bound to a person: every `sys_account` row of a provider created, never the password row (ADR-0166 D5) |
 | `identity_unlinked` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a person's own unlink (`/unlink-account`) (ADR-0166 D5) |
+| `credential_use` | `installCredentialUseAudit` (this package); the `audit` slot, called by `@objectstack/plugin-auth`, for an OAuth client that needs no consent | an API key or an OAuth access token admitted a request: one row per credential per use window, never one per request |
+| `scim_refused` | the `audit` slot, called by `@objectstack/plugin-auth` | a SCIM request (`/scim/v2/*`) the door refused, bounded per connection |
+| `scim_manager_unresolved` | the `audit` slot, called by `@objectstack/plugin-auth` | a served SCIM write whose `manager` reference names no user of that connection |
 | `config_change` | `@objectstack/service-settings` | every successful settings write |
 | `import` | `@objectstack/plugin-auth` admin user import | one run-level row, with `record_id: null` |
+| `export` | the `audit` slot, called by the export door in `@objectstack/rest` | a data export that began reading, completed or failed: one run-level row, with `record_id: null` |
+| `dataset_query` | the `audit` slot, called by the analytics dataset door in `@objectstack/rest` | a query of a saved dataset the deployment opted in (`datasetQueryAudit.datasets`); nothing is recorded by default |
+| `action_invocation` | the `audit` slot, called by the action doors in `@objectstack/runtime` | a business action run over REST or MCP that reached its branch, whether it then succeeded or failed |
+| `package_uninstall` | the `audit` slot, called by the uninstall verb in `@objectstack/metadata-protocol` | a stored package uninstalled |
+| `package_unmanaged_import` | the `audit` slot, called by `@objectstack/cloud-connection` | an unmanaged package copy attempted, landed or not |
+| `audit_signing_key_change` | the audit seal's signer (this package) | the key that signs audit checkpoints was created or replaced |
 | `platform_admin_standing_change` | `@objectstack/plugin-security` | a change of who holds platform-administrator standing, plus a first-boot baseline |
 
-Action values are snake_case. There is no namespaced `domain:action` spelling — the enum
-above is the complete accepted set, and a value outside it is not a form this object takes.
+Action values are snake_case. There is no namespaced `domain:action` spelling — the table
+above is the whole enum, and a value outside it is not a form this object takes.
 
 **Session events and account events.** A `login` / `logout` row is about a session: it names
 `sys_session` and the session id, and `actor` is the subject (or the administrator who
@@ -149,7 +161,7 @@ written only by internal system hooks running under `sudo()`, never through UI f
 |---|---|---|
 | `id` | text | Audit log entry id |
 | `created_at` | datetime | When the action occurred (`NOW()` default) |
-| `action` | select | One of the eleven values above |
+| `action` | select | One of [the values above](#what-lands-on-the-ledger) |
 | `user_id` | lookup → `sys_user` | Null for non-user / service actions |
 | `actor` | text | Principal label: a user id, `svc:<name>`, or null. Attributes service-token writes that `user_id` structurally cannot hold |
 | `object_name` | text | Target object, e.g. `sys_user` |
@@ -385,7 +397,7 @@ the standard object API or `services.data`, and through the shipped list views:
 | `writes_only` | `create` / `update` / `delete` / `restore` / `purge` |
 | `auth_events` | `login` / `logout` / `login_failed` / `account_locked` / `identity_linked` / `identity_unlinked` |
 | `record_views` | `read` — who opened which record |
-| `config_changes` | `config_change` / `import` |
+| `config_changes` | `config_change` / `import` / `export` |
 | `all_events` | Everything, larger page size |
 
 Indexes are declared on `created_at`, `user_id`, `(object_name, record_id)`, `action` and
@@ -393,8 +405,10 @@ Indexes are declared on `created_at`, `user_id`, `(object_name, record_id)`, `ac
 
 ## The `audit` service slot
 
-`AuditPlugin` registers one service, `audit`, in `init()`. It is the **write ingress for
-non-CRUD events**, and its entire surface is:
+`AuditPlugin` registers the `audit` service in `init()`. It is the **write ingress for
+non-CRUD events**: the platform package that sees an event hands it over, and this package
+writes the row. [The table above](#what-lands-on-the-ledger) names the caller of each action
+that arrives this way. The auth events, the slot's first method, look like this:
 
 ```typescript
 interface AuthEventAuditSink {

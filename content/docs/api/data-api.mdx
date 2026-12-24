@@ -77,7 +77,7 @@ successful query:
 | `where` and `filter` sent with **different** values | `400` — aliases for one slot; send exactly one |
 | `?filter={"a":1}&filter={"b":2}` — one spelling sent **twice** | `400` — `Repeated "filter" query parameter — send exactly one` |
 
-The same rule applies to `orderby` on `GET /data/:object/export`.
+The same rule applies to `orderby` on the [export](#get-dataobjectexport).
 
 Sending one spelling **twice** — on `GET /data/:object`, in any of the four
 spellings — is refused as its own named cause rather than reported as a
@@ -179,8 +179,9 @@ corrupts something the earlier axes do not:
 
   A **dotted path** (`project_id.name`) is the typo case with its own hint:
   `search` scans this object's own columns, so a related record's column can
-  never be a search target, and the search axis does not resolve traversal the
-  way `$select` / `$orderby` / `$filter` do. To search by a related record's
+  never be a search target. `$select` and `$orderby` refuse a dotted path too;
+  only a filter reaches a related record, in its nested form
+  (`{ "project_id": { "name": "Apollo" } }`). To search by a related record's
   title, **mirror** that title into a stored field on this object and declare
   *that* field searchable — a task list searched by project name carries a
   `project_name` text column on `task`, maintained on write and listed in
@@ -366,6 +367,19 @@ Execute a batch operation (create / update / upsert / delete) on multiple record
 
 Each row is looked up by its `erp_ref` value in your organization, with your own read access: one visible match is updated, no match is created. Send the same body twice and the first call creates the record, the second updates it. `matchFields` takes the import door's shape: a list of fields that together form one key, or a list of such lists tried in order. A row matching more than one record fails `409 AMBIGUOUS_MATCH`, as in the import. Rows of one request with the same key fail `DUPLICATE_MATCH_KEY` and none of them is written: with `continueOnError` each such row fails; otherwise the first one fails, naming the others, and the run stops there. A row with an empty key fails `BLANK_MATCH_KEY`, with one key set as well. Each key must also be declared unique on the object: a field with `unique` set, or exactly the fields of a unique index (in any order); any other key is refused `400` before a row is written. These two rules are the batch's own: the import creates a row with an empty key and accepts a key that is not unique. A row whose key value is an object or an array instead of one plain value fails `NON_SCALAR_MATCH_KEY`: it is never matched and never created, as in the import. So does a row whose key is a number field holding a value past what a number holds exactly (an integer past ±(2^53 − 1), or a decimal with more digits than a number carries), with `INEXACT_MATCH_KEY`: keep numbers that long in a text field. A row whose key is any other field sent a JSON number past that range fails the same way. A decimal sent as a JSON number has lost those digits before it arrives, so it is matched as the number it reads as: send long numbers as strings. Matching needs read access to the object, and the read check comes before match planning: without it the request is refused with one `403` before any row, and nothing is written. A key field you cannot read is refused `400` before any row. Updating needs edit access and creating needs create access, as on the single-record routes, and the response carries what the write returned. `matchFields` is refused on any other operation, on a row that also carries an `id`, and on a field the object does not declare or that holds several values. The per-row `externalId` key the request schema once accepted was never read; it is refused now (`400`), and `matchFields` replaces it.
 
+**Optimistic concurrency (`expectedVersion`).** An `update`, `upsert` or `delete` row may carry `expectedVersion`, the version of the record you read (its `updated_at`). It is the token `PATCH` and `DELETE` of one record take, checked the same way:
+
+```json
+{
+  "operation": "update",
+  "records": [
+    { "id": "1", "data": { "status": "active" }, "expectedVersion": "2025-01-20T14:15:00.000Z" }
+  ]
+}
+```
+
+A row whose version no longer matches is not written. It fails with `errors[0].code` `CONCURRENT_UPDATE`, `httpStatus` `409`, and the version it met in `errors[0].details.currentVersion` where that is known; reload the record before you send it again. The other rows follow `atomic` and `continueOnError`, as for any failed row. Each version is checked when its row is reached, so two rows on one record with the same version conflict: the first one writes, the second one fails. An `upsert` row that matches no record creates it, with nothing to compare, and a `create` row ignores the version it carries. An empty or blank version is refused `400` before any row runs, except on a `create`. A value that is not a string, a JSON `null` included, is refused `400` on every operation, `create` too: leave the key out instead. A row without the key is written without the check.
+
 **HTTP status.** `200` when every record succeeded (`failed` is `0`), and `207 Multi-Status` when any record failed, a rolled-back atomic batch included. The body is the same `BatchUpdateResponse` either way, so read `results` for what happened to each record. A client that reads only the status can tell an all-success call from one with failed rows; `207` is a 2xx, so a client that treats any 2xx as an answer (the `@objectstack/client` SDK does) still gets the per-record report rather than an error. `/updateMany` and `/deleteMany` answer the same way. A request the door refuses before any record runs (a malformed body, a batch over `batch.maxBatchSize`, an object that does not expose the write) answers its own `4xx`, not `207`.
 
 ### `POST /data/:object/createMany`
@@ -391,6 +405,8 @@ Batch update multiple records.
   "options": { "atomic": false }
 }
 ```
+
+A row may carry `expectedVersion`, checked as on an `update` row of `/batch` above.
 
 The body is validated against the contract and unknown keys are dropped. The
 target object always comes from the URL — an `object` key in the body is
@@ -642,6 +658,57 @@ refused `403 CHANGE_OWNER_DISABLED`.
   { "object": "opportunity", "field": "account", "label": "Opportunity", "fieldLabel": "Account" }
 ] } }
 ```
+
+## Export
+
+### `GET /data/:object/export`
+
+Streams the matching rows as a file. The caller needs the object's `allowExport`
+permission, see [permission sets](/docs/permissions/permission-sets).
+
+| Parameter | Meaning |
+|:---|:---|
+| `format` | `csv` (the default), `json` or `xlsx` |
+| `filter` | The filter as JSON, in the shapes the list endpoint takes |
+| `search`, `searchFields` | A full-text term, and the comma list of fields it scans |
+| `orderby` | `field:asc,other:desc`, or that sort as JSON |
+| `fields` | A comma list of columns, in order. Default: the visible fields the caller may read |
+| `limit` | The most rows to write. Default 10,000, at most 50,000 |
+| `page` | How many rows the server reads at a time. It never changes the file |
+| `header` | `false` leaves out the header row (`csv` and `xlsx`) |
+| `locale` | The language of the header row and of yes / no values, when the request has no `Accept-Language` header |
+| `template` | `true` answers an `xlsx` import template instead of the data |
+
+A parameter outside this list is refused with `400 VALIDATION_ERROR`.
+
+### `POST /data/:object/export`
+
+The same export with its parameters in a JSON body. Use it when the filter is
+long: servers and proxies refuse an address of more than a few thousand
+characters (`431 Request Header Fields Too Large`), so a filter that names
+hundreds of records cannot travel in the `GET`. The two answer the same file, the
+same permission check and the same refusals.
+
+```http
+POST /api/v1/data/account/export
+Content-Type: application/json
+
+{
+  "format": "xlsx",
+  "filter": ["id", "nin", ["acc_1", "acc_2"]],
+  "orderby": { "name": "asc" },
+  "fields": ["name", "industry"],
+  "limit": 5000
+}
+```
+
+Each parameter takes its `GET` text or its plain JSON form: `filter` and
+`orderby` an object or an array, `fields` and `searchFields` a list of names,
+`limit` and `page` a number, `header` and `template` a boolean. Any other shape,
+and any parameter in the address, is refused with `400 VALIDATION_ERROR` and
+nothing is exported. The answer is the file itself, never a job.
+
+`client.data.export()` and the Console choose between the two by length.
 
 ## Record locks
 

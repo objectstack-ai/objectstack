@@ -170,10 +170,10 @@ function removalMajor(retiredAfter: string, facts: ReleaseFacts): number {
 
 /**
  * The oldest `retiredAfter` whose prescription names the release rather than
- * the major below. Prescriptions for shapes retired on the 17.x and 18.x lines
- * keep the major.
+ * the major below. Prescriptions for shapes retired on the 17.x line keep the
+ * major.
  */
-const FILTERED_START_FROM = '19.0.0';
+const FILTERED_START_FROM = '18.0.0';
 
 /**
  * The `--from` a prescription names: the newest start that still replays the
@@ -876,6 +876,25 @@ function majorsNamed(text: string): number[] {
 
 const byId = new Map(RETIRED.map((c) => [c.id, c]));
 
+/**
+ * Conversions of a later release of their own major whose prescriptions name
+ * NO `os migrate meta` start, with why. A start nobody is told cannot be a
+ * wrong one, so the start cases below judge only that each row still names
+ * none: a row that gains a sentence leaves this list and is held to the start
+ * the registry derives. All four retired on the 18.x line; no row is added for
+ * a later one.
+ */
+const NAMES_NO_START: Readonly<Record<string, string>> = {
+  'currency-config-dynamic-default-currency-removed':
+    'the refusal is a `fixed` config with no code; the conversion strips the code beside `dynamic`, so the tool has no edit for it',
+  'permission-modify-all-allow-delete-false-to-true':
+    'the pair can mean "delete every record" or "delete none", and the text gives the route for each',
+  'translation-locale-tag-canonicalized':
+    'the text says how to spell the tag by hand',
+  'translation-locale-tag-case-folded':
+    'two keys that fold onto one tag are merged by hand; the conversion leaves them as stored',
+};
+
 /** Every `--from` start a prescription names. */
 const startsNamed = (text: string): string[] =>
   [...text.matchAll(/os migrate meta --from (\d+(?:\.\d+)*)/g)].map((m) => m[1]!);
@@ -932,11 +951,21 @@ describe('the start a prescription names replays nothing the app has already pas
     (c) => major(c.retiredAfter!) === c.toMajor && cmp(c.retiredAfter!, FILTERED_START_FROM) >= 0,
   );
 
-  it('the class is not empty', () => {
-    expect(later.length).toBeGreaterThan(0);
+  it('the class holds entries of the 18.x line and of a later one', () => {
+    const lines = later.map((c) => major(c.retiredAfter!));
+    expect(lines).toContain(18);
+    expect(lines.some((line) => line > 18)).toBe(true);
   });
 
-  it.each(later.map((c) => [c.id, c] as const))('%s', (id, entry) => {
+  it.each(Object.keys(NAMES_NO_START))('%s names no start', (id) => {
+    expect(byId.get(id)?.toMajor, `${id}: only the 18.x line has rows that name no start`).toBe(18);
+    expect(later.map((c) => c.id)).toContain(id);
+    const texts = JOIN[id]!.flatMap((render) => render()).map(({ text }) => text);
+    expect(texts.length).toBeGreaterThan(0);
+    expect(texts.filter((text) => text.includes('os migrate meta')), `${id}: names a start; drop it from NAMES_NO_START`).toEqual([]);
+  });
+
+  it.each(later.filter((c) => !(c.id in NAMES_NO_START)).map((c) => [c.id, c] as const))('%s', (id, entry) => {
     const prescriptions = (JOIN[id] ?? []).flatMap((render) => render());
     for (const { where, text } of prescriptions) {
       expect(text, `${where}: an app on the line below still owes the whole step`).toContain(
@@ -958,7 +987,22 @@ describe('the start a prescription names replays nothing the app has already pas
     expect(passed, `${id}: an app on ${entry.retiredAfter} has already passed these`).toEqual([]);
   });
 
+  // What a wrong start costs. On 18 a decision with no `mode` takes the first
+  // branch whose condition is true; this conversion writes the 17 meaning into
+  // it, so an app already on 18 that starts from 17 runs every true branch.
+  it('an 18.x start leaves a decision with no `mode` alone, and a 17 start does not', () => {
+    const replays = (from: Parameters<typeof composeMigrationChain>[0]) =>
+      composeMigrationChain(from, PROTOCOL_MAJOR).flatMap((step) => step.conversionIds);
+    const id = 'flow-decision-mode-inclusive-explicit';
+    expect(replays(17)).toContain(id);
+    expect(replays({ major: 18, minor: 0 })).not.toContain(id);
+    expect(replays({ major: 18, minor: 2 })).not.toContain(id);
+  });
+
   it('derives the start from the release that last accepted the shape', () => {
+    expect(migrateStart(18, '17.7.0')).toBe('17');
+    expect(migrateStart(18, '18.0.0')).toBe('18.0');
+    expect(migrateStart(18, '18.2.0')).toBe('18.2');
     expect(migrateStart(19, '18.6.0')).toBe('18');
     expect(migrateStart(19, '19.0.0')).toBe('19.0');
     expect(migrateStart(19, '19.1.2')).toBe('19.1.2');

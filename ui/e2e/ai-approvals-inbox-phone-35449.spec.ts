@@ -112,7 +112,7 @@ const BASE = {
   td: grab(`${UI}/table.tsx`, /cn\("(p-4 align-middle[^"]+)"/, ['p-4']),
   sheet: grab(`${UI}/sheet.tsx`, /const sheetVariants = cva\(\s*"([^"]+)"/, ['fixed']),
   sheetRight: grab(`${UI}/sheet.tsx`, /right:\s*"([^"]+)"/, ['w-3/4']),
-  sheetHeader: grab(`${UI}/sheet.tsx`, /"(flex flex-col space-y-2 text-center sm:text-left)"/, ['flex-col']),
+  sheetHeader: grab(`${UI}/sheet.tsx`, /"(flex flex-col space-y-2 text-center sm:text-start)"/, ['flex-col']),
   sheetTitle: grab(`${UI}/sheet.tsx`, /cn\("(text-lg font-semibold text-foreground)"/, ['text-lg']),
   sheetDescription: grab(`${UI}/sheet.tsx`, /cn\("(text-sm text-muted-foreground)", className\)/, ['text-sm']),
 };

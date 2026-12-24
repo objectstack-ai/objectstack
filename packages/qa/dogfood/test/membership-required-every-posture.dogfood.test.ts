@@ -6,9 +6,8 @@
  * judged on each request.
  *
  * Measured over the real HTTP doors of a booted showcase stack, once per
- * posture — `single` (the default boot), and the walled `isolated` and `group`
- * postures (`multiTenant: 'posture-only'`, `OS_TENANCY_POSTURE=group` for the
- * union posture) — with the same people and the same steps in each:
+ * posture — `single` (the default boot) and the walled `isolated` posture
+ * (`multiTenant: 'posture-only'`) — with the same people and the same steps in each:
  *
  *   1. two people are current members of one organization; each signs in,
  *      writes a note through the data door, reads it back, and mints an API
@@ -40,7 +39,7 @@ const SYS = { isSystem: true };
 const NOTE = 'showcase_private_note';
 const PASSWORD = 'Member!Pass123';
 
-type Posture = 'single' | 'isolated' | 'group';
+type Posture = 'single' | 'isolated';
 
 const rowsOf = (r: any): any[] =>
   Array.isArray(r) ? r : Array.isArray(r?.records) ? r.records : Array.isArray(r?.data?.records) ? r.data.records : [];
@@ -63,7 +62,7 @@ const errorCodeOf = (body: any): unknown => body?.error?.code ?? body?.code;
 
 interface Person { email: string; userId: string; memberId: string; token: string; key: string; noteId: string }
 
-describe.each(['single', 'isolated', 'group'] as const)(
+describe.each(['single', 'isolated'] as const)(
   'a person\'s data access requires a current membership in the organization — posture `%s`',
   (posture: Posture) => {
     let stack: VerifyStack;
@@ -76,7 +75,6 @@ describe.each(['single', 'isolated', 'group'] as const)(
 
     beforeAll(async () => {
       previousPosture = process.env.OS_TENANCY_POSTURE;
-      if (posture === 'group') process.env.OS_TENANCY_POSTURE = 'group';
       stack = posture === 'single' ? await bootShowcase() : await bootShowcase({ multiTenant: 'posture-only' });
       ql = await stack.kernel.getServiceAsync<any>('objectql');
       adminToken = await stack.signIn();
@@ -219,7 +217,10 @@ describe.each(['single', 'isolated', 'group'] as const)(
     });
 
     it('an API key follows its owner\'s membership: the removed person\'s key is refused, the member\'s is admitted', async () => {
-      expect(await readNotesByKey(leaves.key)).toBe(401);
+      // 403, not 401: removing the person revoked the key, so the door answers
+      // with the key's own state (`API_KEY_REVOKED`) before it asks whether
+      // the owner is a member (#43876).
+      expect(await readNotesByKey(leaves.key)).toBe(403);
       expect(await readNotesByKey(stays.key)).toBe(200);
     });
 

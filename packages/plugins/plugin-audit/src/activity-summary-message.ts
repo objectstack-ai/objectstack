@@ -80,6 +80,8 @@
  */
 
 import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
   resolveBundleLocale,
   resolveObjectMilestoneSummary,
   scalarOverridesPackagedBase,
@@ -496,18 +498,16 @@ export interface ActivitySummaryI18n {
   getFallbackLocale?(): string | undefined;
   getSourceLocale?(): string | undefined;
   getDefaultLocale?(): string;
+  getPackageSourceLocale?(packageId: string): string | undefined;
 }
 
 /**
  * [#35384] What the metadata route (`GET /meta/object/:name`) translates an
  * object definition with, for a request in `locale`: the bundle — every locale
  * `service` holds, keyed by locale (`translationBundleOf` in rest) — and the
- * `ResolveOptions` that route builds (`metaTranslateOptions` in rest): the
- * request's locale, the DECLARED fallback chain (`getFallbackLocale()`), and
- * the authored language — the declared `sourceLocale` (`getSourceLocale()`),
- * else `defaultLocale` (`getDefaultLocale()`). Each getter is
- * feature-detected; a service that declares none gets none. The locale is
- * the negotiated one, as objectql's refusal labels hand `translateObject`.
+ * `ResolveOptions` that route builds, by the package that owns the object
+ * (`itemTranslateOptions`, #43800). The locale is the negotiated one, as
+ * objectql's refusal labels hand `translateObject`.
  *
  * `undefined` — the authored labels stand — for a service that cannot hand its
  * translations over (no `getLocales` / `getTranslations`). A throwing service
@@ -516,7 +516,7 @@ export interface ActivitySummaryI18n {
 function labelTranslationOf(
   service: ActivitySummaryI18n,
   locale: string,
-): { bundle: TranslationBundle | undefined; options: ResolveOptions } | undefined {
+): { bundle: TranslationBundle | undefined; optionsFor: (ownerPackageId: string | undefined) => ResolveOptions } | undefined {
   if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
   const locales = service.getLocales();
   if (!Array.isArray(locales)) return undefined;
@@ -526,17 +526,10 @@ function labelTranslationOf(
     const data = service.getTranslations(code);
     if (data && typeof data === 'object') bundle[code] = data;
   }
-  const fallback = typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
-  const source = typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
-  const authored = typeof source === 'string' && source.length > 0
-    ? source
-    : typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
-  const options: ResolveOptions = {
-    locale,
-    ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
-    ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+  return {
+    bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined,
+    optionsFor: (owner) => itemTranslateOptions(service, locale, owner),
   };
-  return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
 }
 
 /**
@@ -605,7 +598,7 @@ export function readerSummaryLocale(
         if (translation.value) {
           const packagedBase = packagedBaseOf(objectName);
           served = translateObject({ ...def, name: objectName }, translation.value.bundle, {
-            ...translation.value.options,
+            ...translation.value.optionsFor(itemOwnerPackageId(packagedBase, def)),
             ...(packagedBase && typeof packagedBase === 'object' ? { packagedBase } : {}),
           });
         }
@@ -649,7 +642,7 @@ export function readerSummaryLocale(
               objectName,
               field,
               value,
-              translation.value.options,
+              translation.value.optionsFor(itemOwnerPackageId(packagedBaseOf(objectName), getObjectDef(objectName))),
             );
           }
         }

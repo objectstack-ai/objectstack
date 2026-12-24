@@ -25,7 +25,7 @@ import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize }
 import { ComponentRegistry, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -1089,6 +1089,11 @@ function columnsAreEquivalent(a: readonly unknown[], b: readonly unknown[]): boo
   });
 }
 
+/** The value a column holds for a row: the producer's reader, else the row's own key. */
+function columnValueOf(row: any, col: TableColumn): any {
+  return col.cellValue ? col.cellValue(row) : row[col.accessorKey];
+}
+
 /**
  * Is the column under `accessorKey` MASKED (objectui#10657)? The one reading
  * of `TableColumn.masked` for the table's client search, its client sort and
@@ -1534,7 +1539,9 @@ function CellEditButton({
 /**
  * objectstack#35685 — why a list cell's save was refused, said on that cell:
  * the server's reasons, one line each, and, when the refusal names a field the
- * list cannot edit, the way to the record where it can be finished.
+ * list cannot edit, the way to the record where it can be finished. With
+ * `notExecuted` the line says the save was not submitted (objectstack#43218):
+ * a warning, with no "Save failed" in front of it.
  */
 function CellSaveFailure({
   lines,
@@ -1542,9 +1549,11 @@ function CellSaveFailure({
   openRecordLabel,
   onOpenRecord,
   onDismiss,
+  notExecuted = false,
 }: {
   lines: readonly string[];
   title: string;
+  notExecuted?: boolean;
   openRecordLabel: string;
   onOpenRecord?: (e: React.MouseEvent) => void;
   onDismiss: () => void;
@@ -1562,12 +1571,15 @@ function CellSaveFailure({
         sideOffset={2}
         onOpenAutoFocus={(e) => e.preventDefault()}
         onCloseAutoFocus={(e) => e.preventDefault()}
-        className="w-auto max-w-xs space-y-1 px-2.5 py-1.5 text-xs"
+        className={cn(
+          'w-auto max-w-xs space-y-1 px-2.5 py-1.5 text-xs',
+          notExecuted && 'border-warning/40 bg-warning-subtle',
+        )}
       >
-        <div className="flex items-start gap-1.5 text-destructive">
+        <div className={cn('flex items-start gap-1.5', notExecuted ? 'text-warning-subtle-foreground' : 'text-destructive')}>
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-none" />
           {lines.length === 1 ? (
-            <span className="min-w-0 break-words">{title}: {lines[0]}</span>
+            <span className="min-w-0 break-words">{notExecuted ? lines[0] : `${title}: ${lines[0]}`}</span>
           ) : (
             <div className="min-w-0 break-words">
               <span>{title}:</span>
@@ -1942,7 +1954,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         // Sample up to 50 rows for content width estimation
         const sampleRows = col.masked ? [] : data.slice(0, 50);
         for (const row of sampleRows) {
-          const val = row[col.accessorKey];
+          const val = columnValueOf(row, col);
           const len = val != null ? String(val).length : 0;
           if (len > maxLen) maxLen = len;
         }
@@ -2182,7 +2194,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   //
   // The refusal of a row's last save: its lines, and whether it named a field
   // the list cannot edit (the record is where that change can be finished).
-  const [rowRefusals, setRowRefusals] = useState<Map<PendingRowKey, { lines: string[]; needsRecord: boolean }>>(new Map());
+  const [rowRefusals, setRowRefusals] = useState<Map<PendingRowKey, { lines: string[]; needsRecord: boolean; notExecuted: boolean }>>(new Map());
   // Each cell's save state while it shows: in flight, or just saved.
   const [cellSaveStates, setCellSaveStates] = useState<Map<PendingRowKey, Record<string, 'saving' | 'saved'>>>(new Map());
   // objectstack#35689 — what the table's one live region says about the last
@@ -2377,7 +2389,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const searchedColumns = columns.filter((col) => !isMaskedColumnKey(rawColumns, col.accessorKey));
     return data.filter((row) =>
       searchedColumns.some((col) => {
-        const value = sortRowOf(row)[col.accessorKey];
+        const value: any = columnValueOf(sortRowOf(row), col);
         return value?.toString().toLowerCase().includes(searchQuery.toLowerCase());
       })
     );
@@ -2654,6 +2666,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // offers sort entries only where `isColumnSortable` does. A click on the
   // header whose menu is open shuts it.
   const headerMenuOn = (_col: TableColumn) => headerOpensMenu;
+  const sortReasonId = React.useId();
   const openHeaderMenu = (header: HTMLElement, columnKey: string, byKeyboard: boolean) => {
     columnMenuReturnFocusRef.current = header;
     columnMenuByKeyboardRef.current = byKeyboard;
@@ -2783,7 +2796,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const csvContent = [
       exportColumns.map(col => col.header).join(','),
       ...sortedData.map(row =>
-        exportColumns.map(col => JSON.stringify(row[col.accessorKey] || '')).join(',')
+        exportColumns.map(col => JSON.stringify(columnValueOf(row, col) || '')).join(',')
       )
     ].join('\n');
 
@@ -3290,7 +3303,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       // all. A named field the list cannot edit sends the reader to the record.
       console.error('Failed to save row:', error);
       setCellSaveState(rowKey, sentKeys, null);
-      const lines = saveRefusalLines([error]);
+      // The environment was still starting and executed nothing
+      // (objectstack#43218): the cell says so. It has no Save to point at.
+      const notExecuted = notExecutedSaveMessage(error, t, { button: null });
+      const lines = notExecuted ? [notExecuted] : saveRefusalLines([error]);
       const named = refusedCellsOf(error) ?? {};
       const editableHere = (field: string) => {
         const col = columns.find((c) => c.accessorKey === field);
@@ -3304,6 +3320,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setRowCellErrors(rowKey, cells);
       setRowRefusals((prev) => new Map(prev).set(rowKey, {
         lines,
+        notExecuted: notExecuted !== null,
         needsRecord: Object.keys(named).some((field) => !editableHere(field)),
       }));
       setFailureNotice({ rowKey, columnKey: sentKeys[0] });
@@ -3986,8 +4003,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * cell hides.
    */
   const copyCellValue = (row: any, columnKey: string) => {
-    if (columns.find((col) => col.accessorKey === columnKey)?.masked) return;
-    const value = row[columnKey];
+    const column = columns.find((col) => col.accessorKey === columnKey);
+    if (column?.masked) return;
+    const value: any = column ? columnValueOf(row, column) : row[columnKey];
     const text = value != null ? String(value) : '';
     navigator.clipboard?.writeText(text).catch(() => {
       // Fallback for environments without clipboard API
@@ -5072,7 +5090,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         const columnWidth = isFit
                           ? '1%'
                           : resolvedColumnWidth(col);
-                        const originalValue = row[col.accessorKey];
+                        const originalValue = columnValueOf(row, col);
                         const hasPendingChange = rowChanges[col.accessorKey] !== undefined;
                         const cellValue = hasPendingChange ? rowChanges[col.accessorKey] : originalValue;
                         const isEditing = editingCell !== null && editingCell.rowKey === rowKey && editingCell.columnKey === col.accessorKey;
@@ -5311,6 +5329,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                   <CellSaveFailure
                                     lines={lines}
                                     title={t('table.saveFailed')}
+                                    notExecuted={refusal?.notExecuted}
                                     openRecordLabel={t('table.openRecordToFinish')}
                                     onOpenRecord={refusal?.needsRecord && schema.onRowClick ? (e) => schema.onRowClick?.(row, e) : undefined}
                                     onDismiss={() => setFailureNotice(null)}
@@ -5923,6 +5942,24 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   <ChevronDown className="h-3.5 w-3.5" />
                   {t('table.sortDesc')}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {/* A column that cannot be sorted for a reason worth saying keeps
+                the entries, disabled, with the reason. */}
+            {contextMenuColumn && !isColumnSortable(contextMenuColumn) && contextMenuColumn.sortDisabledReason && (
+              <>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  {t('table.sortAsc')}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  {t('table.sortDesc')}
+                </DropdownMenuItem>
+                <p id={sortReasonId} data-testid="column-sort-disabled-reason" className="max-w-[240px] px-2 pb-1.5 text-xs text-muted-foreground">
+                  {contextMenuColumn.sortDisabledReason}
+                </p>
                 <DropdownMenuSeparator />
               </>
             )}

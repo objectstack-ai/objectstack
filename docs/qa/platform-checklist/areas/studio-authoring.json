@@ -2221,7 +2221,7 @@
       "title": "One item name, one stored row PER PACKAGE (ADR-0048) on v18: a package-less save resolves its owning package and an ambiguous one is 409, a dropStorage delete while another package's row remains is 409 and keeps the table, a save into the wrong package is 422 OBJECT_OVERLAY_PACKAGE_MISMATCH, a sealed packaged name answers one ruled 403 NOT_OVERRIDABLE text, and revert discards a Studio package's drafts",
       "since": "v18",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2263,7 +2263,7 @@
         {
           "clause": "a sealed packaged name of a kind with no regime row (an object, as the step drives; a hook) answers 403 NOT_OVERRIDABLE with the one ruled text those kinds' writes read, naming TYPE/NAME as managed and sealed, and the list door",
           "oracle": "api",
-          "verify": "the refusal's message is exactly \"'TYPE/NAME' is provided by a managed package and is sealed: it cannot be written here. GET /api/v1/meta/TYPE lists the names in use.\": two sentences, the seal and then the list door (packages/metadata-protocol/src/packaged-base-regime.ts managedItemSealedSentence, its save arm; pinned by packages/rest/src/rest-meta-sealed-first-draft-remedy.test.ts), with no create or source-artifact advice. Other kinds read other sentences and are not this clause's: a package-less write over a packaged view or dashboard reads ADR-0146 D11's pair remedy ('… save it into ….custom'), and a flow reads its regime's sentence ('sealed against in-place edits. Declare an override … or switch it off', pinned by packages/metadata-protocol/src/protocol.sealed-remedy-kind.test.ts)",
+          "verify": "the refusal's message opens with exactly \"'TYPE/NAME' is provided by a managed package and is sealed: it cannot be written here. GET /api/v1/meta/TYPE lists the names in use.\": two sentences, the seal and then the list door (packages/metadata-protocol/src/packaged-base-regime.ts managedItemSealedSentence, its save arm; pinned by packages/rest/src/rest-meta-sealed-first-draft-remedy.test.ts); for an object, the `object_extension` remedy follows, with no create or source-artifact advice. Other kinds read other sentences and are not this clause's: a package-less write over a packaged view or dashboard reads ADR-0146 D11's pair remedy ('… save it into ….custom'), and a flow reads its regime's sentence ('sealed against in-place edits. Declare an override … or switch it off', pinned by packages/metadata-protocol/src/protocol.sealed-remedy-kind.test.ts)",
           "evidence": "the body"
         },
         {
@@ -2328,6 +2328,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-23",
+          "change": "acceptance[3].verify: the refusal of an object opens with the two ruled sentences and a third follows, which names the `object_extension` in the app's paired .custom package as the way to change it (packages/metadata-protocol/src/packaged-base-regime.ts, pinned by packages/metadata-protocol/src/protocol.refused-save-names-the-way-43562.test.ts). \"exactly\" would have failed that text. No clause changed. Card #43562. Not re-run",
+          "ref": "#44042"
         }
       ]
     },

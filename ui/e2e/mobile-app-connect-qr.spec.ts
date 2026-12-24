@@ -58,6 +58,8 @@ const COLUMN_PAGE = source('packages/app-shell/src/layout/ColumnPage.tsx');
 const EN_PACK = source('packages/i18n/src/locales/en.ts');
 const UI = (name: string) => source(`packages/components/src/ui/${name}.tsx`);
 const UTILS = source('packages/components/src/lib/utils.tsx');
+/** The page bar's height, which `PageHeader` reads (objectstack#43758). */
+const PAGE_BAR = source('packages/components/src/custom/page-bar-height.ts');
 
 /** The source files whose class strings the page draws with. */
 const STYLED_SOURCES = [PAGE, PAGE_HEADER, COLUMN_PAGE, UI('alert'), UI('button'), UI('card')];
@@ -91,7 +93,9 @@ export const useObjectTranslation = () => ({ t, language: 'en' });
 export { Alert, AlertTitle, AlertDescription } from ${at(UI('alert'))};
 export { Button } from ${at(UI('button'))};
 export { Card, CardContent } from ${at(UI('card'))};
+export { Popover, PopoverContent, PopoverTrigger } from ${at(UI('popover'))};
 export { cn } from ${at(UTILS)};
+export { PAGE_BAR_HEIGHT } from ${at(PAGE_BAR)};
 `,
     [STUB_REACT]: 'export const SchemaRenderer = () => null;\n',
     [ENTRY]: `

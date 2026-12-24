@@ -18,7 +18,8 @@ DDL, the same forms and list views, the same API.
 | Situation | Do this |
 |:---|:---|
 | You need extra data on an object another package ships (a CRM package's `account`, the platform's `sys_task`) | **Object extension** |
-| You need extra data on a kernel object (`sys_user`, `sys_session`) from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
+| You need extra data on Users or Organizations (`sys_user`, `sys_organization`), in a package you ship as code | **Object extension** — who can fill the field in, and how to lock it, is [below](#fields-on-users-and-organizations) |
+| You need extra data on another kernel object (`sys_session`), or on any kernel object from Studio, the draft door or MCP | An object of your own with a lookup to it — a pair's extension of a kernel object is refused, [below](#kernel-objects) |
 | You need a new business entity of your own | Define your own [object](/docs/data-modeling/objects) |
 | Your deployment needs a field on an object an installed package ships | An object extension in that package's paired `.custom` package, the field named `<name>__c` — [below](#customizing-an-installed-packages-object) |
 | Your deployment needs an installed package's object to be private, or more open, by default | Set it in Setup → Access Overview. The value is stored on the pair's extension, and you do not copy the object — [below](#default-visibility) |
@@ -93,8 +94,8 @@ each one by name with the alternative to use instead. The last two are the paire
 | Key you might reach for | Declare this instead |
 |:---|:---|
 | `actions` | A top-level action with `objectName: '<target>'` in the same stack — it stays in the stack's top-level `actions`, and the engine's schema registry attaches it to the target object wherever the object is served, whichever package registers first; a target no loaded package registers fails the boot |
-| `hooks` | A top-level hook in the stack that defines the target object — a hook follows the ownership of its object, and `defineStack()` refuses a top-level hook bound to an object the stack does not define, an extended one included |
-| `listViews` | A top-level `view` in the stack that defines the target object — `defineStack()` refuses a top-level `view` whose `list` or `form` data source is an object the stack does not define, an extended one included |
+| `hooks` | A top-level hook in the stack that defines the target object — a hook follows the ownership of its object. A stack that defines objects of its own is checked: `defineStack()` refuses its top-level hook on any other object, an extended one and a `sys_` one included. A stack that defines no object is not checked |
+| `listViews` | A top-level `view` in the stack that defines the target object. The same check refuses a `view` whose `list` reads an object the stack does not define. To show another owner's object in your app, use a [list page](/docs/ui/pages), whose source may be any object |
 | `fieldGroups` (outside a `.custom` package) | A `place` entry: `{ group: { key, label }, after: '<group>' }` adds a group of your own, and `{ field, group, after: '<field>' }` puts a field of yours into one of the target's groups — [below](#placing-what-you-bring) |
 | `relatedLists` (outside a `.custom` package) | A `place` entry `{ list, after: '<tab>' }` for a child object of your own package that points at the target — [below](#placing-what-you-bring). The target's own tab list stays its owner's, and the environment's |
 
@@ -510,14 +511,14 @@ An object of your own package is not this case: its default visibility is the
 A **kernel object** is one a kernel package owns: a package whose manifest declares scope
 `system` or `cloud` — `sys_user`, `sys_session` and the other objects of plugin-auth, the
 platform objects package and the control plane. The kernel ships with the runtime at the
-runtime's version, and no kernel object takes fields or rules from another package in this
-version
+runtime's version. A package you ship as code may add fields to one; the tools that change a
+running environment may not
 ([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
 D3). Which door you write through decides whether an extension of one is accepted:
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
-| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension (plugin-auth extends `sys_sso_provider` this way). `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
+| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. On `sys_user` and `sys_organization` people can also fill the added fields in, [below](#fields-on-users-and-organizations); on the other sign-in objects only your server code can write them. `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
 | An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
 | Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
 
@@ -525,9 +526,8 @@ The business packages the platform delivers are **not** kernel packages: Tasks a
 (`sys_task`, `sys_note`) and Workbench declare scope `project`, so a pair still adds a
 field to a task, like it does to an object an installed app ships.
 
-**The way out.** Keep the data in an object of your own package with a lookup to the kernel
-object — a `user` or `lookup` field naming `sys_user` — or extend an object an installed app
-or a platform business package ships. The refusal says the same.
+**When the door refuses.** Keep the data in an object of your own with a lookup to the kernel
+object (a `user` or `lookup` field naming `sys_user`), or ship the field in a package's code.
 
 **A row stored before the refusal** (upgrade entry `object-extension-kernel-object-refused`,
 listed by `os migrate meta --from 18`) is not dropped: it stays served, the boot names it
@@ -536,6 +536,140 @@ and its next save, publish or restore is refused. Move its data to an object of 
 with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
 which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
 version re-identifies that pair; its line asks for no move.
+
+### Fields on Users and Organizations
+
+A package you ship as code can add fields to `sys_user` and `sys_organization`: an employee
+number on a person, a cost center on an organization. Three steps.
+
+**1. Add the fields.** They follow [the same rules](#fields-on-the-sign-in-tables) as on every
+sign-in table: nothing may stop a new person from signing up.
+
+{/* os:check */}
+```typescript
+import { defineObjectExtension, Field } from '@objectstack/spec/data';
+
+export const UserExtension = defineObjectExtension({
+  extend: 'sys_user',
+  fields: {
+    acme_employee_number: Field.text({ label: 'Employee Number', unique: true, maxLength: 32 }),
+  },
+});
+
+export const OrganizationExtension = defineObjectExtension({
+  extend: 'sys_organization',
+  fields: { acme_cost_center: Field.text({ label: 'Cost Center' }) },
+  // `place` works here. On `sys_user` it does nothing: see "Where the fields show".
+  place: [
+    { group: { key: 'acme_finance', label: 'Finance', fields: ['acme_cost_center'] }, after: 'configuration' },
+  ],
+});
+```
+
+**2. Decide who may fill them in.** The standard permissions decide, as on any object. A field
+that no permission set names can be edited by whoever may edit the record:
+
+| Field on | Who can edit it by default |
+|:---|:---|
+| `sys_user` | Each person on their own record, external members too. Platform administrators on everyone's. An organization administrator only on their own |
+| `sys_organization` | Platform administrators |
+
+Members can read each other's user records, so they can read the field too. To hide it, use
+`readable: false` the way the lock below uses `editable: false`.
+
+If that suits the field, you are done. If people must not change it themselves, lock it:
+
+- **For everyone, administrators included:** set `readonly: true` on the field. Only your
+  server code writes it, and this holds from the first start.
+- **For everyone except the people who maintain it:** ship two permission sets, below.
+
+One set takes the edit away and is meant for everyone. The other keeps it, and a position
+hands it to the people who maintain the field:
+
+{/* os:check */}
+```typescript
+import { definePermissionSet } from '@objectstack/spec/security';
+import { definePosition } from '@objectstack/spec/identity';
+
+export const EmployeeNumberLock = definePermissionSet({
+  name: 'acme_employee_number_lock',
+  label: 'Employee Number (Read Only)',
+  isDefault: true, // suggested for everyone
+  objects: {},
+  fields: { 'sys_user.acme_employee_number': { readable: true, editable: false } },
+});
+
+export const PeopleAdmin = definePermissionSet({
+  name: 'acme_people_admin',
+  label: 'People Administrator',
+  objects: {},
+  fields: { 'sys_user.acme_employee_number': { readable: true, editable: true } },
+});
+
+export const PeopleAdminPosition = definePosition({
+  name: 'acme_people_admin',
+  label: 'People Administrator',
+  permissionSets: ['acme_people_admin'],
+});
+```
+
+When a person holds both sets, the one that allows the edit wins. The second set opens no other
+person's record: whoever holds it still needs the right to edit that record, as a platform
+administrator has.
+
+**3. Have an administrator turn the lock on.** Installing the package does not. They:
+
+1. open **Setup → Positions → Everyone** and accept the suggested set;
+2. give the **People Administrator** position to whoever maintains the field, themselves
+   included.
+
+Until the set is accepted, people can still change the field on their own record. Know these
+four cases:
+
+- **Administrators are locked out too, if they hold the locking set.** They hold it when every
+  member does, as here, and then need the second set. A locking set given through a position
+  locks only the people in that position.
+- **External members are not covered.** They hold none of the sets given to everyone. Give the
+  locking set to them directly.
+- **The first `isDefault` set of the app being served needs no acceptance.** It is in force from
+  the first start. Declare the lock after your app's own default set if an administrator should
+  decide.
+- **Under the `group` and `isolated` postures the host can accept it in configuration**, by naming
+  the set in the security plugin's `acceptedDefaultPermissionSets` option. The option is read only
+  under these two postures; under `single` a server that sets it refuses to start.
+
+A write that carries a field locked by a permission set is refused whole, with a `403` that names
+the field: nothing in it is saved.
+
+**Where the fields show.** On the record page of each object, and in its edit form, with no work
+from you:
+
+| Object | Where | `place` |
+|:---|:---|:---|
+| `sys_user` | In the **Other** section of the **Details** tab | Not applied: this object has no field groups. The startup log says so |
+| `sys_organization` | Above the tabs, under the group you place the field in, or under **Other** | Applied. The groups to anchor on are `identity`, `branding`, `configuration` and `group_structure`, or bring one of your own |
+
+The **Users** list shows its own columns only. For a list with your field, add a
+[list page](/docs/ui/pages) to your app with `sys_user` as its source.
+
+**Importing people.** The user import in Setup saves the added fields too, under the permissions
+of the person who runs it: [what it accepts and reports](/docs/permissions/authentication#bulk-import-users).
+
+**Before you choose Users as the home of a value:**
+
+- **It is one value per person.** Someone who belongs to several organizations has one user
+  record, so all of them see the same value. A fact that differs per organization, such as a
+  job title, belongs on an object of your own with a lookup to the person and one to the
+  organization. You can also extend `sys_member`, but only your server code can write a field
+  there.
+- **It goes when the record goes.** A person added for single sign-on who has not signed in
+  yet can be removed. Adding them again creates a new record, with your fields empty.
+- **The name can collide.** Two packages that add the same field name share one field, and only
+  one definition is served. Prefix yours, as `acme_` does here;
+  [more on names](#naming-the-fields-you-add).
+
+`examples/app-showcase` ships all of this and runs: the two fields, the two permission sets, the
+position, the translations and an Employees list.
 
 ### Fields on the sign-in tables
 
@@ -574,16 +708,30 @@ package is fixed:
 
 | What the server finds | What it does |
 |:---|:---|
-| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Where a `beforeInsert` hook runs for the object, the field is loaded without the setting, because the hook may write it, and it stays when the hook is gone |
+| The field has no column in the database yet | The field is not loaded, and neither are the rules, indexes and placements that read it. Three cases below are different |
 | The field has a column | The field, its data and its pages stay. Only the setting is ignored: `required`, `requiredWhen`, `storage.notNull` or the default. A `unique` field with a fixed default loses the default, or loses `unique` if it is also `storage.notNull` |
 | A unique index over the object's own fields, or a validation rule that refuses every new row | Only the index or the rule is ignored |
 | A validation rule that refuses the row the server tries, and reads something that differs between new rows: one of the object's own fields, a record a field points to, the signed-in user, the time, or an added field while a `beforeInsert` hook of any package runs for the object | The rule is kept, with a warning, because it may be there to decide who can sign up. If nobody can, change the rule |
 | `required` (its `visibleWhen`), `requiredWhen`, or a default of a demanded field, that reads something that differs from one sign-up to the next, such as `email` | The setting is kept, with a warning, because it may stop only some people |
 | One of the object's own fields declared again | Served as declared, unless that stops every sign-up. Then only its display properties apply. A narrower limit, such as a shorter `maxLength`, may stop only some people, so it is kept, with a warning |
 
+A field with no column yet is loaded all the same, without the setting, in three cases:
+
+- A `beforeInsert` hook other than the platform's own runs for the object, because the hook may
+  write the field. The field stays when the hook is gone.
+- The database driver cannot list a table's columns, so the server cannot tell whether the
+  column exists.
+- The package registers after the server's data engine has started. A package installed from the
+  marketplace does, on every later start too.
+
 Two things an earlier version may have left in the database are yours to clear, and the error
-names both: a `NOT NULL` column (`os migrate plan`, then `os migrate apply`), and a unique index
-over the object's own fields or on a field that is `unique` and `storage.notNull` (drop it by hand; on PostgreSQL it is a constraint, so `ALTER TABLE … DROP CONSTRAINT`).
+names both:
+
+- A `NOT NULL` column: run `os migrate plan`, then `os migrate apply`.
+- A unique index over the object's own fields, or on a field that is `unique` and
+  `storage.notNull`: drop it by hand. `os migrate plan` lists an index your package named, with
+  the statement that removes it. On PostgreSQL it can be a constraint, and then it is
+  `ALTER TABLE … DROP CONSTRAINT`.
 
 Validation rules are tried when the server starts. A package installed while it runs is judged by its
 settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is

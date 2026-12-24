@@ -16,6 +16,10 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+// The CEL authoring code loads these lazily; paid at import, not inside a test's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@object-ui/core';
 
 const state = vi.hoisted(() => ({
   metadataClient: { get: vi.fn(async () => undefined), list: vi.fn(async () => [] as unknown[]), withPreviewDrafts() { return this; } },
@@ -95,5 +99,35 @@ describe('ConditionBuilder — the row builder counts the served hold (objectsta
     await waitFor(() => expect(onCount).toHaveBeenCalled());
     expect(onCount).toHaveBeenLastCalledWith(0);
     expect(screen.queryByTestId('cel-server-error')).toBeNull();
+  });
+});
+
+describe('a compared option label the server refuses is stated once (objectstack#44267)', () => {
+  const LABEL = "record.status == 'Open'";
+  const STATUS = [{ name: 'status', label: 'Status', type: 'select', options: [{ value: 'open', label: 'Open' }] }];
+  const mountWith = (codes: string[]) =>
+    render(
+      <DraftVerdictContext.Provider value={{ valid: false, errors: codes.map((code) => ({ path: PATH, message: code, code })) }}>
+        <DraftVerdictBodyContext.Provider value={{ validations: [{ condition: LABEL }] }}>
+          <ConditionBuilder value={LABEL} onCommit={() => {}} fields={STATUS} scope="record" verdictPath={PATH} />
+        </DraftVerdictBodyContext.Provider>
+      </DraftVerdictContext.Provider>,
+    );
+  const served = () => screen.queryAllByTestId('cel-server-error').map((e) => e.textContent);
+
+  it('the row states it as a refusal; any other refusal is still drawn below', () => {
+    mountWith(['validation-condition-option-label', 'expression-invalid']);
+    expect(screen.getByTestId('condition-option-literal-refused')).toBeInTheDocument();
+    expect(served()).toEqual(['expression-invalid']);
+  });
+
+  it('control: another rule\'s refusal, and more label refusals than rows, are drawn as served', () => {
+    mountWith(['expression-invalid']);
+    expect(screen.getByTestId('condition-option-literal-warning')).toBeInTheDocument();
+    expect(served()).toEqual(['expression-invalid']);
+    cleanup();
+    mountWith(['validation-condition-option-label', 'validation-condition-option-label']);
+    expect(screen.getByTestId('condition-option-literal-warning')).toBeInTheDocument();
+    expect(served()).toHaveLength(2);
   });
 });

@@ -483,18 +483,19 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
         expect(stored(rows('action', NAME))).toEqual([[GONE, 'invoice', 'gone'], [null, 'task', 'env']]);
     });
 
-    it('an ENABLED holder on `invoice` beside a DISABLED holder on `task`: the save on `task` is the disabled holder\'s, never the enabled holder\'s item moved (FROM: into P, its action moved to `task`)', async () => {
+    it('an ENABLED holder on `invoice` beside a DISABLED holder on `task`: the save on `task` is refused, never the enabled holder\'s item moved, nor the disabled holder\'s hidden row written (#42953)', async () => {
         const { protocol, rows } = makeProtocol();
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'q', 'task'), packageId: OTHER_WRITABLE });
         protocol.engine.registry.isPackageDisabled = (id: string) => id === OTHER_WRITABLE;
 
-        const saved = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'task') });
+        const error: any = await protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'edited', 'task') }).then(() => undefined, (e: any) => e);
 
-        // The address at `task` holds only the disabled holder, and a name
-        // only disabled packages hold keeps naming that package.
-        expect(saved.message).toBe(`Saved action '${NAME}' (env-wide, package=${OTHER_WRITABLE}, state=active) [seq=${saved.seq}]`);
-        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [OTHER_WRITABLE, 'task', 'edited']]);
+        // The address at `task` holds only the disabled holder, whose row no read shows.
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(error.message).toContain('?package=');
+        expect(error.message).not.toContain(OTHER_WRITABLE);
+        expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [OTHER_WRITABLE, 'task', 'q']]);
     });
 
     it('the DRAFT save on `task` writes the environment\'s draft (FROM: P\'s draft), and P\'s rows are untouched', async () => {

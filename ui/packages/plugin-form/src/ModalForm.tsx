@@ -39,7 +39,7 @@ import {
   Switch,
   resolveIcon,
 } from '@object-ui/components';
-import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
+import { Info, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { MasterDetailForm } from './MasterDetailForm';
 import { MasterDetailFrameContext, type MasterDetailFrame } from './masterDetailFrame';
 import { SchemaRenderer, useSafeFieldLabel, usePreviewMode } from '@object-ui/react';
@@ -190,6 +190,12 @@ export interface ModalFormSchema {
   recordId?: string;
   title?: string;
   description?: string;
+  /**
+   * One line the dialog draws above the form's fields, for the host to say
+   * where the opening values came from (objectstack#43804). It scrolls with the
+   * fields; the master-detail arm holds it above its own scroller.
+   */
+  notice?: string;
   sections?: ModalFormSectionConfig[];
   /** Internal content layout (ADR-0050, objectstack-ai/objectstack#1890): 'tabbed' renders sections as
    *  tabs inside the modal, so "modal + tabbed" composes. Default stacks them. */
@@ -1382,6 +1388,16 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       objectSchema={objectSchema}
     />
   ) : null;
+  const hostNotice = schema.notice ? (
+    <p
+      role="note"
+      className="flex items-start gap-2 rounded-md bg-info-subtle px-3 py-2 text-sm text-info-subtle-foreground"
+      data-testid="modal-form-notice"
+    >
+      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <span>{schema.notice}</span>
+    </p>
+  ) : null;
   // Design/preview surfaces render this live on a canvas; a portalled modal Dialog
   // would lock the whole editor (Radix sets body pointer-events:none + a focus trap
   // while open). Render the form body inline instead — a hard backstop complementing
@@ -1422,7 +1438,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       label={maximized ? t('detail.restoreSize') : t('detail.maximize')}
       onClick={toggleMaximized}
       data-testid="modal-form-maximize"
-      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'right-9' : 'right-3')}
+      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'end-9' : 'end-3')}
     >
       {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
     </RecordTopBarButton>
@@ -1430,7 +1446,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // The header keeps its title clear of the switch and the X from `sm` up.
   // Its bottom rule is each arm's: the flat arm hands it to the section nav
   // strip when one is drawn.
-  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pr-20 pb-3';
+  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pe-20 pb-3';
 
   // The title (objectstack-ai/objectstack#35980): 16px, after the object's
   // own icon when it declares one, in both arms.
@@ -1527,6 +1543,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               )}
             </DialogHeader>
           )}
+          {hostNotice && <div className="shrink-0 px-4 pt-4 sm:px-6">{hostNotice}</div>}
           <div className="flex min-h-0 flex-1 flex-col" data-testid="modal-form-md-frame">
             <Suspense fallback={<div className="px-4 sm:px-6 py-4"><ModalFormBodyPending /></div>}>
             <MasterDetailFrameContext.Provider value={MODAL_MASTER_DETAIL_FRAME}>
@@ -1615,6 +1632,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               a section, a tab, a subform row (objectui#10166). */}
           <UploadGateProvider gate={uploadGate}>
             {closedAffordanceNotice}
+            {hostNotice && <div className="mb-4">{hostNotice}</div>}
             {/* objectstack#35403 — the record's owner, read-only, with the
                 host's Change Owner action beside it. */}
             <FormOwnerLine

@@ -147,7 +147,15 @@ export const viewForm = defineMetadataForm({
           // widgets (no `type` here).
           fields: [
             { field: 'field', label: 'Field' },
-            { field: 'order', label: 'Direction' },
+            {
+              field: 'order',
+              label: 'Direction',
+              // Named, or the select lists the raw `asc` / `desc`.
+              options: [
+                { value: 'asc', label: 'Ascending' },
+                { value: 'desc', label: 'Descending' },
+              ],
+            },
           ],
         },
         { field: 'searchableFields', widget: 'string-tags', helpText: 'Field names available for quick search' },

@@ -160,7 +160,8 @@ const VARIANT_TAG: Record<ElementTextVariant, 'h1' | 'h2' | 'h3' | 'h4' | 'h5' |
 // The tag is one `p` or `h1`-`h6`, so the subset is the inline one: links,
 // emphasis and code. Block syntax (`#`, `- `, a fence) prints as typed. A
 // same-site path, `mailto:` and `tel:` stay in this tab; an `http(s):` link
-// opens a new one.
+// opens a new one. A line break is kept (`whitespace-pre-line` on the tag,
+// objectstack#42846): a list typed on three lines reads as three lines.
 const ELEMENT_TEXT_MARKDOWN = {
   classNames: {
     code: 'rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]',
@@ -186,7 +187,7 @@ function ElementTextRenderer({ schema }: { schema: any }) {
   const Tag = VARIANT_TAG[variant] ?? 'p';
   return (
     <Tag
-      className={cn(VARIANT_CLASS[variant] ?? VARIANT_CLASS.body, ALIGN_CLASS[align], schema?.className)}
+      className={cn('whitespace-pre-line', VARIANT_CLASS[variant] ?? VARIANT_CLASS.body, ALIGN_CLASS[align], schema?.className)}
       {...resolveInlineAriaProps(props.aria, locale)}
     >
       {renderInlineMarkdown(pickLocalized(props.content, language), ELEMENT_TEXT_MARKDOWN)}
