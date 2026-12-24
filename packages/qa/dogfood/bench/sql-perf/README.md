@@ -100,7 +100,7 @@ lookup `bench_product` (200)). The member owns every tenth account, so it reads
 
 ### The unit-rule leg (`--unit-rules`)
 
-Reading R1 of ADR-0170: what a member pays to read a private object that
+Reading R1 of issue #38414: what a member pays to read a private object that
 rule-wide `unit_and_subordinates` sharing rules share with a business unit. It
 is a run of its own (`unit-rules.mjs`), with a database of its own
 (`os_sqlperf_units`) and one more object in the app.

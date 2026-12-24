@@ -3,7 +3,7 @@
 /**
  * The unit-rule leg (`bench.mjs --unit-rules`): what a member pays to read an
  * object that rule-wide `unit_and_subordinates` sharing rules share with a
- * business unit, at three sizes of what the member sees (ADR-0170, reading R1).
+ * business unit, at three sizes of what the member sees (issue #38414, reading R1).
  *
  * The leg invents no grant. It runs the rules through the product on 100
  * records, takes the rows the product stored as the pattern for every other
