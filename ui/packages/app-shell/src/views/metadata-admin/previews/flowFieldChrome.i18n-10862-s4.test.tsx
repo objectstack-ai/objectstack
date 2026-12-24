@@ -65,7 +65,7 @@ vi.mock('../useMetadata', async (importOriginal) => ({
   useMetadataClient: () => state.metadataClient,
 }));
 
-import { t, tFormat, translateFlowMeta } from '../i18n';
+import { t, tFormat } from '../i18n';
 import { FlowPreview } from './FlowPreview';
 import { FieldStub } from './FieldStub';
 import { FieldsListEditor } from './FieldsListEditor';
@@ -310,8 +310,8 @@ describe('FlowPreview and FlowRunsPanel read the designer locale (objectui#10862
       await flush();
       for (const b of screen.getAllByRole('button', { expanded: false })) fireEvent.click(b);
       await flush();
-      // The trigger kind reads in words (objectstack#44760), as the flow header names it.
-      const type = translateFlowMeta('type', 'record_change', LOCALE[lang]);
+      // The trigger kind reads in words (objectstack#44760).
+      const type = row(lang, 'engine.flowRuns.trigger.recordChange');
       const trigger = row(lang, 'engine.flowRuns.trigger', { type });
       expectSites(lang, [
         { key: 'engine.flowRuns.runId', vars: { id: 'r_101' }, around: (r) => `${r} · ${trigger}` },

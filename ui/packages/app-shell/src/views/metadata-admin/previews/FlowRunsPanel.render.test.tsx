@@ -198,6 +198,7 @@ describe('FlowRunsPanel — whose runs (objectstack#42773)', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input instanceof Request ? input.url : input);
       if (url.endsWith('/packages/summary')) return new Response(JSON.stringify(PACKAGES), { status: 200 });
+      if (url.endsWith('/automation/actions')) return new Response(null, { status: 404 }); // the step names, not whose runs
       asked.push(url.replace(/^.*\/automation\//, ''));
       const owner = /automation\/(notes|memos)\/shared_note\/runs/.exec(url)?.[1];
       return owner

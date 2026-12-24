@@ -27,7 +27,7 @@ afterEach(cleanup);
 
 const EVENTS = [
   { seq: 4, op: 'publish', version: 3, actor: 'u_ada', message: 'Split the queue by priority' },
-  { seq: 3, op: 'update', version: 2, actor: 'u_gone', message: 'publish app package \'com.x\'' },
+  { seq: 3, op: 'publish', version: 2, actor: 'u_gone', message: 'publish app package \'com.x\'' },
   { seq: 2, op: 'update', version: 2, actor: 'u_ada' },
   { seq: 1, op: 'create', version: 1, actor: null },
 ];
