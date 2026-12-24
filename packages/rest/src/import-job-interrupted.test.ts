@@ -75,7 +75,7 @@ async function serve(decorateDriver?: (driver: any) => void) {
   engine.registry.registerObject(TASK as any);
   engine.registry.registerObject(SysImportJob as any);
   await engine.syncSchemas();
-  const orgs = await engine.find('sys_organization', { where: {} } as any).catch(() => []);
+  const orgs = await engine.find('sys_organization', { where: {} }).catch(() => []);
   if (orgs.length === 0) await installDefaultOrganization(engine).catch(() => { /* the first server installed it */ });
   for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
     if (!engine.registry.getObject(o.name)) engine.registry.registerObject(o as any);
@@ -100,8 +100,8 @@ async function serve(decorateDriver?: (driver: any) => void) {
     list: async (query: any = {}) => (await call('GET', 'import/jobs', { params: {}, query }))._json.jobs,
     cancel: (jobId: string) => call('POST', 'import/jobs/:jobId/cancel', { params: { jobId } }),
     undo: (jobId: string) => call('POST', 'import/jobs/:jobId/undo', { params: { jobId } }),
-    tasks: () => engine.find('task', { where: {} } as any) as Promise<any[]>,
-    row: async (jobId: string) => (await engine.find('sys_import_job', { where: { id: jobId } } as any) as any[])[0],
+    tasks: () => engine.find('task', { where: {} }),
+    row: async (jobId: string) => (await engine.find('sys_import_job', { where: { id: jobId } }))[0],
     /** The process goes away. */
     kill: async () => { live.splice(live.indexOf(engine), 1); await engine.destroy(); },
   };
@@ -180,7 +180,7 @@ describe('an import cut off by a restart', () => {
     const stop = goesSilent('update', 301);
     const first = await serve(stop.decorate);
     const ids = Array.from({ length: 400 }, (_, i) => `k${i}`);
-    await first.protocol.createManyData({ object: 'task', records: ids.map((id) => ({ id, title: 'before', score: 1 })) } as any);
+    await first.protocol.createManyData({ object: 'task', records: ids.map((id) => ({ id, title: 'before', score: 1 })) });
     const jobId = await first.start({
       format: 'json', writeMode: 'update', matchFields: ['id'], rows: ids.map((id) => ({ id, title: 'after' })),
     });
