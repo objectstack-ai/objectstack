@@ -26,8 +26,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * The record's title (`nameField`) is `label`, as on `sys_queue`: the save
  * message, the record page heading and every place that names a rule read the
  * name an administrator typed. The API name stays the rule's identity; the
- * list views carry it as a column and the record page's highlights strip
- * shows it. Both columns are required, so no write leaves a rule untitled.
+ * list views carry it as a column and the record page shows it as a field. Both columns are required, so no write leaves a rule untitled.
  *
  * @namespace sys
  */

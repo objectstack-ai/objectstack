@@ -43,7 +43,7 @@ export const ASSIGNMENT_RULE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
  *
  * The record's title (`nameField`) is `label`, as on `sys_queue` and
  * `sys_sharing_rule`. The API name stays the rule's identity and is shown in
- * the list and in the record page's highlights strip.
+ * the list and on the record page.
  *
  * ## Validated on save
  *
