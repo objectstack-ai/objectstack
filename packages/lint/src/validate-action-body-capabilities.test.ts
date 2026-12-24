@@ -69,6 +69,15 @@ describe('validateActionBodyCapabilities (#35143)', () => {
     expect(validateActionBodyCapabilities({ actions: [action(source, ['api.write'])] })).toEqual([]);
   });
 
+  it('refuses an updateEach write with no api.write grant, and passes it once granted', () => {
+    const source = "await ctx.api.object('pr_task').updateEach([{ where: { id: ctx.recordId }, data: { done: true } }]);";
+    const refused = validateActionBodyCapabilities({ actions: [action(source, ['api.read'])] });
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ severity: 'error', rule: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED });
+    expect(bodyApiWriteCalls(source)).toEqual(['updateEach']);
+    expect(validateActionBodyCapabilities({ actions: [action(source, ['api.write'])] })).toEqual([]);
+  });
+
   it('refuses when capabilities is absent (the spec default is none)', () => {
     expect(
       validateActionBodyCapabilities({ actions: [action("await ctx.api.object('pr_task').insert({ name: 'x' });")] }),

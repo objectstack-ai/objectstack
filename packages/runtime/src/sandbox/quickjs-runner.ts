@@ -870,7 +870,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // crossing ({@link ID_ARGUMENT_INDEX}). `updateMany`, `deleteMany` and
       // `upsert` are installed only to answer with the form that works
       // ({@link UNRUNNABLE_WRITE_FORMS}): no repository implements them.
-      const WRITE = ['insert', 'update', 'updateById', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
+      const WRITE = ['insert', 'update', 'updateById', 'updateEach', 'delete', 'updateMany', 'deleteMany', 'upsert'] as const;
       for (const m of READ) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.read', origin, txState, deferreds, crossing);
       for (const m of WRITE) installApiMethod(vm, wrap, m, objectName, ctx, caps, 'api.write', origin, txState, deferreds, crossing);
       return wrap;
@@ -1743,6 +1743,7 @@ const QUERY_ARGUMENT_INDEX: ReadonlyMap<string, number> = new Map([
   ['aggregate', 0],
   ['delete', 0],
   ['update', 1],
+  ['updateEach', 0],
 ]);
 
 /**

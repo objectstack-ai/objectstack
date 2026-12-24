@@ -583,7 +583,7 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // inside either name, and both are sandbox `api.write` leaves. `updateById`
   // likewise, for the same reason: the id-first single-record write the spec
   // contract declares, installed behind `api.write`.
-  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
+  { rx: /\.object\s*\([^)]+\)\s*\.\s*(?:insert|updateById|updateEach|updateMany|update|upsert|deleteMany|delete|patch|remove|create)\b/, cap: 'api.write' },
   // [#38653] `ctx.api.transaction(fn)`, the body's one transaction route: the
   // sandbox installs it on `ctx.api` and gates it behind `api.transaction`
   // (`installTxLeaf`, quickjs-runner.ts), so a handler that calls it and is
@@ -651,7 +651,7 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
 const OBJECT_READ_LEAVES = 'find|findOne|count|aggregate|get|list';
 
 /** The write leaves the `api.write` pattern above names, as one alternation. */
-const OBJECT_WRITE_LEAVES = 'insert|updateById|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
+const OBJECT_WRITE_LEAVES = 'insert|updateById|updateEach|updateMany|update|upsert|deleteMany|delete|patch|remove|create';
 
 /** The index of the `)` closing the `(` at `open`, or -1. Counts nesting; strings are not special. */
 function closingParen(source: string, open: number): number {

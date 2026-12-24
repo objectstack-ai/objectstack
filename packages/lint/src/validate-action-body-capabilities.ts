@@ -164,6 +164,7 @@ export const SANDBOX_API_WRITE_METHODS: readonly string[] = [
   'insert',
   'update',
   'updateById',
+  'updateEach',
   'delete',
   'updateMany',
   'deleteMany',

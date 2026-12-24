@@ -1,0 +1,530 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44290] `updateEach` through a real `ObjectQL` on real databases.
+ *
+ * Its claim is that it has no rules of its own: an entry `{ where, data }` is
+ * the update `update(data, { where, multi: true })`, and only the round trips
+ * differ. So this file does not restate the update's rules. It runs every case
+ * TWICE from the same rows in one transaction, once as single calls in a loop
+ * and once as one `updateEach`, and compares everything a caller, a hook or a
+ * subscriber can see: the answer or the refusal, the stored rows, the hook
+ * calls with what each was given, and the data events.
+ *
+ * The one stated difference is the ORDER across entries: all before hooks, then
+ * the write, then all after hooks. The hook calls are therefore compared row by
+ * row, and the cases where the order shows have tests of their own below the
+ * comparison.
+ *
+ * ## The dialect axis of THIS file
+ *
+ * The SQLite cell always runs and takes the joined path, because the SQL driver
+ * declares `supports.lockRows` on every dialect. The PostgreSQL and MySQL cells
+ * run where `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named
+ * skip otherwise. ⚠️ No CI job provisions those variables for this package, so
+ * the live cells are red-capable and un-run in CI; the PR that landed this file
+ * carries their local run. Each live cell owns its tables, dropped before and
+ * after.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const BIN = 'rest_each_bin_44290';
+const LOT = 'rest_each_lot_44290';
+const PACKAGE = 'com.objectstack.qa.update-each';
+
+const OBJECTS = [
+  {
+    name: BIN, label: 'Bin',
+    fields: {
+      name: { name: 'name', type: 'text' as const },
+      on_hand: { name: 'on_hand', type: 'summary' as const, summaryOperations: { object: LOT, function: 'sum', field: 'qty' } },
+    },
+  },
+  {
+    name: LOT, label: 'Lot',
+    fields: {
+      name: { name: 'name', type: 'text' as const, required: true, maxLength: 20 },
+      bin: { name: 'bin', type: 'master_detail' as const, reference: BIN },
+      qty: { name: 'qty', type: 'number' as const, min: 0 },
+      reserve: { name: 'reserve', type: 'number' as const },
+      price: { name: 'price', type: 'number' as const, scale: 2 },
+      serial: { name: 'serial', type: 'text' as const, unique: true },
+      made: { name: 'made', type: 'date' as const },
+      seen: { name: 'seen', type: 'datetime' as const },
+      extra: { name: 'extra', type: 'json' as const },
+      tags: { name: 'tags', type: 'multiselect' as const, options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] },
+      frozen: { name: 'frozen', type: 'boolean' as const },
+      counted: { name: 'counted', type: 'number' as const, readonlyWhen: 'record.frozen == true' },
+      origin: { name: 'origin', type: 'text' as const, readonly: true },
+      total: { name: 'total', type: 'formula' as const, returnType: 'number' as const, expression: 'record.qty * 2' },
+      state: {
+        name: 'state', type: 'select' as const,
+        options: [{ value: 'draft', label: 'Draft' }, { value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }],
+      },
+    },
+    validations: [
+      {
+        name: 'keep_reserve', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+        message: 'The reserve must stay in stock.', condition: 'record.reserve != null && record.qty < record.reserve',
+      },
+      {
+        name: 'lot_flow', type: 'state_machine' as const, field: 'state', message: 'A lot goes from draft to open to closed.',
+        transitions: { draft: ['open'], open: ['closed'], closed: [] },
+      },
+    ],
+  },
+];
+
+const ids = ['l1', 'l2', 'l3', 'l4', 'l5'] as const;
+const row = (id: string, i: number) => ({
+  id, name: `Lot ${i}`, bin: i < 3 ? 'b1' : 'b2', qty: 10 * i, reserve: i === 5 ? 45 : null, price: 1.25, serial: `S${i}`,
+  made: '2026-01-02', seen: '2026-01-02T03:04:05.000Z', extra: { n: i }, tags: ['a'], frozen: i === 4, counted: i, state: 'draft',
+});
+
+type Entry = { where: Record<string, unknown>; data: Record<string, unknown> };
+type Phase = 'before' | 'after';
+interface Run { answer?: unknown; refusal?: unknown; rows: unknown; bins: unknown; hooks: Record<string, Array<{ phase: Phase }>>; events: unknown[] }
+
+interface Case {
+  title: string;
+  entries: () => Entry[];
+  /** The caller. A system caller where absent. */
+  context?: Record<string, unknown>;
+  /** Runs inside a hook call of `phase`, for the row `id`. */
+  hook?: (phase: Phase, id: string, ctx: any) => unknown;
+  /** What both ways must answer: the positions left unchanged, or the refusal. */
+  unchanged?: number[];
+  refused?: Record<string, unknown>;
+}
+
+const CASES: readonly Case[] = [
+  {
+    title: 'values of every kind, another set of fields in each entry',
+    entries: () => [
+      { where: { id: 'l1' }, data: { qty: 7, price: 0.3 } },
+      { where: { id: 'l2' }, data: { name: 'Renamed', made: '2026-05-06', seen: '2026-05-06T07:08:09.010Z' } },
+      { where: { id: 'l3' }, data: { extra: { deep: [1, { a: null }] }, tags: ['a', 'b'] } },
+      { where: { id: 'l4' }, data: { price: null, extra: null, tags: null, made: null } },
+    ],
+    unchanged: [],
+  },
+  {
+    title: 'conditions of every shape, some of which do not hold',
+    entries: () => [
+      { where: { id: 'l1', qty: 10 }, data: { qty: 9 } },
+      { where: { id: 'l2', qty: 19 }, data: { qty: 0 } },
+      { where: { id: 'l3', qty: { $gte: 30 }, state: { $in: ['draft', 'open'] } }, data: { qty: 29 } },
+      { where: { id: 'l4', $or: [{ qty: 1 }, { name: 'Lot 9' }] }, data: { qty: 0 } },
+      { where: { id: 'l5', reserve: { $ne: null }, bin: { $ne: 'b1' } }, data: { qty: 46 } },
+    ],
+    unchanged: [1, 3],
+  },
+  {
+    title: 'a row that is not there',
+    entries: () => [{ where: { id: 'gone' }, data: { qty: 1 } }, { where: { id: 'l2' }, data: { qty: 1 } }],
+    unchanged: [0],
+  },
+  {
+    title: 'a list whose every condition has stopped holding',
+    entries: () => ids.map((id) => ({ where: { id, qty: -1 }, data: { qty: 1 } })),
+    unchanged: [0, 1, 2, 3, 4],
+  },
+  {
+    title: 'a condition on a value the entry changes, and an entry that changes nothing',
+    entries: () => [
+      { where: { id: 'l1', state: 'draft' }, data: { state: 'open' } },
+      { where: { id: 'l2', qty: 20 }, data: { qty: 20 } },
+      { where: { id: 'l3' }, data: {} },
+    ],
+    unchanged: [],
+  },
+  {
+    title: 'two entries for one row: the second sees what the first wrote',
+    entries: () => [
+      { where: { id: 'l1', qty: 10 }, data: { qty: 8 } },
+      { where: { id: 'l2', qty: 20 }, data: { qty: 18 } },
+      { where: { id: 'l1', qty: 8 }, data: { qty: 5 } },
+      { where: { id: 'l1', qty: 8 }, data: { qty: 1 } },
+      { where: { id: 'l3', qty: 30 }, data: { qty: 28 } },
+    ],
+    unchanged: [3],
+  },
+  {
+    title: 'a field rule refuses one entry, and all is rolled back',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { qty: -1 } }],
+    refused: { code: 'VALIDATION_FAILED' },
+  },
+  {
+    title: 'a required field set to null refuses',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { name: null } }],
+    refused: { code: 'VALIDATION_FAILED' },
+  },
+  {
+    title: 'a validation rule reads the stored row beside the new value',
+    entries: () => [{ where: { id: 'l4' }, data: { qty: 44 } }, { where: { id: 'l5' }, data: { qty: 44 } }],
+    refused: { code: 'VALIDATION_FAILED' },
+  },
+  {
+    title: 'a rule refuses no entry whose condition does not hold',
+    entries: () => [{ where: { id: 'l4' }, data: { qty: 44 } }, { where: { id: 'l5', qty: 1 }, data: { qty: 44 } }],
+    unchanged: [1],
+  },
+  {
+    title: 'a state machine refuses the step it does not know',
+    entries: () => [{ where: { id: 'l1' }, data: { state: 'open' } }, { where: { id: 'l2' }, data: { state: 'closed' } }],
+    refused: { code: 'VALIDATION_FAILED' },
+  },
+  {
+    title: 'a unique value that is taken refuses, worded as the single call words it',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { serial: 'S5' } }, { where: { id: 'l3' }, data: { serial: 'S9' } }],
+    refused: { status: 409 },
+  },
+  {
+    title: 'a field nobody declared refuses',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { colour: 'red' } }],
+    refused: {},
+  },
+  {
+    title: 'a condition on a field nobody declared refuses',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2', colour: 'red' }, data: { qty: 1 } }],
+    refused: {},
+  },
+  {
+    title: 'a field locked by readonlyWhen, and a read-only field',
+    entries: () => [{ where: { id: 'l3' }, data: { counted: 99 } }, { where: { id: 'l4' }, data: { counted: 99, qty: 41 } }, { where: { id: 'l1' }, data: { origin: 'x', qty: 9 } }],
+    context: { userId: 'u1' },
+    unchanged: [],
+  },
+  {
+    title: "a parent's roll-up follows, with a row that moves to another parent",
+    entries: () => [{ where: { id: 'l1' }, data: { bin: 'b2' } }, { where: { id: 'l2' }, data: { qty: 100 } }, { where: { id: 'l3' }, data: { qty: 1 } }],
+    unchanged: [],
+  },
+  {
+    title: "the caller's row rule hides two rows",
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    context: { userId: 'only-b2' },
+    unchanged: [0, 1],
+  },
+  {
+    title: "the caller's permission refuses",
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    context: { userId: 'nobody' },
+    refused: { code: 'PERMISSION_DENIED', status: 403 },
+  },
+  {
+    title: 'a before hook sets another field, and reads the row it changes',
+    entries: () => ids.map((id, i) => ({ where: { id, qty: 10 * (i + 1) }, data: { qty: 10 * (i + 1) + 1 } })),
+    hook: (phase, id, ctx) => { if (phase === 'before') ctx.input.data.name = `${id} was ${Number(ctx.previous.qty)}`; },
+    unchanged: [],
+  },
+  {
+    title: 'a before hook refuses the third entry',
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    hook: (phase, id) => { if (phase === 'before' && id === 'l3') throw Object.assign(new Error('not this one'), { code: 'HOOK_SAYS_NO', status: 422 }); },
+    refused: { code: 'HOOK_SAYS_NO', status: 422 },
+  },
+  {
+    title: 'an after hook refuses the third entry',
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    hook: (phase, id) => { if (phase === 'after' && id === 'l3') throw Object.assign(new Error('not this one'), { code: 'HOOK_SAYS_NO', status: 422 }); },
+    refused: { code: 'HOOK_SAYS_NO', status: 422 },
+  },
+  {
+    title: 'a before hook writes a LATER row of the list: that entry judges and sees the new value',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 9 } }, { where: { id: 'l2', qty: 20 }, data: { qty: 19 } }, { where: { id: 'l3', qty: 33 }, data: { qty: 32 } }],
+    hook: async (phase, id, ctx) => {
+      if (phase !== 'before' || id !== 'l1') return;
+      await ctx.api.object(LOT).update({ id: 'l2', qty: 22 });
+      await ctx.api.object(LOT).update({ id: 'l3', qty: 33 });
+    },
+    unchanged: [1],
+  },
+  {
+    title: 'a before hook writes another object',
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    hook: async (phase, id, ctx) => { if (phase === 'before') await ctx.api.object(BIN).update({ id: 'b1', name: `by ${id}` }); },
+    unchanged: [],
+  },
+  {
+    title: 'an after hook writes the row of its own entry once more',
+    entries: () => ids.map((id) => ({ where: { id }, data: { price: 5 } })),
+    hook: async (phase, id, ctx) => {
+      if (phase === 'after' && Number(ctx.input.data.price) === 5) await ctx.api.object(LOT).update({ id, price: 6 });
+    },
+    unchanged: [],
+  },
+];
+
+interface Cell { id: 'sqlite' | 'pg' | 'mysql'; label: string; env: string | null; config: () => Record<string, unknown> | null }
+const CELLS: readonly Cell[] = [
+  { id: 'sqlite', label: 'sqlite', env: null, config: () => ({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) },
+  { id: 'pg', label: 'live postgres', env: 'OS_TEST_POSTGRES_URL', config: () => (process.env.OS_TEST_POSTGRES_URL ? { client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL } : null) },
+  { id: 'mysql', label: 'live mysql', env: 'OS_TEST_MYSQL_URL', config: () => (process.env.OS_TEST_MYSQL_URL ? { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } : null) },
+];
+
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#44290] updateEach — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      let engine: ObjectQL;
+      let driver: SqlDriver;
+      let hook: Case['hook'];
+      let calls: Array<{ phase: Phase; id: string; seen: unknown }>;
+      let events: unknown[];
+      /** Whether the driver refuses every write of a bin, a roll-up's among them. */
+      let binsRefuse = false;
+      /** Driver calls on the lots, by name. */
+      let sent: string[];
+
+      const dropTables = async () => {
+        if (cell.id === 'sqlite') return;
+        for (const table of [LOT, BIN]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+      };
+      const system = { isSystem: true };
+      const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
+      /** What time and chance fill in is compared by its presence. */
+      const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null, (key, v: unknown) =>
+        (['updated_at', 'created_at', 'timestamp', 'eventId', 'occurredAt', 'traceId'].includes(key) ? v !== null && v !== undefined : v)) as string);
+
+      const reset = async () => {
+        hook = undefined;
+        for (const object of [LOT, BIN]) await engine.delete(object, { where: { id: { $ne: '' } }, multi: true, context: system } as never);
+        await engine.insert(BIN, [{ id: 'b1', name: 'Bin 1' }, { id: 'b2', name: 'Bin 2' }] as never, { context: system } as never);
+        await engine.insert(LOT, ids.map((id, i) => row(id, i + 1)) as never, { context: system } as never);
+        calls = []; events = []; sent = [];
+      };
+
+      const eachAlone = async (entries: Entry[], context: Record<string, unknown>) => {
+        const unchanged: number[] = [];
+        for (const [i, { where, data }] of entries.entries()) {
+          // An id alone is the by-id update, which answers a missing row with 404; a condition on it is not.
+          const condition = Object.keys(where).length > 1 ? where : { id: { $in: [where.id] } };
+          if ((await engine.update(LOT, data, { where: condition, multi: true, context } as never) as unknown) !== 1) unchanged.push(i);
+        }
+        return { changed: entries.length - unchanged.length, unchanged };
+      };
+      const together = (entries: Entry[], context: Record<string, unknown>) => engine.updateEach(LOT, entries as never, { context } as never);
+
+      const record = async (c: Case, write: typeof eachAlone): Promise<Run> => {
+        await reset();
+        hook = c.hook;
+        const out: Partial<Run> = {};
+        try {
+          out.answer = await engine.transaction((tx: any) => write(c.entries(), tx), (c.context ?? system) as never);
+        } catch (error) {
+          const e = error as Record<string, unknown> & Error;
+          out.refusal = plain({ name: e.name, message: e.message, code: e.code, status: e.status, fields: e.fields, details: e.details });
+        }
+        hook = undefined;
+        const hooks = Object.fromEntries([...new Set(calls.map((call) => call.id))].sort()
+          .map((id) => [id, calls.filter((call) => call.id === id)]));
+        // The parents' events hold the roll-up of the moment, and the moments differ with the order: `bins` has the end.
+        const published = (plain(events) as Array<Record<string, any>>).filter((e) => e.object === LOT)
+          .map((e) => ({ ...e, payload: { ...e.payload, id: 'event' } }));
+        return { ...out, hooks, events: published, rows: plain(await all(LOT)), bins: plain(await all(BIN)) };
+      };
+
+      beforeAll(async () => {
+        driver = new SqlDriver(config as any);
+        await dropTables();
+        engine = new ObjectQL();
+        engine.registerDriver(driver as never, true);
+        await engine.init();
+        for (const object of OBJECTS) engine.registry.registerObject(object as any);
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        engine.setRealtimeService({
+          publish: async (event: unknown) => { events.push(event); },
+          subscribe: async () => 's', unsubscribe: async () => {},
+        } as never);
+        engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+          if (op.operation === 'update' && op.context?.userId === 'nobody') {
+            throw Object.assign(new Error('Not allowed.'), { code: 'PERMISSION_DENIED', status: 403 });
+          }
+          if (op.operation === 'update' && op.context?.userId === 'only-b2') op.ast.where = { $and: [op.ast.where, { bin: 'b2' }] };
+          await next();
+        }, { object: LOT });
+        for (const phase of ['before', 'after'] as const) {
+          engine.registerHook(`${phase}Update`, async (ctx: any) => {
+            const id = String(ctx.input.id ?? ctx.previous?.id);
+            calls.push({ phase, id, seen: plain({ data: ctx.input.data, previous: ctx.previous, result: ctx.result, session: ctx.session }) });
+            await hook?.(phase, id, ctx);
+          }, { object: LOT, packageId: PACKAGE });
+        }
+        for (const name of ['find', 'updateMany', 'bulkUpdate', 'update'] as const) {
+          const real = (driver as any)[name].bind(driver);
+          (driver as any)[name] = (object: string, ...rest: unknown[]) => {
+            if (object === LOT) sent?.push(name);
+            if (object === BIN && name !== 'find' && binsRefuse) return Promise.reject(new Error('the bin is out of reach'));
+            return real(object, ...rest);
+          };
+        }
+      }, 60_000);
+
+      beforeEach(reset);
+
+      afterAll(async () => {
+        await dropTables();
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      describe('the same as single calls', () => {
+        for (const c of CASES) {
+          it(c.title, async () => {
+            const alone = await record(c, eachAlone);
+            const joined = await record(c, together);
+            if (c.refused) {
+              expect(alone.refusal).toMatchObject(c.refused);
+              expect(joined.refusal).toEqual(alone.refusal);
+              // The call stops at the refusal, and a before hook of a LATER entry may not have run in the loop.
+              expect([joined.rows, joined.bins]).toEqual([alone.rows, alone.bins]);
+              return;
+            }
+            expect(alone.refusal).toBeUndefined();
+            expect(alone.answer).toEqual({ changed: c.entries().length - c.unchanged!.length, unchanged: c.unchanged });
+            expect(joined).toEqual(alone);
+            // The comparison has something to compare.
+            expect(Object.values(alone.hooks).flat().some((call) => call.phase === 'after')).toBe(c.unchanged!.length < c.entries().length);
+          });
+        }
+      });
+
+      it('reads the rows once and writes them once', async () => {
+        const entries = ids.map((id, i) => ({ where: { id, qty: 10 * (i + 1) }, data: { price: i } }));
+        await engine.transaction((tx: any) => together(entries, tx), system as never);
+        expect(sent).not.toContain('updateMany');
+        expect(sent.filter((name) => name === 'bulkUpdate')).toHaveLength(1);
+        const joinedReads = sent.filter((name) => name === 'find').length;
+        await reset();
+        await engine.transaction((tx: any) => together(entries.slice(0, 2), tx), system as never);
+        expect(sent.filter((name) => name === 'find')).toHaveLength(joinedReads);
+      });
+
+      it('writes of other callers in the meantime do not split the list', async () => {
+        let go = () => {};
+        const other = new Promise<void>((resolve) => { go = resolve; })
+          .then(() => engine.update(BIN, { name: 'Elsewhere' }, { where: { id: 'b2' }, context: system } as never));
+        hook = async (phase, id) => {
+          if (phase !== 'before' || id !== 'l2') return;
+          go();
+          await new Promise((resolve) => { setTimeout(resolve, 20); });
+        };
+        const epoch = engine.writeEpoch.current;
+        await together(ids.map((id) => ({ where: { id }, data: { reserve: 1 } })), system);
+        await other;
+        expect(engine.writeEpoch.current).toBeGreaterThan(epoch + ids.length);
+        expect(sent).not.toContain('updateMany');
+        expect(sent.filter((name) => name === 'bulkUpdate')).toHaveLength(1);
+      });
+
+      it("a before hook that writes an EARLIER row of the list: the entry's own condition is judged again", async () => {
+        hook = async (phase, id, ctx) => {
+          if (phase === 'before' && id === 'l3') await ctx.api.object(LOT).update({ id: 'l1', qty: 1 });
+        };
+        const answer = await together([
+          { where: { id: 'l1', qty: 10 }, data: { qty: 9 } },
+          { where: { id: 'l2', qty: 20 }, data: { qty: 19 } },
+          { where: { id: 'l3', qty: 30 }, data: { qty: 29 } },
+        ], system);
+        expect(answer).toEqual({ changed: 2, unchanged: [0] });
+        const stored = (await all(LOT)) as Array<Record<string, unknown>>;
+        expect(stored.slice(0, 3).map((r) => Number(r.qty))).toEqual([1, 19, 29]);
+        // The hook's own write has its after call; the entry that changed nothing has none.
+        expect(calls.filter((c) => c.phase === 'after').map((c) => c.id)).toEqual(['l1', 'l2', 'l3']);
+      });
+
+      it('an after hook sees every entry written, and one that writes a row of the list is not overwritten', async () => {
+        const seen: number[][] = [];
+        hook = async (phase, id, ctx) => {
+          if (phase !== 'after' || ctx.input.data.price === undefined) return;
+          seen.push(((await ctx.api.object(LOT).find({ orderBy: [{ field: 'id', order: 'asc' }] })) as Array<Record<string, unknown>>).map((r) => Number(r.price)));
+          if (id === 'l1') await ctx.api.object(LOT).update({ id: 'l2', qty: 77 });
+        };
+        await together([{ where: { id: 'l1' }, data: { price: 5 } }, { where: { id: 'l2' }, data: { price: 6 } }], system);
+        expect(seen).toEqual([[5, 6, 1.25, 1.25, 1.25], [5, 6, 1.25, 1.25, 1.25]]);
+        expect(Number(((await all(LOT)) as Array<Record<string, unknown>>)[1]!.qty)).toBe(77);
+      });
+
+      it('opens a transaction of its own: a refusal of the last entry undoes the first', async () => {
+        const before = plain(await all(LOT));
+        await expect(together([{ where: { id: 'l1' }, data: { qty: 1 } }, { where: { id: 'l2' }, data: { qty: -1 } }], system))
+          .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+        expect(plain(await all(LOT))).toEqual(before);
+      });
+
+      it("a parent's roll-up that cannot be recomputed stops no entry: all is stored, and the error carries the answer", async () => {
+        binsRefuse = true;
+        try {
+          await expect(together([
+            { where: { id: 'l1', qty: 10 }, data: { qty: 11 } },
+            { where: { id: 'l2', qty: 0 }, data: { qty: 21 } },
+            { where: { id: 'l3', qty: 30 }, data: { qty: 31 } },
+          ], system)).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE', written: { changed: 2, unchanged: [1] } });
+        } finally {
+          binsRefuse = false;
+        }
+        const stored = (await all(LOT)) as Array<Record<string, unknown>>;
+        expect(stored.slice(0, 3).map((r) => Number(r.qty))).toEqual([11, 20, 31]);
+        expect(calls.filter((c) => c.phase === 'after').map((c) => c.id)).toEqual(['l1', 'l3']);
+      });
+
+      it("in the caller's transaction it is undone with it", async () => {
+        const before = plain(await all(LOT));
+        await expect(engine.transaction(async (tx: any) => {
+          await together([{ where: { id: 'l1' }, data: { qty: 1 } }, { where: { id: 'l2' }, data: { qty: 1 } }], tx);
+          throw new Error('the caller changed its mind');
+        }, system as never)).rejects.toThrow('changed its mind');
+        expect(plain(await all(LOT))).toEqual(before);
+      });
+
+      it('writes 1,200 rows, each with its own value, and names the ones it left', async () => {
+        const many = Array.from({ length: 1200 }, (_, i) => ({ id: `m${String(i).padStart(4, '0')}`, name: `M${i}`, bin: 'b1', qty: i }));
+        await engine.insert(LOT, many as never, { context: system } as never);
+        calls = [];
+        const answer = await together(many.map(({ id, qty }) => ({ where: { id, qty: qty % 100 === 7 ? -1 : qty }, data: { qty: qty + 1 } })), system);
+        const left = many.map((_, i) => i).filter((i) => i % 100 === 7);
+        expect(answer).toEqual({ changed: 1200 - left.length, unchanged: left });
+        const stored = (await engine.find(LOT, { where: { id: { $in: many.map((m) => m.id) } }, orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never)) as Array<Record<string, unknown>>;
+        expect(stored.map((r) => Number(r.qty))).toEqual(many.map(({ qty }) => (qty % 100 === 7 ? qty : qty + 1)));
+        expect(calls.filter((c) => c.phase === 'after')).toHaveLength(1200 - left.length);
+      }, 60_000);
+
+      it('an empty list does nothing', async () => {
+        expect(await together([], system)).toEqual({ changed: 0, unchanged: [] });
+        expect(sent).toEqual([]);
+      });
+
+      const refusals: Array<[string, unknown, RegExp]> = [
+        ['not a list', { where: { id: 'l1' }, data: {} }, /takes a list/],
+        ['an entry that is not an object', ['l1'], /entry 0 is not/],
+        ['another key in an entry', [{ where: { id: 'l1' }, data: {} }, { where: { id: 'l2' }, data: {}, multi: true }], /entry 1 has 'multi'/],
+        ['no id', [{ where: { qty: 1 }, data: {} }], /entry 0 does not name one row/],
+        ['an id that is a condition', [{ where: { id: { $in: ['l1', 'l2'] } }, data: {} }], /entry 0 does not name one row/],
+        ['no values', [{ where: { id: 'l1' } }], /entry 0 has no `data`/],
+        ['an id among the values', [{ where: { id: 'l1' }, data: { id: 'l2' } }], /entry 0 has an `id` in its `data`/],
+        ['too many entries', Array.from({ length: 10_001 }, () => ({ where: { id: 'l1' }, data: {} })), /at most 10000 entries/],
+      ];
+      for (const [what, entries, words] of refusals) {
+        it(`refuses ${what} with 400 before anything runs`, async () => {
+          const refusal = await engine.updateEach(LOT, entries as never, { context: system } as never).catch((e: unknown) => e);
+          expect(refusal).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringMatching(words) });
+          expect([sent, calls]).toEqual([[], []]);
+        });
+      }
+
+      it.skipIf(cell.id === 'sqlite')('two calls that take the same rows in opposite order both end, and no change is lost', async () => {
+        await engine.update(LOT, { reserve: null }, { where: { id: 'l5' }, multi: true, context: system } as never);
+        const list = ids.map((id, i) => ({ where: { id, qty: 10 * (i + 1) }, data: { qty: 10 * (i + 1) - 1 } }));
+        const [one, other] = await Promise.all([together(list, system), together([...list].reverse(), system)]);
+        expect([one!.changed, other!.changed].sort()).toEqual([0, 5]);
+        expect(((await all(LOT)) as Array<Record<string, unknown>>).map((r) => Number(r.qty))).toEqual([9, 19, 29, 39, 49]);
+      });
+    },
+  );
+}

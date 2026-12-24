@@ -432,6 +432,32 @@ export interface UpdateIncrementOptions {
 }
 
 /**
+ * One entry of {@link IDataEngine.updateEach}: the row, the condition it is
+ * changed on, and its new values.
+ */
+export interface EngineUpdateEachEntry {
+  /**
+   * Names ONE row by a plain `id`, and may add conditions beside it, in any
+   * form a filter takes: `{ id, on_hand: 100 }`.
+   */
+  where: { id: string | number } & Record<string, unknown>;
+  /** The values to write to that row. */
+  data: Record<string, unknown>;
+}
+
+/** The answer of {@link IDataEngine.updateEach}. */
+export interface EngineUpdateEachResult {
+  /** How many entries changed their row. */
+  changed: number;
+  /**
+   * The positions in the list, from 0 and ascending, of the entries that
+   * changed nothing: the row is gone, the caller may not change it, or it no
+   * longer meets the entry's conditions.
+   */
+  unchanged: number[];
+}
+
+/**
  * The compare-and-set option of a BY-ID `delete`: {@link UpdatePreconditionOptions}
  * for the verb that removes the row, so an edit made since the caller read the
  * record is not deleted with it.
@@ -599,6 +625,45 @@ export interface IDataEngine {
   findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
+  /**
+   * Change many rows of one object in one call, each with its own values and
+   * its own condition.
+   *
+   *   const { changed, unchanged } = await engine.updateEach('stock', [
+   *     { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+   *     { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+   *   ], { context });
+   *
+   * Each entry is the conditional update `update(data, { where, multi: true })`
+   * of its one row: the same permissions, hooks, validation, audit entries and
+   * events, and the same refusals. What the call saves is the round trips, not
+   * a rule.
+   *
+   * - **A condition that no longer holds** is an answer and not an error: the
+   *   entry's position is in `unchanged`, nothing of it is written, and no
+   *   after hook runs for it. The database judges the condition on the locked
+   *   row, so no other writer can come between.
+   * - **A refused entry** (a permission, a validation, a hook that throws) fails
+   *   the whole call with the error the single update gives.
+   * - **All or nothing.** With no transaction open, the call opens one, where
+   *   the object is on the default datasource and its driver has transactions.
+   *   In an open transaction, that transaction decides.
+   * - **The order.** The permissions of all entries, the read of all rows, the
+   *   before hooks and validation of all entries, the write, then the after
+   *   hooks of all changed entries, each in list order. So a before hook does
+   *   not see the new values of an earlier entry, as in a `multi` update. Two
+   *   entries for one row are the exception: the second sees what the first
+   *   wrote, its after hooks included.
+   * - **Refused before anything runs** (400): an entry whose `where` has no plain
+   *   `id` or whose `data` has one, and more than 10,000 entries. An empty list does nothing.
+   *
+   * The rows are read and written together where the driver declares
+   * `supports.lockRows`, and one by one elsewhere: slower, with the same answer.
+   *
+   * In-process only: no route takes it from a wire body. Optional, because an
+   * `IDataEngine` that is not the platform's engine may not have it.
+   */
+  updateEach?(objectName: string, entries: readonly EngineUpdateEachEntry[], options?: BaseEngineOptions): Promise<EngineUpdateEachResult>;
   delete(objectName: string, options?: EngineDeleteOptions & DeletePreconditionOptions): Promise<boolean | number>;
   count(objectName: string, query?: EngineCountOptions, options?: BaseEngineOptions): Promise<number>;
   aggregate(objectName: string, query: EngineAggregateOptions, options?: BaseEngineOptions): Promise<any[]>;

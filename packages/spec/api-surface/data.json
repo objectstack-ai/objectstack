@@ -288,6 +288,8 @@
     "EngineQueryOptionsSchema (const)",
     "EngineTransactionInfo (interface)",
     "EngineTransactionOptions (interface)",
+    "EngineUpdateEachEntry (interface)",
+    "EngineUpdateEachResult (interface)",
     "EngineUpdateOptions (type)",
     "EngineUpdateOptionsSchema (const)",
     "EqualityOperatorSchema (const)",
