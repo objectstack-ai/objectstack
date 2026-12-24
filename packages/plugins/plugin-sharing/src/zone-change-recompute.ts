@@ -99,7 +99,7 @@ export interface ZoneChangeRecomputeDeps {
   /** The settings service, asked for at each change: it may register after this plugin starts. */
   settings: () => ZoneChangeSettings | undefined;
   /** Settles when the declared-rule backfill of this boot has ended; never rejects. */
-  backfillEnded?: () => Promise<unknown>;
+  backfillEnded: () => Promise<unknown>;
   logger?: OptionalSharingLogger;
   /** Asked between rules and pages: a stopped pass leaves its versions unrecorded. */
   shouldStop?: () => boolean;
@@ -229,7 +229,7 @@ export class ZoneChangeRecompute {
       this.running = this.run(scope);
       return this.running;
     });
-    void Promise.resolve(this.deps.backfillEnded?.()).then(start, start);
+    void Promise.resolve(this.deps.backfillEnded()).then(start, start);
   }
 
   private async declaredRulesNamingADay() {
