@@ -51,6 +51,7 @@
 import { VALID_AST_OPERATORS } from '@objectstack/spec/data';
 import { isViewFilterOrGroup } from '@objectstack/spec/ui';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 /** Any plain metadata record. */
 type AnyRec = Record<string, unknown>;
@@ -151,7 +152,7 @@ export function walkAuthoredFilters(
   if (!stack || typeof stack !== 'object') return;
 
   for (const { key, kind } of surfaces) {
-    const items = recordsOf((stack as AnyRec)[key]);
+    const items = recordsOf(subjectCollection(stack as AnyRec, key));
     items.forEach((item, i) => {
       const name = label(item.name ?? item.id, `#${i}`);
       if (kind === 'dashboard') {

@@ -4558,7 +4558,11 @@ const ObjectSchemaBase = strictObject(
    *     'private'`: a private object needs an owner the platform can read, so
    *     a save or publish refuses the pair (`private-object-owner.ts`).
    *   - `org` / `none` — no per-record owner of EITHER kind (Dataverse-style
-   *     catalog / junction tables); neither anchor is injected. (Platform-managed
+   *     catalog / junction tables); neither anchor is injected. Not with
+   *     `sharingModel: 'private'` either, unless the object declares an
+   *     `owner_id` field of its own. An external member (a portal customer, a
+   *     partner) reads a record without an owner only by a row rule in a
+   *     permission set they hold. (Platform-managed
    *     tables — `managedBy` set, or the `sys_` namespace — skip ownership
    *     injection regardless.)
    *
@@ -7302,8 +7306,8 @@ function objectExtensionRelatedListsDescription(): string {
  *  - `controlled_by_parent` — the app declares the object a detail, whose
  *    access follows its master;
  *  - `no_owner_field` — the object carries no `owner_id` column, declared or
- *    injected (`ownership: 'org' | 'none'`), so the sharing service's read and
- *    write filters pass it through and a stored value would change nothing.
+ *    injected (`ownership: 'org' | 'none'`), so the sharing service scopes no
+ *    member of the organization on it and a stored value would change nothing.
  */
 export type ObjectDefaultVisibilityUnavailability = 'platform_object' | 'controlled_by_parent' | 'no_owner_field';
 

@@ -4,20 +4,24 @@ import { describe, expect, it } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 import { runAuthoringRules, splitBySeverity } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
-import { SECURITY_OWD_UNSET, SYNCED_OBJECT_WAY_OUT, validateSecurityPosture } from './validate-security-posture.js';
+import { SYNCED_OBJECT_WAY_OUT } from './private-object-posture.js';
+import { SECURITY_OWD_UNSET, SECURITY_PRIVATE_NO_READABLE_OWNER, validateSecurityPosture } from './validate-security-posture.js';
 import {
   SECURITY_SYNCED_PRIVATE_UNREADABLE,
   validateSyncedPrivateReadability,
 } from './validate-synced-private-readability.js';
 
-/** A synced object: the shape ADR-0153 D4 gives a pull target. */
+/** A synced object with an owner_id field of its own, the one kind that may be private. */
 function synced(overrides: Record<string, unknown> = {}) {
   return {
     name: 'erp_order_copy',
     label: 'ERP order copy',
     managedBy: 'synced',
     sharingModel: 'private',
-    fields: { order_no: { type: 'text', label: 'Order no' } },
+    fields: {
+      order_no: { type: 'text', label: 'Order no' },
+      owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' },
+    },
     ...overrides,
   };
 }
@@ -95,6 +99,18 @@ describe('security-synced-private-unreadable (ADR-0153 D4)', () => {
   it('is silent on a private object that is not synced', () => {
     expect(rulesOf({ objects: [synced({ managedBy: undefined })] })).toEqual([]);
     expect(rulesOf({ objects: [synced({ managedBy: 'config' })] })).toEqual([]);
+  });
+
+  // One finding, not two: without the owner_id field, `private` is an error,
+  // whether or not a sharing rule grants read.
+  it('leaves a synced object without an owner_id field to security-private-no-readable-owner', () => {
+    const bare = synced({ fields: { order_no: { type: 'text', label: 'Order no' } } });
+    expect(rulesOf({ objects: [bare] })).toEqual([]);
+    for (const sharingRules of [[], [rule('erp_order_copy')]]) {
+      expect(validateSecurityPosture({ objects: [bare], sharingRules }).map((f) => f.rule)).toEqual([
+        SECURITY_PRIVATE_NO_READABLE_OWNER,
+      ]);
+    }
   });
 
   // One finding, not two: an unset model on a synced object is already the

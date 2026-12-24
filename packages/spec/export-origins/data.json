@@ -1229,6 +1229,7 @@
     "placeholderFree": "src/data/driver/common.zod.ts#placeholderFree (function)",
     "placeholderFreeDeep": "src/data/driver/common.zod.ts#placeholderFreeDeep (function)",
     "platformProvisionsStorage": "src/data/injected-system-column-provenance.ts#platformProvisionsStorage (function)",
+    "privateObjectOwnerWayOut": "src/data/private-object-owner.ts#privateObjectOwnerWayOut (function)",
     "provisionPrimary": "src/data/display-name.ts#provisionPrimary (function)",
     "readAutonumberCounter": "src/data/autonumber-format.ts#readAutonumberCounter (function)",
     "readBooleanComparand": "src/data/filter-boolean-comparand-declared-type.ts#readBooleanComparand (function)",

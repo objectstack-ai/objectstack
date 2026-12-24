@@ -245,7 +245,7 @@ describe('HttpDispatcher extracted domains (PR-2)', () => {
         const context: any = { executionContext: { userId: 'u1' } };
         const result = await makeDispatcher({ notification }).handleNotification('//read//', 'POST', { ids: ['n1'] }, {}, context);
         expect(result.response?.status).toBe(200);
-        expect(notification.markRead).toHaveBeenCalledWith('u1', ['n1']);
+        expect(notification.markRead).toHaveBeenCalledWith('u1', ['n1'], {});
     });
 
     it('/security still answers 503 from inside the handler when no service is wired, for an authenticated caller (#7911: the anonymous-deny gate now runs BEFORE this, not after)', async () => {
@@ -840,7 +840,12 @@ describe('HttpDispatcher extracted domains (PR-6: automation)', () => {
         // the shared existence probe before dispatching.
         const automation = { trigger, execute, listFlows: vi.fn(), getFlow: vi.fn().mockResolvedValue({ name: 'nurture' }) };
 
-        const result = await makeDispatcher({ automation, auth })
+        // The caller is a member of an organization, as who starts a flow by name is.
+        const objectql = {
+            ...makeKernel().getService('objectql'),
+            find: async (object: string) => (object === 'sys_member' ? [{ id: 'm_1', user_id: 'u_test', organization_id: 'org_1', role: 'member' }] : []),
+        };
+        const result = await makeDispatcher({ automation, auth, objectql })
             .dispatch('POST', '/automation/trigger/nurture', {}, {}, {} as any);
 
         expect(result.response?.status).toBe(200);

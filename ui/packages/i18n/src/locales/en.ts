@@ -1007,7 +1007,7 @@ const en = {
       viewOff: 'Editing in the list is turned off for this view.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
-      closedLocked: 'This record is closed, so it can\'t be changed.',
+      closedLocked: 'This record can\'t be changed or deleted in its current status.',
       approvalLocked: 'This record is locked while it\'s in approval.',
       checking: 'Checking whether this record can be edited…',
       noRecordPermission: 'You don\'t have permission to edit this record.',
@@ -1705,8 +1705,8 @@ const en = {
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
-    lockedClosed: 'Closed',
-    lockedClosedTooltip: 'This record is closed, so it can\'t be changed.',
+    lockedClosed: 'Locked',
+    lockedClosedTooltip: 'This record can\'t be changed or deleted in its current status.',
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
@@ -6838,6 +6838,9 @@ const en = {
     alreadySubmitted: 'Your previous submission went through. The flow has moved on to this step.',
     // ...or the run waits on no screen any more, so Submit is withdrawn.
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
+    // An `object-form` step's record was saved, and the person cannot read it
+    // (objectstack#43185): the run stays on this step, and Save is withdrawn.
+    savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",
     // The engine refused this step's values (objectstack#37526): the banner,
     // beside a message under each field it names. The engine's own sentence
     // names API field names and is never shown.

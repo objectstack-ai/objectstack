@@ -3111,9 +3111,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       stampedComparisons = true,
       nullable = nullableIndex,
       stampedColumns = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
-    // [#41996] The operands it reported, for the insert-time `previous` passes,
-    // which judge an ordering operand of `previous` only where this did not.
+      // [#44269] The operands an enclosing `conditional`'s `when` proves
+      // non-null (`record.<f>` / `previous.<f>`). No finding, but still in the
+      // answer: `when` reads the operand before this predicate runs, so an
+      // insert that faults on `previous.<f>` faults there, and that read is
+      // the one finding.
+      enclosingProofs,
+    }: {
+      stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+    } = {},
+    // [#41996] The operands it judged unguarded in this predicate, for the
+    // insert-time `previous` passes, which judge an ordering operand of
+    // `previous` only where this did not.
   ): string[] => {
     const reported: string[] = [];
     if (!objectName) return reported;
@@ -3133,6 +3142,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       reported.push(finding.operand);
+      if (enclosingProofs?.has(finding.operand)) continue;
       issues.push({
         where,
         message: nullGuardMessage(subject, objectName, finding, outcome),
@@ -4336,10 +4346,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // ({@link buildInjectedNullableIndex}): the rule runs before the driver
     // fills `organization_id` on every create, and a system write carries no
     // `owner_id` / `created_by` and, [#41005] on a synced object, no `_sync_`
-    // column.
+    // column. [#44269] The engine runs a branch only where its `when` chose it,
+    // so what the enclosing `when`s prove non-null there has no finding.
     for (const p of predicates) {
       first = issues.length;
-      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, {
+        nullable: ruleSiteNullableIndex,
+        enclosingProofs: enclosingGuardKeys(p.enclosing, { plainReads: true }),
+      });
       // [#42000] An unguarded `previous` read on a rule that runs on insert,
       // where `previous` is null; an ordering operand the null guard just
       // reported stays its alone.

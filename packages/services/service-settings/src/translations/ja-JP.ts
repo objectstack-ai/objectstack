@@ -521,7 +521,7 @@ export const jaJP: PlatformTranslationData = {
         title_generation_enabled: { label: '会話タイトルを自動要約', help: 'オンにすると、アシスタントの最初の返信の後に LLM へ短いタイトルの生成を依頼します。トークンを節約するにはオフにします。タイトルを空のままにすると、ユーザーが会話に手動で名前を付けられます。' },
         title_max_length: { label: 'タイトルの最大長（文字）', help: '生成タイトルの上限。超過分はサーバー側で切り詰められます。' },
         temperature: { label: 'Temperature',
-          help: '0 = 決定的、2 = 非常に創造的。' },
+          help: '0 = 決定的、2 = 非常に創造的。この値を変更するまで、組み込みのアシスタントは 0.2 を使います。独自の Temperature を持つエージェントやリクエストは、その値のままです。回答の前に推論するモデルを中心に、この設定を無視するモデルもあります。' },
         max_tokens: { label: '最大出力トークン数',
           help: 'レスポンスごとに生成されるトークンの上限。' },
         request_timeout_ms: { label: 'リクエストタイムアウト (ms)' },
