@@ -18,15 +18,18 @@ function isPlatformColumn(child: unknown, name: string): boolean {
 }
 
 /**
- * The child's field that points back to `parent`, in declaration order within
- * each step (#44748):
+ * The child's field that points back to `parent` (#44748), the first declared
+ * in steps 1 and 2:
  *
  *  1. the first authored `lookup` or `master_detail` to `parent`;
  *  2. for a roll-up on Users, the first authored `user` field that holds one
  *     person;
  *  3. the platform's own column (`created_by`, `owner_id`, `organization_id`…),
  *     which every business object carries and which says nothing about what the
- *     author meant.
+ *     author meant. Of several, the first by name, so `created_by` before
+ *     `updated_by` whatever order they are registered in: `os validate` names
+ *     the column it picks (`summaryRollupFindings`, `data-model-rules.ts` in
+ *     `@objectstack/lint`), and `summary-rollup.test.ts` holds the two together.
  *
  * `onUnreadable` hears each relation field whose `reference` no reader can read
  * (#19082); such a field is skipped, so it hides no readable sibling.
@@ -46,7 +49,7 @@ export function summaryRelationOf(child: unknown, parent: string, onUnreadable?:
     }
     if (carrier !== parent) continue;
     if (!isPlatformColumn(child, name)) return name;
-    platformColumn ??= name;
+    if (platformColumn === undefined || name < platformColumn) platformColumn = name;
   }
   if (parent === SystemObjectName.USER) {
     const person = fields.find(([name, def]) =>

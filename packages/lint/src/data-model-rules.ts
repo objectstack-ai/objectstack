@@ -1083,9 +1083,10 @@ export function summaryRollupFindings(
         const hasAuthoredLink =
           authored.some((f) => pointsBackTo(f.def, obj.name)) ||
           (obj.name === SystemObjectName.USER && authored.some((f) => f.def?.type === 'user' && !isMultiValueField(f.def)));
+        // Of several platform columns the engine takes the first by name, so `created_by` first.
         const platformColumn = hasAuthoredLink
           ? undefined
-          : [...childFields.map((f) => [f.name, f.def] as const), ...injected].find(([, def]) => pointsBackTo(def, obj.name))?.[0];
+          : [...childFields.map((f) => [f.name, f.def] as const), ...injected].filter(([, def]) => pointsBackTo(def, obj.name)).map(([name]) => name).sort()[0];
         if (platformColumn !== undefined) {
           issues.push({
             severity: 'warning',

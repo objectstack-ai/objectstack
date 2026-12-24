@@ -330,8 +330,8 @@ function rawRollupOf(def: unknown): RawRollup | undefined {
  * ({@link summaryRelationOf}), so this door admits exactly the roll-up the
  * recompute then totals.
  */
-function rollupRelationOf(rollup: RawRollup, parent: string, childFields: Record<string, unknown>): string | undefined {
-  return rollup.relationshipField ?? summaryRelationOf({ fields: childFields }, parent);
+function rollupRelationOf(rollup: RawRollup, parent: string, child: ObjectLike): string | undefined {
+  return rollup.relationshipField ?? summaryRelationOf(child, parent);
 }
 
 /**
@@ -343,14 +343,14 @@ function rollupVerdict(
   parent: string,
   summaryField: string,
   rollup: RawRollup,
-  childFields: Record<string, unknown>,
+  child: ObjectLike,
   codeField: string,
 ): RecordCurrencySummaryRefusedError | undefined {
-  const path = recordCurrencyPathOf(codeField, childFields);
+  const path = recordCurrencyPathOf(codeField, fieldsOf(child) ?? {});
   if (!path) {
     return new RecordCurrencySummaryRefusedError(parent, summaryField, rollup.fn, rollup.child, rollup.childField, codeField);
   }
-  const relation = rollupRelationOf(rollup, parent, childFields);
+  const relation = rollupRelationOf(rollup, parent, child);
   if (path.master === parent && relation === path.via) return undefined;
   return new RecordCurrencySummaryRefusedError(
     parent, summaryField, rollup.fn, rollup.child, rollup.childField, codeField, { path, relation },
@@ -376,10 +376,11 @@ export function recordCurrencySummaryRefusal(
   for (const [summaryField, def] of Object.entries(own)) {
     const rollup = rawRollupOf(def);
     if (!rollup) continue;
-    const childFields = rollup.child === name ? own : fieldsOf(lookup(rollup.child));
+    const child = rollup.child === name ? incoming : lookup(rollup.child);
+    const childFields = fieldsOf(child);
     const codeField = childFields ? recordCurrencyAggregandOf(childFields[rollup.childField]) : undefined;
-    if (childFields && codeField !== undefined) {
-      const refusal = rollupVerdict(name, summaryField, rollup, childFields, codeField);
+    if (child && codeField !== undefined) {
+      const refusal = rollupVerdict(name, summaryField, rollup, child, codeField);
       if (refusal) return refusal;
     }
   }
@@ -399,7 +400,7 @@ export function recordCurrencySummaryRefusal(
       if (!rollup || rollup.child !== name) continue;
       const codeField = recordAmounts.get(rollup.childField);
       if (codeField !== undefined) {
-        const refusal = rollupVerdict(parentName, summaryField, rollup, own, codeField);
+        const refusal = rollupVerdict(parentName, summaryField, rollup, incoming, codeField);
         if (refusal) return refusal;
       }
     }

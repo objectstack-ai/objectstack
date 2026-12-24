@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ObjectQL } from './engine.js';
 import { ObjectSchema, isComposedReadableIds } from '@objectstack/spec/data';
+import { lintSummaryRollups } from '@objectstack/lint';
 import { mapDataError } from '@objectstack/types';
 import { ValidationError } from './validation/record-validator.js';
 
@@ -2677,8 +2678,20 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
       .toEqual({ through: 'created_by', ann: 0, admin: 1 });
   });
 
-  it('counts through the platform\'s column when the child has no authored link (the publish check warns)', async () => {
-    expect(await countOf('sys_user', { title: { type: 'text' } }, { title: 'Star' }))
-      .toEqual({ through: 'created_by', ann: 0, admin: 1 });
+  // A label put on an audit column moves it among the authored fields, after the ones the platform adds.
+  it.each([
+    ['nothing of its own', { title: { type: 'text' } }],
+    ['a relabelled created_by', { created_by: lookup('sys_user', { label: 'Author' }) }],
+    ['a relabelled updated_by', { updated_by: lookup('sys_user', { label: 'Editor' }) }],
+    ['both, updated_by first', { updated_by: lookup('sys_user', { label: 'Editor' }), created_by: lookup('sys_user', { label: 'Author' }) }],
+  ])('a child with no authored link, declaring %s, counts through the column the publish check names', async (_what, fields) => {
+    const { through, admin } = await countOf('sys_user', fields, {});
+    expect({ through, admin }).toEqual({ through: 'created_by', admin: 1 });
+    const summary = { type: 'summary', label: 'Badges', summaryOperations: { object: 'badge', function: 'count' } };
+    const [finding, ...rest] = lintSummaryRollups([
+      { name: 'sys_user', label: 'User', fields: { badge_count: summary } }, { name: 'badge', label: 'Badge', fields },
+    ]);
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: 'warning', rule: 'rollup/platform-column-as-parent-reference', fix: expect.stringContaining(`relationshipField: '${through}'`) });
   });
 });
