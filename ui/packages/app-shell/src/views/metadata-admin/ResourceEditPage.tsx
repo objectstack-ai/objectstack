@@ -142,12 +142,12 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
-import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { watchingAdvisories, withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
-import { publishCreated } from '../studio-design/studioSaveBar.js';
+import { publishCreated, STUDIO_SAVE_TOAST_ID } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -178,6 +178,7 @@ import { isZhLocale, useMetadataLocale, t, tFormat, translateMetadataType, trans
 import { useLocalizedCreateSchema } from './create-form-locale.js';
 import { JsonSourceEditor } from '../item-tools/JsonSourceEditor.js';
 import { validateMetadataDraft, hasClientValidator, type DraftMode } from './clientValidation.js';
+import { METADATA_ITEM_NAME_PATTERN, MetadataItemNameSchema } from '@objectstack/spec/shared';
 import {
   DraftVerdictContext,
   draftEnvelopeDiagnostics,
@@ -189,6 +190,7 @@ import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerpr
 import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
+import { createDraftHoldsEdit } from './createDraftEdits.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
 import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
@@ -815,6 +817,10 @@ function MetadataResourceEditPageImpl({
   const [draft, setDraft] = React.useState<Record<string, unknown>>(() =>
     createMode ? { ...(config.createDefaults ?? {}), [identityField]: '' } : {},
   );
+  // objectstack#42846 — the create draft as nobody has touched it: the state
+  // above, plus the seed's defaults when they are folded in. What the draft
+  // holds beyond it is the author's (`createDraftHoldsEdit`).
+  const [untouchedCreateDraft, setUntouchedCreateDraft] = React.useState(draft);
   const { state: refsState, load: loadReferences } = useReferencesScan(client, type, name);
   const [loading, setLoading] = React.useState(!createMode);
   const [saving, setSaving] = React.useState(false);
@@ -921,14 +927,16 @@ function MetadataResourceEditPageImpl({
     if (!createMode || draftSeededRef.current || config.createBuildBody || !specCreateSeedForDraft) return;
     draftSeededRef.current = true;
     const defaults = seedStructuralDefaults(specCreateSeedForDraft, config.createSeedPlaceholders);
-    setDraft((prev) => {
+    const withDefaults = (prev: Record<string, unknown>) => {
       const missing = Object.keys(defaults).filter((key) => !(key in prev));
       if (missing.length === 0) return prev;
       const next = { ...prev };
       // A copy: the designer must never hold (and patch) the registry entry's own arrays.
       for (const key of missing) next[key] = structuredClone(defaults[key]);
       return next;
-    });
+    };
+    setDraft(withDefaults);
+    setUntouchedCreateDraft(withDefaults);
   }, [createMode, config.createBuildBody, config.createSeedPlaceholders, specCreateSeedForDraft]);
   const [destructiveIssues, setDestructiveIssues] = React.useState<
     null | Array<{ kind?: string; path?: string; message?: string }>
@@ -1111,8 +1119,25 @@ function MetadataResourceEditPageImpl({
     if (createSchema && identityField in props && !hasClientValidator(type, 'create') && unset(draft[identityField])) {
       out.push({ path: identityField, message: t('engine.validation.nameRequired', locale) });
     }
+    // objectstack#39767 — and a name typed there that the server's save door
+    // refuses for every type: judged by that door's own rule, on create alone
+    // (an item stored under an older name stays editable).
+    const typedName = draft[identityField];
+    if (
+      createMode && identityField in props && !hasClientValidator(type, 'create')
+      && typeof typedName === 'string' && !unset(typedName)
+    ) {
+      const refused = MetadataItemNameSchema.safeParse(typedName).error?.issues[0];
+      if (refused) {
+        out.push({
+          path: identityField,
+          message: refused.message,
+          detail: { code: 'invalid_format', format: 'regex', pattern: METADATA_ITEM_NAME_PATTERN.source },
+        });
+      }
+    }
     return out;
-  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createSchema, identityField, type]);
+  }, [requiredRowFields, config.requiredRows, draft, schema, locale, createMode, createSchema, identityField, type]);
   // Issues to DISPLAY (banner + inline). Suppressed on a pristine create form
   // so a blank new item doesn't open covered in required-field errors.
   const displayIssues = React.useMemo(
@@ -2541,9 +2566,11 @@ function MetadataResourceEditPageImpl({
       // objectstack#42980 — the draft write's advisories wait for the publish's
       // answer: told once the item is live, dropped when the publish is refused.
       // A create written live has no publish to wait for, so its toast is not held.
-      const written = createsLive
-        ? await writeItem()
-        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      const { result: written, announced } = await watchingAdvisories({ type, name: savedName }, () =>
+        createsLive
+          ? writeItem()
+          : withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published'),
+      );
       if (written === 'reloaded') return;
       const wroteDraft = written !== 'live';
       if (written !== 'live') {
@@ -2583,6 +2610,19 @@ function MetadataResourceEditPageImpl({
           );
           return;
         }
+      }
+      // objectstack#42846 — the item is live: said once, in the words the object
+      // designer's Save says it in, before the re-reads below, whose failure is
+      // no refusal of this save. A save that landed with findings has said it:
+      // their toast opens with "Published".
+      if (!announced) {
+        const { label: savedLabel } = itemToSave as Record<string, unknown>;
+        toast.success(
+          tFormat('engine.studio.save.done', locale, {
+            items: typeof savedLabel === 'string' && savedLabel.trim() ? savedLabel.trim() : savedName,
+          }),
+          { id: STUDIO_SAVE_TOAST_ID },
+        );
       }
       // Refresh layered + draft state after save — scope to the same package
       // as the initial load (ADR-0048) so a same-name collision re-reads this
@@ -3164,7 +3204,7 @@ function MetadataResourceEditPageImpl({
   // Used to surface an "unsaved" indicator next to the Save button.
   // Must be declared BEFORE any early returns to preserve hook order.
   const isDirty = React.useMemo(() => {
-    if (createMode) return Object.keys(draft).length > 0;
+    if (createMode) return createDraftHoldsEdit(draft, untouchedCreateDraft);
     const snap = draftSnapshotRef.current;
     if (!snap) return false;
     try {
@@ -3172,7 +3212,7 @@ function MetadataResourceEditPageImpl({
     } catch {
       return false;
     }
-  }, [draft, createMode]);
+  }, [draft, createMode, untouchedCreateDraft]);
 
   // objectstack#38833 — the item's draft state follows a change made outside
   // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
@@ -3653,7 +3693,7 @@ function MetadataResourceEditPageImpl({
           - Truly read-only types (no allowEnvironmentOverlay): no buttons. */}
       {canWrite && !createMode && !editing && !PreviewComponent && !designerType && (
         <Button size="sm" onClick={() => setEditing(true)} className="h-7">
-          <Pencil className="h-3.5 w-3.5 mr-1" />
+          <Pencil className="h-3.5 w-3.5 me-1" />
           {t('engine.edit.edit', locale)}
         </Button>
       )}
@@ -4087,7 +4127,7 @@ function MetadataResourceEditPageImpl({
                   ))}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5 mr-1" />
+                  <Pencil className="h-3.5 w-3.5 me-1" />
                   {t('engine.edit.edit', locale)}
                 </Button>
               </div>
@@ -4207,7 +4247,7 @@ function MetadataResourceEditPageImpl({
                 className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
                 <p data-testid="inspector-held-message" className="min-w-0 flex-1">
-                  {tFormat('engine.studio.held.line', locale, {
+                  {tFormat('engine.studio.held.lineExplicit', locale, {
                     clause: tFormat('engine.studio.held.inspectorInvalid', locale, {
                       item: heldSelectionLabel(draft, inspectorHeld[0], name || type),
                     }),
@@ -4468,7 +4508,7 @@ function MetadataResourceEditPageImpl({
                         </div>
                         {isDirty && (
                           <Badge variant="outline" className="text-[10px] border-amber-400/60 text-amber-600 dark:text-amber-300">
-                            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            <span className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
                             {t('engine.edit.unsaved', locale)}
                           </Badge>
                         )}

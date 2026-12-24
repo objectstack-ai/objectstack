@@ -362,6 +362,9 @@ function runUserIdRemedy(text: string, write: Write): string {
   );
 }
 
+/** Whose day each spelling names: the two part in an organization outside UTC (#44135). */
+const TODAY_NAMES = 'The macro named the UTC day; `today()` names the day in the organization\'s time zone.';
+
 /** The remedy for a date macro as a whole value — its CEL string form, and where the two part. */
 function dateMacroRemedy(token: Token, write: Write): string {
   const macro = celDateMacro(token.inner)!;
@@ -369,7 +372,7 @@ function dateMacroRemedy(token: Token, write: Write): string {
   const offset = /[+-]/.test(token.inner);
   return (
     `Write \`${token.text}\` as ${write(macro.source)}: \`${today ? 'isoDate' : 'isoDatetime'}\` writes the `
-    + `${today ? 'date' : 'timestamp'} as the ISO text the macro wrote, on the UTC calendar.`
+    + (today ? `date as the ISO text the macro wrote. ${TODAY_NAMES}` : 'timestamp as the ISO text the macro wrote, on the UTC calendar.')
     + (!today && offset ? ' `addDays(now(), …)` keeps the time of day, where `daysFromNow` would land on midnight.' : '')
     + (macro.edge ? ` ${macro.edge}` : '')
   );
@@ -476,7 +479,8 @@ function remedyFor(value: string, tokens: readonly Token[], write: Write): strin
     } else if (token.kind === 'date-macro') {
       const macro = celDateMacro(token.inner)!;
       sentences.push(
-        `\`${token.text}\` is \`${macro.source}\`, the ISO text the macro wrote on the UTC calendar.`
+        `\`${token.text}\` is \`${macro.source}\`, `
+        + (/^TODAY/.test(token.inner) ? `ISO text as the macro wrote. ${TODAY_NAMES}` : 'the ISO text the macro wrote on the UTC calendar.')
         + (macro.edge ? ` ${macro.edge}` : ''),
       );
     }

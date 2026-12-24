@@ -16,6 +16,14 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // The export doors' refusal sentence, shared with `ListView` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
+  'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
+  'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
+  'view.exportNoFile': 'No file was exported. {{reasons}}',
+  // Between the column names of the sentences above.
+  'validation.formInvalidJoiner': ', ',
   'grid.loading': 'Loading grid…',
   'grid.errorLoading': 'Error loading grid',
   // objectui#9050 — the malformed-filter state, shared with `RelatedList`

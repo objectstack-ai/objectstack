@@ -728,6 +728,11 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   so no user bubble appears, and the rest of the answer streams into the same
   answer. The newest turn end on that answer decides whether Continue is
   offered again.
+- The added text starts a paragraph of its own. A long answer that Continue
+  added text to is not folded when its stream ends, because the new text is at
+  its end; a Collapse button folds it. The mapped message says so as
+  `continued`, which a reload does not restore: it draws each resumed part as
+  an answer of its own.
 - A message sent after the answer makes it no longer the last one, so Continue
   goes away.
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a

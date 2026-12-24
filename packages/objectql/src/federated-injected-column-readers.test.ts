@@ -427,6 +427,9 @@ const READERS: Record<string, Row> = {
     why: 'an update of a federated object recomputes every roll-up over it: its database may compute a column no payload names',
   },
   'summary-batch-accumulation.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
+  // [#44353] The stamps a recompute writes, held against what a grant depends on.
+  'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
+  'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
     disposition: 'author-declared',
     why:
@@ -549,6 +552,10 @@ const READERS: Record<string, Row> = {
   'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
+  },
+  'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
   },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',

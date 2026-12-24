@@ -109,7 +109,8 @@ import {
     type AgentRunRefusalBound,
     type IAgentRunDispatcher,
 } from '@objectstack/spec/contracts';
-import { agentSwitchedOff, readAgentChain } from '@objectstack/core';
+import { agentSwitchedOff, readAgentChain, storedHookRow } from '@objectstack/core';
+import type { StoredHookRow } from '@objectstack/core';
 
 import type { RecordChangeDataEngine, TriggerLogger } from './record-change-trigger.js';
 
@@ -332,8 +333,9 @@ const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_D
 /**
  * [ADR-0165 D2 line 5] Did this update change a field other than `fields`, the
  * agent's write-back fields (one name, or several since #41535)? A field changed when its value in the written
- * record differs from its value in the pre-image the hook is handed
- * (`ctx.previous`).
+ * record differs from its value in the pre-image. `stored` is the pair as the
+ * engine kept it (`storedHookRow`), whatever an app's hook did to `ctx.result`
+ * or `ctx.previous`.
  *
  * Only the fields the write NAMED are compared (the keys of its payload,
  * `ctx.input.data`), each by its value on the engine's after-row where the
@@ -358,11 +360,12 @@ export function changedBeyondWriteBack(
     ctx: Pick<HookContext, 'input' | 'result' | 'previous'>,
     fields: string | readonly string[],
     declared?: Record<string, unknown> | null,
+    stored: StoredHookRow = storedHookRow(ctx as HookContext),
 ): boolean {
     const writeBack: ReadonlySet<string> = new Set(typeof fields === 'string' ? [fields] : fields);
     const input = isRec(ctx.input) ? ctx.input : {};
     const data = isRec(input.data) ? input.data : {};
-    const after = isRec(ctx.result) ? ctx.result : {};
+    const after = isRec(stored.result) ? stored.result : {};
     const counted = (name: string): boolean => {
         if (writeBack.has(name) || name === 'id' || AUDIT_FIELD_NAMES.has(name)) return false;
         const def = declared?.[name];
@@ -370,7 +373,7 @@ export function changedBeyondWriteBack(
         if (typeof def.type === 'string' && COMPUTED_VALUE_TYPES.has(def.type)) return false;
         return !(def.readonly === true && def.system === true);
     };
-    const previous = isRec(ctx.previous) ? ctx.previous : undefined;
+    const previous = isRec(stored.previous) ? stored.previous : undefined;
     for (const name of Object.keys(data)) {
         if (!counted(name)) continue;
         if (previous === undefined) return true;
@@ -534,8 +537,9 @@ export class AgentRecordTrigger {
             // Line 2, third half (not disabled) is asked after the commit, in
             // `handOver`, so its ledger read never sits on the save's path.
             const event: AgentRunDispatch['event'] = ctx.event === 'afterInsert' ? 'create' : 'update';
+            const stored = storedHookRow(ctx);
             // Line 5: an edit of write-back fields alone starts no run.
-            if (event === 'update' && !changedBeyondWriteBack(ctx, agentTriggerBindingFields(binding), this.declaredFields(binding.object))) return;
+            if (event === 'update' && !changedBeyondWriteBack(ctx, agentTriggerBindingFields(binding), this.declaredFields(binding.object), stored)) return;
             // Line 6: the condition holds.
             if (binding.condition !== undefined && !(await this.conditionHolds(binding, ctx))) return;
             // Line 7 (ADR-0165 D6): the chain's bounds, asked last.
@@ -549,7 +553,7 @@ export class AgentRecordTrigger {
                 return;
             }
             const chain = reading.kind === 'chain' ? reading.chain : undefined;
-            const recordId = this.recordIdOf(ctx);
+            const recordId = this.recordIdOf(ctx, stored);
             if (recordId === undefined) {
                 this.logger.warn(
                     `[agent-trigger] agent '${binding.agent}': a ${event} of '${binding.object}' named no record id, so nothing was handed over`,
@@ -667,14 +671,14 @@ export class AgentRecordTrigger {
         }
     }
 
-    /** The written record's id: the after-row's, else the by-id write's, else the pre-image's. */
-    private recordIdOf(ctx: HookContext): string | undefined {
+    /** The written record's id: the stored row's, else the pre-image's, else the by-id write's. */
+    private recordIdOf(ctx: HookContext, stored: StoredHookRow): string | undefined {
         const fromRow = (row: unknown): string | undefined => {
             if (!isRec(row)) return undefined;
             const id = row.id;
             return typeof id === 'string' && id !== '' ? id : typeof id === 'number' ? String(id) : undefined;
         };
-        return fromRow(ctx.result) ?? fromRow(ctx.input) ?? fromRow(ctx.previous);
+        return fromRow(stored.result) ?? fromRow(stored.previous) ?? fromRow(ctx.input);
     }
 
     /** The object's declared fields, for the stamped-field rule of line 5; `undefined` when unresolved. */

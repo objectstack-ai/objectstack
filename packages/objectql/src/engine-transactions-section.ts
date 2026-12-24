@@ -34,7 +34,7 @@ import { redactPropagatedDriverFault } from '@objectstack/types';
 import type { EngineTransactionInfo, EngineTransactionOptions, IDataDriver } from '@objectstack/core';
 import { rollbackFailedRefusal, rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { drainAwaitedRuns, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
+import { drainAwaitedRuns, drainBeforeCommit, isDetachedUnitHandle, newUnitCommitQueue, settleUnitCommitQueue, type UnitCommitQueue } from './unit-detach.js';
 import { isClosedTrioHandle } from './engine-execute-transactions.js';
 import type { TransactionScope } from './engine-top-level.js';
 import type { ObjectQL } from './engine.js';
@@ -175,12 +175,18 @@ export class TransactionsSectionFacet {
    * the one that commits or rolls back — settles it. The close above does
    * not touch it, so work dispatched between the callback's settling and the
    * commit still waits for the commit.
+   *
+   * [#44245] What was left for just before the commit (`openUnitOfWrite`) runs
+   * here once `body` has answered, with the unit still published, so its writes
+   * ride the unit like the body's. Its throw is the body's; a body that threw
+   * leaves it unrun.
    */
   static runOpenedUnit<T>(this: Pick<TransactionsSectionHost, 'newTransactionScope' | 'openedUnits' | 'txStore'>, trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     const entry: { transaction: unknown; scope?: TransactionScope; commitQueue?: UnitCommitQueue } =
       { transaction: trx, scope: this.newTransactionScope(owner), ...(commitQueue ? { commitQueue } : {}) };
     if (trx !== null && (typeof trx === 'object' || typeof trx === 'function')) this.openedUnits.set(trx, entry);
-    return this.txStore.run(entry, body).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
+    const whole = async (): Promise<T> => { const result = await body(); await drainBeforeCommit(commitQueue); return result; };
+    return this.txStore.run(entry, whole).finally(() => { entry.transaction = undefined; entry.scope = undefined; });
   }
 
   /**

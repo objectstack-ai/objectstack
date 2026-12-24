@@ -130,8 +130,8 @@ describe('single dataset-query door shapes are unchanged', () => {
 
   it('DatasetSelectionSchema', () => {
     expect(keys(DatasetSelectionSchema.shape)).toEqual([
-      'compareTo', 'dateGranularity', 'dimensions', 'limit', 'measures', 'offset', 'order',
-      'runtimeFilter', 'timeDimensions', 'timezone', 'totals',
+      'compareTo', 'dateGranularity', 'dimensions', 'hideZeroRowsBy', 'limit', 'measures', 'offset',
+      'order', 'runtimeFilter', 'timeDimensions', 'timezone', 'totals',
     ]);
   });
 

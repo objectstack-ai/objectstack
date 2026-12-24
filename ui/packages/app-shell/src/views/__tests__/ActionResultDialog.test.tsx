@@ -272,6 +272,15 @@ describe('ActionResultDialog — a `table` field draws its array as rows', () =>
     expect(screen.getByText('Result per row')).toBeInTheDocument();
   });
 
+  // jsdom lays nothing out, so this pins the declaration the width rests on:
+  // without a declared column the dialog's grid takes the table's own width.
+  it('keeps its body to the width of the dialog, so a wide table scrolls in its box', () => {
+    i18nState.language = 'en';
+    open(tableSpec(), { rows: [{ row: 1, email: 'a@example.com' }] });
+
+    expect(screen.getByRole('dialog')).toHaveClass('grid', 'grid-cols-1');
+  });
+
   it('draws one row per element, a cell per column read at its path in that element', () => {
     i18nState.language = 'en';
     open(tableSpec(), {

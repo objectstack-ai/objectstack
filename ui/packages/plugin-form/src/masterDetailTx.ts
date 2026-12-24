@@ -19,7 +19,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // `changedFields` is the ONE dirty-field comparison, shared with the edit
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
-import { isUntouchedNewRow } from '@object-ui/fields';
+import { holdsNoInput } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
   rec == null ? undefined : (rec.id ?? rec._id ?? rec.recordId);
@@ -90,8 +90,6 @@ export interface BatchEditDetailInput extends BatchDetailInput {
  */
 export type BatchOp = BatchTransactionOperation;
 
-const ID_KEYS = new Set(['id', '_id', 'recordId']);
-
 /**
  * A row that carries no user input — every field is blank once the back-
  * reference FK and id keys are set aside. Computed cells (e.g. amount) read
@@ -103,14 +101,13 @@ const ID_KEYS = new Set(['id', '_id', 'recordId']);
  * edited (`isUntouchedNewRow`) is blank too: it holds only those defaults. A
  * line the user edited is judged by its values alone, so a value typed back to
  * the default still counts as input.
+ *
+ * objectstack#44589 — a computed default the form put in a cell is no input
+ * either, while the cell still holds it, nor is a computed column of that line.
+ * The rule itself is the grid's `holdsNoInput`, which the totals read too.
  */
 export function isBlankRow(row: Record<string, any>, relationshipField?: string): boolean {
-  if (!row) return true;
-  if (isUntouchedNewRow(row)) return true;
-  return Object.entries(row).every(([k, v]) => {
-    if (k === relationshipField || ID_KEYS.has(k)) return true;
-    return v === null || v === undefined || v === '';
-  });
+  return holdsNoInput(row, relationshipField);
 }
 
 /**
@@ -261,16 +258,16 @@ export function diffRows(
 /**
  * Sum a numeric column across rows (blanks/NaN ignored).
  *
- * A line started on its defaults that nobody has edited (`isUntouchedNewRow`,
- * e.g. a seeded `initialRows` line) is skipped, as every save skips it
- * (`isBlankRow`): a non-zero default amount on such a line would otherwise
+ * A line the save skips (`isBlankRow`: a seeded `initialRows` line nobody has
+ * edited, a line that holds only what the form filled) is skipped here too: a
+ * non-zero default amount on such a line would otherwise
  * count in the on-screen subtotal and in a written `totalField` while no
  * child record carries it.
  */
-export function sumRows(rows: Record<string, any>[], field: string): number {
+export function sumRows(rows: Record<string, any>[], field: string, relationshipField?: string): number {
   if (!Array.isArray(rows)) return 0;
   return rows.reduce((acc, r) => {
-    if (r && isUntouchedNewRow(r)) return acc;
+    if (isBlankRow(r, relationshipField)) return acc;
     const v = Number(r?.[field]);
     return acc + (Number.isFinite(v) ? v : 0);
   }, 0);

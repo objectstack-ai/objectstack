@@ -6,7 +6,8 @@
  * put a package into service, in the spelling the marketplace install-local
  * door announces a hot install with: `{ changed: ['app/ID'] }`. [#33527] The
  * disable door and `DELETE /packages/:id` announce the withdrawal in the same
- * spelling (the last describe below).
+ * spelling. The move-in door announces the positions it moved, once, after its
+ * transaction (the last describe below).
  *
  * ## The defect, measured on `origin/main` before the change
  *
@@ -335,5 +336,118 @@ describe('[#33527] the disable and uninstall doors announce the package they wit
         }
         expect(registry().isPackageDisabled('com.acme.withdrawthrowsoff')).toBe(true);
         expect(registry().getPackage('com.acme.withdrawthrowsdel')).toBeUndefined();
+    }, 60_000);
+});
+
+/**
+ * `POST /packages/:id/move-in` saves inside ONE transaction, and the driver
+ * here (better-sqlite3) has one connection. Measured before: the save door
+ * announced a moved position from inside that transaction and waited; the
+ * schema sync answering it waited for the connection the transaction held, so
+ * the move never answered and neither did any later request. The move is
+ * announced once now, after the commit.
+ */
+describe('the move-in door announces the positions it moved, once, after its transaction', () => {
+    const TARGET = 'com.acme.reloadmovein';
+
+    beforeAll(async () => {
+        const created = await dispatcher.handlePackages('', 'POST', { manifest: { id: TARGET, name: 'Move target', version: '1.0.0', type: 'app', namespace: 'reloadmovein' } }, {}, PKG_ADMIN());
+        expect(created.response?.status).toBe(201);
+    }, 60_000);
+
+    /** Loose (package-less) rows, seeded: no door creates one any more. */
+    const loose = async (type: string, body: { name: string } & Record<string, unknown>, state = 'active') => {
+        const now = new Date().toISOString();
+        await ql.insert('sys_metadata', {
+            type, name: body.name, package_id: null, state, version: 1, checksum: null,
+            created_at: now, updated_at: now, metadata: JSON.stringify(body),
+        }, { context: SYSTEM_CTX });
+    };
+    const packageOf = async (type: string, name: string) =>
+        ((await ql.find('sys_metadata', { where: { type, name }, context: SYSTEM_CTX })) as Array<Record<string, unknown>>).map((r) => r.package_id);
+    /** The door's answer, or a failure naming the hang: a store that never answers must not eat the case's whole clock. */
+    const answered = async <T,>(what: string, work: Promise<T>): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            return await Promise.race([
+                work,
+                new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} never answered`)), 20_000); }),
+            ]);
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const moveIn = (items: ReadonlyArray<{ type: string; name: string }>) => heardDuring(() =>
+        answered('the move', dispatcher.handlePackages(`/${TARGET}/move-in`, 'POST', { items }, {}, PKG_ADMIN())));
+
+    it('positions beside a permission set: `moved`, one announcement naming every live position, and the holder of the renamed one is carried', async () => {
+        await loose('position', { name: 'movein_rep', label: 'Rep', renamedFrom: ['movein_old_rep'] });
+        await loose('position', { name: 'movein_lead', label: 'Lead' });
+        await loose('position', { name: 'movein_draft', label: 'Draft' }, 'draft');
+        await loose('permission', { name: 'movein_set', label: 'Set', objects: {} });
+        await seed([holder('m1', 'u4', 'movein_old_rep', 'org_a'), holder('m2', 'u5', 'movein_lead', 'org_a')]);
+
+        const { result, heard: during } = await moveIn([
+            { type: 'position', name: 'movein_rep' }, { type: 'permission', name: 'movein_set' },
+            { type: 'position', name: 'movein_lead' }, { type: 'position', name: 'movein_draft' },
+        ]);
+
+        expect(result.response?.status, JSON.stringify(result.response?.body)).toBe(200);
+        expect(result.response?.body?.data?.outcome).toBe('moved');
+        expect(during.map((h) => h.changed)).toEqual([['position/movein_rep', 'position/movein_lead']]);
+        // The store still answers, and the carry ran before the door did.
+        expect(await answered('the next read', positionsOf(['m1', 'm2']))).toEqual({ m1: 'movein_rep', m2: 'movein_lead' });
+        expect(await packageOf('position', 'movein_rep')).toEqual([TARGET]);
+    }, 60_000);
+
+    it('a loose position leaves its loose address with its rename beside it: the delete half announces nothing of its own', async () => {
+        await loose('position', { name: 'movein_before', label: 'Before' });
+        await loose('position', { name: 'movein_after', label: 'After', renamedFrom: ['movein_before'] });
+        await seed([holder('m3', 'u6', 'movein_before', 'org_a')]);
+
+        const { result, heard: during } = await moveIn([{ type: 'position', name: 'movein_before' }]);
+
+        expect(result.response?.status, JSON.stringify(result.response?.body)).toBe(200);
+        expect(during.map((h) => h.changed)).toEqual([['position/movein_before']]);
+        expect(await answered('the next read', positionsOf(['m3']))).toEqual({ m3: 'movein_before' });
+    }, 60_000);
+
+    it('a refused move rolls its position back and announces nothing', async () => {
+        await loose('position', { name: 'movein_refused', label: 'Refused', renamedFrom: ['movein_old_refused'] });
+        // Phase 0 never parses a body, so only the save door refuses this one, inside the transaction.
+        await loose('permission', { name: 'movein_bad_set', label: 'Bad', objects: {}, permissionSetGroup: 'sales' });
+        await seed([holder('m4', 'u7', 'movein_old_refused', 'org_a')]);
+
+        const { result, heard: during } = await moveIn([{ type: 'position', name: 'movein_refused' }, { type: 'permission', name: 'movein_bad_set' }]);
+
+        expect(result.response?.status).toBe(422);
+        expect(result.response?.body?.error?.code).toBe('INVALID_METADATA');
+        expect(during).toEqual([]);
+        expect(await answered('the next read', positionsOf(['m4']))).toEqual({ m4: 'movein_old_refused' });
+        expect(await packageOf('position', 'movein_refused')).toEqual([null]);
+    }, 60_000);
+
+    it('a move of no position announces nothing', async () => {
+        await loose('permission', { name: 'movein_only_set', label: 'Only', objects: {} });
+        const { result, heard: during } = await moveIn([{ type: 'permission', name: 'movein_only_set' }]);
+        expect(result.response?.status, JSON.stringify(result.response?.body)).toBe(200);
+        expect(during).toEqual([]);
+    }, 60_000);
+
+    it('a subscriber that throws: the move still answers `moved`, and the failure is said once at warn', async () => {
+        await loose('position', { name: 'movein_throws', label: 'Throws' });
+        const trigger = vi.spyOn((kernel as any).context, 'trigger').mockRejectedValueOnce(new Error('subscriber exploded'));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const { result } = await moveIn([{ type: 'position', name: 'movein_throws' }]);
+            expect(result.response?.status, JSON.stringify(result.response?.body)).toBe(200);
+            expect(trigger).toHaveBeenCalledWith('metadata:reloaded', { changed: ['position/movein_throws'] });
+            const said = warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes('metadata:reloaded'));
+            expect(said).toHaveLength(1);
+            expect(said[0]).toContain('position/movein_throws');
+        } finally {
+            trigger.mockRestore();
+            warn.mockRestore();
+        }
     }, 60_000);
 });

@@ -361,8 +361,8 @@ indexes: [
 | `isSystem` | `boolean` | System object, protected from deletion (default: `false`) |
 | `managedBy` | `enum` | Lifecycle bucket that sets the default CRUD affordances and write policy — `'platform'` (default), `'config'`, `'system-data'`, `'engine-owned'`, `'append-only'`, `'synced'`, `'better-auth'`. See [Lifecycle bucket](#lifecycle-bucket-managedby) below. |
 | `userActions` | `object` | Per-object override of the CRUD affordances the `managedBy` default implies — `{ create?, edit?, delete?, import?, exportCsv? }`. This is what NARROWS a `system-data` object, opens CSV `import` on one, or opens a verb on an `engine-owned`/`append-only` one. `exportCsv: false` hides the Export entry that downloads the object's data (CSV, XLSX or JSON) on its grids, list views and dataset reports; a Gantt view's PNG / PDF export of its chart is not covered. It refuses no export request, since who may export is the permission set's `allowExport`. `import` decides the Import entry of the object's own list page and of its related lists on a parent record, where the parent is filled in for every row and a `visibleWhen` / `disabledWhen` reads the parent record. See [Lifecycle bucket](#lifecycle-bucket-managedby). |
-| `sharingModel` | `enum` | Org-Wide Default record visibility (ADR-0055/0056/0090). Canonical four only: `'private'`, `'public_read'`, `'public_read_write'`, `'controlled_by_parent'` (detail visibility derived from its master). The legacy aliases (`'read'`, `'read_write'`, `'full'`) were removed from the enum (ADR-0090 D4) — authoring rejects them. Unset on a custom object resolves to `'private'` (ADR-0090 D1). `'private'` needs an owner the platform can read, so it is refused with `ownership: 'business_unit'` |
-| `ownership` | `enum` | Record-ownership model: `'user'` (default — injects the reassignable `owner_id` lookup, engaging owner-scoped RLS, "My" views and owner reports, plus `owning_business_unit_id`), `'business_unit'` (owned by an org unit rather than a person — injects `owning_business_unit_id` and deliberately **no** `owner_id`; ADR-0117 D1; declare it with a `sharingModel` other than `'private'`, see [Sharing rules](/docs/permissions/sharing-rules)), `'org'`, or `'none'` (no per-record owner of either kind — Dataverse-style catalog / junction tables). Distinct from the package `own`/`extend` contribution kind. |
+| `sharingModel` | `enum` | Org-Wide Default record visibility (ADR-0055/0056/0090). Canonical four only: `'private'`, `'public_read'`, `'public_read_write'`, `'controlled_by_parent'` (detail visibility derived from its master). The legacy aliases (`'read'`, `'read_write'`, `'full'`) were removed from the enum (ADR-0090 D4) — authoring rejects them. Unset on a custom object resolves to `'private'` (ADR-0090 D1). `'private'` needs an owner the platform can read, so it is refused with every `ownership` but `'user'`, unless the object declares an `owner_id` field of its own; never with `'business_unit'` |
+| `ownership` | `enum` | Record-ownership model: `'user'` (default — injects the reassignable `owner_id` lookup, engaging owner-scoped RLS, "My" views and owner reports, plus `owning_business_unit_id`), `'business_unit'` (owned by an org unit rather than a person — injects `owning_business_unit_id` and deliberately **no** `owner_id`; ADR-0117 D1; declare it with a `sharingModel` other than `'private'`, see [Sharing rules](/docs/permissions/sharing-rules)), `'org'`, or `'none'` (no per-record owner of either kind — Dataverse-style catalog / junction tables; not with `'private'` either). An external member reads such a record only by a row rule, see [Sharing rules](/docs/permissions/sharing-rules#records-without-an-owner-open-a-catalogue-to-a-portal). Distinct from the package `own`/`extend` contribution kind. |
 | `validations` | `ValidationRule[]` | Object-level validation rules (see [Validation](/docs/data-modeling/validation)) |
 
 ### Lifecycle bucket (`managedBy`)
@@ -379,7 +379,7 @@ bare bucket string.
 | `config` | Admin-authored configuration — New / Edit / Delete, no CSV import. |
 | `system-data` | Platform-defined schema holding **admin/user-writable data** (RBAC link tables, preferences, messaging config). New / Edit / Delete / Export by default — **no CSV import**, which is opt-in per object; narrow the rest with `userActions`. |
 | `engine-owned` | Runtime rows a platform service owns end to end — generic CRUD hidden, exposed `['get', 'list']` only, **no user writes ever**. |
-| `append-only` | Immutable audit trail — View + Export only. |
+| `append-only` | A ledger: rows are added by the object's owner, and no app's automation changes or deletes one — View + Export only. See [who adds to it](#who-adds-to-an-append-only-object) below. |
 | `synced` | Rows a scheduled pull copies from a connector or a federated source — View + Export only. The one bucket `userActions` cannot open a write on: a member's edit would be kept or overwritten by the next pull, so a change belongs in the source. The target of every mapping with a `connectorSource` or `datasourceSource`. The platform adds six hidden `_sync_` provenance columns that only the pull writes (see [Jobs](/docs/automation/jobs)). |
 | `better-auth` | Identity tables owned by the better-auth driver — generic user-context CRUD is suppressed; mutations flow through the auth API (sign-in, invite, reset). |
 
@@ -416,6 +416,27 @@ contradiction, and `ObjectSchema.create()` refuses it.
 delete: false }`) and OPENS a verb on `append-only`. Either way it is an
 *affordance* declaration; the real authorization for these rows is still
 enforced by RLS, delegated administration, and permission sets.
+
+#### Who adds to an `append-only` object
+
+The object's owner. For the platform's own ledgers, such as `sys_audit_log`, that
+is a platform service. For a ledger your app declares, it is your app: its
+actions, hooks that run as system, flows with `runAs: 'system'` and jobs insert
+into it with no further declaration.
+
+- **The code that writes is what counts.** A hook of your app that another app's
+  write fires is still your app's. Another app's flow that inserts by itself is not.
+- **An app that only extends the object is not its owner.**
+- **Metadata created in an environment belongs to that environment**, in the
+  package it was created in, or in none. It is a different owner from the package
+  an app ships, so it does not add to the shipped app's ledger.
+- **A function you register from code**, instead of declaring a `body`, may not
+  tell the platform which app it belongs to. Such an insert counts as another app's.
+
+An insert by any other app's automation, or by an app into a platform ledger, still
+lands today and logs a deprecation once: a coming release refuses it. Changing,
+transferring, deleting or restoring a row is refused with `403 PERMISSION_DENIED`
+for all of this automation, the owner's included.
 
 #### CSV import on `system-data` is opt-in
 

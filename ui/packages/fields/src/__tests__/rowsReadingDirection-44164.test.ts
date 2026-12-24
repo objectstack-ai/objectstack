@@ -24,6 +24,7 @@ describe('the searchable lists of the fields read with the page (objectstack#441
     'ImageLightbox',
     'InCellOptionList',
     'LocaleTagField',
+    'LookupField',
     'PeoplePicker',
     'QuietHoursField',
     'RegistryRefField',

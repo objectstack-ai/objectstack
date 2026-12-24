@@ -2039,6 +2039,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "Widget-Beschreibung"
       },
+      "widgets.emptyState": {
+        label: "Leerer Zustand",
+        helpText: "Was eine Liste oder ein Diagramm ohne Zeilen anzeigt: eine Überschrift, eine Meldung, ein Symbol und ein Link. Leer lassen für den Standardtext. Ein Widget, das eine einzelne Zahl zeigt, nimmt ihn nicht an."
+      },
       "widgets.type": {
         label: "Visualisierungstyp"
       },
@@ -2969,6 +2973,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Absteigend"
         }
       },
+      hideZeroRows: {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
+      },
       drilldown: {
         label: "Drilldown",
         helpText: "Auf eine aggregierte Zeile/Zelle klicken, um die zugrunde liegenden Datensätze zu öffnen"
@@ -3007,6 +3015,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideZeroRows": {
+        label: "Nullzeilen ausblenden",
+        helpText: "Zeilen dieses Blocks auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
       },
       runtimeFilter: {
         label: "Laufzeitfilter",

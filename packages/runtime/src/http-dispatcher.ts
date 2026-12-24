@@ -756,7 +756,33 @@ export class HttpDispatcher {
      */
     async resolveRequestScope(context: HttpProtocolContext, cleanPath: string): Promise<void> {
         await this.resolveRequestKernel(context, cleanPath);
+        await this.resolveRequestIdentity(context, cleanPath);
+    }
 
+    /**
+     * The scope this same request would have if it presented no credential: the
+     * environment, kernel and driver it is already placed on, and the guest
+     * principal the identity step gives a signed-out request. Read by the
+     * declarative-endpoint fallback for a caller an endpoint serves as a guest
+     * (`servesSignedInCallerAsGuest`, `flow-start-admission.ts`).
+     *
+     * `undefined` when no guest principal resolves, so the caller is never
+     * served without a principal.
+     */
+    async resolveGuestScope(context: HttpProtocolContext, cleanPath: string): Promise<HttpProtocolContext | undefined> {
+        const { executionContext: _person, admission: _credential, ...placed } = context;
+        const guest: HttpProtocolContext = { ...placed };
+        await this.resolveRequestIdentity(guest, cleanPath, true);
+        const ec = guest.executionContext;
+        return ec?.principalKind === 'guest' && !ec.userId ? guest : undefined;
+    }
+
+    /**
+     * The IDENTITY half of {@link resolveRequestScope}, on the kernel the request
+     * is already placed on. `signedOut` resolves it as a request that presents no
+     * credential ({@link resolveGuestScope}).
+     */
+    private async resolveRequestIdentity(context: HttpProtocolContext, cleanPath: string, signedOut = false): Promise<void> {
         // ── Identity Resolution (RBAC/RLS/FLS context) ──
         // Resolve once per request; SecurityPlugin middleware reads
         // ctx.userId/roles/permissions/tenantId via opCtx.context.
@@ -820,6 +846,7 @@ export class HttpDispatcher {
                 // [#23287] Kept on THIS request, beside the envelope, for the
                 // ADR-0069 gate below (`enforceAuthGate`).
                 onAdmission: (admission) => { context.admission = admission; },
+                ...(signedOut ? { signedOut } : {}),
             });
         } catch (err) {
             // [#13906 decision 1 A / commit 6a180e42d] The ONE fault that must stay loud:

@@ -29,7 +29,17 @@
 
 import * as React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { Button, EmptyDescription, Input, cn } from '@object-ui/components';
+import {
+  Button,
+  EmptyDescription,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from '@object-ui/components';
 import { t as tr, tFormat, tOptional } from '../i18n.js';
 import { FlowVariableNameInput, FlowVariableNameNote } from '../inspectors/FlowVariableNameInput.js';
 import { flowNodeDisplayName } from './flow-canvas-parts.js';
@@ -360,19 +370,18 @@ function VariableRow({ index, variable: v, variables, nodes, edges, flowText, wr
           }}
           className={cn('h-7 min-w-0 flex-1 basis-32 font-mono text-xs', note && 'border-destructive')}
         />
-        <select
-          aria-label={label('engine.flowPreview.vars.type')}
-          value={v.type ?? ''}
-          onChange={(e) => changeType(e.target.value)}
-          className="h-7 rounded-md border bg-background px-1.5 text-xs"
-        >
-          {!v.type && <option value="">—</option>}
-          {types.map((type) => (
-            <option key={type} value={type}>
-              {typeLabel(type)}
-            </option>
-          ))}
-        </select>
+        <Select value={v.type ?? ''} onValueChange={changeType}>
+          <SelectTrigger aria-label={label('engine.flowPreview.vars.type')} className="h-7 w-24 shrink-0 px-2 text-xs">
+            <SelectValue placeholder="—" />
+          </SelectTrigger>
+          <SelectContent>
+            {types.map((type) => (
+              <SelectItem key={type} value={type}>
+                {typeLabel(type)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           type="button"
           size="icon"

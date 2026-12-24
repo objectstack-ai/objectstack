@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { HookContext } from '@objectstack/spec/data';
+import { storedHookRow } from '@objectstack/core';
 import { isSummaryRecomputeRefusal } from '@objectstack/types';
 import { guardedObjectsFor } from './knowledge-reap-guard.js';
 import type { KnowledgeLogger, KnowledgeService } from './knowledge-service.js';
@@ -262,25 +264,29 @@ export class KnowledgeRecordHooks {
     while (this.inFlight.size > 0) await Promise.all([...this.inFlight]);
   }
 
-  /** The hook: read the row's id and hand the sync off. Never throws, never awaits the sync. */
+  /**
+   * The hook: read the row's id and hand the sync off. Never throws, never
+   * awaits the sync. The row and its id are the stored ones (`storedHookRow`),
+   * whatever an app's hook did to the write's answer or its `ctx.input`.
+   */
   private onWrite(event: RecordSyncEvent, object: string, context: AfterWriteContext): void {
     if (this.stopped) return;
+    const stored = storedHookRow(context as HookContext);
     if (event === 'afterDelete') {
-      const id = idOf(context?.input?.id) ?? idOf(rowOf(context?.previous)?.id);
+      const id = idOf(rowOf(stored.previous)?.id) ?? idOf(context?.input?.id);
       if (id === undefined) return;
       if (this.service.recordSyncQueued) this.service.enqueueRecordSync(object, id);
       else this.deferRecordSync(() => this.service.handleRecordDelete(object, id));
       return;
     }
-    const result = rowOf(context?.result);
-    const id = idOf(context?.input?.id) ?? idOf(result?.id);
+    const result = rowOf(stored.result);
+    const id = idOf(rowOf(stored.previous)?.id) ?? idOf(result?.id) ?? idOf(context?.input?.id);
     if (id === undefined) return;
     if (this.service.recordSyncQueued) {
       this.service.enqueueRecordSync(object, id);
       return;
     }
-    // A copy, taken now: the engine strips the row it hands the caller after
-    // this hook. The service re-reads the row by its id under the source's
+    // A copy of the stored row. The service re-reads the row by its id under the source's
     // `where` anyway; the copy is what a source with no engine would index.
     const record = { ...(result ?? {}), id: result?.id ?? id };
     this.deferRecordSync(() => this.service.handleRecordUpsert(object, record));

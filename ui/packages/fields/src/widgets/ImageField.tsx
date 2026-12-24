@@ -380,9 +380,9 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
           aria-invalid={!!error}
         >
           {uploading ? (
-            <Loader2 className="size-4 mr-2 animate-spin" />
+            <Loader2 className="size-4 me-2 animate-spin" />
           ) : (
-            <ImageIcon className="size-4 mr-2" />
+            <ImageIcon className="size-4 me-2" />
           )}
           {uploading
             ? t('fields.image.uploading')
@@ -403,7 +403,7 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
               disabled={uploading}
               data-testid="image-field-camera-button"
             >
-              <Camera className="size-4 mr-2" />
+              <Camera className="size-4 me-2" />
               {t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
             </Button>
             <Button
@@ -415,7 +415,7 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
               disabled={uploading}
               data-testid="image-field-library-button"
             >
-              <Images className="size-4 mr-2" />
+              <Images className="size-4 me-2" />
               {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
             </Button>
           </div>

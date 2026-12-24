@@ -228,9 +228,9 @@ export function ProfilePage() {
                 data-testid="profile-avatar-upload-btn"
               >
                 {avatarUploading ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 className="me-2 h-4 w-4 animate-spin" />
                 ) : (
-                  <Upload className="mr-2 h-4 w-4" />
+                  <Upload className="me-2 h-4 w-4" />
                 )}
                 {user.image
                   ? t('profile.avatar.replace', { defaultValue: 'Replace' })
@@ -245,7 +245,7 @@ export function ProfilePage() {
                   onClick={handleAvatarRemove}
                   data-testid="profile-avatar-remove-btn"
                 >
-                  <X className="mr-2 h-4 w-4" />
+                  <X className="me-2 h-4 w-4" />
                   {t('profile.avatar.remove', { defaultValue: 'Remove' })}
                 </Button>
               )}

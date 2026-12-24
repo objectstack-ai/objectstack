@@ -106,7 +106,7 @@ export function DatasourcePackageField({
           </Select>
         )}
         <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 shrink-0 self-start sm:self-stretch" onClick={onCreateNew} data-testid="datasource-package-new">
-          <Plus className="mr-1.5 h-4 w-4" /> {t('engine.packageAsk.createNew', locale)}
+          <Plus className="me-1.5 h-4 w-4" /> {t('engine.packageAsk.createNew', locale)}
         </Button>
       </div>
       {options.length > 0 && <p className="text-xs text-muted-foreground">{note}</p>}

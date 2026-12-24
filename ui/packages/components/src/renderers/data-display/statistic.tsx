@@ -46,9 +46,9 @@ const StatisticRenderer = ({ schema }: { schema: StatisticSchema }) => {
       {/* Footer / Trend */}
       {(schema.trend || schema.description) && (
             <div className="mt-1 flex items-center text-xs text-muted-foreground">
-                 {schema.trend === 'up' && <TrendingUp className="mr-1 h-3 w-3 text-emerald-500" />}
-                 {schema.trend === 'down' && <TrendingDown className="mr-1 h-3 w-3 text-rose-500" />}
-                 {schema.trend === 'neutral' && <Minus className="mr-1 h-3 w-3" />}
+                 {schema.trend === 'up' && <TrendingUp className="me-1 h-3 w-3 text-emerald-500" />}
+                 {schema.trend === 'down' && <TrendingDown className="me-1 h-3 w-3 text-rose-500" />}
+                 {schema.trend === 'neutral' && <Minus className="me-1 h-3 w-3" />}
                  <span className={cn(
                      schema.trend === 'up' && "text-emerald-500 font-medium",
                      schema.trend === 'down' && "text-rose-500 font-medium",

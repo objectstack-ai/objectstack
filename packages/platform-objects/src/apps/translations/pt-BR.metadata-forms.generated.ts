@@ -2039,6 +2039,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "Descrição do widget"
       },
+      "widgets.emptyState": {
+        label: "Estado vazio",
+        helpText: "O que uma lista ou um gráfico mostra quando não tem linhas: um título, uma mensagem, um ícone e um link. Deixe vazio para usar o texto padrão. Um widget que mostra um único número não o aceita."
+      },
       "widgets.type": {
         label: "Tipo de visualização"
       },
@@ -2969,6 +2973,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Decrescente"
         }
       },
+      hideZeroRows: {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
+      },
       drilldown: {
         label: "Detalhamento",
         helpText: "Clique em uma linha/célula agregada para abrir os registros subjacentes"
@@ -3007,6 +3015,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas deste bloco em que todos os números são 0. Os totais não mudam."
       },
       runtimeFilter: {
         label: "Filtro em tempo de execução",

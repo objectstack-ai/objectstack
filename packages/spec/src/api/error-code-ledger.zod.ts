@@ -560,6 +560,14 @@ export const ERROR_CODE_LEDGER = {
     // the disable switch covers customer agents only. Refused in either
     // direction before the body is read; nothing is written.
     'PLATFORM_AGENT_NOT_SWITCHABLE',
+    // Second EMITTER of the metadata save door's code
+    // (`@objectstack/metadata-protocol` registers it): 422 on
+    // `POST /security/_activation/webhook/...` when the request switches on a
+    // webhook that names no trigger event
+    // (`domains/catalog-activation-webhook.ts`), the condition its save as
+    // active is refused for, with the same finding in `details.issues`.
+    // Provenance, not identity (see this file's header).
+    'INVALID_METADATA',
     'PROJECT_MEMBERSHIP_REQUIRED',
     'RECORD_GONE',                // share link resolves but the record was deleted
     'ROUTE_NOT_FOUND',
@@ -988,6 +996,17 @@ export const ERROR_CODE_LEDGER = {
     // `hook-target-rebind-errors.ts`), during a write the dispatcher is
     // serving. Same #8087-gate family.
     'ERR_HOOK_TARGET_REBIND',
+    // [#44246] A `beforeUpdate` hook changed the number a by-id update's
+    // `increment` is adding to, or moved the write out of the transaction that
+    // holds the row (`hookBrokeIncrement`, `update-increment.ts`). Nothing is
+    // written. The hook needs the fix, not the caller, so it has no status of its
+    // own, as `ERR_HOOK_TARGET_REBIND` has none.
+    'ERR_HOOK_MOVED_INCREMENT',
+    // [#44246] A by-id update's `increment` would take a number past the bound
+    // the caller gave ("take 3 if there are 3" found 2): 409, nothing written
+    // (`IncrementOutOfBoundsError`). Not CONCURRENT_UPDATE: repeating that call
+    // helps, repeating this one does not until the record changes.
+    'INCREMENT_OUT_OF_BOUNDS',
     // [ADR-0144 Open item 4] A write would store a `record`-mode amount
     // declaring `homeAmount`, and the organization has no usable home currency:
     // `localization.currency` is unset (or holds no ISO 4217 code). 400; the

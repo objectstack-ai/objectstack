@@ -324,7 +324,7 @@ export function ConfigPanelRenderer({
                     if (sub.visibleWhen && !sub.visibleWhen(draft)) return null;
                     const subCollapsed = isCollapsed(sub.key, sub.defaultCollapsed);
                     return (
-                      <div key={sub.key} data-testid={`config-subsection-${sub.key}`} className="ml-1" role="group" aria-label={sub.title}>
+                      <div key={sub.key} data-testid={`config-subsection-${sub.key}`} className="ms-1" role="group" aria-label={sub.title}>
                         <SectionHeader
                           title={sub.title}
                           icon={sub.icon}
@@ -362,7 +362,7 @@ export function ConfigPanelRenderer({
       {isDirty && (
         <div className="px-4 py-2 border-t flex gap-2 shrink-0" data-testid={footerTestId ?? 'config-panel-footer'}>
           <Button size="sm" onClick={onSave} data-testid={saveTestId ?? 'config-panel-save'}>
-            <Save className="h-3.5 w-3.5 mr-1" />
+            <Save className="h-3.5 w-3.5 me-1" />
             {saveLabel ?? t('common.save')}
           </Button>
           <Button
@@ -371,7 +371,7 @@ export function ConfigPanelRenderer({
             onClick={onDiscard}
             data-testid={discardTestId ?? 'config-panel-discard'}
           >
-            <RotateCcw className="h-3.5 w-3.5 mr-1" />
+            <RotateCcw className="h-3.5 w-3.5 me-1" />
             {discardLabel ?? t('common.discard')}
           </Button>
         </div>
