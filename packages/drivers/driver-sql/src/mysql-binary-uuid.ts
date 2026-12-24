@@ -22,6 +22,7 @@
  * the bytes spell and not as `x`. Either text still names its own row.
  */
 
+import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
 import { ORACLE_UUID_TEXT_PATTERN, isOracleUuidText } from './sql-driver-oracle-dialect.js';
@@ -68,4 +69,27 @@ export function binaryUuidProjection(knex: Knex, column: string): Knex.Raw {
       `THEN UNHEX(REPLACE(??, '-', '')) ELSE (SELECT X'00' UNION SELECT X'01') END`,
     [column, column, column],
   );
+}
+
+/** Per knex client: whether {@link refuseUnreadMysqlKey} was logged. */
+const unreadLogByClient = new WeakMap<object, { logged: boolean }>();
+
+/**
+ * The refusal of a fixed-read leaf compared with a column of an external MySQL
+ * table whose types were not read, in the envelope of `refuseFixedReadLeafKey`
+ * (`INTERNAL_ERROR` / 500, logged at `error` once per knex client).
+ */
+export function refuseUnreadMysqlKey(
+  evaluator: string,
+  leaf: unknown,
+  object: string,
+  column: string,
+  logger: ReadableIdsRefusalLog | undefined,
+  client: object,
+): Error {
+  let state = unreadLogByClient.get(client);
+  if (state === undefined) unreadLogByClient.set(client, (state = { logged: false }));
+  const message = `${describeFixedReadLeaf(`the $in of column '${column}' of '${object}'`, leaf)}, compared with a column whose type `
+    + 'this driver could not read from the MySQL catalog. The statement was NOT run. The next statement reads the catalog again.';
+  return refuseFixedReadLeafOnce(evaluator, message, logger, state, object);
 }

@@ -22,5 +22,5 @@ MySQL has no uuid type, so many tables keep one as its 16 bytes. The driver answ
 On an external table of any SQL database:
 
 - FROM a create, single or in a batch, or a driver `upsert` that sends `id: null` or `id: ''` being stored without a key, under an empty text or as row 0, or failing with a 500, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore no longer reaches a row stored under an empty text, but adds one. An `_id` sent beside the empty `id` is ignored, as before.
-- Where the key is a number nothing fills in, SQL Server and Oracle answer that create with a `400`. PostgreSQL and MySQL get the platform's text id and refuse it with their own error, and SQLite stores it, as for a create without an `id`.
+- Where the key is a number nothing fills in, that create answers a `400`, except on SQLite, which stores the platform's text id. Both are what a create without an `id` answers. An Oracle login that inserts by `INSERT ANY TABLE`, with no grant on the table, is not refused beforehand, because Oracle hides from it a trigger that may fill the key.
 - FROM a create that sends a number as the id being refused with "id is required" on SQL Server and Oracle, where the key is a number column that may be empty, TO the row stored under that id.

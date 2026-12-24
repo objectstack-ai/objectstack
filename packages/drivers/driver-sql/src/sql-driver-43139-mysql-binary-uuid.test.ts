@@ -18,7 +18,7 @@
  *     `OS_TEST_MSSQL_URL` and `OS_TEST_ORACLE_URL` (a named skip without them).
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Knex } from 'knex';
 import { ReadableIds, SharedRecordIds, lowerFilterCondition } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
@@ -346,6 +346,26 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
         }
       });
 
+      it('is not run where the catalog did not answer, and the next read asks it again', async () => {
+        await knex(SHARES).del();
+        await knex(SHARES).insert([grant('g1', A)]);
+        const own = new SqlDriver({ ...(MYSQL_CELL.config() as object), schemaMode: 'external' } as never);
+        try {
+          own.registerExternalObject({ name: ROWS, external: { remoteName: ROWS }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
+          for (const where of [shared(), { $not: shared() }]) {
+            for (const answer of [() => Promise.reject(new Error('catalog down')), () => Promise.resolve([[]])]) {
+              const raw = vi.spyOn(own.getKnex().client, 'raw').mockImplementationOnce(answer as never);
+              await expect(own.find(ROWS, { where: seamed(where) } as never, BYPASS)).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+              expect(raw).toHaveBeenCalled();
+              raw.mockRestore();
+            }
+          }
+          expect((await own.find(ROWS, { where: seamed(shared()) } as never, BYPASS)).map((row) => row.title)).toEqual(['a']);
+        } finally {
+          await own.disconnect();
+        }
+      });
+
       it('reads the pattern the same way under a collation that tells case apart', async () => {
         const [[row]] = (await knex.raw('select hex(x) as hex from (select ? as x) as t', [
           knex.raw(binaryUuidProjection(knex, 'v').toString().replace(/`v`/g, `(CONVERT('${A.toUpperCase()}' USING utf8mb4) COLLATE utf8mb4_bin)`)),
@@ -418,8 +438,13 @@ const EMPTY_KEYS: Record<string, Record<string, string>> = {
   pg: { serial_key: 'serial', number_key: 'integer', text_key: 'varchar(100)', uuid_key: 'uuid' },
   mysql: { auto_key: 'bigint AUTO_INCREMENT PRIMARY KEY', number_key: 'bigint', text_key: 'varchar(100)', uuid_key: 'binary(16)' },
 };
-// Here the driver sends the platform's own id and the database answers: SQLite keeps it, the others refuse a text.
-const TEXT_IN_A_NUMBER: Record<string, unknown> = { sqlite: { stored: { title: 'one' } }, pg: { error: {} }, mysql: { error: {} } };
+// Here the row is given the platform's own id, a text. SQLite keeps it, PostgreSQL refuses it, and on MySQL the driver does before the statement (#43368).
+const NO_NUMBER = { code: 'VALIDATION_FAILED', status: 400, fields: [{ field: 'id', code: 'invalid_number' }] };
+const TEXT_IN_A_NUMBER: Record<string, unknown> = {
+  sqlite: { stored: { title: 'one' } },
+  pg: { error: NO_NUMBER },
+  mysql: { error: NO_NUMBER },
+};
 for (const dialect of DIALECT_CELLS) {
   declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)', upserts: true, unfilled: TEXT_IN_A_NUMBER[c.id] }));
 }
@@ -438,3 +463,25 @@ if (MSSQL_FEDERATION_CELL.available) {
 const oracleKeys = { identity: 'NUMBER GENERATED ALWAYS AS IDENTITY', number_key: 'NUMBER', text_key: 'VARCHAR2(100)', uuid_key: 'RAW(16)' };
 declareDialectCell(ORACLE_CELL, 'an empty key at create', (c) =>
   declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)', unfilled: NO_KEY }));
+
+/** A login that may insert by a system privilege is not shown the trigger that fills a key. No grant on the table stands for one here. */
+declareDialectCell(ORACLE_CELL, 'a key of a table the login holds no grant to insert into', (c) => {
+  it('is left to the database', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+    const driver = new SqlDriver({ ...(c.config() as object), schemaMode: 'external' } as never);
+    try {
+      const [found] = (await driver.getKnex().raw(
+        `SELECT c.OWNER, c.TABLE_NAME, c.COLUMN_NAME FROM ALL_TAB_COLUMNS c JOIN ALL_TABLES t ON t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME
+          WHERE c.OWNER <> USER AND c.DATA_TYPE = 'NUMBER' AND c.NULLABLE = 'Y' AND c.DEFAULT_LENGTH IS NULL
+            AND NOT EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT')
+            AND ROWNUM = 1`,
+      )) as unknown as Array<{ OWNER: string; TABLE_NAME: string; COLUMN_NAME: string }>;
+      expect(found, 'a table of another owner with a number column that may be empty').toBeDefined();
+      driver.registerExternalObject({
+        name: 'foreign', external: { remoteName: found!.TABLE_NAME, remoteSchema: found!.OWNER, columnMap: { [found!.COLUMN_NAME]: 'id' } }, fields: { id: { type: 'text' } },
+      } as never);
+      expect(await insertKeySource(driver as never, 'foreign')).toBe('database');
+    } finally {
+      await driver.disconnect();
+    }
+  });
+});

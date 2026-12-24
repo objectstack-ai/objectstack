@@ -325,6 +325,11 @@ export function binaryUuidColumns(client: object, object: string): ReadonlySet<s
   return uuids !== undefined && uuids.size > 0 ? uuids : undefined;
 }
 
+/** [#43139] Whether the last prime of `object`, an external one, read its columns. */
+export function keyColumnsWereRead(client: object, object: string): boolean {
+  return readingsByClient.get(client)?.byObject.has(object) === true;
+}
+
 /** [#43139] Whether `column` of `object`, as the statement names it, is one of its {@link binaryUuidColumns}. */
 export function isBinaryUuidColumn(client: object, object: string, column: string): boolean {
   const uuids = binaryUuidColumns(client, object);

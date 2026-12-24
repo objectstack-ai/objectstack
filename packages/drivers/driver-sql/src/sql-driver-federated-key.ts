@@ -245,7 +245,9 @@ async function mssqlKeySource(runner: Pick<Knex, 'raw'>, path: string[], column:
 /**
  * The owner is resolved as `oracleRawUuidColumns` resolves it.
  *
- * Only a trigger that runs before the row is stored can set its key. A default
+ * Only a trigger that runs before the row is stored can set its key. One is
+ * hidden from a login whose right to insert is `INSERT ANY TABLE` and no grant
+ * on the table, so for such a login nothing is said to be unfilled. A default
  * once given can only be taken back as `DEFAULT NULL`, which fills nothing.
  */
 async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column: string): Promise<KeyReading | undefined> {
@@ -255,6 +257,8 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
     `SELECT c.DATA_TYPE, c.DATA_LENGTH, c.DATA_DEFAULT,
             CASE WHEN c.NULLABLE = 'Y'
                   AND EXISTS (SELECT 1 FROM ALL_TABLES t WHERE t.OWNER = c.OWNER AND t.TABLE_NAME = c.TABLE_NAME)
+                  AND (c.OWNER = USER OR EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p
+                                                  WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT'))
                   AND NOT EXISTS (SELECT 1 FROM ALL_TRIGGERS g
                                    WHERE g.TABLE_OWNER = c.OWNER AND g.TABLE_NAME = c.TABLE_NAME AND g.STATUS = 'ENABLED'
                                      AND g.TRIGGERING_EVENT LIKE '%INSERT%' AND g.TRIGGER_TYPE IN ('BEFORE EACH ROW', 'COMPOUND'))
