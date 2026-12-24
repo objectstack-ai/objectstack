@@ -2788,7 +2788,7 @@ const zhHant = {
         unknown_field: '沒有這個欄位',
         system_field: '由系統自動填寫',
         computed_field: '由系統自動計算',
-        readonly_field: '唯讀欄位',
+        readonly_field: '只讀欄位',
         hand_locked_field: '不能手動修改',
         unsupported_type: '不能在對話中填寫',
         not_editable: '無權修改此欄位',
