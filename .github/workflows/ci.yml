@@ -5975,7 +5975,7 @@ jobs:
       - name: Build the workspace backend and the @objectstack packages objectui consumes
         id: build
         env:
-          BUILD_LIMIT: ${{ github.job == 'live-e2e-ui-first' && '20s' || '15m' }} # TEMPORARY, never to be merged
+          BUILD_LIMIT: 15m
         run: |
           report="$RUNNER_TEMP/live-e2e-build-limit.report"
           session="$RUNNER_TEMP/live-e2e-build-limit.session"
