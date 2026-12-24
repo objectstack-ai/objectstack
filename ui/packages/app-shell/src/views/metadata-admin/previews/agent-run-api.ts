@@ -156,12 +156,12 @@ export function agentPath(agentName: string): string {
 }
 
 /**
- * The `package` query parameter of the run and runs doors (ADR-0150 D4): the
- * package holding the agent, so a name two packages hold resolves to that
- * holder's agent instead of being refused 409. Absent for an agent no package
+ * The `package` query parameter of the run, runs and batch doors (ADR-0150 D4):
+ * the package holding the agent, so a name two packages hold resolves to that
+ * holder's agent instead of being refused. Absent for an agent no package
  * holds, where the bare name resolves.
  */
-function packageParam(packageId: string | undefined): string {
+export function packageParam(packageId: string | undefined): string {
   return packageId ? `?${new URLSearchParams({ package: packageId }).toString()}` : '';
 }
 

@@ -24,7 +24,7 @@ import { getCellRenderer, resolveCellRendererType, useBooleanValueLabel } from '
 import { useSafeFieldLabel, useInlineEdit, usePredicateScope } from '@object-ui/react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { Pencil } from 'lucide-react';
-import { InlineFieldInput } from './InlineFieldInput';
+import { fieldRowPartId, InlineFieldInput } from './InlineFieldInput';
 import {
   enrichDetailField,
   isComputedDetailField,
@@ -78,6 +78,8 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
   // The host predicate scope a declared deadline's `settledWhen` is judged in
   // (objectui#11815), against the staged record below.
   const predicateScope = usePredicateScope();
+  // The ids that tie a chip's input to its caption and its refusal text.
+  const chipIds = React.useId();
   // objectstack#27055 — on the synthesized default record page the strip is
   // an equal-width grid (up to six highlights, 「要点 6 项等宽」): every chip
   // takes one cell, two to a row on a narrow strip, three, then all six.
@@ -383,6 +385,8 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
             // The classes are the same for every chip, wide or not, so no chip
             // can fall back to the wrapping layout; a value too long for its
             // cell is cut by the value span with an ellipsis, as on any row.
+            const captionId = fieldRowPartId(chipIds, field.name, 'label');
+            const refusalId = fieldRowPartId(chipIds, field.name, 'refusal');
             return (
               <div
                 key={field.name}
@@ -395,7 +399,10 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                   'max-sm:min-w-0 max-sm:max-w-full max-sm:border-l-0 max-sm:px-0',
                 )}
               >
-                <span className="text-xs font-medium text-muted-foreground">
+                <span
+                  id={editorActive ? captionId : undefined}
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   {caption}
                 </span>
 
@@ -412,6 +419,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                       // One Upload button, not the full drop area, as the
                       // record sections draw it (objectstack#43162).
                       compact
+                      aria-labelledby={captionId}
+                      aria-describedby={inline!.fieldErrors?.[field.name] ? refusalId : undefined}
+                      aria-required={objectDefField?.required === true}
                     />
                     {/* The SERVER's reason for refusing this field, in place
                         (objectui#6868) — the highlights strip shares ONE edit
@@ -419,6 +429,7 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         field wherever the user is editing it. */}
                     {inline!.fieldErrors?.[field.name] && (
                       <p
+                        id={refusalId}
                         role="alert"
                         data-inline-field-hint={field.name}
                         className="mt-1 text-xs text-destructive"
