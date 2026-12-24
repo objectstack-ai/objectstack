@@ -1007,7 +1007,7 @@ const en = {
       viewOff: 'Editing in the list is turned off for this view.',
       objectReadOnly: 'These records can\'t be edited here.',
       noPermission: 'You don\'t have permission to edit these records.',
-      closedLocked: 'This record is closed, so it can\'t be changed.',
+      closedLocked: 'This record can\'t be changed or deleted in its current status.',
       approvalLocked: 'This record is locked while it\'s in approval.',
       checking: 'Checking whether this record can be edited…',
       noRecordPermission: 'You don\'t have permission to edit this record.',
@@ -1705,8 +1705,8 @@ const en = {
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
-    lockedClosed: 'Closed',
-    lockedClosedTooltip: 'This record is closed, so it can\'t be changed.',
+    lockedClosed: 'Locked',
+    lockedClosedTooltip: 'This record can\'t be changed or deleted in its current status.',
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',
@@ -6066,6 +6066,10 @@ const en = {
       label: 'Stopped',
       note: 'Changes already made are not undone.',
     },
+    // The line above the first message the assistant sees directly.
+    conversationWindow: {
+      start: 'The assistant sees the conversation from here on, and looks up earlier parts when needed',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',
@@ -6089,6 +6093,7 @@ const en = {
       query_dataset: 'Query by a metric',
       query_records: 'Look up the records',
       read_package_doc: 'Read the app guide',
+      search_conversation: 'Look back in this conversation',
       search_knowledge: 'Search the knowledge base',
       search_package_docs: 'Search the app guides',
       visualize_data: 'Chart the data',

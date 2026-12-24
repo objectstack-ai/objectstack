@@ -190,6 +190,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
   },
+  '19:option-field-sorts-in-declared-order': {
+    class: 'deployment',
+    why: 'the sorts requests, host code and saved views write, and the schema mode of a plugin OData datasource',
+  },
   '19:overlapping-pull-refused': { class: 'code', why: 'host code calling `pullConnectorSource`; a job that pulls needs no edit' },
   '19:package-less-action-row-judged-at-its-key': {
     class: 'deployment',
@@ -234,9 +238,17 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'the deployment\'s sign-up posture and its pending invitations',
   },
+  '19:share-link-email-allowlist-object-refused': {
+    class: 'deployment',
+    why: 'a share link created at run time',
+  },
   '19:share-user-recipient-unresolved-refused': {
     class: 'deployment',
     why: 'a share or a sharing rule written at run time',
+  },
+  '19:sharing-rule-unknown-reference-refused': {
+    class: 'deployment',
+    why: 'a sharing rule an organization saves at run time',
   },
   '19:stored-row-of-an-unrelated-package-is-its-own-item': {
     class: 'deployment',
@@ -453,6 +465,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', fields: { extra: { type: 'text' } } }] },
     entries: [
       ...FIELD, ...ARRANGEMENT, 'object-extension-field-rules-judged', 'injected-lookup-hop-judged',
+      'object-extension-patched-label-clash-judged',
       'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
       'object-extension-stops-sign-up-refused',
     ],

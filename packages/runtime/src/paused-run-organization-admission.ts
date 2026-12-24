@@ -17,25 +17,64 @@
  * automation service's own answer, `suspendedRunOrganization`
  * (`IAutomationService`): the organization the run is stored under. A service
  * without that member, or a read that throws, admits nobody the rule bounds: a
- * door never admits on an answer it could not read.
+ * door never admits on an answer it could not read. The caller is told what a
+ * person outside the organization is told, so the cause goes to the server log.
  */
 
 import { admitsOrganizationRecord, memberOrganizationsOf } from '@objectstack/core';
 import type { IAutomationService } from '@objectstack/spec/contracts';
+import { serviceBehindView } from './flow-slot-view.js';
+
+/** The one level this module logs at; the dispatcher's host logger, or `console`. */
+export interface AdmissionLogger {
+    warn(message: string, meta?: Record<string, unknown>): void;
+}
+
+/**
+ * The automation services already named in the log for having no
+ * `suspendedRunOrganization`: once each, not once per request. An addressed
+ * flow reaches this through a view built for the request, so the service behind
+ * the view is the one kept.
+ */
+const namedWithoutReader = new WeakSet<object>();
 
 /**
  * Whether the caller `ec` may continue the paused run `runId`, or read its
  * screen, as far as membership decides it. Consumes nothing and never throws:
- * a run whose organization cannot be read admits nobody the rule bounds.
+ * a run whose organization cannot be read admits nobody the rule bounds, and
+ * `logger` is told why.
  */
-export async function admitsPausedRunOrganization(automation: unknown, runId: string, ec: unknown): Promise<boolean> {
+export async function admitsPausedRunOrganization(
+    automation: unknown,
+    runId: string,
+    ec: unknown,
+    logger: AdmissionLogger = console,
+): Promise<boolean> {
     // A caller the rule does not bound (the system, platform standing) costs no read.
     if (memberOrganizationsOf(ec) === undefined) return true;
     const read = (automation as Partial<IAutomationService> | null | undefined)?.suspendedRunOrganization;
-    if (typeof read !== 'function') return false;
+    if (typeof read !== 'function') {
+        const service = automation && typeof automation === 'object' ? serviceBehindView(automation) : undefined;
+        if (service && !namedWithoutReader.has(service)) {
+            namedWithoutReader.add(service);
+            logger.warn(
+                '[automation] the automation service does not implement suspendedRunOrganization, so nobody can be '
+                    + 'shown to be a member of a paused run\'s organization: every person but a platform administrator '
+                    + 'is refused at the resume and screen doors. Fix: implement '
+                    + 'IAutomationService.suspendedRunOrganization on that service.',
+                { runId },
+            );
+        }
+        return false;
+    }
     try {
         return admitsOrganizationRecord(ec, (await read.call(automation, runId))?.organizationId ?? null);
-    } catch {
+    } catch (err) {
+        logger.warn(
+            '[automation] the organization of a paused run could not be read, so the caller was refused at the resume '
+                + 'or screen door. Fix the read (see error); the run stays paused and can be resumed afterwards.',
+            { runId, error: err instanceof Error ? err.message : String(err) },
+        );
         return false;
     }
 }

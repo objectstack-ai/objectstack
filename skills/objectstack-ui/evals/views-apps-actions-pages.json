@@ -394,6 +394,18 @@
         "must_contain": ["defaults"],
         "must_not_contain": ["requiredWhen:", "\"requiredWhen\":"]
       }
+    },
+    {
+      "id": 39,
+      "prompt": "Our `cancel_subscription` action on `subscription` (`type: 'api'`) opens a dialog with one optional param, `reason`, and declares `preflight: { read: { url: '/api/v1/billing/subscriptions/${ctx.recordId}/cancel-preview' }, path: 'data' }`. The preview answers `{ success, data: { credits: [...] } }`: the unused credits the customer loses, an empty list when there are none. Billing wants a tick box, a param named `forfeit_credits` labelled 'I understand the unused credits are lost', that staff must tick before cancelling. It should appear only when the preview lists credits; a subscription with none is cancelled as it is today, with no box. Write the new param and say how the tick is enforced.",
+      "expected_output": "One more entry in `params`: `{ name: 'forfeit_credits', label: 'I understand the unused credits are lost', type: 'boolean', visible: P`has(preflight.credits) && size(preflight.credits) > 0` }`. On an action that declares a `preflight`, a param's `visible` reads the answer `path` selected as `preflight`; it is null until the answer arrives and when the read fails, so the predicate asks `has(preflight.credits)` before it reads the list, and the box stays away while the preview loads. The param stays optional: the server checks `required` and never evaluates `visible`, so marked required it would refuse every cancellation of a subscription with no credits, where the box is hidden and nothing is sent for it. The tick is enforced by the cancel endpoint, which knows the credits and refuses a call that forfeits some without `forfeit_credits`. Not `required: true` on the param, not `size(preflight.credits) > 0` alone (the null answer has no `credits` to read), and no `seed` (the user gives this value, the answer does not).",
+      "files": [],
+      "assertions": {
+        "must_contain": ["forfeit_credits"],
+        "must_contain_any": [["has(preflight.credits)", "preflight != null"], ["size(preflight.credits) > 0", "preflight.credits.size() > 0", "size(preflight.credits) != 0", "size(preflight.credits) >= 1"]],
+        "must_not_contain": [],
+        "must_not_contain_in_code": ["required: true", "\"required\": true"]
+      }
     }
   ]
 }

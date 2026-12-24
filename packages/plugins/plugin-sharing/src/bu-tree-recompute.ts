@@ -143,12 +143,17 @@ const BU_EXPANSION_FIELDS = ['parent_business_unit_id', 'active', 'organization_
 /**
  * Columns of `sys_business_unit_member` the same expansion reads:
  * `organization_id` because a rule stamped with an organization counts only
- * that organization's member rows (`memberScope`). `is_primary`
+ * that organization's member rows (`memberScope`), and `effective_from` /
+ * `effective_to` because a membership counts within its dates, so setting a
+ * date that has passed withdraws in the same write. A date that passes later,
+ * with no write, is `passed-date-recompute.ts`'s. `is_primary`
  * is deliberately absent: it drives the `sys_user.primary_business_unit_id`
  * projection (`primary-bu-projection.ts`, ADR-0057 D12), which no sharing-rule
  * recipient expansion consults.
  */
-const MEMBER_EXPANSION_FIELDS = ['business_unit_id', 'user_id', 'organization_id'] as const;
+const MEMBER_EXPANSION_FIELDS = [
+  'business_unit_id', 'user_id', 'organization_id', 'effective_from', 'effective_to',
+] as const;
 
 interface MinimalEngine {
   registerHook(
