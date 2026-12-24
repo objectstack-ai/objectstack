@@ -22,6 +22,8 @@ import {
   RETIRED_SEED_MODE_VALUES,
   isMultiValueField,
   isTenancyDisabled,
+  // [#44373] The ONE list of field types that hold a record id, `tree` included.
+  REFERENCE_VALUE_TYPES,
   referenceTargetOf,
   resolveInjectedSystemColumns,
   // [#33791] The injected `owner_id`'s own definition, the one the registry adds.
@@ -1685,7 +1687,7 @@ export class SeedLoaderService implements ISeedLoaderService {
 
   /**
    * Object dependency graph of a load: one node per object, an edge per
-   * `lookup` / `master_detail` / `user` field that points at another object of
+   * `lookup` / `master_detail` / `user` / `tree` field that points at an object of
    * the load, plus — when `declared` is given — an edge per `Seed.dependsOn`
    * name (object → the objects it loads after). The declared names are
    * expected to be objects of the load: {@link collectDeclaredDependencies}
@@ -1707,7 +1709,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#33791] The declared fields plus the injected `owner_id`.
         const fields = seedReferenceGraphFields(objDef) as Record<string, any>;
         for (const [fieldName, fieldDef] of Object.entries(fields)) {
-          if (fieldDef.type === 'lookup' || fieldDef.type === 'master_detail' || fieldDef.type === 'user') {
+          if (REFERENCE_VALUE_TYPES.has(fieldDef.type)) {
             // [#18550] The read goes through the ONE arbiter, which also
             // retires the `as string` cast this read used to carry — the cast
             // asserted exactly what the truthiness test had not checked, so an
@@ -1747,7 +1749,7 @@ export class SeedLoaderService implements ISeedLoaderService {
               field: fieldName,
               targetObject,
               targetField: DEFAULT_EXTERNAL_ID_FIELD,
-              fieldType: fieldDef.type as 'lookup' | 'master_detail' | 'user',
+              fieldType: fieldDef.type as ReferenceResolutionParsed['fieldType'],
               // `multiple: true` (lookup/user) stores an ARRAY of ids, so the
               // seed value is an array of natural keys — carried here so
               // resolution knows to map over it instead of rejecting the array
@@ -2015,6 +2017,15 @@ export class SeedLoaderService implements ISeedLoaderService {
         .map((ref) => ref.field)
         .filter((field) => (Array.isArray(externalId) ? externalId : [externalId]).includes(field)),
     );
+    /**
+     * [#44373] The externalId fields that are `tree`. Earlier versions stored
+     * the parent's NAME in such a column, so a row they wrote is keyed by the
+     * text the seed authored, where the record now carries the parent's id
+     * (see `rowKeyedByTreeText`).
+     */
+    const treeKeyFields = (refMap.get(objectName) ?? [])
+      .filter((ref) => ref.fieldType === 'tree' && referenceKeyFields.has(ref.field))
+      .map((ref) => ref.field);
     const existingRowsById = referenceKeyFields.size > 0 ? new Map<string, any>() : undefined;
     /** [#34800] Ids of rows a record of this dataset found by id (or will insert with), so no two claim one. */
     const claimedKeyRowIds = new Set<string>();
@@ -2439,7 +2450,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       const graphFields = seedReferenceGraphFields({ fields: definitionFields as Record<string, unknown> });
       for (const [fieldName, fieldDef] of Object.entries(graphFields)) {
         const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
-        if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
+        if (typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type)) crossDatasetUncompared.add(fieldName);
       }
       // A pointer column (`text` with `referenceVia`, the predicate the pointer
       // pass above reads) holds a reference too: a natural key and an id
@@ -2865,14 +2876,39 @@ export class SeedLoaderService implements ISeedLoaderService {
        *
        * Asked once the key is final — after the key's references resolved —
        * and answered once per record.
+       *
+       * [#44373] A row an earlier version wrote with the parent's name in a
+       * `tree` column of the key is found the same way: by the key with that
+       * name in it, else by its id when another reference of the key was empty.
        */
       let deferredKeyRow: { row: any } | null | undefined;
+      /** [#44373] The record with each `tree` column of the key as authored: the key an earlier version stored. */
+      const withTreeText = (): Record<string, unknown> => ({
+        ...record,
+        ...Object.fromEntries(treeKeyFields.map((field) => [field, authoredKeyValues?.get(field)])),
+      });
+      /** [#44373] Does `row` hold the authored name in this `tree` column, where the record now has an id or defers it? */
+      const holdsTreeText = (row: any, field: string): boolean =>
+        treeKeyFields.includes(field)
+        && !isMissing(row[field])
+        && String(row[field]) === String(authoredKeyValues?.get(field))
+        && String(row[field]) !== String(record[field]);
+      const rowKeyedByTreeText = (): any | undefined => {
+        if (treeKeyFields.length === 0) return undefined;
+        const key = this.externalIdKey(withTreeText(), externalId);
+        return key === '' ? undefined : existingRecords?.get(key);
+      };
       const rowLandedWithEmptyKeyReference = (): any | undefined => {
         if (deferredKeyRow !== undefined) return deferredKeyRow?.row;
         deferredKeyRow = null;
         if (!existingRowsById || authoredKey === '') return undefined;
         const key = this.externalIdKey(record, externalId);
         if (key !== '' && existingRecords?.has(key)) return undefined;
+        const textRow = rowKeyedByTreeText(); // [#44373]
+        if (textRow !== undefined) {
+          deferredKeyRow = { row: textRow };
+          return textRow;
+        }
         const ownId = record['id'];
         const rowId = typeof ownId === 'string' && ownId !== ''
           ? ownId
@@ -2881,7 +2917,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (row === undefined || claimedKeyRowIds.has(rowId)) return undefined;
         for (const field of keyFields) {
           if (deferredKeyFields.has(field)) continue;
-          if (referenceKeyFields.has(field) && isMissing(row[field])) continue;
+          if (referenceKeyFields.has(field) && (isMissing(row[field]) || holdsTreeText(row, field))) continue;
           if (String(row[field] ?? '') !== String(record[field] ?? '')) return undefined;
         }
         claimedKeyRowIds.add(rowId);
@@ -2949,6 +2985,8 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#34800] Found by id: the row is there, under a key column still empty.
         if (rowLandedWithEmptyKeyReference() !== undefined) return false;
         if (key !== '' && recordedKeys.has(landedKeyOf(record, i))) return true;
+        // [#44373] Landed under an earlier version: recorded with the parent's name in the key.
+        if (treeKeyFields.length > 0 && recordedKeys.has(landedKeyOf(withTreeText(), i))) return true;
         // [#34856] Landed while a reference in its key was empty: recorded
         // under the id it landed with, whether the reference is still empty
         // (the record keys `''`) or resolves now.
@@ -3284,13 +3322,15 @@ export class SeedLoaderService implements ISeedLoaderService {
       // reference that was empty when the row landed and resolves now is
       // back-filled by pass 2 onto that row, that column only — the way a held
       // person reference is written later onto the row the seed landed on.
+      // [#44373] So is a `tree` column of the key that holds the parent's name.
       const landedKeyRow = mode === 'ignore' && config.multiPass && !config.dryRun
         ? rowLandedWithEmptyKeyReference()
         : undefined;
       if (landedKeyRow !== undefined) {
         for (const ref of allRecordRefs) {
           if (!referenceKeyFields.has(ref.field) || deferredKeyFields.has(ref.field) || ref.multiple) continue;
-          if (!isMissing(landedKeyRow[ref.field]) || isMissing(record[ref.field])) continue;
+          if (isMissing(record[ref.field])) continue;
+          if (!isMissing(landedKeyRow[ref.field]) && !holdsTreeText(landedKeyRow, ref.field)) continue;
           deferredUpdates.push({
             objectName,
             recordExternalId: this.externalIdKey(record, externalId),
