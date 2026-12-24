@@ -986,7 +986,7 @@ describe('[ADR-0053 D-D1 item 16] a condition names the day in the save\'s organ
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  type ZoneRead = (context: { tenantId?: string }) => Promise<{ timezone?: string }>;
+  type ZoneRead = (context: { tenantId?: string; timezone?: string }) => Promise<{ timezone?: string }>;
 
   /** An agent that starts when a ticket's title is today; the engine reads zones through `read`. */
   async function dayRig(read?: ZoneRead) {
