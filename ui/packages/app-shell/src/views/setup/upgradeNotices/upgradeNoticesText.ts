@@ -8,7 +8,7 @@
 
 import { isAccessWordKey } from '../accessVocabularyWords.js';
 import type { UpgradeNoticesC } from './upgradeNoticesCopy.js';
-import { positionCellOf, setCellOf, type AdjustmentRowRef, type UpgradeFinding } from './upgradeNoticesModel.js';
+import { positionCellOf, setCellOf, type AdjustmentRowRef, type SetCellAddress, type UpgradeFinding } from './upgradeNoticesModel.js';
 
 /** The names the page can put a label on; each answers the name itself when it knows no label. */
 export interface NoticeLabels {
@@ -47,6 +47,22 @@ function cellWord(cell: string | undefined, c: UpgradeNoticesC): string {
   return isAccessWordKey(key) ? c(key) : cell;
 }
 
+/** A permission set's cell: 「客户 × 导出」, a field's cell, a system function, an app's visibility. */
+export function setCellText(address: SetCellAddress, c: UpgradeNoticesC, labels: NoticeLabels): string {
+  switch (address.kind) {
+    case 'object':
+      return c('cell.object', { object: labels.object(address.target), operation: cellWord(address.cell, c) });
+    case 'field': {
+      const [object, field] = address.target.split('.');
+      return c('cell.field', { object: labels.object(object!), field: field ?? '', operation: cellWord(address.cell, c) });
+    }
+    case 'systemPermission':
+      return c('cell.system', { name: address.target });
+    default:
+      return c('cell.tab', { app: address.target });
+  }
+}
+
 /** What the finding is about: the object's default visibility, a set's cell, a position's set, a whole row. */
 export function subjectText(f: UpgradeFinding, c: UpgradeNoticesC, labels: NoticeLabels): string {
   if (f.type === 'object_extension') return c('subject.visibility', { object: labels.object(f.name) });
@@ -57,23 +73,7 @@ export function subjectText(f: UpgradeFinding, c: UpgradeNoticesC, labels: Notic
   }
   const address = setCellOf(f.cell);
   if (!address) return c('subject.set', { set: labels.set(f.name) });
-  let cell: string;
-  switch (address.kind) {
-    case 'object':
-      cell = c('cell.object', { object: labels.object(address.target), operation: cellWord(address.cell, c) });
-      break;
-    case 'field': {
-      const [object, field] = address.target.split('.');
-      cell = c('cell.field', { object: labels.object(object!), field: field ?? '', operation: cellWord(address.cell, c) });
-      break;
-    }
-    case 'systemPermission':
-      cell = c('cell.system', { name: address.target });
-      break;
-    default:
-      cell = c('cell.tab', { app: address.target });
-  }
-  return c('subject.setCell', { set: labels.set(f.name), cell });
+  return c('subject.setCell', { set: labels.set(f.name), cell: setCellText(address, c, labels) });
 }
 
 /** The notice's sentence (the design's, where it gives one). */
