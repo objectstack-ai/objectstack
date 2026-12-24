@@ -5836,6 +5836,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
   }
 
+  // objectstack#43834: a child that asks for rows of its own (a board's lane, a
+  // calendar's window, a map) sends the view's filter as its node holds it, so
+  // a condition on a related field stands there in the form the server reads.
+  const childFilter = React.useMemo(() => {
+    const read = toFilterNodeSafely(authoredFilter);
+    if (!read.ok) return authoredFilter;
+    const sent = omitRelatedConditions(lowerRelatedConditions(read.node, relatedScope.fields), relatedScope.gone);
+    return sent === read.node ? authoredFilter : sent;
+  }, [authoredFilter, relatedScope]);
+
   /**
    * The toolbar Search term the GANTT CHART queries with (objectui#10250).
    *
@@ -5883,7 +5893,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // surface speaking `filters`, so a child that fetches its own rows (the
       // chart branch below, and any of these rendered standalone) never saw the
       // view's base filter at all.
-      filter: authoredFilter,
+      filter: childFilter,
       // `serverSort`: the kanban, calendar, timeline and gantt fetch their own
       // rows from this `sort`, so it carries no entry the platform refuses
       // (objectstack#30024).
@@ -6536,7 +6546,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // asynchronously (`/me/permissions`) and `objectDef` loads into state, so a
   // grid schema built before either resolved must be rebuilt when they do —
   // otherwise `editable` keeps the pre-verdict answer for the session.
-  }, [currentView, schema, authoredFilter, serverSort, searchFieldsSent, effectiveFields, hasAuthoredColumns, groupingConfig, rowColorConfig, navigation.handleClick, hostRoutesRowClicks, density.mode, galleryCardSize, inlineEditOffered, objectDef, selfQueryFilter, ganttSearchTerm, gridOwnsGroupedFetch, calendarWindowed, handleCalendarVisibleRange, kanbanLanesPaged, kanbanLaneStatisticHosted, compact, cappedWindow, onColumnSummaryPick, columnSummaryPickKey, recordCountLead]);
+  }, [currentView, schema, childFilter, serverSort, searchFieldsSent, effectiveFields, hasAuthoredColumns, groupingConfig, rowColorConfig, navigation.handleClick, hostRoutesRowClicks, density.mode, galleryCardSize, inlineEditOffered, objectDef, selfQueryFilter, ganttSearchTerm, gridOwnsGroupedFetch, calendarWindowed, handleCalendarVisibleRange, kanbanLanesPaged, kanbanLaneStatisticHosted, compact, cappedWindow, onColumnSummaryPick, columnSummaryPickKey, recordCountLead]);
 
   // The count the toolbar shows: a record-mode amount's code condition is
   // part of its amount row (objectstack#27188), not a filter of its own, and a

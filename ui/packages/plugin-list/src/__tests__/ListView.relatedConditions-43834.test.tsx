@@ -22,6 +22,7 @@ import { registerAllFields } from '@object-ui/fields';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 import '@object-ui/components';
+import { ComponentRegistry } from '@object-ui/core';
 import { ListView } from '../ListView';
 
 registerAllFields();
@@ -57,10 +58,11 @@ const member = (over: Partial<MePermissionsAuthenticatedResponse> = {}): MePermi
 });
 const row = (field: string, operator: string, value?: unknown) => ({ id: `r-${field}`, field, operator, value });
 
-function mount({ perms = member(), rows = [], filter, defOf = async (name: string) => DEFS[name] }: {
+function mount({ perms = member(), rows = [], filter, viewType = 'grid', defOf = async (name: string) => DEFS[name] }: {
   perms?: MePermissionsAuthenticatedResponse;
   rows?: Array<ReturnType<typeof row>>;
   filter?: unknown;
+  viewType?: string;
   defOf?: (name: string) => Promise<unknown>;
 } = {}) {
   const stored = vi.fn();
@@ -73,7 +75,7 @@ function mount({ perms = member(), rows = [], filter, defOf = async (name: strin
       <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
         <MePermissionsProvider initialPermissions={perms}>
           <ListView
-            schema={{ type: 'list-view', objectName: 'deal', viewType: 'grid', columns: ['name', 'account'], ...(filter ? { filter } : {}) } as unknown as ListViewSchema}
+            schema={{ type: 'list-view', objectName: 'deal', viewType, columns: ['name', 'account'], ...(filter ? { filter } : {}) } as unknown as ListViewSchema}
             dataSource={dataSource}
             initialFilters={{ id: 'root', logic: 'and', conditions: rows } as never}
             onFilterChange={stored}
@@ -118,6 +120,15 @@ describe('filtering by a field of the related record', () => {
   it('does not offer a field that is only held by the view\'s own filter', async () => {
     mount({ filter: [{ field: 'account.id', operator: 'equals', value: 'a1' }] });
     expect(await openAccountFields()).toEqual(['Name', 'Industry', 'Tags', 'Rating']);
+  });
+
+  it('hands a child that reads for itself the view\'s own filter in the form the server reads', async () => {
+    const nodes: Array<{ filter?: unknown }> = [];
+    ComponentRegistry.register('object-gallery', ({ schema }: { schema: { filter?: unknown } }) => { nodes.push(schema); return <p>gallery</p>; }, { namespace: 'test-43834' });
+    const { sent } = mount({ viewType: 'gallery', filter: [{ field: 'account.industry', operator: 'equals', value: 'tech' }] });
+    await screen.findByText('gallery');
+    await waitFor(() => expect(nodes.at(-1)!.filter).toEqual([['account', '=', { industry: 'tech' }]]));
+    expect(sent().at(-1)).toEqual([['account', '=', { industry: 'tech' }]]);
   });
 
   it('finds a related field by search, under its full name', async () => {
