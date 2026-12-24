@@ -15,6 +15,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
+// The canvas reaches a dynamic import of this module; pay its load at collection, not in a test's clock.
+import '@objectstack/formula/eval-permissions';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { FlowCanvas } from './FlowCanvas';
 import type { FlowDesignerEdge, FlowDesignerNode } from './flow-canvas-layout';
