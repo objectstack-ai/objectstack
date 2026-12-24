@@ -40,6 +40,7 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
     'layout/DesignModeMenu.tsx',
     'layout/SidebarAppMenu.tsx',
     'layout/WorkspaceSwitcher.tsx',
+    'preview/CommitTimeline.tsx',
     'views/ActionParamDialog.tsx',
     'views/ChangeOwnerDialog.tsx',
     'views/CreateViewDialog.tsx',

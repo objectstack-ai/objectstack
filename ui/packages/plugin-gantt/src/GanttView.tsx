@@ -5231,7 +5231,7 @@ export function GanttView({
         const task = tasks.find((tk) => String(tk.id) === String(ctxMenu.taskId));
         if (!task) return null;
         const row = rows.find((r) => String(r.task.id) === String(ctxMenu.taskId));
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
         return (
           <div
             ref={ctxMenuRef}
@@ -5322,7 +5322,7 @@ export function GanttView({
         const source = tasks.find((tk) => String(tk.id) === String(linkCtxMenu.sourceId));
         const target = tasks.find((tk) => String(tk.id) === String(linkCtxMenu.targetId));
         if (!source || !target) return null;
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
         const LINK_TYPES: GanttLinkType[] = ['fs', 'ss', 'ff', 'sf'];
         // The dependency list lives on the TARGET (successor) record — a locked
         // target means every menu action writes a record the user can't edit,
@@ -5392,7 +5392,7 @@ export function GanttView({
       {depPicker && onDependencyCreate && (() => {
         const anchor = tasks.find((tk) => String(tk.id) === String(depPicker.taskId));
         if (!anchor) return null;
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none truncate";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none truncate";
         // Existing links so we hide candidates already connected this way.
         const existing = new Set(
           links.map((l) => `${String(l.sourceId)}->${String(l.targetId)}`),
