@@ -19,6 +19,7 @@ import type { BatchTransactionOperation } from '@object-ui/types';
 // `changedFields` is the ONE dirty-field comparison, shared with the edit
 // form's own record diff (objectui#10156) — see `isSameStoredValue` there.
 import { sanitizeFormData, changedFields } from './sanitize';
+import { fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
 import { holdsNoInput } from '@object-ui/fields';
 
 export const idOf = (rec: any): string | undefined =>
@@ -39,9 +40,23 @@ export type ChildSchema = { fields?: Record<string, any> } | null | undefined;
  * inside an update payload). A stored client-computed column
  * (`type: currency` + `expression`, e.g. a line `amount`) is intentionally
  * preserved — only true computed *types* / `readonly` / unknown keys are dropped.
+ *
+ * objectstack#44719 — it also drops the fields this person may not write, by the
+ * header form's own `fieldWriteGate`: the create question for a new line, the
+ * edit question for a stored one. A new line holds every column of its grid,
+ * empty or on its default, and the server refuses the whole save for a field the
+ * person may not write, whatever its value. With no resolved principal the
+ * payload is the one it was.
  */
-const toWritable = (data: Record<string, any>, childSchema: ChildSchema): Record<string, any> =>
-  childSchema ? sanitizeFormData(data, childSchema) : data;
+const toWritable = (
+  data: Record<string, any>,
+  detail: BatchDetailInput,
+  mode: 'create' | 'edit',
+): Record<string, any> => {
+  const canEdit = fieldWriteGate(detail.perms, detail.childObject, mode);
+  const writable = detail.childSchema ? sanitizeFormData(data, detail.childSchema) : data;
+  return canEdit ? Object.fromEntries(Object.entries(writable).filter(([name]) => canEdit(name))) : writable;
+};
 
 /**
  * Refuse the server-owned columns on the PARENT payload too.
@@ -75,6 +90,9 @@ export interface BatchDetailInput {
   /** When supplied, child write payloads are sanitized against it (drops
    *  computed / read-only / unknown fields). Omit to persist rows as-is. */
   childSchema?: ChildSchema;
+  /** Who saves. When resolved, a field this person may not write is left out
+   *  of the line's payload. Omit where there is nobody to ask. */
+  perms?: FieldWritePrincipal | null;
 }
 
 /** Edit-mode detail input: current rows + the loaded snapshot to diff against. */
@@ -127,7 +145,7 @@ export function buildMasterDetailBatch(
       if (isBlankRow(row, d.relationshipField)) continue; // skip the ghost/empty line
       // Sanitize business fields, then attach the FK (a schema field, so it
       // survives sanitize anyway — attached explicitly for clarity/safety).
-      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(row, d.childSchema), [d.relationshipField]: { $ref: 0 } } });
+      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(row, d, 'create'), [d.relationshipField]: { $ref: 0 } } });
     }
   }
   return ops;
@@ -197,7 +215,9 @@ export function buildMasterDetailEditBatch(
       if (isBlankRow(row, d.relationshipField)) continue; // skip the ghost/empty line
       // Strip any client-only id so the server generates one.
       const { id: _omit, _id: _omit2, recordId: _omit3, ...clean } = row as any;
-      ops.push({ object: d.childObject, action: 'create', data: toWritable(clean, d.childSchema) });
+      // The parent link is the save's own, set after the strip: a person who may
+      // not write that field gets the server's answer, never a line without a parent.
+      ops.push({ object: d.childObject, action: 'create', data: { ...toWritable(clean, d, 'create'), [d.relationshipField]: parentId } });
     }
     const originalById = new Map<string, Record<string, any>>();
     for (const r of d.original || []) {
@@ -209,7 +229,7 @@ export function buildMasterDetailEditBatch(
       // any computed columns) from the data payload without losing the target.
       const rowId = idOf(row)!;
       const before = originalById.get(rowId);
-      const writable = toWritable(row, d.childSchema);
+      const writable = toWritable(row, d, 'edit');
       // DIRTY FIELDS ONLY (objectui#10108). Every row of the collection is an
       // "update" — the diff above routes by id, not by whether anything moved —
       // so an untouched row used to be rewritten in full on every save. Against

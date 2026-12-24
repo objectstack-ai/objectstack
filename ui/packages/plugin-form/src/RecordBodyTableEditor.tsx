@@ -49,7 +49,7 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
 import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
@@ -83,6 +83,8 @@ export interface BodyTableSnapshot {
   rows: Record<string, any>[];
   original: Record<string, any>[];
   childSchema: ChildSchema;
+  /** Who saves: the batch leaves out the line fields this person may not write (objectstack#44719). */
+  perms?: FieldWritePrincipal | null;
 }
 
 /** One body-table editor, as the host's session sees it. */
@@ -398,7 +400,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
 
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
-    ? { childObject: objectName, relationshipField, rows, original, childSchema }
+    ? { childObject: objectName, relationshipField, rows, original, childSchema, perms }
     : null;
 
   const register = session?.register;

@@ -48,7 +48,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
-import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -665,6 +665,7 @@ function linesUnsaved(
   detail: MasterDetailDetailConfig,
   parentId: string,
   childSchema: ChildSchema,
+  perms: FieldWritePrincipal,
 ): boolean {
   if (!state || !detail.relationshipField) return false;
   const relationshipField = detail.relationshipField;
@@ -675,6 +676,7 @@ function linesUnsaved(
       rows: state.rows,
       original: state.original.map((row) => ({ ...row, [relationshipField]: parentId })),
       childSchema,
+      perms,
     },
   ]);
   // Op 0 is the (empty) parent update the builder always leads with.
@@ -1903,6 +1905,10 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // user, the organization's currency and time zone). An expression default is
   // shown by `settleRows`; `NOW()` is left to the server.
   const perms = usePermissions();
+  // Read at submit time, so an answer that lands late never re-renders the
+  // header <ObjectForm> through its `submitHandler`.
+  const permsRef = useRef(perms);
+  permsRef.current = perms;
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
@@ -2087,6 +2093,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         entry.config,
         parentIdKey,
         childSchemasRef.current[entry.config.childObject],
+        permsRef.current,
       ),
     [parentIdKey],
   );
@@ -2271,9 +2278,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   const linesDirty = useMemo(
     () =>
       entries.some((e) =>
-        linesUnsaved(rowState[e.id], e.config, parentIdKey, childSchemasRef.current[e.config.childObject]),
+        linesUnsaved(rowState[e.id], e.config, parentIdKey, childSchemasRef.current[e.config.childObject], perms),
       ),
-    [entries, rowState, parentIdKey],
+    [entries, rowState, parentIdKey, perms],
   );
   // A closed row editor holds no draft: Apply wrote it into the lines, and
   // cancel dropped it. Its renderer reports nothing on its way out.
@@ -2487,6 +2494,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
               rows: rowStateRef.current[e.id]?.rows ?? [],
               original: rowStateRef.current[e.id]?.original ?? [],
               childSchema: childSchemasRef.current[e.config.childObject],
+              perms: permsRef.current,
             },
           }))
         : null;
@@ -2517,6 +2525,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
               relationshipField: e.config.relationshipField!,
               rows: rowStateRef.current[e.id]?.rows ?? [],
               childSchema: childSchemasRef.current[e.config.childObject],
+              perms: permsRef.current,
             })),
           );
       const parentIndex = editDetails
