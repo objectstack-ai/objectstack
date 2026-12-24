@@ -234,6 +234,11 @@ export function evalArith(expr: string, row: Row): number | null {
  * this pick's writes applied (`judgePickWrites`), so a code the pick copies
  * puts the amount beside it in that code. Without it every value copies as
  * before.
+ *
+ * A column the host marked as one this person may not write
+ * ({@link writeDenied}) is never filled, by the copy or by a declared pair: the
+ * save leaves its value out, so a filled cell would show a value the line does
+ * not get. It keeps what it holds (objectstack#44719).
  */
 export function planLookupAutofill(
   columns: GridColumn[],
@@ -248,7 +253,7 @@ export function planLookupAutofill(
   const declaredTargets = new Set((declared?.pairs ?? []).map((p) => p.target));
   if (col.autofill !== false && record && typeof record === 'object') {
     for (const other of columns) {
-      if (other.name === col.name || other.computed || other.type === 'lookup') continue;
+      if (other.name === col.name || other.computed || other.type === 'lookup' || writeDenied(other)) continue;
       if (declaredTargets.has(other.name)) continue;
       const v = record[other.name];
       if (v === undefined) continue;
@@ -262,11 +267,24 @@ export function planLookupAutofill(
       if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
+  const denied = new Set(columns.filter(writeDenied).map((c) => c.name));
   for (const pair of declared?.pairs ?? []) {
+    if (denied.has(pair.target)) continue;
     writes.push(...declaredPickWrites([pair], record, declared?.row, earlierFill(pair.target, pair.source)));
   }
   const plan = judgePickWrites(writes, currency);
   return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+}
+
+/**
+ * Whether the host marked `col` as a field this person may not write. The mark
+ * is an in-memory carry like the hand lock's `uiReadonly`, set by
+ * `applyColumnPermissions` (`@object-ui/plugin-form`) and never an authored key.
+ * It is not read off `readonlyWhen`: an author may lock a cell the person may
+ * still write, and a pick fills that one.
+ */
+function writeDenied(col: GridColumn): boolean {
+  return (col as { writeDenied?: boolean }).writeDenied === true;
 }
 
 /**

@@ -40,7 +40,7 @@ const permissions = (fields: Record<string, unknown>): any => ({
   tenantId: null,
   positions: [],
   permissionSets: ['sales'],
-  objects: { order: GRANT, order_line: GRANT },
+  objects: { order: GRANT, order_line: GRANT, product: GRANT },
   fields,
 });
 const SALES = permissions({ 'order_line.discount': READ_ONLY, 'order_line.grade': READ_ONLY });
@@ -159,5 +159,54 @@ describe.each([
 
   it('CONTROL: a person who may edit them sends the same line whole', async () => {
     expect(await save(UNRESTRICTED)).toEqual({ item: 'Desk', discount: null, grade, order: parent });
+  });
+});
+
+describe('a pick in the line grid (objectstack#44719)', () => {
+  const PRODUCT = { name: 'product', nameField: 'name', fields: { name: { type: 'text', label: 'Name' }, discount: { type: 'number', label: 'Discount' }, item: { type: 'text', label: 'Item' } } };
+  const DESK = { id: 'p1', name: 'Desk', item: 'Oak desk', discount: 5 };
+
+  async function pickDesk(perms: any) {
+    const dataSource = makeDataSource();
+    dataSource.getObjectSchema = vi.fn(async (name: string) => {
+      if (name === 'product') return PRODUCT;
+      if (name !== 'order_line') return ORDER;
+      return { ...LINE, fields: { ...LINE.fields, product: { type: 'lookup', label: 'Product', reference: 'product' } } };
+    });
+    dataSource.find = vi.fn(async (name: string) => ({ data: name === 'product' ? [{ ...DESK }] : [], total: 1 }));
+    dataSource.findOne = vi.fn(async () => ({ ...DESK }));
+    const schema: any = {
+      type: 'object-master-detail-form',
+      objectName: 'order',
+      mode: 'create',
+      details: [{ childObject: 'order_line', relationshipField: 'order', columns: [{ name: 'product', label: 'Product', type: 'lookup', reference: 'product' }, ...COLUMNS] }],
+    };
+    const { container } = render(
+      <MePermissionsProvider initialPermissions={perms}>
+        <SchemaRendererProvider dataSource={dataSource}>
+          <MasterDetailForm dataSource={dataSource} schema={schema} />
+        </SchemaRendererProvider>
+      </MePermissionsProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('line-items-add'));
+    fireEvent.click(await screen.findByTestId('lookup-trigger'));
+    fireEvent.click((await screen.findAllByRole('option')).find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes('Desk'))!);
+    const cell = (at: string) => container.querySelector<HTMLInputElement>(`[data-cell="${at}"]`)!;
+    await waitFor(() => expect(cell('0-1')).toHaveValue('Oak desk'));
+    const discount = cell('0-2').value;
+    await act(async () => { fireEvent.submit(container.querySelector('form')!); });
+    await waitFor(() => expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1));
+    return { discount, sent: lineCreate(dataSource.batchTransaction.mock.calls[0][0]) };
+  }
+
+  it('leaves the cell the person may not edit empty, so the line shows what it saves', async () => {
+    expect(await pickDesk(SALES)).toEqual({ discount: '', sent: { product: 'p1', item: 'Oak desk', order: { $ref: 0 } } });
+  });
+
+  it('CONTROL: a person who may edit it gets it filled and saved', async () => {
+    expect(await pickDesk(UNRESTRICTED)).toEqual({
+      discount: '5',
+      sent: { product: 'p1', item: 'Oak desk', discount: 5, grade: 'std', order: { $ref: 0 } },
+    });
   });
 });

@@ -1,4 +1,5 @@
 ---
+'@object-ui/fields': patch
 '@object-ui/plugin-form': patch
 ---
 
@@ -11,5 +12,6 @@ A person whose permission set lets them read a line's column but not edit it cou
 
 - **A new line** now sends only the fields the person may set on a new record, and **a changed line** only those they may edit, by the rule the form above the lines already follows. The server fills the default of a field left out.
 - This holds for the form that creates or edits a parent with its lines, for a `record:line_items` block and for the line tables in the edit state of a record page.
+- **Picking a record in a line** no longer fills a cell the person may not edit, such as the price of the picked product. The save leaves that field out, so the filled cell showed a price and a total the line did not get. A cell the form's author locked is still filled for a person who may edit the field.
 - **The link to the parent** is always sent on a new line.
 - **New optional member:** `BodyTableSnapshot.perms` in `@object-ui/plugin-form`, the person `buildRecordEditBatch` asks about. Without it the lines are sent as before.
