@@ -133,9 +133,9 @@ no revert commit. A save that lands while the revert runs is not replaced: the i
 listed under `failed[]`. An item that nothing in the same revert can make restorable
 (people hold its name, another package defines the name now, or the package cannot hold
 it) is in no question: it is listed under `failed[]`, or under `kept[]` with `"keep"`,
-which needs no restore. Any other item whose restore would be refused
-is asked about like the rest, because an earlier item of the same revert may make it
-possible. Another value of `laterEdits` is refused `400`.
+which needs no restore. Any other item whose restore would be refused is asked about like
+the rest, because an earlier item of the same revert may make it possible. Another value
+of `laterEdits` is refused `400`.
 `POST /packages/:id/rollback` takes the later commits back by design, so it does not ask:
 its answer lists the items whose later change it replaced under `replaced[]`, each with its
 `commitId`. Each item of `GET /packages/:id/commits` carries `writtenVersion`, the version

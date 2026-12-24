@@ -698,13 +698,12 @@ the door is
   cannot hold the row (its type, or a row bound to a read-only base). The
   comparison asks the judges of those three. An item one of them refuses is
   in no question. With `keep` it is kept like every item changed since
-  (`kept[]`) and no judge is asked again: an item that is kept needs no
-  restore. Otherwise the walk asks that judge again at the item's turn.
-  Refused still, the item is named in `failed[]` and nothing is written for
-  it. Refused no longer (a holder left in between), it is the finding it
-  was: `replaced[]`, or, with no choice made, `failed[]` with a sentence that
-  says to send the request again.
-  Every other refusal of a restore stays a finding and the door asks,
+  (`kept[]`): it needs no restore, and no judge is asked again. Otherwise the
+  walk asks that judge again at the item's turn. Refused still, the item is
+  named in `failed[]` and nothing is written for it. Refused no longer (a
+  holder left in between), it is the finding it was: `replaced[]`, or, with
+  no choice made, `failed[]` with a sentence that says to send the request
+  again. Every other refusal of a restore stays a finding and the door asks,
   because an earlier item of the same revert can lift it: a permission set's
   grant on an object that the revert puts back first. A removal that is
   refused (an item the commit created) is still judged by the walk, after
@@ -793,9 +792,8 @@ itself counts every such commit as unknown. (b) There is no question where
 nothing can be lost. (c) A rewrite made by the platform itself is no change
 since. Record 8046958274 holds the fourth. (e) There is no question about a
 restore refused for a name people hold, a name another package defines now,
-or a row the package cannot hold, where no other item of the same commit can
-lift the refusal: the item is in `failed[]`. With `keep` it is kept, and
-counts as kept, not as failed.
+or a row the package cannot hold, where no other item of the commit can lift
+the refusal: the item is in `failed[]`, or, with `keep`, is kept (`kept[]`).
 **Implemented in** `packages/metadata-protocol/src/protocol-commit-changed-since.ts`,
 `packages/metadata-protocol/src/protocol-package-commits.ts` (`revertCommit`,
 `rollbackToPackageCommit`), `packages/metadata-protocol/src/sys-metadata-repository.ts`

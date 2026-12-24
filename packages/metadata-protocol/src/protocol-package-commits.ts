@@ -1411,9 +1411,8 @@ export class ProtocolPackageCommitsFacet {
      *   version that was compared: a save that lands in between is reported
      *   in `failed[]` (`METADATA_CONFLICT`) and is not overwritten. An item
      *   whose restore is refused by a judge that no other item of the commit
-     *   can lift is not asked about: its refusal is in `failed[]`, unless
-     *   `'keep'` leaves the item as it is (`kept[]`). The items
-     *   of one revert are still not one transaction.
+     *   can lift is not asked about: `'keep'` keeps it (`kept[]`), otherwise its
+     *   refusal is in `failed[]`. The items of one revert are still not one transaction.
      */
     static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'permissionSetNameCollisionRefusal' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
@@ -1449,8 +1448,7 @@ export class ProtocolPackageCommitsFacet {
         // revert until the caller chooses; so does a choice that names a set
         // of findings other than the one standing now.
         // …except an item whose restore is refused whatever else this revert
-        // does ({@link standingRestoreRefusal}): no question; kept under
-        // `keep`, as every item changed since, and otherwise its refusal is
+        // does ({@link standingRestoreRefusal}): no question, `keep` keeps it, otherwise its refusal is
         // in `failed[]`. Any other refusal of a restore stays a finding: an
         // earlier item of the walk can lift it.
         const restoreWrite = (it: CommitPlanItem) => host.restoreWriteFor(
@@ -1511,12 +1509,9 @@ export class ProtocolPackageCommitsFacet {
             // An item the question left out is asked about again here, by the
             // same judge: a refusal kept from before the walk is never thrown.
             // Refused still, that is its outcome in `failed[]`; refused no
-            // longer, it is the finding it was. Under `keep` it is kept
-            // unasked, as every item changed since: what is kept needs no
-            // restore (ADR-0067 D3, the fourth reading).
+            // longer, it is the finding it was. `keep` keeps it unasked: what is kept needs no restore.
             const leftOut = compared.leftOut.get(planKey);
-            const refusedNow: unknown = leftOut && request.laterEdits !== 'keep'
-                && await standingRestoreRefusal(it, leftOut.body).catch((error: unknown) => error);
+            const refusedNow: unknown = leftOut && request.laterEdits !== 'keep' && await standingRestoreRefusal(it, leftOut.body).catch((error: unknown) => error);
             const changedSince = compared.changed.get(planKey) ?? (leftOut && !refusedNow ? leftOut.change : undefined);
             const changedItem = (): ChangedSinceItem => ({
                 type: it.type, name: it.name, ...(it.member !== undefined ? { member: it.member } : {}), change: changedSince!,
