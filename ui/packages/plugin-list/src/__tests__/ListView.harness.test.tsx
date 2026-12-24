@@ -49,7 +49,7 @@ import { render, waitFor, cleanup, screen, fireEvent, act, within } from '@testi
 import '@testing-library/jest-dom';
 import { resolveObjectSortability } from '@objectstack/spec/api';
 import { SchemaRendererProvider, FilterScopeProvider } from '@object-ui/react';
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { ActiveListRecordProvider } from '@object-ui/components';
 import {
   ComponentRegistry,
@@ -823,12 +823,14 @@ describe('ListView.emptyStateFilteredCopy', () => {
   async function emptyState(
     schema: ListViewSchema,
     session: Pick<React.ComponentProps<typeof ListView>, 'initialFilters' | 'initialSearchTerm'> = {},
+    wrapper?: React.ComponentType<{ children: React.ReactNode }>,
   ): Promise<HTMLElement> {
     const ds = emptyDataSource();
     const { container } = render(
       <SchemaRendererProvider dataSource={ds as any}>
         <ListView schema={schema} dataSource={ds as any} {...session} />
       </SchemaRendererProvider>,
+      { wrapper },
     );
     await waitFor(() => {
       expect(container.querySelector('[data-testid="empty-state"]')).not.toBeNull();
@@ -939,6 +941,101 @@ describe('ListView.emptyStateFilteredCopy', () => {
 
       expect(panel.textContent).toMatch(/No open work orders/);
       expect(panel.textContent).not.toMatch(/No matching records/i);
+    });
+  });
+
+  // objectstack#44879 — the declared text is about a list that is empty without
+  // the reader's query. A reader who mistyped a search in an approvals list was
+  // told that nothing waits for them, while something did.
+  //
+  // RED before the fix: every row that applies a reader's query. GREEN in both
+  // worlds: the two that apply none, which pin that the declared text is kept.
+  describe('ListView empty state — the declared text is not said over the reader\'s own query (objectstack#44879)', () => {
+    const TITLE = 'Nothing waiting for your approval here';
+    const MESSAGE = 'A request appears here once it is sent to you.';
+    const DECLARED = authored({
+      ...BASE,
+      emptyState: {
+        title: TITLE,
+        message: MESSAGE,
+        icon: 'package',
+        link: { label: 'How approvals work', url: '/docs/approvals' },
+      },
+    });
+    const SEARCH = { initialSearchTerm: 'zzz' };
+    const READER_FILTER = {
+      initialFilters: {
+        id: 'root',
+        logic: 'and',
+        conditions: [{ id: 'c1', field: 'name', operator: 'contains', value: 'zzz' }],
+      } as never,
+    };
+    const titleOf = (panel: HTMLElement) => panel.querySelector('h3')?.textContent;
+    const messageOf = (panel: HTMLElement) => panel.querySelector('p')?.textContent;
+    const NO_MATCHES = LIST_DEFAULT_TRANSLATIONS['list.noMatches'];
+    const NO_MATCHES_MESSAGE = LIST_DEFAULT_TRANSLATIONS['list.noMatchesMessage'];
+
+    /** The markup once the glyph, which may load after the first paint, has drawn. */
+    async function drawn(panel: HTMLElement): Promise<string> {
+      await waitFor(() => expect(panel.querySelector('svg')?.childElementCount ?? 0).toBeGreaterThan(0));
+      return panel.outerHTML;
+    }
+
+    it.each([
+      ['search', SEARCH, 'empty-state-clear-search'],
+      ['filter', READER_FILTER, 'empty-state-clear-filters'],
+    ])('the reader\'s %s: the platform\'s "no matches" words and the way out', async (_kind, session, clear) => {
+      const panel = await emptyState(DECLARED, session);
+
+      expect(titleOf(panel)).toBe(NO_MATCHES);
+      expect(messageOf(panel)).toBe(NO_MATCHES_MESSAGE);
+      expect(panel.querySelector(`[data-testid="${clear}"]`)).not.toBeNull();
+    });
+
+    it('under a search the whole face, icon and link included, is the one an undeclared list draws', async () => {
+      const declared = await drawn(await emptyState(DECLARED, SEARCH));
+      cleanup();
+      const undeclared = await drawn(await emptyState(BASE, SEARCH));
+
+      expect(declared).toBe(undeclared);
+      expect(declared).not.toContain('How approvals work');
+    });
+
+    it('the view\'s own filter is not the reader\'s: the declared text is drawn', async () => {
+      const panel = await emptyState(authored({ ...DECLARED, filter: [['status', '=', 'pending']] }));
+
+      expect(titleOf(panel)).toBe(TITLE);
+      expect(messageOf(panel)).toBe(MESSAGE);
+    });
+
+    it('no query at all: the declared text and its link are drawn', async () => {
+      const panel = await emptyState(DECLARED);
+
+      expect(titleOf(panel)).toBe(TITLE);
+      expect(messageOf(panel)).toBe(MESSAGE);
+      expect(panel.textContent).toContain('How approvals work');
+    });
+
+    it('a locale map as the declared text: its entry without a query, the platform\'s words under a search', async () => {
+      const mapped = authored({
+        ...BASE,
+        emptyState: {
+          title: { en: TITLE, 'zh-CN': '这里没有待你审批的内容' },
+          message: { en: MESSAGE, 'zh-CN': '有人提交给你后会显示在这里。' },
+        },
+      });
+      const zh = ({ children }: { children: React.ReactNode }) => (
+        <LocalizationProvider value={{ locale: 'zh-CN' }}>{children}</LocalizationProvider>
+      );
+
+      const plain = await emptyState(mapped, {}, zh);
+      expect(titleOf(plain)).toBe('这里没有待你审批的内容');
+      expect(messageOf(plain)).toBe('有人提交给你后会显示在这里。');
+      cleanup();
+
+      const searched = await emptyState(mapped, SEARCH, zh);
+      expect(titleOf(searched)).toBe(NO_MATCHES);
+      expect(messageOf(searched)).toBe(NO_MATCHES_MESSAGE);
     });
   });
 });

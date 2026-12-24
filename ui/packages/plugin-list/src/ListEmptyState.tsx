@@ -76,7 +76,12 @@ export function filterNamesCurrentUser(filter: unknown, currentUserId: string | 
 type AuthoredEmptyState = NonNullable<ListViewSchema['emptyState']>;
 
 export interface ListEmptyStateProps {
-  /** The authored `emptyState.title` (`I18nLabel`), resolved here against `displayLocale`. */
+  /**
+   * The authored `emptyState.title` (`I18nLabel`), resolved here against
+   * `displayLocale`. This and the three authored members below describe a list
+   * that is empty without the reader's query: while {@link hasUserQuery} is
+   * true none of the four is drawn (objectstack#44879).
+   */
   title?: AuthoredEmptyState['title'];
   /** The authored `emptyState.message` (`I18nLabel`), resolved here against `displayLocale`. */
   message?: AuthoredEmptyState['message'];
@@ -96,7 +101,8 @@ export interface ListEmptyStateProps {
   link?: AuthoredEmptyState['link'];
   /**
    * The USER applied a query: the search box, the user-filter chips, the
-   * filter panel. Only then is the user told to adjust or clear their filters.
+   * filter panel. Only then is the user told to adjust or clear their filters,
+   * and then always: the authored empty state steps aside.
    */
   hasUserQuery: boolean;
   /** The declared filter narrows the query (see {@link hasDeclaredFilter}). */
@@ -142,10 +148,10 @@ export interface ListEmptyStateProps {
 }
 
 export function ListEmptyState({
-  title: authoredTitle,
-  message: authoredMessage,
-  icon,
-  link,
+  title: declaredTitle,
+  message: declaredMessage,
+  icon: declaredIcon,
+  link: declaredLink,
   hasUserQuery,
   hasBaseFilter,
   baseFilterNamesCurrentUser = false,
@@ -156,6 +162,17 @@ export function ListEmptyState({
   t,
   displayLocale,
 }: ListEmptyStateProps) {
+  // objectstack#44879 — the authored empty state says what an empty list means
+  // ("nothing waits for your approval"). A list the READER's own search or
+  // filter emptied is not that list: the records are there, and the claim would
+  // be false. So the whole authored face (title, message, icon, link) is left
+  // out while a reader's query is applied, and the list draws exactly what one
+  // that declares no `emptyState` draws. The view's own filter is not the
+  // reader's query and leaves the authored face in place.
+  const authoredTitle = hasUserQuery ? undefined : declaredTitle;
+  const authoredMessage = hasUserQuery ? undefined : declaredMessage;
+  const icon = hasUserQuery ? undefined : declaredIcon;
+  const link = hasUserQuery ? undefined : declaredLink;
   // ⛔ The `Inbox` fallback stays here, at the surface — an empty state always
   // shows a glyph, and that is this surface's decision, not the icon seam's
   // (objectui#5935, maintainer ruling 2026-09-03, option C).
