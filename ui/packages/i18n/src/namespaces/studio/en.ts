@@ -1783,6 +1783,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.historyActorUnresolved': 'unresolved user',
   'engine.edit.historyActorUnresolvedHint':
     'No user record was found for this id: the user may have been deleted, or you cannot read the user directory.',
+  'engine.edit.historyNote.withPackage': 'Published together with the whole package',
+  'engine.edit.historyNote.rolledBack': 'Rolled back to version {version}',
   // Reorder buttons (used in InspectorShell header)
   'engine.inspector.reorder.up': 'Move up',
   'engine.inspector.reorder.down': 'Move down',
@@ -5065,6 +5067,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.widgetPicker.type.funnel': 'Funnel',
   'engine.widgetPicker.type.table': 'Data table',
   'engine.widgetPicker.type.pivot': 'Pivot table',
+  'engine.widgetPicker.newTitle': 'New {type}',
   // ConditionBuilder raw-expression mode (CEL editor, #1582)
   'engine.condition.celLabel': 'CEL expression',
   'engine.condition.advancedHint': 'Advanced expression — Builder only supports simple AND/OR conditions.',
@@ -5189,10 +5192,18 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowRuns.status.paused': 'Paused',
   'engine.flowRuns.status.running': 'Running',
   'engine.flowRuns.status.cancelled': 'Cancelled',
+  'engine.flowRuns.status.pending': 'Queued',
+  'engine.flowRuns.status.timedOut': 'Timed out',
+  'engine.flowRuns.status.retrying': 'Retrying',
+  'engine.flowRuns.status.refused': 'Refused',
+  'engine.flowRuns.status.missed': 'Missed',
+  'engine.flowRuns.stepStatus.success': 'Success',
+  'engine.flowRuns.stepStatus.failure': 'Failed',
+  'engine.flowRuns.stepStatus.skipped': 'Skipped',
   // objectui#10862, slice 4 — an expanded run's id line (the trigger part is
   // appended after a ` · ` separator when the run carries one).
   'engine.flowRuns.runId': 'run {id}',
-  'engine.flowRuns.trigger': 'trigger {type}',
+  'engine.flowRuns.trigger': 'trigger: {type}',
   // Flow debug simulator (FlowSimulatorPanel).
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',

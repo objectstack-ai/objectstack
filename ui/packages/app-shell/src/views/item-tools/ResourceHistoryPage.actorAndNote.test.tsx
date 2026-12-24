@@ -94,7 +94,7 @@ describe('HistoryPanel shows the change note under the row (ADR-0146 D1)', () =>
     const [newest, second, third] = await rows();
 
     expect(within(newest!).getByTestId('history-event-note')).toHaveTextContent('Split the queue by priority');
-    expect(within(second!).getByTestId('history-event-note')).toHaveTextContent("publish app package 'com.x'");
+    expect(within(second!).getByTestId('history-event-note')).toHaveTextContent('Published together with the whole package');
     expect(within(third!).queryByTestId('history-event-note')).toBeNull();
   });
 });

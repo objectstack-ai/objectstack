@@ -68,7 +68,8 @@ type HistoryEvent = {
   /**
    * The change note recorded with the write (`sys_metadata_history.change_note`,
    * `HistoryMetaItemResponseSchema` `events[].message`): a save's or publish's
-   * note, ADR-0146 D1. Shown under the row.
+   * note, ADR-0146 D1. Shown under the row; one the server wrote itself is
+   * shown in the reader's language ({@link shownNote}).
    */
   message?: string;
   at?: string | number;
@@ -185,7 +186,7 @@ export function HistoryPanel({
   onRollback,
   rollbackConfirm,
   rollbackLabel,
-  locale,
+  locale: localeProp,
   packageId,
 }: {
   type: string;
@@ -205,7 +206,7 @@ export function HistoryPanel({
   refreshKey?: number;
   onCount?: (n: number) => void;
   client: ReturnType<typeof useMetadataClient>;
-  /** UI locale for the operation badges. */
+  /** UI locale for the badges and notes. Omitted, the session's own. */
   locale?: string;
   /** Called after a successful rollback so the parent can refresh. */
   onRollback?: (version: number) => void;
@@ -214,6 +215,8 @@ export function HistoryPanel({
   /** Tooltip / button label — defaults to "Rollback". */
   rollbackLabel?: string;
 }) {
+  const sessionLocale = useMetadataLocale();
+  const locale = localeProp ?? sessionLocale;
   // The event time reads the DISPLAY locale — not `locale` above, which picks
   // the badge strings (objectui#9909).
   const displayLocale = useDisplayLocale();
@@ -317,6 +320,7 @@ export function HistoryPanel({
           {events.map((ev, i) => {
             const isOpen = expanded === i;
             const op = shownOp(ev, events[i + 1]);
+            const note = shownNote(ev.message, op, locale);
             const ts = ev.ts ?? ev.at;
             const canRollback = !!onRollback
               && typeof ev.version === 'number'
@@ -391,13 +395,13 @@ export function HistoryPanel({
                       </Button>
                     )}
                   </div>
-                  {typeof ev.message === 'string' && ev.message.trim() !== '' && (
+                  {note !== null && (
                     // ADR-0146 D1 — why the item changed, as its author wrote it.
                     <p
                       className="mt-1.5 text-xs text-foreground/80 whitespace-pre-wrap break-words"
                       data-testid="history-event-note"
                     >
-                      {ev.message}
+                      {note}
                     </p>
                   )}
                   {isOpen && (
@@ -464,6 +468,41 @@ function shownOp(event: HistoryEvent, earlier: HistoryEvent | undefined): string
   if (op !== 'create' || !earlier) return op;
   const before = earlier.op ?? earlier.kind;
   return before === 'delete' || before === 'tombstone' ? op : 'update';
+}
+
+/**
+ * objectstack#44760 — the notes the server writes itself when the person gave
+ * none, each by the exact text it stores (`metadata-protocol`'s publish,
+ * package publish, rollback and publish-undo doors, and the rollback of
+ * `metadata`'s database loader), and the words that stand for it here. Rows
+ * already stored carry them, so they are read, never migrated. Each pattern
+ * holds the whole note: a sentence a person wrote around the same words is
+ * theirs, and is shown as written.
+ */
+const SERVER_NOTES: ReadonlyArray<readonly [stored: RegExp, key: string]> = [
+  [/^publish app package '[^']+'$/, 'engine.edit.historyNote.withPackage'],
+  [/^(?:revert to|Rolled back to) version (?<version>\d+)$/, 'engine.edit.historyNote.rolledBack'],
+  [/^revert commit \S+$/, 'engine.studio.overview.history.undone'],
+];
+
+/** The server's note on a single publish; older rows quote the draft's content hash, served keyed or withheld. */
+const PUBLISH_NOTE = /^publish draft(?: \(hash (?:\(withheld\)|(?:hmac-)?sha256:[0-9a-f]+)\))?$/;
+
+/**
+ * The note an event shows, or `null` for none: a person's own words as they
+ * wrote them, and a note the server wrote ({@link SERVER_NOTES}) in the
+ * reader's language. The note of a plain publish says only what the `publish`
+ * badge beside it says, so it shows nothing. The expanded event keeps the note
+ * as it was recorded.
+ */
+function shownNote(message: unknown, op: string | undefined, locale?: string): string | null {
+  if (typeof message !== 'string' || message.trim() === '') return null;
+  if (op === 'publish' && PUBLISH_NOTE.test(message)) return null;
+  for (const [stored, key] of SERVER_NOTES) {
+    const match = stored.exec(message);
+    if (match) return tFormat(key, locale, match.groups ?? {});
+  }
+  return message;
 }
 
 /** ADR-0146 D1 — who wrote one event, as {@link ActorName} names them. */

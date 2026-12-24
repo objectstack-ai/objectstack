@@ -113,7 +113,7 @@ describe('flow designer names nodes by label (objectui#13143)', () => {
 
     const step = await screen.findByText('Check budget');
     expect(step.getAttribute('title')).toBe('node_1');
-    expect(step.nextElementSibling?.textContent).toBe('decision');
+    expect(step.nextElementSibling?.textContent).toBe('Decision');
     expect(screen.queryByText('node_1')).toBeNull();
     // A step whose node the flow no longer has reads as its id.
     expect(screen.getByText('gone')).toBeTruthy();
