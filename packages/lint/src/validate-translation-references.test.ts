@@ -5428,7 +5428,7 @@ describe('validateTranslationReferences — declared queues', () => {
     positions: [{ name: 'srm_legal_counsel', label: 'Legal Counsel' }],
     queues: [{ name: 'srm_legal_intake', label: 'Legal Intake', members: [{ type: 'position', value: 'srm_legal_counsel' }] }],
     ...extra,
-    translations: [{ 'zh-CN': data }],
+    translations: [{ zh: data }],
   });
 
   it('a declared name is clean, in this package or a sibling of the artifact', () => {
@@ -5445,15 +5445,15 @@ describe('validateTranslationReferences — declared queues', () => {
       queues: { srm_legal_intaek: { label: 'x' } },
     }));
     expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
-      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh-CN.positions.srm_legal_counsle'],
-      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh-CN.queues.srm_legal_intaek'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.positions.srm_legal_counsle'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0].zh.queues.srm_legal_intaek'],
     ]);
     expect(findings[1].message).toContain('Did you mean "srm_legal_intake"?');
   });
 
   it('a position name under `queues` is an orphan', () => {
     expect(validateTranslationReferences(stack({ queues: { srm_legal_counsel: { label: 'x' } } })).map((f) => f.path))
-      .toEqual(['translations[0].zh-CN.queues.srm_legal_counsel']);
+      .toEqual(['translations[0].zh.queues.srm_legal_counsel']);
   });
 });
 

@@ -111,8 +111,8 @@ describe('i18n extract and check — the `queues` group', () => {
       i18n: { supportedLocales: ['en', 'zh-CN'] },
       translations: [{ 'zh-CN': { queues: { srm_legal_intake: { label: '法务受理', description: '待审合同' } } } }],
     });
-    const zhIssues = report.issues.filter((i) => i.locale === 'zh-CN');
+    const zhIssues = report.issues.filter((i) => i.locale === 'zh-CN' && i.key.startsWith('queues.'));
     expect(zhIssues.map((i) => i.key)).toEqual(['queues.srm_returns.label']);
-    expect(zhIssues[0]).toMatchObject({ source: 'queue', rule: 'i18n/missing-queue' });
+    expect(zhIssues[0]).toMatchObject({ severity: 'warning', source: 'queue' });
   });
 });

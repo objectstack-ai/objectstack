@@ -67,8 +67,8 @@ const KIND_LABEL_KEYS: Readonly<Record<string, string>> = {
   package: 'engine.translationPreview.category.packages',
 };
 
-/** Kinds labelled by the name of the metadata type they are: a queue's own rows read 队列 / Queue. */
-const KIND_TYPES: ReadonlySet<string> = new Set(['queue']);
+/** The metadata type whose own name labels a row's kind, and heads its group: 队列 / Queue. */
+const TYPE_NAMED: Readonly<Record<string, string>> = { queue: 'queue', queues: 'queue' };
 
 export interface StudioTranslationTableProps {
   /** The package whose declarations are listed. */
@@ -307,7 +307,7 @@ function TranslationGroup({
     <section data-testid="studio-translation-group" data-group={groupKey} className="rounded-md border">
       <header className="flex flex-wrap items-baseline gap-2 border-b bg-muted/40 px-3 py-1.5">
         <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          {t(`engine.translationPreview.category.${group}`, locale)}
+          {TYPE_NAMED[group] ? translateMetadataType(TYPE_NAMED[group], locale) : t(`engine.translationPreview.category.${group}`, locale)}
         </span>
         <span className="text-sm font-medium">{named || item}</span>
         {named && named !== item && <code className="font-mono text-[11px] text-muted-foreground">{item}</code>}
@@ -354,7 +354,7 @@ function TranslationRowView({
       <td className="w-1/2 px-3 py-1.5 align-top">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-            {kindKey ? t(kindKey, locale) : KIND_TYPES.has(row.kind) ? translateMetadataType(row.kind, locale) : row.kind}
+            {kindKey ? t(kindKey, locale) : TYPE_NAMED[row.kind] ? translateMetadataType(TYPE_NAMED[row.kind], locale) : row.kind}
           </span>
           <span className="min-w-0 break-words">{row.sourceText}</span>
         </div>
