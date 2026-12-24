@@ -319,7 +319,7 @@ export async function runUnitRules(h) {
   });
   const ofThree = sample.slice(0, MEASURED_RULES * SAMPLE_PER_RULE);
   compareSample(stored, await sampleGrants(db, ofThree), ofThree);
-  await phase('analyzing three rules', () => h.analyze(db, [OBJECT, SHARES, 'sys_user', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']));
+  await phase('analyzing three rules', () => h.analyze(db, [OBJECT, SHARES, 'sys_user', 'sys_member', 'sys_business_unit', 'sys_business_unit_member'], { vacuum: true }));
   const grantsThreeRules = await tableFacts(db, args.dialect, SHARES);
   log(`three rules: ${grantsThreeRules.rows} grants; the sample equals the product's rows`);
   loader.close();
@@ -339,7 +339,7 @@ export async function runUnitRules(h) {
     await db(MARKERS).insert(markers);
   });
   compareSample(stored, await sampleGrants(db, sample), sample);
-  await phase('analyzing five rules', () => h.analyze(db, [SHARES]));
+  await phase('analyzing five rules', () => h.analyze(db, [SHARES], { vacuum: true }));
   const grants = await tableFacts(db, args.dialect, SHARES);
   const kinds = await db(SHARES).where({ object_name: OBJECT }).distinct('recipient_type');
   const database = await databaseVersion(db, args.dialect);

@@ -413,9 +413,15 @@ function loaderFor(databaseUrl, db) {
   return { load, close: () => sqlite?.close() };
 }
 
-/** Refresh the planner's statistics. MySQL has no whole-database form, so it is told the tables. */
-async function analyze(db, tables) {
-  if (args.dialect === 'mysql') await db.raw(`ANALYZE TABLE ${tables.map(() => '??').join(', ')}`, tables);
+/**
+ * Refresh the planner's statistics. MySQL has no whole-database form, so it is
+ * told the tables. `vacuum` also does, on PostgreSQL, what autovacuum would
+ * otherwise start doing in the middle of the measurements: after a load of
+ * millions of rows an index-only scan reads the table until it has run.
+ */
+async function analyze(db, tables, { vacuum = false } = {}) {
+  if (vacuum && args.dialect === 'pg') await db.raw(`VACUUM (ANALYZE) ${tables.map(() => '??').join(', ')}`, tables);
+  else if (args.dialect === 'mysql') await db.raw(`ANALYZE TABLE ${tables.map(() => '??').join(', ')}`, tables);
   else await db.raw('ANALYZE');
 }
 
