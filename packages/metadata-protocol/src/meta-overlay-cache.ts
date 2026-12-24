@@ -165,17 +165,14 @@
  * A fresh engine read hands back fresh rows, so cloning is what keeps a hit
  * byte-equivalent to a miss. A row set that cannot be cloned is not cached —
  * declining again rather than serving something aliased.
- */
-
-/**
+ *
  * ## [#44842] One read in flight answers every caller of its key
  *
  * The cache keeps finished reads only, so callers that asked for the same rows
  * at the same time each sent the same statement. {@link shareOverlayRead} lets
- * them wait for the first one's. It keeps this module's rules: a read is shared
- * under the generation it started at, so a caller that arrives after a write
- * settled starts its own; the rows are cloned for each waiter; nothing is
- * shared where nothing is cached.
+ * them wait for the first one's, by the rules above: under the generation the
+ * read started at, cloned for each waiter, and not at all where nothing is
+ * cached.
  */
 
 /** The identity of one cached overlay read. */
@@ -665,9 +662,8 @@ export async function shareOverlayRead<R>(
   read: () => Promise<R[]>,
 ): Promise<R[]> {
   if (epoch === undefined || !engine || typeof engine !== 'object' || insideTransaction(engine)) return read();
-  let reads = sharedOverlayReads.get(engine);
-  if (reads === undefined) sharedOverlayReads.set(engine, reads = new Map());
-  const inFlight = reads;
+  const inFlight = sharedOverlayReads.get(engine) ?? new Map<string, SharedOverlayRead>();
+  sharedOverlayReads.set(engine, inFlight);
   const id = JSON.stringify([epoch, key]);
   const running = inFlight.get(id);
   if (running !== undefined) {
@@ -675,7 +671,9 @@ export async function shareOverlayRead<R>(
     await running.done;
     return ((running.copy && cloneRecords(running.copy)) as R[] | undefined) ?? read();
   }
-  const run = async (shared: SharedOverlayRead): Promise<R[]> => {
+  const shared: SharedOverlayRead = { done: Promise.resolve([]), waiters: 0, copy: undefined };
+  inFlight.set(id, shared);
+  const own = (async () => {
     try {
       const rows = await read();
       if (shared.waiters > 0) shared.copy = cloneRecords(rows);
@@ -683,10 +681,7 @@ export async function shareOverlayRead<R>(
     } finally {
       inFlight.delete(id);
     }
-  };
-  const shared = { waiters: 0, copy: undefined } as unknown as SharedOverlayRead;
-  inFlight.set(id, shared);
-  const done = run(shared);
-  shared.done = done;
-  return done;
+  })();
+  shared.done = own;
+  return own;
 }
