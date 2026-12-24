@@ -1591,7 +1591,8 @@ end a delegation early by moving its `valid_until`. Setup → Routing & Approval
 *Delegations (OOO)* is the organization owners' and administrators' list of every
 delegation. On a delegation that is not their own they can only end it early
 (**End Delegation**, which moves `valid_until` earlier) or delete it: a write that
-changes anything else is refused whole with `403 FORBIDDEN`. For a single
+changes anything else is refused whole with `403 FORBIDDEN`. A delegation that
+has not begun is deleted, because its end cannot lie before its start. For a single
 in-flight request, `reassign` hands one slot to another user directly.
 </Callout>
 

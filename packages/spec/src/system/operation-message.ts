@@ -14,7 +14,9 @@
  * the sharing middleware's by-id write denial (`record_write_denied`; emitter
  * conversion is #12260's half) and plugin-approvals' non-submitter recall
  * refusal (`approval_recall_not_submitter`; emitter conversion is #11993's
- * half) — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
+ * half) — and plugin-approvals' refusal to change another person's
+ * out-of-office delegation (`403 FORBIDDEN`, `approval_delegation_not_delegator`)
+ * — and the unique-constraint refusal (`409 UNIQUE_VIOLATION` on the
  * wire, the engine's `DuplicateRecordError`) — and the `userMessage` of the
  * master-detail write gate's `403 PERMISSION_DENIED` (ADR-0055 §3) — and the engine's
  * closed-state lock (`409 RECORD_LOCKED`, ADR-0162 D8). The catalog is the seat for the rest of the family as they are
