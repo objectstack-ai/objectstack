@@ -1,6 +1,6 @@
 # ADR-0099: Posture-Adjudicated Tiering — one axis for tier decisions, the EXTERNAL rung's enforcement path, no explicit deny
 
-**Status**: Accepted (2026-07-18; proposed 2026-07-17) — P0 equivalence gate landed with the acceptance (see the Acceptance addendum); P1 shipped (#3226). Amended 2026-07-18: **two-axis correction** — D2's Layer 1 tier input corrected to the per-object scope bits, original P2 superseded by P2′ (see the Amendment) · **Amended** (2026-10-23, ruling of record 6355206139 on #25233, letter B) — D2's EXTERNAL column, D3 and I7: the rung admits explicit grants (shares, share links, sharing rules, held grants with their RLS) and is enforced (#25541). See the notes under D2 and D3.
+**Status**: Accepted (2026-07-18; proposed 2026-07-17) — P0 equivalence gate landed with the acceptance (see the Acceptance addendum); P1 shipped (#3226). Amended 2026-07-18: **two-axis correction** — D2's Layer 1 tier input corrected to the per-object scope bits, original P2 superseded by P2′ (see the Amendment) · **Amended** (2026-10-23, ruling of record 6355206139 on #25233, letter B) — D2's EXTERNAL column, D3 and I7: the rung admits explicit grants (shares, share links, sharing rules, held grants with their RLS) and is enforced (#25541). See the notes under D2 and D3. · **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D3: a record without an owner is open to the rung only by a row rule. See the note under D3.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) (the posture ladder + Layer 0 — Accepted, implemented; this ADR is its adjudication follow-through), [ADR-0066](./0066-unified-authorization-model.md) (superuser bypass ①; precedence), [ADR-0090](./0090-permission-model-v2-concept-convergence.md) (D10 principal taxonomy / `audience`, D11 external OWD), [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (membership lifecycle — where an external principal type would come from), [ADR-0094](./0094-sys-permission-set-pure-projection.md) (one-authority precedent)
 **Composes with**: [ADR-0096](./0096-execution-surface-identity-admission.md) — 0096 governs **admission** (may this call reach the engine, as whom); this ADR governs **tiering** (given an admitted principal, which tier of rows each layer grants). Orthogonal axes, deliberately separate ADRs.
@@ -196,9 +196,9 @@ Invariants (each carries a matrix cell):
 > through it: the injection rule is the owner-only OWD floor plus those
 > channels, not a share-only filter, and sharing rules do apply. Item 1 shipped
 > in #25541: the population is the holders of the `external` organization role
-> (stage 1, #25515). An object with no `owner_id` and a public effective model
-> is under no OWD for any principal, so an external holding an RLS-less grant
-> on it reads every row. Explain's `guest` debugger mapping to `EXTERNAL` now
+> (stage 1, #25515). On a business object with no `owner_id`, an external reads
+> and writes a record only by a row rule (sentence replaced 2026-12-24, #44503;
+> [ADR-0090](./0090-permission-model-v2-concept-convergence.md) D11). Explain's `guest` debugger mapping to `EXTERNAL` now
 > shares the rung's name with a live population; that is harmless, because the
 > guest deny-all precedes every sharing gate.
 

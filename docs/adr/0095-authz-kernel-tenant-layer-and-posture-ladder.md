@@ -3,6 +3,7 @@
 **Status**: Accepted (2026-07-14) — implemented: D1 tenant Layer 0 (`plugin-security/src/tenant-layer.ts`), D2/D3 posture ladder (`core/src/security/posture-ladder.ts`), locked by `authz-matrix-gate.test.ts` + `posture-ladder.test.ts` (#2920 B1–B4)
 · **Amended** (2026-10-18, ruling of record 6250748677 on #24164, letter E′) — D1: Layer 0 is inert on 22 of the 23 platform objects that are to declare a default row scope, and walls the 23rd, `sys_user_preference`, to its organisation; on all 23, Layer 1 silence is to mean the object's declared default row scope, a protocol key (#24338), not no filter. See the note under D1.
 · **Amended** (2026-10-23, ruling of record 6355206139 on #25233, letter B) — D2: the `EXTERNAL` rung admits explicit grants only (shares and share links, sharing rules, and held position and permission-set grants with their RLS evaluated), never the OWD baseline; the resolver returns it for a holder of the `external` organization role (#25541). See the note under D2.
+· **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D2: a record without an owner is open to the `EXTERNAL` rung only by a row rule. See the channel list under D2.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0002](./0002-environment-database-isolation.md) (environment-per-database), [ADR-0057](./0057-erp-authorization-core-business-units-and-scope-depth.md) (scope depth), [ADR-0066](./0066-unified-authorization-model.md) (unified authz model, superuser bypass), [ADR-0090](./0090-permission-model-v2-concept-convergence.md) (permission model v2), [ADR-0093](./0093-tenancy-mode-and-membership-lifecycle.md) (tenancy service)
 **Scopes**: the "cross-tenant RLS does not exist here" claim in [ADR-0073](./0073-automation-execution-identity.md) (see Context)
@@ -240,10 +241,12 @@ enum AuthzPosture {
   resolver stamps `audience: 'external'` on a holder and `derivePosture`
   returns `EXTERNAL` (#25515, #25541).
 
-  One limit, named: an object with no `owner_id` whose effective model is
-  public is under no OWD for any principal, so an external holding an
-  RLS-less grant on it reads every row. Reaching such an object takes an
-  administrator's explicit grant.
+  A record without an owner (paragraph replaced 2026-12-24, the maintainer's
+  ruling of 2026-12-23T23:57Z, #44503): on a business object with no
+  `owner_id`, an EXTERNAL principal reads and writes a record only by a row
+  rule in a permission set or position it holds, whatever the object's
+  sharing model. [ADR-0090](./0090-permission-model-v2-concept-convergence.md)
+  D11 holds the rule and what stays outside it.
 
   _Originally (2026-07-14): "an EXTERNAL principal sees only rows explicitly
   shared to it — sharing rules and OWD-derived baselines never apply … No

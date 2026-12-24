@@ -236,7 +236,11 @@ The person is a record: roster `employee` declares
   https://objectstack.ai/docs/permissions/authentication#membership-tiers-are-a-closed-list).
   The `everyone` baseline does not reach it, it sees no
   member directory and holds no business unit, and every org-wide default is
-  owner-only for it: rows reach it **only** through the explicit grants above.
+  owner-only for it; other rows take one of the grants above.
+- A record without an owner (`ownership` other than `'user'`, or a `synced`
+  object) is open to it only by a row rule in a set it holds; record shares do
+  not apply there. A whole catalogue, for reading: `{ name: 'portal_products',
+  object: 'crm_product', operation: 'select', using: '1 == 1' }`.
 
 ## Field visibility and `viewAllFields`
 
