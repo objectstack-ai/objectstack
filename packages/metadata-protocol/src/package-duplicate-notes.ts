@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598, #43631, #43947] What `duplicatePackage` changes in a copied item because the copy
+ * [#43598, #43631, #43947, #44525] What `duplicatePackage` changes in a copied item because the copy
  * stands beside its original, and how the answer says so.
  *
  *  - {@link withoutPublicLink} — a public form's address belongs to one form
@@ -18,12 +18,15 @@
  *    or on a schedule, would run beside the original's: on every record of an
  *    object the copy does not rename, and at every due time. It arrives
  *    switched off, whatever its steps do, and its author switches it on.
+ *  - {@link switchedOffJob} — a copied job would run on its schedule beside the
+ *    original's from the moment it is saved. It arrives switched off, whatever
+ *    it runs, and its author switches it on.
  *  - {@link copiedAppNaming} — a package is named by its app (ADR-0084,
  *    amendment of 2026-11-26, item 2). The one app of a copy takes the name the
  *    caller gave the copy; a copied translation gives up its label for that
  *    app, or it would answer the original's name in that language.
  *
- * {@link besideOriginal} is the one door to the first three. Each answers new
+ * {@link besideOriginal} is the one door to the first four. Each answers new
  * bodies and leaves what it was handed as it was.
  */
 
@@ -47,7 +50,7 @@ interface ChangedCopy { body: Record<string, unknown>; note: DuplicatePackageNot
  * the note that says so; `undefined` when the item is copied as it is.
  */
 export function besideOriginal(item: CopiedItem): ChangedCopy | undefined {
-    return withoutPublicLink(item) ?? switchedOffWebhook(item) ?? switchedOffFlow(item);
+    return withoutPublicLink(item) ?? switchedOffWebhook(item) ?? switchedOffFlow(item) ?? switchedOffJob(item);
 }
 
 /**
@@ -119,6 +122,23 @@ export function switchedOffFlow(item: CopiedItem): ChangedCopy | undefined {
     return {
         body: { ...item.body, status: 'obsolete' },
         note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'flow_switched_off' },
+    };
+}
+
+/**
+ * The body of a copied job switched off, and the note that says so;
+ * `undefined` when the item is no job, or already says it is off.
+ *
+ * An absent `enabled` is on (the schema's default). Which run form the job has
+ * is not read (ruled on #44525): the store takes a `pull` alone today, and a
+ * form it takes later arrives off as well.
+ */
+export function switchedOffJob(item: CopiedItem): ChangedCopy | undefined {
+    if (pluralToSingular(item.type) !== 'job' || !isRecord(item.body) || item.body.enabled === false) return undefined;
+    const label = item.body.label as DuplicatePackageNote['label'];
+    return {
+        body: { ...item.body, enabled: false },
+        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'job_switched_off' },
     };
 }
 

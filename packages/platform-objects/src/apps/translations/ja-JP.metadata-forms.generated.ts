@@ -2039,6 +2039,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "説明"
       },
+      "widgets.emptyState": {
+        label: "空の状態",
+        helpText: "リストやグラフに行がないときに表示する内容：見出し、メッセージ、アイコン、リンク 1 つ。空のままにすると標準の文言を表示します。数値を 1 つだけ表示するウィジェットでは使えません。"
+      },
       "widgets.type": {
         label: "可視化タイプ"
       },
