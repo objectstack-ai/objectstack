@@ -67,7 +67,7 @@ import { referenceTargetOf } from '@objectstack/spec/data';
 import { requiredWhenShown } from './validation/record-validator.js';
 import { collectPredicateRelationships } from './validation/rule-validator.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
-import { computedFieldClass, convertedFields, type ConvertingAmount } from './summary-computed-values.js';
+import { computedFieldClass, convertedFields, refusesNull, type ConvertingAmount } from './summary-computed-values.js';
 
 /** The CEL scope root a master-detail header is bound under (`rule-validator.ts`). */
 const PARENT_ROOT = 'parent';
@@ -89,7 +89,8 @@ function predicateSourcesOf(def: Record<string, unknown>): string[] {
  * (`validateRecord`'s `min_value` / `max_value` / `min_length` / `max_length`
  * / `max_precision` and `required` checks, and a field-level unique index).
  * `pattern` / `regex` are read by no check today: an over-read, which costs
- * only statements. A declared index with `unique` is read beside this list.
+ * only statements. A declared index with `unique` and a NOT NULL column
+ * ({@link refusesNull}) are read beside this list.
  */
 const SUMMARY_BOUND_KEYS = ['min', 'max', 'minLength', 'maxLength', 'pattern', 'regex', 'precision', 'unique', 'required'] as const;
 
@@ -250,7 +251,7 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
     for (const [field, def] of Object.entries(fields)) {
       if (!def || typeof def !== 'object') continue;
       if (def.type === 'summary') {
-        if (indexed.has(field) || SUMMARY_BOUND_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false)) own.add(field);
+        if (indexed.has(field) || refusesNull(def) || SUMMARY_BOUND_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false)) own.add(field);
       } else if (def.type !== 'formula' && celSource(def.expression) !== undefined) {
         const kind = name ? computedFieldClass(name, field, fields as never, indexed) : 'counts';
         if (kind === 'counts') own.add(field);

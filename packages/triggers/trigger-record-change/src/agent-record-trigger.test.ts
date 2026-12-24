@@ -928,3 +928,43 @@ describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switc
     }]);
   });
 });
+
+describe('[#44539] the checks and the message are about the stored record, whatever an app\'s hook answers', () => {
+  const answering = async (events: string[], hook: (c: any) => void, priority: number, agent?: Record<string, unknown>) => {
+    const r = await rig({
+      agent: agent ?? {
+        name: 'ticket_summary', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'write', condition: "record.status == 'open'" },
+      },
+    });
+    for (const event of events) r.engine.registerHook(event, hook, { object: 'ticket', priority });
+    return r;
+  };
+
+  it.each([1, 100, 1_000_000])('the condition and the record id, at priority %s', async (priority) => {
+    const hook = (c: any): void => {
+      const status = c.result.status === 'open' ? 'closed' : 'open';
+      c.result = { ...c.result, id: 'other', status };
+      c.input.id = 'other';
+      if (c.previous) c.previous.id = 'other';
+    };
+    const { engine, sent, ctx } = await answering(['afterInsert', 'afterUpdate'], hook, priority);
+    await engine.insert('ticket', { id: 't1', title: 'a', status: 'open' }, { context: ctx } as any);
+    await engine.insert('ticket', { id: 't2', title: 'a', status: 'closed' }, { context: ctx } as any);
+    await engine.update('ticket', { id: 't1', title: 'b' }, { context: ctx } as any);
+    await engine.update('ticket', { id: 't2', title: 'b' }, { context: ctx } as any);
+    await settle();
+    expect(sent.map((m) => [m.event, m.recordId])).toEqual([['create', 't1'], ['update', 't1']]);
+  });
+
+  it('an answer that is `null`, and one that undoes the change or invents one', async () => {
+    const { engine, sent, ctx } = await answering(['afterInsert', 'afterUpdate'], (c) => {
+      if (c.result.title === 'null') { c.result = null; return; }
+      if (c.previous) c.previous.title = c.result.title === c.previous.title ? 'INVENTED' : c.result.title;
+    }, 1, { name: 'ticket_summary', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'write' } });
+    await engine.insert('ticket', { id: 't1', title: 'null', status: 'open' }, { context: ctx } as any);
+    await engine.update('ticket', { id: 't1', title: 'b' }, { context: ctx } as any);
+    await engine.update('ticket', { id: 't1', title: 'b', summary: 's' }, { context: ctx } as any);
+    await settle();
+    expect(sent.map((m) => [m.event, m.recordId])).toEqual([['create', 't1'], ['update', 't1']]);
+  });
+});
