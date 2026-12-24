@@ -96,6 +96,13 @@ describe('a rule\'s fill on a table row (objectstack#45049)', () => {
     expect(late()).toHaveStyle({ color: '#ffffff' });
   });
 
+  it('keeps the theme\'s text on what paints a surface of its own, and lifts an overdue date\'s red off a dark fill', async () => {
+    await renderJobs(rule({ backgroundColor: '#7f1d1d' }));
+    const resets = [...late().classList].filter((c) => c.endsWith(':[--color-foreground:hsl(var(--foreground))]')).join(' ');
+    for (const surface of ['.bg-muted', 'a[data-record-link]', '.bg-background', '.bg-popover']) expect(resets).toContain(surface);
+    expect(late().classList).toContain('[&_.text-red-600]:text-inherit');
+  });
+
   it('keeps the text colour the rule names', async () => {
     await renderJobs(rule({ backgroundColor: '#7f1d1d', color: '#fde68a' }));
     expect(late()).toHaveStyle({ color: '#fde68a' });
