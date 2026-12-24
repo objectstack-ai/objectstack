@@ -119,7 +119,7 @@ describe('a computed default of a field the person may read but not set', () => 
     fireEvent.change(cell(0, 0)!, { target: { value: 'Bolts' } });
     const [, line] = await save();
     expect(line.data).toMatchObject({ name: 'Bolts', price: 42 });
-    expect(line.data.code ?? null).toBeNull();
+    expect(line.data).not.toHaveProperty('code');
   });
 
   it('CONTROL: is sent for a person who may set it', async () => {
