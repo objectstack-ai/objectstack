@@ -11,7 +11,8 @@ import { IN_APP_MESSAGE_ROUTE, IN_APP_MESSAGE_TOPIC_DESCRIPTOR, registerInAppMes
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { NOTIFICATION_TEMPLATE_PREVIEW_ROUTE, registerNotificationTemplatePreviewRoutes } from './notification-template-preview-routes.js';
 import { resolveMessagingCaller, type MessagingCallerSources } from './messaging-request-caller.js';
-import type { PreferenceOptionsEngine } from './preference-options.js';
+import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
+import type { NotifyStep, PreferenceOptionsEngine } from './preference-options.js';
 import type { NotificationTopicI18n } from './notification-topic-registry.js';
 import { MessagingService } from './messaging-service.js';
 import type { MessagingChannel } from './channel.js';
@@ -979,6 +980,8 @@ export class MessagingServicePlugin implements Plugin {
             },
             registeredTopics: (locale: string | undefined) =>
                 service.notificationTopics.render(optional<NotificationTopicI18n>('i18n'), locale),
+            flowTopicNames: (steps: readonly NotifyStep[], locale: string | undefined) =>
+                readFlowTopicNames(flowTopicNameSources(optional), steps, locale),
         };
         registerPreferenceOptionsRoutes(http, { ...callerSources, ...optionSources });
         ctx.logger.info(`[messaging] preference options list mounted at GET ${PREFERENCE_OPTIONS_ROUTE}`);

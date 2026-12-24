@@ -247,7 +247,7 @@ describe('routes an unloaded lookup column to the remote picker', () => {
     renderRow({ field: 'assignee_pending', operator: 'equals', value: 'usr_1' });
 
     // The branch's `type === "user"` conjunct, which supplies its own
-    // `referenceTo` ("users") downstream. `options: []` used to block it here
+    // target (`sys_user`) downstream. `options: []` used to block it here
     // exactly as it blocked the `referenceTo` case.
     //
     // This case was `owner_pending` until objectui#4914 retired that spelling.
