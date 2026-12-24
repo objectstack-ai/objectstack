@@ -613,8 +613,9 @@ many credits one used on average. Nothing runs until you confirm.
   and the reason for each one that failed or was skipped.
 - **Stop** keeps the records not started yet from being run. What was written stays
   written, and the record running at that moment may still be written.
-- One batch runs at a time for each agent. A record whose turn does not come before the
-  batch's time runs out is skipped.
+- One batch runs at a time for each agent name. Agents of one name in two packages each
+  run on their own records and list their own batches, and take turns. A record whose turn
+  does not come before the batch's time runs out is skipped.
 
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid
