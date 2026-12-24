@@ -27,8 +27,8 @@ const OTHER_MEANINGS: ReadonlyArray<readonly [key: string, meaning: string]> = [
 
 /**
  * zh-Hant leaves of the objects catalog that say 智慧代理 for an AI agent:
- * objectstack#44831 holds that catalog and rewords them. Its change deletes
- * these rows; nothing here fails when it lands first.
+ * objectstack#45009 rewords them, and its change deletes these rows; nothing
+ * here fails when it lands first.
  */
 const PENDING: readonly string[] = [
   'objects.sys_user._actions.register_service_account.description',

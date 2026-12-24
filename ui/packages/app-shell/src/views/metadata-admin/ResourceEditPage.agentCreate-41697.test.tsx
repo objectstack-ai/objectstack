@@ -396,8 +396,10 @@ describe('New AI Agent: the identifier is suggested from the display name (objec
     await waitFor(async () => expect(await control('name')).toHaveValue('gong_dan_zhushou'), { timeout: 8000 });
 
     fireEvent.change(await control('name'), { target: { value: 'ticket_helper' } });
+    // The romanizer is resident by now, so a suggestion would land with this
+    // change itself: nothing is left to wait for.
     fireEvent.change(await control('label'), { target: { value: '客服助手' } });
-    await new Promise((r) => setTimeout(r, 400));
+    expect(await control('label')).toHaveValue('客服助手');
     expect(await control('name')).toHaveValue('ticket_helper');
   });
 });
