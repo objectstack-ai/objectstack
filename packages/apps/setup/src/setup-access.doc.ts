@@ -81,9 +81,9 @@ Then check the cases a permission cannot fix:
 - **An approval is in progress.** An approval can lock the record it is
   deciding. While it does, the record and the lines under it refuse edits
   until the approval is complete.
-- **The record is closed.** A record in one of its object's closed states is
-  final. It and its lines cannot be edited or deleted, and no permission opens
-  it.
+- **The record's status locks it.** An object can lock its records in some
+  statuses, such as a paid invoice. In that status the record and its lines
+  cannot be edited or deleted, and no permission opens it.
 - **A field is missing.** Field security hides it (question 3 above).
 - **A new user sees almost nothing.** They hold no position yet.
 - **Access disappeared after a move.** Access shared with a business unit
@@ -137,7 +137,7 @@ Then check the cases a permission cannot fix:
 然后检查权限无法解决的情况：
 
 - **审批正在进行。** 审批可以锁定它正在裁决的记录。在此期间，该记录及其下的明细行都拒绝编辑，直到审批完成。
-- **记录已关闭。** 处于其对象的某个关闭状态的记录是最终状态。它和它的明细行不能被编辑或删除，任何权限都无法打开它。
+- **记录被它的状态锁定。** 对象可以让记录在某些状态下锁定，例如已付款的发票。在这种状态下，记录和它的明细行不能被编辑或删除，任何权限都无法打开它。
 - **字段缺失。** 字段安全把它隐藏了（见上面的问题 3）。
 - **新用户几乎什么都看不到。** 他们还没有担任任何岗位。
 - **调动后访问权限消失。** 共享给业务单元的访问权限跟随成员关系：离开该单元的人会失去它。

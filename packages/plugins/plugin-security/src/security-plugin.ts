@@ -4250,6 +4250,7 @@ export class SecurityPlugin implements Plugin {
     const readMetadata = () => this.metadata;
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
+    const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
     return {
       baselinePermissionSets: this.baselinePermissionSets,
@@ -4258,6 +4259,7 @@ export class SecurityPlugin implements Plugin {
       get metadata() { return readMetadata(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
       get ql() { return readQl(); },
+      get resolveKernelService() { return readResolveKernelService(); },
       get tenancyPosture() { return readTenancyPosture(); },
       canReadObject: (...a) => this.canReadObject(...a),
       dbLoaderForContext: (...a) => this.dbLoaderForContext(...a),

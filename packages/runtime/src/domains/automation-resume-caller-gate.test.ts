@@ -93,6 +93,8 @@ interface Options {
     delegation?: unknown;
     /** [ADR-0093 D8.1] What `suspendedRunOrganization` answers, an `Error` to throw; omitted, the service has no such member. */
     organization?: unknown;
+    /** The posture the `tenancy` service answers; omitted, there is no such service. */
+    posture?: string;
 }
 
 /**
@@ -133,7 +135,7 @@ function makeDispatcher(
         };
     }
 
-    const services: Record<string, unknown> = { automation };
+    const services: Record<string, unknown> = { automation, ...(options.posture ? { tenancy: { posture: options.posture } } : {}) };
     if (security === 'partial') {
         services.security = { getReadableFields: async () => undefined };
     } else if (security !== 'absent') {
@@ -551,6 +553,44 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
             expect([statusOf(screen), statusOf(resumed)]).toEqual([200, 200]);
         });
     }
+
+    describe('the grant reaches the runs of the organization it is resolved for', () => {
+        /** `userId`, a member of both organizations and active in `tenantId`. */
+        const inBoth = (userId: string, tenantId: string) => (): HttpProtocolContext =>
+            ({ request: {}, executionContext: { userId, positions: [], tenantId, accessible_org_ids: ['org_a', 'org_b'] } } as unknown as HttpProtocolContext);
+        const under = async (posture: string, security: 'granting' | 'refusing', organization: unknown, ctx: () => HttpProtocolContext) => {
+            const h = () => makeDispatcher(security, { organization, posture });
+            const screen = await h().dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, ctx(), undefined);
+            const write = h();
+            const resumed = await resumeAs(write, ctx());
+            expect(write.resume).toHaveBeenCalledTimes(statusOf(resumed.response) === 200 ? 1 : 0);
+            return [statusOf(screen.response), statusOf(resumed.response)];
+        };
+
+        it.each([
+            ['isolated', IN_A, 'org_a', 200],
+            ['isolated', IN_A, 'org_b', 403],
+            ['isolated', OF_NONE, 'org_a', 403],
+            ['single', IN_A, 'org_b', 200],
+            ['single', OF_NONE, 'org_b', 200],
+        ] as const)('%s, a run of %j, a grant holder active in %s: %d at both doors', async (posture, organization, active, status) => {
+            expect(await under(posture, 'granting', organization, inBoth('u2', active))).toEqual([status, status]);
+        });
+
+        it('the starter needs the membership alone, whichever organization is active and with no grant', async () => {
+            for (const active of ['org_a', 'org_b']) {
+                for (const security of ['refusing', 'granting'] as const) {
+                    expect(await under('isolated', security, IN_A, inBoth('u1', active))).toEqual([200, 200]);
+                }
+            }
+        });
+
+        it('an id no paused run answers to keeps the engine\'s own answer for a grant holder', async () => {
+            const h = makeDispatcher('granting', { organization: null, posture: 'isolated', run: null });
+            await resumeAs(h, inBoth('u2', 'org_b')());
+            expect(h.resume).toHaveBeenCalledTimes(1);
+        });
+    });
 
     it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
         for (const memberOf of [['org_a'], []]) {
