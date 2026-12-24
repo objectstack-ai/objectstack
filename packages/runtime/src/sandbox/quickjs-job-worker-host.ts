@@ -37,6 +37,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
+import { runWithLockWaitLimit } from '@objectstack/core';
 import type { HookBodyCapability } from '@objectstack/spec/data';
 
 import { rememberBodyErrorPosition, type BodyErrorPosition } from './body-error-position.js';
@@ -296,6 +297,8 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
   };
 
   const scope = new AsyncResource('OBJECTSTACK_JOB_RUN');
+  // [#44798] The limit the worker's runner is about to begin, for the host calls that run here.
+  const lockWaitUntil = Date.now() + Math.max(run.wallCeilingMs, run.timeoutMs);
   return new Promise<ScriptResult>((resolve, reject) => {
     const settle = (outcome: () => void): void => {
       if (settled) return;
@@ -310,7 +313,7 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
     const onMessage = (message: JobWorkerMessage): void => {
       switch (message.type) {
         case 'call':
-          scope.runInAsyncScope(() => void answer(message.id, message.call));
+          scope.runInAsyncScope(() => runWithLockWaitLimit(lockWaitUntil, () => void answer(message.id, message.call)));
           break;
         case 'log':
           scope.runInAsyncScope(() => ctx.log?.[message.level]?.(message.message, message.data as Record<string, unknown> | undefined));

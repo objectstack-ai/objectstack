@@ -579,6 +579,14 @@ the whole batch: none of it was stored. The server does not send it again by its
 hook that already ran may have acted outside the database. Changing records in the same order
 in every batch makes a deadlock less likely.
 
+An action, a hook or a job does not wait for a record longer than its own time limit
+(`OS_SANDBOX_WALL_CEILING_MS`, 30 seconds unless you set it). Shortly before the limit the
+database gives up the wait, and the request answers `LOCK_CONFLICT` in time. What was waiting is
+not carried out later. When nothing the action wrote is stored, its message says so: "Somebody
+else is working on the same records. Nothing was saved. Please try again." An action that had
+already stored something outside a transaction says only that this one operation was not carried
+out. Put the writes that belong together in `ctx.api.transaction()`.
+
 A hook that catches this error cannot save the rest of the request. Once the database has
 given up the transaction, every later write in it is refused with `LOCK_CONFLICT`, the request
 answers `LOCK_CONFLICT`, and none of it is stored. Let the error end the hook.
