@@ -89,11 +89,11 @@ export function PaletteNavActionGroup({
               value={`${NAV_ACTION_KIND} ${label(item)} ${navActionName(item) ?? ''} ${item.id}`}
               onSelect={() => onRun(item)}
             >
-              <Icon className="mr-2 h-4 w-4" />
+              <Icon className="me-2 h-4 w-4" />
               {entryText(item)}
               <span
                 data-testid="palette-nav-action-runs"
-                className="ml-2 shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+                className="ms-2 shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
               >
                 {t('console.commandPalette.runsMarker', { defaultValue: 'Runs' })}
               </span>

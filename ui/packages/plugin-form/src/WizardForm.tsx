@@ -15,7 +15,7 @@
 
 import React, { useState, useCallback, useMemo } from 'react';
 import type { FormField, FormSchema, DataSource, ObjectFormSchema, ObjectFormSection } from '@object-ui/types';
-import { Button, cn, toast } from '@object-ui/components';
+import { Button, cn, toast, ComputedDefaultsContext } from '@object-ui/components';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import {
   resolveFieldRuleState,
@@ -32,6 +32,7 @@ import { buildSectionFields as buildSectionFieldsShared } from './sectionFields'
 import { seedCreateValues, isCreateFormMode } from './schemaDefaults';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { snapshotLoadedRecord, advanceLoadedRecord, type LoadedRecordSnapshot } from './sanitize';
@@ -497,6 +498,8 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   // would be a second behaviour this card did not ask for.
   const uploadGate = useUploadGate();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The persisted record as READ, kept apart from `formData` — the wizard
   // merges each step's answers into `formData`, so it stops being the prior
@@ -1530,7 +1533,9 @@ export const WizardForm: React.FC<WizardFormProps> = ({
             gridClassName={currentSection.gridClassName}
           >
             {currentSectionFields.length > 0 ? (
-              <SchemaRenderer key={resetNonce} schema={stepFormSchema} />
+              <ComputedDefaultsContext.Provider key={resetNonce} value={computedDefaults}>
+                <SchemaRenderer schema={stepFormSchema} />
+              </ComputedDefaultsContext.Provider>
             ) : (
               // A step can legitimately have NO inputs — a final "Review"/confirm
               // step is the canonical case (this component's own usage example

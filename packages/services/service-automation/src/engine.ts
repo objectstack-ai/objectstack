@@ -6,7 +6,7 @@ import type {
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, SyncPurgeRequest, SyncPurgeStarted, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, SyncPurgeRequest, SyncPurgeStarted, SyncRunStarted, ScheduledWorkState, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
 import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
@@ -71,7 +71,7 @@ import type {
     FlowFunctionResolver,
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
-    FlowTenantCurrencyResolver,
+    FlowTenantCurrencyResolver, FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -89,7 +89,7 @@ export {
     type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
-    type FlowTenantCurrencyResolver,
+    type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
     type FlowOrganizationLocaleResolver,
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -201,7 +201,7 @@ import {
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
 import { FlowSlotsModule, bindFlowSlots } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
-import { ConnectorDoorsModule, type ConnectorPullSource, type SyncPurgeSource } from './engine-connector-doors.js';
+import { ConnectorDoorsModule, type ConnectorPullSource, type ConnectorPullStartSource, type SyncPullStartRequest, type SyncPurgeSource } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
 import { DispatchModule } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
@@ -933,9 +933,9 @@ export class AutomationEngine implements IAutomationService {
      * carries only a currency its trigger supplied, and such a hole refuses
      * without one.
      */
-    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        return this.evaluation.setTenantCurrencyResolver(resolver);
-    }
+    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void { return this.evaluation.setTenantCurrencyResolver(resolver); }
+    /** Wire the reading of a run's time zone; the contract is on `FlowEvaluation#setTimezoneResolver` (`./engine-evaluation.ts`). */
+    setTimezoneResolver(resolver: FlowTimezoneResolver | null): void { return this.evaluation.setTimezoneResolver(resolver); }
 
     /**
      * Wire the engine to the host's reader of the organization's language, the
@@ -1890,12 +1890,12 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#20281 stage ③] Attach the connector sync executor served as {@link pullConnectorSource}. The
+     * [#20281 stage ③] Attach the connector sync executor served as {@link pullConnectorSource}, and its `start`. The
      * automation plugin attaches it at `init()`, before it registers the engine as the `automation`
      * service: the executor resolves connectors against the instances the PLUGIN materialized.
      */
-    setConnectorPullSource(source: ConnectorPullSource | undefined): void {
-        return this.connectorDoors.setConnectorPullSource(source);
+    setConnectorPullSource(source: ConnectorPullSource | undefined, start?: ConnectorPullStartSource): void {
+        return this.connectorDoors.setConnectorPullSource(source, start);
     }
 
     /**
@@ -1905,6 +1905,9 @@ export class AutomationEngine implements IAutomationService {
     pullConnectorSource(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult> {
         return this.connectorDoors.pullConnectorSource(request);
     }
+
+    /** [ADR-0153 D7] Two members of `IAutomationService`: start a pull and answer its run; whether the schedules run here. */ startConnectorSourcePull(request: SyncPullStartRequest): Promise<SyncRunStarted> { return this.connectorDoors.startConnectorSourcePull(request); }
+    getScheduledWorkState(): ScheduledWorkState { return this.dispatch.getScheduledWorkState(); }
 
     /** [ADR-0153 D4] Attach the purge served as {@link purgeSyncedRows}, as {@link setConnectorPullSource} does the pull. */
     setSyncPurgeSource(source: SyncPurgeSource | undefined): void {
@@ -2297,8 +2300,9 @@ export class AutomationEngine implements IAutomationService {
     hasSuspendedRun(runId: string): Promise<boolean> {
         return this.suspension.hasSuspendedRun(runId);
     }
-    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); } /** [ADR-0093 D8.1] The run reads within `organizations`: `IAutomationService.runReadsWithin`. */ runReadsWithin(organizations: ReadonlyArray<string | null>) { return this.run.runReadsWithin(organizations); }
     /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); }
+    /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
      * flow is no longer registered, or the node it parked on was edited away
@@ -2638,10 +2642,10 @@ export class AutomationEngine implements IAutomationService {
      * Best-effort by design: a store outage reads as "no such run" (`null`),
      * matching the 404 this backs. A caller that must distinguish "gone" from
      * "unknown" before writing anything wants {@link hasSuspendedRun}, which
-     * throws instead.
+     * throws instead, or `options.strict`: see `SuspendedRunsModule#getSuspendedScreen`.
      */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.suspension.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.suspension.getSuspendedScreen(runId, options);
     }
 
     // ── DAG Traversal Core ──────────────────────────────────

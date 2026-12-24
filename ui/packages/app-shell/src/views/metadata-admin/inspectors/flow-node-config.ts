@@ -387,7 +387,7 @@ export interface FlowConfigField {
    *     token there, so the picker inserts `{{ x }}` and the inline check flags
    *     a single brace with the double-brace fix. Set on the slots the spec's
    *     `FLOW_NODE_TEXT_SLOTS` names: `notify` `title` / `message` /
-   *     `actionUrl`, `screen` `title` / `description`, `end` `message`, `http`
+   *     `actionUrl` / `dedupKey`, `screen` `title` / `description`, `end` `message`, `http`
    *     `url`, and `http` `headers`, a key/value map whose every value is one
    *     (objectui#12101) — and carried onto a served field of the same key by
    *     `mergeServerFlowFields`, since the published descriptor marks none of
@@ -952,8 +952,9 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
   ],
   // Screen — collect input (a flat `fields` list) OR render an object's full
   // create/edit form (`objectName`, master-detail). `title`/`description`
-  // head the screen (both render `{{ }}` holes); `waitForInput` forces a
-  // pause on a field-less message/confirmation screen. All optional and shown
+  // head the screen (both render `{{ }}` holes); `waitForInput` off skips a
+  // screen, and unset a field-less screen with a title or text stops on a
+  // run a person started (objectstack#43807). All optional and shown
   // together so neither a message screen nor an object-form step needs JSON.
   screen: [
     cfg('title', 'Title', 'text', { placeholder: 'Request a discount', help: 'Heading shown above the screen.', refMode: 'hole' }),
@@ -981,8 +982,12 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
         { key: 'visibleWhen', label: 'Visible when', kind: 'expression', placeholder: 'createOpportunity == true' },
       ],
     }),
-    cfg('waitForInput', 'Wait for input', 'boolean', {
-      help: 'Pause to show this screen even with no fields (a message / confirmation). A field-less screen with this off is a server pass-through.',
+    // objectstack#43807 — no `defaultValue`: unset does not mean one thing on
+    // every screen (the spec applies no `.default()`), so the inspector draws
+    // the unset tick from this node in its flow and clears the key when a
+    // commit lands on what unset does (`screenWaitForInput.ts`).
+    cfg('waitForInput', 'Stop for the user to confirm', 'boolean', {
+      help: 'On by default. When off, a text-only page is skipped and the user never sees it.',
     }),
     cfg('objectName', 'Object form', 'reference', {
       ref: { kind: 'object' },
@@ -1336,6 +1341,11 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
     // `actionUrl`; a stored `url` shows in the Advanced (JSON) block.
     cfg('actionUrl', 'Click-through URL', 'text', {
       help: 'Explicit link; overrides the one synthesized from Link object/record. Renders {{ }} holes.',
+      refMode: 'hole',
+    }),
+    cfg('dedupKey', 'Send once per', 'text', {
+      placeholder: 'low-stock-{{ record.id }}',
+      help: 'Stops this step from sending the same notification twice. A later run whose text here comes out the same sends nothing to anyone, even if the recipients changed. Add what makes a notification new, such as a date or a status. Leave empty to send on every run.',
       refMode: 'hole',
     }),
   ],

@@ -143,6 +143,15 @@ authoring `ChatMessage[]` does not type-check — declare `ObjectChatMessage[]`,
 which is also what lets you *read* the keys above. `timestamp` is always a
 `string` here: both modes absorb an authored `Date` before emitting.
 
+#### Where the assistant's view starts
+
+In a long conversation the assistant sees only the later part directly.
+`useObjectChat` takes the host's last read of the conversation as the option
+`conversationRead`, and `<ChatbotEnhanced>` draws one line above the first
+message the assistant sees. No server sends that window yet. What to pass, what
+is drawn and when it goes away:
+[Where the assistant's view starts](https://objectstack.ai/docs/frontend/plugins/plugin-chatbot#where-the-assistants-view-starts-conversationread).
+
 ## Schema-Driven Usage
 
 ### Discovering Backend Agents
@@ -638,6 +647,11 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   so no user bubble appears, and the rest of the answer streams into the same
   answer. The newest turn end on that answer decides whether Continue is
   offered again.
+- The added text starts a paragraph of its own. A long answer that Continue
+  added text to is not folded when its stream ends, because the new text is at
+  its end; a Collapse button folds it. The mapped message says so as
+  `continued`, which a reload does not restore: it draws each resumed part as
+  an answer of its own.
 - A message sent after the answer makes it no longer the last one, so Continue
   goes away.
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a

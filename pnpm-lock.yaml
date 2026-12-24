@@ -983,6 +983,9 @@ importers:
       '@objectstack/observability':
         specifier: workspace:*
         version: link:../observability
+      '@objectstack/platform-objects':
+        specifier: workspace:*
+        version: link:../platform-objects
       '@objectstack/rest':
         specifier: workspace:*
         version: link:../rest
@@ -1002,9 +1005,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../drivers/driver-sql
-      '@objectstack/platform-objects':
-        specifier: workspace:*
-        version: link:../platform-objects
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../plugins/plugin-security
@@ -3146,6 +3146,9 @@ importers:
       '@objectstack/refd-timer-testkit':
         specifier: workspace:*
         version: link:../../qa/refd-timer-testkit
+      '@objectstack/rest':
+        specifier: workspace:*
+        version: link:../../rest
       '@objectstack/service-cache':
         specifier: workspace:*
         version: link:../service-cache

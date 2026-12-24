@@ -30,11 +30,15 @@
  * position), every cell of it, by re-stamping the row's `basedOn` with the
  * app's installed version through the row's door. Decided here:
  *
- *  - which notices the page lists ({@link isOpenNotice}): a finding whose row
- *    was kept (its `basedOn` is the installed version), or whose cell the app's
- *    upgrades left as it was (`unchanged`, from the install door's record), is
- *    not listed, on the page or in a banner. Only here: the door, the upgrade plan and the boot
- *    report still list it;
+ *  - which notices the page lists ({@link isOpenNotice}), by the rule of the
+ *    upgrade notification (`isOwedAccessAdjustment`, `@objectstack/core`). Not
+ *    listed, on the page or in a banner: a cell the app's upgrades left as it
+ *    was (`unchanged`, from the install door's record), and a value in force
+ *    ({@link KEEPABLE_CLASSES}) on a row saved or kept on the installed
+ *    version. Saving one cell stamps the whole row, so the row's version
+ *    settles nothing else: an orphan, an unreadable row and a class this page
+ *    does not know are listed until the row no longer holds them. The door,
+ *    the upgrade plan and the boot report's log list every finding;
  *  - where the button stands ({@link noticeRowsOf}): on each row's block of
  *    notices, offered ({@link keepsRow}) only when every notice of the row is
  *    about a value in force (wider, narrower, equal, or the app's added set)
@@ -59,7 +63,8 @@ export type AdjustmentRowType = 'object_extension' | 'position_extension' | 'per
 
 /** One finding as the door serves it (`AccessAdjustmentFinding`). */
 export interface UpgradeFinding {
-  class: UpgradeNoticeClass;
+  /** One of {@link UPGRADE_NOTICE_CLASSES}, or a class a newer server adds: listed, never dropped. */
+  class: UpgradeNoticeClass | (string & {});
   type: AdjustmentRowType;
   /** The object, position or permission set the row is filed under. */
   name: string;
@@ -96,7 +101,6 @@ export interface UpgradeFindingsAnswer {
 /** The door's path under the API base. */
 export const UPGRADE_FINDINGS_PATH = '/security/access-adjustment-findings';
 
-const CLASSES = new Set<string>(UPGRADE_NOTICE_CLASSES);
 const TYPES = new Set<string>(['object_extension', 'position_extension', 'permission_extension']);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -110,13 +114,15 @@ export function readFindingsAnswer(json: unknown): UpgradeFindingsAnswer | null 
   if (!isRecord(data) || !Array.isArray(data.findings)) return null;
   const findings: UpgradeFinding[] = [];
   for (const raw of data.findings) {
-    if (!isRecord(raw) || typeof raw.class !== 'string' || !CLASSES.has(raw.class)) continue;
+    if (!isRecord(raw)) continue;
+    const cls = str(raw.class);
+    if (!cls) continue;
     if (typeof raw.type !== 'string' || !TYPES.has(raw.type)) continue;
     const name = str(raw.name);
     const pkg = str(raw.package);
     if (!name || !pkg) continue;
     findings.push({
-      class: raw.class as UpgradeNoticeClass,
+      class: cls,
       type: raw.type as AdjustmentRowType,
       name,
       package: pkg,
@@ -146,9 +152,10 @@ export function readFindingsAnswer(json: unknown): UpgradeFindingsAnswer | null 
   return { findings, apps, planOnlyVendorAddedSets: planOnly };
 }
 
-/** The class's place in the listing order. */
-export function classRank(cls: UpgradeNoticeClass): number {
-  return UPGRADE_NOTICE_CLASSES.indexOf(cls);
+/** The class's place in the listing order; a class the page does not know comes last. */
+export function classRank(cls: string): number {
+  const rank = (UPGRADE_NOTICE_CLASSES as readonly string[]).indexOf(cls);
+  return rank < 0 ? UPGRADE_NOTICE_CLASSES.length : rank;
 }
 
 /** A stable key for one finding (React key, busy state). */
@@ -198,15 +205,42 @@ export function findingsFor(answer: UpgradeFindingsAnswer | null, type: Adjustme
 }
 
 /**
- * Whether the page lists the finding. Not when the app's upgrades left the cell
- * as it was: the page lists what the app changed. Otherwise when its row
- * records no `basedOn`, the app's installed version is not known, or the row
- * was written under another version. A row kept (or saved) under the installed
- * version is not listed.
+ * The tightenings lost because the app renamed their position to `name`: each
+ * stands under the old name, whose page is gone, so the page of the new name
+ * is where the administrator meets it.
+ */
+export function lostToRename(answer: UpgradeFindingsAnswer | null, name: string): UpgradeFinding[] {
+  if (!answer) return [];
+  return openNotices(answer).filter(
+    (f) => f.type === 'position_extension' && f.class === 'orphan_tightening_lost' && f.renamedTo === name,
+  );
+}
+
+/**
+ * The classes about a value in force: the only ones saving or keeping the row
+ * settles, so also the only ones a kept row may carry. The console cannot
+ * import `@objectstack/core` (a server package), so this is the server's list
+ * once more; `upgradeNoticesModel.test.ts` holds the two rules equal.
+ */
+export const KEEPABLE_CLASSES: readonly string[] = [
+  'in_force_wider_than_app',
+  'in_force_narrower_than_app',
+  'equal_to_app',
+  'vendor_added_set',
+] satisfies readonly UpgradeNoticeClass[];
+
+/**
+ * Whether the page lists the finding: the notification's "still owed"
+ * (`isOwedAccessAdjustment`, `@objectstack/core`). Not when the app's upgrades
+ * left the cell as it was, and not when it is about a value in force
+ * ({@link KEEPABLE_CLASSES}) on a row saved or kept under the installed
+ * version. Every other finding is listed: a restriction the app no longer
+ * takes stays lost whatever version the row was last saved on. A row with no
+ * `basedOn`, or an app of unknown version, settles nothing.
  */
 export function isOpenNotice(f: UpgradeFinding, answer: UpgradeFindingsAnswer): boolean {
   if (f.unchanged) return false;
-  if (!f.basedOn) return true;
+  if (!f.basedOn || !KEEPABLE_CLASSES.includes(f.class)) return true;
   const version = answer.apps.find((a) => a.package === f.package)?.version;
   return version === undefined || f.basedOn !== version;
 }
@@ -253,14 +287,6 @@ export function noticeRowsOf(findings: readonly UpgradeFinding[]): UpgradeNotice
   }
   return [...blocks.values()];
 }
-
-/** The classes a kept row may carry: every one is about a value in force. */
-export const KEEPABLE_CLASSES: readonly UpgradeNoticeClass[] = [
-  'in_force_wider_than_app',
-  'in_force_narrower_than_app',
-  'equal_to_app',
-  'vendor_added_set',
-];
 
 /** Every open notice of the row, wherever the page lists it (a row may stand in two groups). */
 export function rowNotices(answer: UpgradeFindingsAnswer, row: AdjustmentRowRef): UpgradeFinding[] {

@@ -20,6 +20,7 @@ import { APPROVALS_INBOX_PATH, renderConfirmPage, renderResultPage } from './act
 import {
   ApprovalService,
   actionRedemptionPage,
+  confirmPageApproverNameOf,
   requestVisibilitySourceOf,
   slotLabelSourceOf,
   ESCALATION_JOB_NAME,
@@ -721,7 +722,8 @@ export class ApprovalsServicePlugin implements Plugin {
           const peek = await svc.peekActionToken(token);
           if (!peek.ok) return html(c, renderResultPage(peek.reason, peek.request, inboxHref()), 200);
           return html(c, renderConfirmPage({
-            request: peek.request, action: peek.action, approverId: peek.approverId,
+            request: peek.request, action: peek.action,
+            approverName: await confirmPageApproverNameOf(svc)(peek.approverId),
             token, actPath: ACT_PATH,
           }));
         });
@@ -736,7 +738,9 @@ export class ApprovalsServicePlugin implements Plugin {
           // [#35722] One page builder for both doors: a reject with no reason
           // is answered the confirm page again, as `handleActionPage` answers it.
           const out = await svc.redeemActionToken(token, { comment });
-          const page = actionRedemptionPage(out, { token, actPath: ACT_PATH, inboxHref: inboxHref() });
+          const page = await actionRedemptionPage(out, {
+            token, actPath: ACT_PATH, inboxHref: inboxHref(), approverName: confirmPageApproverNameOf(svc),
+          });
           return html(c, page.html, page.status);
         });
         ctx.logger.info(`ApprovalsServicePlugin: actionable-link pages mounted at ${ACT_PATH}`);

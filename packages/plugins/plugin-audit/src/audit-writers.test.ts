@@ -308,8 +308,8 @@ describe('audit writers — operational plumbing is excluded (#5193, ADR-0057 D5
     expect(created).toEqual([]);
   });
 
-  it('pins sys_job_queue in the same exemption group as its siblings sys_job / sys_job_run', async () => {
-    const SIBLINGS = ['sys_job', 'sys_job_run', 'sys_job_queue', 'sys_automation_run'];
+  it('pins sys_job_queue and sys_sync_run in the same exemption group as their siblings sys_job / sys_job_run', async () => {
+    const SIBLINGS = ['sys_job', 'sys_job_run', 'sys_job_queue', 'sys_automation_run', 'sys_sync_run'];
     for (const object of SIBLINGS) {
       const { engine, fire, created } = makeEngine({ ...SCHEMA, [object]: ['id', 'status'] });
       installAuditWriters(engine as any, 'test.audit');

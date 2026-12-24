@@ -128,7 +128,7 @@ export const ActionMenuItem: React.FC<{
   const iconElement = useMemo(() => {
     const Icon = resolveIcon(action.icon);
     // eslint-disable-next-line react-hooks/static-components -- Icon is resolved from a stable icon registry
-    return Icon ? <Icon className="mr-2 h-4 w-4" /> : null;
+    return Icon ? <Icon className="me-2 h-4 w-4" /> : null;
   }, [action.icon]);
 
   // A DECLARED gate decides; truthiness would read `visible: false` as ungated
@@ -513,7 +513,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
               ) : (
                 <>
                   {/* eslint-disable-next-line react-hooks/static-components -- resolveIcon returns a stable icon component from a static registry, not one created during render */}
-                  <TriggerIcon className={cn('h-4 w-4', schema.label && 'mr-2')} />
+                  <TriggerIcon className={cn('h-4 w-4', schema.label && 'me-2')} />
                   {schema.label && <span>{schema.label}</span>}
                 </>
               )}

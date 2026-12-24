@@ -40,9 +40,9 @@
  *    action's `params`) a text value is a literal as well: objectstack#19939
  *    S7 deleted the single-brace resolver, so no flow string outside the text
  *    slots reads a `{…}` token. Its cell has no picker and no reference check.
- *  - objectstack#27834: with `keysByLabel` the key cell is a searchable picker
- *    over `keyOptions` that shows a field by its label and stores its API name;
- *    a key the list does not hold is still typeable through the picker's own
+ *  - objectstack#27834, objectstack#44784: with `keyOptions` the key cell is a
+ *    searchable picker that shows a key by its label and stores its value; a
+ *    key the list does not hold is still typeable through the picker's own
  *    "Use «text»" row.
  *  - With `choicesOf`, the text value of a choice field is picked from the
  *    field's options, by label, and stored as the option's value. The
@@ -309,20 +309,14 @@ export interface FlowKeyValueFieldProps {
   /** The spec requires this map (objectui#10948): the label carries {@link RequiredMarker}. */
   required?: boolean;
   /**
-   * objectui#11788: suggestions for the KEY cell — the target object's fields
-   * on a record node's field-value map. The key stays free text (a field the
-   * catalog does not list yet is still typeable); omitted, the key is a plain
-   * box as before.
+   * objectui#11788: what the KEY cell is picked from — the target object's
+   * fields on a record node's map, a connector action's declared inputs. Each is
+   * shown by its label and stored as its value. A key the list does not hold is
+   * still typeable; omitted or empty, the key is a plain box.
    */
   keyOptions?: ReadonlyArray<{ value: string; label: string }>;
   /** One line under the rows about where {@link keyOptions} come from. */
   keyHint?: string;
-  /**
-   * objectstack#27834: render the key cell as a picker that shows each of
-   * {@link keyOptions} by its label and stores its value, while there are
-   * options. Omitted, the key is the text box with the options as suggestions.
-   */
-  keysByLabel?: boolean;
   /**
    * The choices of the field a key names. A text value of such a field is
    * picked from them instead of typed; a value that is not plain text (an
@@ -392,7 +386,6 @@ export function FlowKeyValueField({
   required,
   keyOptions,
   keyHint,
-  keysByLabel,
   valueMode,
   valueRefusal = valueEnvelopeRefusal,
   keyRefusal,
@@ -400,9 +393,7 @@ export function FlowKeyValueField({
   choicesOf,
 }: FlowKeyValueFieldProps) {
   const locale = useMetadataLocale();
-  const keyListId = React.useId();
   const keyIssueId = React.useId();
-  const suggestsKeys = !!keyOptions && keyOptions.length > 0;
   // Preserve whichever shape the value was authored in (object map vs the
   // assignment-node array form) across edits.
   const arrayShape = Array.isArray(value);
@@ -458,7 +449,7 @@ export function FlowKeyValueField({
 
   // A picker only over a list to pick from: with none (no object chosen, or
   // its fields not read) the key is the plain box.
-  const pickKeys = !!keysByLabel && suggestsKeys;
+  const pickKeys = !!keyOptions && keyOptions.length > 0;
   const keyPickerOptions = React.useMemo(
     () => (keyOptions ?? []).map((o) => ({ value: o.value, label: o.label })),
     [keyOptions],
@@ -534,7 +525,9 @@ export function FlowKeyValueField({
                       options={keyPickerOptions}
                       placeholder={keyLabel}
                       disabled={disabled}
-                      mono
+                      mono={row.key !== ''}
+                      invalid={!!unsavedReason}
+                      describedBy={keyIssue ? issueId : undefined}
                       className={cn(unsavedReason && 'border-destructive')}
                     />
                   </div>
@@ -555,7 +548,6 @@ export function FlowKeyValueField({
                   />
                 ) : (
                   <Input
-                    list={suggestsKeys ? keyListId : undefined}
                     value={row.key}
                     onChange={(e) => setRowField(row.id, { key: e.target.value })}
                     onBlur={flushShown}
@@ -681,18 +673,9 @@ export function FlowKeyValueField({
         onClick={addRow}
         disabled={disabled}
       >
-        <Plus className="mr-1 h-3.5 w-3.5" />
+        <Plus className="me-1 h-3.5 w-3.5" />
         {addLabel}
       </Button>
-      {suggestsKeys && keyOptions && !pickKeys && (
-        <datalist id={keyListId}>
-          {keyOptions.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </datalist>
-      )}
       {keyHint && <p className="text-[11px] leading-snug text-muted-foreground">{keyHint}</p>}
       {help && <p className="text-[11px] leading-snug text-muted-foreground">{help}</p>}
     </div>

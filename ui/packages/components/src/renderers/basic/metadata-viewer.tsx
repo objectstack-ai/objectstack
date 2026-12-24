@@ -626,7 +626,7 @@ function FlowView({ name, detail }: ViewerProps) {
                   t('element.metadataViewer.untitledStep', { defaultValue: '(step)' })}
               </span>
               {n?.type && (
-                <span className="ml-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="ms-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                   {n.type}
                 </span>
               )}
@@ -696,7 +696,7 @@ function PermissionView({ name }: ViewerProps) {
         <table className="w-full border-separate border-spacing-0 text-xs">
           <thead>
             <tr className="text-muted-foreground">
-              <th className="border-b px-2 py-1.5 text-left font-medium">
+              <th className="border-b px-2 py-1.5 text-start font-medium">
                 {t('element.metadataViewer.object', { defaultValue: 'Object' })}
               </th>
               {CRUD.map((c) => (

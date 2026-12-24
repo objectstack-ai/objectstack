@@ -99,18 +99,20 @@ written in the same editor, with a **Source** toggle for its raw HTML.
 ## Quantities with a unit
 
 A `number` field that declares `unitConfig` is a quantity, and every face draws it with its unit: grid and
-list cells, the record page, the quick-look panel, related lists, and the form (read-only, and beside the
-edited box). A record-mode quantity, for example, declares
+list cells, trees, board and hover cards, the record page, the quick-look panel, related lists, and the
+form (read-only, and beside the edited box). A record-mode quantity, for example, declares
 `unitConfig: { unitMode: 'record', unitField: 'unit_code' }` on its `number` field.
 
 - **Which unit.** `unitMode: 'fixed'` shows its one `unit`. `unitMode: 'record'` shows the code the row's
   `unitField` holds; the list, grid and related-list reads fetch that field, and the row's
-  `organization_id`, even when no column shows them. A `text` field declaring `unitMode: 'code'` shows the
-  code's label.
-- **Choosing a unit.** In a form, a `text` field declaring `unitMode: 'code'`, and the `unitField` a
-  `record` quantity on the same form points at, are a searchable unit picker, never a typed box: the
-  organization's non-retired units, then the standard codes, each by name and limited to the declared
-  `unitDimension`. The picker stores the code. Read-only, the field shows the unit's name.
+  `organization_id`, even when no column shows them. A unit code field, one that declares
+  `unitMode: 'code'` or one a `record` quantity's `unitField` points at, shows its unit's label in a list,
+  a related list, a tree, a board or phone card, a hover card and the record page. Sorting,
+  filtering, copying and exporting use the code.
+- **Choosing a unit.** In a form, in a list cell and on the record page, a unit code field is a searchable
+  unit picker, never a typed box: the organization's non-retired units, then the standard codes, each by name
+  and limited to the declared `unitDimension`. In a form, the `record` quantity that points at the field must
+  be on the same form. The picker stores the code. Read-only, the field shows the unit's name.
   A document's line grid offers the same units in the cell: type a few letters of the name or the code and
   press Enter, or paste a code or an exact name.
 - **Which label.** A standard code (`KGM`, `H87`, …) shows the platform's name for it in the reader's

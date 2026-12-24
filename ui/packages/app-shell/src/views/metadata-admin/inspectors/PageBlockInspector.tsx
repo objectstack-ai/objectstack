@@ -34,6 +34,7 @@ import {
   type PlaceholderSpec,
 } from '../previews/block-config.js';
 import { ColorVariantPicker } from '../color-variant-field.js';
+import { BlockTypeField } from './BlockTypeField.js';
 import { ConditionBuilder } from './ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from './expression-envelope.js';
 import { ClearedBlockFieldsNotice, useBlockObjectRebind } from './blockObjectRebind.js';
@@ -184,7 +185,7 @@ function FieldListField({ label, objectName, value, onChange, disabled, locale }
       ))}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...arr, ''])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+          <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
         </Button>
       )}
     </LabelledListGroup>
@@ -683,7 +684,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             ))}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, ''])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
               </Button>
             )}
           </LabelledListGroup>
@@ -722,7 +723,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             })}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, {}])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
               </Button>
             )}
           </LabelledListGroup>
@@ -825,7 +826,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
       ) : undefined}
       footer={<InspectorRemoveButton label={t('engine.inspector.pageBlock.remove', locale)} onClick={remove} disabled={readOnly} />}
     >
-      <InspectorTextField label={t('engine.inspector.pageBlock.type', locale)} value={block.type ?? ''} onCommit={(v) => patch({ type: v })} disabled={readOnly} mono />
+      <BlockTypeField value={block.type ?? ''} onCommit={(type) => patch({ type })} disabled={readOnly} locale={locale} />
       <InspectorTextField label={t('engine.inspector.pageBlock.id', locale)} value={block.id ?? ''} onCommit={(v) => patch({ id: v })} disabled={readOnly} mono />
       <InspectorTextField label={t('engine.inspector.pageBlock.className', locale)} value={block.className ?? ''} onCommit={(v) => patch({ className: v })} disabled={readOnly} mono />
       {/* Conditional visibility. The key is `visibleWhen` and the label says

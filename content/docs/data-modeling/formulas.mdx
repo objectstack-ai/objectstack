@@ -118,7 +118,7 @@ export const Invoice = ObjectSchema.create({
     po_number: Field.text({
       requiredWhen: P`record.amount != null && record.amount > 10000`,
     }),
-    // M9.9b — declarative default, evaluated at insert time
+    // M9.9b — declarative default, evaluated on insert; a create form shows it beforehand
     issued_date: Field.date({
       defaultValue: cel`today()`,
     }),
@@ -450,6 +450,8 @@ in **both** phases — `before*` and `after*` alike, and the record-change flow
 triggers that ride the latter — are evaluated and fired **once per matched
 row**, with `previous` bound to that row's own pre-write state and `record`
 holding that row's own state (stored ⊕ payload) rather than the bare payload.
+`after*` hooks leave out a row that another writer changed first, so that this
+write did not change it ([Writes to many records](/docs/automation/hooks#writes-to-many-records)).
 The same condition therefore means the same thing whether the write targets one
 id or matches a thousand rows:
 
@@ -461,7 +463,9 @@ await data.update('case', { status: 'escalated' }, { multi: true, where: { sever
 
 The matched rows are read once for the whole batch and reused for every per-row
 evaluation in both phases, so this costs one extra query per write, not one per
-row. Above 10 000 matched rows a predicate write against an object carrying
+row. With `after*` hooks and several matched rows, a database with row locks also
+locks the rows by id just before the write, in a short transaction when none is open.
+Above 10 000 matched rows a predicate write against an object carrying
 per-row hooks in **either** phase is **refused** rather than fanned out — one
 ceiling covers `before*` and `after*` together, and it is checked before the
 first dispatch, so nothing is written and no handler runs. Paginate the write.

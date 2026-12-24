@@ -8,6 +8,9 @@
 import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
 import { validateActionParams } from '@objectstack/spec/ui';
 import { renderConfirmPage, renderResultPage } from '../action-link-pages.js';
+import { isPlatformAdminAddress } from '../approver-address.js';
+import { enMessages, zhCNMessages } from '../translations/messages.js';
+import type { ApprovalDisplay } from './approval-display.js';
 
 /** Default lifetime of an actionable-link token (ADR-0043). */
 export const ACTION_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
@@ -63,6 +66,25 @@ export function isDecisionRefusal(err: unknown): boolean {
   return /^(VALIDATION_FAILED|INVALID_STATE|FORBIDDEN|RESUME_TARGET_LOST)\b/.test(String((err as Error)?.message ?? ''));
 }
 
+/** Reads the name a link's confirm page gives the approver slot it binds. */
+export type ConfirmPageApproverName = (slot: string) => Promise<string | undefined>;
+
+/**
+ * The name of the approver `slot` binds, for the confirm page of its link: the
+ * name the service gives that person everywhere (`resolveUserNames`), and for
+ * the platform administrators' slot what it is called. `undefined` when no
+ * name could be read; the page then says so in words, never the slot.
+ */
+export async function confirmPageApproverName(
+  display: Pick<ApprovalDisplay, 'resolveUserNames'>,
+  slot: string,
+): Promise<string | undefined> {
+  if (isPlatformAdminAddress(slot)) {
+    return `${enMessages.approvalPlatformAdminSlotLabel} · ${zhCNMessages.approvalPlatformAdminSlotLabel}`;
+  }
+  return (await display.resolveUserNames([slot])).get(slot);
+}
+
 /**
  * The page a POST to the ADR-0043 action page answers, from its redemption
  * outcome — built once, so the plugin's self-hosted mount and
@@ -74,10 +96,10 @@ export function isDecisionRefusal(err: unknown): boolean {
  *  - a reject sent with no reason: the same confirm page again, carrying the
  *    refusal, `400` — the link is live, and what was refused is the input.
  */
-export function actionRedemptionPage(
+export async function actionRedemptionPage(
   out: ActionTokenOutcome,
-  page: { token: string; actPath: string; inboxHref: string },
-): { status: number; html: string } {
+  page: { token: string; actPath: string; inboxHref: string; approverName: ConfirmPageApproverName },
+): Promise<{ status: number; html: string }> {
   if (out.ok) {
     return { status: 200, html: renderResultPage(out.action === 'approve' ? 'approved' : 'rejected', out.request, page.inboxHref) };
   }
@@ -85,7 +107,7 @@ export function actionRedemptionPage(
     return {
       status: 400,
       html: renderConfirmPage({
-        request: out.request, action: out.action, approverId: out.approverId,
+        request: out.request, action: out.action, approverName: await page.approverName(out.approverId),
         token: page.token, actPath: page.actPath, refusal: 'reason_required',
       }),
     };

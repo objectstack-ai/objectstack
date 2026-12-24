@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -387,7 +387,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // (objectui#11815).
     const predicateScope = usePredicateScope();
     const buildEnrichedField = useCallback((fieldName: string) => {
-      const def = objectDef?.fields?.[fieldName];
+      const def = withObjectUnitCode(objectDef?.fields?.[fieldName], fieldName, objectDef?.fields);
       const enriched: Record<string, any> = { name: fieldName };
       if (def) {
         if (def.type) enriched.type = def.type;
@@ -403,6 +403,10 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // tests as the RelatedList builder.
         if (def.currencyConfig) enriched.currencyConfig = def.currencyConfig;
         if (def.returnType) enriched.returnType = def.returnType;
+        // A quantity's unit, or the unit code field's own declaration
+        // (ADR-0158). Without it a card read `H87` where the table reads the
+        // unit's name.
+        if (def.unitConfig) enriched.unitConfig = def.unitConfig;
         if (def.precision !== undefined) enriched.precision = def.precision;
         // `scale` is the member the number and percent cell renderers pad
         // decimals to (`precision` is the TOTAL digit count, never read for
@@ -714,7 +718,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
 
     const groupedItems = useMemo(() => {
         if (!isGrouped || !groupingFields) return [];
-        const map = new Map<string, { label: string; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
+        const map = new Map<string, { label: string; labels: string[]; segments: React.ReactNode[]; items: Record<string, unknown>[] }>();
         const keyOrder: string[] = [];
         // [#38794, #40807] Only a reference field's cell is a referenced record:
         // keyed by its id and named by the target's `displayField` / `nameField`
@@ -753,6 +757,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             if (!map.has(key)) {
                 map.set(key, {
                     label: parts.map((p) => p.label).join(' / '),
+                    labels: parts.map((p) => p.label),
                     segments: parts.map((p) => p.node ?? p.label),
                     items: [],
                 });
@@ -761,9 +766,27 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             map.get(key)!.items.push(item);
         }
         const primaryOrder = groupingFields[0]?.order ?? 'asc';
-        keyOrder.sort((a, b) => {
-            const cmp = map.get(a)!.label.localeCompare(map.get(b)!.label, undefined, { numeric: true, sensitivity: 'base' });
+        const byLabel = (a: string, b: string): number => {
+            const cmp = a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
             return primaryOrder === 'desc' ? -cmp : cmp;
+        };
+        // [#43735] A level on a single-choice field places its sections in the
+        // order the field declares its options, as the grid's groups and the
+        // server's sort do; the empty section is last. With no such level the
+        // sections keep the order of their whole label.
+        const ranks = groupingFields.map((f) => optionRanksOf(singleChoiceOptions(objectDef?.fields?.[f.field])));
+        keyOrder.sort((a, b) => {
+            const left = map.get(a)!;
+            const right = map.get(b)!;
+            if (!ranks.some(Boolean)) return byLabel(left.label, right.label);
+            for (const [i, level] of groupingFields.entries()) {
+                const rank = ranks[i];
+                const cmp = rank
+                    ? compareByOptionOrder(getSortValue(left.items[0][level.field]), getSortValue(right.items[0][level.field]), rank, primaryOrder)
+                    : byLabel(left.labels[i], right.labels[i]);
+                if (cmp !== 0) return cmp;
+            }
+            return 0;
         });
         return keyOrder.map((key) => {
             const entry = map.get(key)!;
@@ -868,6 +891,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                             <CellRenderer
                                 value={value}
                                 field={enriched as any}
+                                // A quantity reads its unit code and organization off
+                                // the record, and a unit code its organization.
+                                {...(declaresQuantityUnit(enriched) ? { dependentValues: item } : {})}
                                 deadlineSettled={isDeadlineSettled(objectDef?.fields?.[field], item, { scope: predicateScope, fields: objectDef?.fields })}
                             />
                         </div>
@@ -891,6 +917,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
      * resolves a bare id by its own fetch; ⛔ no second lookup-to-label path
      * lives here.
      *
+     * A unit code field stores a code the same way (ADR-0158): it reads by its
+     * unit's name, as its detail row does.
+     *
      * Every other title — and a reference field with no value, or no
      * definition to type it — stays the TEXT `title`, byte for byte, so a
      * plain text heading is unchanged.
@@ -900,9 +929,9 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         const value = item[titleField];
         if (isEmptyValue(value)) return title;
         const enriched = buildEnrichedField(titleField);
-        if (!isExpandableFieldType(enriched)) return title;
+        if (!isExpandableFieldType(enriched) && !declaresUnitCode(enriched)) return title;
         const CellRenderer = getCellRenderer(resolveCellRendererType(enriched));
-        return <CellRenderer value={value} field={enriched as any} />;
+        return <CellRenderer value={value} field={enriched as any} {...(declaresUnitCode(enriched) ? { dependentValues: item } : {})} />;
     };
 
     const renderCard = (item: Record<string, unknown>, i: number) => {

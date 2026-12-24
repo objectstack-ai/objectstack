@@ -17,7 +17,7 @@ Skills-docs: none — the published skills name `ownership: 'business_unit'` onc
 - in `os validate`, `os build` and `os lint`;
 - where an object is saved live or published at runtime (Studio, `PUT /api/v1/meta/object/NAME`, a package publish, MCP), as `422 INVALID_METADATA`. A draft still saves, and its publish is refused.
 
-The pair is accepted again when the platform can read the owning unit of a record. `private` with every other `ownership`, and `ownership: 'business_unit'` with every other `sharingModel`, are accepted as before. The fix line of `security-owd-unset` offers a unit-owned object the same choices.
+The pair is accepted again when the platform can read the owning unit of a record. `ownership: 'business_unit'` with every other `sharingModel` is accepted as before. The fix line of `security-owd-unset` offers a unit-owned object the same choices.
 
 An object already stored or installed with the pair still loads, and the server names it in one warning at start; its next publish is refused.
 

@@ -224,7 +224,7 @@ export function ObjectViewSwitcherMenu({
                     </span>
                     {/* The whole name, wrapped: a cut name hides what tells two views apart. */}
                     <span className="min-w-0 break-words [overflow-wrap:anywhere]" data-testid="view-switcher-name">{view.label}</span>
-                    {active && <Check className="ml-auto mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                    {active && <Check className="ms-auto mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 </button>
                 {starButton && (elsewhere
                     ? <FavoriteElsewherePopover elsewhere={elsewhere} onLeave={onClose}>{starButton}</FavoriteElsewherePopover>

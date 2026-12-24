@@ -34,7 +34,7 @@
 
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled } from '@object-ui/core';
+import { getRecordDisplayName, isEmptyValue, columnIdentity, isDeadlineSettled, declaresQuantityUnit, withObjectUnitCode } from '@object-ui/core';
 import { usePredicateScope } from '@object-ui/react';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { RelatedColumnCell, relatedCellValue, relatedRecordRefused, type RelatedColumnResolver } from '@object-ui/plugin-grid';
@@ -185,10 +185,20 @@ function useListCells({ objectName, objectDef, relatedColumn }: Pick<ListViewCom
     }
     const value = record[name];
     if (isEmptyValue(value)) return null;
-    const field = fieldFor(name);
+    // A unit reads by its name, also where a quantity of this object points at
+    // the field (ADR-0158); the row says whose unit it is and holds the code of
+    // a quantity beside it.
+    const field = withObjectUnitCode(fieldFor(name), name, objectDef?.fields);
     const Cell = getCellRenderer(resolveCellRendererType(field as never));
     const deadlineSettled = isDeadlineSettled(objectDef?.fields?.[name], record, { scope: predicateScope, fields: objectDef?.fields });
-    return <Cell value={value} field={field as never} deadlineSettled={deadlineSettled} />;
+    return (
+      <Cell
+        value={value}
+        field={field as never}
+        deadlineSettled={deadlineSettled}
+        {...(declaresQuantityUnit(field) ? { dependentValues: record } : {})}
+      />
+    );
   };
 
   return { labelFor, cell };
@@ -312,7 +322,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
                 <th
                   key={column.name}
                   scope="col"
-                  className="truncate px-3 py-2 text-left text-xs font-medium text-muted-foreground"
+                  className="truncate px-3 py-2 text-start text-xs font-medium text-muted-foreground"
                   data-testid="list-capped-header"
                 >
                   {headerFor(column)}

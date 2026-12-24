@@ -23,21 +23,26 @@
  *   ({@link collectPredicateRelationships}) — the class #25579 covers for a
  *   multi-row insert;
  * - (ii) a field-level `requiredWhen` / `readonlyWhen` of a detail object that
- *   reads the field on its `parent` (the master-detail header), by field name;
+ *   reads the field on its `parent` (the master-detail header), by field name.
+ *   [#44239] The `visibleWhen` of a `required` field is one of these: it
+ *   decides on the write whether the field is required (ADR-0113 D1);
  * - (iii) a rule of the summary's OWN object that reads the field on `record`
  *   or `previous`: a validation rule (a CEL condition, or the field a
- *   `state_machine` / `format` / `json_schema` rule names) or a field-level
- *   `requiredWhen` / `readonlyWhen`. The recompute's own write is an update of
+ *   `state_machine` / `format` / `json_schema` rule names) or one of the
+ *   field-level predicates of (ii). The recompute's own write is an update of
  *   that row, judged by those rules: one by one they judge every intermediate
  *   value (an atomic move A→B then B→A over a cap refuses the first), so
  *   deferred they would judge only the last. That write also judges every
  *   value it stores against its declaration, so the same holds without a
  *   rule: a declared bound on the summary itself (`min`, `max`, `minLength`,
  *   `maxLength`, `pattern`, `precision`, `unique`, `required`, or an
- *   object-level unique index naming it) counts as reading it, and EVERY
- *   stored computed field of its object counts as read, bound or not, since
- *   the write computes it and judges it whatever it declares (a bound, an
- *   option list, a value domain, or a number that is not finite).
+ *   object-level unique index naming it) counts as reading it, and so does a
+ *   stored computed field of its object, since the write computes it and
+ *   judges it (a bound, an option list, a value domain, or a number that is
+ *   not finite). [#44307] Unless no value it takes on the way can be refused
+ *   (`summary-computed-values.ts`): then it does not count, or, when its
+ *   amount is converted from the record's currency, only until one write of
+ *   the row has converted it ({@link RuleReads.conversions}).
  *
  * A stored computed field (an `expression` on a field that is not a
  * `formula`) that reads another row one hop is stored from what it read at its
@@ -46,7 +51,8 @@
  *
  * Then the set is closed over what the fields read are computed from: a
  * formula or stored computed field a rule reads reads what its expression
- * reads, and a summary over a summary that a rule reads makes the summary it
+ * reads (a home amount and its rate, the amount they are converted from),
+ * and a summary over a summary that a rule reads makes the summary it
  * aggregates read too, so the chain recomputes row by row up to the rule.
  *
  * ⛔ A `parent.` predicate that reads a field which is not a summary (the
@@ -58,21 +64,33 @@
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { referenceTargetOf } from '@objectstack/spec/data';
+import { requiredWhenShown } from './validation/record-validator.js';
 import { collectPredicateRelationships } from './validation/rule-validator.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
+import { computedFieldClass, convertedFields, refusesNull, type ConvertingAmount } from './summary-computed-values.js';
 
 /** The CEL scope root a master-detail header is bound under (`rule-validator.ts`). */
 const PARENT_ROOT = 'parent';
 
-/** The field-level predicates that may read `parent` (#4889, #4977). */
-const PARENT_PREDICATE_SLOTS = ['requiredWhen', 'readonlyWhen'] as const;
+/**
+ * The CEL sources of the field-level predicates a write judges `def` by, each
+ * of which may read `parent` (#4889, #4977): `requiredWhen`, `readonlyWhen`,
+ * and the `visibleWhen` of a field that is required when shown
+ * ({@link requiredWhenShown}). A `visibleWhen` without `required` is display
+ * only, and no write reads it.
+ */
+function predicateSourcesOf(def: Record<string, unknown>): string[] {
+  const slots = [def.requiredWhen, def.readonlyWhen, ...(requiredWhenShown(def) ? [def.visibleWhen] : [])];
+  return slots.map(celSource).filter((source): source is string => source !== undefined);
+}
 
 /**
  * The declared bounds a write judges on the summary's stored value
  * (`validateRecord`'s `min_value` / `max_value` / `min_length` / `max_length`
  * / `max_precision` and `required` checks, and a field-level unique index).
  * `pattern` / `regex` are read by no check today: an over-read, which costs
- * only statements. A declared index with `unique` is read beside this list.
+ * only statements. A declared index with `unique` and a NOT NULL column
+ * ({@link refusesNull}) are read beside this list.
  */
 const SUMMARY_BOUND_KEYS = ['min', 'max', 'minLength', 'maxLength', 'pattern', 'regex', 'precision', 'unique', 'required'] as const;
 
@@ -128,6 +146,14 @@ function celSource(slot: unknown): string | undefined {
   return typeof source === 'string' && source ? source : undefined;
 }
 
+/** What {@link summaryFieldsReadByRules} answers. */
+export interface RuleReads {
+  /** The `<object>.<field>` keys a rule reads: a summary among them is never deferred. */
+  readonly read: ReadonlySet<string>;
+  /** By the key of a summary no rule reads: the amounts of its own row calculated from it that a write converts. */
+  readonly conversions: ReadonlyMap<string, readonly ConvertingAmount[]>;
+}
+
 /** The key {@link summaryFieldsReadByRules} answers in: `<object>.<field>`. */
 export function ruleReadKey(object: string, field: string): string {
   return `${object}.${field}`;
@@ -179,11 +205,14 @@ function keysReadFrom(source: string, object: string, fields: NonNullable<NonNul
  *   top of a chain of summaries keeps every link under it recomputing row by
  *   row, as one by one, where the rule judges each step.
  *
- * A field that is not a summary may be in the set; the caller asks only about
+ * A field that is not a summary may be in {@link RuleReads.read}; the caller asks only about
  * summary fields.
  */
-export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iterable<ChainLink> = []): Set<string> {
+export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iterable<ChainLink> = []): RuleReads {
   const out = new Set<string>();
+  const converting: ConvertingAmount[] = [];
+  /** `<object>.<field>` of a field a conversion fills → the amount it is converted from. */
+  const convertedFrom = new Map<string, string>();
   /** `<object>.<field>` → the CEL source a computed field is computed from. */
   const computed = new Map<string, { source: string; object: string; fields: NonNullable<NonNullable<ObjectDef>['fields']> }>();
   for (const candidate of objects) {
@@ -196,15 +225,16 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
         const source = def && typeof def === 'object' ? celSource(def.expression) : undefined;
         if (source) computed.set(ruleReadKey(name, field), { source, object: name, fields });
       }
+      for (const [amount, filled] of convertedFields(fields)) {
+        for (const field of filled) convertedFrom.set(ruleReadKey(name, field), ruleReadKey(name, amount));
+      }
     }
     // (iii) A rule reading its own row: validation rules, then field-level predicates.
     const own = new Set<string>();
     if (Array.isArray(schema?.validations)) for (const rule of schema.validations) ownFieldsReadByRule(rule, own);
     for (const def of Object.values(fields)) {
       if (!def || typeof def !== 'object') continue;
-      for (const slot of PARENT_PREDICATE_SLOTS) {
-        const source = celSource(def[slot]);
-        if (!source) continue;
+      for (const source of predicateSourcesOf(def)) {
         for (const root of OWN_ROW_ROOTS) for (const field of fieldsReadOn(source, root)) own.add(field);
       }
     }
@@ -214,16 +244,18 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
     // against its declaration (`validateRecord`, a unique index), so one by
     // one every intermediate value is judged. The summary counts when it
     // declares a bound or a unique index names it; a stored computed field
-    // counts always, since its type alone can refuse a value (an option, a
-    // value domain, a number that is not finite). The closure below adds
-    // what a stored computed field reads.
+    // counts unless no value it takes on the way can be refused, since its
+    // type alone can refuse one (an option, a value domain, a number that is
+    // not finite). The closure below adds what a stored computed field reads.
     const indexed = uniquelyIndexed(schema?.indexes);
     for (const [field, def] of Object.entries(fields)) {
       if (!def || typeof def !== 'object') continue;
       if (def.type === 'summary') {
-        if (indexed.has(field) || SUMMARY_BOUND_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false)) own.add(field);
+        if (indexed.has(field) || refusesNull(def) || SUMMARY_BOUND_KEYS.some((key) => def[key] !== undefined && def[key] !== null && def[key] !== false)) own.add(field);
       } else if (def.type !== 'formula' && celSource(def.expression) !== undefined) {
-        own.add(field);
+        const kind = name ? computedFieldClass(name, field, fields as never, indexed) : 'counts';
+        if (kind === 'counts') own.add(field);
+        else if (kind !== 'rests') converting.push(kind);
       }
     }
     if (name) for (const field of own) out.add(ruleReadKey(name, field));
@@ -252,9 +284,7 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
     let master: string | null | undefined;
     for (const def of Object.values(fields)) {
       if (!def || typeof def !== 'object') continue;
-      for (const slot of PARENT_PREDICATE_SLOTS) {
-        const source = celSource(def[slot]);
-        if (!source) continue;
+      for (const source of predicateSourcesOf(def)) {
         const read = fieldsReadOn(source, PARENT_ROOT);
         if (read.length === 0) continue;
         // No single master-detail relation: `parent` is unbound and the
@@ -265,24 +295,50 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
       }
     }
   }
-  // The closure: computed fields, then summary chains, to a fixed point.
   const chain = [...links];
-  let grew = true;
-  while (grew) {
-    grew = false;
-    const add = new Set<string>();
-    for (const key of out) {
-      const formula = computed.get(key);
-      if (formula) keysReadFrom(formula.source, formula.object, formula.fields, add);
+  /** What a computed or converted field is calculated from, on its own row and one hop away. */
+  const sourcesOf = (key: string, add: Set<string>): void => {
+    const formula = computed.get(key);
+    if (formula) keysReadFrom(formula.source, formula.object, formula.fields, add);
+    const amount = convertedFrom.get(key);
+    if (amount) add.add(amount);
+  };
+  /** The closure of `keys`: computed fields, then summary chains, to a fixed point. */
+  const close = (keys: Set<string>, over: readonly ChainLink[]): void => {
+    let grew = true;
+    while (grew) {
+      grew = false;
+      const add = new Set<string>();
+      for (const key of keys) sourcesOf(key, add);
+      for (const link of over) {
+        if (!keys.has(ruleReadKey(link.parentObject, link.summaryField))) continue;
+        if (link.sourceField) add.add(ruleReadKey(link.childObject, link.sourceField));
+        if (link.filter && Object.keys(link.filter).length > 0) {
+          for (const other of over) if (other.parentObject === link.childObject) add.add(ruleReadKey(other.parentObject, other.summaryField));
+        }
+      }
+      for (const key of add) if (!keys.has(key)) { keys.add(key); grew = true; }
     }
+  };
+  // [#44307] An amount a write converts holds back the summaries of its own
+  // row only until that row was converted. One further down the chain (a
+  // summary its summary aggregates) moves it through a row in between, which
+  // no proof of its own covers, so that one counts as read.
+  const conversions = new Map<string, ConvertingAmount[]>();
+  for (const amount of converting) {
+    const near = new Set([ruleReadKey(amount.object, amount.amountField)]);
+    close(near, []);
     for (const link of chain) {
-      if (!out.has(ruleReadKey(link.parentObject, link.summaryField))) continue;
-      if (link.sourceField) add.add(ruleReadKey(link.childObject, link.sourceField));
+      if (link.parentObject !== amount.object) continue;
+      const key = ruleReadKey(link.parentObject, link.summaryField);
+      if (!near.has(key)) continue;
+      conversions.set(key, [...conversions.get(key) ?? [], amount]);
+      if (link.sourceField) out.add(ruleReadKey(link.childObject, link.sourceField));
       if (link.filter && Object.keys(link.filter).length > 0) {
-        for (const other of chain) if (other.parentObject === link.childObject) add.add(ruleReadKey(other.parentObject, other.summaryField));
+        for (const other of chain) if (other.parentObject === link.childObject) out.add(ruleReadKey(other.parentObject, other.summaryField));
       }
     }
-    for (const key of add) if (!out.has(key)) { out.add(key); grew = true; }
   }
-  return out;
+  close(out, chain);
+  return { read: out, conversions };
 }

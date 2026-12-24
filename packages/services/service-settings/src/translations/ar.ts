@@ -502,7 +502,7 @@ export const ar: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-4o-mini وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
+          description: 'يستخدم نقطة النهاية /compat، لذا يُكتب النموذج بصيغة provider/model (مثل openai/gpt-6-luna وanthropic/claude-sonnet-4.6). ملاحظة: لا يدعم Cloudflare /compat النماذج alibaba/qwen* — استخدم مزوّد DashScope لـ Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -517,7 +517,6 @@ export const ar: PlatformTranslationData = {
           title: 'الإعدادات الافتراضية للتوليد',
           description: 'تُطبَّق عندما لا يحدد طلب الوكيل أو الدردشة قيمته الخاصة.',
         },
-        observability: { title: 'قابلية المراقبة' },
         embedder: {
           title: 'Embedder',
           description:
@@ -603,17 +602,13 @@ export const ar: PlatformTranslationData = {
           label: 'الحد الأقصى لطول العنوان (أحرف)',
           help: 'حد صارم لطول العنوان المُنشأ. أي زيادة تُقتطع على الخادم.',
         },
-        temperature: { label: 'درجة الحرارة', help: '0 = حتمي، 2 = إبداعي جدًا.' },
-        max_tokens: { label: 'الحد الأقصى لرموز الإخراج', help: 'حد صارم لعدد الرموز المولَّدة في كل استجابة.' },
-        request_timeout_ms: { label: 'مهلة الطلب (ملّي ثانية)' },
-        trace_enabled: {
-          label: 'تسجيل التتبعات',
-          help: 'الاحتفاظ بسجل لكل طلب ذكاء اصطناعي واستجابته، حتى يمكن فحص المحادثة وإعادة تشغيلها عند حدوث خطأ.',
+        temperature: {
+          label: 'درجة الحرارة',
+          help: '0 = حتمي، 2 = إبداعي جدًا. يستخدم المساعد المدمج 0.2 إلى أن تُغيَّر هذه القيمة. ويحتفظ كل وكيل أو طلب له درجة حرارة خاصة به بقيمته. وبعض النماذج تتجاهل هذا الإعداد، ولا سيما النماذج التي تفكّر قبل الإجابة.',
         },
-        log_prompts: {
-          label: 'تسجيل المطالبات كاملة',
-          help: 'تضمين المطالبات المعروضة (لا البيانات الوصفية فقط) في صفوف التتبع.',
-        },
+        max_tokens: { label: 'الحد الأقصى لرموز الإخراج', help: 'أقصى عدد من الرموز يمكن للنموذج كتابته في الاستدعاء الواحد، بما في ذلك تفكيره. القيمة المنخفضة تقطع الإجابات. اتركه فارغًا لاستخدام حد النموذج نفسه. ويحتفظ كل وكيل أو طلب له حد خاص به بقيمته.' },
+        request_timeout_ms: { label: 'مهلة الطلب (ملّي ثانية)',
+          help: 'أطول مدة يمكن أن يستغرقها استدعاء واحد للنموذج قبل إيقافه. وقد تحتاج الإجابة الواحدة إلى عدة استدعاءات. اتركه فارغًا لاستخدام حد خدمة الذكاء الاصطناعي نفسها.' },
         default_model: { label: 'النموذج الافتراضي', help: 'أحد نماذج المزوّد الافتراضي. اتركه فارغًا لاستخدام نموذجه الأول.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -685,12 +680,6 @@ export const ar: PlatformTranslationData = {
         test_openrouter: { label: 'اختبار الاتصال' },
         test_embedder: { label: 'اختبار التضمين (Embedder)' },
         reset: { label: 'إعادة التعيين إلى افتراضيات البيئة' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'قد تحتوي المطالبات على بيانات شخصية',
-          text: 'قد يسرّب بيانات شخصية — عطّله في البيئات الخاضعة للتنظيم.',
-        },
       },
     },
     knowledge: {

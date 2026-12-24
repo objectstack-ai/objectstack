@@ -61,7 +61,7 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
           {t('designMode.notKept', { defaultValue: 'Unsaved changes are not kept if the page reloads.' })}
         </span>
       )}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ms-auto flex shrink-0 items-center gap-2">
         {mode.results && <SaveResults results={mode.results} onDismiss={mode.dismissResults} />}
         <Button
           type="button"

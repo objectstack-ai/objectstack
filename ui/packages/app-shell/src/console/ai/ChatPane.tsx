@@ -59,6 +59,7 @@ import { getUpgradeUrl } from '../../runtime-config.js';
 import { cloudConsoleUrl } from '../marketplace/marketplaceApi.js';
 import {
   sanitizeChatMessagesForCache,
+  useConversationRead,
   writeConversationMessagesCache,
   type HydratedUIMessage,
 } from '../../hooks/useChatConversation.js';
@@ -69,6 +70,7 @@ import { isConversationZh } from './conversationLanguage.js';
 import { resolveAttachmentNoteText, type AttachmentNoteKey } from './outboundAgentText.js';
 import { appOfObject } from './appOfObject.js';
 import { RECORD_SECTION_OPENED_STATE } from '../../urlParams.js';
+import { recordWriteDropReasonText } from './recordWriteDropReason.js';
 import { recordWriteFormTarget } from '../../utils/recordFormAiDraft.js';
 import { useUpload } from '@object-ui/fields';
 import {
@@ -408,6 +410,9 @@ export function ChatPane({
   const focusHonoured =
     conversationFocus !== undefined && agentHasCapability(agents, activeAgent, 'focus');
 
+  // From which message on the assistant sees this conversation, as it was last read.
+  const conversationRead = useConversationRead(conversationId);
+
   const {
     messages,
     isLoading,
@@ -421,6 +426,7 @@ export function ChatPane({
   } = useObjectChat({
     api: chatApi,
     conversationId,
+    conversationRead,
     // objectstack#40047 — Stop tells the server to stop the turn, on the same
     // AI service the conversation is read from.
     turnStopApiBase: apiBase,
@@ -950,6 +956,7 @@ export function ChatPane({
         recordWriteCancelReason={t('console.ai.recordWriteCancelReason')}
         recordWriteOpenFormReason={t('console.ai.recordWriteOpenFormReason')}
         recordWriteDroppedLabel={t('console.ai.recordWriteDropped')}
+        recordWriteDropReasonLabel={(reason) => recordWriteDropReasonText(t, reason)}
         recordWriteUnnamedFileLabel={t('console.ai.recordWriteUnnamedFileLabel')}
         recordWriteSubmittingLabel={t('console.ai.recordWriteSubmitting')}
         recordWriteWrittenLabel={t('console.ai.recordWriteWritten')}

@@ -38,6 +38,11 @@ import { FlowNodeConfigField } from './FlowNodeConfigField';
 import { FLOW_NODE_CONFIG_TYPES, fieldsForNodeType, mergeServerFlowFields, type FlowConfigField } from './flow-node-config';
 import { jsonSchemaToFlowFields } from './json-schema-to-fields';
 import { flowFieldZh } from '../i18n';
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import type { ScopeGroup } from './useFlowScope';
 // The inspector reaches `objectPickerClosure`'s and `celAuthoring`'s dynamic
 // `@objectstack/lint` import; its first load is paid here, at collection,
@@ -86,6 +91,7 @@ describe('objectui#12101 — the installed spec refuses {x} at each site', () =>
 
   const textSlot: Array<[string, (v: string) => boolean]> = [
     ['notify.actionUrl', (v) => NotifyConfigSchema.safeParse({ recipients: ['usr_1'], title: 't', actionUrl: v }).success],
+    ['notify.dedupKey', (v) => NotifyConfigSchema.safeParse({ recipients: ['usr_1'], title: 't', dedupKey: v }).success],
     ['http.url', (v) => HttpConfigSchema.safeParse({ url: v }).success],
     ['http.headers', (v) => HttpConfigSchema.safeParse({ url: 'https://a', headers: { 'X-A': v } }).success],
   ];
@@ -228,6 +234,7 @@ describe('objectui#12101 — no help text prescribes a single-brace token', () =
     ['script', 'inputs'],
     ['screen', 'defaults'],
     ['notify', 'actionUrl'],
+    ['notify', 'dedupKey'],
     ['http', 'url'],
     ['http', 'headers'],
   ];

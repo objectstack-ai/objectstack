@@ -445,6 +445,8 @@ describe('TursoDriver Capabilities', () => {
     // bit is per-INSTANCE, and a value equal to the base's is not a claim.
     // [#33698] `aggregationFilter` likewise: off remotely, inherited locally.
     // [#34549] So is `lockRows`.
+    // [#44246] `atomicIncrement` is inherited: remote mode has its own statement for it.
+    expect(remote.supports.atomicIncrement).toBe(true);
     expect(ownCapabilityClaims(remote)).toEqual([
       'aggregationFilter',
       'batchSchemaSync',

@@ -48,7 +48,7 @@
  * guard is non-empty (for `conditional`, its `then` rule's guard too). It is
  * listed and editable like any rule, marked as not saved, and the editor shows
  * the line the Data pillar uses for an edit it holds (objectui#11786,
- * `engine.studio.held.line`) plus that hold's input hint under the guard. The
+ * `engine.studio.held.lineExplicit`) plus that hold's input hint under the guard. The
  * first edit that gives it a guard writes it to the draft; from then on it is an
  * ordinary rule.
  *
@@ -901,7 +901,11 @@ function RuleTypeFields({
               disabled={disabled}
               onPick={(v) => patch({ format: v || undefined })}
               className={PICKER_FULL}
-              options={BUILTIN_FORMATS.map((f) => ({ value: f, label: f || t('engine.studio.rules.formatNone', locale) }))}
+              options={BUILTIN_FORMATS.map((f) => ({
+                value: f,
+                // A built-in format is the field type of the same name, so it wears that type's words.
+                label: t(f ? `engine.fieldType.${f}` : 'engine.studio.rules.formatNone', locale),
+              }))}
             />
           </label>
           <PatternField
@@ -1567,7 +1571,7 @@ export function ObjectValidationsPanel({
                 role="status"
                 className="rounded-md border bg-muted/40 px-3 py-1.5 text-[11px] text-muted-foreground"
               >
-                {tFormat('engine.studio.held.line', locale, {
+                {tFormat('engine.studio.held.lineExplicit', locale, {
                   clause: tFormat(MISSING_WORDING[selMissing].clause, locale, { rule: sel.label || sel.name || '' }),
                 })}
               </p>
@@ -1688,8 +1692,8 @@ export function ObjectValidationsPanel({
                   className="h-6 w-auto gap-1.5 px-1.5 py-0.5 text-[12px]"
                   options={[
                     { value: 'error', label: t('engine.studio.rules.severityError', locale) },
-                    { value: 'warning', label: 'warning' },
-                    { value: 'info', label: 'info' },
+                    { value: 'warning', label: t('engine.inspector.pageBlock.option.severity.warning', locale) },
+                    { value: 'info', label: t('engine.inspector.pageBlock.option.severity.info', locale) },
                   ]}
                 />
               </label>

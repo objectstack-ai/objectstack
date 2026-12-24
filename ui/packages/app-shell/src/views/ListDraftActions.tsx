@@ -133,13 +133,13 @@ export function ListDraftActions({
       <DropdownMenuSeparator />
       {onSaveToView ? (
         <DropdownMenuItem onSelect={() => onSaveToView()} data-testid="list-draft-save-to-view">
-          <Save className="mr-2 h-4 w-4" aria-hidden="true" />
+          <Save className="me-2 h-4 w-4" aria-hidden="true" />
           {stagesToView ? t('console.objectView.draft.stageToView') : t('console.objectView.draft.saveToView')}
         </DropdownMenuItem>
       ) : null}
       {onSaveAsMyView ? (
         <DropdownMenuItem onSelect={() => onSaveAsMyView()} data-testid="list-draft-save-as">
-          <CopyPlus className="mr-2 h-4 w-4" aria-hidden="true" />
+          <CopyPlus className="me-2 h-4 w-4" aria-hidden="true" />
           {t('console.objectView.draft.saveAsMyView')}
         </DropdownMenuItem>
       ) : null}
@@ -195,7 +195,7 @@ export function ListDraftActions({
             {saveItems}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onDiscard()} data-testid="list-draft-compact-discard">
-              <RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />
+              <RotateCcw className="me-2 h-4 w-4" aria-hidden="true" />
               {discardLabel}
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -230,15 +230,34 @@ function focusToolbarOf(place: Element | null) {
   }
 }
 
-/** Nothing on the page has keyboard focus, so the next Tab would start at the top. */
-const focusIsNowhere = () => !document.activeElement || document.activeElement === document.body;
+/** Nothing on the page has keyboard focus, so the next Tab would start at the top. A disabled control holds it in name only. */
+const focusIsNowhere = () => {
+  const active = document.activeElement;
+  return !active || active === document.body || active.matches(':disabled');
+};
 
-function ToolbarFocusReturn({ onDone }: { onDone: () => void }) {
+/** What the new toolbar is awaited for. */
+interface ToolbarWait {
+  /** The view that was open, where another one is about to open: its own toolbar is not the one awaited. */
+  leaving?: string;
+  /** The dialog the act was confirmed in. It holds focus until it is off the page. */
+  dialog?: Element | null;
+}
+
+function ToolbarFocusReturn({ dialog, onDone }: Pick<ToolbarWait, 'dialog'> & { onDone: () => void }) {
   const place = useRef<HTMLSpanElement>(null);
   useEffect(() => {
-    if (focusIsNowhere()) focusToolbarOf(place.current);
-    onDone();
-  }, [onDone]);
+    const settle = () => {
+      if (dialog?.isConnected) return;
+      if (focusIsNowhere()) focusToolbarOf(place.current);
+      onDone();
+    };
+    settle();
+    if (!dialog?.isConnected) return undefined;
+    const observer = new MutationObserver(settle);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [dialog, onDone]);
   return <span ref={place} hidden />;
 }
 
@@ -252,22 +271,56 @@ function ToolbarFocusReturn({ onDone }: { onDone: () => void }) {
  * Only focus the reset took is given back: with none before it, or with focus
  * somewhere else by then (a dialog, an input), nothing moves. The wait ends at
  * the reader's next key or press, so a toolbar drawn much later takes nothing.
+ *
+ * objectstack#44351 — `keepToolbarFocus` runs an act confirmed in a dialog
+ * that has no control to give focus back to: a view saved, created, renamed or
+ * deleted. Focus moves once the dialog is off the page AND the toolbar is on
+ * it, whichever comes last. With `opensView` the toolbar is that of the view
+ * that opens (`openViewId` moves on). An act that fails (it throws, or answers
+ * `false`) moves nothing.
  */
-export function useToolbarFocusAfterReset(resetList: () => void): { handleResetView: () => void; toolbarFocus: ReactNode } {
-  const [waiting, setWaiting] = useState(false);
-  const done = useCallback(() => setWaiting(false), []);
+export function useToolbarFocusAfterReset(resetList: () => void, openViewId?: string): {
+  handleResetView: () => void;
+  keepToolbarFocus: <T>(act: () => Promise<T>, options?: { opensView?: boolean }) => Promise<T>;
+  toolbarFocus: ReactNode;
+} {
+  const [waiting, setWaiting] = useState<ToolbarWait | null>(null);
+  const done = useCallback(() => setWaiting(null), []);
   useEffect(() => {
     if (!waiting) return undefined;
-    window.addEventListener('keydown', done, true);
-    window.addEventListener('pointerdown', done, true);
+    const end = (event: Event) => {
+      // A key or press inside the act's own dialog is no move away from it.
+      if (!waiting.dialog?.contains(event.target as Node)) done();
+    };
+    window.addEventListener('keydown', end, true);
+    window.addEventListener('pointerdown', end, true);
     return () => {
-      window.removeEventListener('keydown', done, true);
-      window.removeEventListener('pointerdown', done, true);
+      window.removeEventListener('keydown', end, true);
+      window.removeEventListener('pointerdown', end, true);
     };
   }, [waiting, done]);
   const handleResetView = useCallback(() => {
-    setWaiting(!focusIsNowhere());
+    setWaiting(focusIsNowhere() ? null : {});
     resetList();
   }, [resetList]);
-  return { handleResetView, toolbarFocus: waiting ? <ToolbarFocusReturn onDone={done} /> : null };
+  const keepToolbarFocus = async <T,>(act: () => Promise<T>, { opensView = false }: { opensView?: boolean } = {}): Promise<T> => {
+    setWaiting({
+      dialog: document.activeElement?.closest('[role="dialog"], [role="alertdialog"]'),
+      ...(opensView ? { leaving: openViewId } : {}),
+    });
+    try {
+      const result = await act();
+      if (result === false) done();
+      return result;
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
+  const drawn = waiting && (waiting.leaving === undefined || (openViewId !== undefined && openViewId !== waiting.leaving));
+  return {
+    handleResetView,
+    keepToolbarFocus,
+    toolbarFocus: drawn ? <ToolbarFocusReturn dialog={waiting.dialog} onDone={done} /> : null,
+  };
 }

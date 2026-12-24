@@ -65,7 +65,7 @@ function dataSourceFor(schema: Record<string, unknown> = CONTRACT_SCHEMA) {
   };
 }
 
-function renderTab(parent: Record<string, unknown>, { onNew = vi.fn(), schema }: { onNew?: () => void; schema?: Record<string, unknown> } = {}) {
+function renderTab(parent: Record<string, unknown>, { onNew = vi.fn(), schema }: { onNew?: (() => void) | null; schema?: Record<string, unknown> } = {}) {
   const dataSource = dataSourceFor(schema);
   render(
     <FilterScopeProvider currentUserId="u-1">
@@ -80,7 +80,7 @@ function renderTab(parent: Record<string, unknown>, { onNew = vi.fn(), schema }:
             parentId="O-1"
             pageSize={25}
             columns={[{ field: 'contract_number', label: 'Contract Number' }]}
-            onNew={onNew}
+            onNew={onNew ?? undefined}
             dataSource={dataSource as never}
           />
         </RelatedListEnlargedContext.Provider>
@@ -235,5 +235,52 @@ describe('relatedCreateSeedOf — a related New seeds the dependsOn fields from 
     });
     const scoped = { ...CONTRACT_FIELDS, opportunity: { ...CONTRACT_FIELDS.opportunity, lookupFilters: [{ field: 'region', operator: 'eq', value: { $record: 'region' } }] } };
     expect(derivedAddOf(scoped, 'opportunity', 'contract', { id: 'O-1', account: 'A-1' })).toBeUndefined();
+  });
+});
+
+/**
+ * objectstack#42846 — the relationship is `required`, so every saved child
+ * names a parent and the picker of unlinked children could only open empty (an
+ * account's Projects tab). No picker then: the one entry is New.
+ */
+describe('derivedAddOf — a required lookup relationship (objectstack#42846)', () => {
+  const fieldsWith = (over: Record<string, unknown>) => ({
+    ...CONTRACT_FIELDS,
+    opportunity: { type: 'lookup', reference: 'opportunity', label: 'Opportunity', ...over },
+  });
+  const unlinkedPicker = { picker: { object: 'contract', filter: [{ field: 'opportunity', operator: 'is_empty' }] } };
+
+  it.each([
+    ['unscoped', { required: true }],
+    ['scoped by dependsOn', { required: true, dependsOn: ['account'] }],
+  ] as const)('no picker: %s', (_label, over) => {
+    expect(derivedAddOf(fieldsWith(over), 'opportunity', 'contract', { id: 'O-1', account: 'A-1' })).toBeUndefined();
+  });
+
+  it.each([
+    ['not required', { required: false }],
+    ['required on some records only (requiredWhen)', { requiredWhen: { dialect: 'cel', source: "record.status == 'active'" } }],
+    ['required only where it is shown (visibleWhen)', { required: true, visibleWhen: { dialect: 'cel', source: "record.status == 'active'" } }],
+  ] as const)('control: a child without a parent can be saved, so the picker stays: %s', (_label, over) => {
+    expect(derivedAddOf(fieldsWith(over), 'opportunity', 'contract')).toEqual(unlinkedPicker);
+  });
+
+  const REQUIRED_SCHEMA = { ...CONTRACT_SCHEMA, fields: fieldsWith({ required: true }) };
+
+  it('the tab\'s entry is New: it opens the create form, and nothing reads the unlinked children', async () => {
+    const onNew = vi.fn();
+    const { dataSource } = renderTab({ id: 'O-1', account: 'A-1' }, { onNew, schema: REQUIRED_SCHEMA });
+    await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
+    expect(addButton()).toHaveTextContent('New');
+    fireEvent.click(addButton());
+    expect(onNew).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('record-picker-dialog')).toBeNull();
+    expect(pickerReads(dataSource)).toHaveLength(0);
+  });
+
+  it('a reader who may not create gets no entry at all', async () => {
+    renderTab({ id: 'O-1', account: 'A-1' }, { onNew: null, schema: REQUIRED_SCHEMA });
+    await waitFor(() => expect(screen.getByText('CTR-0001')).toBeInTheDocument());
+    expect(addButton()).toBeNull();
   });
 });

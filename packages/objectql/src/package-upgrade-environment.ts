@@ -38,7 +38,8 @@
  * - **The customer's access adjustments** (ADR-0168 D2, D4): the
  *   `object_extension` `sharingModel`, `position_extension` and
  *   `permission_extension` rows of each upgraded app's paired `.custom`
- *   package, each cell compared with the INCOMING version of the app and
+ *   package, each cell compared with the INCOMING version of the app, beside
+ *   the fields its objects carry from elsewhere (`fieldsBesideApp`), and
  *   classified by the one rule the access upgrade boot report reads after the
  *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The installed
  *   version is the previous side: it gives each cell's value before the
@@ -70,6 +71,7 @@ import {
   appAccessSideOf,
   blankAsNullColumns,
   classifyAccessUpgradeAdjustments,
+  fieldsBesideApp,
   readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
@@ -80,6 +82,7 @@ import {
   type AccessAdjustmentRegistry,
   type AppAccessSide,
   type BlankAsNullReach,
+  type FieldsBesideApp,
   type TemporalComparandKind,
 } from '@objectstack/core';
 import {
@@ -91,7 +94,7 @@ import {
   type PackageUpgradePlan,
   type PackageUpgradeSide,
 } from '@objectstack/metadata-core';
-import { FILE_REFERENCE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
+import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, isMaskedOnReadFieldType, isVirtualSearchField } from '@objectstack/spec/data';
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { METADATA_ARRAY_KEYS, registersManifestAsApp, resolveMetadataItemName } from './engine-top-level.js';
@@ -276,8 +279,6 @@ export interface PlanPackageUpgradeOptions {
 export const EDITED_KEYS_SHOWN = 20;
 
 const SYSTEM_READ = { context: { isSystem: true } } as const;
-/** Columns a seed names by a natural key that the write resolves to an id. */
-const REFERENCE_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail', 'user']);
 
 type Bag = Record<string, any>;
 const isBag = (value: unknown): value is Bag => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -440,7 +441,8 @@ function comparandsOf(definition: unknown): Comparands {
       isVirtualSearchField({ type } as Parameters<typeof isVirtualSearchField>[0])
       || isMaskedOnReadFieldType(type, object?.managedBy)
       || FILE_REFERENCE_TYPES.has(type)
-      || REFERENCE_TYPES.has(type)
+      // A seed names these by a natural key that the write resolves to an id.
+      || REFERENCE_VALUE_TYPES.has(type)
     ) skipped.add(name);
   }
   return { temporal, blankAsNull: blankAsNullColumns(object as Parameters<typeof blankAsNullColumns>[0]), skipped };
@@ -749,20 +751,23 @@ function readAccessAdjustments(
   incoming: unknown,
   options: PlanPackageUpgradeOptions,
 ): AccessAdjustmentFinding[] | null {
-  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  const registry = engine.registry as AccessAdjustmentRegistry | undefined;
   if (typeof registry?.listItems !== 'function') return null;
   const before = packageBodiesById(installed);
   const after = packageBodiesById(incoming);
   const sides = new Map<string, AppAccessSide | undefined>();
-  const sideOfBody = (key: string, body: unknown): AppAccessSide | undefined => {
-    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body));
+  const sideOfBody = (key: string, body: unknown, beside: () => FieldsBesideApp): AppAccessSide | undefined => {
+    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body, beside()));
     return sides.get(key);
   };
   try {
-    const rows = readAccessAdjustmentRows(registry, new Set([...before.keys(), ...after.keys()]));
+    const bases = new Set([...before.keys(), ...after.keys()]);
+    // The upgrade replaces every package of the artifact at once: the incoming side reads them all from it.
+    const incomingBodies = new Map([...bases].map((id) => [id, after.get(id)] as const));
+    const rows = readAccessAdjustmentRows(registry, bases);
     return classifyAccessUpgradeAdjustments(rows, {
-      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base)),
-      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest),
+      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base), () => fieldsBesideApp(registry, base, incomingBodies)),
+      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest, () => fieldsBesideApp(registry, base)),
     });
   } catch (error) {
     options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {

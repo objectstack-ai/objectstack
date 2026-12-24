@@ -63,6 +63,7 @@ import { MEMBER_OBJECT, MEMBER_PAGE_SIZE, MEMBER_POSITION_FIELD, memberRowsOf, t
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 
 function introOf(
@@ -221,6 +222,7 @@ export function PositionPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="position-page-title">
@@ -234,7 +236,7 @@ export function PositionPage(): React.ReactElement {
             </span>
           )}
           {showMore && (
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ms-auto flex items-center gap-1.5">
               {editable && (
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)} data-testid="position-edit">
                   {c('page.edit')}
@@ -244,7 +246,7 @@ export function PositionPage(): React.ReactElement {
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" variant="outline" data-testid="position-more">
                     {c('page.more')}
-                    <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                    <ChevronDown className="ms-1 h-3.5 w-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">

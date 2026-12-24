@@ -172,6 +172,7 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   free_plan: 'engine.agentRun.skip.freePlan',
   no_seat: 'engine.agentRun.skip.noSeat',
   budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  agent_credit_limit: 'engine.agentRun.skip.agentCreditLimit',
   agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   web_search_unavailable: 'engine.agentRun.skip.webSearchUnavailable',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',
@@ -370,7 +371,7 @@ export function AgentRunsPanel({
         {state.nextCursor && (
           <div>
             <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={state.loadingMore}>
-              {state.loadingMore && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+              {state.loadingMore && <Loader2 className="me-1 h-3 w-3 animate-spin" />}
               {tr('engine.agentRun.runs.loadMore', locale)}
             </Button>
           </div>

@@ -7,12 +7,16 @@
  *
  *   1. **the status view** — one row per declared `oauth2`
  *      `authorization_code` instance (other auth kinds are not listed), with
- *      this organization's connection status and the server's reason, and a
- *      `degraded` instance's reason beside the connection that caused it.
+ *      this organization's connection status.
  *   2. **connect** — the sign-in window opens on the click, is detached from
  *      the page, and is sent to the URL the begin leg answered; the URL is
  *      never rendered. The page re-reads the status until the connect lands,
- *      then closes the window and shows the new status.
+ *      then closes the window and shows the new status. A connect the server
+ *      stored and the vendor then refused ends the wait too, told from the
+ *      refusal a reconnect started on by `connectedAt` (objectstack#44436).
+ *      A stored connect is not called connected before the server has the
+ *      vendor's answer: until then the row says it is being checked, and that
+ *      ends with the answer or with a limit (objectstack#44597).
  *   3. **refusals** — a blocked window sends nothing; a refused begin closes
  *      the window and shows the server's words; a URL that is not http(s) is
  *      never navigated to.
@@ -31,11 +35,14 @@
  *   6. **who connected it** (objectstack#44277) — the stored user id is shown
  *      as the user's name; while the name is being read, when it cannot be
  *      told, and when nobody is recorded, the line says only when.
+ *   7. **what a reason says to a person** (objectstack#44354) — a first
+ *      connection draws no reason; every other one is a sentence that says
+ *      what to do, with the server's own text behind Details.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalizationProvider } from '@object-ui/i18n';
@@ -87,20 +94,20 @@ function answer(method: string, url: string, ...list: Answer[]) {
   answers.set(`${method} ${url}`, list);
 }
 
+/** The registry as the server answers it, with `name`'s instance in the given state. */
+function registry(name: string, degradedReason?: string) {
+  const connectors = [
+    { name: 'hubspot', label: 'HubSpot', type: 'api', origin: 'declarative', state: 'degraded', degradedReason: `reconnect required: ${REASON}`, actions: [] },
+    { name: 'notion', label: 'Notion', type: 'api', origin: 'declarative', state: 'ready', actions: [] },
+  ].map((c) => (c.name === name ? { ...c, state: degradedReason ? 'degraded' : 'ready', degradedReason } : c));
+  answer('GET', REGISTRY, { status: 200, body: envelope({ connectors, total: connectors.length }) });
+}
+
 beforeEach(() => {
   calls = [];
   answers = new Map();
   answer('GET', META, { status: 200, body: { type: 'connector', items: declared } });
-  answer('GET', REGISTRY, {
-    status: 200,
-    body: envelope({
-      connectors: [
-        { name: 'hubspot', label: 'HubSpot', type: 'api', origin: 'declarative', state: 'degraded', degradedReason: `reconnect required: ${REASON}`, actions: [] },
-        { name: 'notion', label: 'Notion', type: 'api', origin: 'declarative', state: 'ready', actions: [] },
-      ],
-      total: 2,
-    }),
-  });
+  registry('notion');
   answer('GET', door('hubspot'), { status: 200, body: envelope(state('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: '2026-10-30T08:00:00.000Z', connectedBy: ADA })) });
   answer('GET', door('notion'), { status: 200, body: envelope(state('notion')) });
   vi.stubGlobal(
@@ -150,17 +157,8 @@ describe('the status view', () => {
     expect(within(row('notion')).queryByRole('button', { name: 'Disconnect' })).toBeNull();
 
     expect(within(row('hubspot')).getByText('Reconnect required')).toBeInTheDocument();
-    expect(screen.getByTestId('connection-reason-hubspot')).toHaveTextContent(REASON);
     expect(await within(row('hubspot')).findByText(/by Ada Lovelace$/)).toBeInTheDocument();
     expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
-  });
-
-  it('a degraded instance shows the server\'s reason beside the connection that caused it', async () => {
-    renderPage();
-    const degraded = await screen.findByTestId('connection-degraded-hubspot');
-    expect(degraded).toHaveTextContent('Degraded');
-    expect(degraded).toHaveTextContent(`reconnect required: ${REASON}`);
-    expect(screen.queryByTestId('connection-degraded-notion')).toBeNull();
   });
 
   it('a refused status read shows the server\'s words and offers no action', async () => {
@@ -177,6 +175,109 @@ describe('the status view', () => {
     expect(await screen.findByText('Could not load connector connections.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('connector-connections-empty')).toBeInTheDocument();
+  });
+});
+
+describe('what a reason says to a person (objectstack#44354)', () => {
+  const NOT_CONNECTED = "connector instance 'notion' is not connected: an administrator connects it (POST /api/v1/automation/connectors/notion/connection), and the next dispatch uses that connection (ADR-0143 D4)";
+  const MISSING = "credential 'NOTION_SECRET' is not set. Set it under Setup → Integrations & Developer → Connector Credentials (PUT /api/v1/automation/connectors/credential-refs/NOTION_SECRET) or as the environment variable 'NOTION_SECRET'";
+  const OUTAGE = 'connect ECONNREFUSED 10.0.0.7:443';
+
+  /** One Notion row: whether its declaration names a credential, its registry reason, and its connection. */
+  const notion = (credentialRef: string | undefined, degradedReason: string | undefined, connection: Partial<ConnectorConnectionState> = {}) => {
+    answer('GET', META, { status: 200, body: { items: [{ ...declared[1], auth: { ...declared[1].auth, ...(credentialRef ? { credentialRef } : {}) } }] } });
+    answer('GET', REGISTRY, {
+      status: 200,
+      body: envelope({ connectors: [{ name: 'notion', state: degradedReason ? 'degraded' : 'ready', ...(degradedReason ? { degradedReason } : {}), actions: [] }] }),
+    });
+    answer('GET', door('notion'), { status: 200, body: envelope(state('notion', connection)) });
+  };
+  /** The row's text a person sees with every Details closed. */
+  const visible = () => {
+    const copy = row('notion').cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('details > :not(summary)').forEach((el) => el.remove());
+    return copy.textContent ?? '';
+  };
+  /** The server's text is in a closed Details, and nowhere else in the row. */
+  const behindDetails = (text: string) => {
+    const kept = within(row('notion')).getByText(text);
+    const details = kept.closest('details');
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute('open');
+    expect(details?.querySelector('summary')).toHaveTextContent('Details');
+    expect(visible()).not.toContain(text);
+  };
+
+  it('a first connection says only "Not connected" and Connect: no route, no decision number, no "Degraded"', async () => {
+    notion(undefined, NOT_CONNECTED);
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(within(row('notion')).getByText('Not connected')).toBeInTheDocument();
+    expect(within(row('notion')).getByRole('button', { name: 'Connect' })).toBeInTheDocument();
+    expect(row('notion').textContent).not.toMatch(/\/api\/|ADR-/);
+    expect(within(row('notion')).queryByText('Degraded')).toBeNull();
+    expect(row('notion').querySelector('details')).toBeNull();
+  });
+
+  it('an unconnected instance that names a credential says to check it first', async () => {
+    notion('NOTION_SECRET', MISSING);
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Before you connect, check that NOTION_SECRET is set in “Connector credentials”.');
+    expect(visible()).not.toMatch(/\/api\/|ADR-|Degraded/);
+    behindDetails(MISSING);
+  });
+
+  it('a connection that needs reconnecting says so once', async () => {
+    notion('NOTION_SECRET', REASON, { status: 'reconnect_required', statusReason: REASON });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('This connection stopped working: choose “Reconnect” and sign in to the vendor again.');
+    expect(visible()).not.toMatch(/Degraded|NOTION_SECRET/);
+    behindDetails(REASON);
+  });
+
+  it('a reconnect whose instance is degraded for another reason also names the credential to check', async () => {
+    notion('NOTION_SECRET', MISSING, { status: 'reconnect_required', statusReason: REASON });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('choose “Reconnect”');
+    expect(visible()).toContain('Before you connect, check that NOTION_SECRET is set in “Connector credentials”.');
+    behindDetails(REASON);
+    behindDetails(MISSING);
+  });
+
+  it('a connected instance that is degraded says what to check, or to wait and whom to ask', async () => {
+    notion('NOTION_SECRET', MISSING, { status: 'connected' });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Degraded');
+    expect(visible()).toContain('This connector isn\'t working right now: check NOTION_SECRET in “Connector credentials”, then refresh this page.');
+    behindDetails(MISSING);
+    cleanup();
+
+    notion(undefined, OUTAGE, { status: 'connected' });
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    expect(visible()).toContain('Degraded');
+    expect(visible()).toContain('This connector isn\'t working right now: refresh this page in a few minutes, and if nothing changes, show the details to whoever runs this server.');
+    behindDetails(OUTAGE);
+  });
+
+  it('a connect that just landed is not called broken by the registry state read before it', async () => {
+    notion(undefined, NOT_CONNECTED);
+    answer('GET', door('notion'),
+      { status: 200, body: envelope(state('notion')) },
+      { status: 200, body: envelope(state('notion', { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z' })) });
+    answer('POST', door('notion'), { status: 200, body: envelope({ connector: 'notion', organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect' }));
+    // The server's order: the connect is stored while the instance is still held, then the instance is live.
+    await screen.findByText('Checking connection…');
+    expect(visible()).not.toMatch(/Degraded|isn't working/);
+    notion(undefined, undefined, { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z' });
+    expect(await within(await screen.findByTestId('connection-row-notion')).findByText('Connected')).toBeInTheDocument();
+    expect(visible()).not.toMatch(/Degraded|isn't working/);
   });
 });
 
@@ -276,6 +377,295 @@ describe('connect', () => {
     fakeWindow!.closed = true;
     await waitFor(() => expect(within(row('notion')).getByRole('button', { name: 'Connect' })).toBeEnabled());
     expect(within(row('notion')).getByText('Not connected')).toBeInTheDocument();
+  });
+
+  describe('a connect the vendor refuses once it is stored (objectstack#44436)', () => {
+    const WAITING = 'Finish signing in in the window that opened.';
+    const AGAIN = 'This connection stopped working: choose “Reconnect” and sign in to the vendor again.';
+    /** What the server holds of `hubspot` before its Reconnect: the refusal the wait must not end on. */
+    const OLD = state('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: '2026-10-30T08:00:00.000Z' });
+    const NEW_AT = '2026-11-01T10:00:00.000Z';
+    const read = (over: ConnectorConnectionState) => ({ status: 200, body: envelope(over) });
+    const refused = (name: string) => state(name, { status: 'reconnect_required', statusReason: REASON, connectedAt: NEW_AT });
+
+    /** Click the row's connect button and wait until its sign-in is being waited for. */
+    const begin = async (name: string, button: string) => {
+      answer('POST', door(name), { status: 200, body: envelope({ connector: name, organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+      renderPage();
+      await screen.findByTestId(`connection-row-${name}`);
+      fireEvent.click(within(row(name)).getByRole('button', { name: button }));
+      await within(row(name)).findByText(WAITING);
+    };
+    /** The wait outlives several more reads of the same answer. */
+    const keepsWaiting = async (name: string) => {
+      const before = sent('GET', door(name)).length;
+      await waitFor(() => expect(sent('GET', door(name)).length).toBeGreaterThan(before + 3));
+      expect(within(row(name)).getByText(WAITING)).toBeInTheDocument();
+      expect(fakeWindow!.close).not.toHaveBeenCalled();
+    };
+    const endedRefused = async (name: string) => {
+      await waitFor(() => expect(within(row(name)).queryByText(WAITING)).toBeNull());
+      expect(within(row(name)).getByText('Reconnect required')).toBeInTheDocument();
+      expect(within(row(name)).getByText(AGAIN)).toBeInTheDocument();
+      expect(within(row(name)).getByText(REASON).closest('details')).not.toHaveAttribute('open');
+      expect(within(row(name)).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+      expect(fakeWindow!.close).toHaveBeenCalled();
+      expect(screen.queryByText(`Connected ${name}.`)).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    };
+
+    it('a first connect: the wait ends, and the row says to reconnect', async () => {
+      await begin('notion', 'Connect');
+      answer('GET', door('notion'), read(refused('notion')));
+      await endedRefused('notion');
+    });
+
+    it('the other rows can be connected again at once', async () => {
+      await begin('notion', 'Connect');
+      expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+      answer('GET', door('notion'), read(refused('notion')));
+      await waitFor(() => expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeEnabled());
+
+      answer('POST', door('hubspot'), { status: 200, body: envelope({ connector: 'hubspot', organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+      fireEvent.click(within(row('hubspot')).getByRole('button', { name: 'Reconnect' }));
+      await waitFor(() => expect(sent('POST', door('hubspot'))).toHaveLength(1));
+    });
+
+    it('a reconnect keeps waiting on the old refusal, then lands', async () => {
+      answer('GET', door('hubspot'), read(OLD));
+      await begin('hubspot', 'Reconnect');
+      await keepsWaiting('hubspot');
+      registry('hubspot');
+      answer('GET', door('hubspot'), read(state('hubspot', { status: 'connected', connectedAt: NEW_AT })));
+      expect(await screen.findByText('Connected hubspot.')).toBeInTheDocument();
+      expect(within(row('hubspot')).getByText('Connected')).toBeInTheDocument();
+      expect(fakeWindow!.close).toHaveBeenCalled();
+    });
+
+    it('a reconnect keeps waiting on the old refusal, then is refused again', async () => {
+      answer('GET', door('hubspot'), read(OLD));
+      await begin('hubspot', 'Reconnect');
+      await keepsWaiting('hubspot');
+      answer('GET', door('hubspot'), read(refused('hubspot')));
+      await endedRefused('hubspot');
+    });
+  });
+});
+
+describe('a stored connect whose vendor has not answered yet (objectstack#44597)', () => {
+  const WAITING = 'Finish signing in in the window that opened.';
+  const CHECKING = 'Checking connection…';
+  const HELD = "connector instance 'notion' is not connected for any organization";
+  const OUTAGE = "connector instance 'notion': its MCP server did not answer";
+  const OLD_AT = '2026-10-30T08:00:00.000Z';
+  const NEW_AT = '2026-11-01T10:00:00.000Z';
+  const stored = (name: string, over: Partial<ConnectorConnectionState> = {}) =>
+    answer('GET', door(name), { status: 200, body: envelope(state(name, { status: 'connected', connectedAt: NEW_AT, ...over })) });
+  const refuse = (name: string) => stored(name, { status: 'reconnect_required', statusReason: REASON });
+  const begins = (name: string) =>
+    answer('POST', door(name), { status: 200, body: envelope({ connector: name, organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+
+  /** Connect the row and store it, with the server still asking the vendor. */
+  const connectAndStore = async (name: string, button = 'Connect') => {
+    begins(name);
+    const page = renderPage();
+    await screen.findByTestId(`connection-row-${name}`);
+    fireEvent.click(within(row(name)).getByRole('button', { name: button }));
+    await within(row(name)).findByText(WAITING);
+    stored(name);
+    await within(row(name)).findByText(CHECKING);
+    return page;
+  };
+  /** The page outlives several more asks without an answer, saying only that it is checking. */
+  const keepsChecking = async (name: string) => {
+    const before = sent('GET', door(name)).length;
+    await waitFor(() => expect(sent('GET', door(name)).length).toBeGreaterThan(before + 3));
+    expect(within(row(name)).getByText(CHECKING)).toBeInTheDocument();
+    expect(row(name)).not.toHaveTextContent(/Connected|Reconnect|Degraded/);
+    expect(screen.queryByText(`Connected ${name}.`)).toBeNull();
+  };
+  const saysReconnect = async (name: string) => {
+    expect(await within(row(name)).findByText('Reconnect required')).toBeInTheDocument();
+    expect(within(row(name)).queryByText(CHECKING)).toBeNull();
+    expect(within(row(name)).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+    expect(screen.queryByText(`Connected ${name}.`)).toBeNull();
+  };
+  /** The page's own poll timers still running: `pollMs` is the only 10 ms interval here. */
+  const pollTimers = () => {
+    const set = vi.spyOn(globalThis, 'setInterval');
+    const clear = vi.spyOn(globalThis, 'clearInterval');
+    return () => {
+      const cleared = new Set(clear.mock.calls.map(([id]) => id));
+      const own = set.mock.results.filter((_, i) => set.mock.calls[i][1] === 10).map((r) => r.value);
+      expect(own.length).toBeGreaterThan(0);
+      return own.filter((id) => !cleared.has(id)).length;
+    };
+  };
+
+  beforeEach(() => registry('notion', HELD));
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says only that it is checking; the window is closed and the other rows can be connected', async () => {
+    await connectAndStore('notion');
+    expect(fakeWindow!.close).toHaveBeenCalled();
+    expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+    await keepsChecking('notion');
+  });
+
+  it('refused shortly after it was stored: the row says to reconnect, with no refresh and no success notice', async () => {
+    await connectAndStore('notion');
+    await keepsChecking('notion');
+    refuse('notion');
+    await saysReconnect('notion');
+  });
+
+  it('refused between the two reads of one ask: the registry has moved, the connection says why', async () => {
+    await connectAndStore('notion');
+    registry('notion', REASON);
+    const [moved] = answers.get(`GET ${REGISTRY}`)!;
+    // The refusal lands while the registry answers: only a connection read after it can say so.
+    answer('GET', REGISTRY, { status: 200, get body() { refuse('notion'); return moved.body; } });
+    await saysReconnect('notion');
+  });
+
+  it('accepted: "Connected" and the notice come with the first ask that reads the instance live', async () => {
+    await connectAndStore('notion');
+    registry('notion');
+    expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
+    expect(within(row('notion')).getByText('Connected')).toBeInTheDocument();
+    expect(within(row('notion')).queryByText(CHECKING)).toBeNull();
+  });
+
+  it('accepted before the first ask: no poll goes by between the stored read and "Connected"', async () => {
+    begins('notion');
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    fireEvent.click(within(row('notion')).getByRole('button', { name: 'Connect' }));
+    await within(row('notion')).findByText(WAITING);
+    registry('notion');
+    const reads = sent('GET', REGISTRY).length;
+    stored('notion');
+    expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
+    expect(sent('GET', REGISTRY)).toHaveLength(reads + 1);
+  });
+
+  describe('a poll between the answer that ends a wait or a check and React\'s clean-up sends no read', () => {
+    /** The page's own polls, run by hand: no clock drives them, so the machine's speed cannot. */
+    const manualPolls = () => {
+      const polls = new Map<unknown, () => void>();
+      const { setInterval: realSet, clearInterval: realClear } = globalThis;
+      vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+        if (ms !== 10) return realSet(fn, ms);
+        const id = { poll: fn };
+        polls.set(id, fn);
+        return id;
+      }) as never);
+      vi.spyOn(globalThis, 'clearInterval').mockImplementation(((id: never) => {
+        if (!polls.delete(id)) realClear(id);
+      }) as never);
+      return () => {
+        expect(polls.size).toBe(1);
+        polls.forEach((fn) => fn());
+      };
+    };
+    /** Poll twice, the second time after the first one's answer, while `act` holds React's render and clean-up back. Answers the reads of `url` it took. */
+    const readsOfTwoPolls = (poll: () => void, url: string) => act(async () => {
+      const before = sent('GET', url).length;
+      for (let polled = 0; polled < 2; polled += 1) {
+        poll();
+        // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields one macrotask: the stubbed doors answer in microtasks, all over by then
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+      }
+      return sent('GET', url).length - before;
+    });
+
+    it('two polls read twice while the answer is open, and once when the first answer ends it', async () => {
+      const poll = manualPolls();
+      begins('notion');
+      renderPage();
+      await screen.findByTestId('connection-row-notion');
+      fireEvent.click(within(row('notion')).getByRole('button', { name: 'Connect' }));
+      await within(row('notion')).findByText(WAITING);
+
+      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(2);
+      stored('notion');
+      expect(await readsOfTwoPolls(poll, door('notion'))).toBe(1);
+
+      await within(row('notion')).findByText(CHECKING);
+      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(2);
+      registry('notion');
+      expect(await readsOfTwoPolls(poll, REGISTRY)).toBe(1);
+      expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
+    });
+  });
+
+  it('a reconnect after a refusal is not judged by the old one: checking, then refused again', async () => {
+    stored('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: OLD_AT });
+    await connectAndStore('hubspot', 'Reconnect');
+    await keepsChecking('hubspot');
+    refuse('hubspot');
+    await saysReconnect('hubspot');
+  });
+
+  it('a reconnect of a connection that works: the instance stays live, and the row says "Connected" at once', async () => {
+    registry('notion');
+    stored('notion', { connectedAt: OLD_AT });
+    begins('notion');
+    renderPage();
+    await screen.findByTestId('connection-row-notion');
+    fireEvent.click(within(row('notion')).getByRole('button', { name: 'Reconnect' }));
+    await within(row('notion')).findByText(WAITING);
+    expect(screen.queryByText('Connected notion.')).toBeNull();
+    stored('notion');
+    expect(await screen.findByText('Connected notion.')).toBeInTheDocument();
+  });
+
+  it('a vendor that cannot be reached ends the check: "Connected" beside why it does not work, and no success notice', async () => {
+    await connectAndStore('notion');
+    registry('notion', OUTAGE);
+    expect(await within(row('notion')).findByText('Degraded')).toBeInTheDocument();
+    expect(within(row('notion')).getByText('Connected')).toBeInTheDocument();
+    expect(within(row('notion')).getByText(OUTAGE)).toBeInTheDocument();
+    expect(within(row('notion')).queryByText(CHECKING)).toBeNull();
+    expect(screen.queryByText('Connected notion.')).toBeNull();
+  });
+
+  it('an instance degraded for the same reason before and after does not check for ever', async () => {
+    await connectAndStore('notion');
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 80_000);
+    await keepsChecking('notion');
+    clock.mockReturnValue(now + 91_000);
+    expect(await within(row('notion')).findByText('Degraded')).toBeInTheDocument();
+    expect(within(row('notion')).getByText('Connected')).toBeInTheDocument();
+    expect(within(row('notion')).getByText(HELD)).toBeInTheDocument();
+    expect(screen.queryByText('Connected notion.')).toBeNull();
+  });
+
+  it('a second connect beside a check: each ends on its own answer, and no timer is left', async () => {
+    const running = pollTimers();
+    await connectAndStore('notion');
+    fakeWindow!.closed = false;
+    begins('hubspot');
+    fireEvent.click(within(row('hubspot')).getByRole('button', { name: 'Reconnect' }));
+    await within(row('hubspot')).findByText(WAITING);
+    expect(within(row('notion')).getByText(CHECKING)).toBeInTheDocument();
+    refuse('notion');
+    expect(await within(row('notion')).findByText('Reconnect required')).toBeInTheDocument();
+    expect(screen.queryByText('Connected notion.')).toBeNull();
+    expect(within(row('hubspot')).getByText(WAITING)).toBeInTheDocument();
+    registry('hubspot');
+    stored('hubspot');
+    expect(await screen.findByText('Connected hubspot.')).toBeInTheDocument();
+    await waitFor(() => expect(running()).toBe(0));
+  });
+
+  it('leaving the page during the check leaves no timer', async () => {
+    const running = pollTimers();
+    const { unmount } = await connectAndStore('notion');
+    expect(running()).toBe(1);
+    unmount();
+    expect(running()).toBe(0);
   });
 });
 

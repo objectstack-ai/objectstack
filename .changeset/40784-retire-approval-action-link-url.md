@@ -14,6 +14,6 @@ Skills-docs: none — no published skill or docs page names the method
 
 **BREAKING** for host code that calls the method. No metadata changes.
 
-- FROM `ApprovalService.actionLinkUrl` TO the address written out in your own code, where `origin` is your deployment's public address, or empty for a relative link: `${origin}/api/v1/approvals/act?token=${encodeURIComponent(rawToken)}`
+- FROM `ApprovalService.actionLinkUrl` TO the address written out in your own code, where `origin` is your deployment's public address without a trailing slash (the method trimmed one), or empty for a relative link: `${origin}/api/v1/approvals/act?token=${encodeURIComponent(rawToken)}`
 
 As before, never store such a link: whoever holds it can decide as that approver until it is used or expires.

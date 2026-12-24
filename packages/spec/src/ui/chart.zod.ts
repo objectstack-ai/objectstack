@@ -217,7 +217,7 @@ export const ChartAxisSchema = lazySchema(() => strictObject(
     title: I18nLabelSchema.optional().describe('Axis display title'),
 
     /** Value formatting (d3-format or similar) */
-    format: z.string().optional().describe('Value format string (e.g., "$0,0.00")'),
+    format: z.string().optional().describe('Value format string (e.g., "$0,0.00"). Decimals in brackets show only when the value has them: "0,0.[00]" draws none to two.'),
 
     /** Axis scale settings */
     min: z.number().optional().describe('Minimum value'),
@@ -497,12 +497,24 @@ export const ChartDrillDownSchema = lazySchema(() => strictObject(
      * exposes `category` (the raw grouped value), `categoryLabel` (its display
      * label), `series` and `value`.
      *
+     * On a dataset chart split by a second dimension, `series` is the raw
+     * grouped value of that second dimension, as `category` is of the first,
+     * and `seriesLabel` is its display label. On any other chart `series` is
+     * the clicked series' key.
+     *
+     * A click can name a category and no series: beside the bars of a split
+     * chart, or on a funnel stage. On a split chart, a `filter` that reads
+     * `${event.series}` then opens nothing, because without that condition the
+     * list would be wider than the author asked for.
+     *
      * OMIT IT for the common case: with no `filter` the drill derives one from
      * the chart's own grouping (`aggregate.groupBy`, else the x-axis field)
-     * equal to the clicked category, which is what a segment click means.
+     * equal to the clicked category, which is what a segment click means. On a
+     * dataset chart split by a second dimension the derived filter is the
+     * clicked category AND the clicked series.
      */
     filter: z.record(z.string(), z.unknown()).optional()
-      .describe('Filter for the drilled list; values support ${event.*}. Omit to derive it from the clicked category'),
+      .describe('Filter for the drilled list; values support ${event.*}. Omit to derive it from the clicked category, and on a chart split by a second dimension from the clicked series too; there `event.series` is the stored value of that second grouping'),
 
     /**
      * Drawer/dialog heading. Supports `${event.*}` interpolation

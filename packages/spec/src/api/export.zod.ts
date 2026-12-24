@@ -292,9 +292,10 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'Validate + coerce every row without persisting. The verdict is the engine\'s own write-path ' +
       'validation, with one boundary an author should know: a preview runs NO automations. Hooks never ' +
       'fire in a dry run — a preview that executed user-authored side effects (mail, outbound ' +
-      'calls, writes to other objects) would be the retired `validateOnly` defect in a new spelling. So a ' +
-      'dry run with `runAutomations: true` can report `required` for a field a `beforeInsert` hook would ' +
-      'populate during the real import; for hook-derived fields the real write is authoritative.',
+      'calls, writes to other objects) would be the retired `validateOnly` defect in a new spelling. So with ' +
+      '`runAutomations: true`, on an object with a `beforeInsert` / `beforeUpdate` hook the app declares, a blank ' +
+      'the hook may fill is not refused: the row is `ok`, and its `warnings` name the field. A blank only a hook ' +
+      'registered in code would fill is still refused. For hook-derived fields the real write is authoritative.',
     ),
   writeMode: ImportWriteMode.default('insert')
     .describe('insert / update / upsert semantics'),
@@ -451,11 +452,15 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + 'error only.',
   ),
   warnings: z.array(ValidateDataIssueSchema).optional().describe(
-    'Findings this deployment ADMITS rather than rejects, copied verbatim from the validate verdict\'s row '
-    + '`warnings`: ADR-0104 value shapes under a warn-first posture, then the hits of advisory validation rules '
+    'Findings that do not refuse the row, copied verbatim from the validate verdict\'s row '
+    + '`warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still '
+    + 'fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row '
+    + 'if the field stays blank), then the hits of advisory validation rules '
     + '(`severity: \'warning\'` or `\'info\'`, each naming its `rule` and `severity`). Set only on a dry-run row '
-    + 'the verdict accepted: the row is `ok` because the write would store it. A committed row does not carry '
-    + 'it: the import does not copy a write answer\'s `warnings` onto the row.',
+    + 'the verdict accepted: the write would store the row, except that a row with a blank named here is stored '
+    + 'only if the app fills that blank with a value the write accepts. A committed row does not carry '
+    + 'it: the import does not copy a write answer\'s `warnings` onto the row. In an async job\'s `results`, an '
+    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample.',
   ),
   droppedFields: z.array(DroppedFieldsEventSchema).optional().describe(
     'Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per '

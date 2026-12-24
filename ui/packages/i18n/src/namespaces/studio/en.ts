@@ -742,6 +742,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowNode.cadenceEveryDays': 'Every {n} d',
   'engine.inspector.flowNode.cadenceOnce': 'Once, at {at}',
   'engine.inspector.flowNode.cadenceReadOnly': 'This flow runs on an interval or at a set time, not on a cron. The designer edits cron schedules only, so this schedule is shown as stored and kept unchanged.',
+  // objectstack#43807 — the screen's "Stop for the user to confirm" help where unset does not stop.
+  'engine.inspector.flowNode.screenStopOwnHelp': 'A screen with fields, or an object form, stops by itself. On a screen with fields, tick to stop even when the caller already supplied every answer, or untick to skip the screen; an object form always stops.',
+  'engine.inspector.flowNode.screenStopUnattendedHelp': 'Off by default here: this flow starts without a person (a record change, a schedule or a webhook), so a text-only page is skipped. Tick it and every run waits on this page until someone continues it.',
+  'engine.inspector.flowNode.screenStopEmptyHelp': 'This page has no fields, title or text, so it is skipped. Tick it to stop here anyway.',
   'engine.inspector.flowNode.noConfig': 'No configuration needed for this node type.',
   'engine.inspector.flowNode.nestedIdHint': 'A node inside a container region keeps its id here — rename it in the container’s Advanced JSON.',
   // objectui#10748 — the nested-node breadcrumb's accessible name, and the
@@ -861,6 +865,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',
   'engine.inspector.pageBlock.type': 'Type',
+  'engine.inspector.pageBlock.typeNearMiss': 'No block has this name. Did you mean {name}?',
   'engine.inspector.pageBlock.id': 'ID',
   'engine.inspector.pageBlock.className': 'Class names',
   'engine.inspector.pageBlock.visibleWhen': 'Visible when (CEL)',
@@ -1700,6 +1705,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': 'This node sends email: the address in this field must belong to a user, or the run fails. To mail the address itself, use the Email field type.',
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
+  'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
+  'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': 'This package',
   'engine.inspector.objectPicker.groupOther': 'Other objects',
@@ -2366,7 +2374,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.census.visibility': "{count} object(s) return to the app's default visibility:",
   'engine.packages.detail.census.widenings': '{count} widening(s) are taken back.',
   'engine.packages.detail.census.afterDisable': 'Enabling the package again restores them all.',
-  'engine.packages.detail.census.afterDelete': 'Deleted adjustments do not come back unless you exported the package first.',
+  'engine.packages.detail.census.afterDelete': 'Deleted adjustments cannot be restored.',
   'engine.packages.detail.census.references': '{count} other place(s) name a permission set of "{app}". Once "{app}" is uninstalled, they grant nothing:',
   'engine.packages.detail.census.acknowledgeDisable': 'I understand that these tightenings stop applying and access returns to the app defaults.',
   'engine.packages.detail.census.acknowledgeDelete': 'I understand that these tightenings are removed and access returns to the app defaults.',
@@ -2608,6 +2616,15 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
+  'engine.externalDatasource.scope.title': 'Whose data is this?',
+  'engine.externalDatasource.scope.intro':
+    "This deployment keeps each organization's data apart. Say who may see these rows; the import cannot go on without it.",
+  'engine.externalDatasource.scope.shared': 'Shared: every organization sees all rows',
+  'engine.externalDatasource.scope.sharedOwnColumn':
+    'These tables have their own organization column: {tables}. Shared lets every organization see all their rows.',
+  'engine.externalDatasource.scope.byColumn': 'Separate: each row belongs to one organization',
+  'engine.externalDatasource.scope.columnLabel': 'Column that holds the organization ID',
+  'engine.externalDatasource.scope.columnEveryTable': 'Every selected table must have this column.',
   'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',
@@ -3632,6 +3649,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.skip.freePlan': 'the free plan does not run agents in the background',
   'engine.agentRun.skip.noSeat': 'the AI service account has no seat',
   'engine.agentRun.skip.budgetExhausted': 'the AI budget is used up',
+  'engine.agentRun.skip.agentCreditLimit': 'this agent reached its monthly credit limit',
   'engine.agentRun.skip.agentRunCap': 'this agent reached its limit of background runs for now',
   'engine.agentRun.skip.webSearchUnavailable': 'this agent uses web search, which is not available for this run',
   'engine.agentRun.skip.checkUnavailable': 'a check before the run could not be read, so nothing ran',
@@ -3988,6 +4006,8 @@ const STUDIO_EN: Record<string, string> = {
     "Since the 9.0 single-form cutover a report renders its dataset's measures (values) grouped by dimensions (rows). Choose a Dataset in the right panel to start designing.",
   'engine.pagePreview.interfaceFailed':
     "The interface page references a source object/view that isn't available.",
+  'engine.pagePreview.noSource': 'No data source yet',
+  'engine.pagePreview.noSourceHint': 'Choose an object under “Source” in the page properties, and its list of records shows here.',
   'engine.pagePreview.schemaFailed':
     "The Page schema is incomplete or references a component that hasn't been registered yet.",
   'engine.pagePreview.previewRecord': 'Preview record',
@@ -4182,7 +4202,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.held.pairActionRename': 'the action {name} keeps the name it was created with',
   'engine.studio.held.line': 'Not saved yet: {clause}. Your changes are kept here and saved once it is filled in.',
   'engine.studio.held.publish': 'Not published: {clause}, so that change is not saved yet. Finish it, then publish.',
-  'engine.studio.held.inputHint': 'Required. Changes are saved once this has a value.',
+  'engine.studio.held.inputHint': 'Required. Nothing is saved until this has a value.',
   'engine.studio.unpublishedDraft': 'Unpublished draft',
   // objectui#12725 — the item header's draft line: this item has a pending
   // draft, and {count} is the package's pending count (the Changes badge's).
@@ -4320,6 +4340,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
   'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
@@ -4619,7 +4640,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.object': 'Object',
   'engine.studio.interfaces.newDataset.needsObject': 'Choose the object this dataset reads.',
   'engine.studio.interfaces.newDataset.groupBy': 'Group by',
-  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields.',
+  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields. A date is grouped by month.',
   'engine.studio.interfaces.newDataset.totals': 'Totals',
   'engine.studio.interfaces.newDataset.totalsHint':
     'Each number field picked here is summed. Every dataset also counts its records.',
@@ -5887,7 +5908,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.descriptionNoTarget': 'Pick existing records and this agent runs once on each, writing its answer to the record. Up to {max} at a time.',
   'engine.agentBatch.pick': 'Pick records',
   'engine.agentBatch.pickTitle': 'Pick {object} records to run on',
-  'engine.agentBatch.nameShared': 'another package also has an agent named “{name}”, and a batch cannot tell the two apart yet',
   'engine.agentBatch.blocked': 'Records cannot be picked now: {reason}.',
   'engine.agentBatch.tooMany': 'You picked {count} records. One batch takes at most {max}: open the list again and clear some.',
   'engine.agentBatch.unreadable': 'The batches could not be read. {message}',
@@ -5933,6 +5953,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.refusal.noWriteBack': 'the published version does not say where to write its answer',
   'engine.agentBatch.refusal.objectMismatch': 'the published version now writes to another object; reload the page and pick again',
   'engine.agentBatch.refusal.batchRunning': 'another batch of this agent is still running',
+  'engine.agentBatch.refusal.otherPackageRunning': 'the agent named “{name}” in another package is running a batch, and the two take turns. Try again when it has finished',
   'engine.agentBatch.reason.agentChanged': 'the agent changed after the batch started',
   'engine.agentBatch.reason.expired': 'the batch ran out of time',
   'engine.agentBatch.status.running': 'Running',

@@ -2039,6 +2039,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "Description du widget"
       },
+      "widgets.emptyState": {
+        label: "État vide",
+        helpText: "Ce qu’affiche une liste ou un graphique sans aucune ligne : un titre, un message, une icône et un lien. Laissez vide pour garder le texte standard. Un widget qui affiche un seul nombre ne l’accepte pas."
+      },
       "widgets.type": {
         label: "Type de visualisation"
       },
@@ -2969,6 +2973,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Décroissant"
         }
       },
+      hideZeroRows: {
+        label: "Masquer les lignes à zéro",
+        helpText: "Omet les lignes dont tous les nombres sont à 0. Les totaux ne changent pas."
+      },
       drilldown: {
         label: "Exploration",
         helpText: "Cliquer sur une ligne/cellule agrégée pour ouvrir les enregistrements sous-jacents"
@@ -3007,6 +3015,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Ordre"
+      },
+      "blocks.hideZeroRows": {
+        label: "Masquer les lignes à zéro",
+        helpText: "Omet les lignes de ce bloc dont tous les nombres sont à 0. Les totaux ne changent pas."
       },
       runtimeFilter: {
         label: "Filtre d’exécution",

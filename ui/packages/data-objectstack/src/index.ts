@@ -111,6 +111,7 @@ import { getSharedDiscovery } from './sharedDiscovery';
 import {
   ENVIRONMENT_START_BUDGET_MS,
   isResendableRead,
+  signalOf,
   startingAnswerOf,
   waitFor,
   type StartingAnswer,
@@ -4131,8 +4132,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * caller, whose form says the save was not executed. With
    * `autoReconnect: false` nothing is resent, and before the first successful
    * {@link connect} its discovery read has its own retries.
+   *
+   * Public for a host whose own requests go to the same server past this
+   * adapter (the console's metadata clients, objectstack#44285): `transport` is
+   * the host's authenticated fetch, called with `input` and `init` as given. It
+   * brings its own headers; the adapter adds none. Before the first successful
+   * {@link connect} a host's request is sent once, a read too, and moves no
+   * state.
    */
-  private async sendRequest(
+  async sendRequest(
     transport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
     input: RequestInfo | URL,
     init?: RequestInit,
@@ -4160,7 +4168,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         if (!this.environmentStartFailure && this.connectionState !== 'waking') {
           this.setConnectionState('waking');
         }
-        await waitFor(starting.retryAfterMs, init?.signal);
+        await waitFor(starting.retryAfterMs, signalOf(input, init));
       }
     } finally {
       if (waiting) {
@@ -6162,8 +6170,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * GET `/api/v1/data/:object/export` with the given query, or POST that query
    * as a JSON body when it is too long for an address, and answer the body as a
-   * Blob. A failure throws an `Error` that carries the server's `status`
-   * and its ADR-0112 `code`. The one request path {@link exportDownload} and
+   * Blob. A failure throws an `Error` that carries the server's `status`, its
+   * ADR-0112 `code` and the `column` it names. The one request path {@link exportDownload} and
    * {@link downloadImportTemplate} share.
    */
   private async fetchExportBlob(
@@ -6190,6 +6198,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const err = new Error(envelope.message ?? res.statusText) as any;
       err.status = res.status;
       err.code = envelope.code;
+      // The column an export was refused for, when it was one: beside the code
+      // in a permission or exposure refusal, in `details` in an `INVALID_FIELD`.
+      const column = errorBody?.column ?? errorBody?.error?.details?.column;
+      if (typeof column === 'string') err.column = column;
       Object.assign(err, envelope.retry);
       throw err;
     }
@@ -8235,6 +8247,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     /** Raw grouped values per row (aligned to `rows` by index) for drill filters. */
     drillRawRows?: Array<Record<string, unknown>>;
     /**
+     * The same for `totals`: entry `[i][j]` holds the stored values behind
+     * `totals[i].rows[j]`. A grouped layout looks its totals up by these, so
+     * without them two records of one name cannot keep a total each.
+     */
+    drillRawTotals?: Array<Array<Record<string, unknown>>>;
+    /**
      * Half-open date-range drill scope per row (framework#1752), aligned to
      * `rows` by index: dimension NAME → the field and `[gte, lt)` bounds of that
      * row's time bucket. The RANGE companion to `drillRawRows`, which handles
@@ -8317,6 +8335,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         ? ((data as any).dimensionFields as Record<string, string>)
         : undefined;
     const drillRawRows = Array.isArray((data as any)?.drillRawRows) ? (data as any).drillRawRows : undefined;
+    const drillRawTotals = Array.isArray((data as any)?.drillRawTotals) ? (data as any).drillRawTotals : undefined;
     // framework#1752 — the date-range sidecar. Dropping it here (objectui#3813)
     // made date-bucket drill-through impossible through the only real adapter:
     // a widget grouped ONLY by a date dimension gets no `dimensionFields` (the
@@ -8333,7 +8352,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, drillScopes, totals };
   }
 
   /**

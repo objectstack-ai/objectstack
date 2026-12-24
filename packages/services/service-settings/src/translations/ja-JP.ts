@@ -463,7 +463,6 @@ export const jaJP: PlatformTranslationData = {
         titles: { title: '会話タイトル', description: '新しい会話に短い要約タイトルを自動生成します。' },
         defaults: { title: '生成のデフォルト値',
           description: 'エージェントまたはチャットリクエストが独自の値を指定しない場合に適用されます。' },
-        observability: { title: '可観測性' },
         embedder: { title: 'Embedder',
           description:
             'ナレッジソースと RAG が使用するテキスト → ベクトルプロバイダー。' +
@@ -521,14 +520,11 @@ export const jaJP: PlatformTranslationData = {
         title_generation_enabled: { label: '会話タイトルを自動要約', help: 'オンにすると、アシスタントの最初の返信の後に LLM へ短いタイトルの生成を依頼します。トークンを節約するにはオフにします。タイトルを空のままにすると、ユーザーが会話に手動で名前を付けられます。' },
         title_max_length: { label: 'タイトルの最大長（文字）', help: '生成タイトルの上限。超過分はサーバー側で切り詰められます。' },
         temperature: { label: 'Temperature',
-          help: '0 = 決定的、2 = 非常に創造的。' },
+          help: '0 = 決定的、2 = 非常に創造的。この値を変更するまで、組み込みのアシスタントは 0.2 を使います。独自の Temperature を持つエージェントやリクエストは、その値のままです。回答の前に推論するモデルを中心に、この設定を無視するモデルもあります。' },
         max_tokens: { label: '最大出力トークン数',
-          help: 'レスポンスごとに生成されるトークンの上限。' },
-        request_timeout_ms: { label: 'リクエストタイムアウト (ms)' },
-        trace_enabled: { label: 'トレースを記録',
-          help: 'AI へのリクエストとその応答を記録し、問題が起きたときに会話を確認・再生できるようにします。' },
-        log_prompts: { label: '完全なプロンプトを記録',
-          help: 'メタデータだけでなくレンダリングされたプロンプトをトレース行に含めます。' },
+          help: 'モデルが 1 回の呼び出しで出力できるトークン数の上限です。思考に使う分も含みます。小さくしすぎると回答が途中で切れます。空欄の場合はモデル自身の上限を使います。独自の上限を持つエージェントやリクエストは、その値のままです。' },
+        request_timeout_ms: { label: 'リクエストタイムアウト (ms)',
+          help: 'モデルの 1 回の呼び出しを待つ最長時間です。超えると停止します。1 つの回答で複数回呼び出すことがあります。空欄の場合は AI サービス自身の制限時間を使います。' },
         default_model: { label: '既定のモデル', help: '既定のプロバイダーのモデルのいずれか。空欄の場合はその最初のモデルを使います。' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -590,10 +586,6 @@ export const jaJP: PlatformTranslationData = {
         test_openrouter: { label: '接続テスト' },
         test_embedder: { label: 'Embedder をテスト' },
         reset: { label: '環境変数のデフォルトにリセット' },
-      },
-      banners: {
-        log_prompts_warning: { title: 'PII 漏えいの可能性',
-          text: 'PII が漏えいする可能性があります。規制環境では無効にしてください。' },
       },
     },
 
