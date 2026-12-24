@@ -1046,6 +1046,11 @@ const de = {
     readOnly: {
       short: "Schreibgeschützt",
     },
+    synced: {
+      title: 'Aus einem anderen System synchronisiert',
+      body: 'Diese Datensätze schreibt eine Synchronisierung, daher sind sie hier schreibgeschützt. Ändern Sie sie im Quellsystem; die nächste Synchronisierung übernimmt die Änderung.',
+      note: 'Aus einem anderen System, hier schreibgeschützt. Dort ändern',
+    },
     systemWritable: {
       short: "Integriert · bearbeitbar",
       title: "Plattformdefiniert, für Admins beschreibbar",

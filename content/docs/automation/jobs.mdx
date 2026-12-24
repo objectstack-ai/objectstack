@@ -641,7 +641,10 @@ export const OrdersPullJob = defineJob({
 ## Adding a pull job to a running system
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
-as can the [mapping](#pulling-a-mapping) it names:
+as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
+external data** makes the external object, the synced object, the mapping and the
+job for one table of a connected database, publishes them and starts the first
+copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \

@@ -1372,6 +1372,11 @@ const en = {
     readOnly: {
       short: 'Read-only',
     },
+    synced: {
+      title: 'Synced from another system',
+      body: 'A sync writes these records, so they are read-only here. Change them in the source system; the next sync brings the change over.',
+      note: 'Synced from another system, read-only here. Edit it there',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',

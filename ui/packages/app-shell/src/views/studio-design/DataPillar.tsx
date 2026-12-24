@@ -52,6 +52,7 @@ import {
   useObjectDesignerTab,
   type ObjectDesignerView,
 } from './objectDesignerTabs.js';
+import { SyncRunsPanel } from '../sync-wizard/SyncRunsPanel.js';
 import { RECORDS_SCROLLBAR_VISIBLE, revealColumn } from './recordsGridChrome.js';
 import { StudioRefusalStrip } from './StudioRefusalStrip.js';
 import { pairIdOf } from './AutomationsFlowRail.js';
@@ -1885,7 +1886,8 @@ export function DataPillar({
   // the five power panels are flat tabs beside them when the content column
   // has room, and fold into "More" when it does not, Hooks and API first
   // (the rule lives in `dataTabsFold.ts`).
-  const dataTabs = OBJECT_DESIGNER_VIEWS.map((v) => ({ key: v.view, label: t(v.label, locale) }));
+  const dataTabs = OBJECT_DESIGNER_VIEWS.filter((v) => v.view !== 'sync' || (objDraft as { managedBy?: unknown } | null)?.managedBy === 'synced')
+    .map((v) => ({ key: v.view, label: t(v.label, locale) }));
   const advancedDataTabs = dataTabs.filter((tab) => !OBJECT_DESIGNER_ALWAYS_FLAT.includes(tab.key));
   const foldFirstTabs = advancedDataTabs.filter((tab) => OBJECT_DESIGNER_FOLD_FIRST.includes(tab.key));
   // objectui#12450 — the Records grid draws flush with the content column.
@@ -2342,6 +2344,8 @@ export function DataPillar({
                     />
                   </DraftVerdictBodyContext.Provider>
                 </DraftVerdictContext.Provider>
+              ) : viewMode === 'sync' ? (
+                <SyncRunsPanel objectName={current.name} locale={locale} />
               ) : viewMode === 'settings' ? (
                 <ObjectSettingsPanel
                   name={current.name}

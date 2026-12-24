@@ -10,6 +10,7 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/spec/kernel';
 import '@objectstack/lint';
 import '@object-ui/plugin-editor';
 import { describe, expect, it } from 'vitest';
@@ -32,10 +33,10 @@ await loadStudioCatalogue('zh');
 const TOOLS = OBJECT_DESIGNER_TOOL_TABS;
 
 describe('the object designer’s tabs (objectstack#36904)', () => {
-  it('are in #36513’s order, word for word', () => {
-    expect(OBJECT_DESIGNER_VIEWS.map((v) => t(v.label, 'zh-CN')).join('、')).toBe('记录、字段布局、验证、操作、设置、钩子、API');
+  it('are in #36513’s order, word for word, with a synced object’s own tab after them (objectstack#32064)', () => {
+    expect(OBJECT_DESIGNER_VIEWS.map((v) => t(v.label, 'zh-CN')).join('、')).toBe('记录、字段布局、验证、操作、设置、钩子、API、同步');
     expect(OBJECT_DESIGNER_FOLD_FIRST).toEqual(['hooks', 'api']);
-    expect(OBJECT_DESIGNER_ALWAYS_FLAT).toEqual(['grid', 'form']);
+    expect(OBJECT_DESIGNER_ALWAYS_FLAT).toEqual(['grid', 'form', 'sync']);
     expect(TOOLS).toEqual(['references', 'history', 'source']);
   });
 

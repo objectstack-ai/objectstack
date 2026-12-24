@@ -1,0 +1,289 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#32064 — what the sync wizard proposes from a table, and the four
+ * items it writes. The items are judged by the platform's own schemas and by
+ * the build's own rules for a synced mapping, so a rule that moves turns this
+ * file red instead of a customer's publish.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { defineStack } from '@objectstack/spec';
+import { MappingSchema, ObjectSchema } from '@objectstack/spec/data';
+import { JobSchema } from '@objectstack/spec/system';
+
+import {
+  canSync,
+  draftColumns,
+  proposeSource,
+  stepOfRefusal,
+  syncItems,
+  syncNames,
+  watermarkColumnOf,
+  type RemoteBinding,
+  type SyncChoices,
+} from './syncWizardModel';
+
+const ORDERS = draftColumns({
+  order_no: { type: 'number', label: 'Order No', scale: 0 },
+  customer: { type: 'text', label: 'Customer' },
+  amount: { type: 'number', label: 'Amount', precision: 12, scale: 2 },
+  created_on: { type: 'date', label: 'Created On' },
+  updated_at: { type: 'datetime', label: 'Updated At' },
+  is_deleted: { type: 'boolean', label: 'Is Deleted' },
+});
+const REGIONS = draftColumns({ region_no: { type: 'number', label: 'Region No', scale: 0 }, title: { type: 'text' } });
+
+/** The draft of `Customers(id, CustomerId, FullName, UpdatedAt)`, as the server names its fields. */
+const CUSTOMER_MAP = { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' };
+const CUSTOMERS = draftColumns({
+  id: { type: 'number', scale: 0 }, customer_id: { type: 'number', scale: 0 }, full_name: { type: 'text' }, updated_at: { type: 'datetime' },
+}, CUSTOMER_MAP);
+
+/**
+ * Per table: what the server drafts from it, and what the wizard writes from
+ * that draft. The same block is in
+ * `packages/qa/dogfood/test/sync-wizard-tables.dogfood.test.ts`, which publishes
+ * these items on a booted stack and reads the rows they bring in. A change to
+ * one copy is a change to both.
+ */
+const SHAPES = {
+  customers: {
+    draft: {
+      primaryKey: ['customer_id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
+      fields: { customer_id: { type: 'number', label: 'Customer Id', scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+    },
+    items: [
+      { name: 'syncwiz_customers_source', label: 'Customers (ERP)', datasource: 'erp', external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_customers', label: 'Customers', managedBy: 'synced', sharingModel: 'public_read', fields: { customer_id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, source_updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_customers_sync', label: 'Customers', targetObject: 'syncwiz_customers', mode: 'upsert', upsertKey: ['customer_id'], fieldMapping: [{ source: 'id', target: 'customer_id' }, { source: 'full_name', target: 'full_name' }, { source: 'updated_at', target: 'source_updated_at' }], datasourceSource: { object: 'syncwiz_customers_source', watermark: { field: 'updated_at', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_customers_sync_job', label: 'Customers', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_customers_sync' } },
+    ],
+  },
+  orders: {
+    draft: {
+      primaryKey: ['id'], external: { remoteName: 'orders' },
+      fields: { id: { type: 'number', label: 'Id', scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+    },
+    items: [
+      { name: 'syncwiz_orders_source', label: 'orders (ERP)', datasource: 'erp', external: { remoteName: 'orders', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_orders', label: 'orders', managedBy: 'synced', sharingModel: 'public_read', fields: { source_id_2: { type: 'number', label: 'Id', precision: 15, scale: 0 }, source_id: { type: 'number', label: 'Source Id', scale: 0 }, name: { type: 'text', label: 'Name' }, source_updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_orders_sync', label: 'orders', targetObject: 'syncwiz_orders', mode: 'upsert', upsertKey: ['source_id_2'], fieldMapping: [{ source: 'id', target: 'source_id_2' }, { source: 'source_id', target: 'source_id' }, { source: 'name', target: 'name' }, { source: 'updated_at', target: 'source_updated_at' }], datasourceSource: { object: 'syncwiz_orders_source', watermark: { field: 'updated_at', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_orders_sync_job', label: 'orders', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_orders_sync' } },
+    ],
+  },
+  parts: {
+    draft: {
+      primaryKey: ['id'], external: { remoteName: 'parts' },
+      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+    },
+    items: [
+      { name: 'syncwiz_parts_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { source_id: { type: 'number', label: 'Id', scale: 0 }, id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_parts', label: 'parts', managedBy: 'synced', sharingModel: 'public_read', fields: { source_id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, source_updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_parts_sync', label: 'parts', targetObject: 'syncwiz_parts', mode: 'upsert', upsertKey: ['code'], fieldMapping: [{ source: 'source_id', target: 'source_id' }, { source: 'id', target: 'code' }, { source: 'name', target: 'name' }, { source: 'updated_at', target: 'source_updated_at' }], datasourceSource: { object: 'syncwiz_parts_source', watermark: { field: 'updated_at', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_parts_sync_job', label: 'parts', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_parts_sync' } },
+    ],
+  },
+  partcodes: {
+    draft: {
+      primaryKey: ['id'], external: { remoteName: 'parts' },
+      fields: { id: { type: 'number', label: 'Id', scale: 0 }, code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+    },
+    items: [
+      { name: 'syncwiz_partcodes_source', label: 'parts (ERP)', datasource: 'erp', external: { remoteName: 'parts', columnMap: { id: 'source_id', code: 'id' } }, sharingModel: 'private', fields: { id: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_partcodes', label: 'parts', managedBy: 'synced', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' }, name: { type: 'text', label: 'Name' }, source_updated_at: { type: 'datetime', label: 'Updated At' } } },
+      { name: 'syncwiz_partcodes_sync', label: 'parts', targetObject: 'syncwiz_partcodes', mode: 'upsert', upsertKey: ['code'], fieldMapping: [{ source: 'id', target: 'code' }, { source: 'name', target: 'name' }, { source: 'updated_at', target: 'source_updated_at' }], datasourceSource: { object: 'syncwiz_partcodes_source', watermark: { field: 'updated_at', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'ignore' } },
+      { name: 'syncwiz_partcodes_sync_job', label: 'parts', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_partcodes_sync' } },
+    ],
+  },
+  users: {
+    draft: {
+      primaryKey: ['id'], external: { remoteName: 'users' },
+      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } },
+    },
+    items: [
+      { name: 'syncwiz_users_source', label: 'users (ERP)', datasource: 'erp', external: { remoteName: 'users', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } } },
+      { name: 'syncwiz_users', label: 'users', managedBy: 'synced', sharingModel: 'public_read', fields: { source_id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' }, del_flag: { type: 'text', label: 'Del Flag' }, update_time: { type: 'datetime', label: 'Update Time' } } },
+      { name: 'syncwiz_users_sync', label: 'users', targetObject: 'syncwiz_users', mode: 'upsert', upsertKey: ['source_id'], fieldMapping: [{ source: 'id', target: 'source_id' }, { source: 'name', target: 'name' }, { source: 'del_flag', target: 'del_flag' }, { source: 'update_time', target: 'update_time' }], datasourceSource: { object: 'syncwiz_users_source', watermark: { field: 'update_time', start: '1900-01-01T00:00:00.000Z' }, deletePolicy: 'mark', full: true } },
+      { name: 'syncwiz_users_sync_job', label: 'users', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_users_sync' } },
+    ],
+  },
+  regions: {
+    draft: {
+      primaryKey: ['id'], external: { remoteName: 'regions' },
+      fields: { id: { type: 'number', label: 'Id', scale: 0 }, name: { type: 'text', label: 'Name' } },
+    },
+    items: [
+      { name: 'syncwiz_regions_source', label: 'regions (ERP)', datasource: 'erp', external: { remoteName: 'regions', columnMap: { id: 'id' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' } } },
+      { name: 'syncwiz_regions', label: 'regions', managedBy: 'synced', sharingModel: 'public_read', fields: { source_id: { type: 'number', label: 'Id', precision: 15, scale: 0 }, name: { type: 'text', label: 'Name' } } },
+      { name: 'syncwiz_regions_sync', label: 'regions', targetObject: 'syncwiz_regions', mode: 'upsert', upsertKey: ['source_id'], fieldMapping: [{ source: 'id', target: 'source_id' }, { source: 'name', target: 'name' }], datasourceSource: { object: 'syncwiz_regions_source', watermark: { field: 'id', start: -999999999999999 }, deletePolicy: 'ignore', full: true } },
+      { name: 'syncwiz_regions_sync_job', label: 'regions', schedule: { type: 'cron', expression: '0 * * * *', timezone: 'UTC' }, pull: { mapping: 'syncwiz_regions_sync' } },
+    ],
+  },
+};
+
+function choices(columns: typeof ORDERS, key: string[], over: Partial<SyncChoices> = {}): SyncChoices {
+  const p = proposeSource(columns, key);
+  return {
+    datasource: 'erp', external: { remoteName: 'orders' }, fields: p.fields, keyColumn: p.keyColumn!, watermarkColumn: watermarkColumnOf(p)!, full: p.full,
+    deletedColumn: p.deletedColumn, label: 'Orders', name: 'crm_orders', sourceLabel: 'Orders (ERP)', cadence: 'hour',
+    timezone: 'Asia/Shanghai', deleted: 'keep', sharingModel: 'public_read', ...over,
+  };
+}
+
+/** The build's own judgement of a hand-written sync, over the four items: it throws where the build refuses. */
+function build(items: ReturnType<typeof judged>) {
+  const { source, target, mapping, job } = items;
+  return defineStack({
+    manifest: { id: 'com.example.crm', namespace: 'crm', version: '1.0.0', type: 'app', name: 'CRM' },
+    datasources: [{ name: 'erp', driver: 'sqlite', config: { filename: 'erp.db' }, schemaMode: 'external', external: {} }],
+    objects: [source, target], mappings: [mapping], jobs: [job],
+  } as never);
+}
+
+function judged(c: SyncChoices) {
+  const items = syncItems(c);
+  const [source, target, mapping, job] = items.map((i) => i.item as Record<string, any>);
+  const problems = [ObjectSchema.safeParse(source), ObjectSchema.safeParse(target), MappingSchema.safeParse(mapping), JobSchema.safeParse(job)]
+    .flatMap((r) => r.error?.issues ?? []);
+  return { problems, source, target, mapping, job };
+}
+
+describe('what the wizard proposes', () => {
+  it('the primary key, the column a change is usually named by, and the deletion flag', () => {
+    expect(proposeSource(ORDERS, ['order_no'])).toMatchObject({ keyColumn: 'order_no', changeColumn: 'updated_at', full: false, deletedColumn: 'is_deleted' });
+  });
+
+  it('no key from a composite one, and none from an amount', () => {
+    expect(proposeSource(ORDERS, ['order_no', 'customer']).keyColumn).toBeNull();
+    expect(proposeSource(ORDERS, ['amount']).keyColumn).toBeNull();
+  });
+
+  it('asks which date it is when several fit and none has a usual name', () => {
+    const p = proposeSource(draftColumns({ code: { type: 'text' }, start: { type: 'date' }, end: { type: 'date' } }), ['code']);
+    expect([p.changeColumn, p.full, canSync(p)]).toEqual([null, false, true]);
+  });
+
+  it('does not take a sole date for the change column by its type: a creation date never moves', () => {
+    const p = proposeSource(draftColumns({ code: { type: 'text' }, created_at: { type: 'datetime' } }), ['code']);
+    expect([p.changeColumn, p.full, canSync(p)]).toEqual([null, false, true]);
+  });
+
+  it('no deletion flag from a text column: its \'0\' would mark the record deleted', () => {
+    const flag = (type: string) => proposeSource(draftColumns({ code: { type: 'text' }, del_flag: { type } }), ['code']).deletedColumn;
+    expect(['text', 'boolean', 'number', 'datetime'].map(flag)).toEqual([null, 'del_flag', 'del_flag', 'del_flag']);
+  });
+
+  it('no key from a number that declares more digits than a sync copies exactly', () => {
+    expect(proposeSource(draftColumns({ no: { type: 'number', precision: 20, scale: 0 } }), ['no']).keyColumn).toBeNull();
+  });
+
+  it('a field of its own for each column, where the platform writes the column\'s name itself', () => {
+    const p = proposeSource(draftColumns({ id: { type: 'number', scale: 0 }, source_id: { type: 'text' }, updated_at: { type: 'datetime' } }), ['id']);
+    expect(p.fields.map((f) => f.field)).toEqual(['source_id_2', 'source_id', 'source_updated_at']);
+  });
+
+  it('a table with no date is read whole each time, cut on its own whole-number key', () => {
+    const p = proposeSource(REGIONS, ['region_no']);
+    expect([p.full, watermarkColumnOf(p), canSync(p)]).toEqual([true, 'region_no', true]);
+  });
+
+  it('a table with a text key and no whole number or date cannot be synced yet', () => {
+    const codes = draftColumns({ code: { type: 'text' }, title: { type: 'text' }, rate: { type: 'number', precision: 8, scale: 4 } });
+    expect(canSync(proposeSource(codes, ['code']))).toBe(false);
+  });
+});
+
+describe('the four items', () => {
+  it.each<[string, SyncChoices]>([
+    ['changes only', choices(ORDERS, ['order_no'])],
+    ['changes only, deletes by the flag', choices(ORDERS, ['order_no'], { deleted: 'mark' })],
+    ['changes only, deletes by absence', choices(ORDERS, ['order_no'], { deleted: 'mark', deletedColumn: null })],
+    ['the whole table, cut on the key', choices(REGIONS, ['region_no'])],
+    ['the whole table, cut on the key, deletes marked', choices(REGIONS, ['region_no'], { deleted: 'mark' })],
+    ['the whole table, cut on a date', choices(ORDERS, ['order_no'], { full: true, watermarkColumn: 'created_on' })],
+    ['columns the draft renamed, keyed beside an `id`', choices(CUSTOMERS, ['customer_id'])],
+  ])('pass the platform\'s schemas and the build\'s rules: %s', (_, c) => {
+    const items = judged(c);
+    expect(items.problems).toEqual([]);
+    expect(() => build(items)).not.toThrow();
+    // The build does judge these items: a key of more digits than a sync copies exactly is refused.
+    const key = items.mapping.fieldMapping.find((m: { target: string }) => m.target === items.mapping.upsertKey[0]).source;
+    const wide = { ...items.source, fields: { ...items.source.fields, [key]: { ...items.source.fields[key], type: 'number', scale: 0, precision: 20 } } };
+    expect(() => build({ ...items, source: wide })).toThrow(/source_key_not_exact/);
+  });
+
+  it('declare a compared whole number exactly, and keep an amount\'s decimals', () => {
+    const { source, target, mapping } = judged(choices(ORDERS, ['order_no']));
+    expect(source.fields.id).toEqual({ type: 'number', label: 'Order No', precision: 15, scale: 0 });
+    expect(target.fields.amount).toEqual({ type: 'number', label: 'Amount', precision: 12, scale: 2 });
+    // A column named like one of the platform's own is kept beside it, not merged into it.
+    expect(target.fields).toHaveProperty('source_updated_at');
+    expect(mapping.datasourceSource).not.toHaveProperty('full');
+  });
+
+  it('bind the table and its columns as the draft does, with the key under `id` and another `id` out of its way', () => {
+    const { source, mapping } = judged(choices(CUSTOMERS, ['customer_id'], { external: { remoteSchema: 'Sales', remoteName: 'Customers', columnMap: CUSTOMER_MAP } }));
+    expect(source.external).toEqual({
+      remoteSchema: 'Sales', remoteName: 'Customers',
+      columnMap: { id: 'source_id', CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' },
+    });
+    expect(Object.keys(source.fields)).toEqual(['source_id', 'id', 'full_name', 'updated_at']);
+    expect(mapping.fieldMapping).toContainEqual({ source: 'source_id', target: 'source_id' });
+    expect(mapping.fieldMapping).toContainEqual({ source: 'id', target: 'customer_id' });
+  });
+
+  it('move a left-out `id` away from the chosen key too', () => {
+    const c = choices(CUSTOMERS, ['customer_id']);
+    const { source } = judged({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.column !== 'id' })) });
+    expect(source.external.columnMap.id).toBe('source_id');
+    expect(source.fields).not.toHaveProperty('source_id');
+  });
+
+  it('start a read at the lowest number the column can hold, or in 1900', () => {
+    const start = (c: SyncChoices) => judged(c).mapping.datasourceSource.watermark;
+    expect(start(choices(REGIONS, ['region_no']))).toEqual({ field: 'id', start: -999_999_999_999_999 });
+    const short = draftColumns({ no: { type: 'number', precision: 4, scale: 0 } });
+    expect(start(choices(short, ['no']))).toEqual({ field: 'id', start: -9999 });
+    const narrow = draftColumns({ no: { type: 'number', scale: 0 } }, {}, { no: -2147483648 });
+    expect(start(choices(narrow, ['no']))).toEqual({ field: 'id', start: -2147483648 });
+    expect(start(choices(ORDERS, ['order_no'], { full: true, watermarkColumn: 'created_on' }))).toEqual({ field: 'created_on', start: '1900-01-01' });
+  });
+
+  it('bring in the key and the compared column even when they are switched off', () => {
+    const c = choices(ORDERS, ['order_no']);
+    const { target } = judged({ ...c, fields: c.fields.map((f) => ({ ...f, include: false })) });
+    expect(Object.keys(target.fields)).toEqual(['order_no', 'source_updated_at']);
+  });
+
+  it('are named from the object', () => {
+    const { job, mapping } = judged(choices(ORDERS, ['order_no']));
+    expect([mapping.name, job.name, job.pull.mapping]).toEqual([syncNames('crm_orders').mapping, syncNames('crm_orders').job, mapping.name]);
+  });
+});
+
+it('a refusal opens the step its choice was made on', () => {
+  expect(stepOfRefusal('job', '')).toBe(2);
+  expect(stepOfRefusal('mapping', 'datasourceSource.deletePolicy')).toBe(2);
+  expect(stepOfRefusal('mapping', 'datasourceSource.watermark')).toBe(1);
+  expect(stepOfRefusal('object', 'fields.id')).toBe(1);
+});
+
+describe('the items for the tables the dogfood run pulls', () => {
+  const MADE: Record<keyof typeof SHAPES, { over?: Partial<SyncChoices>; leftOut?: string }> = {
+    customers: {}, orders: {}, parts: { over: { keyColumn: 'code' } }, partcodes: { over: { keyColumn: 'code' }, leftOut: 'id' },
+    users: { over: { deleted: 'mark' } }, regions: {},
+  };
+
+  it.each(Object.keys(SHAPES) as Array<keyof typeof SHAPES>)('%s', (shape) => {
+    const { draft, items } = SHAPES[shape];
+    const { over, leftOut } = MADE[shape];
+    const external: RemoteBinding = draft.external;
+    const c = choices(draftColumns(draft.fields, external.columnMap), draft.primaryKey, {
+      external, label: external.remoteName, sourceLabel: `${external.remoteName} (ERP)`, name: `syncwiz_${shape}`, timezone: 'UTC', ...over,
+    });
+    const made = syncItems({ ...c, fields: c.fields.map((f) => ({ ...f, include: f.include && f.column !== leftOut })) });
+    expect(made.map((m) => m.type)).toEqual(['object', 'object', 'mapping', 'job']);
+    expect(made.map((m) => m.item)).toEqual(items);
+  });
+});

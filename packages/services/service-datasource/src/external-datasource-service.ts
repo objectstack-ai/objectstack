@@ -33,6 +33,7 @@ import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
+  canonicalizeSqlType,
   suggestFieldTypeForSqlType,
   isCompatible,
   ExternalCatalogSchema,
@@ -596,7 +597,36 @@ function navigationCandidates(table: IntrospectedTable): NavigationCandidate[] {
  * `label` is derived from the field name by {@link toLabel}, the one derivation
  * the object's own label uses, so a synced object's forms read as sentences.
  */
-type DraftField = { type: FieldType; label: string; reference?: string };
+type DraftField = { type: FieldType; label: string; precision?: number; scale?: number; reference?: string };
+
+/**
+ * The digits a `number` field takes from its column: an integer column has no
+ * decimal places, and a decimal keeps the ones it declares, so an amount from a
+ * `decimal(12,2)` column reads with its two. The producer reports them apart
+ * from the type or inside it (`decimal(12,2)`); a float, and a decimal declared
+ * without them, says nothing.
+ */
+function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefined): Pick<DraftField, 'precision' | 'scale'> {
+  const canonical = canonicalizeSqlType(column.type, dialect);
+  if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
+  if (canonical !== 'decimal') return {};
+  const spelled = /\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(column.type);
+  const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
+  const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
+  // PostgreSQL admits a negative scale (`numeric(5,-2)`), which a field cannot declare.
+  return precision === undefined || scale === undefined || scale < 0 ? {} : { precision, scale };
+}
+
+/**
+ * A number no value of a 16- or 32-bit integer column is below. SQLite's
+ * `INTEGER` holds 64 whatever it is called, and an unread dialect claims nothing.
+ */
+function lowestInteger(column: IntrospectedColumn, dialect: SqlDialect | undefined): number | undefined {
+  if (dialect === undefined || dialect === 'sqlite') return undefined;
+  const type = column.type.trim().toLowerCase();
+  if (/^(smallint|int2|smallserial)\b/.test(type)) return -(2 ** 15);
+  return /^(int|integer|int4|serial)\b/.test(type) ? -(2 ** 31) : undefined;
+}
 
 /**
  * The org-wide default every generated federated object declares.
@@ -1221,6 +1251,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // there is no authorable field key to put it on — see
     // REMOTE_PRIMARY_KEY_COMMENT for the ruling and the measurements.
     const primaryKeyFields: string[] = [];
+    const lowest: Record<string, number> = {};
     const review: ObjectDraft['review'] = [];
     // remote column → local field, for every column whose field is named
     // differently: the binding the driver reads and Gate 2 inverts.
@@ -1263,8 +1294,14 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       const isPk = pkOverride ? pkOverride.has(col.name) : col.primaryKey;
       // Labelled from the FIELD name (after rename and numbering), never the
       // raw remote spelling: the same derivation as the object's label below.
-      fields[fieldName] = { type: fieldType, label: toLabel(fieldName) };
+      fields[fieldName] = {
+        type: fieldType,
+        label: toLabel(fieldName),
+        ...(fieldType === 'number' ? numberDigits(col, dialect) : {}),
+      };
       if (isPk) primaryKeyFields.push(fieldName);
+      const floor = fieldType === 'number' ? lowestInteger(col, dialect) : undefined;
+      if (floor !== undefined) lowest[fieldName] = floor;
     }
 
     // ADR-0028: every object a package defines must be named
@@ -1312,6 +1349,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       datasource,
       definition,
       source: renderObjectSource(definition, fields, review, namespace, primaryKeyFields),
+      primaryKey: primaryKeyFields,
+      ...(Object.keys(lowest).length > 0 ? { lowest } : {}),
       review,
     };
   }
@@ -1901,7 +1940,10 @@ function renderObjectSource(
     const note = reviewByField.get(fieldName);
     const comment = note ? ` // REVIEW: ${commentTextTs(note)}` : '';
     const reference = f.reference ? `, reference: ${quoteTs(f.reference)}` : '';
-    return `    ${propertyKeyTs(fieldName)}: { type: ${quoteTs(f.type)}, label: ${quoteTs(f.label)}${reference} },${comment}`;
+    const digits =
+      (f.precision === undefined ? '' : `, precision: ${f.precision}`) +
+      (f.scale === undefined ? '' : `, scale: ${f.scale}`);
+    return `    ${propertyKeyTs(fieldName)}: { type: ${quoteTs(f.type)}, label: ${quoteTs(f.label)}${digits}${reference} },${comment}`;
   });
   const unplacedLines = unplaced.map(
     (r) => `    // REVIEW: ${commentTextTs(`${r.column} (${r.remoteType}): ${r.note}`)}`,
