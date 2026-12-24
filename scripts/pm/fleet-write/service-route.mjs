@@ -31,7 +31,10 @@
  * `STATUS_EVERY_MS`, whose `external_id` is `writing:<instant>`. A seat takes the service only on a status no older than `STATUS_FRESH_MS`. A
  * service that is off, stopped, not receiving, or never deployed has none, and every stroke takes the relay.
  *
- * It also says that it is not writing while a comment would have to wait for GitHub's limits.
+ * It also says that it is not writing while GitHub has asked for a back-off longer than a minute.
+ *
+ * During a trial it says `trial:<instant>` instead. Then only a seat with `OS_FLEET_ROUTE=service` takes the service.
+ * A checkout from before the trial mode knows no such word, reads "not writing" and takes the relay.
  */
 
 import { CLOCK_SKEW_MS, DEAD_LETTER_MS } from './dead-letter.mjs';
@@ -53,10 +56,11 @@ export const answerName = (requestId) => `fleet-write ${requestId}`;
 export const STATUS_NAME = 'fleet-write-service status';
 export const STATUS_EVERY_MS = 2 * 60_000;
 export const STATUS_FRESH_MS = 5 * 60_000;
-const WRITING = 'writing:';
-export const statusId = (writing, nowMs) => `${writing ? WRITING : 'idle:'}${new Date(nowMs).toISOString()}`;
+/** What the status can say, before the colon. */
+export const SAYS = Object.freeze({ writing: 'writing', trial: 'trial', idle: 'idle' });
+export const statusId = (says, nowMs) => `${says}:${new Date(nowMs).toISOString()}`;
 
-/** `auto` (default) or `relay`, which never takes the service. */
+/** `auto` (default); `relay`, which never takes the service; `service`, which takes it during a trial too. ⛔ Never past a status that says no. */
 export const ROUTE_ENV = 'OS_FLEET_ROUTE';
 
 /** Whether the service executes this stroke. `batched`: `strokePacing`'s, a stroke that pauses 30 s between its writes. */
@@ -78,13 +82,13 @@ export function checkRunNamed(name, json) {
   return own.find((run) => run.status === 'completed') ?? own[0] ?? null;
 }
 
-/** Whether the service is writing, read off its status check run. */
+/** Whether the service is writing, and whether for a trial, read off its status check run. */
 export function statusReading(run, nowMs) {
-  const id = run?.external_id;
-  if (typeof id !== 'string' || !id.startsWith(WRITING)) return { writing: false, why: run ? 'the service says it is not writing' : 'the service has no status' };
-  const ageMs = nowMs - Date.parse(id.slice(WRITING.length));
-  if (!(ageMs <= STATUS_FRESH_MS && ageMs >= -CLOCK_SKEW_MS)) return { writing: false, why: 'the service has gone quiet' };
-  return { writing: true, why: `the service was writing ${Math.max(0, Math.round(ageMs / 1000))} s ago` };
+  const [, says, instant] = /^(writing|trial):(.+)$/.exec(run?.external_id ?? '') ?? [];
+  if (!says) return { writing: false, trial: false, why: run ? 'the service says it is not writing' : 'the service has no status' };
+  const ageMs = nowMs - Date.parse(instant);
+  if (!(ageMs <= STATUS_FRESH_MS && ageMs >= -CLOCK_SKEW_MS)) return { writing: false, trial: false, why: 'the service has gone quiet' };
+  return { writing: true, trial: says === SAYS.trial, why: `the service was writing ${Math.max(0, Math.round(ageMs / 1000))} s ago` };
 }
 
 /**
@@ -97,6 +101,7 @@ export async function chooseRoute(payload, { batched, get, now = Date.now, env =
   const answer = await get(checkRunsPath(STATUS_NAME));
   const run = answer.status === 200 ? checkRunNamed(STATUS_NAME, answer.json) : undefined;
   if (run === undefined) return { service: false, why: `the service's status could not be read (HTTP ${answer.status})` };
-  const { writing, why } = statusReading(run, now());
+  const { writing, trial, why } = statusReading(run, now());
+  if (trial && env[ROUTE_ENV] !== 'service') return { service: false, why: `the service is on trial, for seats with ${ROUTE_ENV}=service` };
   return { service: writing, why };
 }

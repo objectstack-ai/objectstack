@@ -470,6 +470,7 @@
     "data/Hook:_provenance",
     "data/Hook:async",
     "data/Hook:body",
+    "data/Hook:capabilities",
     "data/Hook:condition",
     "data/Hook:description",
     "data/Hook:events",

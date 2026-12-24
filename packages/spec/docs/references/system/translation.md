@@ -272,7 +272,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated dashboard title |
 | **description** | `string` | optional | Translated dashboard description |
 | **actions** | `Record<string, { label?: string }>` | optional | Header action label translations keyed by action url/key |
-| **widgets** | `Record<string, { title?: string; description?: string }>` | optional | Widget translations keyed by widget id |
+| **widgets** | `Record<string, { title?: string; description?: string; emptyState?: object }>` | optional | Widget translations keyed by widget id |
 | **globalFilters** | `Record<string, { label?: string; options?: Record<string, string> }>` | optional | Global-filter translations keyed by the filter `name` (a filter that authors no `name` is keyed by its `field`) |
 
 ### Nested Shape: `PlatformTranslationData.datasets[string]`
@@ -485,7 +485,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated dashboard title |
 | **description** | `string` | optional | Translated dashboard description |
 | **actions** | `Record<string, { label?: string }>` | optional | Header action label translations keyed by action url/key |
-| **widgets** | `Record<string, { title?: string; description?: string }>` | optional | Widget translations keyed by widget id |
+| **widgets** | `Record<string, { title?: string; description?: string; emptyState?: object }>` | optional | Widget translations keyed by widget id |
 | **globalFilters** | `Record<string, { label?: string; options?: Record<string, string> }>` | optional | Global-filter translations keyed by the filter `name` (a filter that authors no `name` is keyed by its `field`) |
 
 ### Nested Shape: `ServedTranslationData.datasets[string]`
@@ -761,7 +761,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated dashboard title |
 | **description** | `string` | optional | Translated dashboard description |
 | **actions** | `Record<string, { label?: string }>` | optional | Header action label translations keyed by action url/key |
-| **widgets** | `Record<string, { title?: string; description?: string }>` | optional | Widget translations keyed by widget id |
+| **widgets** | `Record<string, { title?: string; description?: string; emptyState?: object }>` | optional | Widget translations keyed by widget id |
 | **globalFilters** | `Record<string, { label?: string; options?: Record<string, string> }>` | optional | Global-filter translations keyed by the filter `name` (a filter that authors no `name` is keyed by its `field`) |
 
 ### Nested Shape: `TranslationData.datasets[string]`
@@ -1006,7 +1006,7 @@ Translation data for a single object
 | **label** | `string` | optional | Translated dashboard title |
 | **description** | `string` | optional | Translated dashboard description |
 | **actions** | `Record<string, { label?: string }>` | optional | Header action label translations keyed by action url/key |
-| **widgets** | `Record<string, { title?: string; description?: string }>` | optional | Widget translations keyed by widget id |
+| **widgets** | `Record<string, { title?: string; description?: string; emptyState?: object }>` | optional | Widget translations keyed by widget id |
 | **globalFilters** | `Record<string, { label?: string; options?: Record<string, string> }>` | optional | Global-filter translations keyed by the filter `name` (a filter that authors no `name` is keyed by its `field`) |
 
 ### Nested Shape: `TranslationItem.datasets[string]`

@@ -77,7 +77,7 @@ const readOut = (root: HTMLElement) => [
 const saysNoId = (root: HTMLElement) => expect(readOut(root)).not.toMatch(/c1|c2|\["/);
 
 /** Draws a dataset-bound chart, and hands back its clicks as the stored rows they stand for. */
-async function draw(chartType: string, dimensions: string[], raw: Row[], mark: string, extra: Row = {}, onSegmentClick = true) {
+async function draw(chartType: string, dimensions: string[], raw: Row[], mark: string, extra: Row = {}, onSegmentClick = true, answer: Row = {}) {
   const rows = raw.map(label);
   const clicks: ChartSegmentClickEvent[] = [];
   const { container } = render(
@@ -88,7 +88,10 @@ async function draw(chartType: string, dimensions: string[], raw: Row[], mark: s
           rows,
           fields: [{ name: 'amount', type: 'number', label: 'Amount', aggregate: 'sum' }],
           drillRawRows: raw.map(stored),
+          ...answer,
         })),
+        find: vi.fn(async () => ({ data: [] })),
+        getObjectSchema: vi.fn(async () => ({ fields: { customer: { type: 'lookup', reference: 'account' } } })),
       }}
       {...(onSegmentClick ? { onSegmentClick: (ev: ChartSegmentClickEvent) => { clicks.push(ev); } } : {})}
     />,
@@ -192,13 +195,24 @@ describe('two records of one name on a real chart (objectstack#44460)', () => {
   });
 });
 
+const RecordList = ({ schema }: { schema: { filter: Row } }) => <output>{JSON.stringify(schema.filter)}</output>;
+/** The heading and the filter of the drawer that is open, its conditions side by side. */
+const opened = async () => {
+  const dialog = await waitFor(() => {
+    const found = document.querySelector('[role="dialog"]');
+    expect(found).toBeTruthy();
+    return found!;
+  });
+  const filter = JSON.parse(dialog.querySelector('output')!.textContent!);
+  const conditions: Row = {};
+  for (const [field, value] of (filter.$and ?? [filter]).flatMap(Object.entries)) {
+    conditions[field] = field in conditions ? { ...(conditions[field] as Row), ...value } : value;
+  }
+  return [dialog.querySelector('h2')!.textContent, conditions];
+};
+
 describe('an object chart\'s own drill over a dataset (objectstack#44460)', () => {
-  const RecordList = ({ schema }: { schema: { filter: Row } }) => <output>{JSON.stringify(schema.filter)}</output>;
   const drill = (title?: string) => ({ objectName: 'deal', xAxisKey: 'customer', drillDown: { enabled: true, title } });
-  const opened = async () => {
-    const dialog = await waitFor(() => document.querySelector('[role="dialog"]')!);
-    return [dialog.querySelector('h2')!.textContent, JSON.parse(dialog.querySelector('output')!.textContent!)];
-  };
 
   beforeEach(() => {
     ComponentRegistry.register('object-data-table', RecordList as never);
@@ -218,6 +232,142 @@ describe('an object chart\'s own drill over a dataset (objectstack#44460)', () =
       RAW.map(({ stage: _stage, customer, amount }, i) => ({ customer, partner: ['c1', 'c2', 'c1', 'c2', 'c3'][i], amount })).slice(0, 2),
       RECT, drill(), false);
     await clickRect([...container.querySelectorAll(RECT)].at(-1)!);
-    expect(await opened()).toEqual(['Acme × Acme', { customer: 'c2' }]);
+    expect(await opened()).toEqual(['Acme × Acme', { customer: 'c2', partner: 'c2' }]);
+  });
+});
+
+describe('a split chart\'s own drill opens the clicked segment (objectstack#44627)', () => {
+  const OPEN: Row[] = [...RAW, { stage: 'proposal', customer: null, amount: 30 }];
+  /** The dimension names and the fields they group by differ, as a dataset may declare them. */
+  const FIELDS: Row = { dimensionFields: { stage: 'stage', customer: 'account' } };
+  const own = (drillDown: Row = {}): Row => ({ objectName: 'deal', drillDown });
+
+  beforeEach(() => {
+    ComponentRegistry.register('object-data-table', RecordList as never);
+  });
+  afterEach(() => ComponentRegistry.unregister('object-data-table'));
+
+  /** Clicks every mark, and reads the drawer each one opens. */
+  async function openEach(raw: Row[], extra: Row, answer: Row = FIELDS, dimensions = ['stage', 'customer']) {
+    const { container } = await draw('bar', dimensions, raw, RECT, extra, false, answer);
+    const drawers: unknown[] = [];
+    for (let i = 0; i < raw.length; i += 1) {
+      // Read again: the chart redraws when a drawer opens.
+      await clickRect(container.querySelectorAll(RECT)[i]);
+      drawers.push(await opened());
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    }
+    return drawers;
+  }
+
+  it('lists that category and that series by stored value, two customers of one name apart, with no xAxisKey', async () => {
+    const drawers = await openEach(OPEN, own());
+    expect(drawers).toHaveLength(OPEN.length);
+    expect(drawers).toEqual(expect.arrayContaining([
+      ['won × Acme', { stage: 'won', account: 'c1' }],
+      ['won × Acme', { stage: 'won', account: 'c2' }],
+      ['proposal × Acme', { stage: 'proposal', account: 'c1' }],
+      ['proposal × Acme', { stage: 'proposal', account: 'c2' }],
+      ['proposal × Globex', { stage: 'proposal', account: 'c3' }],
+      // No customer: the records without one, not every record of the stage.
+      ['proposal × (None)', { stage: 'proposal', account: { $null: true } }],
+    ]));
+  });
+
+  it('an xAxisKey the author wrote changes nothing about the segment', async () => {
+    const drawers = await openEach(RAW.slice(0, 2), { ...own(), xAxisKey: 'stage' });
+    expect(drawers).toEqual([
+      ['won × Acme', { stage: 'won', account: 'c1' }],
+      ['won × Acme', { stage: 'won', account: 'c2' }],
+    ]);
+  });
+
+  it('an authored filter reads the stored values, and an authored title the names', async () => {
+    const drawers = await openEach(OPEN.slice(3), own({
+      filter: { phase: '${event.category}', buyer: '${event.series}' },
+      title: '${event.series} in ${event.category} (${event.seriesLabel})',
+    }));
+    expect(drawers).toEqual([
+      ['Acme in proposal (Acme)', { phase: 'proposal', buyer: 'c2' }],
+      ['Globex in proposal (Globex)', { phase: 'proposal', buyer: 'c3' }],
+      ['(None) in proposal ((None))', { phase: 'proposal', buyer: { $null: true } }],
+    ]);
+  });
+
+  it('a date bucket is listed by its range, and a field of a related record through the relation', async () => {
+    const drawers = await openEach(
+      [{ month: '2026-11', region: 'emea', amount: 5 }],
+      own(),
+      {
+        drillRawRows: [{ region: 'emea' }],
+        dimensionFields: { region: 'customer.region' },
+        drillRanges: [{ month: { field: 'closed_on', gte: '2026-11-01', lt: '2026-12-01' } }],
+      },
+      ['month', 'region'],
+    );
+    expect(drawers).toEqual([
+      ['2026-11 × emea', { customer: { region: 'emea' }, closed_on: { $gte: '2026-11-01', $lt: '2026-12-01' } }],
+    ]);
+  });
+
+  it('a segment that cannot be listed opens nothing, never the whole category', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = await draw('bar', ['stage', 'region'], [{ stage: 'won', region: null, amount: 5 }], RECT, own(), false,
+      { dimensionFields: { stage: 'stage', region: 'customer.region' } });
+    await clickRect(container.querySelector(RECT)!);
+    expect(warn.mock.calls.flat().join()).toContain('empty-bucket');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  /** The two clicks that name a stage and no customer: the plot beside the bars, and a funnel stage. */
+  const ONE_CUSTOMER: Row[] = [
+    { stage: 'won', customer: 'c1', amount: 200 },
+    { stage: 'proposal', customer: 'c1', amount: 120 },
+  ];
+  const NO_SERIES: Array<[string, (drillDown: Row) => Promise<void>]> = [
+    ['beside the bars', async (drillDown) => {
+      const { container } = await draw('bar', ['stage', 'customer'], RAW, RECT, own(drillDown), false, FIELDS);
+      // Above the shortest bar, a customer of the won stage.
+      const [shortest] = [...container.querySelectorAll(RECT)].sort((a, b) => Number(b.getAttribute('y')) - Number(a.getAttribute('y')));
+      const point = { clientX: Number(shortest.getAttribute('x')) + 1, clientY: Number(shortest.getAttribute('y')) - 20 };
+      const surface = container.querySelector('.recharts-wrapper')!;
+      fireEvent.mouseMove(surface, point);
+      await flushFrame();
+      fireEvent.click(surface, point);
+      await flushFrame();
+    }],
+    ['on a funnel stage', async (drillDown) => {
+      const { container } = await draw('funnel', ['stage', 'customer'], ONE_CUSTOMER, '.recharts-funnel-trapezoid', own(drillDown), false, FIELDS);
+      fireEvent.click(container.querySelector('.recharts-funnel-trapezoid')!);
+      await flushFrame();
+    }],
+  ];
+
+  it.each(NO_SERIES)('a click %s opens nothing when the authored filter reads the series', async (_where, click) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const filter of [
+      { buyer: '${event.series}' },
+      { phase: '${event.category}', buyer: { $in: ['${event.series}'] } },
+      { buyer_name: '${event.seriesLabel}' },
+    ]) {
+      warn.mockClear();
+      await click({ filter });
+      expect(warn.mock.calls.flat().join()).toContain('names none');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each(NO_SERIES)('a click %s opens the stage when the authored filter reads the category alone', async (_where, click) => {
+    await click({ filter: { phase: '${event.category}' } });
+    expect((await opened())[1]).toEqual({ phase: 'won' });
+  });
+
+  it('a click the host owns still goes to the host alone', async () => {
+    const { container, clicked } = await draw('bar', ['stage', 'customer'], RAW, RECT, own(), true, FIELDS);
+    await clickRect(container.querySelectorAll(RECT)[1]);
+    expect(RAW).toContain(clicked());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });
