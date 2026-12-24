@@ -94,6 +94,24 @@ describe('data-table in a right-to-left page (objectstack#44399)', () => {
     expect(startEdgeX(head)).toBe(300);
   });
 
+  it.each([
+    // The next column is on the right in English, on the left in Arabic.
+    ['ltr', 'ArrowRight', 'ArrowLeft'],
+    ['rtl', 'ArrowLeft', 'ArrowRight'],
+  ] as const)('%s: %s goes to the next column, %s back, and both stop at the edge', (direction, forward, back) => {
+    renderTable(direction, { keyboardNavigation: true });
+    const cell = (col: number) => document.querySelector(`[data-grid-cell="0:${col}"]`) as HTMLElement;
+    act(() => cell(0).focus());
+    fireEvent.keyDown(cell(0), { key: back });
+    expect(document.activeElement).toBe(cell(0));
+    fireEvent.keyDown(cell(0), { key: forward });
+    expect(document.activeElement).toBe(cell(1));
+    fireEvent.keyDown(cell(1), { key: forward });
+    expect(document.activeElement).toBe(cell(1));
+    fireEvent.keyDown(cell(1), { key: back });
+    expect(document.activeElement).toBe(cell(0));
+  });
+
   it('a head over figures keeps their side: its flex row ends right in either direction', () => {
     renderTable('rtl');
     const flex = headOf('Amount').querySelector('.justify-end') as HTMLElement;

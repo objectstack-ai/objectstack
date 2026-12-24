@@ -143,6 +143,15 @@ authoring `ChatMessage[]` does not type-check — declare `ObjectChatMessage[]`,
 which is also what lets you *read* the keys above. `timestamp` is always a
 `string` here: both modes absorb an authored `Date` before emitting.
 
+#### Where the assistant's view starts
+
+In a long conversation the assistant sees only the later part directly.
+`useObjectChat` takes the host's last read of the conversation as the option
+`conversationRead`, and `<ChatbotEnhanced>` draws one line above the first
+message the assistant sees. No server sends that window yet. What to pass, what
+is drawn and when it goes away:
+[Where the assistant's view starts](https://objectstack.ai/docs/frontend/plugins/plugin-chatbot#where-the-assistants-view-starts-conversationread).
+
 ## Schema-Driven Usage
 
 ### Discovering Backend Agents

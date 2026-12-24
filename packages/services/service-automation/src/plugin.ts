@@ -84,6 +84,7 @@ import {
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
+import { SyncPullStarter } from './sync-pull-start.js';
 import { SyncPurger } from './sync-purge.js';
 import { SyncLeases } from './sync-lease.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
@@ -2046,6 +2047,13 @@ export class AutomationServicePlugin implements Plugin {
         );
     }
 
+    /** [ADR-0153 D7] The pulls of this process that somebody started (`./sync-pull-start.ts`); {@link destroy} ends them. */
+    private readonly syncPullStarter = new SyncPullStarter({
+        pull: (request) => this.pullConnectorSource(request),
+        keepsRuns: () => this.ctx !== undefined && this.syncRunLedgerOf(this.ctx) !== undefined,
+        logger: () => this.ctx?.logger,
+    });
+
     /** [ADR-0153 D4] The purges this process runs (`./sync-purge.ts`); {@link destroy} ends them. */
     private readonly syncPurger = new SyncPurger(() => {
         const ctx = this.ctx;
@@ -2449,7 +2457,10 @@ export class AutomationServicePlugin implements Plugin {
         // `automation` service's contract (`pullConnectorSource`) — the door a
         // job's `pull` run form binds through. Attached before the service is
         // registered, so no caller can resolve the service without it.
-        this.engine.setConnectorPullSource((request) => this.pullConnectorSource(request));
+        this.engine.setConnectorPullSource(
+            (request) => this.pullConnectorSource(request),
+            (request) => this.syncPullStarter.start(request),
+        );
 
         // [ADR-0153 D4] The purge of one mapping's rows, attached beside it.
         this.engine.setSyncPurgeSource((request) => this.syncPurger.start(request));
@@ -6797,7 +6808,8 @@ export class AutomationServicePlugin implements Plugin {
         this.pendingFlowMutations.clear();
         await this.flowSyncQueue;
         // [ADR-0153 D4] A purge ends after the batch it is in, and its run record says so.
-        await this.syncPurger.stop();
+        // [ADR-0153 D7] A pull somebody started gets the time a scheduled one gets.
+        await Promise.all([this.syncPurger.stop(), this.syncPullStarter.stop()]);
         // [ADR-0153 D7] No run record is judged after shutdown.
         this.interruptedSyncRuns?.stop();
         this.clearDeclarativeRetryTimer();

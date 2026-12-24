@@ -46,8 +46,8 @@ describe('NotifyConfigSchema — an unknown key is refused, not stripped', () =>
   // place of `title`/`message`.
   it('accepts every declared key (inline content path — unchanged by the template path)', () => {
     // [#19939] The value slots take a CEL value envelope or a literal,
-    // `actionUrl` is a text slot with `{{ }}` holes, and `sourceObject`,
-    // `actorId` and `payload` are literals; a `{…}` token in any of them is
+    // `actionUrl` and `dedupKey` are text slots with `{{ }}` holes, and
+    // `sourceObject`, `actorId` and `payload` are literals; a `{…}` token in any of them is
     // refused (pinned below).
     const full = {
       recipients: ['team:ops', { dialect: 'cel', source: 'record.assignee' }],
@@ -60,6 +60,7 @@ describe('NotifyConfigSchema — an unknown key is refused, not stripped', () =>
       sourceId: { dialect: 'cel', source: 'record.id' },
       actorId: 'usr_admin',
       actionUrl: '/task/{{ record.id }}',
+      dedupKey: 'task-{{ record.id }}',
       payload: { taskName: 'Review', kind: 'task' },
     };
     // Every key survives the parse; `title`/`message` are template slots, so
@@ -84,6 +85,7 @@ describe('NotifyConfigSchema — an unknown key is refused, not stripped', () =>
       sourceId: 'task_1',
       actorId: 'usr_1',
       actionUrl: '/task/{{ record.id }}',
+      dedupKey: 'task-{{ record.id }}',
       payload: { taskName: 'literal' },
     };
     expect(NotifyConfigSchema.parse(full)).toEqual(full);
@@ -693,6 +695,25 @@ describe('NotifyConfigSchema — the value slots, the literals and the `actionUr
     expect(issues[0]!.message).toContain('`/crm_case/{{ record.id }}`');
   });
 
+  it('dedupKey: a `{{ }}` hole and plain text parse; a single-brace token, a blank and a non-string are refused', () => {
+    for (const dedupKey of ['low-stock-{{ record.id }}', 'daily']) {
+      expect(NotifyConfigSchema.parse({ ...base, dedupKey }).dedupKey).toBe(dedupKey);
+    }
+    const token = issuesAtPath({ ...base, dedupKey: 'low-stock-{record.id}' }, ['dedupKey']);
+    expect(token.map((i) => i.code)).toEqual(['custom']);
+    expect(token[0]!.message.startsWith(TEXT_SLOT_TEMPLATE_REFUSAL)).toBe(true);
+    expect(token[0]!.message).toContain('`low-stock-{{ record.id }}`');
+    for (const blank of ['', '   ']) {
+      const issues = issuesAtPath({ ...base, dedupKey: blank }, ['dedupKey']);
+      expect(issues.map((i) => i.code), JSON.stringify(blank)).toEqual(['custom']);
+      expect(issues[0]!.message).toContain('`dedupKey` is blank, so it names no key.');
+    }
+    // A CEL value envelope is a value slot's form; this slot is text.
+    for (const value of [42, CEL('record.id')]) {
+      expect(issuesAtPath({ ...base, dedupKey: value }, ['dedupKey']).map((i) => i.code)).toEqual(['invalid_type']);
+    }
+  });
+
   it('the build doors: a literal the contract refuses is the value arm\'s; an envelope and a token are their own judges\'', () => {
     // `[42]` has no other judge — the value arm refuses it, at the slot.
     expect(flowNodeConfigRefusals('notify', { ...base, recipients: ['u1', 42] }).map((r) => r.path)).toEqual(['recipients']);
@@ -755,7 +776,7 @@ describe('NotifyConfigSchema — the value slots, the literals and the `actionUr
       expect(json.properties?.payload?.xExpression).toBeUndefined();
       expect(json.properties?.payload?.additionalProperties?.xExpression).toBeUndefined();
       // The text slots carry no value marker.
-      for (const key of ['title', 'message', 'actionUrl']) expect(json.properties?.[key]?.xExpression, key).toBeUndefined();
+      for (const key of ['title', 'message', 'actionUrl', 'dedupKey']) expect(json.properties?.[key]?.xExpression, key).toBeUndefined();
     }
   });
 

@@ -1347,9 +1347,10 @@ const USER_OBJECT = 'sys_user';
 /**
  * [#43828] Why a dotted column is not a RELATED COLUMN, or `undefined` when it
  * is one, or when this stack cannot tell. See the section "A related column"
- * on this module. `meta` is the head's own definition.
+ * on this module. `meta` is the head's own definition. Also asked by
+ * `validate-field-consumers.ts`: a column refused here reads nothing.
  */
-function relatedColumnRefusal(
+export function relatedColumnRefusal(
   graph: ObjectGraph,
   object: string,
   written: string,

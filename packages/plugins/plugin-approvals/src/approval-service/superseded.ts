@@ -66,6 +66,9 @@
 import type { ApprovalEngine } from './options.js';
 import { instantOf } from './run-step-log.js';
 
+/** What the rule needs of the engine. */
+type Reads = Pick<ApprovalEngine, 'find'>;
+
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 /** How many reads one list call has in flight at once. */
@@ -84,7 +87,7 @@ const REQUESTS_OF_A_STEP = 100;
 
 /** The newest `limit` requests matching `where`, by `created_at` then `id`, the newest first. */
 async function newestRequests(
-  engine: ApprovalEngine,
+  engine: Reads,
   where: { flow_run_id: string; flow_node_id?: string },
   limit: number,
 ): Promise<NewestRequest[]> {
@@ -103,7 +106,7 @@ async function newestRequests(
 }
 
 /** Whether `request` was closed with nobody closing it: `recalled`, and its `recall` row names no actor. */
-async function closedByNobody(engine: ApprovalEngine, request: NewestRequest): Promise<boolean> {
+async function closedByNobody(engine: Reads, request: NewestRequest): Promise<boolean> {
   if (request.status !== 'recalled') return false;
   const recalls = await engine.find('sys_approval_action', {
     where: { request_id: request.id, action: 'recall' },
@@ -126,7 +129,7 @@ async function inBatches<T, R>(items: readonly T[], ask: (item: T) => Promise<R>
 
 /** The newest request on each of `runIds`' runs. A run with no request is absent from the map. */
 export async function newestRequestByRun(
-  engine: ApprovalEngine,
+  engine: Reads,
   runIds: readonly string[],
 ): Promise<Map<string, NewestRequest>> {
   const runs = [...new Set(runIds.filter(Boolean).map(String))];
@@ -140,7 +143,7 @@ export async function newestRequestByRun(
  * Whether the approval went on past `raw`, given the newest request on its run
  * (the module header is the rule). A request with no run is not superseded.
  */
-async function isSuperseded(engine: ApprovalEngine, raw: any, newest: NewestRequest | undefined): Promise<boolean> {
+async function isSuperseded(engine: Reads, raw: any, newest: NewestRequest | undefined): Promise<boolean> {
   const id = String(raw.id);
   if (newest === undefined || newest.id === id) return false;
   if (raw.status !== 'returned') return true;
@@ -175,7 +178,7 @@ async function isSuperseded(engine: ApprovalEngine, raw: any, newest: NewestRequ
 }
 
 /** The ids among `raws` that are superseded; a request that names no run never is. */
-export async function supersededIds(engine: ApprovalEngine, raws: readonly any[]): Promise<Set<string>> {
+export async function supersededIds(engine: Reads, raws: readonly any[]): Promise<Set<string>> {
   const onRuns = raws.filter((raw) => raw?.flow_run_id);
   const newest = await newestRequestByRun(engine, onRuns.map((raw) => String(raw.flow_run_id)));
   const answers = await inBatches(onRuns, (raw) => isSuperseded(engine, raw, newest.get(String(raw.flow_run_id))));
@@ -190,7 +193,7 @@ export async function supersededIds(engine: ApprovalEngine, raws: readonly any[]
  * exists on its run, and no read happens for a page holding no `returned` row.
  */
 export async function supersededReturnedIds(
-  engine: ApprovalEngine,
+  engine: Reads,
   raws: readonly any[],
 ): Promise<Set<string>> {
   return supersededIds(engine, raws.filter((raw) => raw?.status === 'returned'));
