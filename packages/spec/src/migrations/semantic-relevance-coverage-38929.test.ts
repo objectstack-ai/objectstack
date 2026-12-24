@@ -83,6 +83,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'code',
     why: 'service interface members a host implements or calls',
   },
+  '19:bare-day-bounds-a-datetime-in-the-organization-zone': {
+    class: 'deployment',
+    why: 'the time zone a deployment or an organization sets, and the filters requests and host code write',
+  },
   '19:bare-write-beside-disabled-row-refused-naming-shippers': {
     class: 'deployment',
     why: 'a write that names no package beside rows of installed, disabled packages',
@@ -480,6 +484,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'refusal-reasons-list-literal-judged',
       'hook-action-text-key-optional-call-refused',
       'hook-job-body-does-not-compile-refused',
+      'hook-read-event-condition-optional-request-member-unguarded-refused',
       'hook-read-event-condition-record-read-refused',
       'hook-condition-reference-traversal-refused',
       'hook-condition-unbound-root-and-insert-previous-refused',

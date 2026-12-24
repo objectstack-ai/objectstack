@@ -235,6 +235,34 @@ describe('[#41804] the position page banner', () => {
   });
 
   it('a position with no notice draws nothing', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="everyone" enabled /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+
+  // objectstack#44018 — the page of the old name is gone, so the new name's page says it.
+  it.each([
+    ['zh-CN', '应用升级时给这个岗位改了名，你在旧名字下做的收紧在这里没有生效。 查看升级提示'],
+    ['en', 'The app’s upgrade renamed this position. The tightening you set under its old name is not in force here. Open upgrade notices'],
+  ])('the page of the name a position was renamed to says its tightening is not in force there (%s)', (locale, text) => {
+    state.locale = locale;
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_account_rep" enabled /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-banner').textContent).toBe(text);
+    expect(screen.getByTestId('upgrade-notice-banner-link')).toHaveAttribute('href', '/apps/setup/component/security/upgrade-notices');
+  });
+
+  it('a renamed position with a notice of its own says both', () => {
+    state.answer = { ...ANSWER, findings: [...ANSWER.findings, { class: 'vendor_added_set', type: 'position_extension', name: 'crm_account_rep', package: CRM, set: 'crm_quote_user', requiresAcknowledgement: false }] };
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_account_rep" enabled /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-banner').textContent).toBe(
+      '应用升级时给这个岗位改了名，你在旧名字下做的收紧在这里没有生效。 应用升级碰到了这个岗位的调整：1 条提示。 查看升级提示',
+    );
+  });
+
+  it('a renamed adjustment that took nothing away draws nothing on the new name\'s page, and a set of that name neither', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_account_rep" enabled /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+    cleanup();
+    state.answer = { ...ANSWER, findings: [{ ...ANSWER.findings[0], class: 'orphan_harmless', requiresAcknowledgement: false }] };
     render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_account_rep" enabled /></MemoryRouter>);
     expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
   });

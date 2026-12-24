@@ -1,18 +1,18 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598, #43631] What a duplicate changes in a copied item, and what the
- * answer says of it. The judges are pinned on their own, then through
+ * [#43598, #43631, #43947] What a duplicate changes in a copied item, and what
+ * the answer says of it. The judges are pinned on their own, then through
  * `duplicatePackage` with the save door stubbed, so what is asserted there is
  * the body each item is saved with and the answer the caller reads. The real
- * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`
- * and `package-duplicate-webhook.dogfood.test.ts`.
+ * save door over a real store is `package-duplicate-public-form.dogfood.test.ts`,
+ * `package-duplicate-webhook.dogfood.test.ts` and `package-duplicate-flow.dogfood.test.ts`.
  */
 import { describe, expect, it, vi } from 'vitest';
 // The source under test loads this on first use; loaded here, no case's time limit pays for it.
 import '@objectstack/lint';
 import { DuplicatePackageResponseSchema } from '@objectstack/spec/api';
-import { copiedAppNaming, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
+import { copiedAppNaming, switchedOffFlow, switchedOffWebhook, withoutPublicLink } from './package-duplicate-notes.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 const SOURCE = 'com.example.desk';
@@ -31,6 +31,16 @@ const form = (key: string, sharing?: Record<string, unknown>) => ({
 const webhook = (name: string, more: Record<string, unknown> = {}) => ({
     name, label: `Tell ${name}`, object: 'desk_ticket', triggers: ['create'], url: 'https://hooks.example/desk?token=abc', ...more,
 });
+
+const flow = (name: string, type: string, start: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
+    name, label: `Flow ${name}`, type, status: 'active',
+    nodes: [{ id: 'start', type: 'start', label: 'Start', config: start }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    ...more,
+});
+const ON_RECORD = { objectName: 'desk_ticket', triggerType: 'record-after-create' };
+const EVERY_HOUR = { schedule: { type: 'cron', expression: '0 * * * *' } };
+const ON_A_DATE = { timeRelative: { object: 'desk_ticket', dateField: 'due', offsetDays: [0] } };
 
 type Stored = readonly [type: string, name: string, body: unknown];
 
@@ -116,6 +126,54 @@ describe('switchedOffWebhook', () => {
     it('has nothing to say of a webhook that is off already, or of another type', () => {
         expect(switchedOffWebhook({ type: 'webhook', name: 'desk2_notify', body: webhook('desk_notify', { isActive: false }) })).toBeUndefined();
         expect(switchedOffWebhook({ type: 'report', name: 'desk2_notify', body: webhook('desk_notify') })).toBeUndefined();
+    });
+});
+
+describe('switchedOffFlow', () => {
+    it.each([
+        ['on a record', 'record_change', ON_RECORD],
+        ['on a record, whatever its declared type', 'autolaunched', ON_RECORD],
+        ['on a schedule', 'schedule', EVERY_HOUR],
+        ['on a schedule its start node alone names', 'autolaunched', EVERY_HOUR],
+        ['on a schedule its type alone names', 'schedule', {}],
+        ['on a date of a record', 'schedule', { ...EVERY_HOUR, ...ON_A_DATE }],
+        ['on a date of a record its start node alone names', 'autolaunched', ON_A_DATE],
+    ])('switches a flow off that starts %s, and changes nothing else', (_start, type, start) => {
+        const body = flow('desk_remind', type, start);
+        const before = structuredClone(body);
+        const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body });
+        expect(out?.body).toEqual({ ...body, status: 'obsolete' });
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
+        expect(body, 'the body handed in is left as it was').toEqual(before);
+    });
+
+    it.each([['draft', { status: 'draft' }], ['no status', { status: undefined }]])('switches a flow off that says %s: the engine runs it', (_says, more) => {
+        const out = switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', 'record_change', ON_RECORD, more) });
+        expect(out?.body.status).toBe('obsolete');
+        expect(out?.note).toEqual({ type: 'flow', name: 'desk2_remind', label: 'Flow desk_remind', code: 'flow_switched_off' });
+    });
+
+    it.each(['obsolete', 'invalid'])('has nothing to say of a flow that is off already (%s)', (status) => {
+        expect(switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', 'record_change', ON_RECORD, { status }) })).toBeUndefined();
+    });
+
+    it.each([
+        ['a person on a screen', 'screen', {}],
+        ['another flow or an action', 'autolaunched', {}],
+        ['an inbound post', 'api', { hookId: 'desk', secretRef: 'desk_hook' }],
+        ['an inbound post its start node alone names', 'autolaunched', { triggerType: 'api', hookId: 'desk', secretRef: 'desk_hook' }],
+    ])('has nothing to say of a flow that waits for %s', (_caller, type, start) => {
+        expect(switchedOffFlow({ type: 'flow', name: 'desk2_remind', body: flow('desk_remind', type, start) })).toBeUndefined();
+    });
+
+    it('knows a stored plural type, and leaves out a label the flow has not', () => {
+        const { label: _label, ...body } = flow('desk_remind', 'schedule', EVERY_HOUR);
+        expect(switchedOffFlow({ type: 'flows', name: 'desk2_remind', body })?.note).toEqual({ type: 'flows', name: 'desk2_remind', code: 'flow_switched_off' });
+    });
+
+    it('has nothing to say of another type, or of a body that is no record', () => {
+        expect(switchedOffFlow({ type: 'report', name: 'desk2_remind', body: flow('desk_remind', 'schedule', EVERY_HOUR) })).toBeUndefined();
+        for (const body of [null, 'text', [], undefined]) expect(switchedOffFlow({ type: 'flow', name: 'desk2_remind', body })).toBeUndefined();
     });
 });
 
@@ -213,6 +271,33 @@ describe('duplicatePackage of a package with outbound webhooks', () => {
     it('notes nothing of a webhook the save door refuses: it is in `failed[]` alone', async () => {
         const { answer } = await duplicate(ITEMS, { refuse: 'desk2_notify' });
         expect(answer.failed).toEqual([{ type: 'webhook', name: 'desk_notify', error: 'refused by the save door' }]);
+        expect(answer).not.toHaveProperty('notes');
+    });
+});
+
+describe('duplicatePackage of a package with flows', () => {
+    const NOTIFY = flow('desk_notify', 'record_change', ON_RECORD);
+    const NIGHTLY = flow('desk_nightly', 'schedule', EVERY_HOUR, { status: 'draft' });
+    const OFF = flow('desk_quiet', 'record_change', ON_RECORD, { status: 'obsolete' });
+    const CALLED = flow('desk_called', 'autolaunched', {});
+    const ITEMS: Stored[] = [OBJECT, ...[NOTIFY, NIGHTLY, OFF, CALLED].map((f): Stored => ['flow', f.name, f])];
+
+    it('copies every flow that starts by itself switched off and names it, and every other flow as it is', async () => {
+        const { answer, saved } = await duplicate(ITEMS);
+        expect(answer).toMatchObject({ success: true, copiedCount: 5, failedCount: 0 });
+        expect(answer.notes).toEqual([
+            { type: 'flow', name: 'desk2_notify', label: 'Flow desk_notify', code: 'flow_switched_off' },
+            { type: 'flow', name: 'desk2_nightly', label: 'Flow desk_nightly', code: 'flow_switched_off' },
+        ]);
+        expect(saved.get('flow/desk2_notify')).toMatchObject({ status: 'obsolete', nodes: [{ config: { objectName: 'desk2_ticket' } }, {}] });
+        expect(['desk2_nightly', 'desk2_quiet', 'desk2_called'].map((name) => saved.get(`flow/${name}`).status)).toEqual(['obsolete', 'obsolete', 'active']);
+        for (const note of answer.notes ?? []) expect(answer.copied).toContainEqual({ type: note.type, name: note.name });
+        expect(DuplicatePackageResponseSchema.parse(answer)).toEqual(answer);
+    });
+
+    it('notes nothing of a flow the save door refuses: it is in `failed[]` alone', async () => {
+        const { answer } = await duplicate([OBJECT, ['flow', NOTIFY.name, NOTIFY]], { refuse: 'desk2_notify' });
+        expect(answer.failed).toEqual([{ type: 'flow', name: 'desk_notify', error: 'refused by the save door' }]);
         expect(answer).not.toHaveProperty('notes');
     });
 });
