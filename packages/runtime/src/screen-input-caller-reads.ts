@@ -33,8 +33,8 @@
  * cannot say which screen it is throws `503 STORE_UNAVAILABLE`, and never reads
  * as a pause with no screen, which would hand the ids on unread.
  *
- * A param-less flow action asks the same of a screen field its caller fills
- * ahead of the pause: `refuseUnreadableFlowStartRecords`'s `screenAnswers`
+ * Every door that starts a flow by name asks the same of a screen field its
+ * caller fills ahead of the pause: `refuseUnreadableFlowStartRecords`'s `screenAnswers`
  * (`action-execution.ts`).
  */
 

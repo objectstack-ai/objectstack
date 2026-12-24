@@ -308,18 +308,23 @@ function recordIdAlias(objectName: unknown): string | undefined {
  * `inputs` is the whole built `params` bag, row slots included: every value
  * the run's input variables are bound from, each judged against the object
  * the flow's own definition reads it from, where it declares one.
+ *
+ * [#43185] `screenAnswers` is the context's own `callerParamKeys`: the keys that
+ * can answer a screen ahead of its pause, row slots left out.
  */
 export function flowStartRecordKeys(automationContext: Record<string, unknown>): {
     objectName: unknown;
     recordKeys: FlowStartRecordKeys;
     inputs: FlowStartRecordKeys;
+    screenAnswers: readonly string[];
 } {
     const params = (automationContext.params ?? {}) as Record<string, unknown>;
     const objectName = automationContext.object;
     const alias = recordIdAlias(objectName);
     const recordKeys: Array<readonly [string, unknown]> = [['recordId', params.recordId]];
     if (alias !== undefined) recordKeys.push([alias, params[alias]]);
-    return { objectName, recordKeys, inputs: Object.entries(params) };
+    const screenAnswers = (automationContext.callerParamKeys ?? []) as readonly string[];
+    return { objectName, recordKeys, inputs: Object.entries(params), screenAnswers };
 }
 
 export function createAutomationDomain(deps: DomainHandlerDeps): DomainRoute {

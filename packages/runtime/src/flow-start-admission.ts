@@ -373,7 +373,7 @@ export interface FlowDeclaredRecordRead {
     /**
      * [#43185] `true` when what reads the id is a screen's `lookup` field: the
      * read holds only for a value the start answers that screen with, which
-     * the door states (`screenAnswers`, `refuseUnreadableFlowStartRecords`).
+     * every door states (`screenAnswers`, `refuseUnreadableFlowStartRecords`).
      */
     screenField?: true;
 }
@@ -457,8 +457,8 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *  - a `screen` node's `type: 'lookup'` field of the input's own name, read
  *    from the field's `reference` object (one id). A start that carries it
  *    answers the screen ahead of its pause. Marked
- *    {@link FlowDeclaredRecordRead.screenField}, because only a door that
- *    states the start answers screens asks it. An object form draws no
+ *    {@link FlowDeclaredRecordRead.screenField}, because it holds only for a
+ *    key the door states its caller answered with. An object form draws no
  *    `fields`, so it declares none;
  *  - a `subflow` node with a literal `flowName` that hands the input on to a
  *    callee input, or a `map` node that hands it on as it is or per item (a

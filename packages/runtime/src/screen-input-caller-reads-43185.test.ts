@@ -22,9 +22,11 @@
  *  2. An object form's saved id is read from the form's own object.
  *  3. The flow's `runAs` is not asked: a run as the user is read too.
  *  4. A confirmation-gated `resume_run` is refused before anybody is asked.
- *  5. A param-less flow action's start that answers the screen is read the
- *     same (REST and MCP), and starts no run. An action that declares params,
- *     and a start by the flow's name, are not judged by this read.
+ *  5. A start that answers the screen ahead of its pause is read the same and
+ *     starts no run, at every door that starts a flow by name: a flow action
+ *     (REST and MCP), with no params or with the id in a declared `text` one,
+ *     both trigger routes, and a declared flow endpoint. A param whose author
+ *     wrote `checkAsCaller: false` is not read.
  *  6. What stays: the system caller is not read; a screen, a field and a pause
  *     that name no record read nothing.
  *
@@ -42,6 +44,9 @@ import { HttpDispatcher } from './http-dispatcher.js';
 import { dispatchActionResume } from './action-dispatch.js';
 import { flowDeclaredRecordReads } from './flow-start-admission.js';
 import { refuseUnreadableScreenInput } from './screen-input-caller-reads.js';
+import { callData } from './action-execution.js';
+import { buildEndpointExecutionContext, executeEndpointTarget } from './endpoint-executor.js';
+import { ApiEndpointSchema } from '@objectstack/spec/api';
 
 const CASE = 'crm_case';
 const ARTICLE = 'crm_article';
@@ -99,11 +104,16 @@ const ACTIONS: any[] = Object.keys(FLOWS).map((name) => ({
     name, label: name, objectName: CASE, type: 'flow', target: name,
     ai: { exposed: true, description: name, ...(name === 'resolve_gated' ? { requiresConfirmation: true } : {}) },
 }));
-/** The one action that declares its params: the id arrives in a plain `text` one. */
-ACTIONS.push({
-    name: 'resolve_declared', label: 'Declared', objectName: CASE, type: 'flow', target: 'resolve_system',
-    params: [{ name: 'article', label: 'Article', type: 'text' }],
+/** The same flow behind an action that declares its params, one per way to type the id's param. */
+const declared = (name: string, target: string, param: Record<string, unknown>) => ({
+    name, label: name, objectName: CASE, type: 'flow', target,
+    params: [{ name: 'article', label: 'Article', ...param }],
 });
+ACTIONS.push(
+    declared('resolve_system_text', 'resolve_system', { type: 'text' }),
+    declared('resolve_user_text', 'resolve_user', { type: 'text' }),
+    declared('resolve_exempt', 'resolve_system', { type: 'lookup', reference: ARTICLE, checkAsCaller: false }),
+);
 const CASE_DEF = { name: CASE, fields: {}, actions: ACTIONS };
 const schemaOf = (n: string) => (n === CASE ? CASE_DEF : n === ARTICLE ? { name: ARTICLE, fields: {} } : undefined);
 
@@ -177,8 +187,22 @@ function boot() {
             await dispatchActionResume(kernel, { executionContext: ec(MEMBER), environmentId: 'platform', runId, ...extra } as any) as any,
         restAction: async (name: string, params: Record<string, unknown>, principal: Record<string, unknown> = ec(MEMBER)) =>
             ((await (dispatcher as any).handleActions(`/${CASE}/${name}/${CASE_ID}`, 'POST', { params }, context(principal))) as any).response,
-        trigger: async (flowName: string, params: Record<string, unknown>) =>
-            (await dispatcher.handleAutomation(`/${flowName}/trigger`, 'POST', { params }, context(ec(MEMBER)))).response as any,
+        trigger: async (path: string, body: Record<string, unknown>, principal: Record<string, unknown> = ec(MEMBER)) =>
+            (await dispatcher.handleAutomation(path, 'POST', body, context(principal))).response as any,
+        endpoint: async (flowName: string, body: Record<string, unknown>) => {
+            const endpoint = ApiEndpointSchema.parse({ name: 'resolve', path: '/api/v1/apps/cases/resolve', method: 'POST', type: 'flow', target: flowName });
+            const deps: any = { resolveService: async () => undefined, getObjectQL: async () => ql };
+            return await executeEndpointTarget(
+                buildEndpointExecutionContext({
+                    request: { method: 'POST', path: endpoint.path, query: {}, headers: {}, body },
+                    match: { endpoint, params: {} }, executionContext: ec(MEMBER) as any, environmentId: 'platform',
+                }),
+                {
+                    automationService: automation as any,
+                    callData: (action, params, dataDriver, scopeId, execCtx) => callData(deps, context(ec(MEMBER)), action, params, dataDriver, scopeId, execCtx),
+                },
+            );
+        },
         /** The article ids read, in order. */
         articleReads: () => ql.find.mock.calls.filter((c: any[]) => c[0] === ARTICLE).map((c: any[]) => c[1]?.where?.id),
     };
@@ -347,7 +371,7 @@ describe('[#43185] what is particular to one resume door', () => {
     });
 });
 
-describe('[#43185] a param-less flow action\'s start that answers the screen ahead of its pause is read the same', () => {
+describe('[#43185] a start that answers the screen ahead of its pause is read the same, at every door', () => {
     const STARTS: Array<[string, (h: Rig, flow: string, params: Record<string, unknown>) => Promise<{ status: unknown; code?: unknown }>]> = [
         ['REST action', async (h, flow, params) => served(await h.restAction(flow, params))],
         ['MCP run_action', async (h, flow, params) => {
@@ -355,6 +379,11 @@ describe('[#43185] a param-less flow action\'s start that answers the screen ahe
             await h.bridge().runAction(flow, { recordId: CASE_ID, params }).catch((err: any) => { refusal = { status: err?.status, code: err?.code }; });
             return refusal ?? { status: 200 };
         }],
+        ['REST action with a declared text param', async (h, flow, params) => served(await h.restAction(`${flow}_text`, params))],
+        ['POST /automation/:name/trigger', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, { params }))],
+        ['POST /automation/trigger/:name', async (h, flow, params) => served(await h.trigger(`/trigger/${flow}`, { params }))],
+        ['a trigger with a flat body', async (h, flow, params) => served(await h.trigger(`/${flow}/trigger`, params))],
+        ['a declared flow endpoint', async (h, flow, params) => served(await h.endpoint(flow, params))],
     ];
 
     describe.each(STARTS)('%s', (_door, start) => {
@@ -377,20 +406,39 @@ describe('[#43185] a param-less flow action\'s start that answers the screen ahe
         });
     });
 
+    // A `text` param carries one string: the param contract refuses the rest upstream.
+    describe.each(STARTS.filter(([door]) => !door.includes('text param')))('%s: the value\'s shape', (_door, start) => {
+        it('a list is read id by id, as the resume doors read one', async () => {
+            const h = boot();
+
+            expect(await start(h, 'resolve_system', { article: [MINE, HIDDEN] })).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+            expect(h.automation.execute).not.toHaveBeenCalled();
+            expect(h.articleReads()).toEqual([MINE, HIDDEN]);
+        });
+
+        it('a value that is no id is VALIDATION_FAILED and starts no run', async () => {
+            const h = boot();
+
+            expect(await start(h, 'resolve_system', { article: { id: HIDDEN } })).toMatchObject({ code: 'VALIDATION_FAILED' });
+            expect(h.automation.execute).not.toHaveBeenCalled();
+        });
+    });
+
     it('the system caller is not read', async () => {
         const h = boot();
+        const system = ec(MEMBER, { isSystem: true });
 
-        expect((await h.restAction('resolve_system', { article: HIDDEN }, ec(MEMBER, { isSystem: true }))).status).toBe(200);
+        expect((await h.restAction('resolve_system', { article: HIDDEN }, system)).status).toBe(200);
+        expect((await h.trigger('/resolve_system/trigger', { params: { article: HIDDEN } }, system)).status).toBe(200);
         expect(h.articleReads()).toEqual([]);
     });
 
-    it('SCOPE: an action that declares params is judged by its own declaration, and the trigger route as before', async () => {
+    it('a param its author exempted with `checkAsCaller: false` keeps the exemption', async () => {
         const h = boot();
 
-        expect((await h.restAction('resolve_declared', { article: HIDDEN })).status).toBe(200);
-        expect((await h.trigger('resolve_system', { article: HIDDEN })).status).toBe(200);
+        expect((await h.restAction('resolve_exempt', { article: HIDDEN })).status).toBe(200);
         expect(h.articleReads()).toEqual([]);
-        expect(h.automation.execute).toHaveBeenCalledTimes(2);
+        expect(h.automation.execute).toHaveBeenCalledTimes(1);
     });
 
     it('a screen of a sub-flow the start hands the value to is read too', async () => {
