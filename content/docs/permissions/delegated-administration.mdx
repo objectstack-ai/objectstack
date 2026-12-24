@@ -41,9 +41,15 @@ export const FieldOpsDelegate = definePermissionSet({
 });
 ```
 
-`businessUnit` names the subtree root by `sys_business_unit.name`; a
-misconfigured name resolves to an empty subtree and **approves nothing**
-(fail-closed).
+`businessUnit` names the subtree root by `sys_business_unit.name`. The name must
+belong to exactly one business unit of the active organization, inactive units
+included. When no unit has it, or two or more units have it, the scope covers no
+unit and **approves nothing** (fail-closed): its delegates are refused
+`403 DELEGATION_SCOPE_VIOLATION`, and the message names the business unit to fix.
+Units of the same name in other organizations do not matter.
+
+To repair such a scope, give each unit its own name, then write the name of the
+unit the delegate administers in `businessUnit`.
 
 The scope says *what* a delegate may administer; it does not let them in. Five
 companion grants do that, and the example carries all of them: the
@@ -82,7 +88,7 @@ set, and the gate resolves the name in the security catalog. The gate's rules:
 | Allowlist, no self-escalation | Every set reached by the write — bound to the assigned position, or granted directly — must be on `assignablePermissionSets`. Granting an un-allowlisted set is refused **for anyone, including the delegate themselves**. An edit that re-names a stored direct grant is judged on the set it takes away as well, exactly as removing that grant is: a delegate can neither capture nor evict a direct grant beyond its scope. An edit that changes the position of a stored assignment is judged on both positions, the stored one as removing that assignment is |
 | A position that carries no permission set | Outside every delegated scope: the allowlist names permission sets, so it covers no such position. A delegate neither assigns it, nor edits its assignments, nor removes its holders, and the refusal is `403 DELEGATION_SCOPE_VIOLATION`. A tenant admin staffs it, or an organization administrator. Such a position still decides things, an approval step that routes to its holders for one |
 | Action flag | `manageAssignments` gates the assignment rows — `sys_user_position`, and direct `sys_user_permission_set` grants — and is the scope's only action right. A position's sets are part of its definition and a permission set is a definition: both are written through the metadata door, which admits a `manage_metadata` holder (the platform operator under `group` or `isolated`) and reads no `adminScope` (ADR-0131 D3). The scope's former `manageBindings` and `authorEnvironmentSets` named the retired `sys_position_permission_set` and `sys_permission_set` rows, admitted no write once those objects were gone, and are retired: the schema refuses both with the fix |
-| Strict containment | Granting a set that itself carries an `adminScope` — assigning a position that distributes it, or granting it directly — requires a held scope that **strictly contains** it: the same root, no wider subtree, `manageAssignments` only if yours has it, an allowlist inside yours, and smaller on at least one of those. Handing your own exact scope to a peer is refused (no lateral propagation) |
+| Strict containment | Granting a set that itself carries an `adminScope` — assigning a position that distributes it, or granting it directly — requires a held scope that covers a unit and **strictly contains** it: the same root, no wider subtree, `manageAssignments` only if yours has it, an allowlist inside yours, and smaller on at least one of those. Handing your own exact scope to a peer is refused (no lateral propagation) |
 | Single-row writes | Delegates write single rows by id only — a broad filter-write cannot be boundary-checked |
 | Audit stamp | Every assignment a delegate creates is `granted_by`-stamped automatically |
 | Tenant-level assets stay tenant-level | The `everyone`/`guest` audience anchors and security-domain publishes are untouchable from any delegated scope |
@@ -234,7 +240,7 @@ const scope = await client.security.describeDelegableScope();
 }
 ```
 
-Four properties worth knowing:
+Five properties worth knowing:
 
 - **It narrows; it does not decide.** The lists are computed by the same
   helpers the write gate enforces with, so an option here is one the gate
@@ -251,6 +257,9 @@ Four properties worth knowing:
   admin comes back `isTenantAdmin: true` with every unit of its active
   organization enumerated, so consumers render one uniform picker rather than
   special-casing.
+- **No single unit, no units.** A scope whose `businessUnit` is not the name of
+  exactly one unit of the active organization is listed with an empty
+  `businessUnitIds`, and adds no unit and no position to the lists.
 - **No active organization, no units.** Business units belong to one
   organization, so a caller whose context names no organization is offered
   no placeable unit — a tenant-level admin included — and a delegated scope

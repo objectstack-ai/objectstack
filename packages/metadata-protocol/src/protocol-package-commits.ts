@@ -102,7 +102,7 @@ import {
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
-import { packagelessHolderRefusal } from './protocol-save.js';
+import { disabledRowAddressRefusal, packagelessHolderRefusal } from './protocol-save.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { heldNameDeleteRefusal } from './protocol-held-name.js';
@@ -2240,7 +2240,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** [#28355] The body of {@link rollbackMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
+    static async rollbackMetaItemUnaudited(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'assertLockAllowsWrite' | 'declinesStoredRow' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findServedOverlayRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isWritablePackage' | 'metadataConflictRefusal' | 'namedBaseOverlayWriteRefusal' | 'packagelessAddress' | 'packagelessOverlayWriteRefusal' | 'packagelessReadAddress' | 'readItemActiveRows' | 'receiptVersion' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'registryAllowsOverlay' | 'resolveOverlayPackageBinding' | 'restoreWriteFor' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'uninstalledNamedBaseRefusal'>, request: RollbackMetaItemRequest): Promise<{
             success: boolean;
             version: string;
             seq: number;
@@ -2427,6 +2427,16 @@ export class ProtocolPackageCommitsFacet {
             rollbackPackageId = served !== undefined
                 ? ((served.row as { package_id?: string | null } | null)?.package_id ?? null)
                 : await host.resolveOverlayPackageBinding(singularType, request.name, member);
+            // [#44182, ADR-0150 D3] A disabled package's row is never the
+            // address while exactly one enabled package has a row of the name:
+            // that row is, as the save naming no package takes it. The row the
+            // store returned first decided it.
+            const disabled = (id: string): boolean => host.engine.registry?.isPackageDisabled?.(id) === true;
+            if (rollbackPackageId !== null && singularType !== 'package' && disabled(rollbackPackageId)) {
+                const { candidates } = await host.packagelessAddress(singularType, request.name, member, 'active');
+                const enabled = candidates.filter((id) => !disabled(id));
+                if (enabled.length === 1) rollbackPackageId = enabled[0] ?? null;
+            }
         }
         // [ADR-0146 D11, D1] A rollback writes the row its binding names, so
         // a rollback of a packaged item's package-less row (an overlay type's
@@ -2481,6 +2491,7 @@ export class ProtocolPackageCommitsFacet {
         // ({@link disabledHoldersOnlyRefusal}, the `?package=` remedy, which
         // the rollback naming that package reaches).
         let recordedPackageId: string | null = null;
+        let hiddenRowRefusal: ReturnType<typeof disabledRowAddressRefusal>;
         if (request.packageId === undefined) {
             const active = await host.packagelessAddress(singularType, request.name, member, 'active');
             const holderRefusal = packagelessHolderRefusal(
@@ -2492,6 +2503,16 @@ export class ProtocolPackageCommitsFacet {
                 'disabled-holders',
             );
             if (holderRefusal) throw holderRefusal;
+            // [#44182, ADR-0150 D3] …and, of every type, never into a row a
+            // disable hides, the save's own judgment
+            // ({@link disabledRowAddressRefusal}). Thrown below, once the
+            // version and its body have passed every other check: a rollback
+            // refused for another reason (no such version, a body refused, an
+            // item sealed) keeps that answer, since neither enabling nor
+            // naming the package would let it through.
+            hiddenRowRefusal = disabledRowAddressRefusal(
+                host, 'rollback', request.type, singularType, request.name, rollbackPackageId, active,
+            );
             // [#43600, ADR-0070 D1] No row of the name is stored: the item was
             // deleted, so no row says whose it is, but the version records the
             // package it was written for. It goes back there, as the rollback
@@ -2547,7 +2568,14 @@ export class ProtocolPackageCommitsFacet {
                 // credential move keeps the write-only channel's current
                 // credential and stores none. See {@link restoredBodyWriter}.
                 // [ADR-0146 D2] …and, for the pair's row, the override write gate.
-                deriveRestoredBody: derive,
+                deriveRestoredBody: async (historyBody) => {
+                    const body = await derive(historyBody);
+                    // [#44182] An edit of a shipped item whose type takes no
+                    // overlay is left to the store, which refuses it as sealed.
+                    const sealed = intent === 'override-artifact' && !host.registryAllowsOverlay(singularType);
+                    if (hiddenRowRefusal && !sealed) throw hiddenRowRefusal;
+                    return body;
+                },
                 // [#22877] The member whose lineage `toVersion` is taken from.
                 ...memberOption(member),
                 // [#29848, #29414] The row the binding above names, and no other

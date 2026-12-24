@@ -161,7 +161,7 @@ describe('#27074 — a windowed dataset answer reports the window in drillRanges
     ]);
   });
 
-  it('an explicit bare-day window on a datetime field runs to the next UTC midnight, as the shared lowering compiles it', async () => {
+  it('an explicit bare-day window on a datetime field runs from the start of its first day to the end of its last, in the zone', async () => {
     const result = await service([{ stage: 'won', cnt: 1 }], 'datetime').queryDataset(
       pipeline,
       {
@@ -173,7 +173,7 @@ describe('#27074 — a windowed dataset answer reports the window in drillRanges
       CTX,
     );
     expect(result.drillRanges).toEqual([
-      { close_date: { field: 'close_date', gte: '2026-07-01T00:00:00.000Z', lt: '2026-10-01T00:00:00.000Z' } },
+      { close_date: { field: 'close_date', gte: '2026-06-30T16:00:00.000Z', lt: '2026-09-30T16:00:00.000Z' } },
     ]);
   });
 
@@ -391,9 +391,9 @@ describe('#27074 — on a real engine, each row drill lists exactly the records 
     [
       'stage × an explicit bare-day window on the datetime field, Shanghai',
       { dimensions: ['stage'], timeDimensions: [{ dimension: 'closed', dateRange: ['2026-07-01', '2026-09-30'] }], timezone: SHANGHAI },
-      // The explicit arm keeps the engine's UTC calendar day (ADR-0053 D-D):
-      // d2 is Shanghai's July but UTC's June, d5 the other way round.
-      { won: ['d3', 'd6', 'd8'], lost: ['d10', 'd4', 'd5'] },
+      // The explicit arm reads Shanghai's days, as the preset does (ADR-0053
+      // D-D1 item 11): d2 is Shanghai's July but UTC's June, d5 its October.
+      { won: ['d2', 'd3', 'd6', 'd8'], lost: ['d10', 'd4'] },
     ],
     [
       'month buckets × last_30_days on the datetime field, Shanghai',
