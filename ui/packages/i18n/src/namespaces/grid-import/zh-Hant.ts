@@ -124,6 +124,7 @@ const zhHant = {
       validating: '校驗中…',
       validatePassed: '全部 {{ok}} 行均有效。',
       validateFailed: '{{ok}} 條有效，{{errors}} 條有錯誤。',
+      validateAppMayFill: '這些空白欄位可能由應用在儲存時補上：{{fields}}。儲存時仍為空的行不會匯入。',
       errorCount: '{{count}} 個錯誤',
       errorCount_one: '{{count}} 個錯誤',
       errorCount_other: '{{count}} 個錯誤',
