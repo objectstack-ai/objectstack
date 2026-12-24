@@ -3600,6 +3600,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.reportPreview.empty': '绑定一个数据集以预览此报表',
   'engine.reportPreview.emptyHint': '自 9.0 单一形态切换起，报表按维度（rows）分组呈现其数据集的度量（values）。在右侧面板中选择一个数据集即可开始设计。',
   'engine.pagePreview.interfaceFailed': '界面页面引用了一个不可用的来源对象/视图。',
+  'engine.pagePreview.noSource': '还没有数据来源',
+  'engine.pagePreview.noSourceHint': '在页面属性的「数据来源」中选择一个对象，这里就会显示它的记录列表。',
   'engine.pagePreview.schemaFailed': '页面 schema 不完整，或引用了尚未注册的组件。',
   'engine.pagePreview.previewRecord': '预览记录',
   'engine.pagePreview.sampleOne': '{count} 条示例',
