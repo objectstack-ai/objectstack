@@ -438,18 +438,18 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       columns: ['name', 'region', 'headcount', 'brief'].map((field) => ({ field })),
       pagination: { pageSize: 50 },
     };
-    const { container } = render(
+    const { container, unmount } = render(
       <ActionProvider>
         <ObjectGrid schema={schema} dataSource={ds} cellSelection />
       </ActionProvider>,
     );
-    const at = (col: number) =>
-      container.querySelectorAll('tbody tr')[0].querySelectorAll<HTMLElement>('td[data-grid-cell]')[col];
+    const at = (col: number, row = 0) =>
+      container.querySelectorAll('tbody tr')[row].querySelectorAll<HTMLElement>('td[data-grid-cell]')[col];
     const editor = () =>
       container.querySelector<HTMLInputElement | HTMLTextAreaElement>('td[data-editing-cell] input, td[data-editing-cell] textarea');
     /** Open the cell's editor and type over it, a keystroke at a time. */
-    const type = async (col: number, text: string) => {
-      fireEvent.click(at(col));
+    const type = async (col: number, text: string, row = 0) => {
+      fireEvent.click(at(col, row));
       fireEvent.keyDown(container.querySelector('[data-slot="cell-type-catcher"]')!, { key: 'Enter' });
       await waitFor(() => expect(editor()).toBeTruthy());
       for (let n = 1; n <= text.length; n++) fireEvent.change(editor()!, { target: { value: text.slice(0, n) } });
@@ -462,7 +462,25 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByTestId('required-fields-dialog')).toBeNull());
     };
-    return { ds, at, editor, type, commit, cancel };
+    /** Answers one update with a refusal of the Region cell. */
+    const refuseRegionOnce = () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      ds.update.mockRejectedValueOnce(Object.assign(new Error('Validation failed'), {
+        code: 'VALIDATION_FAILED',
+        details: { fields: [{ field: 'region', message: 'Region is closed' }] },
+      }));
+    };
+    /** Holds every record read; the answer lets the n-th one through. */
+    const holdReads = () => {
+      const read = ds.findOne.getMockImplementation()!;
+      const held: Array<() => void> = [];
+      ds.findOne.mockImplementation((...args: any[]) =>
+        new Promise((resolve) => { held.push(() => resolve((read as any)(...args))); }));
+      return (n: number) => act(async () => held[n]());
+    };
+    const saveState = (col: number, row = 0) =>
+      at(col, row).querySelector('[data-slot="cell-save-state"]')?.getAttribute('data-state');
+    return { ds, at, editor, type, commit, cancel, unmount, holdReads, saveState, refuseRegionOnce };
   }
 
   it.each([
@@ -476,8 +494,10 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     await g.commit();
     const dialog = await screen.findByTestId('required-fields-dialog');
     expect(g.ds.update).not.toHaveBeenCalled();
-    // Nothing typed is staged while it asks: the cell shows what it held.
-    expect(g.at(col)).toHaveTextContent(before);
+    // The typed value waits in its cell, marked as a value being saved is.
+    expect(g.at(col)).toHaveTextContent(text);
+    expect(g.at(col)).not.toHaveTextContent(before);
+    expect(g.saveState(col)).toBe('saving');
     fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(g.at(col)).toHaveTextContent(text));
@@ -492,8 +512,9 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     fireEvent.pointerDown(document.body);
     await screen.findByTestId('required-fields-dialog');
     await g.cancel();
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('apac'));
+    expect(g.saveState(1)).toBeUndefined();
     expect(g.ds.update).not.toHaveBeenCalled();
-    expect(g.at(1)).toHaveTextContent('apac');
   });
 
   it('typing back to the stored value, a commit with no change, and Escape ask and write nothing', async () => {
@@ -528,7 +549,7 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     await act(async () => land());
     await g.commit();
     const dialog = await screen.findByTestId('required-fields-dialog');
-    expect(g.at(1)).toHaveTextContent('latam');
+    expect(g.at(1)).toHaveTextContent('emea');
     fireEvent.change(winReasonInput(dialog), { target: { value: 'Better price' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(g.ds.store.d1.region).toBe('emea'));
@@ -537,13 +558,9 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
   });
 
   it('a value typed over a refused one asks, and Save leaves no trace of the refused one', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
     const g = setup();
     await screen.findByText('beta');
-    g.ds.update.mockRejectedValueOnce(Object.assign(new Error('Validation failed'), {
-      code: 'VALIDATION_FAILED',
-      details: { fields: [{ field: 'region', message: 'Region is closed' }] },
-    }));
+    g.refuseRegionOnce();
     await g.type(1, 'latam');
     await g.commit();
     await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
@@ -559,5 +576,233 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
     await g.commit();
     await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(3));
     expect(g.ds.update.mock.calls[2][2]).toEqual({ headcount: 4 });
+  });
+
+  it('Cancel over a value the server refused puts that value back with its error', async () => {
+    const g = setup();
+    await screen.findByText('beta');
+    g.refuseRegionOnce();
+    await g.type(1, 'latam');
+    await g.commit();
+    await waitFor(() => expect(g.at(1)).toHaveAttribute('aria-invalid', 'true'));
+    await g.type(1, 'emea');
+    await g.commit();
+    await screen.findByTestId('required-fields-dialog');
+    expect(g.at(1)).not.toHaveAttribute('aria-invalid');
+    await g.cancel();
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('latam'));
+    expect(g.at(1)).toHaveAttribute('aria-invalid', 'true');
+    expect(g.at(1)).toHaveAttribute('data-cell-error', 'Region is closed');
+    expect(g.saveState(1)).toBeUndefined();
+    // Escape on the cell still drops the refused value.
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('apac'));
+    expect(g.at(1)).not.toHaveAttribute('aria-invalid');
+    expect(g.ds.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('Cancel over a value whose save was refused meanwhile puts it back with that refusal', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const g = setup();
+    await screen.findByText('beta');
+    let refuse!: () => void;
+    g.ds.update.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new Error('Region is closed')); }));
+    await g.type(1, 'latam');
+    await g.commit();
+    await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+    await g.type(1, 'emea');
+    await g.commit();
+    await screen.findByTestId('required-fields-dialog');
+    await act(async () => refuse());
+    // The refusal is about the value under the question, not the one asked about.
+    expect(g.at(1)).toHaveTextContent('emea');
+    expect(g.at(1)).not.toHaveAttribute('aria-invalid');
+    expect(g.saveState(1)).toBe('saving');
+    await g.cancel();
+    await waitFor(() => expect(g.at(1)).toHaveTextContent('latam'));
+    expect(g.at(1)).toHaveAttribute('data-cell-error', 'Region is closed');
+  });
+
+  describe('while the record is still being read for the question', () => {
+    it('the typed value stays in its cell, marked as being saved, and is written when nothing is asked', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      await g.commit();
+      expect(g.at(1)).toHaveTextContent('latam');
+      expect(g.saveState(1)).toBe('saving');
+      // Another cell of the row saves meanwhile, without the waiting value.
+      await g.type(0, 'gamma');
+      await g.commit();
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      expect(g.ds.update.mock.calls[0][2]).toEqual({ name: 'gamma' });
+      expect(g.at(1)).toHaveTextContent('latam');
+      expect(g.saveState(1)).toBe('saving');
+      await letThrough(0);
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(2));
+      expect(g.ds.update.mock.calls[1][2]).toEqual({ region: 'latam' });
+      await waitFor(() => expect(g.saveState(1)).toBe('saved'));
+    });
+
+    it('a list left by the click that commits the value still writes it', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      fireEvent.pointerDown(document.body);
+      g.unmount();
+      expect(g.ds.update).not.toHaveBeenCalled();
+      await letThrough(0);
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      expect(g.ds.update.mock.calls[0].slice(0, 3)).toEqual([OBJECT, 'd1', { region: 'latam' }]);
+    });
+
+    it('a list left with two values waiting on one row writes both, one after the other', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(2, '4');
+      await g.commit();
+      const write = g.ds.update.getMockImplementation()!;
+      let land!: () => void;
+      g.ds.update.mockImplementationOnce((...args: any[]) =>
+        new Promise((resolve) => { land = () => resolve((write as any)(...args)); }));
+      g.unmount();
+      await letThrough(0);
+      await letThrough(1);
+      expect(g.ds.update).toHaveBeenCalledTimes(1);
+      await act(async () => land());
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(2));
+      expect(g.ds.store.d1).toMatchObject({ region: 'latam', headcount: 4 });
+    });
+
+    it('a list left before a value that needs another field is asked about sends it for the server to judge', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      fireEvent.pointerDown(document.body);
+      g.unmount();
+      await letThrough(0);
+      await waitFor(() => expect(g.ds.update).toHaveBeenCalledTimes(1));
+      expect(g.ds.update.mock.calls[0][2]).toEqual({ region: 'emea' });
+    });
+
+    it('two values that both ask are asked about one after the other, and neither is dropped', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      await g.commit();
+      await g.type(1, 'emea', 1);
+      await g.commit();
+      await letThrough(0);
+      await letThrough(1);
+      const first = await screen.findByTestId('required-fields-dialog');
+      expect(first).toHaveTextContent('alpha');
+      fireEvent.change(winReasonInput(first), { target: { value: 'Better price' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(g.ds.store.d1).toMatchObject({ region: 'emea', win_reason: 'Better price' }));
+      // The second is judged on the record as it stands once its turn comes.
+      await waitFor(() => expect(g.ds.findOne).toHaveBeenCalledTimes(3));
+      await letThrough(2);
+      const second = await screen.findByTestId('required-fields-dialog');
+      expect(second).toHaveTextContent('beta');
+      expect(winReasonInput(second).value).toBe('');
+      expect(g.at(1, 1)).toHaveTextContent('emea');
+      fireEvent.change(winReasonInput(second), { target: { value: 'Local team' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(g.ds.store.d2).toMatchObject({ region: 'emea', win_reason: 'Local team' }));
+      expect(g.ds.update).toHaveBeenCalledTimes(2);
+    });
+
+    it('a second value of one row whose field the first dialog filled is written without asking again', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      await g.commit();
+      await g.type(2, '5');
+      await g.commit();
+      await letThrough(0);
+      await letThrough(1);
+      const first = await screen.findByTestId('required-fields-dialog');
+      fireEvent.change(winReasonInput(first), { target: { value: 'Better price' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(g.ds.findOne).toHaveBeenCalledTimes(3));
+      await letThrough(2);
+      await waitFor(() => expect(g.ds.store.d1).toMatchObject({ region: 'emea', win_reason: 'Better price', headcount: 5 }));
+      expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+    });
+
+    it('a cell opened again shows the waiting value; Enter and Escape there leave it as it is', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(1, '');
+      expect(g.editor()!.value).toBe('latam');
+      await g.commit();
+      await g.type(1, 'lat');
+      fireEvent.keyDown(g.editor()!, { key: 'Escape' });
+      await act(async () => {});
+      expect(g.at(1)).toHaveTextContent('latam');
+      expect(g.ds.findOne).toHaveBeenCalledTimes(1);
+      expect(g.ds.update).not.toHaveBeenCalled();
+      await letThrough(0);
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      expect(g.ds.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('of two values typed in one cell the last one stands, whichever read answers first', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      await g.commit();
+      await g.type(1, 'latam');
+      await g.commit();
+      await letThrough(1);
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      await letThrough(0);
+      expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+      expect(g.ds.update).toHaveBeenCalledTimes(1);
+      expect(g.at(1)).toHaveTextContent('latam');
+    });
+
+    it('typing back to the stored value takes the waiting one back: nothing is asked or written', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      await g.commit();
+      await g.type(1, 'apac');
+      await g.commit();
+      expect(g.saveState(1)).toBeUndefined();
+      await letThrough(0);
+      expect(screen.queryByTestId('required-fields-dialog')).toBeNull();
+      expect(g.ds.update).not.toHaveBeenCalled();
+      expect(g.at(1)).toHaveTextContent('apac');
+    });
+
+    it('Cancel while the cell is open again closes it on the value it held before', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'emea');
+      await g.commit();
+      await g.type(1, '');
+      await letThrough(0);
+      await screen.findByTestId('required-fields-dialog');
+      await g.cancel();
+      await waitFor(() => expect(g.editor()).toBeNull());
+      expect(g.at(1)).toHaveTextContent('apac');
+      expect(g.ds.update).not.toHaveBeenCalled();
+    });
   });
 });

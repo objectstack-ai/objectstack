@@ -157,6 +157,28 @@ interface PendingRow {
 }
 type PendingChanges = Map<PendingRowKey, PendingRow>;
 
+/** What a cell held before the edit now on it: its staged value, if any, and that value's refusal. */
+interface KeptEdit {
+  had: boolean;
+  value: any;
+  error?: string;
+}
+
+/**
+ * A committed value the host still asks about (objectstack#44659). It stays
+ * staged and drawn as being saved, and is sent once the answer is yes; `kept`
+ * is what a no puts back. `row` is the record as the table held it then.
+ */
+interface AskedCommit {
+  rowKey: PendingRowKey;
+  columnKey: string;
+  value: unknown;
+  row: any;
+  startedOn: any;
+  kept: KeptEdit;
+  declined?: boolean;
+}
+
 /** The cell an inline editor is open on, and the row it was opened on. */
 interface EditingCell {
   rowKey: PendingRowKey;
@@ -2279,8 +2301,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // and its answer re-renders so focus goes back to the selected cell.
   const commitCellValueRef = useRef<(row: any, columnKey: string, value: unknown, confirmedOn?: any) => void>(() => {});
   const [, bumpConfirmSettled] = React.useReducer((n: number) => n + 1, 0);
-  // The cell a host just answered "no" about, and what its row stored when asked.
-  const settledAskRef = useRef<{ rowKey: PendingRowKey; columnKey: string; stored: unknown } | null>(null);
+  // The commits the host still asks about, one per cell at most.
+  const asksRef = useRef<Set<AskedCommit>>(new Set());
+  const askOn = (rowKey: PendingRowKey, columnKey: string): AskedCommit | undefined =>
+    Array.from(asksRef.current).find((ask) => ask.rowKey === rowKey && ask.columnKey === columnKey);
   useEffect(() => () => {
     for (const timer of savedTimersRef.current) clearTimeout(timer);
     savedTimersRef.current.clear();
@@ -2392,7 +2416,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // change (unlike built-ins, which only commit on blur/Enter), so without this
   // an Escape would leave the half-typed value staged. `had` distinguishes "no
   // pending change existed" from "the pending value was undefined".
-  const editRevertRef = useRef<{ had: boolean; value: any } | null>(null);
+  const editRevertRef = useRef<KeptEdit | null>(null);
 
   // Update columns when schema changes.
   //
@@ -3056,7 +3080,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // Snapshot the cell's pending state so Escape/cancel can revert an injected
     // widget edit (which stages on every change) back to exactly what it was.
     editRevertRef.current = rowChanges && columnKey in rowChanges
-      ? { had: true, value: rowChanges[columnKey] }
+      ? { had: true, value: rowChanges[columnKey], error: cellErrors.get(rowKey)?.[columnKey] }
       : { had: false, value: undefined };
   };
 
@@ -3096,21 +3120,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     }
 
     // objectstack#35685 — a value the host asks to confirm first: the editor
-    // closes with nothing of this session staged, and the value is written
-    // only once the host says yes (a no leaves the cell as it was).
-    const opened = editRevertRef.current ?? { had: false, value: undefined };
-    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage, editingCell.row, opened);
-    if (asked) {
-      // An edit the editor opened on is put back only while it still waits: a
-      // save running or due, or a refusal keeping it. One saved meanwhile is the row's.
-      const waits = runningSavesRef.current.has(rowKey) || autosaveDueRef.current.has(rowKey) || rowRefusals.has(rowKey);
-      revertEditSession(editingCell, waits ? opened : { had: false, value: undefined });
-      editRevertRef.current = null;
-      editingCellRef.current = null;
-      setEditingCell(null);
-      setEditValue('');
-      setEditRefusal(null);
-      settleCommitConfirmation(asked, row, columnKey, valueToStage, editingCell.row);
+    // closes, and the value is written only once the host says yes.
+    if (holdForAnswer(rowKey, row, columnKey, valueToStage, editingCell.row, editRevertRef.current ?? undefined)) {
+      exitEdit(false);
       return true;
     }
 
@@ -3175,7 +3187,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // built-in editors (which don't stage until commit) the snapshot equals the
   // live pending value, so the revert is a no-op.
   /** Roll the edit session's cell back to its snapshot (see `editRevertRef`). */
-  const revertEditSession = (active: EditingCell, snap: { had: boolean; value: any } | null) => {
+  const revertEditSession = (active: EditingCell, snap: KeptEdit | null) => {
     if (!snap) return;
     const { rowKey, columnKey } = active;
     setPendingChanges((prev) => {
@@ -3195,12 +3207,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   /**
    * objectstack#35685 — the host's confirmation of a value committed into a
    * select-first cell (`GridCellSelection.confirmCommit`), or `null` when it
-   * asks none. Only a value that changes what the cell shows is asked about.
-   * `opened` is what an editor opened on (`editRevertRef`): an injected editor
-   * stages every keystroke, so by its commit the staged value is the one
-   * committed and says nothing of a change (objectstack#44659). A commit
-   * without an editor compares with what is staged. The stored value is never
-   * asked about, unless the row's running save is replacing it.
+   * asks none. Only a value that changes `kept`, what the cell held, is asked
+   * about; the stored value never is, unless the row's running save is
+   * replacing it. A value that takes the place of one still asked about
+   * (`replaces`) always is: the host is the one to drop its older question.
    */
   const commitConfirmationOf = (
     rowKey: PendingRowKey,
@@ -3208,48 +3218,88 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     columnKey: string,
     value: unknown,
     startedOn: any,
-    opened?: { had: boolean; value: unknown },
+    kept: KeptEdit,
+    replaces: boolean,
   ): Promise<boolean> | null => {
     if (!autosaves || typeof cellSelection?.confirmCommit !== 'function') return null;
-    const staged = pendingChanges.get(rowKey)?.changes;
-    const kept = opened ?? (staged && columnKey in staged ? { had: true, value: staged[columnKey] } : { had: false, value: undefined });
-    if (isUnchangedCellValue(value, kept.had ? kept.value : startedOn?.[columnKey])) return null;
-    const sent = inFlightRef.current.get(rowKey);
-    if (!(sent && columnKey in sent) && isUnchangedCellValue(value, row?.[columnKey])) return null;
+    if (!replaces) {
+      if (isUnchangedCellValue(value, kept.had ? kept.value : startedOn?.[columnKey])) return null;
+      if (!isOnTheWire(rowKey, columnKey) && isUnchangedCellValue(value, row?.[columnKey])) return null;
+    }
     return cellSelection.confirmCommit(row, columnKey, value, startedOn) ?? null;
+  };
+
+  /** Whether the record's running save sent this cell. */
+  const isOnTheWire = (rowKey: PendingRowKey, columnKey: string): boolean =>
+    columnKey in (inFlightRef.current.get(rowKey) ?? {});
+
+  /** The question about a cell is over: its mark goes, unless a save of the cell is running. */
+  const endAsk = (ask: AskedCommit) => {
+    asksRef.current.delete(ask);
+    setCellSaveState(ask.rowKey, [ask.columnKey], isOnTheWire(ask.rowKey, ask.columnKey) ? 'saving' : null);
+  };
+
+  /**
+   * Ask the host about a commit, and `true` when the value waits for an answer.
+   * It then stays staged and drawn as being saved (objectstack#44659), so an
+   * editor opened on the cell, a later commit and leaving the list all see it.
+   * `opened` is what an editor opened on: an injected editor stages every
+   * keystroke, so what is staged says nothing of a change by its commit. A
+   * commit without an editor compares with what is staged. The same value again
+   * leaves its question open; another one takes its place.
+   */
+  const holdForAnswer = (rowKey: PendingRowKey, row: any, columnKey: string, value: unknown, startedOn: any, opened?: KeptEdit): boolean => {
+    const older = askOn(rowKey, columnKey);
+    const staged = pendingChanges.get(rowKey)?.changes ?? {};
+    const kept = older?.kept ?? opened ?? (columnKey in staged
+      ? { had: true, value: staged[columnKey], error: cellErrors.get(rowKey)?.[columnKey] }
+      : { had: false, value: undefined });
+    const same = older !== undefined && isUnchangedCellValue(value, older.value);
+    const asked = same ? null : commitConfirmationOf(rowKey, row, columnKey, value, startedOn, kept, older !== undefined);
+    if (older && !same) endAsk(older);
+    if (!asked && !same) return false;
+    const inFlight = inFlightRef.current.get(rowKey);
+    setPendingChanges((prev) => stageCellChange(prev, rowKey, row, columnKey, same ? older.value : value, startedOn, inFlight));
+    if (!asked) return true;
+    const ask: AskedCommit = { rowKey, columnKey, value, row, startedOn, kept };
+    asksRef.current.add(ask);
+    clearCellError(rowKey, columnKey);
+    setCellSaveState(rowKey, [columnKey], 'saving');
+    settleCommitConfirmation(asked, ask);
+    return true;
   };
 
   /**
    * Write a confirmed value once the host's answer comes, and hand focus back
-   * to the selected cell either way (the host's dialog had it meanwhile).
+   * to the selected cell either way (the host's dialog had it meanwhile). A no
+   * is put back by the effect below. The answer about a value replaced since
+   * says nothing.
    */
-  const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown, startedOn: any) => {
-    const release = holdRowEdit(pendingRowKeyOf(row));
-    void asked.then(
-      (confirmed) => {
-        if (confirmed) commitCellValueRef.current(row, columnKey, value, startedOn);
-        else settledAskRef.current = { rowKey: pendingRowKeyOf(row), columnKey, stored: row?.[columnKey] };
+  const settleCommitConfirmation = (asked: Promise<boolean>, ask: AskedCommit) => {
+    const release = holdRowEdit(ask.rowKey);
+    const settle = (confirmed: boolean) => {
+      if (asksRef.current.has(ask)) {
+        if (confirmed) {
+          endAsk(ask);
+          commitCellValueRef.current(ask.row, ask.columnKey, ask.value, ask.startedOn);
+        } else ask.declined = true;
         focusSelectionRef.current = true;
         bumpConfirmSettled();
-        release();
-      },
-      () => {
-        focusSelectionRef.current = true;
-        bumpConfirmSettled();
-        release();
-      },
-    );
+      }
+      release();
+    };
+    void asked.then(settle, () => settle(false));
   };
 
   const exitEdit = (revert: boolean) => {
     const active = editingCellRef.current;
     const snap = editRevertRef.current;
     editRevertRef.current = null;
-    if (revert && active && autosaves && !runningSavesRef.current.has(active.rowKey)) {
+    if (revert && active && autosaves && !runningSavesRef.current.has(active.rowKey) && !askOn(active.rowKey, active.columnKey)) {
       // objectstack#35685 — Esc goes back to the stored value, a kept
       // (refused) edit of this cell included. While the row's save is on the
-      // wire it only takes back this edit (below), as Esc on the selected cell
-      // leaves a sent value alone.
+      // wire, or the host asks about the cell's value, it only takes back this
+      // edit (below), as Esc on the selected cell leaves such a value alone.
       discardCellChange(active.rowKey, active.columnKey);
     } else if (revert && active) {
       revertEditSession(active, snap);
@@ -3350,23 +3400,42 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     setAutosaveTick((tick) => tick + 1);
   };
 
+  // Values confirmed once the table was gone, waiting for their row's running save.
+  const leftEditsRef = useRef<Map<PendingRowKey, PendingRow>>(new Map());
+
+  /**
+   * A row's save is over: an edit it sent, kept aside by the open editor or by
+   * a question, is now the row's own value, or carries the refusal.
+   */
+  const settleKeptEdits = (rowKey: PendingRowKey, sent: Record<string, unknown>, errors: Record<string, string> | null) => {
+    const settle = (columnKey: string, kept: KeptEdit | null) => {
+      if (!kept?.had || !(columnKey in sent) || !Object.is(kept.value, sent[columnKey])) return;
+      if (errors) kept.error = errors[columnKey];
+      else Object.assign(kept, { had: false, value: undefined, error: undefined });
+    };
+    const editing = editingCellRef.current;
+    if (editing?.rowKey === rowKey) settle(editing.columnKey, editRevertRef.current);
+    for (const ask of asksRef.current) if (ask.rowKey === rowKey) settle(ask.columnKey, ask.kept);
+  };
+
   /**
    * Send one record's pending edits as one update. Every edit the record still
    * holds goes, so a cell a refusal kept travels with the next commit on its
-   * row. A commit made while the record's save runs waits for it, and then
-   * sends what is left.
+   * row; one the host still asks about does not. A commit made while the
+   * record's save runs waits for it, and then sends what is left.
    */
   const autosaveRow = async (rowKey: PendingRowKey, pending: PendingRow | undefined) => {
-    if (!pending || Object.keys(pending.changes).length === 0 || !schema.onRowSave) {
+    const sentChanges = Object.fromEntries(Object.entries(pending?.changes ?? {}).filter(([key]) => !askOn(rowKey, key)));
+    if (!pending || Object.keys(sentChanges).length === 0 || !schema.onRowSave) {
       if (!runningSavesRef.current.has(rowKey)) endSaveHold(rowKey);
       return;
     }
     if (runningSavesRef.current.has(rowKey)) {
       saveAgainRef.current.add(rowKey);
+      if (tableGoneRef.current) leftEditsRef.current.set(rowKey, { ...pending, changes: { ...leftEditsRef.current.get(rowKey)?.changes, ...sentChanges } });
       return;
     }
     runningSavesRef.current.add(rowKey);
-    const sentChanges = pending.changes;
     const sentKeys = Object.keys(sentChanges);
     const sent = new Map([[rowKey, sentChanges]]);
     const row = heldRowOf(rowKey) ?? pending.row;
@@ -3382,6 +3451,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         else await schema.onRowSave?.(rowIndexOf(rowKey), sentChanges, row, startedOn);
       });
       setPendingChanges((prev) => removeSentEdits(prev, sent));
+      settleKeptEdits(rowKey, sentChanges, null);
       setRowCellErrors(rowKey, null);
       setRowRefusals((prev) => {
         if (!prev.has(rowKey)) return prev;
@@ -3390,7 +3460,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         return next;
       });
       setFailureNotice((prev) => (prev?.rowKey === rowKey ? null : prev));
-      flashSaved(rowKey, sentKeys);
+      flashSaved(rowKey, sentKeys.filter((key) => !askOn(rowKey, key)));
       // Each saved cell by its column's header, in the locale's list
       // punctuation; a column with no header is never named by its key.
       const fields = sentKeys.flatMap((key) => {
@@ -3406,7 +3476,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       // refusal names shows its own reason; a cell it does not name shows them
       // all. A named field the list cannot edit sends the reader to the record.
       console.error('Failed to save row:', error);
-      setCellSaveState(rowKey, sentKeys, null);
+      setCellSaveState(rowKey, sentKeys.filter((key) => !askOn(rowKey, key)), null);
       // The environment was still starting and executed nothing
       // (objectstack#43218): the cell says so. It has no Save to point at.
       const notExecuted = notExecutedSaveMessage(error, t, { button: null });
@@ -3421,6 +3491,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         if (columns.some((c) => c.accessorKey === field)) cells[field] = message;
       }
       for (const key of sentKeys) if (!(key in cells)) cells[key] = lines.join(' ');
+      settleKeptEdits(rowKey, sentChanges, cells);
+      for (const key of Object.keys(cells)) if (askOn(rowKey, key)) delete cells[key];
       setRowCellErrors(rowKey, cells);
       setRowRefusals((prev) => new Map(prev).set(rowKey, {
         lines,
@@ -3433,6 +3505,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       setSaveAnnouncement((prev) => (prev.text === '' ? prev : { seq: prev.seq + 1, text: '' }));
     } finally {
       runningSavesRef.current.delete(rowKey);
+      const left = leftEditsRef.current.get(rowKey);
+      leftEditsRef.current.delete(rowKey);
+      if (left) void autosaveRow(rowKey, left);
       if (saveAgainRef.current.delete(rowKey)) requestAutosave(rowKey);
       else if (!autosaveDueRef.current.has(rowKey)) endSaveHold(rowKey);
     }
@@ -3477,17 +3552,27 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     }
   };
 
-  // objectstack#44659 — a host that answers "no" may have written the value on
-  // its own (the fill-in dialog). An earlier edit of the cell, kept by a
-  // refusal, would then show over the saved value and be sent again.
+  // objectstack#44659 — the host said no: the cell goes back to what it held,
+  // a refused value with its error. A host may have written the value on its own
+  // (the fill-in dialog); then the row's value shows, and nothing is kept over it.
   useEffect(() => {
-    const settled = settledAskRef.current;
-    if (!settled) return;
-    settledAskRef.current = null;
-    const { rowKey, columnKey, stored } = settled;
-    const held = heldRowOf(rowKey);
-    if (!held || runningSavesRef.current.has(rowKey) || isUnchangedCellValue(held[columnKey], stored)) return;
-    if (columnKey in (pendingChanges.get(rowKey)?.changes ?? {})) discardCellChange(rowKey, columnKey);
+    for (const ask of Array.from(asksRef.current)) {
+      if (!ask.declined) continue;
+      endAsk(ask);
+      const { rowKey, columnKey, kept } = ask;
+      const held = heldRowOf(rowKey);
+      const written = held !== undefined && !isUnchangedCellValue(held[columnKey], ask.row?.[columnKey]);
+      const back: KeptEdit = kept.had && (isOnTheWire(rowKey, columnKey) || !written) ? kept : { had: false, value: undefined };
+      if (back.had) revertEditSession({ rowKey, columnKey, row: ask.startedOn }, back);
+      else discardCellChange(rowKey, columnKey);
+      const { error } = back;
+      if (error !== undefined) setCellErrors((prev) => new Map(prev).set(rowKey, { ...prev.get(rowKey), [columnKey]: error }));
+      // The cell opened again meanwhile: on the value just taken back it closes.
+      const editing = editingCellRef.current;
+      if (editing?.rowKey !== rowKey || editing.columnKey !== columnKey) continue;
+      if (isUnchangedCellValue(editValueRef.current, ask.value)) exitEdit(false);
+      else editRevertRef.current = back;
+    }
   });
 
   // ── Keyboard navigation (objectui#11068) ──────────────────────────────────
@@ -3885,9 +3970,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const rowKey = pendingRowKeyOf(row);
     const held = heldRowOf(rowKey) ?? row;
     // objectstack#35685 — a toggle or a paste is asked about as an editor's commit is.
-    const asked = confirmedOn !== undefined ? null : commitConfirmationOf(rowKey, held, columnKey, value, held);
-    if (asked) {
-      settleCommitConfirmation(asked, held, columnKey, value, held);
+    if (confirmedOn === undefined && holdForAnswer(rowKey, held, columnKey, value, held)) return;
+    // The list was left while the host still asked: no render is to come, so the save starts here.
+    if (tableGoneRef.current) {
+      void autosaveRow(rowKey, { row: held, startedOn: confirmedOn ?? held, changes: { [columnKey]: value } });
       return;
     }
     const inFlight = inFlightRef.current.get(rowKey);
@@ -4049,7 +4135,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         // objectstack#35688 — the full-content preview closes; the cell stays selected.
         e.preventDefault();
         setPreviewKey(null);
-      } else if (autosaves && pendingChanges.get(rowKey)?.changes && col.accessorKey in pendingChanges.get(rowKey)!.changes && !runningSavesRef.current.has(rowKey)) {
+      } else if (autosaves && pendingChanges.get(rowKey)?.changes && col.accessorKey in pendingChanges.get(rowKey)!.changes && !runningSavesRef.current.has(rowKey) && !askOn(rowKey, col.accessorKey)) {
         // objectstack#35685 — a kept (refused) edit: Esc drops it.
         e.preventDefault();
         discardCellChange(rowKey, col.accessorKey);
