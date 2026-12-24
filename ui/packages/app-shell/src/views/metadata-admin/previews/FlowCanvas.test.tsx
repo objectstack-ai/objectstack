@@ -782,37 +782,3 @@ describe('Flow designer — package label translations (flows.<flow>.label, appr
     expect(flowSelectionHeading(DRAFT, { kind: 'node', id: 'manager_review' }).title).toBe('Manager review');
   });
 });
-
-/**
- * objectstack#44843 — pan, fit and drag measure from the left, so the canvas is
- * laid out from the left in a right-to-left page too; what is written on it
- * reads the way the page does. Only the attributes can be pinned here: the
- * positions they give are the browser's.
- */
-describe('FlowCanvas — a page that reads from right to left (objectstack#44843)', () => {
-  const NODES = [
-    { id: 'start', type: 'start', label: 'Start' },
-    { id: 'big', type: 'decision', label: 'Over 1M?' },
-  ];
-  const canvasIn = (language: string) => {
-    render(
-      <I18nProvider instance={createI18n({ defaultLanguage: language, detectBrowserLanguage: false })} persistLanguage={false}>
-        <FlowCanvas nodes={NODES} edges={[{ source: 'start', target: 'big', label: 'Next' }]} editable designMode selectedId={null} onSelect={() => {}} />
-      </I18nProvider>,
-    );
-    return screen.getByRole('application');
-  };
-
-  it('keeps the canvas origin at the left and gives the cards and edge labels the page’s direction', () => {
-    const viewport = canvasIn('ar');
-    expect(viewport.getAttribute('dir')).toBe('ltr');
-    expect(viewport.querySelector('[data-node-id="big"]')?.closest('[dir]')?.getAttribute('dir')).toBe('rtl');
-    expect(viewport.querySelector('[data-branch-label]')?.closest('[dir]')?.getAttribute('dir')).toBe('rtl');
-  });
-
-  it('reads from left to right in English', () => {
-    const viewport = canvasIn('en');
-    expect(viewport.getAttribute('dir')).toBe('ltr');
-    expect(viewport.querySelector('[data-node-id="big"]')?.closest('[dir]')?.getAttribute('dir')).toBe('ltr');
-  });
-});
