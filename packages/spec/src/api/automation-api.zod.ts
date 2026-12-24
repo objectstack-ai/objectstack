@@ -1051,9 +1051,10 @@ export type RunPullJobRequestParsed = z.infer<typeof RunPullJobRequestSchema>;
  * read of the source has passed, and the pull goes on in the background. How it
  * goes and how it ends is the `sys_sync_run` record `data.runId`. A pull that
  * cannot start answers an error: nothing was read from the source and no synced
- * row was written. Where the pull itself refuses (a mapping that is gone, a
- * connector that is not registered) it leaves a `failed` run record. A refused
- * caller or job, and a mapping that is already being pulled or purged, leave none.
+ * row was written. A refusal that comes after the run was opened, such as a
+ * mapping that is gone or a connector that is not registered, leaves a `failed`
+ * run record; one that comes before it, such as a refused caller or job, leaves
+ * none. A `409` for a pull or a purge in the way can be either.
  */
 export const RunPullJobResponseSchema = lazySchema(() => BaseResponseSchema.extend({
   data: z.object({
