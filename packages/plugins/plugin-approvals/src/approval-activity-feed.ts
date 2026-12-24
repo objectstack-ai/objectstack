@@ -510,6 +510,21 @@ export function handoffOf(
 }
 
 /**
+ * [ADR-0019 amendment R5, #40399] How a `restore` row ended, read off the row
+ * as written (the hook is handed the whole stored row): a `comment` is written
+ * only on a refusal, and names its cause (`restoreRefusalCauseOfNote`); a
+ * `restore_outcome` that names no field as `restored` put back nothing.
+ * `undefined` for a restore that put a field back.
+ */
+function restoreActivityVariant(action: Record<string, unknown>): ApprovalActivityVariant | undefined {
+  const cause = restoreRefusalCauseOfNote(action.comment);
+  if (cause) return cause === 'app' ? 'refused' : `refused_${cause}`;
+  const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
+  if (fields && restorePutBackNothing(fields)) return 'unchanged';
+  return undefined;
+}
+
+/**
  * [ADR-0019 amendment R5, #40399] The fields a stored `restore_outcome` put
  * back, by name, in the order it holds them: its members whose outcome is
  * `restored`. Names only, never a value; a skipped field is not one of them.
