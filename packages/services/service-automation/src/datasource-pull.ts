@@ -387,6 +387,7 @@ export async function pullDatasourceSource(
     await run.describe({
         sourceKind: 'datasource', source: sourceObject, datasource, readPath, watermarkField: wmName, from: spellCanon(kind, from),
     });
+    opts.onReading?.(run.id);
     const limits = resolveQueryReadLimits();
     const pageSize = Math.min(BUILTIN_PAGE_SIZE, limits.maxPageSize ?? Infinity, limits.rowBudget ?? Infinity);
     const windowLimit = resolveExternalRowCap(isPlainObject(datasourceDef.external) ? datasourceDef.external.rowCap : undefined);

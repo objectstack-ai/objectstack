@@ -485,7 +485,8 @@ export const OrdersPullJob = defineJob({
   - **Refused, with nothing removed**, `409 RESOURCE_CONFLICT` while a pull of the
     mapping or another purge of it is running, and `409 DELETE_RESTRICTED` when
     another record still references a row through a field with
-    `deleteBehavior: 'restrict'`; the answer names the rows. Other references
+    `deleteBehavior: 'restrict'`; the answer names the rows, and lists them in
+    `details.references`. Every refusal carries `details.reason`. Other references
     follow their `deleteBehavior` as in any delete. When the synced rows reference
     each other through such a field (a parent order, say), nobody can delete the
     referencing row by hand: change that field's `deleteBehavior`, then purge.
@@ -601,7 +602,8 @@ export const OrdersPullJob = defineJob({
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
   attempt's `sys_job_run` id, empty under a job service that keeps no run
   history; and `trigger`, `schedule` or `manual`. Both are empty for a pull no
-  job started), where it read from and from which position,
+  job started, and a pull started by hand has `manual` and no job run), where
+  it read from and from which position,
   the rows read, created, updated, refused, marked deleted and cleared of that
   mark, what it did about
   deletes (`deletes`: `judged`, `by deletedField`, `ignored`, or `unjudged, …`
@@ -718,6 +720,45 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
 - **One name in a package is one job.** Saving it with another `organization` moves
   the job there, and `projectionApplied` carries a `notice` that it no longer runs in
   the first. To pull into two organizations, save two jobs under two names.
+
+## Starting a pull by hand
+
+`POST /api/v1/automation/_sync-run` (SDK: `client.automation.runPullJob`) starts
+one pull job now. It names the job, by its package (`_env` for a job no package
+holds) and its name, and nothing else:
+
+```bash
+curl -X POST "$OS_URL/api/v1/automation/_sync-run" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "package": "com.example.ops", "job": "orders_pull_hourly" }'
+```
+
+- **It answers `202` once the pull has started**: everything that can be checked
+  before the source is read has passed. The read goes on in the background, and the
+  `sys_sync_run` row of the answered `runId` says how it ends. That row keeps
+  `trigger: 'manual'` and who asked (`requested_by`). There is no `sys_job_run` row,
+  and the job's `retryPolicy` and `timeoutMs` do not apply.
+- **Who may.** A signed-in person with `setup.write`. An agent, an OAuth token and
+  an API key are refused (`403`).
+- **It runs where nothing is scheduled.** The deployment's
+  [switch](#does-this-deployment-run-packaged-jobs-at-all) is about load driven by a
+  clock, and does not govern a run a person asked for: to stop a sync, disable its
+  job. The answer then carries `scheduled: false`, and
+  `GET /api/v1/automation/_status` says the same beforehand in `scheduledWork`.
+  A host that turned scheduled work off for a reason of its own (a plan, say) turned
+  this off too: the answer is `409` with the host's reason, and `scheduledWork`
+  carries `hostDisabled: true`.
+- **Which organization.** The job's own, and it is judged first. It must be the
+  caller's current one, else `403`.
+- **What is refused, before anything is read.** The mapping is already being pulled
+  or purged (`409`, `details.reason` `pull_running` or `sync_purge_running`, with the
+  run in the way as `details.runId`). The job is switched off (`409`), runs code
+  (`400`), or is not served (`404`), as one of a disabled package is not. Whatever the
+  pull itself refuses, a connector that is not registered say, is answered here with
+  its own code, and leaves a `failed` row.
+- **When the server stops**, the run has ten seconds to finish. One that does not is
+  closed as interrupted at the next boot; what it committed stays, and the next pull
+  goes on from there.
 
 ## The organization a job runs as
 

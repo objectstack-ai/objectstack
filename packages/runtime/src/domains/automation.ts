@@ -63,6 +63,7 @@ import { recordNotFoundError } from '@objectstack/metadata-protocol';
 import type { ResumeFailureDetails } from '@objectstack/spec/api';
 import { parseEnumParam, parseIntegerParam, parseStringParam } from '../query-param.js';
 import { capabilityUnavailable } from './unavailable.js';
+import { isSyncRunDoor, refuseUngrantedSyncRun, respondToSyncRun } from './automation-sync-run.js';
 import { isSyncPurgeDoor, refuseUngrantedSyncPurge, respondToSyncPurge } from './automation-sync-purge.js';
 // [#9446] The ONE #9378 status table, now shared with the `/actions` door.
 import {
@@ -1891,7 +1892,7 @@ async function isRunStarterOrRunStateReader(
     if (ec?.isSystem === true) return true;
 
     // ── First, for both halves: a member of the run's organization ───────────
-    if (!(await admitsPausedRunOrganization(automationService, runId, ec))) return false;
+    if (!(await admitsPausedRunOrganization(automationService, runId, ec, deps.logger))) return false;
 
     // ── Half 1: the run's own trigger identity ───────────────────────────────
     // Best-effort: `getRun` is optional on `IAutomationService`, and a service
@@ -4234,6 +4235,11 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         const refusal = refuseUngrantedSyncPurge(deps, context, connectorConnectionDelegatedCaller(context));
         if (refusal) return refusal;
     }
+    // [ADR-0153 D7] The same gate for a pull job started now.
+    if (isSyncRunDoor(parts, m)) {
+        const refusal = refuseUngrantedSyncRun(deps, context, connectorConnectionDelegatedCaller(context));
+        if (refusal) return refusal;
+    }
 
     // [ADR-0126 §5] ACTIVATION-WRITE GATE — the install-wide enable/disable
     // switch needs the platform operator in a walled posture. Placed directly
@@ -4537,10 +4543,13 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // omitted `status` / `triggerType` / `object`, the three fields the
         // Studio badge needs to say WHY a flow is unbound. Reads the contract
         // now, so there is one shape.
-        const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates'>;
+        const svc = automationService as Pick<IAutomationService, 'getFlowRuntimeStates' | 'getScheduledWorkState'>;
         if (typeof svc.getFlowRuntimeStates === 'function') {
             const flows = svc.getFlowRuntimeStates();
-            return { handled: true, response: deps.success({ flows, total: flows.length }) };
+            // Whether anything runs on a schedule here at all: no row says it
+            // where no time-triggered flow is registered.
+            const scheduledWork = svc.getScheduledWorkState?.();
+            return { handled: true, response: deps.success({ flows, total: flows.length, ...(scheduledWork ? { scheduledWork } : {}) }) };
         }
         // Service present but older / does not implement the method.
         return { handled: true, response: deps.success({ flows: [], total: 0 }) };
@@ -4555,6 +4564,19 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
 
     // [ADR-0153 D4] POST /_sync-purge → remove one mapping's synced rows.
     if (isSyncPurgeDoor(parts, m)) return respondToSyncPurge(deps, automationService, body, query, context);
+
+    // [ADR-0153 D7] POST /_sync-run → start one pull job now.
+    if (isSyncRunDoor(parts, m)) {
+        return respondToSyncRun(deps, automationService, body, query, context, {
+            listJobs: async () => {
+                const protocol = await deps.resolveService(context, 'protocol', context.environmentId);
+                const read = await protocol?.getMetaItemsForExecution?.({ type: 'job' });
+                return (Array.isArray(read) ? read : read?.items) ?? [];
+            },
+            ql: await deps.getObjectQL?.(context),
+            logger: deps.logger ?? console,
+        });
+    }
 
     // Routes with :name
     if (parts.length >= 1) {

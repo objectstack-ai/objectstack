@@ -4714,6 +4714,9 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // Array) and on each hook's condition by position (a Map of Sets).
       // Their keys are Array / Map methods, never metadata keys.
       'reported', 'hookNullGuarded',
+      // [#44269] The operands an enclosing `conditional` proves set; its key is
+      // a Set method (`has`), never a metadata key.
+      'enclosingProofs',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
@@ -4990,14 +4993,14 @@ describe('validateStackExpressions — every changed read is reachable from a sp
         objects: [{
           ...LEAD,
           validations: [{
-            type: 'conditional', name: 'c', message: 'm', when: 'record.lead_score != null',
+            type: 'conditional', name: 'c', message: 'm', when: 'has(record.lead_score)',
             then: { type: 'script', name: 'inner', message: 'm2', condition: 'record.lead_score > 0' },
           }],
         }],
       }),
     );
     // `lead_score` is nullable (no `required`, no default) and `>` is applied to
-    // it inside the nested rule — the #4763 verdict, reached via `rule.condition`.
+    // it inside the nested rule, under a `when` that proves nothing (#44269) — the #4763 verdict, reached via `rule.condition`.
     expect(issues.map((i) => i.message).join(' ')).toMatch(/compares a value that is null/);
   });
 

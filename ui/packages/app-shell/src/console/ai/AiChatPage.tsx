@@ -518,7 +518,7 @@ export function AiChatPage({ apiBase: apiBaseProp, defaultAgent: defaultAgentPro
             activeAgent={activeAgent}
             refreshKey={refreshKey}
             titleHints={titleHints}
-            className="h-full border-r-0"
+            className="h-full border-e-0"
             onNavigate={() => setMobileChatsOpen(false)}
           />
         </SheetContent>
@@ -544,7 +544,7 @@ export function AiChatPage({ apiBase: apiBaseProp, defaultAgent: defaultAgentPro
             intruding into the top navigation bar. Collapsed → a slim rail with
             just the expand button; expanded → the list with the toggle in a
             footer. */}
-        <div className="hidden shrink-0 flex-col border-r md:flex">
+        <div className="hidden shrink-0 flex-col border-e md:flex">
           {!chatsCollapsed && (
             <ConversationsSidebar
               userId={userId}
@@ -552,7 +552,7 @@ export function AiChatPage({ apiBase: apiBaseProp, defaultAgent: defaultAgentPro
               activeAgent={activeAgent}
               refreshKey={refreshKey}
               titleHints={titleHints}
-              className="w-72 min-h-0 flex-1 border-r-0"
+              className="w-72 min-h-0 flex-1 border-e-0"
             />
           )}
           <div className={cn('mt-auto p-2', chatsCollapsed ? 'w-12' : 'w-72 border-t')}>

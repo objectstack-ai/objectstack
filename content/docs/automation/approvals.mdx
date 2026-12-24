@@ -561,11 +561,16 @@ Approver entries resolve by kind — `position`, `user`, `field`, `manager`,
 [Dynamic approvers](#dynamic-approvers-3447), and `platform_admin` in
 [Routing to the platform administrators](#platform-admin-approvers)); `org_membership_level` is the
 one that silently resolves to nobody when it's mistaken for a business
-hierarchy. Whatever the kind, only a current member of the request's
-organization (or a platform administrator) takes a slot; anyone else it resolves
-to is left out with a warning in the server log. A deployment that keeps no
-membership rows at all leaves nobody out, and lets its action links decide; an organization with no members left, in a deployment that
-keeps them, has nobody to route to. A `queue` entry names an ownership queue by its machine name — one
+hierarchy. A `department` entry resolves to the people whose membership in the
+business unit, or in one below it, counts when the step is entered, [within its
+dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates).
+A membership that ends later takes nobody off a request that is open. Whatever
+the kind, only a current member of the request's organization (or a platform
+administrator) takes a slot; anyone else it resolves to is left out with a
+warning in the server log. A deployment that keeps no membership rows at all
+leaves nobody out, and lets its action links decide; an organization with no
+members left, in a deployment that keeps them, has nobody to route to. A `queue`
+entry names an ownership queue by its machine name — one
 an installed app declares, or one of the organization's own — and resolves to
 the queue's members at node entry, through the same expansion that decides who
 may claim the queue's records (ADR-0142 D6) — how to declare a queue, and what
@@ -802,7 +807,9 @@ every door that reads or acts on a request, the action link in a message
 included. A person whose membership has ended is answered as if the request did
 not exist, and their open slot stays on it until an administrator reassigns it.
 A platform administrator needs no membership. A request that names no
-organization is reached by a member of any organization. The record-lock reads
+organization is reached by a member of any organization; its slate is left as it
+was resolved, and each person on it is asked for a membership when they act.
+The record-lock reads
 ask for none: they answer whether a record the caller may read is locked, and
 serve nothing of the request.
 
@@ -1940,8 +1947,9 @@ platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
 the request. Where nothing goes on with the newer one after its send-back or its
 resubmission, because its flow run failed there or a process stopped in it, the
-sweep closes it without that, an hour later. Where the process stopped inside a
-run that the flow called (`subflow`, `map`), the run that carries the approval
+sweep closes it without that, an hour later, or once a turn of its walk after
+that where more requests are marked than one sweep reads. Where the process
+stopped inside a run that the flow called (`subflow`, `map`), the run that carries the approval
 still stands and the sweep does not close the request: recall the request, or
 cancel that run, the one in its `root_run_id`. An operator's repair of a run
 that failed has that hour, and no limit where no older outcome waits.
