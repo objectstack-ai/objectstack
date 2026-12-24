@@ -18,6 +18,7 @@ import {
 } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import { describeInstalledPackageNotRead, describeInstalledPackagesRead } from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -119,9 +120,11 @@ function printOwners(owners: readonly RecordReachOwner[]): void {
  * server answers with.
  *
  * The deployment is composed as `os serve` composes it, so the permission sets
- * are the ones the server serves; `--preset` and `--dev` are `serve`'s two
- * flags that move that composition. The boot is the family's read-only one
- * (deferred DDL, no seed, no file brought into existence).
+ * are the ones the server serves, those of the packages installed on the
+ * deployment included. An installed package that could not be read is named,
+ * and the list then says that it is incomplete. `--preset` and `--dev` are
+ * `serve`'s two flags that move that composition. The boot is the family's
+ * read-only one (deferred DDL, no seed, no file brought into existence).
  *
  * Exit status: 0 when the list was made, whether or not it names anyone; 1
  * when it could not be made.
@@ -179,6 +182,8 @@ export default class MigrateRecordDepth extends Command {
         // units) beside the security plugin: the list reads all three.
         composeServedPlatform: true,
         composeAuthGatedSecurity: true,
+        // The packages installed on the deployment bring permission sets too.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         deferSchemaDdl: true,
         readOnlyProbe: true,
@@ -232,11 +237,18 @@ export default class MigrateRecordDepth extends Command {
       ? EMPTY_RECORD_REACH_REPORT()
       : await buildRecordReachReport({ ql: engine, metadata, tableAbsent: (object) => reads.absent(object) });
 
+    // An installed package this boot could not load is named, never passed over:
+    // the list is without the permission sets it brings.
+    const installed = stack.composition.installedPackages?.reading ?? null;
+    const unread = installed === null ? [] : installed.notRead.map((pkg) => describeInstalledPackageNotRead(pkg, installed.ledger));
+    const notCovered = [...unread.map((line) => `${line} The permission sets it brings are not in this list.`), ...report.notCovered];
+
     if (json) {
       reads.notice(true);
       await emitJson({
         database: stack.dbLabel,
         hostConfig: stack.composition.hostConfigPath,
+        installedPackages: installed,
         checked: report.checked,
         changed: report.people.length,
         gaining: report.gaining,
@@ -247,7 +259,7 @@ export default class MigrateRecordDepth extends Command {
         uncountedObjects: report.uncountedObjects,
         unitlessAssignments: report.unitlessAssignments,
         mixedDepths: report.mixedDepths,
-        notCovered: report.notCovered,
+        notCovered,
         duration: timer.elapsed(),
       });
       return 0;
@@ -255,6 +267,7 @@ export default class MigrateRecordDepth extends Command {
 
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
+    if (installed !== null) printInfo(describeInstalledPackagesRead(installed));
     reads.notice(false);
     printInfo('Reach before: what the version without these rules reads for the person. Reach after: what these rules read, each post\'s depth in the post\'s unit, a membership within its dates, and nothing from a unit that is switched off for its own people.');
     console.log('');
@@ -285,14 +298,18 @@ export default class MigrateRecordDepth extends Command {
       console.log('');
     }
     console.log(chalk.bold('Not covered by this list:'));
-    for (const line of report.notCovered) console.log(chalk.dim(`  • ${line}`));
+    for (const line of notCovered) console.log(chalk.dim(`  • ${line}`));
     console.log('');
     const outside = report.membershipsOutsideDates === 0 ? ''
       : ` ${report.membershipsOutsideDates} business unit membership(s) are outside their dates; the person owns records for ${report.owners.length} of them.`;
     const time = chalk.dim(`(${timer.display()})`);
     if (report.people.length > 0) printWarning(`The reach of ${report.people.length} changes: ${report.gaining} gain, ${report.losing} lose (${report.checked} checked).${outside} Nothing was written ${time}`);
+    else if (unread.length > 0) printWarning(`No change found in what could be read (${report.checked} checked).${outside} Nothing was written ${time}`);
     else if (report.owners.length > 0 || report.uncountedObjects.length > 0) printWarning(`Nobody's own units change (${report.checked} checked).${outside} Nothing was written ${time}`);
     else printSuccess(`Nobody's reach changes (${report.checked} checked).${outside} ${time}`);
+    if (unread.length > 0) {
+      printWarning(`This list is INCOMPLETE: ${unread.length} installed package(s), named above, could not be read, and the permission sets they bring are missing from it. Run it again once they can be read.`);
+    }
     return 0;
   }
 }

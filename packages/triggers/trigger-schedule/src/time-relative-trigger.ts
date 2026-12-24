@@ -967,6 +967,11 @@ export class TimeRelativeTrigger implements FlowTrigger {
         return true;
     }
 
+    /** Whether the sweep's job is scheduled, or on its way: as `ScheduleTrigger.isArmed`. */
+    isArmed(flowName: string): boolean {
+        return this.bound.has(flowName);
+    }
+
     stop(flowName: string): void {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;

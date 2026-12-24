@@ -913,6 +913,13 @@ function winnerMark(entry: FlowPrecedenceWinner): string {
  */
 const AT_REST_ARMING = { posture: 'at-rest' } as const;
 
+/**
+ * {@link AT_REST_ARMING} for the `metadata:reloaded` re-sync, which reads every
+ * flow back because something was published: a flow it would only register as
+ * it stands keeps its registration and its armed trigger.
+ */
+const AT_REST_RESYNC = { ...AT_REST_ARMING, keepUnchanged: true } as const;
+
 function holdsFlowDefinition(engine: AutomationEngine, name: string, held: unknown, definition: unknown): boolean {
     try {
         // [#39282] A stored body compared with what is held: read at rest, as it was armed.
@@ -3126,8 +3133,9 @@ export class AutomationServicePlugin implements Plugin {
         // re-syncing, an edited schedule-triggered flow keeps firing its OLD
         // definition (old runAs / schedule / logic), and a newly-published
         // record-triggered flow never binds its trigger at all, until a full
-        // restart. Re-register every current flow (registerFlow re-binds its trigger
-        // idempotently — ScheduleTrigger.start cancels + reschedules) and unregister
+        // restart. Re-register every flow whose definition changed (registerFlow
+        // re-binds its trigger idempotently — ScheduleTrigger.start cancels +
+        // reschedules), leave the unchanged ones armed as they are, and unregister
         // flows that vanished so their jobs stop.
         ctx.hook('metadata:reloaded', async (payload?: unknown) => {
             // [#21725] On the flow sync queue: a publish raises the metadata
@@ -6390,7 +6398,12 @@ export class AutomationServicePlugin implements Plugin {
      * in a real running server (it does not surface inline app flows), so the old
      * re-sync was a silent no-op that bound nothing on publish.
      *
-     * Idempotent and best-effort: registerFlow() re-binds the trigger
+     * Every flow in the view is judged again, and only one that changed is
+     * registered again ({@link AT_REST_RESYNC}): most publishes change no flow,
+     * and re-arming a scheduled one restarts its interval and rewrites its
+     * `sys_job` row for nothing.
+     *
+     * Idempotent and best-effort: registerFlow() re-binds a changed flow's trigger
      * (ScheduleTrigger.start cancels + reschedules), flows removed from the
      * artifact are unregistered so their jobs/triggers stop firing, and any
      * failure is logged without disturbing the rest of the runtime. A failed or
@@ -6422,10 +6435,10 @@ export class AutomationServicePlugin implements Plugin {
                 continue;
             }
             try {
-                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
+                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_RESYNC);
                 const identity = slotIdentityOf(this.engine, entry.name, parsed);
                 if (identity) freshNames.add(identity);
-                resynced++;
+                if (parsed !== held) resynced++;
             } catch (err) {
                 // The engine keeps the registration it had, if any: still live.
                 if (heldIdentity) freshNames.add(heldIdentity);
