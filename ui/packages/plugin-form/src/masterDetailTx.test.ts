@@ -149,9 +149,9 @@ describe('masterDetailTx — pure helpers', () => {
   it.each([
     ['the three amounts of the card', [71.05, 720, 1451851.84], 1452642.89],
     ['0.1 and 0.2', [0.1, 0.2], 0.3],
-    ['a negative amount', [100.1, -30.3, -0.1], 69.7],
-    ['amounts of different scales', [1.5, 2.25, 0.125, 3], 6.875],
-    ['an amount in exponent form', [1e-7, 0.2, 0.1], 0.3000001],
+    ['a negative amount', [0.3, -0.1], 0.2],
+    ['amounts of different scales', [4.35, 2.125, 0.1], 6.575],
+    ['an amount in exponent form', [1e-7, 0.7, 0.1], 0.8000001],
     ['amounts given as text', ['71.05', '720', '1451851.84'], 1452642.89],
   ])('sumRows adds %s exactly', (_name, amounts, total) => {
     expect(sumRows(amounts.map((amount) => ({ amount })), 'amount')).toBe(total);
