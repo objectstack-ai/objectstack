@@ -72,7 +72,6 @@ afterEach(() => {
   setWidth(ORIGINAL_INNER_WIDTH);
 });
 
-const hold = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const cards = () => screen.getAllByTestId('grid-mobile-card');
 const ticked = () => cards().map((card) => card.getAttribute('aria-pressed'));
 
@@ -106,7 +105,8 @@ async function selectBothCards(opts: { action?: object; schema?: object } = {}) 
   );
   await waitFor(() => expect(cards()).toHaveLength(2));
   fireEvent.pointerDown(cards()[0], { clientX: 10, clientY: 10 });
-  await hold(600);
+  // Held still until the press starts the selection.
+  await waitFor(() => expect(cards()[0]).toHaveAttribute('aria-pressed', 'true'));
   fireEvent.pointerUp(cards()[0]);
   fireEvent.click(cards()[0]);
   fireEvent.click(cards()[1]);
