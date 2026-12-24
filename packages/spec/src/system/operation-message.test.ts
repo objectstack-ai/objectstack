@@ -860,7 +860,7 @@ describe('operation message catalog — a write that is stored and could not be 
  */
 describe('operation message catalog — not found, unreadable query field, delegated scope', () => {
   // [#42105] …and the aggregate input gate's, beside the filter-oracle guard's.
-  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'delegation_scope_violation'] as const;
+  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'increment_field_not_readable', 'delegation_scope_violation'] as const;
 
   it('every locale defines each, placeholder-free', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {

@@ -911,6 +911,12 @@ const ja = {
     loadErrorRejectedMessage: "サーバーはこのビューのフィルターまたはクエリ設定を処理できませんでした。フィルターを解除すると解消することがほとんどです。ビューがこの状態で保存されている場合は、管理者による修正が必要です。",
     loadErrorUnknownColumnMessage: "列「{{column}}」はフィールド「{{field}}」を表示しますが、{{object}} にこのフィールドはありません。管理者がこのビューの列を修正または削除する必要があります。",
     loadErrorUnknownFieldMessage: "このビューのクエリはフィールド「{{field}}」を指定していますが、{{object}} にこのフィールドはありません。フィルターを解除すると解消することがほとんどです。ビューがこの状態で保存されている場合は、管理者による修正が必要です。",
+    loadErrorRelatedLimitTitle: "一致する関連レコードが多すぎます",
+    loadErrorRelatedLimitMessage: "「{{lookup}}」で {{limit}} 件を超えるレコードがこの条件に一致します。「{{lookup}}」の条件を絞り込むと、このリストが表示されます。",
+    loadErrorRelatedUnsupportedTitle: "このリストは関連レコードのフィールドでフィルターできません",
+    loadErrorRelatedUnsupportedMessage: "「{{lookup}}」のフィールドの条件を削除し、このリスト自身のフィールドでフィルターしてください。",
+    loadErrorRelatedClosedTitle: "このリストは「{{lookup}}」のフィールドでフィルターできません",
+    loadErrorRelatedClosedMessage: "「{{lookup}}」のレコードはフィルターの対象として公開されていません。「{{lookup}}」の条件を削除すると、このリストが表示されます。ビュー自体に設定された条件の場合は、管理者がビューを変更する必要があります。",
     loadErrorApiDisabledTitle: "このオブジェクトは API から利用できません",
     loadErrorApiDisabledMessage: "このオブジェクトが API に公開されていないため、このページはレコードを読み込めません。これは権限ではなくオブジェクト自体の設定です。管理者が API アクセスを有効にするまで、このページは動作しません。",
     refreshFailed: 'これらのレコードを更新できませんでした。最新の情報ではない可能性があります。',
@@ -1006,6 +1012,7 @@ const ja = {
     groupingUnstoredRemove: "グループ化から削除",
     draftOnlyQueryDropped: "{{fields}} での絞り込みと並べ替えは行われていません。下書きにのみ存在し、公開後に有効になります。",
     withheldFieldsLeftOut: "{{fields}} は表示、絞り込み、並べ替え、グループ化されていません。この項目を追加するパッケージが無効になっています。パッケージを有効にすると戻ります。",
+    relatedConditionLeftOut: 'このフィルターの項目の一つは利用できません。その条件なしでリストを表示しています。',
     inlineEditShort: "インライン編集",
     inlineEditLabel: "レコードをインラインで編集(セルをクリックして編集)",
     // The list's Options menu.
@@ -1833,13 +1840,14 @@ const ja = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "まだデータがありません",
-      message: "このウィジェットは正常に読み込まれましたが、クエリはまだレコードを返していません。",
+      title: "表示する内容はありません",
+      message: "現在、ここには何もありません。",
       sourceLabel: "データソース:",
     },
     loading: "読み込み中…",
@@ -2424,6 +2432,19 @@ const ja = {
       recordWriteCancelReason: "カードでキャンセルされました",
       recordWriteOpenFormReason: "代わりに完全なフォームを開きました",
       recordWriteDropped: "含まれていません",
+      recordWriteDropReason: {
+        unknown_field: "この項目は存在しません",
+        system_field: "システムが自動で入力します",
+        computed_field: "自動で計算されます",
+        readonly_field: "読み取り専用",
+        hand_locked_field: "手動では編集できません",
+        unsupported_type: "チャットからは入力できません",
+        not_editable: "この項目を編集する権限がありません",
+        record_not_editable: "このレコードを編集する権限がありません",
+        empty_value: "値が指定されていません",
+        invalid_value: "値がこの項目に合いません",
+        lookup_unresolved: "閲覧できる該当レコードが見つかりません",
+      },
       recordWriteUnnamedFileLabel: "添付ファイル",
       recordWriteSubmitting: "書き込み中…",
       recordWriteWritten: "書き込み済み",
@@ -3572,7 +3593,7 @@ const ja = {
         submitting: "更新しています…",
         mismatch: "新しいパスワードが一致しません。",
         sameAsTemporary: "仮パスワードとは異なる新しいパスワードを設定してください。",
-        wrongPassword: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+        wrongPassword: "現在のパスワードが正しくありません。確認してもう一度お試しください。",
         failed: "パスワードを変更できませんでした。",
       },
       mfa: {
@@ -5873,6 +5894,13 @@ const ja = {
       between: '範囲内',
       before: 'より前',
       after: 'より後',
+    },
+    related: {
+      leavesOutEmpty: '{{lookup}}が空のレコードは表示されません。',
+      onlyEmpty: '{{lookup}}が空のレコードだけを表示',
+      gone: '利用できない項目',
+      goneValue: '適用されていません',
+      goneHint: 'この項目は利用できないため、この条件は適用されていません。削除できます。',
     },
     sort: {
       advanced: 'すべての並べ替えレベル',

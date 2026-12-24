@@ -925,6 +925,12 @@ const pt = {
     loadErrorRejectedMessage: "O servidor não conseguiu processar o filtro ou as opções de consulta desta visualização. Limpar os filtros costuma resolver; se a visualização estiver salva assim, um administrador precisa corrigi-la.",
     loadErrorUnknownColumnMessage: "A coluna “{{column}}” mostra o campo “{{field}}”, que {{object}} não tem. Um administrador precisa corrigir ou remover a coluna desta visualização.",
     loadErrorUnknownFieldMessage: "A consulta desta visualização cita o campo “{{field}}”, que {{object}} não tem. Limpar os filtros costuma resolver; se a visualização estiver salva assim, um administrador precisa corrigi-la.",
+    loadErrorRelatedLimitTitle: "Muitos registros relacionados correspondem",
+    loadErrorRelatedLimitMessage: "Mais de {{limit}} registros de “{{lookup}}” atendem a este filtro. Restrinja a condição em “{{lookup}}” para ver esta lista.",
+    loadErrorRelatedUnsupportedTitle: "Esta lista não pode ser filtrada por um campo de um registro relacionado",
+    loadErrorRelatedUnsupportedMessage: "Remova a condição em um campo de “{{lookup}}” e filtre por um campo desta lista.",
+    loadErrorRelatedClosedTitle: "Esta lista não pode ser filtrada por um campo de “{{lookup}}”",
+    loadErrorRelatedClosedMessage: "Os registros de “{{lookup}}” não estão abertos para filtragem. Remova a condição em “{{lookup}}” para ver esta lista. Se a própria visualização a define, um administrador precisa alterar a visualização.",
     loadErrorApiDisabledTitle: "Este objeto não está disponível pela API",
     loadErrorApiDisabledMessage: "Esta página não consegue carregar seus registros porque o objeto não está exposto pela API. Isso é uma configuração do próprio objeto, não uma permissão — um administrador precisa habilitar o acesso via API para que esta página funcione.",
     refreshFailed: 'Não foi possível atualizar estes registros. Eles podem estar desatualizados.',
@@ -1024,6 +1030,7 @@ const pt = {
     groupingUnstoredRemove: "Remover do agrupamento",
     draftOnlyQueryDropped: "Sem filtrar nem ordenar por {{fields}}: existe apenas no rascunho até você publicar.",
     withheldFieldsLeftOut: "Sem exibir, filtrar, ordenar nem agrupar por {{fields}}: o pacote que o adiciona está desativado. Ele volta quando o pacote for ativado.",
+    relatedConditionLeftOut: 'Um campo deste filtro não está disponível. A lista é exibida sem essa condição.',
     inlineEditShort: "Edição em linha",
     inlineEditLabel: "Editar registros em linha (clique em uma célula para editar)",
     // The list's Options menu.
@@ -1880,13 +1887,14 @@ const pt = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Ainda sem dados",
-      message: "Este widget foi carregado com sucesso, mas a consulta ainda não retornou nenhum registro.",
+      title: "Nada para mostrar",
+      message: "Não há nada aqui no momento.",
       sourceLabel: "Fonte de dados:",
     },
     loading: "Carregando…",
@@ -2473,6 +2481,19 @@ const pt = {
       recordWriteCancelReason: "Cancelado no cartão",
       recordWriteOpenFormReason: "Abriu o formulário completo em vez disso",
       recordWriteDropped: "Não incluído",
+      recordWriteDropReason: {
+        unknown_field: "este campo não existe",
+        system_field: "preenchido pelo sistema",
+        computed_field: "calculado automaticamente",
+        readonly_field: "somente leitura",
+        hand_locked_field: "não pode ser editado manualmente",
+        unsupported_type: "não pode ser definido pelo chat",
+        not_editable: "você não tem permissão para editar este campo",
+        record_not_editable: "você não tem permissão para editar este registro",
+        empty_value: "nenhum valor foi informado",
+        invalid_value: "o valor não é válido para este campo",
+        lookup_unresolved: "nenhum registro correspondente visível para você",
+      },
       recordWriteUnnamedFileLabel: "Arquivo anexado",
       recordWriteSubmitting: "Gravando…",
       recordWriteWritten: "Gravado",
@@ -3635,7 +3656,7 @@ const pt = {
         submitting: "Atualizando…",
         mismatch: "As novas senhas não coincidem.",
         sameAsTemporary: "Escolha uma nova senha diferente da sua senha temporária.",
-        wrongPassword: "A senha que você digitou está incorreta. Verifique-a e tente novamente.",
+        wrongPassword: "A senha atual está incorreta. Verifique-a e tente novamente.",
         failed: "Não foi possível alterar a senha.",
       },
       mfa: {
@@ -6017,6 +6038,13 @@ const pt = {
       between: 'entre',
       before: 'antes de',
       after: 'depois de',
+    },
+    related: {
+      leavesOutEmpty: 'Os registros com “{{lookup}}” vazio não são exibidos.',
+      onlyEmpty: 'Mostrar só os registros com “{{lookup}}” vazio',
+      gone: 'Campo não disponível',
+      goneValue: 'não aplicado',
+      goneHint: 'Este campo não está disponível, por isso a lista ignora esta condição. Você pode removê-la.',
     },
     sort: {
       advanced: 'Todos os níveis de ordenação',

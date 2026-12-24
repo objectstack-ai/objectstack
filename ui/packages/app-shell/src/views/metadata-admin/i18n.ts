@@ -1103,6 +1103,8 @@ export interface SchemaIssueDetail {
 const SPEC_PATTERN_ROWS: Readonly<Record<string, string>> = Object.freeze({
   '^[a-z][a-z0-9_]*$': 'engine.validation.spec.snakeCaseIdentifier',
   '^[a-z][a-z0-9_.]*$': 'engine.validation.spec.systemIdentifier',
+  // `METADATA_ITEM_NAME_PATTERN`, the server's rule for every item's name.
+  '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$': 'engine.validation.spec.systemIdentifier',
 });
 
 /** `/source/flags` or a bare `source` → `source`. */

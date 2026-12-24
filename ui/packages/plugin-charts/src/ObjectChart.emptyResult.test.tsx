@@ -72,11 +72,11 @@ describe('ObjectChart — empty result (objectui#7130)', () => {
     });
 
     const box = await screen.findByTestId('chart-empty-state');
-    // The copy states that the load SUCCEEDED — the fact a blank tile cannot
-    // give the reader — and promises no recovery (no "loading", no "retry").
-    expect(box).toHaveTextContent('No data yet');
-    expect(box).toHaveTextContent('loaded successfully');
-    expect(box.textContent).not.toMatch(/try again|retry|loading/i);
+    // A heading and an explanation that claim no missing records ("yet") and
+    // promise no recovery (no "loading", no "retry").
+    expect(box).toHaveTextContent('Nothing to show');
+    expect(box).toHaveTextContent('There is nothing here at the moment.');
+    expect(box.textContent).not.toMatch(/try again|retry|loading|yet|records/i);
     // Names WHAT is empty by its label, never by its internal name.
     expect(await screen.findByTestId('chart-empty-source')).toHaveTextContent('Source: Opportunity');
     expect(box).not.toHaveTextContent('crm_opportunity');

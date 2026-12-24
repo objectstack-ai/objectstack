@@ -1768,8 +1768,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "页面区块与组件"
       },
       interface: {
-        label: "Interface（列表页）",
-        description: "Interface 模式（对标 Airtable）：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
+        label: "界面（列表页）",
+        description: "界面模式：页面直接定义自己的数据展现面——列、筛选、可视化与工具栏——不再继承独立视图。"
       },
       advanced: {
         label: "高级设置",
@@ -1791,7 +1791,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       type: {
         label: "类型",
-        helpText: "页面种类。\"List / Interface\" 把来源视图绑定为经过编排的界面——它的展现形式（grid / kanban / calendar / …）是在 Interface 中设置的可视化，不是页面类型。",
+        helpText: "页面种类。“列表 / 界面页”把来源视图绑定为经过编排的界面——它的展现形式（表格 / 看板 / 日历 / …）是在“界面”分区中设置的可视化，不是页面类型。",
         options: {
           list: "列表 / 界面页",
           record: "记录页",
@@ -1851,7 +1851,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "组件"
       },
       interfaceConfig: {
-        label: "Interface 配置",
+        label: "界面配置",
         helpText: "页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。"
       },
       "interfaceConfig.source": {
@@ -1886,7 +1886,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "interfaceConfig.appearance": {
         label: "外观",
-        helpText: "允许的可视化（Grid / Kanban / Calendar / …）与描述是否显示"
+        helpText: "允许的可视化（表格 / 看板 / 日历 / …）与描述是否显示"
       },
       "interfaceConfig.userFilters": {
         label: "用户筛选器",
@@ -2038,6 +2038,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.description": {
         label: "描述"
+      },
+      "widgets.emptyState": {
+        label: "空状态",
+        helpText: "列表或图表没有数据行时显示的内容：标题、说明、图标和一个链接。留空则显示标准文字。只显示一个数字的组件不支持此项。"
       },
       "widgets.type": {
         label: "可视化类型"
@@ -2879,7 +2883,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       ai: {
         label: "AI 暴露",
-        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被代理调用。"
+        helpText: "AI 暴露（需显式开启）：设置 ai.exposed=true 并填写 ai.description（≥40 个字符），此操作即可被智能体调用。"
       },
       recordIdParam: {
         label: "记录 ID 参数",
@@ -3709,11 +3713,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     }
   },
   agent: {
-    label: "AI 代理",
+    label: "AI 智能体",
     sections: {
       identity: {
         label: "身份信息",
-        description: "用户如何识别与调用该代理"
+        description: "用户如何识别与调用该智能体"
       },
       ai_configuration: {
         label: "AI 配置",
@@ -3721,7 +3725,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       capabilities: {
         label: "能力配置",
-        description: "代理可使用的技能与知识来源"
+        description: "智能体可使用的技能与知识来源"
       },
       write_back: {
         label: "回写",
@@ -3729,29 +3733,29 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "后台触发",
-        description: "记录新建或修改时，代理在后台自动运行。"
+        description: "回写对象的记录新建或修改时，智能体在后台自动运行。"
       },
       access: {
         label: "安全",
-        description: "代理每次运行时应用的防护措施与内容策略。"
+        description: "智能体每次运行时应用的防护措施与内容策略。"
       }
     },
     fields: {
-      name: {
-        label: "名称",
-        helpText: "唯一标识符（snake_case）"
-      },
       label: {
         label: "显示名称",
         helpText: "显示名称（如：\"销售助手\"）"
       },
+      name: {
+        label: "名称",
+        helpText: "唯一标识符（snake_case）"
+      },
       role: {
         label: "人设角色",
-        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+        helpText: "智能体人设，显示在智能体选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
       },
       description: {
         label: "说明",
-        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
+        helpText: "此智能体做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3759,11 +3763,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "启用或禁用此代理"
+        helpText: "启用或禁用此智能体"
       },
       instructions: {
         label: "指令",
-        helpText: "系统提示词——告诉代理如何行动与可以做什么",
+        helpText: "系统提示词——告诉智能体如何行动与可以做什么",
         placeholder: "例如：你负责分拣新的客服工单。阅读每张工单，设定优先级，并为接手的人写一段简短摘要。"
       },
       model: {
@@ -3772,7 +3776,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       planning: {
         label: "规划",
-        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后代理停止（1–1000，默认 10）。"
+        helpText: "自主推理配置：防止失控循环的保险丝，按模型调用次数计（一次模型调用加上它发起的一批工具调用），达到后智能体停止（1–1000，默认 10）。"
       },
       memory: {
         label: "记忆",
@@ -3780,7 +3784,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       structuredOutput: {
         label: "结构化输出",
-        helpText: "代理最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
+        helpText: "智能体最终回答的输出契约：JSON 格式、用于校验回答的 JSON Schema、重试、回退格式与转换步骤。由云端 AI 运行时强制执行。"
       },
       skills: {
         label: "技能",
@@ -3816,7 +3820,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "触发器",
-        helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+        helpText: "智能体何时在后台运行。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+      },
+      "trigger.on": {
+        label: "运行时机",
+        helpText: "回写对象的记录发生哪种变化时开始运行。",
+        options: {
+          create: "新建记录时",
+          update: "修改记录时",
+          write: "新建或修改记录时"
+        }
+      },
+      "trigger.condition": {
+        label: "条件",
+        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。留空表示每次这样的变化都运行。"
       },
       guardrails: {
         label: "护栏",

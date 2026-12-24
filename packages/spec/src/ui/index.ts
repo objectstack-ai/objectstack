@@ -85,6 +85,7 @@ export {
 } from './action-target-context';
 // Action-param value validation (ADR-0104 D2)
 export * from './action-params.zod';
+export type { ActionBodyContext, ActionContext, ActionRecordContext, ActionUser } from './action-context';
 export * from './page.zod';
 export * from './widget.zod';
 export * from './component.zod';

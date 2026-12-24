@@ -272,7 +272,7 @@ const LIST_VIEW_INPUTS: ComponentInput[] = [
     name: 'emptyState',
     type: 'object',
     description:
-      'What the list draws when no record comes back, the spec\'s `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link\'s `label` each take a plain string or an inline per-locale map.',
+      'What the list draws when no record comes back, the spec\'s `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link\'s `label` each take a plain string or an inline per-locale map. Not drawn while the reader\'s own search or filter is applied: the list then says that nothing matches.',
   },
   // ── the grid ──────────────────────────────────────────────────────────────
   {
