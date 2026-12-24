@@ -10,6 +10,8 @@ import {
   TITLE_ELIGIBLE,
   TITLE_ELIGIBLE_TYPES,
   TITLE_INELIGIBLE_TYPES,
+  type DisplayNameObjectMeta,
+  type TitleEligibleFieldDef,
 } from './display-name';
 import { injectedSystemColumnDefs } from './injected-system-column-provenance';
 
@@ -158,7 +160,7 @@ describe('resolveDisplayField — derivation ranking', () => {
 // module: the injected columns FIRST, in the platform's own definitions, then
 // what the author declared.
 describe('derivation on a synced object — the injected `_sync_*` columns are never a title', () => {
-  const synced = (own: Record<string, Record<string, unknown>>) => ({
+  const synced = (own: Record<string, TitleEligibleFieldDef>): DisplayNameObjectMeta & { fields: Record<string, TitleEligibleFieldDef> } => ({
     fields: { ...injectedSystemColumnDefs({ name: 'shipment', managedBy: 'synced' }), ...own },
   });
 
