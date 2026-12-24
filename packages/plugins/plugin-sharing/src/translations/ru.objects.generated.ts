@@ -487,37 +487,37 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "Пересчёт правила общего доступа",
+    pluralLabel: "Пересчёты правил общего доступа",
+    description: "Показывает, нужен ли правилу общего доступа полный пересчёт и до какого места дошёл прерванный.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "Правило общего доступа",
+        help: "ID сохранённого правила общего доступа или имя объявленного."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "Требуется пересчёт",
+        help: "Выполняется ли полный пересчёт правила, прерван он или ожидает запуска."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "Проход",
+        help: "Проход, который может записывать здесь своё место. Каждый новый проход и каждая запись, которой он нужен, заменяют его."
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "Версия",
+        help: "Хеш правила, для которого достигнуто это место. Место, достигнутое для другой версии, не используется."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "Обработано до",
+        help: "ID последней записи, доступы которой обработал проход. Пусто, если он начинается с первой записи."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "Изменённые записи",
+        help: "Записи, изменившиеся во время прохода до этого места."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "Завершено",
+        help: "Когда завершился последний полный пересчёт правила."
       }
     }
   }

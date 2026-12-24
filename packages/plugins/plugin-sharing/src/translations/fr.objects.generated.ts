@@ -487,37 +487,37 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "Recalcul d’une règle de partage",
+    pluralLabel: "Recalculs des règles de partage",
+    description: "Indique si un recalcul complet de chaque règle de partage reste à faire, et jusqu’où un recalcul interrompu est allé.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "Règle de partage",
+        help: "L’ID de la règle de partage enregistrée, ou le nom de la règle déclarée."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "À recalculer",
+        help: "Indique si un recalcul complet de la règle est en cours, interrompu ou en attente."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "Passage",
+        help: "Le passage qui peut inscrire ici sa progression. Chaque nouveau passage, et chaque écriture qui en demande un, le remplace."
       },
       version: {
         label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        help: "Le hachage de la règle pour laquelle ce point a été atteint. Un point atteint pour une autre version n’est pas utilisé."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "Traité jusqu’à",
+        help: "L’ID du dernier enregistrement dont le passage a traité les accès. Vide lorsqu’il commence au premier enregistrement."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "Enregistrements modifiés",
+        help: "Les enregistrements modifiés pendant le passage, jusqu’à ce point."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "Terminé le",
+        help: "La date du dernier recalcul complet terminé de la règle."
       }
     }
   }

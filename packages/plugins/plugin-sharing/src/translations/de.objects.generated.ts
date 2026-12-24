@@ -487,37 +487,37 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "Neuberechnung einer Freigaberegel",
+    pluralLabel: "Neuberechnungen von Freigaberegeln",
+    description: "Zeigt, ob für eine Freigaberegel noch eine vollständige Neuberechnung aussteht und wie weit eine angehaltene gekommen ist.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "Freigaberegel",
+        help: "Die ID der gespeicherten Freigaberegel oder der Name der deklarierten."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "Ausstehend",
+        help: "Ob eine vollständige Neuberechnung der Regel läuft, angehalten wurde oder auf ihren Start wartet."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "Durchlauf",
+        help: "Der Durchlauf, der seinen Stand hier eintragen darf. Jeder neue Durchlauf und jeder Schreibvorgang, der einen erfordert, ersetzt ihn."
       },
       version: {
         label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        help: "Der Hash der Regel, für die dieser Stand erreicht wurde. Ein für eine andere Version erreichter Stand wird nicht verwendet."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "Bearbeitet bis",
+        help: "Die ID des letzten Datensatzes, dessen Zugriffsrechte der Durchlauf bearbeitet hat. Leer, wenn er beim ersten Datensatz beginnt."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "Geänderte Datensätze",
+        help: "Datensätze, die sich während des Durchlaufs bis zu diesem Stand geändert haben."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "Abgeschlossen am",
+        help: "Wann die letzte vollständige Neuberechnung der Regel abgeschlossen wurde."
       }
     }
   }

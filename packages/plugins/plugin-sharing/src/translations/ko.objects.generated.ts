@@ -487,37 +487,37 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "공유 규칙 재계산 상태",
+    pluralLabel: "공유 규칙 재계산 상태",
+    description: "각 공유 규칙에 전체 재계산이 남아 있는지, 중단된 재계산이 어디까지 진행되었는지 나타냅니다.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "공유 규칙",
+        help: "저장된 공유 규칙의 ID 또는 선언된 공유 규칙의 이름입니다."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "재계산 필요",
+        help: "규칙의 전체 재계산이 실행 중이거나 중단되었거나 실행을 기다리는지 여부입니다."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "재계산 식별자",
+        help: "여기에 진행 위치를 기록할 수 있는 재계산입니다. 새 재계산과 재계산이 필요한 쓰기가 있을 때마다 바뀝니다."
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "버전",
+        help: "이 위치에 도달했을 때 규칙의 해시입니다. 다른 버전에서 도달한 위치는 사용하지 않습니다."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "처리된 위치",
+        help: "접근 권한 처리가 끝난 마지막 레코드의 ID입니다. 첫 레코드부터 시작하면 비어 있습니다."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "변경된 레코드 수",
+        help: "이 위치까지 재계산하는 동안 변경된 레코드 수입니다."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "완료 시각",
+        help: "규칙의 전체 재계산이 마지막으로 완료된 시각입니다."
       }
     }
   }

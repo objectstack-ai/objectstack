@@ -487,37 +487,37 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "共享规则重算进度",
+    pluralLabel: "共享规则重算进度",
+    description: "记录每条共享规则是否还欠一次完整重算，以及中断的重算做到了哪里。",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "共享规则",
+        help: "已存储规则的 ID，或代码声明的规则的名称。"
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "待重算",
+        help: "该规则的完整重算是否正在运行、已中断或等待运行。"
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "重算标识",
+        help: "当前可以在此写入进度的那次重算。每次新的重算，以及每次需要重算的写入，都会替换它。"
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "版本",
+        help: "记录该进度时规则的哈希值。为其他版本记录的进度不会使用。"
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "已处理到",
+        help: "授权已处理完的最后一条记录的 ID。从第一条记录开始时为空。"
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "期间变更的记录数",
+        help: "到此进度为止，重算期间发生变更的记录数。"
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "完成时间",
+        help: "该规则上一次完整重算完成的时间。"
       }
     }
   }

@@ -487,37 +487,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "共有ルールの再計算状況",
+    pluralLabel: "共有ルールの再計算状況",
+    description: "各共有ルールに全体の再計算が残っているか、停止した再計算がどこまで進んだかを示します。",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "共有ルール",
+        help: "保存された共有ルールの ID、または宣言された共有ルールの名前。"
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "再計算待ち",
+        help: "ルール全体の再計算が実行中、停止中、または実行待ちかどうか。"
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "再計算の識別子",
+        help: "ここに進み具合を書き込める再計算。新しい再計算と、再計算を必要とする書き込みのたびに置き換わります。"
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "バージョン",
+        help: "この位置に達したときのルールのハッシュ。別のバージョンで達した位置は使われません。"
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "処理済みの位置",
+        help: "アクセス権の処理が済んだ最後のレコードの ID。最初のレコードから始めるときは空です。"
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "変更されたレコード数",
+        help: "この位置までの再計算中に変更されたレコードの数。"
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "完了日時",
+        help: "ルール全体の再計算が最後に完了した日時。"
       }
     }
   }

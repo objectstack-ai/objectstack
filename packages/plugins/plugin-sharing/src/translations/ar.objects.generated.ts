@@ -487,37 +487,37 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "إعادة احتساب قاعدة المشاركة",
+    pluralLabel: "عمليات إعادة احتساب قواعد المشاركة",
+    description: "يوضح ما إذا كانت كل قاعدة مشاركة ما زالت بحاجة إلى إعادة احتساب كاملة، وإلى أين وصلت العملية المتوقفة.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "قاعدة المشاركة",
+        help: "معرّف قاعدة المشاركة المخزّنة، أو اسم القاعدة المعلنة."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "بانتظار إعادة الاحتساب",
+        help: "ما إذا كانت إعادة الاحتساب الكاملة للقاعدة جارية أو متوقفة أو بانتظار التشغيل."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "عملية الاحتساب",
+        help: "العملية التي يمكنها تسجيل موضعها هنا. تحل محلها كل عملية جديدة وكل كتابة تستدعي عملية."
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "الإصدار",
+        help: "تجزئة القاعدة التي تم بلوغ هذا الموضع من أجلها. لا يُستخدم موضع تم بلوغه لإصدار آخر."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "تمت المعالجة حتى",
+        help: "معرّف آخر سجل عالجت العملية صلاحيات الوصول إليه. يكون فارغًا عند البدء من أول سجل."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "السجلات المتغيرة",
+        help: "السجلات التي تغيّرت أثناء العملية حتى هذا الموضع."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "وقت الاكتمال",
+        help: "وقت اكتمال آخر إعادة احتساب كاملة للقاعدة."
       }
     }
   }

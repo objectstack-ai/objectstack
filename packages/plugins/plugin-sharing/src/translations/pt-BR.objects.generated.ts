@@ -487,37 +487,37 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "Recálculo de regra de compartilhamento",
+    pluralLabel: "Recálculos de regras de compartilhamento",
+    description: "Indica se ainda falta um recálculo completo de cada regra de compartilhamento e até onde chegou um que foi interrompido.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "Regra de compartilhamento",
+        help: "O ID da regra de compartilhamento armazenada, ou o nome da declarada."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "Pendente",
+        help: "Indica se um recálculo completo da regra está em andamento, interrompido ou aguardando."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "Passagem",
+        help: "A passagem que pode registrar aqui o seu progresso. Cada nova passagem, e cada gravação que exige uma, a substitui."
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "Versão",
+        help: "O hash da regra para a qual este ponto foi alcançado. Um ponto alcançado para outra versão não é usado."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "Processado até",
+        help: "O ID do último registro cujos acessos a passagem processou. Vazio quando ela começa pelo primeiro registro."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "Registros alterados",
+        help: "Registros que mudaram durante a passagem até este ponto."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "Concluído em",
+        help: "Quando o último recálculo completo da regra foi concluído."
       }
     }
   }

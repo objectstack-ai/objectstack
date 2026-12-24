@@ -487,37 +487,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_pass: {
-    label: "Sharing Rule Pass",
-    pluralLabel: "Sharing Rule Passes",
-    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    label: "Recálculo de regla de compartición",
+    pluralLabel: "Recálculos de reglas de compartición",
+    description: "Indica si queda pendiente un recálculo completo de cada regla de compartición y hasta dónde llegó uno interrumpido.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The id of the stored sharing rule, or the name of the declared one."
+        label: "Regla de compartición",
+        help: "El ID de la regla de compartición guardada, o el nombre de la declarada."
       },
       owed: {
-        label: "Owed",
-        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+        label: "Pendiente",
+        help: "Indica si un recálculo completo de la regla está en curso, interrumpido o a la espera."
       },
       pass: {
-        label: "Pass",
-        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+        label: "Pasada",
+        help: "La pasada que puede anotar aquí su avance. Cada pasada nueva, y cada escritura que requiere una, la sustituye."
       },
       version: {
-        label: "Version",
-        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+        label: "Versión",
+        help: "El hash de la regla para la que se alcanzó este punto. No se usa un punto alcanzado para otra versión."
       },
       settled_through: {
-        label: "Settled Through",
-        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+        label: "Procesado hasta",
+        help: "El ID del último registro cuyos accesos procesó la pasada. Vacío cuando empieza por el primer registro."
       },
       records_changed: {
-        label: "Records Changed",
-        help: "Records that changed under the pass up to this place."
+        label: "Registros modificados",
+        help: "Registros que cambiaron durante la pasada hasta este punto."
       },
       finished_at: {
-        label: "Finished At",
-        help: "When the last whole recompute of the rule finished."
+        label: "Finalizado el",
+        help: "Cuándo terminó el último recálculo completo de la regla."
       }
     }
   }
