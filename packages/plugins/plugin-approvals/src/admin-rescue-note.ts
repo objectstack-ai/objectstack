@@ -66,9 +66,8 @@ export interface AdminRescueNote {
    */
   readonly submitter_excluded?: true;
   /**
-   * [#39801] The administrators' slate the request opened on, as resolved
-   * (out-of-office delegates included): what {@link waitsOnAdministratorsOnly}
-   * reads to tell a request still waiting on them from one handed on. Absent
+   * [#39801] The administrators' slate the request opened on, as resolved:
+   * what {@link waitsOnAdministratorsOnly} reads to tell a request still waiting on them from one handed on. Absent
    * on a note written before it was recorded.
    */
   readonly opened_on?: readonly string[];

@@ -697,8 +697,11 @@ They are ordinary approvers:
 
 - the request is in each administrator's queue and counted in their bell, under
   their own `approverId`, as for any approver;
-- each is told once, by `approval.requested`, and out-of-office delegation
-  applies to them as to any named approver;
+- each is told once, by `approval.requested`;
+- the slate is addressed to the administrators, so one administrator's own
+  [out-of-office delegation](#out-of-office-delegation) does not move their
+  slot. To have someone else decide, hand the request on with `reassign`, or
+  name a person in `fallbackApprovers`: a named person follows their delegation;
 - a decision by one of them is an ordinary approval or rejection, recorded with
   `via_override: false`. The node's `behavior` reads them as one group: under
   `first_response`, or `per_group` with the default `minApprovals`, one of them
