@@ -388,7 +388,7 @@ export async function captureCourse({ browser, base, storyboard, text, dir, log 
       s.at('boardDrag');
       const over = await s.box(cards.getByText('审批中', { exact: true }).first(), 'the column "审批中"');
       await drag([moved[0] + 120, moved[1] + 60], [over[0] + 110, moved[1] + 40]);
-      await s.shoot([], { card: [over[0] - 8, moved[1] - 28, 286, 150] }, { dragging: true });
+      await s.shoot([], { card: [over[0] - 8, moved[1] - 28, 286, 150] }, { held: true });
       s.at('boardDropped');
       await page.mouse.up();
       await page.waitForTimeout(1500);
@@ -416,7 +416,7 @@ export async function captureCourse({ browser, base, storyboard, text, dir, log 
       const field = async (label) => s.box(page.getByText(label, { exact: true }).last(), `the field "${label}"`);
       const [from, to] = [await field('供应商'), await field('金额')];
       await drag([from[0] + 150, from[1] + 8], [to[0] + 150, to[1] + 4]);
-      await s.shoot([], { field: [364, to[1] - 14, 1182, 40] }, { dragging: true });
+      await s.shoot([], { field: [364, to[1] - 14, 1182, 40] }, { held: true });
       s.at('layoutSaved');
       await page.mouse.up();
       await page.waitForTimeout(800);

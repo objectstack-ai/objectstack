@@ -27,6 +27,7 @@ export async function openScreens({ browser, base, app, persona, text, dir, log,
     viewport: { width: VIEW.width, height: VIEW.height },
     deviceScaleFactor: VIEW.scale,
     locale: text.browserLocale,
+    timezoneId: text.timezone,
     reducedMotion: 'reduce',
   });
   const signIn = await context.request.post(`${base}/api/v1/auth/sign-in/email`, { data: persona, headers: { origin: base } });
@@ -68,9 +69,10 @@ export async function openScreens({ browser, base, app, persona, text, dir, log,
     await page.waitForTimeout(1200);
   };
   const at = (name) => { screen = name; };
-  const shoot = async (expect, boxes = {}, { dragging = false } = {}) => {
+  /** `held` leaves the pointer where it is, for a screen in the middle of a drag. */
+  const shoot = async (expect, boxes = {}, { held = false } = {}) => {
     for (const label of expect) await must(exact(label, page.locator('body')), `the text "${label}"`);
-    if (!dragging) await page.mouse.move(VIEW.width - 1, VIEW.height - 1);
+    if (!held) await page.mouse.move(VIEW.width - 1, VIEW.height - 1);
     const file = join(dir, `${screen}.png`);
     await page.screenshot({ path: file, animations: 'disabled', caret: 'hide' });
     shots[screen] = { file, boxes };
