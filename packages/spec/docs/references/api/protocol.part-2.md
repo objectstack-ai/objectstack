@@ -6,6 +6,29 @@
 
 ---
 
+## GetMetaItemCachedRequest
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **type** | `string` | ✅ | Metadata type name |
+| **name** | `string` | ✅ | Item name |
+| **cacheRequest** | `{ ifNoneMatch?: string; ifModifiedSince?: string; cacheControl?: object }` | optional | Cache validation parameters |
+| **locale** | `string` | optional | Resolved response locale. Folded into the ETag so a language switch never returns a stale-locale 304 — metadata is translated *after* the cache validator check (issue). |
+| **userTextLocales** | `string[]` | optional | The locales a host's read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to `_diagnostics.warnings[]` in (`GetMetaItemRequestSchema.userTextLocales`, read the same way; the cached read delegates to the by-name read). The advisories are part of the hashed item, so a body composed in another language answers another `etag`. ABSENT ⇒ the advisor answers in its own default language. |
+
+### Nested Shape: `GetMetaItemCachedRequest.cacheRequest`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **ifNoneMatch** | `string` | optional | ETag value for conditional request (If-None-Match header) |
+| **ifModifiedSince** | `string` | optional | Timestamp for conditional request (If-Modified-Since header) |
+| **cacheControl** | `{ directives: Enum<'public' \| 'private' \| 'no-cache' \| 'no-store' \| 'must-revalidate' \| 'max-age'>[]; maxAge?: number; staleWhileRevalidate?: number; staleIfError?: number }` | optional | Client cache control preferences |
+
+
+---
+
 ## GetMetaItemCachedResponse
 
 ### Properties

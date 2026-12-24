@@ -608,7 +608,8 @@ const BaseQuerySchema = z.object({
 
   /** Order By Clause (Sorting) */
   orderBy: z.array(SortNodeSchema).optional().describe('Sorting instructions (ORDER BY). '
-    + 'A select or radio field holding one value sorts in the order its options are declared, not by its stored code'),
+    + 'A select or radio field holding one value sorts in the order its options are declared, not by its stored code, '
+    + 'on every built-in driver and on a plugin driver whose datasource has schemaMode external'),
   
   /** Pagination */
   limit: z.number().optional().describe('Max records to return (LIMIT)'),
