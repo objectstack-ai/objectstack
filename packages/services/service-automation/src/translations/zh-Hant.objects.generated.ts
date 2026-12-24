@@ -508,7 +508,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_field: {
         label: "位置欄位",
-        help: "讀取位置是哪個欄位的值：`datasourceSource.watermark.field`，或連接器來源的 watermark 所寫入的目標欄位。"
+        help: "讀取位置是哪個欄位的值：`datasourceSource.watermark.field`，或連接器來源的 `watermark` 所寫入的目標欄位。"
       },
       watermark_from: {
         label: "讀取起點",

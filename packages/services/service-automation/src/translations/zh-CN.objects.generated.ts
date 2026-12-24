@@ -508,7 +508,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       watermark_field: {
         label: "位置字段",
-        help: "读取位置是哪个字段的值：`datasourceSource.watermark.field`，或连接器来源的 watermark 所写入的目标字段。"
+        help: "读取位置是哪个字段的值：`datasourceSource.watermark.field`，或连接器来源的 `watermark` 所写入的目标字段。"
       },
       watermark_from: {
         label: "读取起点",
