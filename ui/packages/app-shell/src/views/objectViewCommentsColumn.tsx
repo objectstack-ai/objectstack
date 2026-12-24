@@ -195,7 +195,7 @@ function LiveThread({ rootId, t }: { rootId: string; t: TranslateFn }) {
       <>
         {t('detail.viewCommentsLoadFailed')}
         {comments.onRetry && (
-          <Button size="sm" variant="outline" className="ml-2 h-7" onClick={comments.onRetry} data-view-comment-live-retry="">
+          <Button size="sm" variant="outline" className="ms-2 h-7" onClick={comments.onRetry} data-view-comment-live-retry="">
             {t('detail.retryLoadFeed')}
           </Button>
         )}

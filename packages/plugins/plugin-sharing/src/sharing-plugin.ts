@@ -116,6 +116,7 @@ import {
   PASSED_DATES_INTERVAL_MS,
   PASSED_DATES_JOB_NAME,
   PassedDateRecompute,
+  passedDatesJobOutcome,
   type PassedDateEngine,
 } from './passed-date-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
@@ -926,9 +927,9 @@ export class SharingServicePlugin implements Plugin {
       return;
     }
     try {
-      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => {
-        await recompute.run();
-      });
+      await jobs.schedule(PASSED_DATES_JOB_NAME, { type: 'interval', intervalMs: PASSED_DATES_INTERVAL_MS }, async () => (
+        passedDatesJobOutcome(await recompute.run())
+      ));
       this.passedDatesJobs = jobs;
     } catch (err: any) {
       ctx.logger.warn(

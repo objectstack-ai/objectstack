@@ -56,7 +56,7 @@ describe('objectstack#42079 — the inspector header in a narrow panel', () => {
     // line it lands, and may shrink there so its own buttons wrap instead of
     // running past the panel's edge.
     expect(classes(badge)).toContain('shrink-0');
-    expect(classes(actions)).toEqual(expect.arrayContaining(['ml-auto', 'flex-wrap', 'min-w-0']));
+    expect(classes(actions)).toEqual(expect.arrayContaining(['ms-auto', 'flex-wrap', 'min-w-0']));
     expect(classes(actions)).not.toContain('shrink-0');
     expect(within(actions).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Move up',

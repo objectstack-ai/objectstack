@@ -1133,7 +1133,7 @@ function ListEntryRows({
   const entryKeys = (keys: readonly string[]) =>
     keys.map((key) => formKeyLabel(type, `${listKey}.${key}`, locale) ?? key).join(', ');
   return (
-    <div className="ml-3 flex flex-col gap-0.5">
+    <div className="ms-3 flex flex-col gap-0.5">
       {diff.added.map((e) => (
         <FieldRow key={`+${e.id}`} kind="added" name={e.id} label={e.label} testId="draft-list-entry-row" />
       ))}
@@ -1340,7 +1340,7 @@ function EntryDetail({
             {backfill && candidate ? (
               // objectui#12929 — unchecked until the author checks it: nothing
               // is backfilled that was not asked for.
-              <div className="ml-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
+              <div className="ms-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
                 <Checkbox
                   id={id}
                   className="h-3.5 w-3.5"
@@ -1446,7 +1446,7 @@ function GeneratedGroup({
         })}
       </button>
       {open && (
-        <div className="ml-4 flex flex-col gap-0.5 opacity-80">
+        <div className="ms-4 flex flex-col gap-0.5 opacity-80">
           {rows.map((row) =>
             row.scope === 'field' ? (
               <FieldRow key={`g${row.kind}${row.name}`} kind={row.kind} name={row.name} label={labels?.get(row.name)} />
@@ -2200,9 +2200,9 @@ export function DraftChangesPanel({
             data-testid="draft-changes-publish"
           >
             {publishing ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Rocket className="mr-1.5 h-3.5 w-3.5" />
+              <Rocket className="me-1.5 h-3.5 w-3.5" />
             )}
             {t('preview.changes.publishConfirm', { defaultValue: 'Publish all' })}
           </Button>

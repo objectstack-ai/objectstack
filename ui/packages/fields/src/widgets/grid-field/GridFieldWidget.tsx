@@ -631,7 +631,7 @@ function ColumnHeaderHelp({ help }: { help: string | undefined }) {
               type="button"
               aria-label={t('fields.grid.columnHelp', { defaultValue: 'Help' })}
               aria-describedby={descriptionId}
-              className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-sm align-middle text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="ms-1 inline-flex h-4 w-4 items-center justify-center rounded-sm align-middle text-muted-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               data-testid="line-items-column-help"
             >
               <Info className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2079,7 +2079,7 @@ function GridFieldBody({
           disabled={maxRows != null && rows.length >= maxRows}
           data-testid="line-items-add"
         >
-          <Plus className="mr-1.5 h-4 w-4" />
+          <Plus className="me-1.5 h-4 w-4" />
           {addLabel}
         </Button>
       )}
