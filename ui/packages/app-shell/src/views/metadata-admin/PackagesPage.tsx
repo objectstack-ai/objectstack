@@ -65,7 +65,7 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
+import { isZhLocale, useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
@@ -682,18 +682,28 @@ export function PackageDetailSheet({
   // an action this caller may not run, so the sheet says why none is drawn.
   const offers = packageLifecycleOffers(pkg, canManage);
   const allowed = packageLifecycleOffers(pkg, true);
-  // objectstack#44751 — a marketplace install's read-only reason. A module is
-  // called a module, as its Type row does; the only read-only row the server
-  // serves `disableable` is one. "Uninstall it from the list" is said only
-  // where the list offers it and this caller holds what its door requires.
-  const marketplaceReasonKey =
-    disableable && canManage
-      ? 'engine.packages.detail.marketplaceModuleReadOnlyDisableable'
-      : pkg.manifest.type === 'module'
-        ? 'engine.packages.detail.marketplaceModuleReadOnly'
-        : uninstallInList && canManage
-          ? 'engine.packages.detail.marketplaceReadOnlyUninstallable'
-          : 'engine.packages.detail.marketplaceReadOnly';
+  // objectstack#44751 — a marketplace install's read-only reason, as whole
+  // sentences one after the other: what the row is, where it is upgraded, where
+  // it is customized, how it goes. A module is called a module, as its Type row
+  // does (the only read-only row the server serves `disableable` is one), and
+  // it is upgraded with its app. Upgrade is said only where this runtime has a
+  // marketplace to upgrade from, and "uninstall it from the list" only where
+  // the list offers it and this caller holds what its door requires.
+  const marketplaceModule = pkg.manifest.type === 'module' || (disableable && canManage);
+  const marketplaceReason = [
+    marketplaceModule
+      ? disableable && canManage
+        ? 'engine.packages.detail.marketplaceModuleReadOnlyDisableable'
+        : 'engine.packages.detail.marketplaceModuleReadOnly'
+      : 'engine.packages.detail.marketplaceReadOnly',
+    isMarketplaceEnabled() &&
+      (marketplaceModule ? 'engine.packages.detail.marketplaceModuleUpgrade' : 'engine.packages.detail.marketplaceUpgrade'),
+    'engine.packages.detail.marketplaceCustomize',
+    !marketplaceModule && uninstallInList && canManage && 'engine.packages.detail.marketplaceUninstall',
+  ]
+    .filter((key): key is string => typeof key === 'string')
+    .map((key) => t(key, locale))
+    .join(isZhLocale(locale) ? '' : ' ');
   const withheld = !canManage && (allowed.disable || allowed.enable || allowed.delete);
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
@@ -844,7 +854,7 @@ export function PackageDetailSheet({
                   the row's served `source`, never by `scope`: its reader has
                   no source code to change. */}
               {pkg.source === 'marketplace'
-                ? t(marketplaceReasonKey, locale)
+                ? marketplaceReason
                 : pkg.source === 'code' && pkg.manifest.scope === 'project'
                 ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
                 : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}

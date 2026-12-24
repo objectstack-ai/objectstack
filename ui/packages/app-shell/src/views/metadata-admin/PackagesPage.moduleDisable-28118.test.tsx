@@ -189,7 +189,7 @@ describe('PackageDetailSheet — a read-only row without the verdict (objectstac
   it.each([
     ['served disableable: false', moduleRow({ disableable: false })],
     ['no disableable key at all', moduleRow({ disableable: undefined })],
-  ])('(3) %s offers no Disable and keeps the plain read-only reason', async (_name, pkg) => {
+  ])('(3) %s offers no Disable, and its reason says that it cannot be disabled here', async (_name, pkg) => {
     await renderSheet(pkg);
     expect(screen.queryByRole('button', { name: label('disable') })).toBeNull();
     expect(screen.queryByRole('button', { name: label('enable') })).toBeNull();

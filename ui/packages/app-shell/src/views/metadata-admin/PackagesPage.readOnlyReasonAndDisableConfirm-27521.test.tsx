@@ -40,6 +40,9 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
+/** Whole sentences, one after the other: a space between two in English, none in Chinese. */
+const sentences = (keys: readonly string[], language: 'en' | 'zh') =>
+  keys.map((key) => t(`engine.packages.detail.${key}`, language)).join(language === 'zh' ? '' : ' ');
 
 function row(
   writable: boolean,
@@ -147,27 +150,27 @@ describe('PackageDetailSheet — the reason follows where the package came from 
   };
 
   it.each([
-    ['marketplace', true, true, 'marketplaceModuleReadOnlyDisableable', 'scope.readOnly'],
-    ['marketplace', true, false, 'marketplaceModuleReadOnly', 'scope.readOnly'],
-    ['marketplace', false, true, 'marketplaceReadOnly', 'scope.readOnly'],
-    ['code', true, true, 'codeReadOnlyDisableable', 'scope.project'],
-    ['code', true, false, 'codeReadOnly', 'scope.project'],
-    ['code', false, true, 'codeReadOnly', 'scope.project'],
-    ['authored', false, true, 'readOnly', 'scope.readOnly'],
-  ] as const)('(e) source %s, disableable %s, may manage %s reads %s', async (source, disableable, canManage, key, scope) => {
+    ['marketplace', true, true, ['marketplaceModuleReadOnlyDisableable', 'marketplaceModuleUpgrade', 'marketplaceCustomize'], 'scope.readOnly'],
+    ['marketplace', true, false, ['marketplaceModuleReadOnly', 'marketplaceModuleUpgrade', 'marketplaceCustomize'], 'scope.readOnly'],
+    ['marketplace', false, true, ['marketplaceReadOnly', 'marketplaceUpgrade', 'marketplaceCustomize'], 'scope.readOnly'],
+    ['code', true, true, ['codeReadOnlyDisableable'], 'scope.project'],
+    ['code', true, false, ['codeReadOnly'], 'scope.project'],
+    ['code', false, true, ['codeReadOnly'], 'scope.project'],
+    ['authored', false, true, ['readOnly'], 'scope.readOnly'],
+  ] as const)('(e) source %s, disableable %s, may manage %s reads %s', async (source, disableable, canManage, keys, scope) => {
     for (const language of ['en', 'zh'] as const) {
-      expect(await reasonOf(source, disableable, canManage, language)).toBe(t(`engine.packages.detail.${key}`, language));
+      expect(await reasonOf(source, disableable, canManage, language)).toBe(sentences(keys, language));
       expect(screen.getByTestId('pkg-scope').textContent).toBe(t(`engine.packages.${scope}`, language));
       cleanup();
     }
   });
 
   it.each([
-    ['may', true, 'marketplaceReadOnlyUninstallable'],
-    ['may not', false, 'marketplaceReadOnly'],
-  ] as const)('(e) an app the list offers Uninstall on, to a caller who %s manage packages', async (_name, canManage, key) => {
+    ['may', true, ['marketplaceReadOnly', 'marketplaceUpgrade', 'marketplaceCustomize', 'marketplaceUninstall']],
+    ['may not', false, ['marketplaceReadOnly', 'marketplaceUpgrade', 'marketplaceCustomize']],
+  ] as const)('(e) an app the list offers Uninstall on, to a caller who %s manage packages', async (_name, canManage, keys) => {
     for (const language of ['en', 'zh'] as const) {
-      expect(await reasonOf('marketplace', false, canManage, language, true)).toBe(t(`engine.packages.detail.${key}`, language));
+      expect(await reasonOf('marketplace', false, canManage, language, true)).toBe(sentences(keys, language));
       cleanup();
     }
   });

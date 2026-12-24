@@ -978,20 +978,24 @@ describe('Setup → Packages on one package’s row: `?package=ID` (objectstack#
   });
 });
 
-describe('Setup → Installed Apps: the detail names Uninstall only where the list offers it (objectstack#44751)', () => {
+describe('Setup → Installed Apps: the detail names the marketplace and Uninstall only where they are offered (objectstack#44751)', () => {
   it.each([
-    ['an app with Uninstall on its row', HOTCRM_ID, LEDGER, true, 'marketplaceReadOnlyUninstallable'],
-    ['an app this runtime holds no install entry for', HOTCRM_ID, [], false, 'marketplaceReadOnly'],
-    ['a module folded under its app', MODULE_IDS[0], LEDGER, false, 'marketplaceModuleReadOnlyDisableable'],
-  ] as const)('%s', async (_name, id, installs, uninstall, key) => {
-    await serve({ packages: [HOTCRM, ...MODULES], installs: [...installs] });
+    ['an app with Uninstall on its row', HOTCRM_ID, LEDGER, true, true, ['ReadOnly', 'Upgrade', 'Customize', 'Uninstall']],
+    ['the same app where the marketplace is switched off', HOTCRM_ID, LEDGER, false, true, ['ReadOnly', 'Customize', 'Uninstall']],
+    ['an app this runtime holds no install entry for', HOTCRM_ID, [], true, false, ['ReadOnly', 'Upgrade', 'Customize']],
+    ['a module folded under its app', MODULE_IDS[0], LEDGER, true, false, ['ModuleReadOnlyDisableable', 'ModuleUpgrade', 'Customize']],
+    ['the same module where the marketplace is switched off', MODULE_IDS[0], LEDGER, false, false, ['ModuleReadOnlyDisableable', 'Customize']],
+  ] as const)('%s', async (_name, id, installs, marketplace, uninstall, sentences) => {
+    await serve({ packages: [HOTCRM, ...MODULES], installs: [...installs], marketplace });
     renderAt(SETUP_URL);
     await settled();
     fireEvent.click(screen.getByTestId(`pkg-modules-toggle-${HOTCRM_ID}`));
     expect(screen.queryByTestId(`pkg-row-uninstall-${id}`) !== null).toBe(uninstall);
     fireEvent.click(screen.getByTestId(`pkg-row-${id}`));
     await waitFor(() =>
-      expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(row(`engine.packages.detail.${key}`)),
+      expect(screen.getByTestId('pkg-detail-readonly-reason').textContent).toBe(
+        sentences.map((name) => row(`engine.packages.detail.marketplace${name}`)).join(' '),
+      ),
     );
   });
 });
