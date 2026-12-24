@@ -9,6 +9,12 @@
  * switched on). A plain `engine.transaction()` never opens a short one. The
  * difference is a symbol in the options and not a declared option, so it is no
  * part of the engine contract a plugin writes against.
+ *
+ * ⛔ For the platform's own two batch doors, and for nothing else. The exports
+ * below are public only because those doors live in other packages. A short
+ * transaction makes every other write to the database wait, and ADR-0119 D4-R2
+ * names who may open one: a plugin calls `engine.transaction()`, and a body
+ * `ctx.api.transaction()`.
  */
 
 import { driverSupportsShortTransactions } from '@objectstack/spec/data';
@@ -19,14 +25,14 @@ const ONE_SAVE: unique symbol = Symbol.for('objectstack.core.oneSave');
 
 type Transaction = IObjectQLEngine['transaction'];
 
-/** `engine.transaction()` for one save, or `undefined` for an engine without transactions. */
+/** `engine.transaction()` for one save, or `undefined` for an engine without transactions. @internal */
 export function saveUnitOf(engine: unknown): Transaction | undefined {
   const e = engine as { transaction?: Transaction } | null | undefined;
   if (typeof e?.transaction !== 'function') return undefined;
   return (callback, context, options) => e.transaction!(callback, context, { ...options, [ONE_SAVE]: true } as EngineTransactionOptions);
 }
 
-/** For the engine: was this `transaction()` call made through {@link saveUnitOf}? */
+/** For the engine: was this `transaction()` call made through {@link saveUnitOf}? @internal */
 export function isForOneSave(options: unknown): boolean {
   return (options as { [ONE_SAVE]?: unknown } | null | undefined)?.[ONE_SAVE] === true;
 }
@@ -36,6 +42,8 @@ export function isForOneSave(options: unknown): boolean {
  * {@link engineCanRollBack} is, and also where the default driver opens short
  * transactions. ⛔ Not a substitute for `engineCanRollBack`: a publish, a
  * migration or a restore may not run in a short one.
+ *
+ * @internal
  */
 export function engineCanSaveWhole(engine: unknown): boolean {
   if (engineCanRollBack(engine)) return true;
@@ -56,6 +64,8 @@ const NOT_STORED = new Set(['ERR_TRANSACTION_BUSY', 'ERR_TRANSACTION_TIME_LIMIT'
 /**
  * Is `error` the end of the whole short transaction, and not one row's own
  * failure? Then it is the answer to the save, and no row carries it.
+ *
+ * @internal
  */
 export function isSaveUnitOver(error: unknown): boolean {
   const code = (error as { code?: unknown } | null | undefined)?.code;

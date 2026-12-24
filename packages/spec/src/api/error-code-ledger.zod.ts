@@ -2063,7 +2063,8 @@ export const ERROR_CODE_LEDGER = {
     // [#44542] What a short transaction on a remote database answers when it
     // did not go through (ADR-0119 D4; `RemoteUnitError`, `remote-unit.ts`).
     // The first three are 409 and nothing was stored, so the same save can be
-    // sent again; the last is 500, and the save may be stored. Never 404, 405
+    // sent again (a call that comes after the commit is refused as ended too,
+    // and says so); the last is 500, and the save may be stored. Never 404, 405
     // or 501: a client reads those as "no transactions here" and saves the
     // records one by one.
     'ERR_TRANSACTION_BUSY',

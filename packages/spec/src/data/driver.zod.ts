@@ -181,7 +181,7 @@ const capRemoved = (key: string, mechanism: string) =>
  *   transport that inherits the method from a base class it cannot honour;
  *   the engine ANDs its negation with method presence.
  * - `shortTransactions` — opt-IN for `beginShortTransaction()`: the engine
- *   opens one for the cross-object batch, an atomic batch and
+ *   opens one for the cross-object batch, `batchData` with `atomic` and
  *   `ctx.api.transaction` when the bit is set and the driver has no ordinary
  *   transaction. A bit and not method presence, because it is switched on per
  *   database.
@@ -339,7 +339,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * `driverSupportsTransactions()`: it holds the database's one write lock and
    * ends by itself after a few seconds. The engine opens it for three callers
    * only, each of which has all its data at hand (ADR-0119 D4): the
-   * cross-object batch, an atomic batch on one object, and
+   * cross-object batch, `batchData` with `atomic`, and
    * `ctx.api.transaction`. Everything else keeps the answer of
    * `transactionsUnsupported`.
    *

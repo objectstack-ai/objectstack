@@ -566,6 +566,19 @@ describe('[#44542] an answer of the database that names no statement', () => {
   });
 });
 
+describe('[#44542] a database that refuses the lock instead of making the writer wait', () => {
+  it('is busy for everyone who waits for the first answer; later the same code is the answer of the database', async () => {
+    const busy = Object.assign(new Error('SQLITE_BUSY: database is locked'), { code: 'SQLITE_BUSY' });
+    const first = bench({}, [busy]);
+    for (const error of await Promise.all([refusal(first.run('a')), refusal(first.run('b'))])) {
+      expect(error).toMatchObject({ reason: 'wait', code: 'ERR_TRANSACTION_BUSY', status: 409, cause: busy });
+    }
+    const later = bench({}, ['ok', busy]);
+    await later.run('a');
+    expect(await refusal(later.run('b'))).toBe(busy);
+  });
+});
+
 describe('[#44542] the line of one process', () => {
   beforeEach(() => { vi.useFakeTimers(); });
 

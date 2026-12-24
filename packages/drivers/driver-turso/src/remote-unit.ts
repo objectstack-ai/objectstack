@@ -268,10 +268,14 @@ export class RemoteUnit {
       if (index !== undefined) {
         throw this.finish('ended', `The database had already ended this short transaction. ${NOTHING_STORED}`, error, 'close');
       }
+      const code = (error as { code?: unknown } | null | undefined)?.code;
+      if (!this.started && typeof code === 'string' && code.startsWith('SQLITE_BUSY')) {
+        // [#44542] A database that refuses to wait instead of making the writer wait.
+        throw this.finish('wait', `The database was busy with another write, so this one was given up. ${NOTHING_STORED}`, error);
+      }
       const ended = this.finish('transport', `A request of this short transaction failed, and no answer shows that the transaction is still open, so it was ended. ${NOTHING_STORED}`, error);
       // [#44542] What the database said about the statement is this caller's answer.
       // A lost connection says nothing, so this caller is told what the others are.
-      const code = (error as { code?: unknown } | null | undefined)?.code;
       throw typeof code === 'string' && code.startsWith('SQL') ? error : ended;
     } finally {
       clearTimeout(waitTimer);
