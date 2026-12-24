@@ -62,6 +62,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 import { normalizeListViewSchema } from '@object-ui/core';
+// Reached through an `import()` inside a function body: the first load is paid
+// at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { InterfaceListPage } from './InterfaceListPage';
 
 const OBJECT_NAME = 'showcase_task';

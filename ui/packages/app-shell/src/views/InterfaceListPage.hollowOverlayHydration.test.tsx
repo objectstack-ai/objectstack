@@ -91,6 +91,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+// Reached through an `import()` inside a function body: the first load is paid
+// at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { InterfaceListPage } from './InterfaceListPage';
 import { answerObjectViewRead } from './__tests__/objectViewRoute';
 

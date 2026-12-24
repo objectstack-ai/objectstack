@@ -30,6 +30,9 @@ import { ActionProvider, AdapterCtx, MetadataCtx, SchemaRendererProvider } from 
 import '@object-ui/components';
 import '@object-ui/plugin-grid';
 import '@object-ui/plugin-list';
+// Reached through an `import()` inside a function body: the first load is paid
+// at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { InterfaceListPage } from './InterfaceListPage';
 
 const APP = 'com.example.crm';

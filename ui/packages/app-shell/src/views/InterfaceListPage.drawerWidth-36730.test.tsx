@@ -42,6 +42,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   };
 });
 
+// Reached through an `import()` inside a function body: the first load is paid
+// at collection, never inside a case (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { InterfaceListPage } from './InterfaceListPage';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY, recordPaneWidth } from './recordDrawerContext';
 
