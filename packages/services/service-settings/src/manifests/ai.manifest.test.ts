@@ -889,7 +889,7 @@ describe('aiSettingsManifest — no prefill or help text names a retired model',
     'claude-sonnet-4-20250514', 'claude-3-5-sonnet', 'claude-3.5-sonnet',
     'gemini-2.0-flash',
     'gpt-4o', 'gpt-4o-mini',
-    'qwen-turbo', 'qwen3-max',
+    'qwen-turbo', 'qwen3-max', 'qwen-plus',
     'Meta-Llama-3.1-8B-Instruct',
   ];
   type Copy = { title?: string; description?: string; label?: string; help?: string };
