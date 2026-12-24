@@ -50,7 +50,7 @@ They are `build-permissions`, `build-history`, `build-api` and `build-as-code`, 
 In the last lesson the real Claude Code signs in to the app and adds a field: `claude-code.mjs` runs it in a home of its
 own, through the AI gateway, with the key in `AI_GATEWAY_API_KEY`. No key is filmed: the API keys of the app are read
 from the server's answer, the terminal shows the name of a variable, and both keys are revoked at the end of their
-lesson. The page of a key shows how it begins, so keep the camera on its button.
+lesson. The page of a key shows how it begins: the camera is on its button before that screen fades in.
 
 ## What the command does
 

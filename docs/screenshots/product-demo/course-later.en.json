@@ -642,6 +642,18 @@
               }
             ],
             [
+              "@only through+0.9",
+              {
+                "on": [
+                  800,
+                  300
+                ],
+                "zoom": 1.22,
+                "ry": 3,
+                "rx": 3
+              }
+            ],
+            [
               1,
               {
                 "on": [
@@ -1305,7 +1317,7 @@
               "rollbackAsk"
             ],
             [
-              "@roll back+0.9",
+              "@roll back+1.8",
               "rolledBack"
             ]
           ],
@@ -1345,7 +1357,7 @@
               }
             ],
             [
-              "@roll back",
+              "@roll back+0.9",
               {
                 "on": "rollbackAsk.dialog",
                 "zoom": 1.6,
@@ -1354,7 +1366,7 @@
               }
             ],
             [
-              "@roll back+0.8",
+              "@roll back+1.7",
               {
                 "on": "rollbackAsk.dialog",
                 "zoom": 1.6,
@@ -1384,7 +1396,7 @@
             },
             {
               "box": "rolledBack.first",
-              "from": "@roll back+1.4",
+              "from": "@roll back+2.3",
               "to": 0.985,
               "scale": 1.14,
               "color": [
@@ -1411,7 +1423,7 @@
               "versions.back"
             ],
             [
-              "@roll back+0.4",
+              "@roll back+1.3",
               "rollbackAsk.yes"
             ],
             [
@@ -1421,9 +1433,9 @@
           ],
           "clicks": [
             "@mistake+0.15",
-            "@roll back+0.7"
+            "@roll back+1.6"
           ],
-          "tail": 3.2,
+          "tail": 4.1000000000000005,
           "text": {
             "en": {
               "say": "Find the version before the mistake, and roll back.",
@@ -1790,7 +1802,7 @@
               "keyOnce"
             ],
             [
-              "@You can+0.2",
+              "@You can+0.55",
               "keyRecord"
             ]
           ],
@@ -2067,7 +2079,7 @@
               }
             ],
             [
-              "@right away",
+              "@shows up",
               {
                 "on": "listNew.card",
                 "zoom": 1.5,
@@ -2116,7 +2128,7 @@
           "lifts": [
             {
               "box": "listNew.card",
-              "from": "@right away",
+              "from": "@shows up",
               "to": "@approval",
               "scale": 1.25
             },
@@ -2355,11 +2367,11 @@
               "sourceObject"
             ],
             [
-              "@flows-0.1",
+              "@flows+0.1",
               "sourceFlow"
             ],
             [
-              "@permissions+0.5",
+              "@permissions+1.5",
               "sourceSet"
             ]
           ],
@@ -2395,7 +2407,7 @@
               }
             ],
             [
-              "@permissions+0.4",
+              "@permissions+1.4",
               {
                 "on": "sourceFlow.code",
                 "zoom": 1.55,
