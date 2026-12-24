@@ -37,7 +37,7 @@ const accounts = await dataEngine.find('account');
 // owner_id == current_user.id (CEL) → compiled to a row filter by the RLS compiler
 ```
 
-The model is composed of three distinct metadata types (see `packages/spec/src/security` and `packages/spec/src/identity`), per the [Permission Model v2 vocabulary](/docs/permissions) (ADR-0090):
+The model is composed of three distinct metadata types (see `packages/spec/src/security` and `packages/spec/src/identity`), per the [Permission Model v2 vocabulary](/docs/permissions):
 
 - **Permission Set** (`permission` metadata) — the only capability container: CRUD, FLS, RLS, scope depth, View/Modify-All, system permissions. There is no profile concept — a user's capability is the *union* of every set they hold.
 - **Position** (`position` metadata) — the flat distribution layer: who holds which permission sets. Hierarchy lives in the **business-unit tree** (`sys_business_unit`), never on positions.
@@ -100,28 +100,28 @@ Beyond the four CRUD flags, the schema also exposes lifecycle and super-user gra
 | Flag | Meaning |
 | --- | --- |
 | `allowCreate` / `allowRead` / `allowEdit` / `allowDelete` | Standard CRUD |
-| `allowTransfer` | Change record ownership (assign/reassign/disown `owner_id`) — *enforced now via the insert/update `owner_id` guard (#3004); the dedicated `transfer` op is still M2* |
+| `allowTransfer` | Change record ownership (assign/reassign/disown `owner_id`) — *enforced now via the insert/update `owner_id` guard; the dedicated `transfer` op is still M2* |
 | `allowRestoreOwnDeleted` | Recycle bin: restore the entries of this object the caller deleted (`restore`). Bounded by read; implied by `manageRecycleBin` and `modifyAllRecords`, not by `allowDelete` |
 | `manageRecycleBin` | Recycle bin administration: restore any entry, and `purge` (purging an entry, emptying the object's entries, the permanent delete). Bounded by read; implied by `modifyAllRecords` |
 | `viewAllRecords` | Read every record, bypassing sharing & ownership |
 | `modifyAllRecords` | Write every record, bypassing sharing & ownership |
 
-> The former `allowRestore` / `allowPurge` flags were **retired** (#12497,
-> ADR-0049): when they were retired the `restore` / `purge` operations did not
+> The former `allowRestore` / `allowPurge` flags were **retired**:
+> when they were retired the `restore` / `purge` operations did not
 > exist, so authoring them granted nothing — the schema refuses them with a
-> migration prescription. The operations now exist with the recycle bin
-> (ADR-0148), and their grants are spelled `allowRestoreOwnDeleted` and
-> `manageRecycleBin` (#30237).
+> migration prescription. The operations now exist with the recycle bin,
+> and their grants are spelled `allowRestoreOwnDeleted` and
+> `manageRecycleBin`.
 >
-> One exception, by ruling: the boolean literal `false` — the default the
+> One exception: the boolean literal `false` — the default the
 > published 17.x toolchain emitted into every built artifact — parses as inert
-> residue and is silently stripped (#12840), so it raises no error and reaches
+> residue and is silently stripped, so it raises no error and reaches
 > no parsed output. Every other value, `"false"` and `0` included, is refused
 > exactly like `true`; this is not a truthy/falsy split. Since neither key can
 > reach validated data, guards belong in pre-parse tooling over raw sources,
 > never in code reading a parsed permission set.
 
-> Permission sets are **additive-only**: a user's effective capability is the union of every set they hold — directly, via positions, or via the built-in `everyone` baseline (ADR-0090 D5). A `true` anywhere wins; there are no subtraction sets — to withhold, don't grant.
+> Permission sets are **additive-only**: a user's effective capability is the union of every set they hold — directly, via positions, or via the built-in `everyone` baseline. A `true` anywhere wins; there are no subtraction sets — to withhold, don't grant.
 
 ### Permission Check Flow
 
@@ -144,7 +144,7 @@ Return filtered result
 
 ## 2. Row-Level Security
 
-Row-level filtering is expressed as **RLS policies** (`RowLevelSecurityPolicySchema` in `packages/spec/src/security/rls.zod.ts`). Policies carry a **CEL** `using` clause (the rows a SELECT reads and an UPDATE or DELETE may target) and/or a `check` clause (judged on every row an INSERT or UPDATE writes, an array insert and a `multi: true` update included; when no applicable policy declares `check`, each `using` stands in) — canonical CEL since ADR-0058; a legacy SQL-style `=`/`IN (...)` predicate still compiles via a **deprecated bridge** (warns). On reads, multiple policies for one object are combined with OR; for the write `check`, see `RowLevelSecurityPolicySchema.check`. Available context variables are the **unique identifiers and membership sets** the runtime pre-resolves: equality predicates may use `current_user.id`, `current_user.email` (the unique, seedable owner anchor), or `current_user.organization_id`; set-membership predicates may use `id in current_user.org_user_ids`, `'manager' in current_user.positions`, or any §7.3.1 set staged in `ExecutionContext.rlsMembership`. Display `name` and arbitrary user fields are **intentionally not** resolvable — only unique identifiers, so an ownership predicate can never leak access through a name collision.
+Row-level filtering is expressed as **RLS policies** (`RowLevelSecurityPolicySchema` in `packages/spec/src/security/rls.zod.ts`). Policies carry a **CEL** `using` clause (the rows a SELECT reads and an UPDATE or DELETE may target) and/or a `check` clause (judged on every row an INSERT or UPDATE writes, an array insert and a `multi: true` update included; when no applicable policy declares `check`, each `using` stands in) — canonical CEL; a legacy SQL-style `=`/`IN (...)` predicate still compiles via a **deprecated bridge** (warns). On reads, multiple policies for one object are combined with OR; for the write `check`, see `RowLevelSecurityPolicySchema.check`. Available context variables are the **unique identifiers and membership sets** the runtime pre-resolves: equality predicates may use `current_user.id`, `current_user.email` (the unique, seedable owner anchor), or `current_user.organization_id`; set-membership predicates may use `id in current_user.org_user_ids`, `'manager' in current_user.positions`, or any set staged in `ExecutionContext.rlsMembership`. Display `name` and arbitrary user fields are **intentionally not** resolvable — only unique identifiers, so an ownership predicate can never leak access through a name collision.
 
 Policies can be attached to a permission set via its `rowLevelSecurity` array, or registered as standalone metadata.
 
@@ -181,14 +181,14 @@ The `RLS` helper factory exports `RLS.tenantPolicy(object)` / `RLS.ownerPolicy(o
 
 ### Position-Scoped Access
 
-`positions` restricts a policy to users holding one of the named positions (ADR-0090 D3; formerly `roles`); omit it to apply to everyone:
+`positions` restricts a policy to users holding one of the named positions (formerly `roles`); omit it to apply to everyone:
 
 ```yaml
 rowLevelSecurity:
   - name: manager_team_access
     object: task
     operation: select
-    using: 'assigned_to_id in current_user.team_member_ids'  # pre-resolved §7.3.1 set — NOT a subquery (ADR-0055)
+    using: 'assigned_to_id in current_user.team_member_ids'  # pre-resolved §7.3.1 set — NOT a subquery
     positions: [manager, director]
 ```
 
@@ -210,7 +210,7 @@ rowLevelSecurity:
   - name: active_records_only
     object: contract
     operation: select
-    using: "status == 'active'"  # date-window/function predicates (NOW(), arithmetic) are NOT pushdown-able (ADR-0055) — enforce time windows in the app layer or a pre-resolved set
+    using: "status == 'active'"  # date-window/function predicates (NOW(), arithmetic) are NOT pushdown-able — enforce time windows in the app layer or a pre-resolved set
 ```
 
 > RLS conditions are compiled to parameterized queries, and the enforcement path fails **closed**: an applicable policy that cannot be compiled denies (returns zero rows) rather than being dropped. (The old global `RLSConfigSchema` was removed in 2026-07 — it was never read by the enforced path; per-policy `RowLevelSecurityPolicySchema` is the live surface.)
@@ -299,18 +299,17 @@ Five rules decide whether a given value survives:
 | 2 | **Only *caller-supplied* keys are candidates** | The engine snapshots the payload's keys at entry (`suppliedKeys`), *before* middleware and `beforeUpdate` hooks run. Only keys in that snapshot can be stripped. |
 | 3 | **Hook / middleware backfill survives** | A key a `beforeUpdate` hook *adds* to `data` is absent from the entry snapshot, so it is not a candidate — this is why the built-in `updated_by` / `updated_at` stamps land even though those columns are `readonly`. |
 | 4 | **`context.preserveAudit` admits a whitelist — on UPDATE only** | An opt-in historical import reinstates the audit/timestamp family and author-declared business `readonly` fields; platform-managed `system` columns (tenancy, generated) stay stripped. This exemption exists on the **UPDATE** path and nowhere else — see below. |
-| 5 | **Hooks are shown the persist image, not the submission** (#16344, #22306) | On UPDATE, a caller-supplied value for a `readonly` field is hidden from `ctx.input.data` *before* `beforeUpdate` is dispatched, so a hook cannot derive a persisted column from a value the row will never hold. What the caller actually sent is on **`ctx.submitted`** — diagnostics only, never the persist image. On INSERT the same value is withheld from `beforeInsert`, before the defaults run, so the hook sees what the create stores; a create has no `ctx.submitted`. |
+| 5 | **Hooks are shown the persist image, not the submission** | On UPDATE, a caller-supplied value for a `readonly` field is hidden from `ctx.input.data` *before* `beforeUpdate` is dispatched, so a hook cannot derive a persisted column from a value the row will never hold. What the caller actually sent is on **`ctx.submitted`** — diagnostics only, never the persist image. On INSERT the same value is withheld from `beforeInsert`, before the defaults run, so the hook sees what the create stores; a create has no `ctx.submitted`. |
 
 Rule 2 selects the *candidates*; rules 3 and 5 decide what a hook can do about one. A key
 the caller never sent is not a candidate at all, which is why the built-in `updated_by` /
 `updated_at` stamps land. A key the caller **did** send stays a candidate — but a hook that
-**assigns** it owns the value standing on it and the strip keeps that write (#5591 /
-#14088: authorship is *recorded* while the hook writes happen, not inferred from value
+**assigns** it owns the value standing on it and the strip keeps that write (authorship is *recorded* while the hook writes happen, not inferred from value
 equality afterwards). So a `beforeUpdate` hook can both *backfill* a read-only field and
 *overwrite* one the caller supplied; what it can no longer do is *rescue the caller's own
-value*, because since #16344 that value is not on `ctx.input.data` for it to echo back.
+value*, because that value is not on `ctx.input.data` for it to echo back.
 
-<Callout type="warn" title="`beforeUpdate` no longer sees the caller's read-only values (#16344)">
+<Callout type="warn" title="`beforeUpdate` no longer sees the caller's read-only values">
 This is a **breaking** change to what a hook reads, not to what is stored: the accept /
 refuse set is unchanged, `onFieldsDropped` reports the same fields under the same
 `readonly` reason, the WARN says the same sentence, and `strictReadonlyWrites` refuses the
@@ -328,21 +327,21 @@ same writes. What moved is the hook's view.
   `body` deriving from a read-only column reads `ctx.previous`, the stored row, which is
   the correct source either way.
 
-`readonlyWhen` locks are deliberately still hook-writable (#9107).
+`readonlyWhen` locks are deliberately still hook-writable.
 
-`beforeInsert` follows the same rule since #22306, while the create-side strip itself stays
-after the hooks (#14147). A caller-supplied value the strip will take is withheld *before
+`beforeInsert` follows the same rule, while the create-side strip itself stays
+after the hooks. A caller-supplied value the strip will take is withheld *before
 the defaults run*, so the hook sees exactly what an honest caller's hook sees — the field's
 `defaultValue`, or no key — and a hook that stamps an absent read-only column
 (`if (!data.x) data.x = …`) stamps it whether or not the caller sent one. Two values stay
-visible: a runtime-owned `autonumber` (#6339), and, under `preserveAudit`, the audit
+visible: a runtime-owned `autonumber`, and, under `preserveAudit`, the audit
 timeline the historical-import channel reinstates through a `beforeInsert` hook. There is
 no `ctx.submitted` on a create.
 </Callout>
 
 <Callout type="warn">
-**`preserveAudit` is an UPDATE-path exemption. It does not apply on INSERT (#6640).**
-Both write paths run the same strip inside the engine (`stripReadonlyFields`, #14147), but
+**`preserveAudit` is an UPDATE-path exemption. It does not apply on INSERT.**
+Both write paths run the same strip inside the engine (`stripReadonlyFields`), but
 they read it differently: UPDATE consults `preserveAudit`, while CREATE is passed no such
 flag and keeps `context.isSystem` as its only exemption. So one historical import that
 *upserts* keeps an author-declared `readonly` column on the rows it **updates** and strips
@@ -418,25 +417,23 @@ the only trace is a server-side `WARN` naming the object, the field, and both re
 
 ## 4. Data Masking
 
-> **Status: REMOVED (2026-07, ADR-0056 D8 "design + enforce, or remove").**
+> **Status: REMOVED (2026-07).**
 > `MaskingRuleSchema` / `MaskingConfigSchema` were deleted from the spec: no
 > redaction layer ever applied them, and the per-field `maskingRule` property
 > had already been pruned in 2026-06. To keep a value out of reader hands, use
 > **FLS** (`readable: false` field permissions — enforced by plugin-security's
-> field masker), `hidden`, or a `type: 'secret'` field. A subtractive
-> masking/deny layer, if needed, arrives with the ADR-0066 ⑦/⑧ muting work.
-> Disposition tracked in the ADR-0056 D10 conformance matrix (`data-masking`).
+> field masker), `hidden`, or a `type: 'secret'` field.
 
 ---
 
 ## 5. Sharing Rules & Organization-Wide Defaults
 
-The baseline visibility of an object is set by its **Organization-Wide Default (OWD)** — the `sharingModel` field on the object (`packages/spec/src/data/object.zod.ts`), one of the four canonical values `private`, `public_read`, `public_read_write`, `controlled_by_parent` (ADR-0090 D4 — the legacy aliases `read`/`read_write`/`full` were **removed from the enum**; authoring rejects them). A custom object with no declared `sharingModel` resolves to **`private`** (ADR-0090 D1 — the unset state no longer means public). There is no separate external default: an external portal/partner principal reaches explicitly shared rows only (ADR-0095). **Sharing rules** then grant *additional* access on top of that baseline — sharing only ever widens, RLS only ever narrows.
+The baseline visibility of an object is set by its **Organization-Wide Default (OWD)** — the `sharingModel` field on the object (`packages/spec/src/data/object.zod.ts`), one of the four canonical values `private`, `public_read`, `public_read_write`, `controlled_by_parent` (the legacy aliases `read`/`read_write`/`full` were **removed from the enum**; authoring rejects them). A custom object with no declared `sharingModel` resolves to **`private`** (the unset state no longer means public). There is no separate external default: an external portal/partner principal reaches explicitly shared rows only. **Sharing rules** then grant *additional* access on top of that baseline — sharing only ever widens, RLS only ever narrows.
 
 ```yaml
 # account.object.yml
 name: account
-sharingModel: private   # owner-only baseline (also the D1 default)
+sharingModel: private   # owner-only baseline (also the default)
 ```
 
 ### Criteria-Based Sharing
@@ -455,18 +452,18 @@ sharedWith:
   value: sales_rep
 ```
 
-`unit_and_subordinates` expands a **business-unit subtree**: the unit named by `value` plus every descendant unit's members (ADR-0057 D5 / ADR-0090 D3 — the former position-tree walk was re-homed onto the `sys_business_unit` tree).
+`unit_and_subordinates` expands a **business-unit subtree**: the unit named by `value` plus every descendant unit's members (the former position-tree walk was re-homed onto the `sys_business_unit` tree).
 
-`field` is the **record-relative** recipient (#14103, maintainer ruling 2026-09-02): `value` names a user-typed field on the object, and each matched record is shared with the user or users that column holds on it (`multiple: true` shares with every user it names; an empty column shares with nobody). It expands once per matched record, not once per rule. There is no `manager` recipient — "the owner's manager" is a user field the application stores on the record, named by a `field` recipient. The executor (#15072) derives the rule's grants from each matched record's column, on the record's own write and on every whole-rule pass alike.
+`field` is the **record-relative** recipient: `value` names a user-typed field on the object, and each matched record is shared with the user or users that column holds on it (`multiple: true` shares with every user it names; an empty column shares with nobody). It expands once per matched record, not once per rule. There is no `manager` recipient — "the owner's manager" is a user field the application stores on the record, named by a `field` recipient. The executor derives the rule's grants from each matched record's column, on the record's own write and on every whole-rule pass alike.
 
 ### Owner-Based Sharing — removed in v17
 
 Owner-based rules (`type: 'owner'`, `ownedBy`) were removed from the authoring
-surface in v17 (#1878), together with the `group` / `guest` recipients. They
+surface in v17, together with the `group` / `guest` recipients. They
 depended on live membership the static seeder cannot track, so they validated
 but never materialized a share. Use a criteria rule or a scope-depth grant
 instead; none of these shapes parses anymore, so a stale definition fails
-loudly at authoring time instead of silently doing nothing (ADR-0078).
+loudly at authoring time instead of silently doing nothing.
 
 > **"Skipped" and "rejected" are different instructions to an author.** Before
 > v17 these rules were *declared but skipped at seed time*: you could write one,
@@ -493,9 +490,9 @@ sharedWith:
   value: west_region_managers
 ```
 
-> **Enforcement status.** Criteria rules with `user` / `team` / `position` / `unit_and_subordinates` / `business_unit` / `field` recipients compile and enforce (the CEL condition lowers to a runtime filter that materializes `sys_record_share` grants, ADR-0058 D3); the `field` recipient (#14103) is expanded once per matched record rather than once per rule (#15072). Owner-type rules and the `group` / `guest` recipients are **not** `[experimental — not enforced]` and are no longer skipped at seed time — v17 removed them from the schema, so they do not parse at all (see above). What is still skipped-and-logged is a `condition` the compiler cannot lower (functions, cross-object traversal): it is never seeded as a permissive match-all (ADR-0049).
+> **Enforcement status.** Criteria rules with `user` / `team` / `position` / `unit_and_subordinates` / `business_unit` / `field` recipients compile and enforce (the CEL condition lowers to a runtime filter that materializes `sys_record_share` grants); the `field` recipient is expanded once per matched record rather than once per rule. Owner-type rules and the `group` / `guest` recipients are **not** `[experimental — not enforced]` and are no longer skipped at seed time — v17 removed them from the schema, so they do not parse at all (see above). What is still skipped-and-logged is a `condition` the compiler cannot lower (functions, cross-object traversal): it is never seeded as a permissive match-all.
 
-> `accessLevel` is one of `read` or `edit`. Sharing widens **which rows** a principal reaches, never **which verbs** they may use — an `edit` share opens *update*, not *delete*: delete comes from ownership, the ADR-0057 DEPTH scopes, or the `modifyAllRecords` bypass, enforced by the sharing layer's own `canDelete` gate (distinct from the `canEdit` update gate) on top of the object-level CRUD gate (ADR-0111 D3). A third level `full` ("Full Access — transfer/share/delete") was authorable through protocol 16 but never granted any of those verbs: both enforcement sites matched `edit`/`full` alike, so it was equivalent to `edit` while telling admins otherwise, and it was removed (#3865, ADR-0078). Stacks still authoring it are rewritten to `edit` at load by the `sharing-rule-access-level-full-to-edit` conversion.
+> `accessLevel` is one of `read` or `edit`. Sharing widens **which rows** a principal reaches, never **which verbs** they may use — an `edit` share opens *update*, not *delete*: delete comes from ownership, the depth scopes, or the `modifyAllRecords` bypass, enforced by the sharing layer's own `canDelete` gate (distinct from the `canEdit` update gate) on top of the object-level CRUD gate. A third level `full` ("Full Access — transfer/share/delete") was authorable through protocol 16 but never granted any of those verbs: both enforcement sites matched `edit`/`full` alike, so it was equivalent to `edit` while telling admins otherwise, and it was removed. Stacks still authoring it are rewritten to `edit` at load by the `sharing-rule-access-level-full-to-edit` conversion.
 
 ### Public Share Links
 
@@ -512,7 +509,7 @@ publicSharing:
   eligibility: "record.status == 'published'"
 ```
 
-**Who may mint and revoke** (ADR-0111 D8). Minting a link requires the object's
+**Who may mint and revoke**. Minting a link requires the object's
 `publicSharing` opt-in **and** authority over the record: the caller can see it,
 **or** owns it, **or** holds `modifyAllRecords` on the object. An opted-in object
 deliberately delegates re-share power to anyone who can view the row; the owner
@@ -532,7 +529,7 @@ write depth covers the owner — the same authority as `canManageShares`), or
 system context: a link someone else minted on your record is your record's
 exposure to kill, not only its creator's.
 
-**When `eligibility` is enforced** (#13608). The optional `eligibility` CEL
+**When `eligibility` is enforced**. The optional `eligibility` CEL
 predicate is a **standing policy about which records may be reached
 anonymously**, not a mint-time check. The platform evaluates it when a link is
 minted **and again on every redemption**, against the record it is about to
@@ -555,7 +552,7 @@ reclassification, widen the predicate rather than relying on the old
 behaviour.
 </Callout>
 
-**When `publicSharing.enabled` is off** (#14033). The block's own switch is
+**When `publicSharing.enabled` is off**. The block's own switch is
 the same standing-policy shape as `eligibility` above, one level up: it too
 is held at every redemption, not only at mint. Turning it off stops every
 existing link on the object immediately, with no revocation step to
@@ -623,7 +620,7 @@ Object- and field-level history is declared metadata, not a free-form `enable.au
 
 - **Field-change values** — a record's activity stream shows `Field: old → new` for every changed field by default. Set `enable.fieldHistory: false` on the object to name changes by their field label only, or `fieldHistory: false` on one field to do that for the field (`trackHistory: false` does not turn values off). Credential fields never show values, and media or structured-JSON fields show them only with `fieldHistory: true` or `trackHistory: true`. A reader is served only the changes of fields they may read.
 - **Object history** — set `enable.trackHistory: true` on the object (the `ObjectCapabilities` block in `object.zod.ts`) to surface the compliance ledger's field changes. On the default record page they join the one Timeline stream (its Changes filter); an assigned page shows them where it places a `record:history` block. `enable.trackHistory` does not turn field-change values on or off. (The former per-field `auditTrail` flag was pruned in 2026-06 — it had no runtime consumer.)
-- **RLS audit** — removed (2026-07, ADR-0056 D8): the `RLSAuditConfigSchema`/`RLSAuditEventSchema` shapes were never emitted or read by the runtime RLS path and were deleted from the spec. Enforcement decisions surface today through the security plugin's fail-closed warnings and the standard audit log (`plugin-audit`), not a dedicated RLS event stream.
+- **RLS audit** — removed (2026-07): the `RLSAuditConfigSchema`/`RLSAuditEventSchema` shapes were never emitted or read by the runtime RLS path and were deleted from the spec. Enforcement decisions surface today through the security plugin's fail-closed warnings and the standard audit log (`plugin-audit`), not a dedicated RLS event stream.
 
 ```yaml
 # account.object.yml

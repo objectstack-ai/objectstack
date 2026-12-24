@@ -1054,6 +1054,11 @@ const de = {
     readOnly: {
       short: "Schreibgeschützt",
     },
+    synced: {
+      title: 'Aus einem anderen System synchronisiert',
+      body: 'Diese Datensätze schreibt eine Synchronisierung, daher sind sie hier schreibgeschützt. Ändern Sie sie im Quellsystem; die nächste Synchronisierung übernimmt die Änderung.',
+      note: 'Aus einem anderen System, hier schreibgeschützt. Dort ändern',
+    },
     systemWritable: {
       short: "Integriert · bearbeitbar",
       title: "Plattformdefiniert, für Admins beschreibbar",
@@ -3591,7 +3596,7 @@ const de = {
         submitting: "Wird aktualisiert…",
         mismatch: "Die neuen Passwörter stimmen nicht überein.",
         sameAsTemporary: "Wählen Sie ein neues Passwort, das sich von Ihrem temporären Passwort unterscheidet.",
-        wrongPassword: "Das eingegebene Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
+        wrongPassword: "Das aktuelle Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
         failed: "Passwort konnte nicht geändert werden.",
       },
       mfa: {

@@ -28,7 +28,7 @@ API 4: HTTP 200 OK with { status: "error", ... }
 - Debugging is nightmare (where did this error originate?)
 - Monitoring/alerting is inconsistent
 
-**Solution:** ObjectStack answers every error with a machine-readable `code`, a human-readable message and context for debugging, drawn from one closed code vocabulary ([ADR-0112](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0112-error-code-vocabulary-and-ledger.md)).
+**Solution:** ObjectStack answers every error with a machine-readable `code`, a human-readable message and context for debugging, drawn from one closed code vocabulary.
 
 ⚠️ What it does **not** do is put them all in one **envelope**. The platform writes
 **two** error envelopes, and which one you receive is a property of the door that
@@ -145,7 +145,7 @@ declares. Written by three writers:
 either writer. The request id travels as a **response header** — see
 [Debugging with Request IDs](#debugging-with-request-ids).
 
-### Flat envelope — the ADR-0112 `/data` door
+### Flat envelope — the `/data` door [#flat-envelope--the-adr-0112-data-door]
 
 Written by `packages/rest/src/error-response.ts` (`structuredCodeAnswer` classifies the
 condition, `resolveErrorResponse` / `mapDataError` answer it). The structured context the
@@ -162,7 +162,7 @@ nested envelope would nest under `details` rides as **top-level siblings** here.
 
 **Fields:**
 - `error` — the human-readable message, **a string**.
-- `code` — the machine-readable code. **Optional**: ADR-0112 invents nothing for the half
+- `code` — the machine-readable code. **Optional**: the envelope invents nothing for the half
   a producer did not name, so a refusal that declared a status but no code arrives with
   `error` alone. Branch on `code` only after checking it is there. One producer is named
   instead: a sandboxed hook body that aborts with free text and no code answers
@@ -225,7 +225,7 @@ Two hosts render a refusal that escapes the handler themselves:
 `/data` routes' refusals do, on a host whose catch-all serves `/data`; a host that registers
 `@objectstack/rest`'s routes ahead of it answers those flat — see
 [Which route families answer which](#which-route-families-answer-which)), and `@objectstack/plugin-hono-server`'s `HonoHttpServer`, for
-a throw that escapes a route mounted on it. When the throw declares an ADR-0112 status and
+a throw that escapes a route mounted on it. When the throw declares a status and
 a registered code, both answer it in the **nested** envelope, written by
 `declaredEnvelopeForThrow`. The per-condition siblings the flat `/data` door carries for
 the codes below ride in `error.details` instead.
@@ -386,7 +386,7 @@ distinguish expiry from malformation) or as `UNAUTHENTICATED` from the session g
 **Meaning:** Authenticated but insufficient permissions  
 **Envelope:** **both** — the identity and last-admin guards *throw* it, so the answering door decides
 
-**Flat** (a `/data` write refused by the ADR-0092 identity-write guard):
+**Flat** (a `/data` write refused by the identity-write guard):
 ```json
 {
   "error": "Identity table 'sys_user' is managed by better-auth (ADR-0092): direct update via the data API is disabled — use the dedicated auth surface instead (invite / create-user / admin endpoints, or the better-auth API).",
@@ -526,7 +526,7 @@ Not from a request too large for its door: an upload over the File Storage setti
 <Callout type="warn">
 **The two query-parameter helpers write a third shape.** On the `@objectstack/rest` door,
 `refuseUnknownQueryParams` and `refuseRepeatedQueryParams` write
-`{ "error": { "code": "VALIDATION_ERROR", "message": … } }` — nested per ADR-0112, but with
+`{ "error": { "code": "VALIDATION_ERROR", "message": … } }` — nested, but with
 **no `success` flag above it**, so the discriminator in
 [Error Response Envelopes](#error-response-envelopes) reads them as flat and `body.code`
 comes back `undefined`. That is tracked, shrink-only drift, not a third contract:
@@ -579,8 +579,8 @@ such field, so there is no request field to name in `fields` and no payload that
 it.
 
 An **optional** master never answers this code. A `controlled_by_parent` object whose only
-`master_detail` is declared `required: false` has an optional master (ADR-0055 §1 as
-amended), and a stored empty reference on it is not an error: the row belongs to no master
+`master_detail` is declared `required: false` has an optional master,
+and a stored empty reference on it is not an error: the row belongs to no master
 and is its owner's. Its owner (`owner_id`) and a holder of View All on the detail read it;
 its owner and a holder of Modify All on the detail update or delete it. Everyone else who
 reaches the gate, View All included, is refused `403 PERMISSION_DENIED`; a principal who
@@ -608,7 +608,7 @@ access on the master it leaves instead.
 
 Only the first two rows are declarations the parse accepts. A master reference marked
 `readonly` or `system` is not one an author's write supplies, so it cannot be the master,
-required or optional (ADR-0055 §1): `ObjectSchema` refuses both at parse
+required or optional: `ObjectSchema` refuses both at parse
 (`master-not-writable`). An object reaches the runtime with one only through a door that
 does not parse — a raw `registerObject` / `registerApp`, `defineStack(…, { strict: false })`,
 or a stored object the boot registers under its `[metadata_spec_invalid]` diagnostic. There
@@ -622,7 +622,7 @@ answered as on any detail, so the rows already stored keep their master.
 Some declarations are not rows of this table, because they name **no master at all**. A
 `controlled_by_parent` object derives its master from exactly one `master_detail` field: the
 one declared `required: true`, or, when it declares none, its only `master_detail` declared
-`required: false` (ADR-0055 §1 as amended). So an object with two `master_detail` fields and
+`required: false`. So an object with two `master_detail` fields and
 none of them required, one with two required `master_detail` fields, and one whose only
 relation is a `required` `lookup` derive none. `ObjectSchema` refuses such an object at
 parse, naming it; one that reaches the runtime unparsed has every read denied and every
@@ -840,13 +840,13 @@ async function fetchWithRetry(url, options = {}, maxRetries = 3) {
 #### `QUOTA_EXCEEDED`
 **HTTP Status:** 429  
 **Meaning:** A user's daily AI chat-turn cap is spent  
-**Envelope:** nested — emitted by one route only, the ObjectOS agent chat route, and
+**Envelope:** nested — emitted by one route only, the in-product agent chat route, and
 only to a JSON-mode request
 
 **One producer.** `POST /api/v1/ai/agents/:agentName/chat` answers `QUOTA_EXCEEDED` when
 the deployment has switched on its per-user daily chat-turn cap and the calling user has
-spent that cap. The route belongs to the in-product chat runtime, which ships in ObjectOS
-rather than in the open edition (see [AI](/docs/ai)). No other route emits this code.
+spent that cap. The route belongs to the in-product chat runtime, which ships in ObjectOS Cloud
+and Enterprise rather than in the Community edition (see [AI](/docs/ai)). No other route emits this code.
 
 **JSON mode only.** The route streams by default. A request whose `stream` flag is absent
 or `true` gets the refusal as an ordinary assistant text message on HTTP 200, and no

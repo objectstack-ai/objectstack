@@ -1072,6 +1072,11 @@ const zhHant = {
     readOnly: {
       short: '只讀',
     },
+    synced: {
+      title: '從外部系統同步',
+      body: '這些記錄由同步寫入，在這裡只能看。要修改，請到來源系統裡改，下次同步會帶過來。',
+      note: '從外部系統同步，在這裡只能看，修改請到源系統',
+    },
     config: {
       short: '在此配置',
       title: '管理員配置',
@@ -3721,7 +3726,7 @@ const zhHant = {
         submitting: '正在更新…',
         mismatch: '兩次輸入的新密碼不一致。',
         sameAsTemporary: '請設定一個與臨時密碼不同的新密碼。',
-        wrongPassword: '你輸入的密碼不正確，請檢查後重試。',
+        wrongPassword: '當前密碼不正確，請檢查後重試。',
         failed: '無法修改密碼。',
       },
       mfa: {
