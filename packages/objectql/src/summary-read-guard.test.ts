@@ -19,7 +19,7 @@ const line = {
   fields: {
     order: { type: 'lookup', reference: 'qa_order' },
     amount: { type: 'number' },
-    code: { type: 'text', internal: true },
+    mark: { type: 'text', internal: true },
     pin: { type: 'secret' },
   },
 } as unknown as ServiceObject;
@@ -46,15 +46,15 @@ function engineOf(...objects: ServiceObject[]) {
 describe('a roll-up names no column the platform never returns: the engine', () => {
   it('leaves out the roll-ups that name one, keeps the others of the same parent and child, and names each once', () => {
     const { computed, errors } = engineOf(line, order({
-      by_code: over({ filter: { code: 'x' } }),
+      by_mark: over({ filter: { mark: 'x' } }),
       all: over({}),
       by_pin: over({ filter: { pin: 'x' } }),
       with_pin: over({ filter: { pin: { $ne: null } } }),
-      keyed: over({ relationshipField: 'code' }),
+      keyed: over({ relationshipField: 'mark' }),
       total: over({ function: 'sum', field: 'amount' }),
     }));
     expect(computed()).toEqual(['all', 'with_pin', 'total']);
-    expect(errors.map((line) => line.split(' ')[1])).toEqual(['qa_order.by_code', 'qa_order.by_pin', 'qa_order.keyed']);
+    expect(errors.map((line) => line.split(' ')[1])).toEqual(['qa_order.by_mark', 'qa_order.by_pin', 'qa_order.keyed']);
   });
 
   it('judges the parent reference it finds by itself as it judges a written one', () => {
@@ -65,8 +65,8 @@ describe('a roll-up names no column the platform never returns: the engine', () 
   });
 
   it('judges a child when it is registered, not before', () => {
-    const { computed, engine, errors } = engineOf(order({ n: over({ relationshipField: 'order', filter: { code: 'x' } }) }));
-    expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { code: 'x' } }))).toBeUndefined();
+    const { computed, engine, errors } = engineOf(order({ n: over({ relationshipField: 'order', filter: { mark: 'x' } }) }));
+    expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter: { mark: 'x' } }))).toBeUndefined();
     computed();
     expect(errors).toEqual([]);
     engine.registry.registerObject(line, PKG);

@@ -374,7 +374,7 @@ import { ScopedContextFacet } from './engine-scoped-context.js';
 // [#30052 codemod] The scoped facets' hosts, one per instance, which each class's static block builds.
 import { objectRepositoryHost, scopedContextHost } from './engine-scoped-hosts.js';
 import { captureStoredExpressions, type StoredExpressionCapture } from './stored-expression-backfill.js';
-import { summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
+import { registeredSummaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 
 // [#29986 codemod] The statics of `ObjectQL` its facet modules read, private ones included, as
 // the class declares them (an indexed access on the class). The static block at the end of
@@ -5326,7 +5326,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   /** Why a roll-up may not be computed, with `declared` in place of what is registered: `summary-read-guard.ts`. */
   summaryReadRefusal(parent: string, field: string, operations: unknown, declared?: ReadonlyMap<string, unknown>): SummaryReadRefusal | undefined {
-    return summaryReadRefusal(parent, field, operations, (name) => declared?.get(name) ?? this._registry.getObject(name));
+    return registeredSummaryReadRefusal(this._registry, parent, field, operations, declared);
   }
 
   /** The `internal: true` evaluate refusal for EVERY caller (`QueryEvaluationGate`); the one definition is `internal-field-evaluation-guard.ts`. */

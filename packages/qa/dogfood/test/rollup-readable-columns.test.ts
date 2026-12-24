@@ -41,7 +41,7 @@ const child = {
     order: { name: 'order', type: 'lookup', reference: 'qa_order' },
     owner_ref: { name: 'owner_ref', type: 'lookup', reference: 'qa_person' },
     amount: { name: 'amount', type: 'number' },
-    code: { name: 'code', type: 'text', internal: true },
+    mark: { name: 'mark', type: 'text', internal: true },
     rank: { name: 'rank', type: 'number', internal: true },
     hidden_order: { name: 'hidden_order', type: 'text', internal: true },
     pin: { name: 'pin', type: 'password' },
@@ -54,7 +54,7 @@ const person = {
   fields: {
     id: { name: 'id', type: 'text' },
     team: { name: 'team', type: 'text' },
-    code: { name: 'code', type: 'text', internal: true },
+    mark: { name: 'mark', type: 'text', internal: true },
     pin: { name: 'pin', type: 'password' },
   },
 } as unknown as ServiceObject;
@@ -85,13 +85,13 @@ async function boot(fields: Record<string, unknown>) {
 }
 
 const REFUSED: Array<[string, Record<string, unknown>, string, string]> = [
-  ['a filter on an internal column', { filter: { code: HELD } }, 'filter', 'qa_line.code'],
-  ['a filter on one inside $or', { filter: { $or: [{ amount: 1 }, { code: { $startsWith: 'h' } }] } }, 'filter', 'qa_line.code'],
-  ['a filter on one under $not', { filter: { $not: { code: HELD } } }, 'filter', 'qa_line.code'],
-  ['whether an internal column holds a value', { filter: { code: { $exists: true } } }, 'filter', 'qa_line.code'],
-  ['a comparison with an internal column', { filter: { order: { $eq: { $field: 'code' } } } }, 'filter', 'qa_line.code'],
+  ['a filter on an internal column', { filter: { mark: HELD } }, 'filter', 'qa_line.mark'],
+  ['a filter on one inside $or', { filter: { $or: [{ amount: 1 }, { mark: { $startsWith: 'h' } }] } }, 'filter', 'qa_line.mark'],
+  ['a filter on one under $not', { filter: { $not: { mark: HELD } } }, 'filter', 'qa_line.mark'],
+  ['whether an internal column holds a value', { filter: { mark: { $exists: true } } }, 'filter', 'qa_line.mark'],
+  ['a comparison with an internal column', { filter: { order: { $eq: { $field: 'mark' } } } }, 'filter', 'qa_line.mark'],
   ['a filter on a password field', { filter: { pin: { $startsWith: 'h' } } }, 'filter', 'qa_line.pin'],
-  ['a condition on a related object\'s internal column', { filter: { owner_ref: { code: HELD } } }, 'filter', 'qa_person.code'],
+  ['a condition on a related object\'s internal column', { filter: { owner_ref: { mark: HELD } } }, 'filter', 'qa_person.mark'],
   ['a condition on a related object\'s password field', { filter: { $or: [{ owner_ref: { pin: HELD } }] } }, 'filter', 'qa_person.pin'],
   ['an internal column as the one that names the parent', { relationshipField: 'hidden_order' }, 'relationshipField', 'qa_line.hidden_order'],
   ['a password field as the one that names the parent', { relationshipField: 'pin' }, 'relationshipField', 'qa_line.pin'],
@@ -108,13 +108,13 @@ const COMPUTED: Array<[string, Record<string, unknown>, number]> = [
   ['the sum of an ordinary column', { function: 'sum', field: 'amount' }, 5],
 ];
 
-const LINE = { code: HELD, rank: 9, pin: HELD, hidden_order: 'o1', amount: 5, order: 'o1', owner_ref: 'p1' };
+const LINE = { mark: HELD, rank: 9, pin: HELD, hidden_order: 'o1', amount: 5, order: 'o1', owner_ref: 'p1' };
 
 describe('a roll-up names no column the platform never returns', () => {
   for (const [title, operations, key, column] of REFUSED) {
     it(`does not compute ${title}, and the child's writes succeed`, async () => {
       const { ql, logger } = await boot({ n: rollUp(operations), total: rollUp({ function: 'sum', field: 'amount' }) });
-      await ql.insert('qa_person', { id: 'p1', team: 'red', code: HELD, pin: HELD }, SYS);
+      await ql.insert('qa_person', { id: 'p1', team: 'red', mark: HELD, pin: HELD }, SYS);
       await ql.insert('qa_order', { id: 'o1', title: 'One' }, SYS);
       await ql.insert('qa_line', { id: 'l1', ...LINE }, SYS);
       await ql.update('qa_line', { id: 'l1', amount: 6 }, SYS);
@@ -147,7 +147,7 @@ describe('a roll-up names no column the platform never returns', () => {
   }
 
   it('says it once over every later metadata change, and again when corrected and broken again', async () => {
-    const { ql, logger } = await boot({ n: rollUp({ filter: { code: 'x' } }) });
+    const { ql, logger } = await boot({ n: rollUp({ filter: { mark: 'x' } }) });
     const write = (id: string) => ql.insert('qa_line', { id, ...LINE, order: null, hidden_order: null }, SYS);
     await write('l1');
     ql.registry.registerObject({ name: 'qa_other', label: 'Other', fields: { id: { type: 'text' } } } as unknown as ServiceObject, PKG);
@@ -157,7 +157,7 @@ describe('a roll-up names no column the platform never returns', () => {
     ql.registry.registerObject(parent({ n: rollUp({}) }), PKG);
     await write('l3');
     expect(logger.refusals()).toHaveLength(1);
-    ql.registry.registerObject(parent({ n: rollUp({ filter: { code: 'x' } }) }), PKG);
+    ql.registry.registerObject(parent({ n: rollUp({ filter: { mark: 'x' } }) }), PKG);
     await write('l4');
     expect(logger.refusals()).toHaveLength(2);
   });
@@ -169,8 +169,8 @@ describe('a roll-up names no column the platform never returns', () => {
     const n = async () => (await ql.findOne('qa_order', { where: { id: 'o1' }, ...SYS }))!.n;
     expect(await n()).toBe(1);
 
-    ql.registry.registerObject(parent({ n: rollUp({ filter: { code: { $ne: 'x' } } }) }), PKG);
-    await ql.insert('qa_line', { id: 'l2', order: 'o1', amount: 1, code: 'y' }, SYS);
+    ql.registry.registerObject(parent({ n: rollUp({ filter: { mark: { $ne: 'x' } } }) }), PKG);
+    await ql.insert('qa_line', { id: 'l2', order: 'o1', amount: 1, mark: 'y' }, SYS);
     expect(await n()).toBe(1);
 
     ql.registry.registerObject(parent({ n: rollUp({}) }), PKG);

@@ -44,7 +44,7 @@ const sessions = (operations: Record<string, unknown>) => rollUp('sys_session', 
 const shippingPackage = defineStack({
   manifest: { id: 'com.qa.rcship', namespace: 'rcship', name: 'qa_rcship', version: '1.0.0', type: 'app' },
   objects: [object(SHIPPED, {
-    by_token: sessions({ filter: { token: { $gt: '' } } }),
+    by_filter: sessions({ filter: { sso_provider_recorded: true } }),
     by_provider: sessions({ function: 'sum', field: 'sso_provider_recorded' }),
   })],
 } as never);
@@ -83,10 +83,10 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
     expect(wire).toContain(`'${column}', a column the platform never returns`);
   };
 
-  /** A child whose `code` is an ordinary column, or one no read returns. */
+  /** A child whose `mark` is an ordinary column, or one no read returns. */
   const child = (name: string, of: string, internal = false) => object(name, {
     parent: { type: 'lookup', label: 'Parent', reference: of },
-    code: { type: 'text', label: 'Code', ...(internal ? { internal: true } : {}) },
+    mark: { type: 'text', label: 'Code', ...(internal ? { internal: true } : {}) },
   });
 
   beforeAll(async () => {
@@ -102,8 +102,8 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
   afterAll(async () => { await stack?.stop(); });
 
   for (const [title, operations, key, column] of [
-    ['a filter', { filter: { $or: [{ token: { $gt: 'a' } }, { revoke_reason: 'x' }] } }, 'filter', 'sys_session.token'],
-    ['the column that names the parent', { relationshipField: 'token' }, 'relationshipField', 'sys_session.token'],
+    ['a filter', { filter: { $or: [{ sso_provider_recorded: true }, { revoke_reason: 'x' }] } }, 'filter', 'sys_session.sso_provider_recorded'],
+    ['the column that names the parent', { relationshipField: 'sso_provider_recorded' }, 'relationshipField', 'sys_session.sso_provider_recorded'],
     ['the column it sums', { function: 'sum', field: 'sso_provider_recorded' }, 'field', 'sys_session.sso_provider_recorded'],
   ] as const) {
     it(`a live and a draft save are refused over ${title}, and nothing is stored`, async () => {
@@ -119,18 +119,18 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
   it('an object extension is refused', async () => {
     await ensurePair(stack, admin, SHOWCASE);
     const res = await call('PUT', inPair('/meta/object_extension/showcase_account', SHOWCASE), {
-      extend: 'showcase_account', label: 'x', fields: { n__c: sessions({ filter: { token: 'x' } }) },
+      extend: 'showcase_account', label: 'x', fields: { n__c: sessions({ filter: { sso_provider_recorded: true } }) },
     });
-    expectRefused(res, 'fields.n__c.summaryOperations.filter', 'sys_session.token');
+    expectRefused(res, 'fields.n__c.summaryOperations.filter', 'sys_session.sso_provider_recorded');
   }, CASE_LIMIT_MS);
 
   it('the publish of one draft is refused when its child withdrew the column meanwhile', async () => {
     await saved(object('rcol_one'));
     await saved(child('rcol_one_line', 'rcol_one'));
-    await saved(object('rcol_one', { n: rollUp('rcol_one_line', { filter: { code: 'x' } }) }), '&mode=draft');
+    await saved(object('rcol_one', { n: rollUp('rcol_one_line', { filter: { mark: 'x' } }) }), '&mode=draft');
     await saved(child('rcol_one_line', 'rcol_one', true));
     const res = await call('POST', `/meta/object/rcol_one/publish?package=${PKG}`, {});
-    expectRefused(res, 'fields.n.summaryOperations.filter', 'rcol_one_line.code');
+    expectRefused(res, 'fields.n.summaryOperations.filter', 'rcol_one_line.mark');
     expect(await served('rcol_one')).not.toHaveProperty('n');
     expect((await call('DELETE', `/meta/object/rcol_one?package=${PKG}&state=draft`)).status).toBeLessThan(500);
     await saved(object('rcol_one'), '&mode=draft&force=true');
@@ -138,22 +138,22 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
   }, CASE_LIMIT_MS);
 
   it('a package publish judges the child as the same batch writes it', async () => {
-    await saved(object('rcol_batch', { n: rollUp('rcol_batch_line', { filter: { code: 'x' } }) }), '&mode=draft');
+    await saved(object('rcol_batch', { n: rollUp('rcol_batch_line', { filter: { mark: 'x' } }) }), '&mode=draft');
     await saved(child('rcol_batch_line', 'rcol_batch', true), '&mode=draft');
     const refused = await publishPackage();
     expect(refused.outcome).toBe('refused');
-    expect(JSON.stringify(refused.failed)).toContain("'rcol_batch_line.code', a column the platform never returns");
+    expect(JSON.stringify(refused.failed)).toContain("'rcol_batch_line.mark', a column the platform never returns");
     expect((await call('GET', '/meta/object/rcol_batch')).status).toBe(404);
 
     await saved(child('rcol_batch_line', 'rcol_batch'), '&mode=draft');
     expect((await publishPackage()).outcome).toBe('published');
     const id = await create('rcol_batch', { name: 'p' });
-    await create('rcol_batch_line', { name: 'l', parent: id, code: 'x' });
+    await create('rcol_batch_line', { name: 'l', parent: id, mark: 'x' });
     expect(await valueOf('rcol_batch', id)).toBe(1);
   }, CASE_LIMIT_MS);
 
   it('a rollback and a revert to a version that holds one are refused', async () => {
-    const withRollUp = object('rcol_back', { n: rollUp('rcol_back_line', { filter: { code: 'x' } }) });
+    const withRollUp = object('rcol_back', { n: rollUp('rcol_back_line', { filter: { mark: 'x' } }) });
     await saved(object('rcol_back'), '&mode=draft');
     await saved(child('rcol_back_line', 'rcol_back'), '&mode=draft');
     expect((await publishPackage()).outcome).toBe('published');
@@ -166,28 +166,28 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
     await saved(child('rcol_back_line', 'rcol_back', true));
 
     const rolled = await call('POST', '/meta/object/rcol_back/rollback', { toVersion: Math.max(...versions) });
-    expectRefused(rolled, 'fields.n.summaryOperations.filter', 'rcol_back_line.code');
+    expectRefused(rolled, 'fields.n.summaryOperations.filter', 'rcol_back_line.mark');
     const reverted = await call('POST', `/packages/${PKG}/commits/${dropped.commitId}/revert`, {});
-    expect(JSON.stringify(reverted.json)).toContain("'rcol_back_line.code', a column the platform never returns");
+    expect(JSON.stringify(reverted.json)).toContain("'rcol_back_line.mark', a column the platform never returns");
     expect(await served('rcol_back')).not.toHaveProperty('n');
   }, CASE_LIMIT_MS);
 
   it('a stored one whose child withdrew the column later: the child is written, the parent keeps its value', async () => {
     await saved(object('rcol_kept'));
     await saved(child('rcol_kept_line', 'rcol_kept'));
-    await saved(object('rcol_kept', { n: rollUp('rcol_kept_line', { filter: { code: 'x' } }) }));
+    await saved(object('rcol_kept', { n: rollUp('rcol_kept_line', { filter: { mark: 'x' } }) }));
     const id = await create('rcol_kept', { name: 'p' });
-    await create('rcol_kept_line', { name: 'l1', parent: id, code: 'x' });
+    await create('rcol_kept_line', { name: 'l1', parent: id, mark: 'x' });
     expect(await valueOf('rcol_kept', id)).toBe(1);
 
     await saved(child('rcol_kept_line', 'rcol_kept', true));
-    await create('rcol_kept_line', { name: 'l2', parent: id, code: 'x' });
+    await create('rcol_kept_line', { name: 'l2', parent: id, mark: 'x' });
     expect(await valueOf('rcol_kept', id)).toBe(1);
     expect(await valueOf('rcol_kept', await create('rcol_kept', { name: 'p2' })) ?? null).toBeNull();
     // Saved again as it stands, it is refused and names the column.
     expectRefused(
-      await save(object('rcol_kept', { n: rollUp('rcol_kept_line', { filter: { code: 'x' } }) })),
-      'fields.n.summaryOperations.filter', 'rcol_kept_line.code',
+      await save(object('rcol_kept', { n: rollUp('rcol_kept_line', { filter: { mark: 'x' } }) })),
+      'fields.n.summaryOperations.filter', 'rcol_kept_line.mark',
     );
   }, CASE_LIMIT_MS);
 
@@ -199,6 +199,6 @@ describe('dogfood: a roll-up names no column the platform never returns', () => 
     admin = await stack.signIn();
     expect((await ql.find('sys_session', { where: { user_id: user }, ...SYS })).length).toBe(before + 1);
     const row = await ql.findOne(SHIPPED, { where: { id: user }, ...SYS });
-    expect([row.by_token ?? null, row.by_provider ?? null]).toEqual([null, null]);
+    expect([row.by_filter ?? null, row.by_provider ?? null]).toEqual([null, null]);
   }, CASE_LIMIT_MS);
 });

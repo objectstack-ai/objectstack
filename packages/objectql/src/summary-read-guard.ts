@@ -178,6 +178,17 @@ export function summaryReadRefusal(
   return undefined;
 }
 
+/** The body of `ObjectQL#summaryReadRefusal`: {@link summaryReadRefusal} over the registry, with `declared` in place of what it holds. */
+export function registeredSummaryReadRefusal(
+  registry: { getObject(name: string): unknown },
+  parent: string,
+  summaryField: string,
+  operations: unknown,
+  declared?: ReadonlyMap<string, unknown>,
+): SummaryReadRefusal | undefined {
+  return summaryReadRefusal(parent, summaryField, operations, (name) => declared?.get(name) ?? registry.getObject(name));
+}
+
 /** What was last said about each registry's roll-ups, so an index rebuilt on every metadata change says it once. */
 const said = new WeakMap<object, ReadonlyMap<string, string>>();
 
