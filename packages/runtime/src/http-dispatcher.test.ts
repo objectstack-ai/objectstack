@@ -1,5 +1,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { ObjectKernel } from '@objectstack/core';
 import { ApiErrorSchema } from '@objectstack/spec/api';
@@ -13,6 +14,9 @@ import type { IAuthService, IAutomationService } from '@objectstack/spec/contrac
 // where the same shape cost 30 ejected merge-queue builds in one night.
 import '@objectstack/metadata';
 import '@objectstack/metadata-protocol';
+
+/** The record check the door puts on a signal that supplies a variable or an output (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /**
  * [#4127] Mock-shape guard: every key must be a method the contract DECLARES.
@@ -513,6 +517,7 @@ describe('HttpDispatcher', () => {
             expect(result.handled).toBe(true);
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { new_assignee: 'ada' },
+                ...RECORD_CHECK,
             });
             expect(result.response?.body?.data?.success).toBe(true);
         });
@@ -523,6 +528,7 @@ describe('HttpDispatcher', () => {
             );
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { note: 'hi' },
+                ...RECORD_CHECK,
             });
         });
 
@@ -534,6 +540,7 @@ describe('HttpDispatcher', () => {
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 output: { comment: 'ok' },
                 branchLabel: 'approve',
+                ...RECORD_CHECK,
             });
         });
 
@@ -715,6 +722,7 @@ describe('HttpDispatcher', () => {
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
                 output: { decision: 'ok' },
+                ...RECORD_CHECK,
             });
         });
 

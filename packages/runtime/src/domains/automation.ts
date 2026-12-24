@@ -82,6 +82,7 @@ import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-pri
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { pausedRunMembership, runAddressReads } from '../paused-run-organization-admission.js';
 import { grantReachesPausedRun, runReadsFor } from '../run-read-organization-scope.js';
+import { withSuppliedRecordAdmission } from '../resume-record-admission.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -5262,7 +5263,17 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                         return { handled: true, response: deps.errorFromThrown(err, 500) };
                     }
                 }
-                const result = await automationService.resume(parts[2], signal);
+                // The record ids the caller supplies are judged in its own scope
+                // by the function the start door asks, at the step the engine
+                // resumes and before it consumes anything; a refusal is thrown
+                // to this handler's error exit, the start door's envelope.
+                const result = await automationService.resume(parts[2], withSuppliedRecordAdmission(signal, {
+                    automation: automationService,
+                    registry: async () => addressRegistry,
+                    executionContext: context?.executionContext,
+                    readRecord: (object, id) =>
+                        callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
+                }));
                 // [#15705] The engine's answer is classified by
                 // `classifyResumeResult`, the one table this door shares with
                 // the MCP `resume_run` tool (`./mcp.ts`), so the two doors

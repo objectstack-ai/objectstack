@@ -1435,15 +1435,20 @@ continued later through a single entry point:
 
 ```
 POST /api/v1/automation/{flow}/runs/{runId}/resume
-{ "inputs": { … }, "branchLabel": "approve", "output": { … } }
+{ "inputs": { … }, "output": { … } }
 ```
+
+The caller supplies **only what the waiting step asks for**: `inputs` are the
+values of the screen the run shows, `output` is data for any other step, kept
+under that step's own id. See
+[A resume supplies what the step asks for](#a-resume-supplies-what-the-step-asks-for).
 
 | Pausing node | Suspends until… | Resumed by |
 | :--- | :--- | :--- |
 | `approval` | a human decision | the approvals service (`POST /api/v1/approvals/requests/:id/approve\|reject`) — resumes down the matching `approve` / `reject` edge. **Decide through the approvals API**; the resume route above **refuses** an approval pause outright (see below). |
 | `screen` | a user submits the form | the UI runner posting the collected `inputs` — **validated server-side against the screen's declared `fields`** (see below); a `paused` response carrying the next `screen` chains multi-step wizards under one stable `runId` |
 | `wait` (timer) | an ISO-8601 duration elapses | **automatically** — a one-shot job resumes the run; after a cold boot the engine re-arms pending timers from the durable store (overdue timers resume immediately) |
-| `wait` (signal) | a named external event | the external producer calling the resume route — as the user who started the run, or with read access to `sys_automation_run` (see below); in process, `resume(runId)` on the automation service |
+| `wait` (signal) | a named external event | the external producer calling the resume route, with any data of the event in `output` — as the user who started the run, or with read access to `sys_automation_run` (see below); in process, `resume(runId)` on the automation service |
 
 <Callout type="warn">
   **A pause ends the flow's retry-governed segment.** `errorHandling: { strategy:
@@ -1596,6 +1601,60 @@ resume answers **400** `INVALID_SIGNAL` with the node's branches listed, no node
 runs, and the run stays parked. Name one of those labels, or leave `branchLabel`
 out.
 
+### A resume supplies what the step asks for
+
+A caller that continues a run supplies what the waiting step asks for, in data
+and in route, and nothing else. This binds every caller of the resume route and
+of `resume_run`: the person who started the run, and a reader of run state who
+did not.
+
+| The step | takes in `inputs` |
+| :--- | :--- |
+| a `screen` with fields | its declared fields ([below](#a-screen-resume-is-checked-against-the-declared-fields)) |
+| an object-form `screen` | the saved record's id, under its `idVariable` |
+| a `screen` with only a title or text | nothing |
+| a `wait`, or any other pausing step | nothing |
+
+A step that takes nothing is continued with `{}`, or with an empty `inputs`. A
+name the step does not ask for answers **400**: `INVALID_SCREEN_INPUT` at a
+screen, with each name in `error.details.fields`, and `INVALID_SIGNAL` at any
+other step.
+
+**The conditions on the out-edges decide the branch.** When any out-edge of the
+step carries a condition, a resume names no `branchLabel` there, and one that
+does answers **400** `INVALID_SIGNAL`. Where the out-edges carry labels and no
+condition, the resume chooses between those labels.
+
+In each case the message names what was sent, nothing is applied, and the run
+stays parked for a resume that sends what the step asks for.
+
+**Data that comes with an event goes in `output`.** It is kept under the
+waiting step's id, so the payment a signal `wait` named `wait_payment` waits for
+is read as `wait_payment.amount`, and an out-edge condition can test it:
+
+```
+POST /api/v1/automation/{flow}/runs/{runId}/resume
+{ "output": { "amount": 120 } }
+```
+
+**A record id is one the caller can read.** What a screen's `lookup` field or
+object form is [answered with](#a-screen-resume-is-checked-against-the-declared-fields)
+is loaded in the caller's own scope, and so is the value of any other field the
+flow then reads as a record id, by the check a start's record ids get. A record
+out of the caller's reach, or an id that names none, answers **404**
+`RECORD_NOT_FOUND`, and the run stays parked.
+
+The same holds for `output`. Where the flow reads a value under the step's id as
+a record id, such as `filter: { id: { dialect: 'cel', source: 'wait_payment.order_id' } }`,
+directly or handed on to a called flow, the system that sends the event must be
+able to read that record: give its user or API key read access to the object. A
+value there that names no one record answers **400** `VALIDATION_FAILED`. Output
+the flow does not read as a record id is taken as it is.
+
+A run that waits on a flow it called hands the resume down, and the called
+flow's own step is the one that asks. A decision the approvals service makes is
+not a caller's resume: it names the `approve`, `reject` or `revise` edge itself.
+
 ### A `screen` resume is checked against the declared fields
 
 A screen node's `config.fields` is a **contract**, not just a rendering hint:
@@ -1672,16 +1731,16 @@ step; the Console says so and offers no second save. Use an object form only
 where its users can read what they create; otherwise collect the values on a
 flat screen and write the record with a `create_record` node.
 
-Three shapes declare no contract and so keep the pass-through — the same way an
-action with no `params` is untouched, unless it is a declarative
-`operation: 'update'`, whose empty list is an empty accept set:
+Two screens declare no fields:
 
-- an **object-form** screen (`config.objectName`), whose flat `fields` list is
-  empty by construction; the client persists the record through the normal write
-  path, which enforces that object's own `required` fields;
-- a **message-only** screen (no fields);
-- `signal.output`, which is the node-*output* namespace of the approval-style
-  resume envelope rather than the screen's collected-values channel.
+- an **object-form** screen (`config.objectName`) takes the saved record's id
+  under its `idVariable` and no other name. The client persists the record
+  through the normal write path, which enforces that object's own `required`
+  fields;
+- a **message-only** screen takes no name, and `{}` continues it.
+
+Data in `signal.output` is not a screen's submission and is not checked against
+its fields: it is kept under the step's own id.
 
 Registering a pausing node of your own? **Declare `resumeAuthority` — the field
 is not optional in practice.** Use `'any'` when whoever holds the run id is
@@ -3336,7 +3395,7 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
-| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
+| `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }`, each [only where the step asks for it](#a-resume-supplies-what-the-step-asks-for) |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |

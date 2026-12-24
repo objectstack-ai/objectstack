@@ -27,6 +27,7 @@
 
 import { decisionEndsAgentChain } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
+import { admitSuppliedValues, refuseUnaskedSupply } from './engine-resume-admission.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
@@ -688,10 +689,9 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // The HTTP door has always assembled `{}` for an empty body; this makes
     // the two doors agree, and the only exemption left is the engine's own
     // continuation, which proves itself by BUILDING an engine-built signal.
-    // A pause with no screen contract — `wait`, `approval`, a message-only
-    // or object-form screen — is untouched: an empty submission against no
-    // declared fields is conformant, so the wait node's timer wake
-    // (`engine.resume(runId)`) continues exactly as before.
+    // A pause with no field contract — `wait`, `approval`, a message-only
+    // or object-form screen — asks for nothing an empty submission lacks, so
+    // the wait node's timer wake (`engine.resume(runId)`) continues it.
     return this.resumeInternal(runId, signal ?? {}, false);
 }
 
@@ -2246,6 +2246,13 @@ export async function resumeInternal(
             signal = whoResumes(signal);
             variables = new Map(Object.entries(run.variables));
             clearCallResult(variables, flow, node);
+        } else {
+            // The caller supplies only what this step asks for, in data and in
+            // route, and only values its door lets it name. Before the pause
+            // is consumed, so a refused resume leaves the run parked.
+            const unasked = refuseUnaskedSupply(this.logger, run, flow, node, signal);
+            if (unasked) return unasked;
+            await admitSuppliedValues(run, flow, signal);
         }
 
         // [#13909] How long the step log was AT THE PAUSE, read before

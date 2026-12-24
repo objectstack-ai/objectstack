@@ -44,6 +44,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 // Paid at collection, not inside a case's clock: the dispatcher's reach loads it lazily.
 import '@objectstack/metadata';
 
@@ -52,6 +53,9 @@ import type { HttpProtocolContext } from '../http-dispatcher.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
 import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
 const PAUSED_RUN = {
@@ -283,7 +287,7 @@ describe('#19987 — the resume door admits the run\'s starter, or the run-state
 
             expect(statusOf(response)).toBe(200);
             expect(h.resume).toHaveBeenCalledTimes(1);
-            expect(h.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'from caller' } });
+            expect(h.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'from caller' }, ...RECORD_CHECK });
         });
 
         it('reads the identity off THIS run, and does not consult the grant once it matches', async () => {

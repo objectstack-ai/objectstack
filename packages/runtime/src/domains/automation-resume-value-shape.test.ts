@@ -30,9 +30,15 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 function makeDispatcher() {
     const spies = {
@@ -249,6 +255,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
             variables: { new_assignee: 'ada' },
             output: { comment: 'ok' },
             branchLabel: 'approve',
+            ...RECORD_CHECK,
         });
     });
 
@@ -259,7 +266,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         // `automation-resume-inputs-variables.test.ts`.
         const alias = await acceptedFor({ variables: { note: 'hi' } });
         expect(alias.status).toBe(200);
-        expect(alias.spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' } });
+        expect(alias.spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' }, ...RECORD_CHECK });
     });
 
     it.each([
@@ -306,6 +313,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         expect(spies.resume).toHaveBeenCalledWith('run_1', {
             variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3, nested: { deep: [1, 2] } },
             output: { decision: 'ok', $internal: true },
+            ...RECORD_CHECK,
         });
     });
 });

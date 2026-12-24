@@ -32,11 +32,17 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import type { AutomationResult } from '@objectstack/spec/contracts';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
+
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 const DECLARED_FIELDS = ['new_assignee'];
 
@@ -178,7 +184,7 @@ describe('#24546 — a body carrying both `inputs` and `variables` is refused', 
         // means "no variables".
         const { status, resume } = await answerFor({ inputs: { new_assignee: 'ada' }, variables: undefined });
         expect(status).toBe(200);
-        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'ada' } });
+        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'ada' }, ...RECORD_CHECK });
     });
 
     it('escapes dispatch() as the recognized validation-failure shape', async () => {
@@ -216,18 +222,18 @@ describe('#24546 — a body carrying one of the two keys is unaffected', () => {
         expect(status).toBe(400);
         expect(error?.code).toBe('INVALID_SCREEN_INPUT');
         expect(error?.message).toMatch(/bogus_key/);
-        expect(resume).toHaveBeenCalledWith('run_1', { variables: CARD_BODY.variables });
+        expect(resume).toHaveBeenCalledWith('run_1', { variables: CARD_BODY.variables, ...RECORD_CHECK });
     });
 
     it('`variables` alone, valid — 200, the bag forwarded as the submission', async () => {
         const { status, resume } = await answerFor({ variables: { new_assignee: 'variables-only@example.com' } });
         expect(status).toBe(200);
-        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'variables-only@example.com' } });
+        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'variables-only@example.com' }, ...RECORD_CHECK });
     });
 
     it('`inputs` alone, valid — 200, the bag forwarded as the submission', async () => {
         const { status, resume } = await answerFor({ inputs: { new_assignee: 'inputs-only@example.com' } });
         expect(status).toBe(200);
-        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'inputs-only@example.com' } });
+        expect(resume).toHaveBeenCalledWith('run_1', { variables: { new_assignee: 'inputs-only@example.com' }, ...RECORD_CHECK });
     });
 });
