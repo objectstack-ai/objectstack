@@ -14,7 +14,7 @@ Skills-docs: none — the published skills name business units in lists and teac
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or export is removed or re-shaped, and no stored row is converted: every sharing rule, queue, approval step and delegated scope parses and names its unit as before. What narrows is which rows of `sys_business_unit_member` count; whose date is wrong is the deployment's own data, corrected by hand -->
 
-**BREAKING** a membership of a business unit (`sys_business_unit_member`) whose **Effective To** has passed, or whose **Effective From** has not come, no longer counts anywhere: it answers as if the row were deleted. The period is half-open, from Effective From until Effective To, and an empty date is open. Until now the two dates were stored and these readers did not ask them.
+**BREAKING** a membership of a business unit (`sys_business_unit_member`) whose **Effective To** has passed, or whose **Effective From** has not come, no longer counts anywhere: it answers as if the row were deleted. The period is half-open, from Effective From until Effective To, and an empty date is open.
 
 **Where a person stops being in the unit outside the dates:**
 
