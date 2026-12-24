@@ -547,17 +547,17 @@ export function useObjectViewViewCrud({
                 ? String(view.label || t('console.objectView.allRecords'))
                 : viewTabLabel(view, objectDef.name, servedViews, bundleViewLabel, servedObjectPluralLabel(objectDef, locale, objectPluralLabel), locale);
         const targetView = views.find((v: any) => v.id === vid);
-        const name = targetView ? nameOf(targetView) : vid;
+        const viewLabel = targetView ? nameOf(targetView) : vid;
         // The view everyone's list opens on: the question says so, and names
         // the one it opens on once this one is gone.
         const isOpenedByDefault = listOpensOnView({ objectDef, savedViews, views }).id === vid;
         const confirmed = await confirmHandler(
             isOpenedByDefault
                 ? t('console.objectView.deleteDefaultViewConfirm', {
-                    name,
+                    name: viewLabel,
                     next: nameOf(listOpensOnView({ objectDef, savedViews, views, without: vid })),
                 })
-                : t('console.objectView.deleteViewConfirm', { name }),
+                : t('console.objectView.deleteViewConfirm', { name: viewLabel }),
             {
                 title: t('console.objectView.deleteViewTitle'),
                 confirmText: t('console.objectView.delete'),
