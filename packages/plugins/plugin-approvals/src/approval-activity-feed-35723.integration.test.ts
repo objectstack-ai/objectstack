@@ -470,6 +470,8 @@ describe('a reassignment on the record activity stream', () => {
 describe('a hand-off entry\'s parties', () => {
   const people = new Map([
     ['u_a', { name: 'Ada', email: 'ada@example.com' }],
+    // An e-mail slot is keyed by its address, as the producer's lookup keys it.
+    ['ada@example.com', { name: 'Ada', email: 'ada@example.com' }],
     ['u_c', { name: 'Cy', email: 'cy@example.com' }],
   ]);
   const reassign = (row: Record<string, unknown>) => ({
