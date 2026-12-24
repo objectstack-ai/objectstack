@@ -326,6 +326,17 @@ describe('#15079 point 4 — the write is `{ ...patch, ...params }`, a param of 
         expect(declarativeUpdateWrite({}, { a: 1 })).toEqual({ a: 1 });
     });
 
+    it('each run writes its own copy of the action\'s `patch`, the objects and lists in it included', () => {
+        const declared = () => ({ settings: { steps: [{ n: 1 }] }, marks: ['a'] });
+        const action = { patch: declared() };
+        const first: any = declarativeUpdateWrite(action, undefined);
+        expect(first).toEqual(declared());
+        first.settings.steps[0].n = 9;
+        first.marks.push('b');
+        expect(declarativeUpdateWrite(action, undefined)).toEqual(declared());
+        expect(action.patch).toEqual(declared());
+    });
+
     it('the wire cannot widen the write bag — an undeclared param is refused by ADR-0104 D2', async () => {
         const rig = makeRig();
         const res = await dispatchRest(OWNER, rig, `/${OBJECT}/triage_case/${RECORD_ID}`, {
@@ -1067,5 +1078,56 @@ describe('#38103 — a declarative update answers the `notice` and `droppedField
         expect(stored.priority).toBe('high');
         expect('notice' in response.body.data).toBe(false);
         expect('droppedFields' in response.body.data).toBe(false);
+    });
+});
+
+/**
+ * Two runs of one action over the REST door, on a REAL engine, with a
+ * `beforeUpdate` hook that edits the first record's write in place.
+ */
+describe('a declarative update writes its own copy of the action\'s `patch` in each run', () => {
+    it('the second record takes the `patch` as the action declares it, and the declaration stays as it is', async () => {
+        const OBJ = 'own_patch_case';
+        const patch = () => ({ settings: { steps: [1] } });
+        const quiet = { info() {}, debug() {}, warn() {}, error() {} };
+        const engine = new ObjectQL({ logger: quiet } as any);
+        try {
+            engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
+            await engine.init();
+            engine.registry.registerObject({
+                name: OBJ,
+                fields: { status: { type: 'text' }, settings: { type: 'json' } },
+                actions: [{ name: 'preset', label: 'Preset', operation: 'update', patch: patch() }],
+            } as never, 'com.objectstack.test.own-patch');
+            await engine.syncSchemas();
+            await installDefaultOrganization(engine);
+            engine.registerHook('beforeUpdate', async (ctx: any) => {
+                if (ctx.previous?.status === 'edit') ctx.input.data.settings.steps.push(2);
+            }, { object: OBJ });
+            for (const [id, status] of [['first', 'edit'], ['second', 'plain']]) {
+                await engine.insert(OBJ, { id, status }, { context: { isSystem: true } });
+            }
+            const protocol = new ObjectStackProtocolImplementation(engine as never);
+            const definition = () => engine.registry.getObject(OBJ) as any;
+            const metadata: any = {
+                load: async () => null,
+                loadDiagnosed: async () => ({ data: null, degraded: false, errors: [] }),
+                listObjects: async () => [definition()],
+                getObject: async (n: string) => (n === OBJ ? definition() : undefined),
+            };
+            const services: Record<string, unknown> = { objectql: engine, data: engine, metadata, protocol };
+            const kernel: any = { context: { getService: (n: string) => services[n] ?? null } };
+            for (const id of ['first', 'second']) {
+                const context: any = { request: {}, environmentId: 'platform', executionContext: ec(OWNER) };
+                const res: any = await (new HttpDispatcher(kernel) as any).handleActions(`/${OBJ}/preset/${id}`, 'POST', {}, context);
+                expect(res.response.status, JSON.stringify(res.response.body)).toBe(200);
+            }
+            const stored = async (id: string) => ((await engine.findOne(OBJ, { where: { id }, context: { isSystem: true } })) as any).settings;
+            expect(await stored('first')).toEqual({ steps: [1, 2] });
+            expect(await stored('second')).toEqual(patch().settings);
+            expect(definition().actions[0].patch).toEqual(patch());
+        } finally {
+            await engine.destroy();
+        }
     });
 });

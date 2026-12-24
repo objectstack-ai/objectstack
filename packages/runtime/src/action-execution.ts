@@ -5402,11 +5402,14 @@ function writeAnswerFeedback(written: unknown): Pick<DeclarativeUpdateResult, 'w
  * action is merged: not `bodyExtra` (refused beside `operation`), not
  * `recordIdField`, not the route's own `objectName`/`recordId` stamps — those
  * are handler plumbing, and a declarative update has no handler.
+ *
+ * Each run writes its own copy of the action's `patch`, the objects and lists
+ * in it included.
  */
 export function declarativeUpdateWrite(action: any, params: Record<string, unknown> | undefined): Record<string, unknown> {
     const patch = action?.patch;
     const base: Record<string, unknown> =
-        patch && typeof patch === 'object' && !Array.isArray(patch) ? { ...patch } : {};
+        patch && typeof patch === 'object' && !Array.isArray(patch) ? structuredClone(patch) : {};
     return { ...base, ...(params && typeof params === 'object' ? params : {}) };
 }
 

@@ -51,6 +51,25 @@ describe('applyMappingToRows — transform semantics', () => {
         expect(r).toEqual({ ok: true, rows: [{ s: 'draft' }, { s: 'Weird' }] });
     });
 
+    it('each row gets its own copy of an object or a list the mapping declares, for a flat target and for a part', () => {
+        const declared = () => [
+            { source: 'A', target: 'preset', transform: 'constant' as const, params: { value: { steps: [{ n: 1 }] } } },
+            { source: 'S', target: 'marks', transform: 'map' as const, params: { valueMap: { x: ['a'] } } },
+        ];
+        const mapping = artifact(declared());
+        const apply = () => {
+            const r = applyMappingToRows([{ S: 'x' }, { S: 'x' }], mapping);
+            if (!r.ok) throw new Error(r.error);
+            return r.rows as any[];
+        };
+        const [first, second] = apply();
+        first.preset.steps[0].n = 9;
+        first.marks.push('b');
+        expect(second).toEqual({ preset: { steps: [{ n: 1 }] }, marks: ['a'] });
+        expect(apply()).toEqual([second, second]);
+        expect(mapping.fieldMapping).toEqual(declared());
+    });
+
     it('split fans one column into positional targets (missing parts → undefined)', () => {
         const r = applyMappingToRows(
             [{ Name: 'John Doe' }, { Name: 'Cher' }],
