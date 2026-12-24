@@ -2574,7 +2574,7 @@ const pt = {
       connectionStalled: "Ainda processando…",
       connectionOffline: "Conexão perdida — reconectando…",
       unavailableTitle: "Assistente de IA indisponível",
-      unavailableDescription: "Esta implantação não tem um assistente de IA habilitado. Todo o resto funciona normalmente.",
+      unavailableDescription: "Esta conta não pode usar o assistente de IA: um administrador ainda não liberou o acesso ou a IA não está habilitada neste sistema. Todo o resto funciona normalmente.",
       unavailableError: "Não foi possível acessar o serviço de IA. Ele pode estar temporariamente off-line — tente novamente ou volte ao início.",
       unavailableErrorDesktop: "Não foi possível acessar o serviço de IA. Ele pode estar temporariamente off-line — tente novamente ou volte à página inicial do app.",
       unavailableRetry: "Tentar novamente",

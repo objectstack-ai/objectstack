@@ -2519,7 +2519,7 @@ const ja = {
       connectionStalled: "まだ処理しています…",
       connectionOffline: "接続が切断されました — 再接続しています…",
       unavailableTitle: "AI アシスタントを利用できません",
-      unavailableDescription: "このデプロイでは AI アシスタントが有効になっていません。それ以外の機能は通常どおり動作します。",
+      unavailableDescription: "このアカウントでは AI アシスタントを利用できません。管理者がまだ利用を許可していないか、このシステムで AI が有効になっていません。それ以外の機能は通常どおり動作します。",
       unavailableError: "AI サービスに接続できませんでした。一時的にオフラインの可能性があります — 再試行するか、ホームに戻ってください。",
       unavailableErrorDesktop: "AI サービスに接続できませんでした。一時的にオフラインの可能性があります — 再試行するか、アプリのスタートページに戻ってください。",
       unavailableRetry: "再試行",
