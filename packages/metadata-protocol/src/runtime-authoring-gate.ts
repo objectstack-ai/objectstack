@@ -54,6 +54,7 @@ import {
     type RuntimeStackContext,
     type StoredObjectExtension,
 } from '@objectstack/lint/runtime';
+import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -1639,6 +1640,13 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
     /**
+     * [#43647] On a `flow` write: the variable names the live flow it replaces
+     * already binds and no `{{ }}` hole reads, as the impure caller read them.
+     * `flow-variable-name-unreadable` is an advisory here for those names, not a
+     * refusal. Absent, every such name refuses.
+     */
+    heldFlowVariableNames?: ReadonlySet<string>;
+    /**
      * [#43823] On a `webhook` write: the live webhook it replaces is itself
      * active and without a trigger, as the impure caller read it. Then
      * `webhook/without-triggers` is an advisory here, not a refusal. Ignored on
@@ -1811,11 +1819,13 @@ export function evaluateRuntimeAuthoringGate(args: {
     const heldWebhookFindings = args.type === 'webhook' && args.replacesNeverFiringWebhook === true
         ? ruled.errors.filter((finding) => finding.rule === WEBHOOK_WITHOUT_TRIGGERS)
         : [];
-    const result = heldWebhookFindings.length === 0 ? ruled : {
+    const judged = heldWebhookFindings.length === 0 ? ruled : {
         ...ruled,
         errors: ruled.errors.filter((finding) => !heldWebhookFindings.includes(finding)),
         advisories: [...ruled.advisories, ...heldWebhookFindings.map((finding) => ({ ...finding, severity: 'warning' as const }))],
     };
+    // [#43647] The same for a flow variable name the live flow already binds.
+    const result = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a

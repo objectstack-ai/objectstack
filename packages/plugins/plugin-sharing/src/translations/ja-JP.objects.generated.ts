@@ -440,6 +440,33 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "ラウンドロビンの現在位置",
+    pluralLabel: "ラウンドロビンの現在位置",
+    description: "割り当てルールのエントリごとに、ラウンドロビンの割り当てがどのメンバーまで進んだかを示します。",
+    fields: {
+      rule: {
+        label: "割り当てルール",
+        help: "割り当てルールの名前。"
+      },
+      rule_package: {
+        label: "割り当てルールの提供元アプリ",
+        help: "この割り当てルールを提供しているアプリ。"
+      },
+      entry: {
+        label: "ルールのエントリ",
+        help: "この順番を使っているルールエントリの名前。"
+      },
+      last_user_id: {
+        label: "最後に割り当てたユーザー",
+        help: "このエントリが直近でレコードを割り当てたメンバー。"
+      },
+      version: {
+        label: "バージョン",
+        help: "割り当てのたびに 1 ずつ増えます。同時に進んだ別の割り当てが古い値を読んでいた場合は、やり直されます。"
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",

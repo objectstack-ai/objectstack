@@ -43,3 +43,20 @@ export async function installDefaultOrganization(engine: {
   if (await driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } })) return;
   await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
 }
+
+/**
+ * Make each of `userIds` a member of the Default Organization, for a suite
+ * whose signed-in person reads what belongs to it. `sys_member` has to be
+ * registered; the row goes through the driver, as the organization's own does.
+ */
+export async function seedDefaultOrganizationMembers(
+  engine: {
+    getDriverForObject(object: string): { create(object: string, data: Record<string, unknown>): Promise<unknown> } | undefined;
+  },
+  userIds: readonly string[],
+): Promise<void> {
+  const driver = engine.getDriverForObject('sys_member')!;
+  for (const userId of userIds) {
+    await driver.create('sys_member', { id: `member_${userId}`, user_id: userId, organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' });
+  }
+}

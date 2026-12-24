@@ -83,6 +83,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'code',
     why: 'service interface members a host implements or calls',
   },
+  '19:bare-day-bounds-a-datetime-in-the-organization-zone': {
+    class: 'deployment',
+    why: 'the time zone a deployment or an organization sets, and the filters requests and host code write',
+  },
   '19:bare-write-beside-disabled-row-refused-naming-shippers': {
     class: 'deployment',
     why: 'a write that names no package beside rows of installed, disabled packages',
@@ -182,6 +186,7 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a `.custom` package\'s extension at the save, publish and install doors; `os validate` does not judge it',
   },
+  '19:overlapping-pull-refused': { class: 'code', why: 'host code calling `pullConnectorSource`; a job that pulls needs no edit' },
   '19:package-less-action-row-judged-at-its-key': {
     class: 'deployment',
     why: 'a read of an action beside installed packages and a stored package-less row',
@@ -392,6 +397,7 @@ const VALIDATION = [
   'validation-condition-option-label-refused',
   'validation-rule-message-template-holes',
   'validation-rule-nullable-reference-hop-refused',
+  'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
   'injected-lookup-hop-judged',
@@ -479,6 +485,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'refusal-reasons-list-literal-judged',
       'hook-action-text-key-optional-call-refused',
       'hook-job-body-does-not-compile-refused',
+      'hook-read-event-condition-optional-request-member-unguarded-refused',
       'hook-read-event-condition-record-read-refused',
       'hook-condition-reference-traversal-refused',
       'hook-condition-unbound-root-and-insert-previous-refused',
@@ -506,6 +513,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
+      'flow-variable-name-unreadable-refused',
       'injected-column-field-type-judged',
       'publish-refuses-flows-that-save-and-do-not-run',
       'screen-field-type-closed',
@@ -528,7 +536,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { translations: [{ en: {} }] },
     entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
-  { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull'] },
+  { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },
   { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
   {

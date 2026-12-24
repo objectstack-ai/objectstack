@@ -2,8 +2,8 @@
 
 /**
  * Organization scoping for the RBAC catalog's per-organization passes: the
- * system context one pass runs under and the one read that picks an
- * organization's own row out of a scoped read (the sweep and the reap guard
+ * system context one pass runs under and the one reading of which organization
+ * a stored row belongs to (the sweep and the reap guard
  * retired with their one caller, the seeder; #15204 stage 6b-2 — and the
  * organization-less residue it reported retired with the 18.0 ownership
  * ceremony, ADR-0131 D10, which attributes every such row before an upgraded
@@ -43,9 +43,10 @@
  * database boots, and makes the column NOT NULL; and a fresh install that
  * registers the organization object never writes one (ADR-0131 D9: a system
  * write with no organization of its own is stamped with the derivable one, or
- * refused). So {@link resolveOwnOrganizationRow} answers one question — which
- * row is this organization's own — and a row of any other shape that a read
- * happens to return never answers for the organization.
+ * refused). So {@link rowOrganizationId} answers one question — which
+ * organization is this row's — and a reader counts only the rows stamped with
+ * the organization it asked for: a row of any other shape that a read happens
+ * to return never answers for it.
  */
 
 /**
@@ -75,25 +76,4 @@ export function seedCtx(organizationId?: string): { isSystem: true; tenantId?: s
 /** The organization a stored row belongs to, `null` for an organization-less one. */
 export function rowOrganizationId(row: any): string | null {
   return (row?.organization_id ?? row?.organizationId) ?? null;
-}
-
-/**
- * Resolve THIS organization's own row for a name, out of what a tenant-scoped
- * read returned: the row stamped with `organizationId`, or `null`.
- *
- * A scoped read passes through `applyTenantScope`, which since ADR-0131 D8
- * returns the caller's rows only — the driver's NULL arm is retired. Any other
- * row a read can still return — another organization's or an organization-less
- * one, from a driver with no native tenant scoping or from an unscoped read —
- * is never the organization's own and never answers for it. An
- * organization-less row is invalid state after the ownership ceremony
- * (ADR-0131 D10), so it is not reported either: there is no residue to report.
- *
- * Under a pass with no organization (`organizationId` undefined) there is
- * nothing to tell apart, and the first row is the row.
- */
-export function resolveOwnOrganizationRow(rows: any[], organizationId?: string): { own: any | null } {
-  const list = Array.isArray(rows) ? rows : [];
-  if (!organizationId) return { own: list[0] ?? null };
-  return { own: list.find((r) => rowOrganizationId(r) === organizationId) ?? null };
 }
