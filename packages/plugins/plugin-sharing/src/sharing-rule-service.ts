@@ -1567,7 +1567,8 @@ export class SharingRuleService implements ISharingRuleService {
     if (rules.length === 0) throw new Error('RULE_NOT_FOUND');
     // A caller who reads one organization reaches a declared rule there only:
     // a pass of that part, which says nothing about where the whole one stands.
-    const whole = context.isSystem === true || !isDeclaredSharingRule(rules[0]);
+    const whole = !isDeclaredSharingRule(rules[0])
+      || rules.length === (await this.declaredRules(SYSTEM_CTX, { name: rules[0].name })).length;
     return whole ? this.evaluateWholeRule(rules, options) : this.evaluateRules(rules, options.onFailedLedgerRead);
   }
 

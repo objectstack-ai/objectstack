@@ -14,7 +14,7 @@
  * and keeping the place never fails a pass.
  */
 
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +23,7 @@ import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysLifecycleState } from '@objectstack/platform-objects/system';
+import { SysSharingRulePass } from './objects/index.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import type { SharingRuleService } from './sharing-rule-service.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
@@ -380,31 +381,29 @@ describe('a rule shared with a business unit', () => {
   }, 120_000);
 });
 
-/** The one table, as the engine answers it: `$in` and equality, a count for a predicate update. */
-function table() {
-  const rows: any[] = [];
-  const matches = (row: any, where: any = {}) => Object.entries(where).every(([k, v]: [string, any]) => (v?.$in ? v.$in.includes(row[k]) : row[k] === v));
-  return {
-    rows,
-    find: async (_o: string, q: any) => rows.filter((r) => matches(r, q.where)).map((r) => ({ ...r })),
-    insert: async (_o: string, data: any) => {
-      if (rows.some((r) => r.rule === data.rule)) throw new Error('unique');
-      rows.push({ id: `row_${rows.length}`, ...data });
-    },
-    update: async (_o: string, data: any, q: any) => {
-      const hit = rows.filter((r) => matches(r, q.where));
-      for (const r of hit) Object.assign(r, data);
-      return hit.length;
-    },
-    delete: async (_o: string, q: any) => {
-      for (const r of rows.filter((x) => matches(x, q.where))) rows.splice(rows.indexOf(r), 1);
-    },
-  };
+/** The table on a real engine over in-memory SQLite. */
+async function table() {
+  const engine = new ObjectQL();
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  engine.registerDriver(driver as never, true);
+  await engine.init();
+  engine.registerApp({
+    id: 'com.objectstack.qa.rule-pass', name: 'rule pass', version: '1.0.0', type: 'plugin', scope: 'system', objects: [SysSharingRulePass],
+  } as never);
+  await engine.syncSchemas();
+  open.push(engine);
+  const rows = (): Promise<any[]> => engine.find(SHARING_RULE_PASS_OBJECT, sys({ where: {} }));
+  return { engine, rows };
 }
+const open: ObjectQL[] = [];
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const engine of open.splice(0)) await engine.destroy();
+});
 
 describe('the row', () => {
   it('is written by the pass that holds it: one that was overtaken, or reset, writes no place', async () => {
-    const engine = table();
+    const { engine, rows } = await table();
     const passes = new RulePassProgress(engine);
     const first = (await passes.begin('r', 'v'))!;
     await first.settled('a');
@@ -412,49 +411,48 @@ describe('the row', () => {
     expect(second.after).toBe('a');
     await first.settled('z');
     await first.finish();
-    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: 'a' });
+    expect((await rows())[0]).toMatchObject({ owed: true, settled_through: 'a' });
     await second.settled('b');
     await passes.owe(['r']);
     await second.settled('c');
     await second.finish();
-    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: null });
+    expect((await rows())[0]).toMatchObject({ owed: true, settled_through: null });
     expect((await passes.begin('r', 'v', { resume: true }))!.after).toBeUndefined();
   });
 
   it('is read again when a write resets it while a pass takes it', async () => {
-    const engine = table();
+    const { engine, rows } = await table();
     const passes = new RulePassProgress(engine);
     await (await passes.begin('r', 'v'))!.settled('a');
-    const find = engine.find;
-    engine.find = async (o, q) => {
+    const find = engine.find.bind(engine);
+    vi.spyOn(engine, 'find').mockImplementationOnce(async (o, q) => {
       const answer = await find(o, q);
-      engine.find = find;
       await passes.owe(['r']);
       return answer;
-    };
+    });
     const pass = (await passes.begin('r', 'v', { resume: true }))!;
     expect(pass.after).toBeUndefined();
-    expect(engine.rows[0]).toMatchObject({ settled_through: null });
+    expect((await rows())[0]).toMatchObject({ settled_through: null });
   });
 
   it('carries the records that changed before the place, and asks for another pass when some did', async () => {
-    const engine = table();
+    const { engine, rows } = await table();
     const passes = new RulePassProgress(engine);
     await (await passes.begin('r', 'v'))!.settled('a', 2);
     const pass = (await passes.begin('r', 'v', { resume: true }))!;
     expect(pass.recordsChangedBefore).toBe(2);
     await pass.settled('b', 1);
-    expect(engine.rows[0]).toMatchObject({ records_changed: 3 });
+    expect((await rows())[0]).toMatchObject({ records_changed: 3 });
     await pass.finish(true);
-    expect(engine.rows[0]).toMatchObject({ owed: true, settled_through: null, records_changed: 0 });
+    expect((await rows())[0]).toMatchObject({ owed: true, settled_through: null, records_changed: 0 });
   });
 
   it('never fails the pass: a store that refuses every write is reported, not thrown', async () => {
-    const engine = table();
+    const { engine } = await table();
     const warn = vi.fn();
     const passes = new RulePassProgress(engine, { warn });
     const pass = (await passes.begin('r', 'v'))!;
-    engine.update = async () => { throw new Error('read only'); };
+    vi.spyOn(engine, 'update').mockRejectedValue(new Error('read only'));
     await pass.settled('a');
     await pass.settled('b');
     await pass.finish();
@@ -466,10 +464,10 @@ describe('the row', () => {
   });
 
   it('owe adds no row, because it runs in the transaction of the write that calls for the pass', async () => {
-    const engine = table();
+    const { engine, rows } = await table();
     const warn = vi.fn();
     await new RulePassProgress(engine, { warn }).owe(['r']);
-    expect(engine.rows).toHaveLength(0);
+    expect(await rows()).toHaveLength(0);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
