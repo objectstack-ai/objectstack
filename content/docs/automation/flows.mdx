@@ -411,6 +411,39 @@ an administrator adds and removes, so a name nobody holds yet saves, and it is
 resolved when the run reaches the node
 ([who an entry that resolves to nobody leaves on the slate](/docs/automation/approvals)).
 
+**A `notify` node with a `dedupKey` sends one notification per key.** Without
+one, a flow that runs again sends the same notice again: a record saved twice, a
+schedule that finds the same record every hour, a run started a second time.
+Write the text that is the same for a repeat and different for a new
+notification:
+
+```ts
+{
+  id: 'tell_buyer', type: 'notify', label: 'Tell the buyer',
+  config: {
+    recipients: { dialect: 'cel', source: 'record.buyer' },
+    title: 'Low stock: {{ record.name }}',
+    // One notice per product and restock date, however often the flow runs.
+    dedupKey: 'low-stock-{{ record.id }}-{{ record.restocked_on }}',
+  },
+}
+```
+
+- **What a repeat does.** The first run sends. A later run whose key renders the
+  same text sends nothing, on any channel. So does a run that overlaps the first
+  one: the database keeps the key unique. The step still succeeds, and its
+  warning in the run history says it was skipped as a duplicate key.
+- **Where a key counts.** Within this step of this flow, and within the
+  notification's organization, so the same text in another step, flow or
+  organization sends its own. It does not look at the recipients: a repeat is
+  skipped even if they changed. In a `loop`, put the item into the key.
+- **How long it counts.** As long as the notification that used it is kept, which
+  is 90 days by default. The key is used once the notification is recorded, so a
+  delivery that fails afterwards is not sent again by a later run.
+- **A key must have text.** It is a text slot (below), and a hole with no value
+  renders as nothing. A key that renders no text at all fails the node, and
+  nothing is sent; a blank `dedupKey` is refused when the flow is saved.
+
 **A `notify` node mails a person who is not a user through an email field.**
 An applicant who came in through a public form has no account, so no user id
 reaches them. Write `recipients: { emailField: 'applicant_email' }` — the whole
@@ -440,7 +473,7 @@ mail, and it is recorded like every notification: a `sys_notification` event
 and a `sys_notification_delivery` row whose recipient is the address. One
 address receives at most 5 such emails per hour, across every flow; a sixth
 fails the node, so a form a visitor fills in cannot mail one inbox without
-end. The limit is best-effort: when its counter in the kernel `cache` service
+end. A repeat that the node's `dedupKey` skips does not count. The limit is best-effort: when its counter in the kernel `cache` service
 faults, the send is admitted and a warning is logged once. `objectstack validate` refuses a field the object does not have, a field
 that is not `email`-typed, another channel, and a flow with no triggering
 record.
@@ -519,7 +552,7 @@ does evaluate:
 
 ### Text slots read double-brace holes
 
-A flow's **text** slots — a `notify` node's `title`, `message` and `actionUrl`
+A flow's **text** slots — a `notify` node's `title`, `message`, `dedupKey` and `actionUrl`
 (the link, since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939)), an `http` node's `url` and each of its `headers` values
 (since the same card), a `screen` node's `title` and `description`, and a
 refusing `end` node's `message` — render through the formula template engine
@@ -2190,7 +2223,7 @@ instead:
 | `connector_action` | `unmeasured` |
 | `script`, function declared pure (the default) | nothing — a registered function is **contractually pure**: data I/O stays on the flow graph, so every write it causes is a downstream node that counts itself |
 | `script`, function declared `effect: 'writes'` | `unmeasured` — the function said it writes where the platform cannot see, so the run says the count is incomplete |
-| `notify` | `selected`: the recipient entries the node addressed, always. Then `acted: <delivered>` when the messaging stack delivered inline and knows the outcome, or `unmeasured` when it handed the deliveries to the outbox and the dispatcher decides later. A notify that reached **nobody** — an audience that resolved to no recipient, a preference filter that suppressed every pair, a dedup hit, no messaging service installed — reports `selected: N, acted: 0` and no `unmeasured`, which is what puts it inside the broken-sweep filter instead of leaving it silent |
+| `notify` | `selected`: the recipient entries the node addressed, always. Then `acted: <delivered>` when the messaging stack delivered inline and knows the outcome, or `unmeasured` when it handed the deliveries to the outbox and the dispatcher decides later. A notify that reached **nobody** — an audience that resolved to no recipient, a preference filter that suppressed every pair, a repeat of its `dedupKey`, no messaging service installed — reports `selected: N, acted: 0` and no `unmeasured`, which is what puts it inside the broken-sweep filter instead of leaving it silent |
 
 The `script` row is a contract, not a measurement: nothing stops a registered
 function from writing, so an **undeclared** writer still makes its run report
@@ -2998,7 +3031,7 @@ writer reads true here).
 
 A flow computes with **one expression dialect, CEL**: every condition is bare
 CEL, and every computed value (a field value, an assignment value) is a CEL
-value envelope. **Text** slots — a `notify` title, message or link, an `http`
+value envelope. **Text** slots — a `notify` title, message, link or `dedupKey`, an `http`
 url and header values, a screen title or description, a refusing `end` node's
 message — are `{{ }}` templates
 (see [text slots](#text-slots-read-double-brace-holes)). A CRUD `filter`
@@ -3013,7 +3046,7 @@ placeholder such as `{today}` among them, which the query engine resolves.
 | Field values and assignment values, as a **literal** | none — written as it is | `'open'`, `42`, `true`, `['a', 'b']` | — (a `{…}` template token is refused here since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939), `{$User.*}` and the date macros `{NOW()}` / `{TODAY() ± N}` included: a date is `isoDate(today())` / `isoDatetime(now())` in an envelope) |
 | Field values and assignment values, as a **CEL value envelope** | **CEL** (in an envelope) | `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }` | flow variables by name, `vars.*` and `current_user` — the whole CEL stdlib (`joinNonEmpty`, …) |
 | A CRUD `filter` operand — a field's value, an operator's comparand, a list comparand's element | **CEL** (in an envelope), or a literal — a query placeholder (`{current_user_id}`, `{today}`) included | `{ id: { dialect: 'cel', source: 'record.id' }, due_date: { $lt: '{today}' } }` | flow variables by name, `vars.*` and `current_user`; the placeholders are the query engine's |
-| Text slots — `notify` `title` / `message` / `actionUrl`, `http` `url` and `headers` values, `screen` `title` / `description`, `end` `message` | **template** (`{{ }}` holes) | `'Deal won: {{ record.name }} ({{ record.amount \| currency }})'` | flow variables by name (`$`-named ones too: `{{ $error.message }}`) — a path and an optional formatter, never logic |
+| Text slots — `notify` `title` / `message` / `actionUrl` / `dedupKey`, `http` `url` and `headers` values, `screen` `title` / `description`, `end` `message` | **template** (`{{ }}` holes) | `'Deal won: {{ record.name }} ({{ record.amount \| currency }})'` | flow variables by name (`$`-named ones too: `{{ $error.message }}`) — a path and an optional formatter, never logic |
 
 A value slot takes either form, chosen by shape: an object naming a `dialect`
 is a CEL envelope, everything else is a literal. The `{token}` template dialect
