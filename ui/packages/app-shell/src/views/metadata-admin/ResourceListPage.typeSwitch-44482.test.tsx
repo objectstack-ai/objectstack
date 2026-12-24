@@ -15,8 +15,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import '@objectstack/spec/identity';
 import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 
@@ -69,14 +69,10 @@ vi.mock('./i18n', async (importOriginal) => ({
 import { MetadataResourceListPage } from './ResourceListPage';
 import { t, tFormat, translateMetadataType } from './i18n';
 
-let go: (to: string) => void = () => undefined;
-function Address() {
-  go = useNavigate();
-  return null;
-}
 const page = () => (
   <MemoryRouter initialEntries={['/dashboard']}>
-    <Address />
+    <Link to="/dashboard">to dashboard</Link>
+    <Link to="/report">to report</Link>
     <MetadataAreaHostContext.Provider value={AREA}>
       <Routes>
         <Route path="/:type" element={<MetadataResourceListPage />} />
@@ -85,6 +81,7 @@ const page = () => (
   </MemoryRouter>
 );
 
+const go = (type: string) => fireEvent.click(screen.getByRole('link', { name: `to ${type}` }));
 const rowsDrawn = () => screen.queryAllByTestId(/^metadata-row-(?!api-name|lock)/).map((el) => el.getAttribute('data-testid'));
 const FAILURE = 'The environment is starting';
 /** The count the source filter shows for the whole list. */
@@ -116,7 +113,7 @@ afterEach(() => {
 describe('another type is opened in the same list page (objectstack#44482)', () => {
   it('its read fails: the error, and no row of the former type', async () => {
     await openDashboards();
-    await act(async () => go('/report'));
+    go('report');
     await reads[1].fail();
     expect(screen.getByText(FAILURE)).toBeInTheDocument();
     expect(rowsDrawn()).toEqual([]);
@@ -125,7 +122,7 @@ describe('another type is opened in the same list page (objectstack#44482)', () 
 
   it('while its read is out: the loading line, no former count, and no word of an empty list', async () => {
     await openDashboards();
-    await act(async () => go('/report'));
+    go('report');
     expect(reads.map((r) => r.type)).toEqual(['dashboard', 'report']);
     expect(loadingLine()).toBeInTheDocument();
     expect(rowsDrawn()).toEqual([]);
@@ -135,16 +132,16 @@ describe('another type is opened in the same list page (objectstack#44482)', () 
 
   it('its read answers: its own rows; and back again after a failure, the former ones are read anew', async () => {
     await openDashboards();
-    await act(async () => go('/report'));
+    go('report');
     await reads[1].answer(REPORTS);
     expect(await screen.findByTestId('metadata-row-sales')).toBeInTheDocument();
     expect(rowsDrawn()).toEqual(['metadata-row-sales']);
     expect(counted()).toBe(allOf(1));
 
-    await act(async () => go('/dashboard'));
+    go('dashboard');
     await reads[2].fail();
     expect(rowsDrawn()).toEqual([]);
-    await act(async () => go('/report'));
+    go('report');
     expect(screen.queryByText(FAILURE)).toBeNull();
     await reads[3].answer(REPORTS);
     expect(await screen.findByTestId('metadata-row-sales')).toBeInTheDocument();
