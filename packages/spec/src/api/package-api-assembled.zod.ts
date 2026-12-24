@@ -89,33 +89,34 @@ import {
  * `SchemaRegistry.installPackage` does not store the caller's object; it stores
  * `toRecordManifest(manifest)`, a structural JSON projection that DROPS
  * functions, class instances, `Map`, `Set` and every other exotic value. So the
- * row this API serves is JSON by construction, and two of the assembled body's
+ * row this API serves is JSON by construction, and three of the assembled body's
  * 55 collections cannot survive that projection in the shape they declare:
  *
  * - `functions` — a `z.function()` branch (a named callable);
- * - `hooks` — a `z.custom()` branch (a lifecycle handler).
+ * - `hooks` — a `z.custom()` branch (a lifecycle handler);
+ * - `jobs` — a `z.custom()` branch (a `handler` that names a function).
  *
- * Those same two are the reason `AssembledPackageBodySchema` has NO JSON Schema
+ * Those same three are the reason `AssembledPackageBodySchema` has NO JSON Schema
  * at all: `z.toJSONSchema` refuses a function and a custom type, and embedding
  * the body verbatim in the two published response schemas below made BOTH of
  * them disappear from `json-schema/api/`, which the build's own disappearance
  * ratchet refuses. `build-schemas.ts` names the remedy taken here:
  * «make it emit — narrow the unrepresentable member».
  *
- * ⚠️ ⛔ Those two members are NOT why `ArtifactPackageSchema` and
+ * ⚠️ ⛔ Those three members are NOT why `ArtifactPackageSchema` and
  * `ObjectStackDefinitionSchema` publish no JSON Schema — an earlier version of
  * this docblock said they were, and it is false. `src/stack.zod.ts` is not one
  * of the subpath namespaces `build-schemas.ts` walks, so neither schema is ever
- * reached by the emit loop; repairing the two branches would not make either
+ * reached by the emit loop; repairing the three branches would not make either
  * appear. What the narrowing below buys is this file's own two responses, which
  * ARE in the emit loop.
  *
- * ⭐ The narrowing is a DECLARATION rather than a hole. Until #17518 these two
- * keys were `z.unknown().optional()` here — accepted without being checked —
+ * ⭐ The narrowing is a DECLARATION rather than a hole. Until #17518 the first
+ * two were `z.unknown().optional()` here — accepted without being checked —
  * and that hole is what `RecordStagePackageBodySchema` replaces: the registry
  * record stage, declared in `../stack.zod` beside the assembled and artifact
- * stages, is the assembled body with both collections lowered and
- * `functions[].handler` optional. ⛔ Never widen either key back to `unknown`
+ * stages, is the assembled body with the three collections lowered and
+ * `functions[].handler` optional. ⛔ Never widen one of these keys back to `unknown`
  * to make a row fit: a row that parses through neither declared stage is a
  * producer defect, and the record stage exists to keep saying so. The set of
  * members that need the treatment is MEASURED, never hand-picked — pinned
