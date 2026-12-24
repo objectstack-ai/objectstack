@@ -396,13 +396,7 @@ export function AddFieldPopover({
   );
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) related?.onOpen();
-      }}
-    >
+    <Popover open={open} onOpenChange={(next) => { setOpen(next); if (next) related?.onOpen(); }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -428,11 +422,7 @@ export function AddFieldPopover({
           ) : error ? (
             <Hint tone="warn">{tFormat('engine.form.noObjectFields', locale, { error })}</Hint>
           ) : filtered.length === 0 && relatedRows.matches.length === 0 ? (
-            <Hint>
-              {relatedRows.searchPending
-                ? t('engine.form.loadingFields', locale)
-                : query ? t('engine.form.noMatchingFields', locale) : t('engine.form.noFieldsOnObject', locale)}
-            </Hint>
+            <Hint>{relatedRows.searchPending ? t('engine.form.loadingFields', locale) : query ? t('engine.form.noMatchingFields', locale) : t('engine.form.noFieldsOnObject', locale)}</Hint>
           ) : (
             <>
               {filtered.map((f) => {

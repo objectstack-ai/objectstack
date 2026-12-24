@@ -299,8 +299,7 @@ export function ViewColumnInspector({
       }
       return c;
     });
-    // `columns` holds names or column objects, never both: the first column
-    // that needs an object takes the other names along.
+    // `columns` holds names or column objects, never both: the first object takes the names along.
     const lifted =
       rawColumns.every((c) => typeof c === 'string') && serialized.some((c) => typeof c !== 'string')
         ? serialized.map((c) => (typeof c === 'string' ? { field: c } : c))
@@ -346,7 +345,7 @@ export function ViewColumnInspector({
   return (
     <InspectorShell
       kindLabel={t('engine.inspector.viewColumn.kind', locale)}
-      title={col.label ?? relatedName ?? (colDisplayLabel(col) || selection.id)}
+      title={(!col.label && relatedName) || colDisplayLabel(col) || selection.id}
       onClose={onClearSelection}
       closeLabel={t('engine.inspector.viewColumn.close', locale)}
       headerActions={
