@@ -15,3 +15,6 @@ An import refuses every column the object does not declare, whatever the column 
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) No stored record or declared metadata is altered, and the refused input was already an error on the ordinary create path, so an upgrading author has nothing to do and the ledger has nothing to teach. -->
+
