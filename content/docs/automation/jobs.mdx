@@ -575,8 +575,8 @@ export const OrdersPullJob = defineJob({
     read position stored yet). A field no record carries is gone; a field left out
     of some records is ordinary data, and so is one sent as `null`. This is known
     only after the last page, so pages are held in memory until every mapped field
-    has been seen, usually on the first one. At most 10,000 records are held. Past
-    them the run logs one warning naming the field and reads on without keeping the
+    has been seen, usually on the first one. At most 10,000 records are held (a
+    first page larger than that is held whole). Past them the run logs one warning naming the field and reads on without keeping the
     pages. If a later record carries the field, the run reads the source a second
     time from its start and writes it then. A source that leaves out empty fields
     can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked
