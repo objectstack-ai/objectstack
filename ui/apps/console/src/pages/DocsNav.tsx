@@ -108,7 +108,7 @@ export function DocsNav({
         <label htmlFor={searchId} className="sr-only">
           {searchLabel}
         </label>
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <input
           id={searchId}
           type="search"
@@ -116,7 +116,7 @@ export function DocsNav({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={searchLabel}
           data-testid="docs-nav-search"
-          className="h-9 w-full rounded-md border bg-background pl-8 pr-2 text-sm placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 w-full rounded-md border bg-background ps-8 pe-2 text-sm placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
       {shownSections.length === 0 ? (

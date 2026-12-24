@@ -8,16 +8,26 @@
  */
 
 import { beforeAll, describe, expect, it } from 'vitest';
+// The server's rule itself, read from its source: the console has no dependency on this server package.
 import {
+  ACCESS_ADJUSTMENT_CLASSES,
+  isOwedAccessAdjustment,
+  type AccessAdjustmentStanding,
+} from '../../../../../../../packages/core/src/security/access-adjustment-findings.js';
+import {
+  UPGRADE_NOTICE_CLASSES,
   asksConfirmation,
   findingsFor,
   groupNotices,
+  isOpenNotice,
   keepsRow,
+  lostToRename,
   movedLists,
   noticeActionsOf,
   positionCellOf,
   positionListsWithout,
   noticeRowsOf,
+  openNotices,
   readFindingsAnswer,
   rowNotices,
   setCellOf,
@@ -39,20 +49,21 @@ const f = (over: Partial<UpgradeFinding> & Pick<UpgradeFinding, 'class' | 'type'
 });
 
 describe('[#41804] the door answer is read defensively', () => {
-  it('keeps the findings, apps and plan-only list; drops an entry of no known class or type', () => {
+  it('keeps the findings, apps and plan-only list; keeps a class it does not know; drops an entry of no class or no known type', () => {
     const answer = readFindingsAnswer({
       success: true,
       data: {
         findings: [
           { class: 'equal_to_app', type: 'permission_extension', name: 's', package: CRM, cell: 'objects.a.allowRead', value: true, appValue: true, requiresAcknowledgement: false },
           { class: 'made_up', type: 'permission_extension', name: 's', package: CRM },
+          { type: 'permission_extension', name: 's', package: CRM },
           { class: 'equal_to_app', type: 'view', name: 's', package: CRM },
         ],
         apps: [{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }],
         planOnlyVendorAddedSets: [SHOWCASE],
       },
     });
-    expect(answer?.findings).toHaveLength(1);
+    expect(answer?.findings.map((x) => x.class)).toEqual(['equal_to_app', 'made_up']);
     expect(answer?.apps).toEqual([{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }]);
     expect(answer?.planOnlyVendorAddedSets).toEqual([SHOWCASE]);
     expect(readFindingsAnswer({ data: { nothing: true } })).toBeNull();
@@ -185,6 +196,12 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
     expect(say(f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', reason: 'bad json' }))).toContain('（bad json）');
   });
 
+  it('[#44321] a class with no sentence names the setting and claims nothing about it; it offers no action', () => {
+    const made = f({ class: 'made_up', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowDelete' });
+    expect(say(made)).toBe('「销售用户」·「线索 × 删除」');
+    expect(noticeActionsOf(made)).toEqual([]);
+  });
+
   it('[#42617] the three operations the set page does not show have words; a field cell, a scope and an app value read in words', () => {
     const cell = (address: string) =>
       say(f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: address, value: false, appValue: false }));
@@ -245,5 +262,78 @@ describe('[#41804] 「保持」 (ruling 7910347415): a row kept under the instal
     const broken = { ...answer, findings: [...answer.findings, f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user' })] };
     expect(keepsRow(broken, blocks[0]!.row)).toBe(false);
     expect(keepsRow({ ...answer, apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }] }, blocks[0]!.row)).toBe(false);
+  });
+});
+
+describe('[#44321] what a save on the installed version settles: values in force, nothing else', () => {
+  const V = '4.1.0';
+  const apps = [{ package: CRM, customizationPackage: `${CRM}.custom`, version: V }];
+  const answerOf = (findings: UpgradeFinding[]) => ({ apps, planOnlyVendorAddedSets: [], findings });
+  const at = (cls: string, over: Partial<UpgradeFinding> = {}): UpgradeFinding =>
+    f({ class: cls, type: 'permission_extension', name: 'crm_sales_user', cell: 'fields.crm_account.phone.editable', ...over });
+
+  it.each([
+    ['orphan_tightening_lost', true],
+    ['in_force_wider_than_app', false],
+    ['unreadable', true],
+    ['in_force_narrower_than_app', false],
+    ['equal_to_app', false],
+    ['orphan_harmless', true],
+    ['vendor_added_set', false],
+    ['made_up', true],
+  ])('%s: listed on a row stamped with the installed version: %s', (cls, onInstalled) => {
+    const listed = (x: UpgradeFinding) => isOpenNotice(x, answerOf([x]));
+    expect(listed(at(cls, { basedOn: V }))).toBe(onInstalled);
+    expect(listed(at(cls, { basedOn: '4.0.0' }))).toBe(true);
+    expect(listed(at(cls))).toBe(true);
+    // The installed version not known: nothing is settled.
+    const x = at(cls, { basedOn: V });
+    expect(isOpenNotice(x, { ...answerOf([x]), apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }] })).toBe(true);
+    expect(isOpenNotice(x, { ...answerOf([x]), apps: [] })).toBe(true);
+    // Left as it was by the app's upgrades: off the page, whatever the row says.
+    for (const basedOn of [V, '4.0.0', undefined]) expect(listed(at(cls, { unchanged: true, ...(basedOn ? { basedOn } : {}) }))).toBe(false);
+  });
+
+  it('is the server\'s rule (`isOwedAccessAdjustment`), over every class the server has', () => {
+    expect(UPGRADE_NOTICE_CLASSES).toEqual(ACCESS_ADJUSTMENT_CLASSES);
+    for (const cls of [...ACCESS_ADJUSTMENT_CLASSES, 'made_up']) {
+      for (const basedOn of [V, '4.0.0', undefined]) {
+        for (const unchanged of [true, undefined]) {
+          for (const version of [V, undefined]) {
+            const x = at(cls, { ...(basedOn ? { basedOn } : {}), ...(unchanged ? { unchanged } : {}) });
+            const answer = { ...answerOf([x]), apps: [{ package: CRM, customizationPackage: `${CRM}.custom`, ...(version ? { version } : {}) }] };
+            expect([cls, basedOn, unchanged, version, isOpenNotice(x, answer)])
+              .toEqual([cls, basedOn, unchanged, version, isOwedAccessAdjustment(x as AccessAdjustmentStanding, version)]);
+          }
+        }
+      }
+    }
+  });
+
+  it('a renamed field\'s lost tightening stays on the page and in the banner after another cell is saved, without 保持; cleaned, it is gone', () => {
+    const lost = at('orphan_tightening_lost', { basedOn: V, renamedTo: 'crm_account.mobile' });
+    const other = at('in_force_narrower_than_app', { basedOn: V, cell: 'objects.crm_lead.allowCreate' });
+    const saved = answerOf([lost, other]);
+    expect(groupNotices(saved)).toEqual([{ kind: 'attention', findings: [lost] }]);
+    expect(findingsFor(saved, 'permission_extension', 'crm_sales_user')).toEqual([lost]);
+    expect(noticeRowsOf(openNotices(saved)).map((b) => b.findings)).toEqual([[lost]]);
+    expect(keepsRow(saved, { type: 'permission_extension', name: 'crm_sales_user', package: CRM })).toBe(false);
+    const cleaned = answerOf([other]);
+    expect(groupNotices(cleaned)).toEqual([]);
+    expect(findingsFor(cleaned, 'permission_extension', 'crm_sales_user')).toEqual([]);
+  });
+
+  it('a renamed position\'s page still says its tightening was lost when the old row was saved on the installed version', () => {
+    const lost = f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'crm_sales_rep', renamedTo: 'crm_account_rep', basedOn: V });
+    expect(lostToRename(answerOf([lost]), 'crm_account_rep')).toEqual([lost]);
+  });
+
+  it('a class the page does not know is listed last in its group, and the row offers no 保持', () => {
+    const made = at('made_up', { basedOn: '4.0.0', cell: 'objects.crm_lead.allowRead' });
+    const equal = at('equal_to_app', { basedOn: '4.0.0' });
+    const answer = answerOf([made, equal]);
+    expect(groupNotices(answer).flatMap((g) => g.findings)).toEqual([equal, made]);
+    expect(keepsRow(answer, { type: 'permission_extension', name: 'crm_sales_user', package: CRM })).toBe(false);
+    expect(keepsRow(answerOf([equal]), { type: 'permission_extension', name: 'crm_sales_user', package: CRM })).toBe(true);
   });
 });

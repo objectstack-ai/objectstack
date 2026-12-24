@@ -538,7 +538,7 @@ export const fr: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Utilise le point de terminaison /compat : le modèle s’écrit donc provider/model (par ex. openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Remarque : alibaba/qwen* n’est PAS pris en charge par Cloudflare /compat — utilisez le fournisseur DashScope pour Qwen.',
+          description: 'Utilise le point de terminaison /compat : le modèle s’écrit donc provider/model (par ex. openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Remarque : alibaba/qwen* n’est PAS pris en charge par Cloudflare /compat — utilisez le fournisseur DashScope pour Qwen.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -649,7 +649,10 @@ export const fr: PlatformTranslationData = {
           label: 'Longueur max. du titre (caractères)',
           help: 'Plafond strict du titre généré. Tout dépassement est tronqué côté serveur.',
         },
-        temperature: { label: 'Température', help: '0 = déterministe, 2 = très créatif.' },
+        temperature: {
+          label: 'Température',
+          help: '0 = déterministe, 2 = très créatif. L’assistant intégré utilise 0.2 tant que cette valeur n’est pas modifiée. Un agent ou une requête qui a sa propre température la conserve. Certains modèles ignorent ce réglage, surtout ceux qui raisonnent avant de répondre.',
+        },
         max_tokens: { label: 'Jetons de sortie max.', help: 'Plafond strict de jetons générés par réponse.' },
         request_timeout_ms: { label: 'Délai d’expiration de la requête (ms)' },
         trace_enabled: {

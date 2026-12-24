@@ -419,7 +419,7 @@ export function CreateWorkspaceDialog({
               disabled={isSubmitting || !name.trim() || !slug.trim()}
               data-testid="workspace-create-submit"
             >
-              {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('workspace.createButton', { defaultValue: 'Create organization' })}
             </Button>
           </DialogFooter>

@@ -538,7 +538,7 @@ export const ru: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Использует конечную точку /compat, поэтому модель записывается как provider/model (например, openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Примечание: alibaba/qwen* НЕ поддерживается Cloudflare /compat — для Qwen используйте провайдера DashScope.',
+          description: 'Использует конечную точку /compat, поэтому модель записывается как provider/model (например, openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Примечание: alibaba/qwen* НЕ поддерживается Cloudflare /compat — для Qwen используйте провайдера DashScope.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',
@@ -649,7 +649,10 @@ export const ru: PlatformTranslationData = {
           label: 'Макс. длина заголовка (символы)',
           help: 'Жёсткий предел длины созданного заголовка. Всё, что длиннее, обрезается на сервере.',
         },
-        temperature: { label: 'Температура', help: '0 = детерминированно, 2 = очень креативно.' },
+        temperature: {
+          label: 'Температура',
+          help: '0 = детерминированно, 2 = очень креативно. Встроенный ассистент использует 0.2, пока это значение не изменено. Агент или запрос с собственной температурой сохраняет её. Некоторые модели игнорируют эту настройку, в основном те, что рассуждают перед ответом.',
+        },
         max_tokens: { label: 'Макс. токенов вывода', help: 'Жёсткий предел числа токенов в одном ответе.' },
         request_timeout_ms: { label: 'Тайм-аут запроса (мс)' },
         trace_enabled: {

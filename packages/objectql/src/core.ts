@@ -81,6 +81,11 @@ export { platformSystemApi } from './platform-system-api.js';
 // The unit of work a write rides, for rows written together just before it commits.
 export { openUnitOfWrite } from './unit-detach.js';
 export type { OpenUnit } from './unit-detach.js';
+// The stored row and its pre-image of an `after*` dispatch, whatever a hook did
+// to `ctx.result` or `ctx.previous`. Read by the platform's own recorders
+// (plugin-audit); it changes nothing.
+export { storedHookRow } from './hook-stored-row.js';
+export type { StoredHookRow } from './hook-stored-row.js';
 
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()
 // fails (framework#3741). Embedders that boot the engine themselves can catch

@@ -72,6 +72,7 @@ export interface MiddlewareAndContextHost {
   organizationProbeMemo: ObjectQL['organizationProbeMemo'];
   probeInstallOrganizations: ObjectQL['probeInstallOrganizations'];
   resolveEnginePosture: ObjectQL['resolveEnginePosture'];
+  readonly summaryBatchStore: ObjectQL['summaryBatchStore'];
   readonly txStore: ObjectQL['txStore'];
   readonly writeEpoch: ObjectQL['writeEpoch'];
 }
@@ -123,7 +124,7 @@ export class MiddlewareAndContextFacet {
   /**
    * Execute an operation through the middleware chain
    */
-  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
+  static async executeWithMiddleware(this: Pick<MiddlewareAndContextHost, 'facade' | 'middlewares' | 'summaryBatchStore' | 'txStore' | 'writeEpoch'>, ctx: OperationContext, executor: () => Promise<any>): Promise<any> {
     // [#11968] Advance the write epoch FIRST — ahead of every middleware, and
     // so ahead of any `isSystem` bypass one of them applies. The writes most
     // likely to change what a caller may see are system ones: the platform
@@ -153,7 +154,9 @@ export class MiddlewareAndContextFacet {
         await mw.fn(ctx, next);
       } else {
         try {
-          ctx.result = await executor();
+          // [#44239] Inside a roll-up batch scope, what is pending may have to run first.
+          const batch = this.summaryBatchStore.getStore();
+          ctx.result = await (batch && !batch.closed ? batch.around(ctx, executor) : executor());
         } catch (e) {
           // [#21274] The engine BOUNDARY for every operation this seam runs
           // (find, findOne, count, aggregate, insert, update, delete): a driver

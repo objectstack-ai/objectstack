@@ -108,7 +108,7 @@ const BASE = {
   tabsTrigger: grab(`${UI}/tabs.tsx`, /"(inline-flex items-center justify-center whitespace-nowrap rounded-sm[^"]+)"/, ['px-3']),
   tableBox: grab(`${UI}/table.tsx`, /<div className=\{cn\("(relative w-full overflow-auto)"/, ['overflow-auto']),
   table: grab(`${UI}/table.tsx`, /cn\("(w-full caption-bottom text-sm)"/, ['w-full']),
-  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-left align-middle[^"]+)"/, ['px-4']),
+  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-start align-middle[^"]+)"/, ['px-4']),
   td: grab(`${UI}/table.tsx`, /cn\("(p-4 align-middle[^"]+)"/, ['p-4']),
   sheet: grab(`${UI}/sheet.tsx`, /const sheetVariants = cva\(\s*"([^"]+)"/, ['fixed']),
   sheetRight: grab(`${UI}/sheet.tsx`, /right:\s*"([^"]+)"/, ['w-3/4']),

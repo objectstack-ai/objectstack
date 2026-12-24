@@ -49,6 +49,8 @@ import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { flowSlotView } from '../flow-slot-view.js';
 import { AUTOMATION_RUN_OBJECT } from './automation.js';
 
 /** The run as the engine records it (`buildRunTrigger`): started by `u1`. */
@@ -93,6 +95,8 @@ interface Options {
     delegation?: unknown;
     /** [ADR-0093 D8.1] What `suspendedRunOrganization` answers, an `Error` to throw; omitted, the service has no such member. */
     organization?: unknown;
+    /** The posture the `tenancy` service answers; omitted, there is no such service. */
+    posture?: string;
 }
 
 /**
@@ -133,7 +137,7 @@ function makeDispatcher(
         };
     }
 
-    const services: Record<string, unknown> = { automation };
+    const services: Record<string, unknown> = { automation, ...(options.posture ? { tenancy: { posture: options.posture } } : {}) };
     if (security === 'partial') {
         services.security = { getReadableFields: async () => undefined };
     } else if (security !== 'absent') {
@@ -539,6 +543,14 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         }
     }
 
+    it('a run whose organization cannot be read: the refusal\'s cause is in the log, and not in the answer', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { resumed } = await answers('granting', new Error('store down'), () => starter(['org_a']));
+        expect(textOf(resumed)).not.toContain('store down');
+        expect(warn.mock.calls.filter(([, meta]) => (meta as { error?: string } | undefined)?.error === 'store down')).toHaveLength(2);
+        warn.mockRestore();
+    });
+
     for (const [who, organization, ctx] of [
         ['a current member who started it', IN_A, () => starter(['org_b', 'org_a'])],
         ['a member of some organization, on a run that names none', OF_NONE, () => starter(['org_b'])],
@@ -552,12 +564,67 @@ describe('[ADR-0093 D8.1] who continues a paused run of an organization, or read
         });
     }
 
+    describe('the grant reaches the runs of the organization it is resolved for', () => {
+        /** `userId`, a member of both organizations and active in `tenantId`. */
+        const inBoth = (userId: string, tenantId: string) => (): HttpProtocolContext =>
+            ({ request: {}, executionContext: { userId, positions: [], tenantId, accessible_org_ids: ['org_a', 'org_b'] } } as unknown as HttpProtocolContext);
+        const under = async (posture: string, security: 'granting' | 'refusing', organization: unknown, ctx: () => HttpProtocolContext) => {
+            const h = () => makeDispatcher(security, { organization, posture });
+            const screen = await h().dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, ctx(), undefined);
+            const write = h();
+            const resumed = await resumeAs(write, ctx());
+            expect(write.resume).toHaveBeenCalledTimes(statusOf(resumed.response) === 200 ? 1 : 0);
+            return [statusOf(screen.response), statusOf(resumed.response)];
+        };
+
+        it.each([
+            ['isolated', IN_A, 'org_a', 200],
+            ['isolated', IN_A, 'org_b', 403],
+            ['isolated', OF_NONE, 'org_a', 403],
+            ['single', IN_A, 'org_b', 200],
+            ['single', OF_NONE, 'org_b', 200],
+        ] as const)('%s, a run of %j, a grant holder active in %s: %d at both doors', async (posture, organization, active, status) => {
+            expect(await under(posture, 'granting', organization, inBoth('u2', active))).toEqual([status, status]);
+        });
+
+        it('the starter needs the membership alone, whichever organization is active and with no grant', async () => {
+            for (const active of ['org_a', 'org_b']) {
+                for (const security of ['refusing', 'granting'] as const) {
+                    expect(await under('isolated', security, IN_A, inBoth('u1', active))).toEqual([200, 200]);
+                }
+            }
+        });
+
+        it('an id no paused run answers to keeps the engine\'s own answer for a grant holder', async () => {
+            const h = makeDispatcher('granting', { organization: null, posture: 'isolated', run: null });
+            await resumeAs(h, inBoth('u2', 'org_b')());
+            expect(h.resume).toHaveBeenCalledTimes(1);
+        });
+    });
+
     it('a service that cannot say a run\'s organization: nobody the rule bounds is admitted; the system and a platform administrator are', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         for (const memberOf of [['org_a'], []]) {
+            warn.mockClear();
             const h = makeDispatcher('granting');
             expect(statusOf((await resumeAs(h, starter(memberOf))).response)).toBe(403);
             expect(h.resume).not.toHaveBeenCalled();
+            const screen = await h.dispatcher.handleAutomation(SCREEN_PATH, 'GET', undefined, starter(memberOf), undefined);
+            expect([codeOf(screen.response), statusOf(screen.response)]).toEqual(['PERMISSION_DENIED', 403]);
+            // The log names the missing member, once for the service and not once per request.
+            const named = warn.mock.calls.filter(([message]) => String(message).includes('does not implement suspendedRunOrganization'));
+            expect(named).toHaveLength(1);
         }
+        // An addressed flow asks through a view built per request: still once for the service behind them.
+        warn.mockClear();
+        const service = { executeSlot: vi.fn(), getFlowSlot: vi.fn(), toggleFlowSlot: vi.fn(), flowSlotKey: vi.fn() };
+        for (let i = 0; i < 2; i++) {
+            const view = flowSlotView(service, 'com.example.a', 'ask');
+            expect(view).toBeDefined();
+            expect(await admitsPausedRunOrganization(view, 'run_1', starter(['org_a']).executionContext)).toBe(false);
+        }
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
         for (const ctx of [SYSTEM_CTX(), starter([], { posture: 'PLATFORM_ADMIN' })]) {
             expect(statusOf((await resumeAs(makeDispatcher('refusing'), ctx)).response)).toBe(200);
         }

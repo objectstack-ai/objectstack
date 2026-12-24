@@ -9,8 +9,8 @@
  * file pins that each door hands it such a context, so that "not judged" is
  * left to a context built in process:
  *
- *  - the doors are read off the two route ledgers, so a new approvals, inbox,
- *    resume or screen route is red here until it has a row;
+ *  - the doors are read off the two route ledgers, so a new approvals, inbox
+ *    or run route is red here until it has a row;
  *  - the approvals and inbox doors are read at the service: every person
  *    context they hand over carries the set;
  *  - the run doors and the MCP tools take the context themselves, so they are
@@ -19,7 +19,10 @@
  *
  * Each is asked with every credential the door admits: a session, an API key
  * bound to the organization, an API key bound to none, and at MCP an agent's
- * OAuth token. The rule itself, by posture and by standing, is
+ * OAuth token. Two callers who are not that member come beside them: an
+ * administrator's session impersonating the member, judged as the member, and
+ * an AI service account's key, judged by the account's own membership. The rule
+ * itself, by posture and by standing, is
  * `approval-organization-membership.dogfood.test.ts`.
  */
 
@@ -85,6 +88,8 @@ const everyone = PermissionSetSchema.parse({
   objects: {
     [SHEET]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
     sys_approval_request: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+    // The grant the run reads ask first; who holds it is still judged by their memberships.
+    sys_automation_run: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
   },
 });
 
@@ -127,17 +132,35 @@ const RUN_DOORS: Record<string, (run: string) => string> = {
   'POST /automation/:ns/:name/runs/:runId/resume': (run) => `/automation/omd/${SCREEN}/runs/${run}/resume`,
 };
 
+/** The doors that serve a flow's runs, asked for the run list or for one run. */
+const RUN_READ_DOORS: Record<string, (run: string) => string> = {
+  'GET /automation/:name/runs': () => `/automation/${SCREEN}/runs`,
+  'GET /automation/:ns/:name/runs': () => `/automation/omd/${SCREEN}/runs`,
+  'GET /automation/:name/runs/:runId': (run) => `/automation/${SCREEN}/runs/${run}`,
+  'GET /automation/:ns/:name/runs/:runId': (run) => `/automation/omd/${SCREEN}/runs/${run}`,
+};
+/** The doors that end or repair a run: the platform operator's alone, member or not. */
+const RUN_OPERATOR_DOORS: Record<string, (run: string) => string> = {
+  'POST /automation/:name/runs/:runId/cancel': (run) => `/automation/${SCREEN}/runs/${run}/cancel`,
+  'POST /automation/:ns/:name/runs/:runId/cancel': (run) => `/automation/omd/${SCREEN}/runs/${run}/cancel`,
+  'POST /automation/:name/runs/:runId/restore-suspension': (run) => `/automation/${SCREEN}/runs/${run}/restore-suspension`,
+  'POST /automation/:ns/:name/runs/:runId/restore-suspension': (run) => `/automation/omd/${SCREEN}/runs/${run}/restore-suspension`,
+};
+
 /** A caller: the headers of one credential of the one member. */
-type Credential = 'session' | 'key of the organization' | 'key of no organization' | 'agent';
-const HTTP_CREDENTIALS = ['session', 'key of the organization', 'key of no organization'] as const;
+type Credential = 'session' | 'impersonated session' | 'key of the organization' | 'key of no organization' | 'agent' | 'service account';
+const HTTP_CREDENTIALS = ['session', 'impersonated session', 'key of the organization', 'key of no organization'] as const;
 
 describe('every HTTP and MCP door of approvals, runs and notices judges its caller\'s memberships', () => {
   let stack: VerifyStack;
   let ql: any;
   let priorOidc: string | undefined;
+  let priorScim: string | undefined;
   let userId = '';
   let organizationId = '';
   let held: Held;
+  /** Whose contexts are recorded: the member's, and the service account's once it exists. */
+  const people = new Set<string>();
   const headers = {} as Record<Credential, Record<string, string>>;
   /** Every person context handed to the approvals service, and every inbox read, since the last {@link clear}. */
   const handed: Array<{ method: string; context: Row }> = [];
@@ -167,6 +190,13 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     return { status: res.status, served: res.status === 200 && !rpc.error && rpc.result?.isError !== true, body, text };
   };
   const signIn = async () => stack.signIn(MEMBER.email, MEMBER.password);
+  /** The administrator's session on the member, signed in for it: starting one ends the administrator's own. */
+  const impersonate = async () => {
+    const started = await stack.apiAs(await stack.signIn(), 'POST', '/auth/admin/impersonate-user', { userId });
+    const text = await started.text();
+    expect(started.status, text).toBe(200);
+    return String(JSON.parse(text).session.token);
+  };
   const mintKey = async (token: string) => {
     const res = await stack.apiAs(token, 'POST', '/keys', { name: `omd-${randomBytes(3).toString('hex')}` });
     const text = await res.text();
@@ -234,6 +264,9 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
   beforeAll(async () => {
     priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
     process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    // Impersonation is the auth service's admin plugin, which this turns on.
+    priorScim = process.env.OS_SCIM_ENABLED;
+    process.env.OS_SCIM_ENABLED = 'true';
     stack = await bootStack(app as never, {
       automation: true,
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, everyone], fallbackPermissionSet: everyone.name }),
@@ -243,6 +276,7 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     await stack.signIn();
     await stack.signUp(MEMBER.email, MEMBER.password, 'Member');
     userId = String((await ql.findOne('sys_user', { where: { email: MEMBER.email }, ...SYS })).id);
+    people.add(userId);
     organizationId = String((await ql.find('sys_organization', { where: { slug: 'default' }, ...SYS }))[0].id);
     for (let i = 0; i < 60 && !(await ql.findOne('sys_member', { where: { user_id: userId }, ...SYS })); i++) {
       await new Promise((r) => setTimeout(r, 250));
@@ -255,6 +289,7 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     const unbound = await mintKey(free);
     expect([bound.active_organization_id ?? null, unbound.active_organization_id ?? null]).toEqual([organizationId, null]);
     headers.session = { authorization: `Bearer ${await signIn()}` };
+    headers['impersonated session'] = { authorization: `Bearer ${await impersonate()}` };
     headers['key of the organization'] = { 'x-api-key': String(bound.key) };
     headers['key of no organization'] = { 'x-api-key': String(unbound.key) };
     headers.agent = { authorization: `Bearer ${await mintAgentToken()}` };
@@ -268,7 +303,7 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
         const original = approvals[method];
         approvals[method] = function record(...args: any[]) {
           for (const arg of args) {
-            if (arg && typeof arg === 'object' && arg.userId === userId && Array.isArray(arg.permissions)) handed.push({ method, context: arg });
+            if (arg && typeof arg === 'object' && people.has(arg.userId) && Array.isArray(arg.permissions)) handed.push({ method, context: arg });
           }
           return original.apply(this, args);
         };
@@ -287,19 +322,23 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     await stack?.stop?.();
     if (priorOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED;
     else process.env.OS_OIDC_PROVIDER_ENABLED = priorOidc;
+    if (priorScim === undefined) delete process.env.OS_SCIM_ENABLED;
+    else process.env.OS_SCIM_ENABLED = priorScim;
   });
 
-  it('the rows below are the ledgers\' own: every approvals, inbox, resume and screen route', () => {
+  it('the rows below are the ledgers\' own: every approvals and inbox route, and every route of a run', () => {
     const rest = REST_ROUTE_LEDGER.filter((row) => row.family === 'approvals' || row.route.endsWith('/:object/:id/page')).map((row) => row.route);
     expect(Object.keys(APPROVALS_DOORS).sort()).toEqual([...rest].sort());
     // A row the ledger records as unserved (`server-only`) answers no caller.
     const inbox = ROUTE_LEDGER.filter((row) => row.domain === '/notifications' && row.disposition === 'sdk' && !OWN_ROWS_DOORS.test(row.route));
     expect(inbox.map((row) => row.route)).toEqual(INBOX_DOORS);
-    const runs = ROUTE_LEDGER.filter((row) => row.domain === '/automation' && /\/runs\/:runId\/(resume|screen)$/.test(row.route));
-    expect(Object.keys(RUN_DOORS).sort()).toEqual(runs.map((row) => row.route).sort());
+    // Every route that names runs, in either ledger, is one of the three kinds.
+    const runs = [...ROUTE_LEDGER, ...REST_ROUTE_LEDGER].map((row) => row.route).filter((route) => /\/automation\/.*\/runs(\/|$)/.test(route));
+    expect(Object.keys({ ...RUN_DOORS, ...RUN_READ_DOORS, ...RUN_OPERATOR_DOORS }).sort()).toEqual(runs.sort());
   });
 
-  it.each(HTTP_CREDENTIALS)('approvals and inbox doors, with a %s: every person context carries the membership set', async (as) => {
+  /** Every approvals and inbox door, asked with `as`: `person` is who they hand over, with the one membership. */
+  const eachDoorHandsOver = async (as: Credential, person: string) => {
     for (const [route, ask] of Object.entries(APPROVALS_DOORS)) {
       clear();
       const [path, body] = ask(held);
@@ -307,15 +346,50 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
       expect(answer.status, `${route}: ${answer.text}`).not.toBe(401);
       expect(handed.length, `${route} asked the approvals service for the person: ${answer.status} ${answer.text}`).toBeGreaterThan(0);
       for (const { method, context } of handed) {
-        expect(context.accessible_org_ids, `${route} at ${method}`).toEqual([organizationId]);
+        expect([context.userId, context.accessible_org_ids], `${route} at ${method}`).toEqual([person, [organizationId]]);
       }
     }
     clear();
     expect((await http(as, 'GET', '/notifications')).status).toBe(200);
     expect(inboxReads).toHaveLength(1);
-    expect(inboxReads[0]).toMatchObject({ recipient: userId, organizations: [organizationId] });
+    expect(inboxReads[0]).toMatchObject({ recipient: person, organizations: [organizationId] });
     held = await openRequest(`after the ${as}`);
+  };
+  it.each(HTTP_CREDENTIALS)('approvals and inbox doors, with the %s: every person context carries the membership set', async (as) => {
+    await eachDoorHandsOver(as, userId);
   });
+
+  it('an AI service account is judged by its own membership: served while it holds one, and not by its owner\'s once it has ended', async () => {
+    const adminToken = await stack.signIn();
+    const asAdmin = async (path: string, body: Row) => {
+      const res = await stack.apiAs(adminToken, 'POST', path, body);
+      const text = await res.text();
+      expect(res.status, `${path}: ${text}`).toBe(201);
+      return JSON.parse(text).data as Row;
+    };
+    const account = String((await asAdmin('/auth/service-account/register', { name: 'omd bot', ownerId: userId })).userId);
+    people.add(account);
+    headers['service account'] = { 'x-api-key': String((await asAdmin('/auth/service-account/create-key', { userId: account, name: 'omd' })).key) };
+    await eachDoorHandsOver('service account', account);
+
+    // Its own membership ends; the member who owns it stays one.
+    await ql.delete('sys_member', { where: { user_id: account, organization_id: organizationId }, multi: true, ...SYS });
+    for (const path of [`/approvals/requests/${held.request}`, '/approvals/requests', '/notifications']) {
+      clear();
+      const refused = await http('service account', 'GET', path);
+      expect([401, 403], `${path}: ${refused.text}`).toContain(refused.status);
+      expect([handed.length, inboxReads.length], path).toEqual([0, 0]);
+      expect((await http('session', 'GET', path)).status, path).toBe(200);
+    }
+  });
+
+  /** What a run read door serves `as` of `run`: its id where the answer carries it. */
+  const servedRun = async (as: Credential, route: string, run: string): Promise<{ status: number; id: string | null; text: string }> => {
+    const answer = await http(as, 'GET', RUN_READ_DOORS[route](run));
+    const data = answer.body?.data;
+    const own = Array.isArray(data?.runs) ? data.runs.find((row: Row) => row.id === run) : data;
+    return { status: answer.status, id: own?.id ?? null, text: answer.text };
+  };
 
   it('run doors and MCP tools, with every credential: served to a member, refused once the membership has ended', async () => {
     const credentials: Credential[] = [...HTTP_CREDENTIALS, 'agent'];
@@ -333,6 +407,15 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
         expect((await tool(as, 'resume_run', { runId: await startRun(as), values: { comment: 'go' } })).served, as).toBe(true);
       }
       runs[as] = await startRun(as);
+      if (as === 'agent') continue;
+      for (const route of Object.keys(RUN_READ_DOORS)) {
+        const { status, id, text } = await servedRun(as, route, runs[as]);
+        expect([status, id], `${as} ${route}: ${text}`).toEqual([200, runs[as]]);
+      }
+      for (const [route, path] of Object.entries(RUN_OPERATOR_DOORS)) {
+        const answer = await http(as, 'POST', path(runs[as]));
+        expect([answer.status, answer.body?.error?.code], `${as} ${route}: ${answer.text}`).toEqual([403, 'PERMISSION_DENIED']);
+      }
     }
 
     // They join another organization, so their person and the key of no
@@ -344,6 +427,7 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     // The membership's end ends the agent's connection made in it, so the person
     // comes back: they sign in, and consent to their agent, again.
     headers.session = { authorization: `Bearer ${await signIn()}` };
+    headers['impersonated session'] = { authorization: `Bearer ${await impersonate()}` };
     headers.agent = { authorization: `Bearer ${await mintAgentToken()}` };
     const automation: any = await stack.kernel.getServiceAsync('automation');
     for (const as of credentials) {
@@ -354,6 +438,15 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
           expect(answer.status, `${as} ${route}: ${answer.text}`).toBe(403);
           // The key of the organization ended with the membership; every other credential is judged by it.
           expect(answer.body?.error?.code, `${as} ${route}`).toBe(as === 'key of the organization' ? 'API_KEY_REVOKED' : 'PERMISSION_DENIED');
+        }
+        for (const route of Object.keys(RUN_READ_DOORS)) {
+          const { status, id, text } = await servedRun(as, route, runs[as]);
+          expect(id, `${as} ${route}: ${text}`).toBeNull();
+          if (as === 'key of the organization') { expect(status, route).toBe(403); continue; }
+          // The list is served and holds none of the organization's; a run is not found, as an unknown id.
+          expect(status, `${as} ${route}: ${text}`).toBe(route.endsWith('/runs') ? 200 : 404);
+          const unknown = await servedRun(as, route, 'run_unknown');
+          expect(text, `${as} ${route}`).toBe(unknown.text);
         }
       }
       const resumed = await tool(as, 'resume_run', { runId: runs[as], values: { comment: 'go' } });

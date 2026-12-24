@@ -15,7 +15,6 @@ import {
   DropdownMenuTrigger,
   useReportDrawnHeaderActions,
   useReportListSelection,
-  type RecordHeaderDrawnAction,
   type RecordHeaderDrawnActions,
 } from '@object-ui/components';
 import { Edit, MoreHorizontal, Trash2, X } from 'lucide-react';
@@ -36,6 +35,7 @@ import {
   BulkActionButton,
   CHANGE_OWNER_BULK_ACTION,
   orderSelectionMenuItems,
+  useBulkActionDisabled,
   useBulkActionItems,
   type OrderedBulkItem,
 } from './BulkActionBar';
@@ -212,10 +212,36 @@ const ReportBuiltinAction: React.FC<ReportProps<'edit' | 'delete'> & { label: st
 };
 
 /** A legacy name or Change Owner: no predicate, so never off. */
-const ReportPlainAction: React.FC<{ id: string; label: string; run: () => void; sink: RecordHeaderDrawnActions; order: number }> = ({
-  id, label, run, sink, order,
+const ReportPlainAction: React.FC<{
+  id: string; label: string; destructive?: boolean; run: () => void; sink: RecordHeaderDrawnActions; order: number;
+}> = ({
+  id, label, destructive, run, sink, order,
 }) => {
-  useReportDrawnHeaderActions(sink, [{ key: id, label, disabled: false, run }], order);
+  useReportDrawnHeaderActions(sink, [{
+    key: id, label, disabled: false, run, ...(destructive === undefined ? {} : { destructive, icon: destructive ? DELETE_ICON : undefined }),
+  }], order);
+  return null;
+};
+
+/** One rich bulk action of a selection, off where its button is off (objectstack#44500). */
+const ReportBulkAction: React.FC<{
+  entry: Extract<OrderedBulkItem, { kind: 'def' }>;
+  selectedRows: any[];
+  objectFields?: unknown;
+  onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
+  sink: RecordHeaderDrawnActions;
+  order: number;
+}> = ({ entry: { key, def, destructive }, selectedRows, objectFields, onActionDef, sink, order }) => {
+  const { isDisabled, disabledReason } = useBulkActionDisabled(def, selectedRows, objectFields);
+  useReportDrawnHeaderActions(sink, [{
+    key,
+    label: def.label ?? formatActionLabel(def.name),
+    icon: def.icon || (destructive ? DELETE_ICON : undefined),
+    destructive,
+    disabled: isDisabled,
+    disabledReason: disabledReason?.text,
+    run: () => { if (!isDisabled) onActionDef?.(def, selectedRows); },
+  }], order);
   return null;
 };
 
@@ -395,31 +421,40 @@ const BulkActions: React.FC<{
     ? planPinnedEntries(ordered, pinned, SELECTION_EXPOSED_ACTIONS).exposed.length
     : Math.min(ordered.length, SELECTION_EXPOSED_ACTIONS);
   React.useLayoutEffect(() => onCount(chosenCount), [chosenCount, onCount]);
-  useReportDrawnHeaderActions(
-    sink,
-    [...exposed, ...rest].map((entry): RecordHeaderDrawnAction => ({
-      key: entry.key,
-      label: entry.kind === 'def' ? entry.def.label ?? formatActionLabel(entry.def.name) : entry.legacy.label,
-      icon: (entry.kind === 'def' && entry.def.icon) || (entry.destructive ? DELETE_ICON : undefined),
-      destructive: entry.destructive,
-      disabled: false,
-      run: () => {
-        if (entry.kind === 'def') onActionDef?.(entry.def, selectedRows);
-        else onAction?.(entry.legacy.name, selectedRows);
-      },
-    })),
-    0,
-  );
   if (ordered.length === 0) return null;
   return (
     <>
       <Divider />
+      {sink && [...exposed, ...rest].map((entry, order) =>
+        entry.kind === 'def' ? (
+          <ReportBulkAction
+            key={entry.key}
+            entry={entry}
+            selectedRows={selectedRows}
+            objectFields={objectFields}
+            onActionDef={onActionDef}
+            sink={sink}
+            order={order}
+          />
+        ) : (
+          <ReportPlainAction
+            key={entry.key}
+            id={entry.key}
+            label={entry.legacy.label}
+            destructive={entry.destructive}
+            run={() => onAction?.(entry.legacy.name, selectedRows)}
+            sink={sink}
+            order={order}
+          />
+        ),
+      )}
       {exposed.map((entry) =>
         entry.kind === 'def' ? (
           <BulkActionButton
             key={entry.key}
             def={entry.def}
             selectedRows={selectedRows}
+            objectFields={objectFields}
             onActionDef={onActionDef}
           />
         ) : (
@@ -441,6 +476,7 @@ const BulkActions: React.FC<{
           <SelectionActionMenuEntries
             entries={rest}
             selectedRows={selectedRows}
+            objectFields={objectFields}
             onAction={onAction}
             onActionDef={onActionDef}
           />
