@@ -4118,7 +4118,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.interfaces.newDataset.object': '对象',
   'engine.studio.interfaces.newDataset.needsObject': '请选择这个数据集读取的对象。',
   'engine.studio.interfaces.newDataset.groupBy': '分组',
-  'engine.studio.interfaces.newDataset.groupByHint': '图表为这些字段的每个取值各画一根柱或一块扇区。',
+  'engine.studio.interfaces.newDataset.groupByHint': '图表为这些字段的每个取值各画一根柱或一块扇区。日期按月分组。',
   'engine.studio.interfaces.newDataset.totals': '合计',
   'engine.studio.interfaces.newDataset.totalsHint': '此处勾选的每个数字字段都会求和。每个数据集也都会统计记录数。',
   'engine.studio.interfaces.newDataset.noFields': '这个对象还没有可分组或合计的字段。数据集将统计它的记录数。',
