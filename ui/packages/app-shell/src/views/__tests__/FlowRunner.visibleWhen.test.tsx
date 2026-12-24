@@ -18,6 +18,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FlowRunner, type ScreenFlowState } from '../FlowRunner';
+// Pays this lazy first load at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 
 /** HotCRM's `lead_conversion` screen, verbatim in shape. */
 const CONVERSION: ScreenFlowState = {
