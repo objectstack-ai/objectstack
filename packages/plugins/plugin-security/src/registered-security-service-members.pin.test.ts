@@ -75,6 +75,7 @@ const DECLARED_MEMBERS = {
   describePermissionSetUsage: 'optional',
   canExport: 'required',
   canReadObject: 'optional',
+  canWriteObject: 'optional',
   hasWriteBypass: 'required',
   resolveWriteScope: 'required',
   describeDelegationNarrowing: 'optional',
@@ -99,19 +100,9 @@ const DECLARED_MEMBERS = {
  * contract — plugin-internal, no caller outside this package — each with the
  * reason. An entry here is a decision that a member stays off the contract; a
  * member another package calls is a contract, and belongs on
- * `ISecurityService` instead — except where a published contract places it
- * off `ISecurityService`, and the entry cites that contract. One such entry:
- * `canWriteObject`, which the `IAutomationService.dryRun` contract's
- * `FlowDryRunWritePermission` text names a method of this plugin's service
- * and not of `ISecurityService`.
+ * `ISecurityService` instead. Empty is the intended steady state.
  */
-const SERVED_NOT_DECLARED: Readonly<Record<string, string>> = {
-  canWriteObject:
-    'the object-level write check a flow dry run asks (`@objectstack/service-automation`). The ' +
-    '`IAutomationService.dryRun` contract (`FlowDryRunWritePermission`, packages/spec/src/contracts/' +
-    'automation-service.ts) names it a method of this plugin\'s service and NOT of ISecurityService, so a ' +
-    'kernel without this plugin has none and every write step answers `not_judged`',
-};
+const SERVED_NOT_DECLARED: Readonly<Record<string, string>> = {};
 
 /**
  * OPTIONAL members this plugin must SERVE, each with the reason its absence is
@@ -126,6 +117,10 @@ const MUST_SERVE_OPTIONAL: Readonly<Partial<Record<keyof ISecurityService, strin
     'the sys_attachment and sys_comment parent gates read its absence as "no master-detail check composed" ' +
     'and ADMIT on a controlled_by_parent parent; this plugin runs that check on every by-id write, so it ' +
     'must serve it, or those gates write past the master the record\'s own update is refused by',
+  canWriteObject:
+    'the comment-thread resolution door (`@objectstack/plugin-audit`) reads its absence as "no posting gate" ' +
+    'and ADMITS, so a member who may read comments but not post one could resolve and reopen threads; a flow ' +
+    'dry run (`@objectstack/service-automation`) would answer `not_judged` for every simulated write',
 };
 
 /**
@@ -219,9 +214,9 @@ describe('the registered `security` service serves only what ISecurityService de
     }
   });
 
-  it('the extension member is served with the signature the contract declares (compile-time)', () => {
-    // The `Object.assign` half is not typed against the contract, so this
-    // witness is: the contract's member type, implemented by delegating to
+  it('the extension members are served with the signatures the contract declares (compile-time)', () => {
+    // The `Object.assign` half is not typed against the contract, so these
+    // witnesses are: the contract's member type, implemented by delegating to
     // the function the registered member delegates to. A
     // parameter the contract hands over that the implementation cannot take,
     // or a result the implementation returns that the contract does not
@@ -235,5 +230,9 @@ describe('the registered `security` service serves only what ISecurityService de
       return { name: admitted.set.name, joined: admitted.joined };
     };
     expect(typeof contributeSet).toBe('function');
+
+    const canWrite: NonNullable<ISecurityService['canWriteObject']> = (object, operation, context, data) =>
+      new SecurityPlugin().canWriteObject(object, operation, context, data);
+    expect(typeof canWrite).toBe('function');
   });
 });

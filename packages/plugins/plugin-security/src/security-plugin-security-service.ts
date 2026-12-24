@@ -454,10 +454,11 @@ export function registerSecurityService(
     const registeredSecurityService = Object.assign(securityService, {
       getMetadataReadableFields: (object: string, context?: any) =>
         this.getMetadataReadableFields(object, context),
-      // [#33661] The object-level write check (insert or update) a flow dry
-      // run asks for each simulated write (`IAutomationService.dryRun`,
-      // "canWriteObject is a method of plugin-security's service"). The same
-      // method the engine's write-gate probe calls; ⛔ not a second decision.
+      // [#33661] The object-level write check (insert or update), declared as
+      // the optional `ISecurityService.canWriteObject`: a flow dry run asks it
+      // for each simulated write, and plugin-audit's thread resolution door
+      // asks it as its posting gate. The same method the engine's write-gate
+      // probe calls; ⛔ not a second decision.
       canWriteObject: (object: string, operation: 'insert' | 'update', context?: any, data?: unknown) =>
         this.canWriteObject(object, operation, context, data),
       // [#21729] The ownership-floor alternate seam — how a plugin that
