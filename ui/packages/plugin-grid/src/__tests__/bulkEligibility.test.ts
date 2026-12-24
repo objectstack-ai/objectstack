@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { hasDeclaredVisibilityGate } from '@object-ui/components';
-import { partitionBulkRows, hasVisibilityGate } from '../bulkEligibility';
+import { disabledReadsRecord, partitionBulkRows, hasVisibilityGate } from '../bulkEligibility';
 
 const ROWS = [
   { id: 'r1', done: false, owner: 'u1' },
@@ -209,5 +209,23 @@ describe('partitionBulkRows', () => {
       expect(real.eligible.map(r => r.id)).toEqual(['r1', 'r3']);
       expect(real.skipped).toBe(1);
     });
+  });
+});
+
+describe('disabledReadsRecord (objectstack#44500)', () => {
+  it.each([
+    ['record.done == true', true],
+    ['has(record.done) && record.done', true],
+    ["record['done'] == true", true],
+    ['!data.done', true],
+    [{ dialect: 'cel', source: 'record.done' }, true],
+    ['features.frozen', false],
+    ['ctx.record.done', false],
+    ["ctx.kind == 'record'", false],
+    [true, false],
+    ['', false],
+    [undefined, false],
+  ])('%j: %s', (disabled, expected) => {
+    expect(disabledReadsRecord({ disabled })).toBe(expected);
   });
 });

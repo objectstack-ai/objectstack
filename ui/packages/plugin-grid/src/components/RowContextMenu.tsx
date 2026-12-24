@@ -8,10 +8,12 @@
 
 import React from 'react';
 import {
+  DisabledReasonMenuLabel,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   LazyIcon,
+  menuItemReasonAria,
   toKebabIconName,
 } from '@object-ui/components';
 import { ClipboardPaste, Copy, Eraser, ExternalLink, History, PanelRightOpen, Trash2, X } from 'lucide-react';
@@ -23,7 +25,7 @@ import {
   useRowActionPlan,
   type RowActionMenuProps,
 } from './RowActionMenu';
-import { orderSelectionMenuItems, useBulkActionItems, type OrderedBulkItem } from './BulkActionBar';
+import { orderSelectionMenuItems, useBulkActionDisabled, useBulkActionItems, type OrderedBulkItem } from './BulkActionBar';
 import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '../bulkSelectAllMatchingCap';
 
 /**
@@ -157,6 +159,34 @@ export const RowContextMenuItems: React.FC<{
   );
 };
 
+/** One rich bulk action as a menu item, off where its button is off (objectstack#44500). */
+const SelectionDefMenuItem: React.FC<{
+  def: BulkActionDef;
+  destructive: boolean;
+  selectedRows: any[];
+  objectFields?: unknown;
+  onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
+}> = ({ def, destructive, selectedRows, objectFields, onActionDef }) => {
+  const { isDisabled, disabledReason } = useBulkActionDisabled(def, selectedRows, objectFields);
+  const label = def.label ?? formatActionLabel(def.name);
+  return (
+    <DropdownMenuItem
+      disabled={isDisabled}
+      onClick={() => { if (!isDisabled) onActionDef?.(def, selectedRows); }}
+      data-testid={`row-context-bulk-${def.name}`}
+      {...menuItemReasonAria(disabledReason)}
+      className={destructive ? 'text-destructive focus:text-destructive' : undefined}
+    >
+      {def.icon ? (
+        <LazyIcon name={toKebabIconName(def.icon)} className="mr-2 h-4 w-4" />
+      ) : destructive ? (
+        <Trash2 className="mr-2 h-4 w-4" />
+      ) : null}
+      {disabledReason ? <DisabledReasonMenuLabel reason={disabledReason}>{label}</DisabledReasonMenuLabel> : label}
+    </DropdownMenuItem>
+  );
+};
+
 /**
  * A selection's actions as menu items, in {@link orderSelectionMenuItems}'s
  * order (objectstack#35554): the destructive entries close the list, after a
@@ -166,9 +196,10 @@ export const RowContextMenuItems: React.FC<{
 export const SelectionActionMenuEntries: React.FC<{
   entries: OrderedBulkItem[];
   selectedRows: any[];
+  objectFields?: unknown;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
-}> = ({ entries, selectedRows, onAction, onActionDef }) => (
+}> = ({ entries, selectedRows, objectFields, onAction, onActionDef }) => (
   <>
     {entries.map((entry, index) => (
       <React.Fragment key={entry.key}>
@@ -176,18 +207,13 @@ export const SelectionActionMenuEntries: React.FC<{
           <DropdownMenuSeparator data-testid="row-context-destructive-separator" />
         )}
         {entry.kind === 'def' ? (
-          <DropdownMenuItem
-            onClick={() => onActionDef?.(entry.def, selectedRows)}
-            data-testid={`row-context-bulk-${entry.def.name}`}
-            className={entry.destructive ? 'text-destructive focus:text-destructive' : undefined}
-          >
-            {entry.def.icon ? (
-              <LazyIcon name={toKebabIconName(entry.def.icon)} className="mr-2 h-4 w-4" />
-            ) : entry.destructive ? (
-              <Trash2 className="mr-2 h-4 w-4" />
-            ) : null}
-            {entry.def.label ?? formatActionLabel(entry.def.name)}
-          </DropdownMenuItem>
+          <SelectionDefMenuItem
+            def={entry.def}
+            destructive={entry.destructive}
+            selectedRows={selectedRows}
+            objectFields={objectFields}
+            onActionDef={onActionDef}
+          />
         ) : (
           <DropdownMenuItem
             onClick={() => onAction?.(entry.legacy.name, selectedRows)}
@@ -251,6 +277,7 @@ export const SelectionContextMenuItems: React.FC<{
       <SelectionActionMenuEntries
         entries={ordered}
         selectedRows={selectedRows}
+        objectFields={objectFields}
         onAction={onAction}
         onActionDef={onActionDef}
       />
