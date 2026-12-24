@@ -37,6 +37,7 @@ import { FLOW_DESIGNER_TOOL_TABS, useFlowDesignerTab } from './flowDesignerTabs.
 import { useStudioItemDraftStatus } from './studioItemDraftStatus.js';
 import { useFlowItemMenu, flowCloneNoticeText, type FlowCopied } from './FlowItemMoreMenu.js';
 import { FlowLedgerSwitch } from './FlowLedgerSwitch.js';
+import { isFlowSwitchedOn, readFlowRuntimeRows } from './FlowOffMark.js';
 import { requestFlowToggle, useFlowLedgerWalledReadOnly } from '../setup/packagedFlowLedger.js';
 import { activationReading } from '../setup/packagedFlows.js';
 import { StudioEmptyState } from './StudioEmptyState.js';
@@ -46,7 +47,6 @@ import {
   type FlowCopiedStrip,
   type FlowRailState,
   flowRailStates,
-  type FlowRuntimeState,
   pairIdOf,
   readFlowCopiedArrival,
   readFlowRegistrations,
@@ -142,12 +142,6 @@ import {
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { SavedToCustomizationNote } from '../../preview/savedToCustomization.js';
 import { toast } from 'sonner';
-import { createAuthenticatedFetch } from '@object-ui/auth';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
 
 /**
  * objectstack#34818 — the names of the flows that have a published version in
@@ -481,18 +475,11 @@ export function AutomationsPillar({
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
-      try {
-        const res = await authFetch('/api/v1/automation/_status', { credentials: 'include', headers: { Accept: 'application/json' } });
-        if (!res.ok) return;
-        const payload = (await res.json().catch(() => null)) as { data?: { flows?: FlowRuntimeState[] }; flows?: FlowRuntimeState[] } | null;
-        const list = payload?.data?.flows ?? payload?.flows ?? [];
-        if (cancelled || !Array.isArray(list)) return;
-        // objectstack#42773 — of two packages' flows of one name, this scope's.
-        setFlowStatus(flowRailStates(list, railPairId === null ? [railPackageId] : [railPackageId, railPairId]));
-        setFlowStatusRead(true);
-      } catch {
-        /* offline / older backend → no dots */
-      }
+      const list = await readFlowRuntimeRows();
+      if (cancelled || list === null) return;
+      // objectstack#42773 — of two packages' flows of one name, this scope's.
+      setFlowStatus(flowRailStates(list, railPairId === null ? [railPackageId] : [railPackageId, railPairId]));
+      setFlowStatusRead(true);
     })();
     return () => {
       cancelled = true;
@@ -891,12 +878,6 @@ export function AutomationsPillar({
     locale,
   );
 
-  // Enable/disable persists via the flow's deployment `status` (active = on,
-  // obsolete = off). objectstack#36511 — the switch is live at once, as an
-  // installed app's ledger switch is: it writes the status onto the flow as
-  // the server holds it, never onto an edit Save has not sent, and publishes
-  // that one flow. The edits on the page keep the new status and stay unsaved.
-  const flowEnabled = draft.status !== 'obsolete' && draft.status !== 'invalid';
   // The flow the draft on screen belongs to — read by the toggle's rollback
   // below, so a refusal that lands after the author opened another flow never
   // rewrites that other flow's draft.
@@ -904,6 +885,11 @@ export function AutomationsPillar({
   React.useEffect(() => {
     draftFlowRef.current = current?.name ?? null;
   }, [current]);
+  // Enable/disable persists via the flow's deployment `status` (active = on,
+  // obsolete = off). objectstack#36511 — the switch is live at once, as an
+  // installed app's ledger switch is: it writes the status onto the flow as
+  // the server holds it, never onto an edit Save has not sent, and publishes
+  // that one flow. The edits on the page keep the new status and stay unsaved.
   const toggleEnabled = React.useCallback(async () => {
     // Guarded in addition to being disabled (objectui#11124): a read-only
     // package refuses the save, so the flip would only be rolled back.
@@ -913,7 +899,7 @@ export function AutomationsPillar({
     if (draftFor !== `flow:${current.name}`) return;
     const flowName = current.name;
     const prevStatus = draft.status;
-    const next = !(draft.status !== 'obsolete' && draft.status !== 'invalid');
+    const next = !isFlowSwitchedOn(draft.status);
     const nextStatus = next ? 'active' : 'obsolete';
     const stored = { ...flowStoredRef.current, status: nextStatus };
     const hadDraft = hasDraft;
@@ -1078,6 +1064,8 @@ export function AutomationsPillar({
   const ledgerRow =
     readOnly && current && flowStatusRead ? flowStatus[current.name] : undefined;
   const ledgerOn = ledgerRow?.enabled;
+  // The list's mark decides with the same function (`FlowOffMark`, objectstack#44357).
+  const flowEnabled = isFlowSwitchedOn(draft.status, ledgerRow);
   const ledgerWalled = useFlowLedgerWalledReadOnly();
   const ledgerWalledReason = ledgerWalled ? t('engine.studio.auto.ledger.walled', locale) : undefined;
   const [ledgerBusy, setLedgerBusy] = React.useState(false);
@@ -1197,7 +1185,7 @@ export function AutomationsPillar({
   const flowSwitchEl =
     current && flowLoaded && ledgerRow ? (
       <FlowLedgerSwitch
-        checked={ledgerRow.enabled}
+        checked={flowEnabled}
         reading={activationReading(ledgerRow)}
         notRunningReason={ledgerRow.reason}
         busy={ledgerBusy}

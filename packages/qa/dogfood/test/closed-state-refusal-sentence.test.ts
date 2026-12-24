@@ -170,6 +170,8 @@ function sentenceOf(err: Refusal): string {
   expect(typeof err.userMessage).toBe('string');
   expect(err.message, 'message carries the same sentence behind the code').toBe(`RECORD_LOCKED: ${String(err.userMessage)}`);
   for (const value of FORBIDDEN) expect(String(err.userMessage), `carries ${value}`).not.toContain(value);
+  // [#44310] The fixture closes on `settled`: the sentence does not call that "closed".
+  expect(String(err.userMessage)).not.toMatch(/closed/i);
   return String(err.userMessage);
 }
 

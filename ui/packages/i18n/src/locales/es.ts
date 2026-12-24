@@ -5135,6 +5135,9 @@ const es = {
       label: 'Detenido',
       note: 'Los cambios ya realizados no se deshacen.',
     },
+    conversationWindow: {
+      start: "El asistente ve la conversación a partir de aquí y consulta las partes anteriores cuando hace falta",
+    },
     questionCard: {
       aiAsks: 'La IA pregunta:',
       progress: 'Pregunta {{current}} de {{total}}',
@@ -5157,6 +5160,7 @@ const es = {
       query_dataset: "Consultar por métrica",
       query_records: "Buscar los registros",
       read_package_doc: "Leer la guía de la aplicación",
+      search_conversation: "Revisar lo anterior de esta conversación",
       search_knowledge: "Consultar la base de conocimiento",
       search_package_docs: "Buscar en las guías de la aplicación",
       visualize_data: "Representar los datos en un gráfico",

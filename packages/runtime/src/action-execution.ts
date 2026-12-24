@@ -3842,19 +3842,21 @@ export function summarizeActionParams(
 
 /**
  * One input of a flow, as {@link summarizeFlowInputParams} lists it. It is a
- * summary, not an action param declaration: `type` is one of the four words
+ * summary, not an action param declaration: `type` is one of the five words
  * below, never a field type, and the options are reduced to `enum`.
  */
 export interface FlowInputParamSummary {
     /** The flow variable's name: the key an invoker sends. */
     name: string;
     /**
-     * The JSON type {@link jsonTypeOf} gives the collecting screen field's
-     * type, or the variable's own type when no screen field collects it. A type
-     * it does not know is `'string'`, and that includes a `list` or an `object`
-     * variable: for those two this is not the shape the flow expects.
+     * The JSON type of the value to send. The collecting screen field's type
+     * decides it ({@link jsonTypeOf}); with no such field, or a field that
+     * names no type, the variable's own type does, and there a `list` is
+     * `'array'` and an `object` is `'object'`. What the list or the object
+     * holds is not described: a flow variable does not declare it. A type
+     * neither reading knows is `'string'`.
      */
-    type: 'string' | 'number' | 'boolean' | 'array';
+    type: 'string' | 'number' | 'boolean' | 'array' | 'object';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
     /** The collecting screen field's label; absent when it has none. */
@@ -3865,6 +3867,24 @@ export interface FlowInputParamSummary {
      * when no option value is a string.
      */
     enum?: string[];
+}
+
+/**
+ * The JSON type of a flow variable's own `type`. `list` and `object` are words
+ * of `FlowVariableSchema.type` and of no field type, so they are read here and
+ * not in {@link jsonTypeOf}, which also reads the field types of declared
+ * action params. The run binds the caller's value as sent, so a list listed as
+ * a string reaches the flow as a string.
+ */
+function flowVariableJsonType(t: string | undefined): FlowInputParamSummary['type'] {
+    switch (t) {
+        case 'list':
+            return 'array';
+        case 'object':
+            return 'object';
+        default:
+            return jsonTypeOf(t);
+    }
 }
 
 /**
@@ -3899,7 +3919,7 @@ export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = jsonTypeOf(field?.type ?? v?.type);
+        const type = field?.type != null ? jsonTypeOf(field.type) : flowVariableJsonType(v?.type);
         const description = typeof field?.label === 'string' && field.label ? field.label : undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options

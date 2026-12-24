@@ -5418,6 +5418,9 @@ const ar = {
       label: 'تم الإيقاف',
       note: 'لا يتم التراجع عن التغييرات التي تمت بالفعل.',
     },
+    conversationWindow: {
+      start: "يرى المساعد المحادثة ابتداءً من هنا، ويرجع إلى الأجزاء الأقدم عند الحاجة",
+    },
     questionCard: {
       aiAsks: 'يسأل الذكاء الاصطناعي:',
       progress: 'السؤال {{current}} من {{total}}',
@@ -5440,6 +5443,7 @@ const ar = {
       query_dataset: "الاستعلام حسب المؤشر",
       query_records: "البحث عن السجلات المطابقة",
       read_package_doc: "قراءة دليل التطبيق",
+      search_conversation: "الرجوع إلى ما سبق في هذه المحادثة",
       search_knowledge: "البحث في قاعدة المعرفة عن معلومات",
       search_package_docs: "البحث في أدلة التطبيق",
       visualize_data: "عرض البيانات في رسم بياني",
