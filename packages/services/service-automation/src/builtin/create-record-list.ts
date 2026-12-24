@@ -63,8 +63,9 @@ export const MAX_CREATE_RECORD_ITEMS = 10_000;
 const MAX_LISTED_REFUSALS = 200;
 
 /**
- * Records per group. Not part of any contract: chosen by measurement, as the
- * size that keeps nearly all of the gain while one refused record costs little.
+ * Records per group. Not part of any contract: chosen by measurement. Of 25,
+ * 50, 100 and 200, larger groups gained nothing over 50, and one refused record
+ * cost more in them.
  */
 const GROUP_SIZE = 50;
 
