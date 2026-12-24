@@ -22,6 +22,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+// The screen's expression scope loads this on first use: paid here, not inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 
 const toastError = vi.fn();
 vi.mock('sonner', () => ({ toast: { error: toastError, success: vi.fn() } }));
