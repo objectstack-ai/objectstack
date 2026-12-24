@@ -488,6 +488,44 @@ function fieldEditDenialMessage(
 }
 
 /**
+ * Step 2.5's refusal of a write that names `forbidden`, the fields this caller
+ * may not write. The write throws it, and the write preview answers a row with
+ * its code and its sentence for people (`security-plugin-field-write-verdict.ts`),
+ * so the two say one thing. `readable` is the caller's read guard
+ * ({@link fieldEditDenialMessage}).
+ */
+export function fieldWriteRefusal(
+  ctx: PluginContext,
+  ql: any,
+  write: { object: string; operation: string; context?: any },
+  forbidden: string[],
+  readable: Record<string, { readable: boolean }>,
+): PermissionDeniedError & { userMessage?: string } {
+  const { object, operation, context } = write;
+  return withUserMessage(
+    new PermissionDeniedError(
+      `[Security] Field write denied: not permitted to edit ` +
+        `[${forbidden.join(', ')}] on '${object}'`,
+      {
+        operation,
+        object,
+        positions: context?.positions ?? [],
+        permissionSets: context?.permissions ?? [],
+        forbiddenFields: forbidden,
+      },
+    ),
+    fieldEditDenialMessage(
+      ctx,
+      object,
+      forbidden,
+      typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined,
+      readable,
+      denialLocalesOf(context),
+    ),
+  );
+}
+
+/**
  * [ADR-0055 §3] The master-detail write gate's `userMessage`: the user saving a
  * `controlled_by_parent` record lacks edit (or read) access on its MASTER
  * record, so the sentence names the master object's LABEL — the deployment's
@@ -2060,26 +2098,9 @@ export function registerAuthzMiddleware(
         },
       );
       if (forbidden.length > 0) {
-        throw withUserMessage(
-          new PermissionDeniedError(
-            `[Security] Field write denied: not permitted to edit ` +
-              `[${forbidden.join(', ')}] on '${opCtx.object}'`,
-            {
-              operation: opCtx.operation,
-              object: opCtx.object,
-              positions,
-              permissionSets: explicitPermissionSets,
-              forbiddenFields: forbidden,
-            },
-          ),
-          fieldEditDenialMessage(
-            ctx,
-            opCtx.object,
-            forbidden,
-            typeof ql?.getSchema === 'function' ? ql.getSchema(opCtx.object) as any : undefined,
-            this.computeQueryGuardFieldPerms(opCtx.object, secMeta, permissionSets, delegatorSets, await hopWithheld()),
-            denialLocalesOf(opCtx.context),
-          ),
+        throw fieldWriteRefusal(
+          ctx, ql, opCtx, forbidden,
+          this.computeQueryGuardFieldPerms(opCtx.object, secMeta, permissionSets, delegatorSets, await hopWithheld()),
         );
       }
     }

@@ -125,6 +125,8 @@ import {
   writeWallVerdict,
   type WriteTenantWallHost,
 } from './security-plugin-write-tenant-wall.js';
+// [#44848] The field-write check's verdict for the write preview, handed over with the wall's.
+import { fieldWriteVerdict } from './security-plugin-field-write-verdict.js';
 // [#25223 cut 6] The context prologue of the engine middleware (ADR-0096 D5,
 // ADR-0090 D10) and its guest organization refusal (ADR-0138 D4); the methods
 // of the same names below hand each body the members it reads
@@ -491,7 +493,7 @@ type WriteWallRowVerdict =
   | { readonly admitted: true; readonly judgesOrganization: boolean }
   | {
       readonly admitted: false;
-      readonly field: 'organization_id' | '_record';
+      readonly field: string;
       readonly code: string;
       readonly message: string;
     };
@@ -2141,14 +2143,24 @@ export class SecurityPlugin implements Plugin {
     // and a value it refuses is answered `PERMISSION_DENIED`, not valid. The
     // probe above answers a caller class and is not this question; see
     // {@link writeWallVerdict}, which answers from the method step 3.7 calls.
+    //
+    // [#44848] The same seam carries the field-write check's verdict on the
+    // rows as the caller sent them ({@link fieldWriteVerdict}), first, as step
+    // 2.5 runs before step 3.7: a row that names a field its writer may not
+    // write is refused in the preview as the write refuses it.
     if (typeof (ql as any).registerWriteWallVerdict === 'function') {
       (ql as any).registerWriteWallVerdict(
-        (
+        async (
           object: string,
           operation: 'insert' | 'update',
           context: any,
           rows: readonly Record<string, unknown>[],
-        ): Promise<WriteWallRowVerdict[] | null> => this.writeWallVerdict(object, operation, context, rows),
+          submitted?: readonly Record<string, unknown>[],
+        ): Promise<WriteWallRowVerdict[] | null> => {
+          const fields = submitted ? await this.fieldWriteVerdict(ctx, ql, object, operation, context, submitted) : null;
+          const wall = await this.writeWallVerdict(object, operation, context, rows);
+          return fields ? rows.map((_, i) => fields[i] ?? wall?.[i] ?? { admitted: true, judgesOrganization: false }) : wall;
+        },
       );
     } else {
       // Absence must be loud, for the probe's reason: the write is walled
@@ -5319,6 +5331,27 @@ export class SecurityPlugin implements Plugin {
       resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
     };
     return writeWallVerdict.call(host, object, operation, context, rows);
+  }
+
+  /** [#44848] The field-write check's verdict on each row of a write preview (`security-plugin-field-write-verdict.ts`). */
+  private fieldWriteVerdict(
+    ctx: PluginContext,
+    ql: any,
+    object: string,
+    operation: 'insert' | 'update',
+    context: any,
+    rows: readonly Record<string, unknown>[],
+  ): ReturnType<typeof fieldWriteVerdict> {
+    const host: ThisParameterType<typeof fieldWriteVerdict> = {
+      computeForbiddenFieldWrites: (...a) => this.computeForbiddenFieldWrites(...a),
+      computeQueryGuardFieldPerms: (...a) => this.computeQueryGuardFieldPerms(...a),
+      extractSingleId: (...a) => this.extractSingleId(...a),
+      getCallerPreImage: (...a) => this.getCallerPreImage(...a),
+      resolveCallerPosture: (...a) => this.resolveCallerPosture(...a),
+      resolveHopWithheldFields: (...a) => this.resolveHopWithheldFields(...a),
+      resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
+    };
+    return fieldWriteVerdict.call(host, ctx, ql, object, operation, context, rows);
   }
 
   /**
