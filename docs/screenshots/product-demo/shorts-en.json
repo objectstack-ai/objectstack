@@ -213,7 +213,7 @@
           "id": "europe",
           "kind": "screen",
           "enter": "cut",
-          "states": [[0, "managerAccounts"], ["@the same list", "europeAccounts"]],
+          "states": [[0, "managerAccounts"], ["@in Europe", "europeAccounts"]],
           "camera": [
             [0, {"on": [870, 350], "zoom": 1.2, "ry": 5, "rx": 3}],
             [1, {"on": [860, 320], "zoom": 1.28, "ry": -4, "rx": 3}]
