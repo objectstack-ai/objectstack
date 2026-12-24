@@ -146,6 +146,8 @@ function chipText(
   nameOf: LookupValueName | undefined,
   locale: string,
 ) {
+  // Its icon and the list's own line say it is not in force.
+  if (field?.related?.gone) return field.label;
   return t('listConditions.chips.pattern', {
     field: field?.label ?? fieldName ?? '',
     value: describeConditionValue(field, operator, value, t, nameOf, locale),

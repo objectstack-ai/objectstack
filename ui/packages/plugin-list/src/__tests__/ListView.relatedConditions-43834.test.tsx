@@ -196,7 +196,7 @@ describe('a condition whose related field is gone', () => {
     const chip = screen.getByTestId(`filter-chip-${field}`);
     expect(within(chip).getByTestId('condition-gone-icon')).toBeInTheDocument();
     // Neither the field nor its value is named: both cases read the same.
-    expect(chip).toHaveTextContent('Account › Field not available: not applied');
+    expect(chip).toHaveTextContent(/^Account › Field not available$/);
 
     fireEvent.click(within(chip).getByRole('button', { name: /^Remove/ }));
     await waitFor(() => expect(screen.queryByTestId('list-related-condition-notice')).toBeNull());
