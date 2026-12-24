@@ -397,11 +397,10 @@ describe('a rule shared with a business unit', () => {
 
   it('reaches a person whose membership began while nothing ran, on the records before the place too', async () => {
     const file = await seed();
-    const begins = Date.now() + 6_000;
-    await during(file, shared, async ({ ql, rules }) => {
+    await during(file, shared, async ({ ql, rules, driver }) => {
       await ql.insert('sys_business_unit', { id: UNIT, name: UNIT, organization_id: ORG, active: true }, sys());
       await joins(ql, READER);
-      await joins(ql, ASSIGNEE, { effective_from: new Date(begins).toISOString() });
+      await joins(ql, ASSIGNEE, { effective_from: new Date(Date.now() + 3_600_000).toISOString() });
       await ruleRegrantQueue.whenIdle();
       await vi.waitFor(async () => expect(await ql.find('sys_lifecycle_state', sys({ where: { id: 'sharing_passed_dates' } }))).toHaveLength(1), { timeout: 5_000 });
       // The rule stands at the end of its first page, with the person not in the unit yet.
@@ -417,8 +416,10 @@ describe('a rule shared with a business unit', () => {
       spy.mockRestore();
       expect(await place(ql, DECLARED)).toMatchObject({ settled_through: taskId(PAGE - 1), version: version.mock.calls[0]![0] });
       expect(await heldBy(ql, ASSIGNEE)).toBe(0);
+      // The date passes after the last pass over passed dates and before the next
+      // boot, with no hook to hear it.
+      await driver.update('sys_business_unit_member', `bum_${ASSIGNEE}`, { effective_from: new Date().toISOString() });
     });
-    await new Promise((r) => setTimeout(r, Math.max(0, begins - Date.now()) + 50));
     await during(file, shared, async ({ ql, taskPages }) => {
       expect(taskPages[0]).toBe(taskId(PAGE - 1));
       await vi.waitFor(async () => expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS), { timeout: 30_000, interval: 100 });
