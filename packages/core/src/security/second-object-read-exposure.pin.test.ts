@@ -428,6 +428,14 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
   },
+  // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
+  'packages/objectql/src/package-upgrade-seed-keys.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "resolves the references a package's seed rows are keyed on, by the seed loader's own rule and under the " +
+      "upgrade preview's system identity, only to match a seed row to its record; the preview answers counts of " +
+      'rows, never a field of the target',
+  },
   // [#33795] The batch scope's rule-read test (ruling 6928862195 B).
   'packages/objectql/src/summary-rule-reads.ts': {
     kind: 'not-a-served-read',

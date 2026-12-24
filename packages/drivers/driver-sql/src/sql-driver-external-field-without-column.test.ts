@@ -3,9 +3,10 @@
 /**
  * A field of an external object that `external.columnMap` names no column for
  * reads the remote column of its own name (ADR-0015 §18), unless the map gives
- * that column to another field. The field then has no remote column: a read
- * answers what it answers for any field the table has no column for, and a
- * write is refused before it sends a statement.
+ * that column to another field. The field then has no remote column: a
+ * projection answers what it answers for any field the table has no column
+ * for, and a filter or a write that names the field is refused before it sends
+ * a statement, so a transaction it ran in goes on.
  *
  * SQLite always runs; the live cells run where the suite provisions them
  * (`OS_TEST_POSTGRES_URL`, `OS_TEST_MYSQL_URL`, `OS_TEST_MSSQL_URL`,
@@ -13,6 +14,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DriverOptions } from '@objectstack/spec/data';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import {
@@ -88,11 +90,8 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         for (const where of [{ alpha: 'a-1' }, { $or: [{ alpha: { $contains: 'a' } }, { id: 'r1' }] }, { beta: { $ne: { $field: 'alpha' } } }]) {
           expect(await refusalOf(() => driver.find('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
           expect(await refusalOf(() => driver.count('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
-          for (const run of [() => driver.updateMany('ext_field', { where }, { beta: 'x' }), () => driver.deleteMany('ext_field', { where })]) {
-            // A comparison with the field is refused while the filter compiles, the others by the statement.
-            const comparesWithIt = 'beta' in where;
-            expect(await refusalOf(run)).toMatchObject({ code: comparesWithIt ? 'INVALID_FILTER' : 'INVALID_FIELD', status: 400 });
-          }
+          expect(await refusalOf(() => driver.updateMany('ext_field', { where }, { beta: 'x' }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+          expect(await refusalOf(() => driver.deleteMany('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
         }
         expect(await stored()).toEqual(ROWS);
       });
@@ -199,11 +198,91 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         expect((await stored())[0]).toMatchObject({ id: 'r1', beta: 'set' });
       });
 
-      // Oracle and SQL Server refuse every upsert; MySQL refuses the conflict key first, as one no unique key backs.
-      it.skipIf(cell === ORACLE_CELL || cell === MSSQL_CELL)('an upsert whose conflict key is the field is refused', async () => {
-        expect(await refusalOf(() => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, ['alpha'])))
-          .toMatchObject({ code: cell.id === 'mysql' ? 'VALIDATION_ERROR' : 'INVALID_FIELD', status: 400 });
+      // Oracle refuses every upsert, before it reads the conflict key.
+      it.skipIf(cell === ORACLE_CELL)('an upsert whose conflict key is the field is refused', async () => {
+        const run = () => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, ['alpha']);
+        expect(await refusalOf(run)).toMatchObject({ code: 'INVALID_FIELD', status: 400, field: 'alpha', object: 'ext_field' });
         expect(await stored()).toEqual(ROWS);
+      });
+
+      describe('a refusal is made before the statement', () => {
+        /** By id where the map gives the remote `id` to another field, and by any other field it leaves without a column. */
+        const writes: Array<[string, string, (options?: DriverOptions) => Promise<unknown>]> = [
+          ['update', 'id', (o) => driver.update('ext_field', 'r1', { beta: 'x' }, o)],
+          ['delete', 'id', (o) => driver.delete('ext_field', 'r1', o)],
+          ['bulkDelete', 'id', (o) => driver.bulkDelete('ext_field', ['r1', 'r2'], o)],
+          ...(cell === ORACLE_CELL ? [] : [
+            ['upsert', 'id', (o) => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, undefined, o)],
+            ['upsert by a conflict key', 'gamma', (o) => driver.upsert('ext_field', { beta: 'x' }, ['gamma'], o)],
+          ] as Array<[string, string, (options?: DriverOptions) => Promise<unknown>]>),
+        ];
+        const filters: Array<[string, (options?: DriverOptions) => Promise<unknown>]> = [
+          ['find by id', (o) => driver.find('ext_field', { where: { id: 'r1' } }, o)],
+          ['findOne by id', (o) => driver.findOne('ext_field', { where: { id: 'r1' } }, o)],
+          ['find by an operator', (o) => driver.find('ext_field', { where: { id: { $in: ['r1'] } } }, o)],
+          ['find in a group', (o) => driver.find('ext_field', { where: { $or: [{ gamma: 'x' }, { beta: { $eq: 'b-1' } }] } }, o)],
+          ['count', (o) => driver.count('ext_field', { where: { gamma: 'x' } }, o)],
+          ['distinct', (o) => driver.distinct('ext_field', 'beta', { gamma: 'x' }, o)],
+          ['aggregate', (o) => driver.aggregate('ext_field', { where: { gamma: 'x' }, aggregations: [{ function: 'count', alias: 'n' }] }, o)],
+          ['updateMany', (o) => driver.updateMany('ext_field', { where: { gamma: 'x' } }, { beta: 'x' }, o)],
+          ['deleteMany', (o) => driver.deleteMany('ext_field', { where: { gamma: 'x' } }, o)],
+        ];
+        beforeEach(() => register({ id: 'number', gamma: 'delta' }, ['number', 'alpha', 'beta', 'gamma', 'delta']));
+
+        /** The refusal of `run`, and the statements it sent. */
+        const refused = async (run: () => Promise<unknown>) => {
+          const statements: string[] = [];
+          const seen = ({ sql }: { sql: string }) => { statements.push(sql); };
+          knex.on('query', seen);
+          const error = await refusalOf(run).finally(() => knex.removeListener('query', seen));
+          expect(error.message).not.toContain('no_remote_column');
+          return { error, statements };
+        };
+
+        it('a write that finds its rows by the field sends none', async () => {
+          for (const [door, field, run] of writes) {
+            const { error, statements } = await refused(() => run());
+            expect(error, door).toMatchObject({ code: 'INVALID_FIELD', status: 400, field, object: 'ext_field' });
+            expect(statements, door).toEqual([]);
+          }
+          expect(await stored()).toEqual(ROWS);
+        });
+
+        it('a bulkDelete of no ids has no row to find, and still succeeds', async () => {
+          await driver.bulkDelete('ext_field', []);
+          expect(await stored()).toEqual(ROWS);
+        });
+
+        it('a filter by the field sends none to the table', async () => {
+          for (const [door, run] of filters) {
+            const { error, statements } = await refused(() => run());
+            expect(error, door).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+            // Oracle's catalog is read before a filter compiles; that statement succeeds.
+            expect(statements.filter((sql) => sql.includes(REMOTE)), door).toEqual([]);
+          }
+          expect(await stored()).toEqual(ROWS);
+        });
+
+        it('the transaction it ran in goes on', async () => {
+          const doors = [...writes.map(([door, , run]) => [door, run] as const), ...filters];
+          await knex.transaction(async (transaction) => {
+            for (const [door, run] of doors) {
+              await refusalOf(() => run({ transaction }));
+              const next = await driver.find('ext_field', { where: { number: 'r1' } }, { transaction });
+              expect(next.map((r) => r.beta), door).toEqual(['b-1']);
+            }
+            await driver.updateMany('ext_field', { where: { number: 'r1' } }, { beta: 'after' }, { transaction });
+          });
+          expect((await stored()).map((r) => r.beta)).toEqual(['after', 'b-2']);
+        });
+
+        it('an id mapped to a key column of its own still finds its row', async () => {
+          register({ id: 'number', alpha: 'id' }, ['number', 'beta']);
+          expect(await driver.findOne('ext_field', { where: { id: 'a-1' } })).toMatchObject({ id: 'a-1', number: 'r1' });
+          expect(await driver.update('ext_field', 'a-1', { beta: 'set' })).toMatchObject({ id: 'a-1', beta: 'set' });
+          expect(await driver.delete('ext_field', 'a-2')).toBe(true);
+          expect(await stored()).toEqual([{ ...ROWS[0], beta: 'set' }]);
+        });
       });
 
       it.runIf(exactNames)('a column that differs in case only is a column of its own', async () => {

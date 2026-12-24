@@ -78,6 +78,8 @@ const cel = (source: string) => ({ dialect: 'cel', source });
 const text = (over: Record<string, unknown>) => ({ acme_code: { type: 'text', label: 'Code', ...over } });
 const FIELD = 'objectExtensions[0].fields.acme_code';
 const INDEX = 'objectExtensions[0].indexes[0]';
+const RULE = 'objectExtensions[0].validations[0]';
+const rule = (source: string) => ({ type: 'script', name: 'acme_rule', label: 'Rule', message: 'Give the person a code.', condition: cel(source) });
 
 /** The `sys_user` extension of each refused setting, with the row both commands answer: path, rule. */
 const REFUSED: Record<string, [Record<string, unknown>, string, string]> = {
@@ -89,6 +91,7 @@ const REFUSED: Record<string, [Record<string, unknown>, string, string]> = {
   uniqueField: [{ fields: text({ unique: true, defaultValue: 'x' }) }, FIELD, 'unique'],
   uniqueIndex: [{ fields: text({ defaultValue: 'x' }), indexes: [{ name: 'acme_ix', fields: ['acme_code'], unique: 'global' }] }, INDEX, 'unique'],
   uniquePlatformIndex: [{ indexes: [{ name: 'acme_ix', fields: ['role'], unique: 'global' }] }, INDEX, 'unique'],
+  validation: [{ fields: text({}), validations: [rule('record.acme_code == null')] }, RULE, 'validation'],
   redeclared: [{ fields: { name: { type: 'text', label: 'Name', required: true, maxLength: 3 } } }, 'objectExtensions[0].fields.name', 'redeclared-owner-field'],
 };
 
