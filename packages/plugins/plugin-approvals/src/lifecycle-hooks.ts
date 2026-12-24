@@ -1569,16 +1569,16 @@ export function bindRecordDeleteCancelHook(
 export const DELEGATION_OBJECT = 'sys_approval_delegation';
 
 /**
- * Keys of an update patch that are never the caller's change to a delegation:
- * the row's address, and the engine's own update stamp, written on the payload
- * by an earlier hook (a caller-supplied stamp is `readonly` and never arrives).
+ * The engine's own update stamp, written on the payload by an earlier hook: not
+ * the caller's change (a stamp the caller supplies is `readonly` and never
+ * arrives here).
  */
-const DELEGATION_UNJUDGED_KEYS: ReadonlySet<string> = new Set(['id', 'updated_at', 'updated_by']);
+const DELEGATION_STAMP_KEYS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
 const DELEGATION_WINDOW_KEYS: ReadonlySet<string> = new Set(['valid_from', 'valid_until']);
 
 /** Whether a patch value is the stored one, a window bound compared as an instant. */
 function isStoredDelegationValue(key: string, next: unknown, stored: unknown): boolean {
-  if (Object.is(next ?? null, stored ?? null)) return true;
+  if (next === stored) return true;
   if (!DELEGATION_WINDOW_KEYS.has(key)) return false;
   const instant = utcInstantMs(next);
   return instant !== null && instant === utcInstantMs(stored);
@@ -1594,7 +1594,7 @@ function isStoredDelegationValue(key: string, next: unknown, stored: unknown): b
  */
 function onlyEndsDelegationEarlier(patch: Record<string, unknown>, stored: Record<string, unknown>): boolean {
   return Object.keys(patch).every((key) => {
-    if (DELEGATION_UNJUDGED_KEYS.has(key) || isStoredDelegationValue(key, patch[key], stored[key])) return true;
+    if (DELEGATION_STAMP_KEYS.has(key) || isStoredDelegationValue(key, patch[key], stored[key])) return true;
     if (key !== 'valid_until') return false;
     const end = utcInstantMs(patch.valid_until);
     return end !== null && isGrantActive({ valid_until: stored.valid_until }, end);

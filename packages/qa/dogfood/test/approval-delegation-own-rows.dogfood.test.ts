@@ -52,6 +52,7 @@ const SHEET = 'oooself_sheet';
 const SYS = { isSystem: true } as const;
 const DOMAIN = 'oooself.verify.test';
 const NOW = Date.now();
+const DEPLOYMENT_WORDING = '本人以外は変更できません';
 
 const sheet = ObjectSchema.create({
   name: SHEET,
@@ -399,6 +400,18 @@ describe('a member reads, creates and edits their own out-of-office delegation, 
         });
         await expect(attempt).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 });
         expect([await storedById(mine), await storedById(theirs)]).toEqual(before);
+      });
+
+      it(`${label} reads the refusal in their own language, in the deployment's wording where it has one`, async () => {
+        const id = await seed('sam', 'alice', `seeded: wording for ${who}`);
+        // The deployment's own wording, in one locale, in the service the plugin reads.
+        const i18n = await stack.kernel.getServiceAsync<any>('i18n');
+        i18n.loadTranslations('ja-JP', { errors: { approval_delegation_not_delegator: DEPLOYMENT_WORDING } });
+        const wordingIn = async (locale: string) =>
+          ql.update(OBJ, { id, reason: 'edited' }, { context: { ...(await contextOf(who)), locale } })
+            .then(() => 'not refused', (e: any) => e.userMessage);
+        expect(await wordingIn('zh-CN')).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].approval_delegation_not_delegator);
+        expect(await wordingIn('ja-JP')).toBe(DEPLOYMENT_WORDING);
       });
 
       it(`${label} importing over their own row and a member's: each row is judged as theirs, the member's refused`, async () => {

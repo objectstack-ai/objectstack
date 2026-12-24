@@ -17,4 +17,4 @@ Unchanged: a delegator's own delegations, creating one, deleting one, and writes
 
 What to do: the delegator changes their own delegation. Someone else who has to stop it sets an earlier end, or deletes it. To hand over approvals that are already waiting, use `reassign` on the request.
 
-The refusal carries a `userMessage` in the caller's language, `approval_delegation_not_delegator` in `BUILTIN_OPERATION_MESSAGES`; a deployment can override it under `errors.approval_delegation_not_delegator`. In the console, Edit is offered on the caller's own delegation, and a new action, End Delegation, on anyone else's that has not ended.
+The refusal carries a `userMessage` in the caller's language, `approval_delegation_not_delegator` in `BUILTIN_OPERATION_MESSAGES`. In the console, Edit is offered on the caller's own delegation, and a new action, End Delegation, on anyone else's that has not ended.

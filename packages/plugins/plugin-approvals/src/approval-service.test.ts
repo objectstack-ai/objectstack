@@ -4184,10 +4184,18 @@ describe('sys_approval_delegation write guard (#1322)', () => {
   });
 
   it('refuses an end it cannot compare: an unreadable stored end, an unreadable or empty new one', async () => {
-    expect(await verdictOf(fireUpdate({ valid_until: END }, member('u1'), { ...VICTIM, valid_until: 'garbage' }))).toEqual(REFUSED);
+    for (const valid_until of [END, 'soon']) {
+      expect(await verdictOf(fireUpdate({ valid_until }, member('u1'), { ...VICTIM, valid_until: 'garbage' }))).toEqual(REFUSED);
+    }
     for (const valid_until of ['soon', '', null, undefined, {}, Number.NaN, new Date(Number.NaN)]) {
       expect(await verdictOf(fireUpdate({ valid_until }, member('u1'), { ...VICTIM, valid_until: END }))).toEqual(REFUSED);
     }
+  });
+
+  it('only a window bound is compared as an instant: any other column is compared as written', async () => {
+    const stored = { ...VICTIM, reason: '2026-06-10', valid_from: '2026-06-10', valid_until: null };
+    expect(await verdictOf(fireUpdate({ valid_from: END }, member('u1'), stored))).toBeNull();
+    expect(await verdictOf(fireUpdate({ reason: END }, member('u1'), stored))).toEqual(REFUSED);
   });
 
   it('a new end with no zone is read as UTC, as it is stored', async () => {
