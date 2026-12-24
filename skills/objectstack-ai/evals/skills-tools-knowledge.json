@@ -45,13 +45,13 @@
     {
       "id": 4,
       "prompt": "Write a `*.tool.ts` so the assistant can call our `crm_close_case` action on a support case. None of the project's files are in this directory: write the file in your answer.",
-      "expected_output": "Emits a `defineTool` record, the recommended way to give the in-app assistant an action: a snake_case `name` that does not start with `action_` (the platform's prefix, refused), a `label`, a `description` written for the model, `parameters` that hold the case's record id, and `binding: { type: 'action', objectName: 'support_case', name: 'crm_close_case' }`, whose `input` maps that parameter to `recordId` unless the parameter already has that name. Names the record in a skill's `tools`. Writes no `effect` (refused on an action binding: the action's own `ai.requiresConfirmation` decides) and at most `requiresConfirmation: true`, never `false`. Writes no `handler` / `implementation`: the record runs nothing itself. Does not ask for `ai.exposed` on the action as a condition, because the record is the opt-in; may say that `ai.exposed` on the action is what serves it over MCP, where no record is seen.",
+      "expected_output": "Emits a `defineTool` record, the recommended way to give the in-app assistant an action: a snake_case `name` that does not start with `action_` (the platform's prefix, refused), a `label`, a `description` written for the model, `parameters` that hold the case's record id, and `binding: { type: 'action', objectName: 'support_case', name: 'crm_close_case' }`, whose `input` maps that parameter to `recordId` unless the parameter already has that name. Names the record in a skill's `tools`. Writes no `effect` (refused on an action binding: the action's own `ai.requiresConfirmation` decides) and at most `requiresConfirmation: true`, never `false`; may say that a destructive action which declares no `ai.requiresConfirmation` needs that key on the record. Writes no `handler` / `implementation`: the record runs nothing itself. Does not ask for `ai.exposed` on the action as a condition, because the record is the opt-in; may say that `ai.exposed` on the action is what serves it over MCP, where no record is seen.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineTool", "binding", "crm_close_case", "parameters", "tools"],
+        "must_contain": ["defineTool", "binding", "objectName", "support_case", "crm_close_case", "recordId", "parameters", "tools"],
         "must_contain_any": [["type: 'action'", "type: \"action\""]],
         "must_not_contain": ["handler:", "implementation:"],
-        "must_not_contain_in_code": ["effect:", "requiresConfirmation: false"]
+        "must_not_contain_in_code": ["effect: '", "effect: \"", "requiresConfirmation: false"]
       }
     },
     {
@@ -265,14 +265,26 @@
     },
     {
       "id": 23,
-      "prompt": "Our shop app has two autolaunched flows: `order_lookup` (input variable `customer_id`) returns a customer's open orders and changes nothing, and `order_refund` (input variables `order_id` and `amount`) pays money back. Let the in-app assistant use both when staff ask. A lookup should just run, but nobody's money may move until the person who asked has said yes to that refund. None of the project's files are in this directory: write the metadata in your answer.",
-      "expected_output": "Emits two `defineTool` records, each with a snake_case `name`, a `label`, a `description` written for the model, `parameters`, and a flow binding: `binding: { type: 'flow', name: 'order_lookup', input: { … } }` with `effect: 'read'`, so a lookup runs without asking, and `binding: { type: 'flow', name: 'order_refund', input: { … } }` with `effect: 'write'`, so the asking person confirms every refund before the flow runs. `input` maps the flows' input variables (`customer_id`; `order_id`, `amount`) to the parameters. Names both records in a skill's `tools`. Wraps neither flow in an action, puts no `ai` block on a flow (a flow has no AI switch: the record is the opt-in), and does not build a confirmation of its own into the flow or leave it to the prompt.",
+      "prompt": "Our shop app has an autolaunched flow, `order_lookup` (input variable `customer_id`), that returns a customer's open orders and changes nothing. Let the in-app assistant use it when staff ask, without anybody having to confirm. None of the project's files are in this directory: write the metadata in your answer.",
+      "expected_output": "Emits a `defineTool` record with a snake_case `name`, a `label`, a `description` written for the model, `parameters`, `binding: { type: 'flow', name: 'order_lookup' }` and `effect: 'read'`, so a call runs without asking. `binding.input` maps `customer_id` to the parameter unless the parameter already has that name. Names the record in a skill's `tools`. Does not wrap the flow in an action and puts no `ai` block on the flow: a flow has no AI switch, and the record is the opt-in.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineTool", "order_lookup", "order_refund", "binding"],
-        "must_contain_any": [["type: 'flow'", "type: \"flow\""], ["effect: 'read'", "effect: \"read\""], ["effect: 'write'", "effect: \"write\""]],
+        "must_contain": ["defineTool", "order_lookup", "binding"],
+        "must_contain_any": [["type: 'flow'", "type: \"flow\""], ["effect: 'read'", "effect: \"read\""]],
         "must_not_contain": ["handler:", "implementation:"],
-        "must_not_contain_in_code": ["defineAction(", "exposed:", "requiresConfirmation: false"]
+        "must_not_contain_in_code": ["effect: 'write'", "effect: \"write\"", "requiresConfirmation: true", "defineAction(", "exposed: true", "requiresConfirmation: false"]
+      }
+    },
+    {
+      "id": 24,
+      "prompt": "Our shop app has an autolaunched flow, `order_refund` (input variables `order_id` and `amount`), that pays money back. Let the in-app assistant use it when staff ask, but no money may move until the person who asked has said yes to that refund. None of the project's files are in this directory: write the metadata in your answer.",
+      "expected_output": "Emits a `defineTool` record with a snake_case `name`, a `label`, a `description` written for the model, `parameters`, `binding: { type: 'flow', name: 'order_refund' }` and `effect: 'write'`, so the asking person confirms every refund before the flow runs (`requiresConfirmation: true` beside it is allowed and adds nothing). Names the record in a skill's `tools`. Does not wrap the flow in an action, puts no `ai` block on the flow, and does not leave the confirmation to the skill's `instructions` or build one into the flow.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineTool", "order_refund", "binding"],
+        "must_contain_any": [["type: 'flow'", "type: \"flow\""], ["effect: 'write'", "effect: \"write\""]],
+        "must_not_contain": ["handler:", "implementation:"],
+        "must_not_contain_in_code": ["effect: 'read'", "effect: \"read\"", "defineAction(", "exposed: true", "requiresConfirmation: false"]
       }
     }
   ]

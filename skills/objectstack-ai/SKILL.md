@@ -56,7 +56,7 @@ export default defineSkill({
   by hand or by `trigger`, and answer into `writeBack` fields:
   [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
-  (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
+  (`PACKAGE_SKILL_TEXT_CAP`): each active skill with
   `surface` `'ask'` (the default) or `'both'` counts its heading,
   `description`, `instructions` and `tools` line. Over it, `os validate`,
   `os build` and the metadata save refuse the app.
@@ -74,7 +74,7 @@ export default defineSkill({
 
 In-app ☁️, **bind a tool record to the action or flow** and name it in a skill:
 the recommended way. The record is the opt-in; only a `sys_*` object's action
-still needs its own `ai.exposed`.
+needs its own `ai.exposed`.
 
 <!-- os:check -->
 ```typescript
@@ -83,23 +83,23 @@ import { defineTool } from '@objectstack/spec';
 export default defineTool({
   name: 'find_orders',
   label: 'Find Orders',
-  description: 'Finds open orders of a customer.',
+  description: 'Finds open orders.',
   parameters: { type: 'object', properties: { customer: { type: 'string' } } },
-  binding: { type: 'flow', name: 'search_orders', input: { customer: { param: 'customer' } } },
+  binding: { type: 'flow', name: 'search_orders' },
   effect: 'read',
 });
 ```
 
 - **`effect` goes on every flow binding, never on an action one**: `'read'` runs
-  the package's own flow unasked, `'write'` waits for the asking person. An
-  action keeps its `ai.requiresConfirmation`; the record's
-  `requiresConfirmation: true` adds one.
-- **In-app only**: an open server runs none.
+  the package's own flow unasked, `'write'` waits for the asking person.
+- **An action**: `binding: { type: 'action', objectName, name, input: { recordId: { param: 'id' } } }`.
+  Only its declared `ai.requiresConfirmation` asks: for a destructive one without
+  it, set `requiresConfirmation: true` on the record.
 - **Shorthand, the only way over MCP**:
   `ai: { exposed: true, description }` (≥ 40 chars) on the action: tool
   `action_<object>__<action>` ☁️.
-- **An opted-in action can still be no tool**: `url`, `modal` and `form` are
-  UI-only, and in-app ☁️ a destructive one (`mode: 'delete'`,
+- **An action can still be no tool**: `url`, `modal` and `form` are UI-only,
+  and in-app ☁️ a destructive shorthand (`mode: 'delete'`,
   `variant: 'danger'`, unless `ai.requiresConfirmation` says otherwise) is
   skipped unless the host runs `enableActionApproval: true`.
 - **No page declares an AI button**: the shell has 「问 AI」 on every record.
@@ -120,13 +120,13 @@ the agent acts for confirms:
   (the open build ships none) refuses 428,
   `details.reason: 'no_confirmation_service'`: the person performs it in the app.
   Over stdio, a client with form-mode `elicitation` is asked instead: `accept`
-  runs it once, else it is refused (`declined`, `cancelled`, or `timed_out`
-  after 5 min).
+  runs it once, else refused (`declined`, `cancelled`, or `timed_out`
+  after 5 minutes).
 - An AI service account's own key is refused at every action door
   (`details.reason: 'service_account'`): a person runs the action, or its
   author declares `ai.requiresConfirmation: false`.
-- **Only that person decides**, signed in to the app: never a key, token, AI
-  identity or other user.
+- **Only that person decides**, signed in to the app: a key, token, AI
+  identity or other user is refused.
 
 ## Context packs
 
@@ -178,7 +178,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 
 1. **Naming a provider.** Sampling sits under an agent's `model` (`temperature`
    0–2, `maxTokens`); the deployment's AI settings choose the provider, so
-   delete a `provider` key.
+   delete `provider`.
 2. **Gating the action, not the state.** `ai.requiresConfirmation` guards the
    action's own door: an agent can still write the field with `update_record`.
    An irreversible transition is the gated action **plus a lock on its
