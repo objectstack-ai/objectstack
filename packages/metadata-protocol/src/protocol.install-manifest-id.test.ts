@@ -36,6 +36,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { manifestIdRefusal } from '@objectstack/spec/kernel';
+// Loaded here, so the source's dynamic import is not paid inside a test's clocked window.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 /** Ids `MANIFEST_ID_PATTERN` refuses, one per reason it refuses them. */
