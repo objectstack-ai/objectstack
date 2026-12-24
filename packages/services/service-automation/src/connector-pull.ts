@@ -121,11 +121,15 @@ import {
 import { positionToCommit, startingPosition } from './connector-read-position.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { RefusedRows, leftRefusedSentence } from './refused-rows.js';
+import type { HeldLease } from '@objectstack/service-cluster';
+import { SYNC_WRITE_WAIT_MS, SyncLeaseLostError, SyncWriteBusyError, type SyncLeases } from './sync-lease.js';
+import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
@@ -216,6 +220,12 @@ export interface ConnectorPullDeps {
      * mapped column its rows leave empty. Absent, such a column can go unjudged.
      */
     introspect?: (datasource: string) => Promise<IntrospectedSchema>;
+    /**
+     * [ADR-0153 D2] What keeps two pulls apart (`./sync-lease.ts`). The plugin
+     * always hands one; absent, nothing does, and two pulls that write one
+     * object at the same moment create its new rows twice.
+     */
+    leases?: SyncLeases;
 }
 
 /** How many records a pull holds back for a source field no record has carried before it says so. */
@@ -245,6 +255,16 @@ export interface SyncRunHandle {
      * write of the run is scoped by it, and {@link describe} stores it.
      */
     identify(identity: SyncRunMappingIdentity): void;
+    /** [ADR-0153 D4] Refuse the pull while a purge is removing the identified mapping's rows from its target. */
+    refuseWhilePurged(): Promise<void>;
+    /**
+     * [ADR-0153 D2] Look up and write rows of the target with no other sync run
+     * doing the same (`./sync-lease.ts`): every write of the pull goes through
+     * here. The lease is given back once `work` has settled, when what it wrote
+     * is committed. A run that no longer holds its own lease, or cannot get
+     * this one, is refused before `work` starts.
+     */
+    exclusively<T>(work: () => Promise<T>): Promise<T>;
     /** Say what the run reads, once the mapping's source is known. */
     describe(description: SyncRunDescription): Promise<void>;
     /** The position the latest committed run of this mapping (its package and name) in this organization stored. */
@@ -404,16 +424,118 @@ export async function pullConnectorSource(
     deps: ConnectorPullDeps,
     opts: ConnectorPullOptions,
 ): Promise<ConnectorPullResult> {
+    // The mapping first: the lease is held on the package that holds it.
+    let mapping: ResolvedMapping | NotResolved;
+    try {
+        mapping = await resolveMapping(deps, opts);
+    } catch (thrown) {
+        mapping = { thrown };
+    }
+    if ('thrown' in mapping || !deps.leases) return pullHeld(deps, opts, mapping, undefined);
+    let lease: HeldLease | ConnectorPullError;
+    try {
+        lease = await holdRunLease(deps, deps.leases, opts, mapping);
+    } catch (err) {
+        if (!(err instanceof ConnectorPullError)) throw err;
+        lease = err;
+    }
+    if (lease instanceof ConnectorPullError) {
+        // The run in the way keeps the record; a second one would say `failed`
+        // about a mapping that is being pulled.
+        if (lease.status === 409) {
+            deps.logger.warn(`[Automation] ${lease.message}`, { mapping: opts.mapping, reason: lease.reason, ...(lease.runId ? { syncRunId: lease.runId } : {}) });
+            throw lease;
+        }
+        return pullHeld(deps, opts, { thrown: lease }, undefined);
+    }
+    try {
+        return await pullHeld(deps, opts, mapping, lease);
+    } finally {
+        await lease.release();
+    }
+}
+
+/** What ended a pull before it had a mapping and its lease; the run's record says it. */
+interface NotResolved {
+    readonly thrown: unknown;
+}
+
+/**
+ * [ADR-0153 D2] Hold the mapping's run lease (`./sync-lease.ts`), or refuse:
+ * another run holds it (409), or the lock does not answer (503).
+ */
+async function holdRunLease(
+    deps: ConnectorPullDeps,
+    leases: SyncLeases,
+    opts: ConnectorPullOptions,
+    mapping: ResolvedMapping,
+): Promise<HeldLease> {
+    let scope: SyncRunScope;
+    let lease: HeldLease | null;
+    try {
+        const organizationId = await leases.organizationOf(organizationOf(opts.context));
+        scope = {
+            mapping: opts.mapping,
+            ...(mapping.holderPackage ? { mappingPackage: mapping.holderPackage } : {}),
+            ...(organizationId ? { organizationId } : {}),
+        };
+        lease = await leases.run({ kind: 'mapping', ...scope });
+    } catch (err) {
+        logLeaseFailure(deps, opts.mapping, err);
+        throw leaseUnavailable(opts.mapping, 'did not answer, so the pull did not start. Nothing was read. The next run asks again.');
+    }
+    if (lease) return lease;
+    // The run in the way may not have written its row yet, or the row cannot be read: it is in the way all the same.
+    const other = await deps.runs?.openRun?.(scope).catch(() => undefined);
+    throw new ConnectorPullError(
+        {
+            code: 'RESOURCE_CONFLICT', status: 409, reason: other?.purge ? 'sync_purge_running' : 'pull_running',
+            mapping: opts.mapping, ...(other ? { runId: other.id } : {}),
+        },
+        `Mapping "${opts.mapping}": ${other?.purge ? 'a purge of its rows' : 'another pull of it'} is running`
+        + `${other ? ` (${SYNC_RUN_OBJECT} ${other.id})` : ''}, so this pull was skipped. Nothing was read.`,
+    );
+}
+
+/** What a pull stopped by {@link leaseUnavailable} part-way leaves. */
+const PULL_STOPPED = 'so the pull stopped there. What it wrote before stays written, and the next run reads again from the last position stored.';
+
+/** The lock of `./sync-lease.ts` failed the pull. */
+function leaseUnavailable(mapping: string, what: string): ConnectorPullError {
+    return new ConnectorPullError(
+        { code: 'SERVICE_UNAVAILABLE', status: 503, reason: 'sync_lease_unavailable', mapping },
+        `Mapping "${mapping}": the lock that keeps two pulls from writing the same rows twice ${what}`,
+    );
+}
+
+/** The lock's own error: the refusal does not repeat it, and only here is it said. */
+function logLeaseFailure(deps: ConnectorPullDeps, mapping: string, err: unknown): void {
+    deps.logger.warn(`[Automation] mapping "${mapping}": the lock that keeps two pulls apart did not answer`, describeThrownForLog(err));
+}
+
+const leaseLost = (mapping: string): ConnectorPullError => leaseUnavailable(mapping, `was lost, ${PULL_STOPPED}`);
+
+/**
+ * {@link pullConnectorSource} once the run lease is held; a {@link NotResolved}
+ * ends the run with what was thrown, on the run's record.
+ */
+async function pullHeld(
+    deps: ConnectorPullDeps,
+    opts: ConnectorPullOptions,
+    mapping: ResolvedMapping | NotResolved,
+    lease: HeldLease | undefined,
+): Promise<ConnectorPullResult> {
     let run: SyncRunHandle;
     let result: ConnectorPullResult;
     try {
-        run = await openSyncRun(deps, opts);
+        run = await openSyncRun(deps, opts, 'thrown' in mapping ? undefined : mapping, lease);
     } catch (err) {
         logPullFailed(deps.logger, opts.mapping, err, undefined);
         throw err;
     }
     try {
-        result = await pullOnce(deps, opts, run);
+        if ('thrown' in mapping) throw mapping.thrown;
+        result = await pullOnce(deps, opts, run, mapping);
     } catch (err) {
         logPullFailed(deps.logger, opts.mapping, err, run);
         await closeFailedRun(deps, run, err);
@@ -505,6 +627,7 @@ function countsOf(result: ConnectorPullResult): SyncRunCounts {
         updated: Number(s?.updated ?? 0),
         refused: Number(s?.errors ?? 0),
         marked: Number(result.deletes?.marked ?? 0),
+        cleared: Number(result.deletes?.cleared ?? 0),
     };
 }
 
@@ -572,19 +695,48 @@ function originOf(opts: ConnectorPullOptions): SyncRunOrigin {
  * Open the pull's run (ADR-0153 D7), with the job run that drove it. A ledger
  * that cannot write the row refuses the pull here, before anything is read.
  */
-async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions): Promise<SyncRunHandle> {
+async function openSyncRun(
+    deps: ConnectorPullDeps,
+    opts: ConnectorPullOptions,
+    mapping: ResolvedMapping | undefined,
+    lease: HeldLease | undefined,
+): Promise<SyncRunHandle> {
     const requested: SyncRunScope = { mapping: opts.mapping, organizationId: organizationOf(opts.context) };
     const progress: SyncRunCounts = { read: 0, created: 0, updated: 0, refused: 0 };
     const ledger = deps.runs;
     let targetObject: string | undefined;
+    let organization: Promise<string | undefined> | undefined;
+    const exclusively = async <T>(work: () => Promise<T>): Promise<T> => {
+        if (!deps.leases || !lease) return work();
+        let started = false;
+        try {
+            // Asked once a run: a pull that names no organization keeps the one it started with.
+            organization ??= deps.leases.organizationOf(organizationOf(opts.context));
+            return await deps.leases.write(lease, targetObject!, await organization, () => {
+                started = true;
+                return work();
+            });
+        } catch (err) {
+            if (err instanceof SyncLeaseLostError) throw leaseLost(opts.mapping);
+            if (started) throw err;
+            if (err instanceof SyncWriteBusyError) {
+                throw leaseUnavailable(opts.mapping,
+                    `was held for ${SYNC_WRITE_WAIT_MS / 60_000} minutes by another pull or purge of rows of '${targetObject}', ${PULL_STOPPED}`);
+            }
+            logLeaseFailure(deps, opts.mapping, err);
+            throw leaseUnavailable(opts.mapping, `did not answer, ${PULL_STOPPED}`);
+        }
+    };
     if (!ledger) {
         return {
+            exclusively,
             id: undefined, scope: requested, progress, refused: new RefusedRows(undefined), committed: false,
             get targetObject() { return targetObject; },
             identify: (identity) => {
                 if (identity.mappingPackage) requested.mappingPackage = identity.mappingPackage;
                 targetObject = identity.targetObject;
             },
+            refuseWhilePurged: async () => {},
             describe: async () => {},
             lastCommitted: async () => undefined,
             mergeOpenRefused: async () => {},
@@ -596,7 +748,10 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
     let committed = false;
     const openedAt = new Date();
     try {
-        const opened = await ledger.open(requested, openedAt, originOf(opts));
+        const opened = await ledger.open(
+            { ...requested, ...(mapping?.holderPackage ? { mappingPackage: mapping.holderPackage } : {}) },
+            openedAt, originOf(opts), mapping?.artifact.targetObject,
+        );
         id = opened.id;
         // The run is scoped by the organization its row holds, not the one asked for.
         scope = { mapping: opts.mapping, ...(opened.organizationId ? { organizationId: opened.organizationId } : {}) };
@@ -621,12 +776,26 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
         for (const other of await ledger.openRefusedSince?.(id, scope, openedAt) ?? []) refused.merge(other);
     };
     return {
-        id, scope, progress, refused, mergeOpenRefused,
+        id, scope, progress, refused, mergeOpenRefused, exclusively,
         get committed() { return committed; },
         get targetObject() { return targetObject; },
         identify: (identity) => {
             if (identity.mappingPackage) scope.mappingPackage = identity.mappingPackage;
             targetObject = identity.targetObject;
+        },
+        refuseWhilePurged: async () => {
+            let purge: string | undefined;
+            try {
+                purge = targetObject === undefined ? undefined : await ledger.runningPurge?.(scope, targetObject);
+            } catch {
+                throw unavailable('the record of a running purge could not be read, so the pull did not start', nothingRead);
+            }
+            if (purge === undefined) return;
+            throw new ConnectorPullError(
+                { code: 'RESOURCE_CONFLICT', status: 409, reason: 'sync_purge_running', mapping: opts.mapping, runId: purge },
+                `Mapping "${opts.mapping}": a purge is removing rows from '${targetObject}' (${SYNC_RUN_OBJECT} ${purge}), so the pull did not start. `
+                + `${nothingRead} The next pull after the purge ends reads from the start.`,
+            );
         },
         describe: async (d) => {
             try {
@@ -652,13 +821,14 @@ async function openSyncRun(deps: ConnectorPullDeps, opts: ConnectorPullOptions):
                     return await ledger.ownRuns!(scope, runIds);
                 } catch {
                     throw unavailable(
-                        'the records of the runs that wrote its rows could not be read, so the pull stopped before it marked deletes',
+                        'the records of the runs that wrote its rows could not be read, so the pull stopped while it was marking deletes',
                         'What it wrote before stays written.',
                     );
                 }
             },
         } : {}),
         commit: async (position) => {
+            if (lease && !lease.isHeld()) throw leaseLost(opts.mapping);
             try {
                 // [ADR-0153 D2] A run that pulled this mapping at the same time
                 // and committed first hands its open rows over with the position.
@@ -711,27 +881,19 @@ async function closeFailedRun(deps: ConnectorPullDeps, run: SyncRunHandle, err: 
     }
 }
 
-async function pullOnce(
-    deps: ConnectorPullDeps,
-    opts: ConnectorPullOptions,
-    run: SyncRunHandle,
-): Promise<ConnectorPullResult> {
-    const { protocol, registry, logger } = deps;
-    const { context, environmentId } = opts;
+/** The mapping of one pull, and the package that holds it (ADR-0150 D3); none for the environment's own. */
+interface ResolvedMapping {
+    artifact: PulledMapping;
+    holderPackage?: string;
+}
+
+/** Read the pulled mapping as its caller names it, or refuse. */
+async function resolveMapping(deps: ConnectorPullDeps, opts: ConnectorPullOptions): Promise<ResolvedMapping> {
+    const { protocol } = deps;
     const mappingName = opts.mapping;
-    const refuse = (
-        code: string,
-        status: number,
-        reason: ConnectorPullRefusalReason,
-        message: string,
-    ): never => {
+    const refuse = (code: string, status: number, reason: ConnectorPullRefusalReason, message: string): never => {
         throw new ConnectorPullError({ code, status, reason, mapping: mappingName }, message);
     };
-    const refuseWith = (failure: MappingFailure, reason: ConnectorPullRefusalReason): never =>
-        refuse(failure.code, failure.status, reason, `Mapping "${mappingName}": ${failure.error}`);
-
-    // 1. The mapping.
-    //
     // [ADR-0150 D3, #32071] `mapping` is addressed by `(package, name)`.
     //
     // - A caller of a package (`callerPackageId`, which the job binder sets to
@@ -779,7 +941,32 @@ async function pullOnce(
     if (!isPlainObject(artifact) || !Array.isArray(artifact.fieldMapping) || typeof artifact.targetObject !== 'string') {
         return refuse('MAPPING_NOT_FOUND', 404, 'mapping_not_found', `No mapping artifact named "${mappingName}" is registered`);
     }
+    return { artifact, ...(holderPackage ? { holderPackage } : {}) };
+}
+
+async function pullOnce(
+    deps: ConnectorPullDeps,
+    opts: ConnectorPullOptions,
+    run: SyncRunHandle,
+    resolved: ResolvedMapping,
+): Promise<ConnectorPullResult> {
+    const { protocol, registry, logger } = deps;
+    const { context, environmentId } = opts;
+    const mappingName = opts.mapping;
+    const refuse = (
+        code: string,
+        status: number,
+        reason: ConnectorPullRefusalReason,
+        message: string,
+    ): never => {
+        throw new ConnectorPullError({ code, status, reason, mapping: mappingName }, message);
+    };
+    const refuseWith = (failure: MappingFailure, reason: ConnectorPullRefusalReason): never =>
+        refuse(failure.code, failure.status, reason, `Mapping "${mappingName}": ${failure.error}`);
+
+    const { artifact, holderPackage } = resolved;
     run.identify({ ...(holderPackage ? { mappingPackage: holderPackage } : {}), targetObject: artifact.targetObject });
+    await run.refuseWhilePurged();
     // [ADR-0153 D1] A datasource source is the other way in: a federated
     // object read in windows (`./datasource-pull.ts`). The mapping's schema
     // refuses carrying both sources, so whichever it carries is the one read.
@@ -1049,12 +1236,15 @@ async function pullOnce(
     const declared = provider === 'openapi'
         ? declaredRecordFields(declaredOutputSchema(registry, connector, action, instancePackage), recordsPath)
         : undefined;
-    const undeclared = declared ? [...mapped.keys()].filter((field) => !declared.has(field)) : [];
+    const deletedField = deletePolicy.policy === 'mark' ? deletePolicy.deletedField : undefined;
+    const undeclared = declared
+        ? [...new Set([...mapped.keys(), ...(deletedField === undefined ? [] : [deletedField])])].filter((field) => !declared.has(field)) : [];
     if (undeclared.length > 0) {
         return refuse('INTEGRATION_ERROR', 502, 'source_column_missing', connectorColumnMissing(
             mappingName, undeclared, mapped,
             `the response '${connector}.${action}' declares in its OpenAPI document gives a record at "${recordsPath}" no field`,
             'If the source still sends it, declare it in the document; if not, restore it',
+            deletedField,
         ));
     }
 
@@ -1069,13 +1259,15 @@ async function pullOnce(
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(readContext) : context;
     const metaMap = buildFieldMetaMap(schema);
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, schema, writeContext, mappingName);
     // [ADR-0153 D2, D3] Taken before the first call: every row the run writes is
     // stamped at or after it, and no date position is committed past it.
     const runStartedAt = new Date().toISOString();
     const marker = stampsProvenance
         ? new SyncDeleteMarker({
             protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject: objectName,
-            policy: deletePolicy, readContext, writeContext, runStartedAt,
+            policy: deletePolicy, readContext, writeContext, runStartedAt, exclusively: run.exclusively,
         })
         : undefined;
     const summary = emptySummary();
@@ -1099,40 +1291,50 @@ async function pullOnce(
                 source: syncSourceOf(mappingName, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString(),
             })
             : page.rows;
-        const ran = await runImport({
-            p: protocol,
-            objectName,
-            environmentId,
-            context: writeContext,
-            rows: rows as Array<Record<string, any>>,
-            metaMap,
-            writeMode,
-            matchFields,
-            dryRun: false,
-            runAutomations: true,
-            treatAsHistorical: false,
-            trimWhitespace,
-            createMissingOptions: false,
-            // [#31810] Never create a record whose match key is blank: a source that
-            // stopped sending the key field would otherwise re-create every changed
-            // record with an empty key on each pull. The runner skips such a row;
-            // the pull then counts it as an error (below).
-            skipBlankMatchKey: true,
+        await run.exclusively(async () => {
+            const ran = await runImport({
+                p: writes,
+                objectName,
+                environmentId,
+                context: writeContext,
+                rows: rows as Array<Record<string, any>>,
+                metaMap,
+                writeMode,
+                matchFields,
+                dryRun: false,
+                runAutomations: true,
+                treatAsHistorical: false,
+                trimWhitespace,
+                createMissingOptions: false,
+                // [#31810] Never create a record whose match key is blank: a source that
+                // stopped sending the key field would otherwise re-create every changed
+                // record with an empty key on each pull. The runner skips such a row;
+                // the pull then counts it as an error (below).
+                skipBlankMatchKey: true,
+            });
+            const refused = refuseBlankMatchKeys(ran, mappingName, matchFields);
+            blankKeys += refused.count;
+            addBatch(summary, refused.summary);
+            run.refused.add(rows, matchFields, refused.summary.results);
+            // [ADR-0153 D7] What a run that stops part-way is closed with.
+            run.progress.created = summary.created;
+            run.progress.updated = summary.updated;
+            run.progress.refused = summary.errors;
+            // [ADR-0153 D3] `deletedField` marks and clears, row by row.
+            if (deletedField !== undefined && (declared || page.records.some((record) => Object.prototype.hasOwnProperty.call(record, deletedField)))) {
+                marker?.sawDeletedField();
+            }
+            try {
+                await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
+                    const r = refused.summary.results[i];
+                    return r?.ok === true && (r.action === 'created' || r.action === 'updated');
+                }));
+            } finally {
+                // Counted also where the marking stopped part-way: those rows stay marked.
+                run.progress.marked = marker?.marked ?? 0;
+                run.progress.cleared = marker?.cleared ?? 0;
+            }
         });
-        const refused = refuseBlankMatchKeys(ran, mappingName, matchFields);
-        blankKeys += refused.count;
-        addBatch(summary, refused.summary);
-        run.refused.add(rows, matchFields, refused.summary.results);
-        // [ADR-0153 D3] `deletedField` marks and clears, row by row.
-        await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
-            const r = refused.summary.results[i];
-            return r?.ok === true && (r.action === 'created' || r.action === 'updated');
-        }));
-        // [ADR-0153 D7] What a run that stops part-way is closed with.
-        run.progress.created = summary.created;
-        run.progress.updated = summary.updated;
-        run.progress.refused = summary.errors;
-        run.progress.marked = marker?.marked ?? 0;
     };
     for await (const page of readConnectorPages({
         mapping: mappingName,
@@ -1203,10 +1405,16 @@ async function pullOnce(
         else if (paging === undefined) note = 'unjudged, no paging declared';
         else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
         else {
-            await marker.markAbsent();
+            try {
+                await marker.markAbsent();
+            } finally {
+                // Counted also where the marking stopped part-way: those rows stay marked.
+                run.progress.marked = marker.marked;
+                run.progress.cleared = marker.cleared;
+            }
             note = 'judged';
         }
-        run.progress.marked = marker.marked;
+        note = marker.noteOf(note);
         deletes = { note, marked: marker.marked, cleared: marker.cleared };
     }
     if (blankKeys > 0) {

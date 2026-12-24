@@ -68,10 +68,12 @@ import {
 import { DashboardWidgetInspector } from '../metadata-admin/inspectors/DashboardWidgetInspector';
 import type { ObjectFieldInfo } from '../metadata-admin/previews/useObjectFields';
 import { t } from '../metadata-admin/i18n';
-// The source under test reaches dynamic imports of `@objectstack/formula`, `@objectstack/lint`; their first
-// load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches dynamic imports of these modules; their first load is
+// paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const PLATFORM_DATASET = {
   name: 'sys_login_metrics',
@@ -245,7 +247,13 @@ describe('the widget inspector\'s New dataset in the app\'s design mode (objects
     );
     await createLive();
     await waitFor(() =>
-      expect(onPatch).toHaveBeenCalledWith({ widgets: [{ id: 'w1', type: 'bar', title: 'Hours', dataset: 'work_orders' }] }),
+      expect(onPatch).toHaveBeenCalledWith({
+        // objectstack#43577: the card had no picks, so it also gets the group-by
+        // the author ticked and the dataset's row count, and draws at once.
+        widgets: [
+          { id: 'w1', type: 'bar', title: 'Hours', dataset: 'work_orders', dimensions: ['status'], values: ['count'] },
+        ],
+      }),
     );
     expect(pickPackage).toHaveBeenCalledTimes(1);
     expect(mockClient.save).toHaveBeenCalledWith(

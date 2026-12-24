@@ -168,6 +168,21 @@ This is the daily 90%. An assignment is one row: **User Position**
 (`sys_user_position`) = *user* + *position* + optionally the **business unit**
 they hold it in. The anchor decides *where* the position's depth grants apply
 — "sales manager **of East**" sees East's records, not the whole company's.
+A person with positions in several units gets each position's depth in its own
+unit, and a position assigned without a unit applies in every unit the person
+belongs to. A position's write depth counts when that position, a permission set
+granted to the person directly, or what everyone holds lets them change records
+of the object at all; the grant of another position does not count for it. So an
+edit grant given to one user makes their position's write depth count, in that
+position's unit. Organization-wide depth and
+View All / Modify All ignore the unit, and `own_and_reports` follows the
+manager chain. The depth reaches the people of the unit: someone who belongs to
+two units brings the records they own to both managers.
+
+One person holds a position once, so you cannot assign the same position to
+them in a second unit. Set the unit on the assignment, anchor it at a unit above
+both, or assign a second position with the same permission sets
+([details](/docs/permissions/positions#record-depth-with-several-positions)).
 
 From **Setup → Access & Sharing → Positions**, open a position and add its
 holders on its **Members** tab. Holders added there carry no business-unit anchor; to
@@ -319,9 +334,9 @@ Content-Type: application/json
 - `{ "acknowledge": true }` alone keeps the stored value after an app
   upgrade (**Setup → Upgrade Notices**, 「保持我的设置」): the value does not
   change, and the extension records the app's current version as its
-  `basedOn`, so the notices about it leave that page. The boot report still
-  lists the value. With nothing stored, it is refused `400 VALIDATION_FAILED`
-  naming `acknowledge`.
+  `basedOn`, so the notices about it leave that page and the upgrade
+  notification. The server log still lists the value at every start. With
+  nothing stored, it is refused `400 VALIDATION_FAILED` naming `acknowledge`.
 - A caller without `manage_metadata` is refused `403`, the read included. So
   is an organization's administrator under `group` or `isolated`.
 
@@ -404,7 +419,7 @@ the notification settings page lists no Slack channel.
 | I need to… | Do this |
 |:--|:--|
 | Onboard a new employee | Invite/Create the user → Business Unit Member row → assign their position ([2](#step-2--add-people-users)→[3](#step-3--assign-positions)) |
-| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure. **Remove Member** also revokes their API keys of the organization for good; **Ban User** revokes none, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
+| Offboard someone | **Ban User** (blocks sign-in, the user's API keys and their OAuth access tokens and token refreshes immediately) — then hand over their records ([below](#handing-over-a-banned-users-work)) and remove assignments at leisure. **Remove Member** also ends their API keys, calendar links and authorized AI clients of the organization for good; **Ban User** ends none of them, so they work again when the ban is lifted. Neither removes their positions: for someone who has left for good, remove the positions too, or they apply again when the person is back ([details](/docs/permissions/authentication#removing-a-member-and-adding-them-back)) |
 | "I can't sign in" | User record → is it banned? locked? **Unlock Account** or **Set Password** (temporary, must-change) |
 | "Why can't I see X?" | Studio → a permission set → **Explain access** for that user + object |
 | Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |

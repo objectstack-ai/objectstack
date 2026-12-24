@@ -9,7 +9,8 @@
 
 
 import type { VerifyStack } from './harness.js';
-import { deriveCrudCases, fillRelationalRefs, type CrudCase } from './derive.js';
+import { declaredCollection } from './artifact-collections.js';
+import { createdIdsFor, deriveCrudCases, fillRelationalRefs, requiredWhenNote, type CrudCase } from './derive.js';
 
 export interface ObjectVerifyResult {
   object: string;
@@ -68,6 +69,27 @@ function isValidationAnswer(text: string): boolean {
 }
 
 /**
+ * Whether the engine refused a quantity the derived record made up because its
+ * unit code is blank (`ERR_UNIT_CODE_REQUIRED`, ADR-0158 U5). The deriver
+ * writes a code into every unit field it may write, so this is the field it may
+ * not: a `readonly` (or `system`) unit code field, which the app fills by a
+ * hook or a later step this record gave nothing to work from. That is a gap in
+ * the fixture, not a failure of the app.
+ *
+ * ⛔ This one code only. `ERR_UNIT_CODE_UNKNOWN`, `ERR_UNIT_CODE_RETIRED` and
+ * `ERR_UNIT_DIMENSION_MISMATCH` judge a code that IS there, and the deriver
+ * offers only standard codes of the declared dimension: whatever code they
+ * refuse, the app put there (a hook, a default), so they stay `create-failed`.
+ */
+function isBlankUnitAnswer(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { code?: unknown } | null)?.code === 'ERR_UNIT_CODE_REQUIRED';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Run auto-derived CRUD round-trip proofs for every object in `config`, as the
  * authenticated `token`, against the live `stack`. Returns a structured report;
  * never throws on a per-object failure (collects them).
@@ -82,7 +104,10 @@ export async function runCrudVerification(
   // Registry of created record ids, threaded so a dependent object's required
   // relation is filled with a real target id (topological order guarantees the
   // target was created first). One instance per object — reused across refs.
-  const createdIds = new Map<string, string>();
+  // It starts with the user the token signs in as, for a reference to a user.
+  const createdIds = await createdIdsFor(stack, token);
+  const objectDefs = new Map<string, any>();
+  for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
 
   for (const c of cases as CrudCase[]) {
     if (c.blocked) {
@@ -107,10 +132,14 @@ export async function runCrudVerification(
       // app's own validation rules (record-level format/json-schema/CEL) — that's
       // a fixture gap, not a platform finding. A 5xx (or crypto/driver error) is a
       // real runtime failure the app's author needs to see.
-      const isValidation = created.status === 400 && isValidationAnswer(text);
+      const isFixtureGap = created.status === 400 && (isValidationAnswer(text) || isBlankUnitAnswer(text));
+      // A field the app requires only in one state is named with its condition:
+      // the refusal itself says only that the field is required.
+      const reason = isFixtureGap ? requiredWhenNote(objectDefs.get(c.object), text) : undefined;
       results.push({
         object: c.object,
-        status: isValidation ? 'needs-fixture' : 'create-failed',
+        status: isFixtureGap ? 'needs-fixture' : 'create-failed',
+        ...(reason ? { reason } : {}),
         code: created.status,
         // The cut is for the stored row only; the verdict above read the whole answer.
         detail: text.slice(0, 280),
@@ -169,10 +198,13 @@ export function formatReport(report: VerifyReport): string {
       for (const m of r.mismatches!) lines.push(`      ${m.field} <${m.type}>: wrote ${JSON.stringify(m.wrote)} → read ${JSON.stringify(m.read)}`);
     }
     else if (r.status === 'skipped') lines.push(`  – ${r.object}  skipped: ${r.reason}`);
-    else if (r.status === 'needs-fixture') lines.push(`  ~ ${r.object}  needs-fixture (app validation rejected the auto-record): ${(r.detail ?? '').slice(0,120)}`);
+    else if (r.status === 'needs-fixture') lines.push(`  ~ ${r.object}  needs-fixture (not exercised: the app's validation refused the sample record verify wrote): ${r.reason ?? (r.detail ?? '').slice(0,120)}`);
     else lines.push(`  ✗ ${r.object}  ${r.status}${r.code ? ` (${r.code})` : ''}: ${r.detail ?? ''}`);
   }
   const s = report.summary;
   lines.push(`  ── ${s.verified} verified, ${s.fidelityGaps} gaps, ${s.createFailed + s.readFailed} FAILED, ${s.needsFixture} needs-fixture, ${s.skipped} skipped (${s.mismatchTotal} mismatches)`);
+  if (s.needsFixture + s.skipped > 0) {
+    lines.push('  verify takes no record of yours: to exercise an object it could not, write its record in a test of your own through bootStack (@objectstack/verify)');
+  }
   return lines.join('\n');
 }

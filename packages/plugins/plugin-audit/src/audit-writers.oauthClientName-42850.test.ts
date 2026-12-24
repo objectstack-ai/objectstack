@@ -2,7 +2,7 @@
 
 /**
  * [#42850] A write an assistant made over OAuth names the APPLICATION on the
- * record's timeline row, not only its client id.
+ * record's timeline row and on the ledger row, not only its client id.
  *
  * The record-write mirror copies the ledger's performer keys onto the
  * `sys_activity` row (`auditPerformerMetadata`), so an OAuth client's write
@@ -11,7 +11,9 @@
  * ruling Q1 A), and nothing read `sys_oauth_application`. The feed therefore
  * had nothing to name the assistant with. The writer now snapshots the
  * application's name under its own key, `performed_by_client_name`, beside
- * the client id.
+ * the client id. The ledger row carries the same key: its page draws the
+ * `metadata` JSON as it is stored, so an id alone sent the administrator to
+ * another screen to learn which application it was.
  *
  * Driven from `assembleExecutionContext`, as `agent-dual-attribution` is, so
  * the envelope under test is the one the `/mcp` OAuth door builds, and the
@@ -32,6 +34,8 @@ const LEDGER = 'sys_audit_log';
 const ACTIVITY = 'sys_activity';
 const APPLICATIONS = 'sys_oauth_application';
 const AUDITED_OBJECT = 'account';
+/** An object whose writes mirror no timeline row (`enable.activities: false`). */
+const UNMIRRORED_OBJECT = 'price_feed';
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.oauth-client-name';
 const ORG = 'org_1';
 const PERSON = 'u_priya';
@@ -61,6 +65,13 @@ const accountObject = {
     title: { name: 'title', label: 'Name', type: 'text' as const },
     credit_limit: { name: 'credit_limit', label: 'Credit limit', type: 'number' as const },
   },
+};
+
+const unmirroredObject = {
+  name: UNMIRRORED_OBJECT,
+  label: 'Price feed',
+  enable: { activities: false },
+  fields: { title: { name: 'title', label: 'Name', type: 'text' as const } },
 };
 
 /** The envelope the `/mcp` OAuth door builds for `clientId`, or the Console's with none. */
@@ -111,6 +122,7 @@ async function bootHarness(opts: { registerApplications: boolean }): Promise<{
   const sql: Sql = (statement, bindings) =>
     (driver as unknown as { execute(s: string, b: unknown[]): Promise<unknown> }).execute(statement, bindings ?? []);
   engine.registry.registerObject(accountObject as any, HARNESS_PACKAGE);
+  engine.registry.registerObject(unmirroredObject as any, HARNESS_PACKAGE);
   engine.registry.registerObject(SysAuditLog as any, HARNESS_PACKAGE);
   engine.registry.registerObject(SysActivity as any, HARNESS_PACKAGE);
   if (opts.registerApplications) engine.registry.registerObject(SysOauthApplication as any, HARNESS_PACKAGE);
@@ -159,6 +171,7 @@ describe('[#42850] an OAuth assistant\'s write names the application on its sys_
       { where: { id: VIA_UNKNOWN }, context: contextFor(UNKNOWN_CLIENT) as any });
     await engine.update(AUDITED_OBJECT, { credit_limit: 60_000 },
       { where: { id: VIA_CONSOLE }, context: personCtx as any });
+    await engine.insert(UNMIRRORED_OBJECT, { id: 'feed_via_claude', title: 'Feed' }, { context: contextFor(CLIENT) as any });
     // The in-product path: an agent in a chat, as the person. Not an OAuth client.
     await engine.update(AUDITED_OBJECT, { credit_limit: 60_000 }, {
       where: { id: VIA_AGENT },
@@ -183,23 +196,34 @@ describe('[#42850] an OAuth assistant\'s write names the application on its sys_
     expect(meta).not.toHaveProperty('performed_by_name');
   });
 
-  it('the ledger row keeps the client id and no name', async () => {
-    const meta = metadataOf(await rowFor(sql, LEDGER, VIA_CLAUDE, 'update'));
-    expect(meta).toMatchObject({ performed_by: CLIENT, on_behalf_of: PERSON });
-    expect(meta).not.toHaveProperty('performed_by_client_name');
+  it('the ledger row carries the application\'s name beside the client id, and nothing else new', async () => {
+    // The stored text, in order: the entry's page draws it as it is.
+    expect(String((await rowFor(sql, LEDGER, VIA_CLAUDE, 'update')).metadata))
+      .toBe(JSON.stringify({ performed_by: CLIENT, performed_by_client_name: CLIENT_NAME, on_behalf_of: PERSON }));
   });
 
-  it('a client id no application carries writes no name, and the row is written all the same', async () => {
-    const meta = metadataOf(await rowFor(sql, ACTIVITY, VIA_UNKNOWN, 'update'));
-    expect(meta).toMatchObject({ performed_by: UNKNOWN_CLIENT, on_behalf_of: PERSON });
-    expect(meta).not.toHaveProperty('performed_by_client_name');
+  it('an object that mirrors no timeline row still names the application on its ledger row', async () => {
+    expect(rows(await sql(`SELECT id FROM "${ACTIVITY}" WHERE object_name = ?`, [UNMIRRORED_OBJECT]))).toHaveLength(0);
+    const ledger = rows(await sql(`SELECT * FROM "${LEDGER}" WHERE object_name = ?`, [UNMIRRORED_OBJECT]));
+    expect(ledger).toHaveLength(1);
+    expect(metadataOf(ledger[0]!)).toMatchObject({ performed_by: CLIENT, performed_by_client_name: CLIENT_NAME });
+  });
+
+  it('a client id no application carries writes no name on either row, and both are written all the same', async () => {
+    for (const table of [ACTIVITY, LEDGER]) {
+      const meta = metadataOf(await rowFor(sql, table, VIA_UNKNOWN, 'update'));
+      expect(meta).toMatchObject({ performed_by: UNKNOWN_CLIENT, on_behalf_of: PERSON });
+      expect(meta).not.toHaveProperty('performed_by_client_name');
+    }
   });
 
   it('the person\'s own write and an in-product agent\'s write carry no client name', async () => {
-    expect(metadataOf(await rowFor(sql, ACTIVITY, VIA_CONSOLE, 'update'))).not.toHaveProperty('performed_by_client_name');
-    const agent = metadataOf(await rowFor(sql, ACTIVITY, VIA_AGENT, 'update'));
-    expect(agent).toMatchObject({ performed_by: 'credit_desk', conversation_id: 'conv_1' });
-    expect(agent).not.toHaveProperty('performed_by_client_name');
+    for (const table of [ACTIVITY, LEDGER]) {
+      expect(metadataOf(await rowFor(sql, table, VIA_CONSOLE, 'update'))).not.toHaveProperty('performed_by_client_name');
+      const agent = metadataOf(await rowFor(sql, table, VIA_AGENT, 'update'));
+      expect(agent).toMatchObject({ performed_by: 'credit_desk', conversation_id: 'conv_1' });
+      expect(agent).not.toHaveProperty('performed_by_client_name');
+    }
   });
 });
 

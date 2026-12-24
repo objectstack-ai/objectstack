@@ -30,7 +30,7 @@ const en = {
       load: "Load sample data",
     },
     title: 'App Marketplace',
-      subtitle: 'Browse approved apps published to the ObjectStack catalog. Click an app to view details and install it into one of your environments.',
+      subtitle: 'Browse approved apps published to the ObjectStack catalog. Click an app to view details and install it into your system.',
       searchPlaceholder: 'Search apps by name or app ID…',
       searchAria: 'Search marketplace apps',
       installed: 'Installed',
@@ -81,7 +81,7 @@ const en = {
         reseedAgain: 'Re-seed sample data',
         purgeSampleData: 'Purge sample data',
         purgeConfirm: 'Delete the sample records this package seeded? Records people added are never deleted, and a sample record they depend on stays. A link from an added record to a deleted sample record is emptied.',
-        purgeConfirmCloud: 'Delete the sample records this package seeded? Records people added under a sample record can be deleted with it.',
+        purgeConfirmCloud: 'Remove this app\'s sample data? Records you added are kept, and so are the sample records they belong to.',
         purgeSuccess: 'Removed {{count}} sample record(s).',
         purgeSuccess_one: 'Removed {{count}} sample record.',
         purgeSuccess_other: 'Removed {{count}} sample records.',
@@ -114,7 +114,7 @@ const en = {
         purgeKept_other: '{{count}} sample records stay, because records people added depend on them.',
         sampleDataBannerTitle: '"{{name}}" has sample data.',
         sampleDataBannerMessage: 'It is there so you can see the app working. Clear it when you start using the app for real.',
-        reseedQueued: 'Sample data will be re-seeded on next environment access.',
+        reseedQueued: 'Sample data will be re-seeded the next time the system is opened.',
         reseedLocalSuccess: 'Re-seeded sample data: {{inserted}} inserted, {{updated}} updated.',
         reseedPartialErrors: '({{count}} record(s) failed to write)',
         reseedPartialErrors_one: '({{count}} record failed to write)',
@@ -138,15 +138,15 @@ const en = {
       },
       install: {
         dialogTitle: 'Install {{name}}',
-        dialogDescCurrent: 'Install into this environment ({{host}}).',
-        dialogDescPicker: 'Choose an environment to install this app into. You need to be signed into ObjectOS Cloud.',
-        environment: 'Environment',
-        environmentPlaceholder: 'Pick an environment',
+        dialogDescCurrent: 'Install into this system ({{host}}).',
+        dialogDescPicker: 'Choose the system to install this app into. You need to be signed into ObjectOS Cloud.',
+        environment: 'System',
+        environmentPlaceholder: 'Pick a system',
         includeSampleData: 'Include sample data',
-        noEnvs: 'No environments found in your active organization.',
-        noPermission: 'You do not have permission to install apps in any environment. Only organization owners and admins can install — ask your organization admin.',
+        noEnvs: 'No system found in your active organization.',
+        noPermission: 'You do not have permission to install apps. Only organization owners and admins can install — ask your organization admin.',
         signInFirst: 'You need to sign into ObjectOS Cloud first. Click "Open on cloud" below.',
-        success: 'Installed successfully. Open the environment to see the new app.',
+        success: 'Installed successfully. Open the system to see the new app.',
         localSuccess: 'Installed v{{version}} to this runtime. "{{name}}" is now in the app switcher.',
         // objectui#12098 — the install answered `hotLoaded: false`: installed, and
         // the running kernel did not register it (objectstack#22695), so nothing
@@ -162,7 +162,7 @@ const en = {
         deploying: 'Deploying the app…',
         deployed: 'The app is deployed and ready.',
         openApp: 'Open {{name}}',
-        deployTimeout: 'The install was recorded, but this environment is not serving the app yet. It may still be deploying — check again shortly. If it never appears, the package may not have loaded, may include no app, or its app may need a permission you do not hold.',
+        deployTimeout: 'The install was recorded, but this system is not serving the app yet. It may still be deploying — check again shortly. If it never appears, the package may not have loaded, may include no app, or its app may need a permission you do not hold.',
         checkAgain: 'Check again',
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: 'Elapsed: {{time}}',
@@ -178,10 +178,10 @@ const en = {
           seed: 'Loading sample data',
           finish: 'Finishing up',
         },
-        servedPending: 'Installed. Waiting for the environment to load it…',
-        servedLive: 'Live. Open the environment to see the new app.',
-        servedFailed: 'Installed, but the environment failed to load it.',
-        servedTimeout: 'Installed, but the environment has not loaded it yet. It may still be building — check again later.',
+        servedPending: 'Installed. Waiting for the system to load it…',
+        servedLive: 'Live. Open the system to see the new app.',
+        servedFailed: 'Installed, but the system failed to load it.',
+        servedTimeout: 'Installed, but the system has not loaded it yet. It may still be building — check again later.',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {
@@ -196,7 +196,7 @@ const en = {
         // The schema changes a hosted upgrade asks to confirm (SchemaUpgradeFindings).
         schemaUpgrade: {
           heading: 'This update changes fields that already hold data',
-          intro: 'Review each change below. Confirming updates the environment with these changes as listed.',
+          intro: 'Review each change below. Confirming updates the system with these changes as listed.',
           reading: 'Checking what this update changes in stored fields…',
           unreadable: 'The changes this update makes to stored fields could not be read. If the control plane asks for a confirmation, the update stops and this dialog says so.',
           suspectedRename: '{{name}} is removed and the package adds {{added}} without declaring a rename. If the removed field was renamed, the new field starts empty and the existing values stay in a column nothing reads.',
@@ -246,7 +246,7 @@ const en = {
         preview: {
           title: "Install {{name}}?",
           reinstallTitle: "Reinstall {{name}}?",
-          keepsCustomizations: "This environment's customizations of {{name}} are kept: installing over it replaces only the package's own metadata, and the changes saved in its customization package stay as they are.",
+          keepsCustomizations: "This system's customizations of {{name}} are kept: installing over it replaces only the package's own metadata, and the changes saved in its customization package stay as they are.",
           intro: "Installing adds the following to this runtime:",
           reading: "Reading what this package adds…",
           unreadable: "What this package adds could not be read before install. The install result says what it loaded.",
@@ -280,12 +280,12 @@ const en = {
       // this environment holds (MarketplacePackagePage).
       update: {
         dialogTitle: 'Update {{name}}',
-        dialogDescCurrent: 'Update the copy installed in this environment ({{host}}).',
-        dialogDescPicker: 'Choose the environment whose installed copy to update. You need to be signed into ObjectOS Cloud.',
+        dialogDescCurrent: 'Update the copy installed in this system ({{host}}).',
+        dialogDescPicker: 'Choose the system whose installed copy to update. You need to be signed into ObjectOS Cloud.',
         majorNotice: 'This is a major version update (v{{fromMajor}} → v{{toMajor}}), which may include breaking changes.',
         releaseNotes: 'Read the v{{version}} release notes',
         success: 'Updated to v{{version}}.',
-        deployTimeout: 'The update was recorded, but this environment is not serving v{{version}} yet. It may still be deploying — check again shortly.',
+        deployTimeout: 'The update was recorded, but this system is not serving v{{version}} yet. It may still be deploying — check again shortly.',
       },
       // objectui#3546 — the MarketplacePage "Your organization" strip.
       org: {
@@ -325,9 +325,9 @@ const en = {
       // the install (ObjectExtensionDisclosure.tsx).
       objectExtensions: {
         title: "Changes existing objects",
-        intro: "Installing changes these objects that already exist in this environment:",
+        intro: "Installing changes these objects that already exist in this system:",
         platformBadge: "Platform object",
-        platformWarning: "Platform objects are shared by every app in this environment. Changing them can affect sign-in, user profiles and other apps.",
+        platformWarning: "Platform objects are shared by every app in this system. Changing them can affect sign-in, user profiles and other apps.",
         fields: "Adds or replaces fields",
         fieldPatches: "Changes how fields display",
         validations: "Adds or replaces validation rules",
@@ -358,7 +358,7 @@ const en = {
         reopening: 'Reopening…',
         reopenedToast: 'Suggestion for "{{set}}" reopened: nothing is granted until it is accepted.',
         grantConfirmTitle: 'Grant "{{set}}" to all signed-in users (the Everyone position)?',
-        grantConfirmBody: 'Every signed-in user in this environment gets the "{{set}}" permission set from {{package}}, starting now. You can revoke it here afterwards.',
+        grantConfirmBody: 'Every signed-in user in this system gets the "{{set}}" permission set from {{package}}, starting now. You can revoke it here afterwards.',
         grantConfirmAction: 'Grant to everyone',
       },
       uninstall: {
@@ -366,7 +366,7 @@ const en = {
       },
       accessDenied: {
         title: 'App Marketplace is admin-only',
-        description: 'You don\'t have permission to install apps in this environment. Ask an owner or admin of this organization for access.',
+        description: 'You don\'t have permission to install apps in this system. Ask an owner or admin of this organization for access.',
       },
       facet: {
         businessFunction: 'Business function',

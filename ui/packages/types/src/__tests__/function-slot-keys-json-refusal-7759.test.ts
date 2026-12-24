@@ -67,6 +67,7 @@ type Site = readonly [schema: string, key: string, mirror: z.ZodObject<z.ZodRawS
 
 const RUNTIME_SLOT: readonly Site[] = [
   ['TableColumnSchema', 'cell', TableColumnZod],
+  ['TableColumnSchema', 'cellValue', TableColumnZod],
   ['DataTableSchema', 'renderCellEditor', DataTableZod as unknown as z.ZodObject<z.ZodRawShape>],
   ['FieldConstraintsSchema', 'validate', FieldConstraintsZod],
 ];
@@ -219,6 +220,7 @@ type KeepsFunction<T> = [Extract<NonNullable<T>, (...args: never[]) => unknown>]
 
 export type assertionRuntimeSlotsKeepTheirFunctionType = [
   Expect<KeepsFunction<TableColumn['cell']>>,
+  Expect<KeepsFunction<TableColumn['cellValue']>>,
   Expect<KeepsFunction<DataTableSchema['renderCellEditor']>>,
   Expect<KeepsFunction<FieldValidationRules['validate']>>,
 ];

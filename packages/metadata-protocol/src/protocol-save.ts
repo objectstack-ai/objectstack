@@ -26,7 +26,7 @@
 import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
-import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
+import { MetadataAuthoringSurfaceSchema, isPackageAddressedHistoryMetaType } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import { SysMetadataRepository, actionCustomizationHoldersOf, actionHeldOnlyOnOtherObjects, actionRowsBindingObjectOf, isPackageBoundRow, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
@@ -64,6 +64,7 @@ import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
 import { canonicalMetaType, canonicalizeMetaRequestType, resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import {
+    isObjectOfDisabledPackage,
     permissionSetOwnerBindingRefusal,
     protectionBlockRefusal,
     runtimeHookWithoutBodyRefusal,
@@ -946,6 +947,14 @@ export class ProtocolSaveFacet {
                     : undefined;
                 const resolved = base ?? address.packageId;
                 if (resolved !== null) request = { ...request, packageId: resolved };
+            }
+            // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
+            // hides ({@link disabledRowAddressRefusal}).
+            if (!environmentOwnAction) {
+                const disabledRefusal = disabledRowAddressRefusal(
+                    host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
+                );
+                if (disabledRefusal) throw disabledRefusal;
             }
         }
 
@@ -3990,6 +3999,32 @@ export async function besideOwnItemHoldersRefusal(
 }
 
 /**
+ * [ADR-0150 D3, ruling A] Whether packages hold `(type, name)` and every one
+ * of them is disabled: a registry holder, a code shipper or a stored row's
+ * binding (`candidates`); a row bound to a disabled holder's customization
+ * pair is that holder's. `false` for a name no package holds, and over a
+ * registry without the reads.
+ */
+function everyHolderDisabled(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    candidates: readonly string[],
+): boolean {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return false;
+    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
+    const known = [...new Set([
+        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
+    ])];
+    const installed = installedManifestsOfEngine(host.engine);
+    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
+    const every = [...new Set([...known, ...candidates])];
+    return every.length > 0 && every.every((id) => disabled(id) || disabledHoldersPair(id));
+}
+
+/**
  * [ADR-0150 D3/D5 and red line 2] THE HOLDERS a write naming no package
  * counts before it takes its address from the stored rows' bindings
  * ({@link packagelessAddress}): the holders the read naming no package
@@ -4083,16 +4118,7 @@ export function packagelessHolderRefusal(
         const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
         if (enabledHolders) return enabledHolders;
     }
-    if (typeof registry.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return undefined;
-    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    const known = [...new Set([
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
-    ])];
-    const installed = installedManifestsOfEngine(host.engine);
-    const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
-    const every = [...new Set([...known, ...address.candidates])];
-    if (every.length === 0 || every.some((id) => !disabled(id) && !disabledHoldersPair(id))) return undefined;
+    if (!everyHolderDisabled(host, type, name, address.candidates)) return undefined;
     // [ADR-0150 D3, the 2026-11-26 note] A package-unbound row of a name only
     // disabled packages hold is their customization, hidden with them: the
     // write is refused with the enable as its remedy, never `?package=`.
@@ -4146,6 +4172,69 @@ export function disabledDraftAddressRefusal(
     const err = new Error(
         `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
         + `in process pass packageId. ${outcome}`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
+}
+
+/**
+ * [#42953, ADR-0150 D3] The refusal of a publish-mode save naming no package
+ * whose resolved row a disable hides, so the save would change what no read
+ * shows; `undefined` for any other row. Asked of every type, after
+ * {@link packagelessHolderRefusal}, which judges only the types the registry
+ * reads by package and passes a name the registry also holds as the
+ * environment's own item. A `package` item is exempt, as the reads never hide
+ * one (`withheldByDisable`). Two rows:
+ *
+ *  - a DISABLED package's row (`packageId`): the `?package=` remedy, which
+ *    reaches that row. FROM (`main` 9ff8a754): the save rewrote it;
+ *  - the stored package-unbound row beside a disabled package's row, while
+ *    every package holding the name is disabled ({@link everyHolderDisabled},
+ *    {@link packagelessHolderRefusal}'s own judgment): the by-name read and
+ *    the list show neither row, so the remedy is the enable, as naming the
+ *    package leaves the unbound row where it is. While an enabled package
+ *    holds the name, by code alone too, the read serves that row and the save
+ *    edits it. An `object` is judged as its read is, by the package its
+ *    registered name belongs to. FROM: the save rewrote the hidden row and
+ *    answered success.
+ *
+ * Neither names the disabled package.
+ *
+ * [#44182] The rollback naming no package asks it too, of the row it would
+ * restore into. That door takes `?package=` only for the types in
+ * `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and answers `400` for the rest
+ * (`object`, `view`, `position` and others), so for those the disabled
+ * package's own row has the enable as its remedy. FROM (`main` 3bcb7849): the
+ * rollback rewrote the hidden row and answered success.
+ */
+export function disabledRowAddressRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    verb: 'save' | 'rollback',
+    shownType: string,
+    type: string,
+    name: string,
+    packageId: string | null,
+    address: { readonly candidates: readonly string[]; readonly unbound: boolean },
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    if (type === 'package') return undefined;
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null) {
+        return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
+            && everyHolderDisabled(host, type, name, address.candidates)
+            && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
+            ? disabledHoldersCustomizationRefusal(verb, shownType, name)
+            : undefined;
+    }
+    if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const outcome = `Nothing was written. The row of ${shownType} '${name}' that a ${verb} naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
+    const err = new Error(verb === 'rollback' && !isPackageAddressedHistoryMetaType(type)
+        ? `Enable the disabled package that holds ${shownType} '${name}' first, then send this rollback again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `${outcome} A rollback of this type cannot name a package.`
+        : `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. ${outcome}`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

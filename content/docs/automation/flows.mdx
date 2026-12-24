@@ -348,9 +348,7 @@ any other `org:` value is no selector and reaches nobody, with a warning in the
 server log. Where there is none — a `schedule` flow that declares no
 `organization` and notifies about no record — the tenancy posture decides:
 under `single`, `org:members` reaches nobody, with a warning in the server log,
-and the step succeeds; under `group`, the notification itself is refused
-(`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`) and the step fails; under `isolated`,
-such a flow is never armed. Declare the flow's
+and the step succeeds; under `isolated`, such a flow is never armed. Declare the flow's
 [acting organization](#the-acting-organization) to reach its members. A
 selector that names a group of members (`org:members`, `team:ID`) reads
 every member, however many there are. An
@@ -1460,6 +1458,12 @@ decider — whoever sent the values. The route therefore admits only:
   override, for support tooling or an integration that feeds a signal `wait` on
   runs it did not start;
 - a system context.
+
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. With an automation service that cannot say a run's organization
+(`suspendedRunOrganization`), only the system and a platform administrator are
+admitted.
 
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
@@ -2602,7 +2606,7 @@ variables: [
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Variable name |
+| `name` | `string` | Variable name: letters, digits and `_`, read as `{{ name }}` |
 | `type` | `string` | `'text'`, `'number'`, `'boolean'`, `'object'`, `'list'` |
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
@@ -2616,6 +2620,27 @@ under), a declared `name`, an `assignment` target, a node's `outputVariable` /
 nor have one as any dot-separated part (`cfg.prototype`), judged with
 surrounding whitespace trimmed. Registration refuses such a flow and names each
 key; a name that only contains one of the words (`constructor_name`) is fine.
+
+Name a variable so that a text can read it: letters `A` to `Z`, digits and `_`,
+with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金额`,
+`a b`, `a-b`) is refused by `objectstack validate` and `build`, and by the save
+and the publish, wherever the flow writes it: a declared `name`, an `assignment`
+target, one of the five `…Variable` keys above, or a `screen` field's `name`
+(rule `flow-variable-name-unreadable`). In Studio these boxes take only such
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
+
+A flow published with such a name before the rule keeps loading, running and
+resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
+publishes with a warning for each name the live flow already has; a new one is
+refused. To rename it, change the name where it is bound and every place that
+reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
+functions that read `variables`, the inputs a caller or a `subflow` passes, and
+the outputs they read. A run paused before the rename holds the old name, so let
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
@@ -3433,9 +3458,7 @@ export const renewalReminder: Flow = {
         },
         // Required under `isolated`, and for a stronger reason than a plain
         // schedule flow — it bounds the sweep's query as well as its runs.
-        // Optional under `group` (an undeclared sweep reads group-wide and each
-        // run acts as its own record's organization) and not read under
-        // `single`. See "The acting organization" below.
+        // Not read under `single`. See "The acting organization" below.
         organization: '<sys_organization.id>',
         // schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'UTC' } // optional; defaults to daily 08:00 UTC
       },
@@ -3546,32 +3569,6 @@ scheduled-work switch, and neither is visible from a stack. A lint rule that
 fired on the default posture would be wrong more often than right.
 </Callout>
 
-<Callout type="info">
-**Under `group` the declaration is optional, and an undeclared flow still
-runs.** `group` is one legal group over one shared database — group-wide
-visibility and cross-organization workflow are inherent to the shape, not
-violations of it — so a group-level batch job is a capability of the posture. An
-undeclared `timeRelative` sweep there **reads group-wide** and stamps each run it
-launches with **that record's own organization**: sweep a contracts table across
-four plants and each plant's contract produces a run acting as that plant, whose
-notifications land in that plant's inboxes.
-
-That is not a new rule so much as one being made consistent: the
-`sys_automation_run` history row was already stamped from the subject record,
-with the acting context only as a fallback. Before this, the history row and the
-inbox rows of the same run could disagree about who owned it.
-
-Declaring on a `group` flow still works and still **narrows**: the declaration
-bounds the sweep's query as well as its identity, exactly as under `isolated`.
-
-⚠️ A **record-less** flow — a plain `schedule` cron with no sweep — has nothing
-to derive an organization from. Under `group` it binds and runs, but its first
-tenant-scoped write is **refused**, by name, with the remedy. Declare
-`organization` on such a flow if it writes notifications, inbox messages or other
-per-organization rows. The bind line says so at boot rather than leaving it to
-surface at the first tick.
-</Callout>
-
 **Under `isolated`, a time-triggered flow that declares none is a declaration
 error**, refused at bind:
 
@@ -3590,11 +3587,8 @@ that summarises the run: the tick reports itself healthy and delivers nothing. A
 wrong `organization_id` is worse still, because it is silently authoritative to
 every report, export and cleanup script that filters by organization.
 
-⛔ The swept record's own `organization_id` is **not** such an invention, and it
-is used under `group` alone — there the row is the only honest owner available
-and the posture's reads already span the group. Under `single` the organization
-is **omitted**, never filled from the row; under `isolated` an undeclared flow
-never binds in the first place.
+Under `single` the organization is **omitted**, never filled from the swept
+record; under `isolated` an undeclared flow never binds in the first place.
 
 **No fan-out.** A single flow belongs to one organization. A sweep wanted in
 several organizations is declared once per organization.
@@ -3621,14 +3615,6 @@ The start node's `config` is an open record, so a near-miss spelling —
 happily and is then ignored. The bind-time refusal names the spelling you
 actually wrote — under `isolated`, which is the only posture where the key is
 required and therefore the only place a near-miss is unambiguously a mistake.
-</Callout>
-
-<Callout type="warn">
-Under `group` a near-miss is **not** reported, because an undeclared flow is a
-legal shape there and the trigger cannot tell "meant to declare, misspelled it"
-from "meant not to declare". The symptom to watch for instead is a sweep whose
-runs act per-record when you expected them all to act as one organization —
-check the bind line, which names which of the two shapes the flow bound as.
 </Callout>
 
 ### Update-triggered flow

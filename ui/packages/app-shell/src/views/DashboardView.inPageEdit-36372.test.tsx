@@ -328,6 +328,20 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     expect(screen.getByTestId('stub-widget-inspector')).toHaveTextContent('widget_total');
   });
 
+  it('while editing, "saved changes apply to everyone" is in the header, and the description stays behind the info icon (objectstack#43766)', async () => {
+    mount({ ...served, description: 'What the ops team watches' });
+    await screen.findByTestId('dashboard-edit');
+    expect(screen.queryByTestId('dashboard-editing-hint')).toBeNull();
+
+    await openEdit();
+    const header = screen.getByTestId('page-header');
+    const hint = within(header).getByTestId('dashboard-editing-hint');
+    expect(hint).toHaveTextContent('Saved changes apply to everyone at once');
+    expect(hint.previousElementSibling).toBe(within(header).getByTestId('dashboard-editing-badge'));
+    fireEvent.click(within(header).getByTestId('page-header-info'));
+    expect(screen.getByTestId('page-header-description')).toHaveTextContent('What the ops team watches');
+  });
+
   it('a corner resize then the bar\'s Save stages and publishes the one item in its package, and leaves the mode', async () => {
     mount();
     await openEdit();
@@ -464,6 +478,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(packages.ensured).toEqual([]);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -509,6 +524,7 @@ describe('DashboardView in-page edit (objectstack#36372)', () => {
     await openEdit();
     fireEvent.click(screen.getByText('stub-rename'));
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect((await screen.findAllByText('Total (served)')).length).toBeGreaterThan(0);
     expect(client.value.save).not.toHaveBeenCalled();
@@ -919,6 +935,7 @@ describe('dashboards designed in place under the design mode (objectstack#39371)
     await editBoth(app);
     await draftLabel('Renamed (36372)');
     fireEvent.click(barCancel());
+    fireEvent.click(screen.getByTestId('discard-question-discard'));
     expect(screen.queryByTestId('design-mode-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-editing-badge')).not.toBeInTheDocument();
     expect(screen.queryByTestId('dashboard-edit-panel')).not.toBeInTheDocument();

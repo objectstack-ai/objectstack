@@ -710,7 +710,7 @@ export const DataTableRowActionItem: React.FC<{
     >
       {/* Dynamic icon resolution from Lucide, not component creation during render */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {/* An item with no reason keeps its bare label, as before. */}
       {disabledReason
         ? <DisabledReasonMenuLabel reason={disabledReason}>{action.label || action.name}</DisabledReasonMenuLabel>
@@ -932,7 +932,7 @@ const DataTableRowMenuItems: React.FC<{
         name="edit"
         predicates={schema.rowEditPredicates}
         row={row}
-        icon={<Edit className="mr-2 h-4 w-4" />}
+        icon={<Edit className="me-2 h-4 w-4" />}
         label={t('table.edit')}
         onSelect={(r) => schema.onRowEdit?.(r)}
       />
@@ -956,7 +956,7 @@ const DataTableRowMenuItems: React.FC<{
         name="delete"
         predicates={schema.rowDeletePredicates}
         row={row}
-        icon={<Trash2 className="mr-2 h-4 w-4" />}
+        icon={<Trash2 className="me-2 h-4 w-4" />}
         label={t('table.delete')}
         className="text-destructive focus:text-destructive"
         onSelect={(r) => schema.onRowDelete?.(r)}
@@ -981,7 +981,7 @@ const DataTableRowContextMenuItems: React.FC<{
     <>
       {schema.onRowClick && (
         <DropdownMenuItem onClick={() => schema.onRowClick?.(row)} data-testid="row-context-open">
-          <ChevronRight className="mr-2 h-4 w-4" />
+          <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
@@ -1087,6 +1087,11 @@ function columnsAreEquivalent(a: readonly unknown[], b: readonly unknown[]): boo
     if (keys.length !== Object.keys(right).length) return false;
     return keys.every((k) => Object.is(left[k], right[k]));
   });
+}
+
+/** The value a column holds for a row: the producer's reader, else the row's own key. */
+function columnValueOf(row: any, col: TableColumn): any {
+  return col.cellValue ? col.cellValue(row) : row[col.accessorKey];
 }
 
 /**
@@ -1949,7 +1954,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
         // Sample up to 50 rows for content width estimation
         const sampleRows = col.masked ? [] : data.slice(0, 50);
         for (const row of sampleRows) {
-          const val = row[col.accessorKey];
+          const val = columnValueOf(row, col);
           const len = val != null ? String(val).length : 0;
           if (len > maxLen) maxLen = len;
         }
@@ -2384,7 +2389,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const searchedColumns = columns.filter((col) => !isMaskedColumnKey(rawColumns, col.accessorKey));
     return data.filter((row) =>
       searchedColumns.some((col) => {
-        const value = sortRowOf(row)[col.accessorKey];
+        const value: any = columnValueOf(sortRowOf(row), col);
         return value?.toString().toLowerCase().includes(searchQuery.toLowerCase());
       })
     );
@@ -2661,6 +2666,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // offers sort entries only where `isColumnSortable` does. A click on the
   // header whose menu is open shuts it.
   const headerMenuOn = (_col: TableColumn) => headerOpensMenu;
+  const sortReasonId = React.useId();
   const openHeaderMenu = (header: HTMLElement, columnKey: string, byKeyboard: boolean) => {
     columnMenuReturnFocusRef.current = header;
     columnMenuByKeyboardRef.current = byKeyboard;
@@ -2790,7 +2796,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const csvContent = [
       exportColumns.map(col => col.header).join(','),
       ...sortedData.map(row =>
-        exportColumns.map(col => JSON.stringify(row[col.accessorKey] || '')).join(',')
+        exportColumns.map(col => JSON.stringify(columnValueOf(row, col) || '')).join(',')
       )
     ].join('\n');
 
@@ -3997,8 +4003,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * cell hides.
    */
   const copyCellValue = (row: any, columnKey: string) => {
-    if (columns.find((col) => col.accessorKey === columnKey)?.masked) return;
-    const value = row[columnKey];
+    const column = columns.find((col) => col.accessorKey === columnKey);
+    if (column?.masked) return;
+    const value: any = column ? columnValueOf(row, column) : row[columnKey];
     const text = value != null ? String(value) : '';
     navigator.clipboard?.writeText(text).catch(() => {
       // Fallback for environments without clipboard API
@@ -4416,12 +4423,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           <div className="flex items-center gap-2 flex-1">
             {searchEnabled && (
               <div className="relative w-full sm:max-w-sm flex-1">
-                <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute start-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   placeholder={t('table.search')}
                   value={activeSearch}
                   onChange={(e) => applySearch(e.target.value)}
-                  className="pl-8"
+                  className="ps-8"
                 />
               </div>
             )}
@@ -4435,7 +4442,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 onClick={handleExport}
                 disabled={sortedData.length === 0}
               >
-                <Download className="h-4 w-4 mr-2" />
+                <Download className="h-4 w-4 me-2" />
                 {t('table.exportCSV')}
               </Button>
             )}
@@ -5033,7 +5040,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               title={t('table.openRecord')}
                             >
                               <span>{t('table.open')}</span>
-                              <ChevronRight className="h-3 w-3" />
+                              <ChevronRight className="h-3 w-3 rtl:rotate-180" />
                             </button>
                           )}
                         </TableCell>
@@ -5083,7 +5090,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         const columnWidth = isFit
                           ? '1%'
                           : resolvedColumnWidth(col);
-                        const originalValue = row[col.accessorKey];
+                        const originalValue = columnValueOf(row, col);
                         const hasPendingChange = rowChanges[col.accessorKey] !== undefined;
                         const cellValue = hasPendingChange ? rowChanges[col.accessorKey] : originalValue;
                         const isEditing = editingCell !== null && editingCell.rowKey === rowKey && editingCell.columnKey === col.accessorKey;
@@ -5802,7 +5809,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.firstPage')}
               >
-                <ChevronsLeft className="h-4 w-4" />
+                <ChevronsLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5811,7 +5818,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.previousPage')}
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5820,7 +5827,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.nextPage')}
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5829,7 +5836,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.lastPage')}
               >
-                <ChevronsRight className="h-4 w-4" />
+                <ChevronsRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
             </div>
           </div>
@@ -5935,6 +5942,24 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                   <ChevronDown className="h-3.5 w-3.5" />
                   {t('table.sortDesc')}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            {/* A column that cannot be sorted for a reason worth saying keeps
+                the entries, disabled, with the reason. */}
+            {contextMenuColumn && !isColumnSortable(contextMenuColumn) && contextMenuColumn.sortDisabledReason && (
+              <>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  {t('table.sortAsc')}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled aria-describedby={sortReasonId}>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  {t('table.sortDesc')}
+                </DropdownMenuItem>
+                <p id={sortReasonId} data-testid="column-sort-disabled-reason" className="max-w-[240px] px-2 pb-1.5 text-xs text-muted-foreground">
+                  {contextMenuColumn.sortDisabledReason}
+                </p>
                 <DropdownMenuSeparator />
               </>
             )}

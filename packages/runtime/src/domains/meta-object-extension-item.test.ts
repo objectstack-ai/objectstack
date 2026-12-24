@@ -639,14 +639,14 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         fields: { daily_hours: { name: 'daily_hours', label: 'Daily Hours', type: 'number' } },
     };
     const MANAGER = { manager__c: { type: 'lookup', label: 'Manager', reference: 'crm_contact' } };
-    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes. */
+    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes and on the leaf as the null guard does. */
     const ruleBody = (leaf: string) => ({
         extend: TARGET,
         fields: { ...MANAGER },
         validations: [{
             name: 'long_day__c', type: 'conditional', message: 'Refused.',
             when: 'record.manager__c != null',
-            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} > 12`, message: 'Refused.' },
+            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} != null && record.manager__c.${leaf} > 12`, message: 'Refused.' },
         }],
     });
     const formulaBody = (leaf: string) => ({
@@ -1342,18 +1342,16 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         expect(await stored(rig)).toEqual([{ package_id: PAIR, state: 'active', fields: [], description: 'Accounts the partner resells' }]);
     }, 60_000);
 
-    it('with no holder left, a rollback answers as before (400, the write names no package), its own version or another\'s, nothing written', async () => {
-        for (const fields of ['region__c', '']) {
+    it('[#43919] with no holder left, a version goes back into the package it records, its own or the other\'s', async () => {
+        for (const [fields, holder] of [['region__c', PAIR], ['', PARTNER]] as const) {
             const rig = await partnerDeleted();
             const toVersion = await versionWith(rig, fields);
             await rig.protocol.deleteMetaItem({ type: TYPE, name: TARGET, packageId: PAIR });
-            const logBefore = await log(rig);
 
-            const caught = await refusalOf(() => rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion }));
-            expect(caught, `the rollback to [${fields}] was admitted`).toBeDefined();
-            expect({ code: caught.code, status: caught.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
-            expect(await stored(rig)).toEqual([]);
-            expect(await log(rig)).toEqual(logBefore);
+            await rig.protocol.rollbackMetaItem({ type: TYPE, name: TARGET, toVersion });
+            expect(await stored(rig), `the version with [${fields}]`).toEqual([
+                expect.objectContaining({ package_id: holder, state: 'active', fields: fields === '' ? [] : [fields] }),
+            ]);
         }
     }, 60_000);
 });

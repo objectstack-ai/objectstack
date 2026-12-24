@@ -78,7 +78,7 @@ const ja = {
       readOnlyNote: "設定を変更できるのはオーナーのみです。",
       nameLabel: "組織名",
       slugLabel: "スラッグ",
-      slugLockedNote: "この組織には稼働中の環境があるため、ここではスラッグを変更できません。変更すると、それらの環境のサブドメインも移動します。",
+      slugLockedNote: "この組織には稼働中のシステムがあるため、ここではスラッグを変更できません。変更すると、システムのサブドメインも移動します。",
       logoLabel: "ロゴ",
       logoUpload: "アップロード",
       logoReplace: "変更",

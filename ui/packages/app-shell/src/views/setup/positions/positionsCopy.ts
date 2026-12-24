@@ -273,6 +273,9 @@ const EN = {
   'single.partial':
     'The supplemental permission set “{set}” was saved but not yet added to this position: {reason} It grants nothing to anyone until it is.',
   'single.retry': 'Retry',
+  'single.conflict': 'Someone else changed this position’s permissions just now. They have been read again and your choice is kept; please add once more.',
+  'single.whereReadOnly': 'Not added: “Organization customization” is read-only in this deployment, so no permission can be added in it.',
+  'single.whereRefused': 'Not added: “Organization customization” could not be set up. {reason}',
   'single.required': 'Choose an object and at least one operation.',
   'single.pendingDraft':
     'The supplemental permission set has a change that is not published yet (from Studio or the AI assistant, say). Publish or discard it first; nothing was changed here.',
@@ -533,6 +536,9 @@ const ZH: Record<PositionsTableKey, string> = {
   'single.done': '已给「{position}」加上 {object} · {ops}',
   'single.partial': '补充权限集「{set}」已保存，但还没有加到这个岗位上：{reason} 在加上之前，它不给任何人权限。',
   'single.retry': '重试',
+  'single.conflict': '这个岗位的权限刚被别人改过，已重新读取，你选的内容还在。请再添加一次。',
+  'single.whereReadOnly': '没有添加：「组织定制」在这个部署里是只读的，不能在其中添加权限。',
+  'single.whereRefused': '没有添加：「组织定制」没能准备好。{reason}',
   'single.required': '请选择对象，并至少选一项操作。',
   'single.pendingDraft': '补充权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先发布或放弃它；这里没有做任何改动。',
   'single.scopeNotEnforced':
