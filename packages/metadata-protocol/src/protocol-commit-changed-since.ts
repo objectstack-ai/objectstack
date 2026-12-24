@@ -28,9 +28,9 @@
  *   door refuses to restore it whatever the caller chooses (the refusal is
  *   then the item's outcome in `failed[]`, as for an item not changed since).
  * - A rewrite that carries the platform's own mark ({@link PLATFORM_REWRITE_SOURCES})
- *   is no change since, when the item held the commit's content right before
- *   it and the live row is what it wrote; beside a person's write that left
- *   other content, or without the mark, it is.
+ *   is no change since, when it replaced the commit's content and the live
+ *   row is what it wrote ({@link heldUnderPlatformRewrites}); over a person's
+ *   write that left other content, or without the mark, it is.
  * - A history row of a type stored per name carries no package. There a delete
  *   counts only when the live row is also younger than the commit.
  *
@@ -41,11 +41,14 @@
  * left no row. A read-back that finds another version than the write itself
  * answered (a save landed in between) records none. A commit that records
  * none for an item is worked out only where its event range and the item's
- * history give exactly one answer ({@link writtenVersionOfOlderCommit});
- * anything less is `unknown`, and the revert asks.
+ * history give exactly one answer ({@link writtenVersionOfOlderCommit}), and
+ * only on a runtime whose publish is one transaction (the range then holds
+ * the commit's own rows alone); anything less is `unknown`, and the revert
+ * asks.
  */
 
 import { createHash } from 'node:crypto';
+import { engineCanRollBack } from '@objectstack/core';
 import { ConflictError, hashSpec } from '@objectstack/metadata-core';
 import { historyRowAttribution } from '@objectstack/metadata';
 import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
@@ -157,18 +160,23 @@ function sameRowContent(type: string, row: HistoryRow, snapshot: HistoryRow): bo
 }
 
 /**
- * Whether everything that separates the live row from `snapshot`, the version
- * the commit wrote, is the platform's own rewriting: the newest rows since
- * carry the platform's mark, the live row is what the newest of them wrote,
- * and the newest row before them (if any) still held the commit's content.
- * `writes` is every row newer than the snapshot that is no delete, oldest
- * first.
+ * The write the live row holds once the platform's own rewrites of it are set
+ * aside: from the live row back along the stamp each rewrite replaced
+ * (`previous_checksum`), to the first that no marked rewrite wrote. `snapshot`
+ * (the version the commit wrote) when that is the commit's content;
+ * `undefined` when the history holds no row of it. Followed by stamp, never
+ * by version order: a draft's writes share the item's history, and a draft
+ * that holds the commit's content is no step of the live row. `writes` is
+ * every row newer than the snapshot that is no delete, oldest first.
  */
-function onlyRewrittenByPlatform(type: string, live: ComparedLiveRow, snapshot: HistoryRow, writes: readonly HistoryRow[]): boolean {
-    let before = writes.length;
-    while (before > 0 && PLATFORM_REWRITE_SOURCES.has(String(writes[before - 1]!.source))) before--;
-    if (before === writes.length || writes[writes.length - 1]!.checksum !== live.hash) return false;
-    return before === 0 || sameRowContent(type, writes[before - 1]!, snapshot);
+function heldUnderPlatformRewrites(live: ComparedLiveRow, snapshot: HistoryRow, writes: readonly HistoryRow[]): HistoryRow | undefined {
+    let stamp: unknown = live.hash;
+    for (let steps = writes.length; steps > 0; steps--) {
+        const rewrite = writes.find((row) => row.checksum === stamp && PLATFORM_REWRITE_SOURCES.has(String(row.source)));
+        if (!rewrite) break;
+        stamp = rewrite.previous_checksum;
+    }
+    return stamp === snapshot.checksum ? snapshot : [...writes].reverse().find((row) => row.checksum === stamp);
 }
 
 /**
@@ -264,10 +272,11 @@ export function judgeChangedSince(input: {
         && (historyRowAttribution(row) === commit.packageId || youngerThanCommit));
     if (deletedSince) return finding('recreated', byPeople[byPeople.length - 1]);
     if (sameContent(item.type, live, snapshot)) return undefined;
-    // Only the platform's own rewrites since the item last held the commit's
-    // content: no change a person made.
-    if (onlyRewrittenByPlatform(item.type, live, snapshot, writes)) return undefined;
-    return finding('edited', [...byPeople].reverse().find((row) => row.checksum === live.hash) ?? byPeople[byPeople.length - 1]);
+    // Only the platform's own rewrites of the commit's content: no change a
+    // person made.
+    const held = heldUnderPlatformRewrites(live, snapshot, writes);
+    if (held && sameRowContent(item.type, held, snapshot)) return undefined;
+    return finding('edited', held ?? byPeople[byPeople.length - 1]);
 }
 
 /** What {@link compareCommitWithLive} found, keyed by `commitPlanKey`. */
@@ -301,14 +310,18 @@ function findingSetOf(commitId: string, findings: readonly ChangedSinceFinding[]
  * reason other than one item's own row propagates.
  */
 export async function compareCommitWithLive(
-    host: Pick<ProtocolHost, 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo'>,
+    host: Pick<ProtocolHost, 'engine' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo'>,
     row: { id: string; package_id: string; created_at?: unknown; event_seq_start?: unknown; event_seq_end?: unknown },
     items: readonly CommitPlanItem[],
     /** The door's own judge of the body a restore of `item` would write: throws its refusal. */
     judgeRestoredBody?: (item: CommitPlanItem, body: unknown) => Promise<unknown>,
 ): Promise<CommitComparison> {
+    // A commit's event range holds its own rows alone only where its writes
+    // were one transaction. On a runtime that cannot roll back, another
+    // writer's publish can stand in it, so the range names no version there.
     const commit: ComparedCommit = {
-        packageId: row.package_id, createdAt: row.created_at, eventSeqStart: row.event_seq_start, eventSeqEnd: row.event_seq_end,
+        packageId: row.package_id, createdAt: row.created_at,
+        ...(engineCanRollBack(host.engine) ? { eventSeqStart: row.event_seq_start, eventSeqEnd: row.event_seq_end } : {}),
     };
     const repo = host.getOverlayRepo();
     const comparison: CommitComparison = { pins: new Map(), unread: new Map(), findings: [], changed: new Map() };

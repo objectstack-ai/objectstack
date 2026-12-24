@@ -13,6 +13,7 @@ import { hashSpec } from '@objectstack/metadata-core';
 import {
     COMMIT_REVERT_CONFIRMATION_REQUIRED,
     commitRevertConfirmationRequired,
+    compareCommitWithLive,
     judgeChangedSince,
     withWrittenVersions,
     writtenVersionOfOlderCommit,
@@ -35,6 +36,8 @@ const row = (version: number, label: string | null, over: Record<string, unknown
 const live = (label: string, over: Partial<ComparedLiveRow> = {}): ComparedLiveRow => ({
     hash: sum(label), body: body(label), createdAt: '2026-11-01T00:00:00.000Z', updatedBy: 'u_live', updatedAt: '2026-12-09T00:00:00.000Z', ...over,
 });
+/** The platform's rewrite of `from` into `label`: marked, and stamped with the content it replaced. */
+const migrated = (version: number, label: string, from: string) => row(version, label, { source: 'migrate-stored', previous_checksum: sum(from) });
 const edited = { type: 'dashboard', name: 'board', existedBefore: true, prevVersion: 1, writtenVersion: 2 };
 const created = { type: 'dashboard', name: 'board', existedBefore: false, prevVersion: null, writtenVersion: 2 };
 const judge = (item: Parameters<typeof judgeChangedSince>[0]['item'], liveRow: ComparedLiveRow | null, history: unknown[], commit = COMMIT) =>
@@ -49,9 +52,9 @@ describe('judgeChangedSince — what is no change since', () => {
         ['created by the commit and gone', created, null, [row(2, 'two'), row(3, null)]],
         ['deleted by a revert and put back by reverting that revert', edited, live('two'),
             [row(1, 'one'), row(2, 'two'), row(3, null, { source: 'protocol.revertCommit' }), row(4, 'two', { source: 'protocol.revertCommit' })]],
-        ['rewritten only by the platform\'s stored-form migration', edited, live('two migrated'), [row(1, 'one'), row(2, 'two'), row(3, 'two migrated', { source: 'migrate-stored' })]],
+        ['rewritten only by the platform\'s stored-form migration', edited, live('two migrated'), [row(1, 'one'), row(2, 'two'), migrated(3, 'two migrated', 'two')]],
         ['edited, put back to the commit\'s content, then migrated', edited, live('two migrated'),
-            [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'two'), row(5, 'two migrated', { source: 'migrate-stored' })]],
+            [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'two'), migrated(5, 'two migrated', 'two')]],
         ['an item with no version to restore: the walk writes nothing for it', { ...edited, prevVersion: null }, live('other'), [row(2, 'two')]],
         ['a commit that left no row, and none stands', { ...edited, writtenVersion: null }, null, [row(1, 'one'), row(2, null)]],
     ])('%s', (_what, item, liveRow, history) => {
@@ -66,13 +69,13 @@ describe('judgeChangedSince — what is no change since', () => {
         expect(judge({ ...item, type: 'dashboard' }, liveApp, history)?.change).toBe('edited');
         // The publish door's own second save, then the stored-form migration: still no person's change.
         const marked = body('two', { _unpublished: false });
-        const migrated = body('two migrated', { _unpublished: false });
+        const rewritten = body('two migrated', { _unpublished: false });
         const since = [
             ...history,
             row(3, 'two', { checksum: hashSpec(marked, 'app'), metadata: JSON.stringify(marked) }),
-            row(4, 'two', { checksum: hashSpec(migrated, 'app'), metadata: JSON.stringify(migrated), source: 'migrate-stored' }),
+            row(4, 'two', { checksum: hashSpec(rewritten, 'app'), metadata: JSON.stringify(rewritten), source: 'migrate-stored', previous_checksum: hashSpec(marked, 'app') }),
         ];
-        expect(judge(item, { hash: hashSpec(migrated, 'app'), body: migrated }, since)).toBeUndefined();
+        expect(judge(item, { hash: hashSpec(rewritten, 'app'), body: rewritten }, since)).toBeUndefined();
     });
 });
 
@@ -81,14 +84,16 @@ describe('judgeChangedSince — what is changed since, with who and when', () =>
         ['a later save', edited, live('later'), [row(1, 'one'), row(2, 'two'), row(3, 'later')], 'edited', 'u_v3'],
         ['an item the commit created, saved since', created, live('later'), [row(2, 'two'), row(3, 'later')], 'edited', 'u_v3'],
         ['a person\'s save beside a migration', edited, live('later migrated'),
-            [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'later migrated', { source: 'migrate-stored' })], 'edited', 'u_v3'],
+            [row(1, 'one'), row(2, 'two'), row(3, 'later'), migrated(4, 'later migrated', 'later')], 'edited', 'u_v3'],
+        ['a person\'s save, a draft that holds the commit\'s content, then a migration of the save', edited, live('later migrated'),
+            [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'two'), migrated(5, 'later migrated', 'later')], 'edited', 'u_v3'],
         ['deleted since', edited, null, [row(1, 'one'), row(2, 'two'), row(3, null)], 'deleted', 'u_v3'],
         ['deleted and created again with the same content', edited, live('two'), [row(1, 'one'), row(2, 'two'), row(3, null), row(4, 'two')], 'recreated', 'u_v4'],
         ['taken back by a revert and created again by a person with the same content', created, live('two'),
             [row(2, 'two'), row(3, null, { source: 'protocol.revertCommit' }), row(4, 'two')], 'recreated', 'u_v4'],
         ['a row standing where the commit left none', { ...edited, writtenVersion: null }, live('again'), [row(1, 'one'), row(2, null), row(3, 'again')], 'recreated', 'u_live'],
         ['a rewrite without the platform\'s mark and no history row', edited, live('raw'), [row(1, 'one'), row(2, 'two')], 'edited', 'u_live'],
-        ['a rewrite without the mark after a migration', edited, live('raw'), [row(1, 'one'), row(2, 'two'), row(3, 'two migrated', { source: 'migrate-stored' })], 'edited', 'u_live'],
+        ['a rewrite without the mark after a migration', edited, live('raw'), [row(1, 'one'), row(2, 'two'), migrated(3, 'two migrated', 'two')], 'edited', 'u_live'],
         ['a commit that records no written version and no range', { ...edited, writtenVersion: undefined }, live('two'), [row(1, 'one'), row(2, 'two')], 'unknown', 'u_live'],
         ['a written version whose history row is gone', edited, live('two'), [row(1, 'one')], 'unknown', 'u_live'],
     ])('%s', (_what, item, liveRow, history, change, by) => {
@@ -130,6 +135,25 @@ describe('writtenVersionOfOlderCommit — one answer, or none', () => {
         const history = [row(1, 'one'), publish(2, 'two'), row(3, 'later')];
         expect(judge(item, live('two'), history.slice(0, 2), range(20, 20))).toBeUndefined();
         expect(judge(item, live('later'), history, range(20, 20))?.change).toBe('edited');
+    });
+});
+
+describe('compareCommitWithLive — a range names the commit\'s own rows only where its writes were one transaction', () => {
+    // The commit republished `board` unchanged (no row of its own); another writer's publish of it landed in the commit's range.
+    const history = [row(1, 'one'), row(2, 'theirs', { operation_type: 'publish' })];
+    const host = (engine: unknown) => ({
+        engine,
+        getOverlayRepo: () => ({ get: async () => ({ hash: sum('theirs'), body: body('theirs'), authoredBy: 'u_v2', authoredAt: '2026-12-02T09:00:00.000Z' }) }),
+        findEnvironmentRow: async () => ({ created_at: '2026-11-01T00:00:00.000Z' }),
+        findEnvironmentRows: async () => history,
+    }) as never;
+    const commit = { id: 'cmt_1', package_id: PKG, created_at: COMMIT.createdAt, event_seq_start: 15, event_seq_end: 25 };
+    const item = { type: 'dashboard', name: 'board', existedBefore: true, prevVersion: 1 };
+
+    it('on a runtime that cannot roll back the range is not read, and the revert asks', async () => {
+        expect((await compareCommitWithLive(host({}), commit, [item])).findings).toMatchObject([{ name: 'board', change: 'unknown' }]);
+        // One transaction: no other writer's row is in the range, and it names the version.
+        expect((await compareCommitWithLive(host({ transaction: async (run: () => unknown) => run() }), commit, [item])).findings).toEqual([]);
     });
 });
 

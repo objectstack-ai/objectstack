@@ -350,6 +350,16 @@ describe('dogfood: reverting one commit stops and asks when an item was changed 
     await migrate('rvs_dt');
     expect(asked(await revert(beside)).findings).toMatchObject([{ type: 'dataset', name: 'rvs_dt', change: 'edited', by: peerId }]);
     expect(await label('rvs_dt', 'dataset')).toBe('later');
+
+    // A draft that holds the commit's content, saved after the person's edit, is no step of the live row: still asked.
+    await publish([['rvs_du', dataset('rvs_du', 'base')]], 'dataset');
+    const drafted = await publish([['rvs_du', dataset('rvs_du', 'edited')]], 'dataset');
+    ok(await call('PUT', `/meta/dataset/rvs_du?package=${P}`, dataset('rvs_du', 'later'), peer), 'save');
+    ok(await call('PUT', `/meta/dataset/rvs_du?mode=draft&package=${P}`, dataset('rvs_du', 'edited'), peer), 'draft');
+    await storeOldForm('rvs_du', 'later');
+    await migrate('rvs_du');
+    expect(asked(await revert(drafted)).findings).toMatchObject([{ type: 'dataset', name: 'rvs_du', change: 'edited', by: peerId }]);
+    expect(await label('rvs_du', 'dataset')).toBe('later');
   }, CASE_LIMIT_MS);
 
   it('a save between the comparison and the write is refused for that item, on both kinds of write', async () => {
