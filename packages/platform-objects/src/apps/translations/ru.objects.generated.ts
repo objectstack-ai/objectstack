@@ -4050,6 +4050,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Причина сбоя"
       },
+      error_code: {
+        label: "Код сбоя",
+        help: "Код рядом с причиной сбоя; задаётся, если импорт был прерван (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Результаты по строкам (выборка)",
         help: "Ограниченная выборка результатов по строкам (сначала сбои) для интерфейса"

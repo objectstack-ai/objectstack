@@ -4050,6 +4050,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "실패 사유"
       },
+      error_code: {
+        label: "실패 코드",
+        help: "실패 사유와 함께 표시되는 코드로, 가져오기가 중단되었을 때 설정됩니다(IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "행 결과(샘플)",
         help: "UI용으로 개수를 제한한 행별 결과 샘플(실패 먼저)"

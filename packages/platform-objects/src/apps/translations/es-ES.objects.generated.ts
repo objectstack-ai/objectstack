@@ -4050,6 +4050,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Motivo del fallo"
       },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Resultados por fila (muestra)",
         help: "Muestra limitada de resultados por fila (primero los fallos) para la interfaz"

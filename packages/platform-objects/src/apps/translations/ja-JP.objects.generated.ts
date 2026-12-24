@@ -4050,6 +4050,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失敗理由"
       },
+      error_code: {
+        label: "失敗コード",
+        help: "失敗理由に添えるコード。インポートが中断されたときに設定されます（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "行ごとの結果（サンプル）",
         help: "UI 用の行ごとの結果サンプル（失敗を優先、件数に上限あり）"

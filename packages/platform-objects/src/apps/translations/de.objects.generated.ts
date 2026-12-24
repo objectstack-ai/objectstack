@@ -4050,6 +4050,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Fehlerursache"
       },
+      error_code: {
+        label: "Fehlercode",
+        help: "Code neben der Fehlerursache, gesetzt, wenn der Import unterbrochen wurde (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Zeilenergebnisse (Stichprobe)",
         help: "Begrenzte Stichprobe der Ergebnisse pro Zeile (Fehler zuerst) für die Oberfläche"

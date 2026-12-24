@@ -4050,6 +4050,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失敗原因"
       },
+      error_code: {
+        label: "失敗代碼",
+        help: "失敗原因旁的代碼，匯入被中斷時設定（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "列結果（樣本）",
         help: "供 UI 使用的依列結果樣本（失敗項目優先，數量有上限）"

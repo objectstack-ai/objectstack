@@ -4050,6 +4050,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失败原因"
       },
+      error_code: {
+        label: "失败代码",
+        help: "失败原因旁的代码，导入被中断时设置（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "行结果（样本）",
         help: "供 UI 使用的按行结果样本（失败项优先，数量有上限）"

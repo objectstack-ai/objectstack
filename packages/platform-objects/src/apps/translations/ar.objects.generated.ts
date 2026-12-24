@@ -4050,6 +4050,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "سبب الفشل"
       },
+      error_code: {
+        label: "رمز الفشل",
+        help: "رمز يرافق سبب الفشل، ويُعيَّن عند انقطاع الاستيراد (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "نتائج الصفوف (عينة)",
         help: "عينة محدودة من نتائج كل صف (الإخفاقات أولًا) لواجهة المستخدم"
