@@ -3287,7 +3287,7 @@ export class SharingService implements ISharingService {
    * NOT evidence of `single`, and reading it as such would restore the widening
    * on precisely the deployments whose configuration is already suspect.
    */
-  private organizationScopeRequired(): boolean {
+  organizationScopeRequired(): boolean {
     return postureEnforcesWall(this.effectiveTenancyPosture());
   }
 
