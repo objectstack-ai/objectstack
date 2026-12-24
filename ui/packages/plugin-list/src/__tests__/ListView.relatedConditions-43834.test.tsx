@@ -125,7 +125,7 @@ describe('filtering by a field of the related record', () => {
     await openFilterFields();
     await screen.findByRole('button', { name: 'Fields of Account' });
     fireEvent.change(screen.getByTestId('filter-panel-fields-search'), { target: { value: 'indus' } });
-    expect(await screen.findByRole('button', { name: 'Account › Industry' })).toHaveTextContent('Account › Industry');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Account › Industry' })).toHaveTextContent('Account › Industry'));
   });
 
   it('does not offer a related field this reader may not read', async () => {
@@ -137,7 +137,7 @@ describe('filtering by a field of the related record', () => {
     const { sent } = mount({ rows: [row('account.tags', 'in', ['vip'])] });
     // 「Any of」 on a field that holds several values is membership.
     await waitFor(() => expect(sent().at(-1)).toEqual(['account', '=', { tags: { $contains: 'vip' } }]));
-    expect(await screen.findByTestId('filter-chip-account.tags')).toHaveTextContent('Account › Tags: VIP');
+    await waitFor(() => expect(screen.getByTestId('filter-chip-account.tags')).toHaveTextContent('Account › Tags: VIP'));
   });
 
   it.each([
