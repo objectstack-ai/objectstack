@@ -2,7 +2,7 @@
 '@objectstack/driver-sql': patch
 ---
 
-fix(driver-sql)!: a record of an external MySQL table keyed by a `BINARY(16)` uuid opens, changes and deletes by the id its list shows, and no create stores a row with an empty key
+fix(driver-sql)!: a record of an external MySQL table keyed by a `BINARY(16)` uuid opens, changes and deletes by the id its list shows, and a create takes an empty `id` as none
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none

@@ -22,6 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Knex } from 'knex';
 import { ReadableIds, SharedRecordIds, lowerFilterCondition } from '@objectstack/spec/data';
 import { SqlDriver } from './sql-driver.js';
+import { RELATION_GROUP_JOINS } from './sql-driver-aggregation.js';
 import { dropEmptyKey, insertKeySource, type InsertKeyHost } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import { binaryUuidBytes, binaryUuidProjection } from './mysql-binary-uuid.js';
@@ -346,21 +347,44 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
         }
       });
 
-      it('is not run where the catalog did not answer, and the next read asks it again', async () => {
+      // Every position a grant list takes in a statement, and the rows it answers for a grant on row `a`.
+      const positions: ReadonlyArray<readonly [string, (on: SqlDriver) => Promise<unknown>, unknown]> = [
+        ...([
+          ['the filter', () => shared(), ['a']],
+          ['a negation', () => ({ $not: shared() }), ['b', 'c']],
+          ['an $or', () => ({ $or: [shared(), { title: 'b' }] }), ['a', 'b']],
+          ['an $or inside a $not', () => ({ $not: { $or: [shared(), { title: 'b' }] } }), ['c']],
+          ['an $and inside an $or', () => ({ $or: [{ $and: [shared(), { title: 'a' }] }, { title: 'c' }] }), ['a', 'c']],
+        ] as const).map(([label, where, rows]) => [
+          label, async (on: SqlDriver) => (await on.find(ROWS, { where: seamed(where()) } as never, BYPASS)).map((row) => row.title).sort(), rows,
+        ] as const),
+        ['the scope of a readable-ids list', async (on) =>
+          (await on.find(CHILDREN, { where: { parent: { $in: ReadableIds.compose(ReadableIds.of(ROWS), seamed(shared()) as never) } } } as never, BYPASS))
+            .map((row) => row.title).sort(), ['one', 'two']],
+        ['an aggregation', (on) => on.aggregate(ROWS, { where: seamed(shared()), aggregations: [{ function: 'count', alias: 'n' }] } as never, BYPASS), [{ n: 1 }]],
+        ['the scope of an aggregation join', async (on) => (await on.aggregate(CHILDREN, {
+          aggregations: [{ function: 'count', alias: 'n' }],
+          [RELATION_GROUP_JOINS]: [{ field: 'parent', parent: ReadableIds.compose(ReadableIds.of(ROWS), seamed(shared()) as never), attrs: [{ attr: 'title', alias: 'rg_title' }], resolvedAlias: 'rg_resolved' }],
+        } as never, BYPASS)).map((row) => `${row.rg_title}: ${row.n}`).sort(), ['a: 2', 'null: 2']],
+      ];
+      it.each(positions)('in %s: is not run where the catalog did not answer, and the next read asks it again', async (_label, read, rows) => {
         await knex(SHARES).del();
         await knex(SHARES).insert([grant('g1', A)]);
         const own = new SqlDriver({ ...(MYSQL_CELL.config() as object), schemaMode: 'external' } as never);
         try {
-          own.registerExternalObject({ name: ROWS, external: { remoteName: ROWS }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
-          for (const where of [shared(), { $not: shared() }]) {
-            for (const answer of [() => Promise.reject(new Error('catalog down')), () => Promise.resolve([[]])]) {
-              const raw = vi.spyOn(own.getKnex().client, 'raw').mockImplementationOnce(answer as never);
-              await expect(own.find(ROWS, { where: seamed(where) } as never, BYPASS)).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
-              expect(raw).toHaveBeenCalled();
-              raw.mockRestore();
-            }
+          for (const [name, fields] of [
+            [ROWS, { id: { type: 'text' }, title: { type: 'text' } }],
+            [CHILDREN, { id: { type: 'number' }, parent: { type: 'lookup', reference: ROWS }, title: { type: 'text' } }],
+          ] as const) own.registerExternalObject({ name, external: { remoteName: name }, fields } as never);
+          const { client } = own.getKnex();
+          const raw = client.raw.bind(client);
+          for (const answer of [() => Promise.reject(new Error('catalog down')), () => Promise.resolve([[]])]) {
+            const spy = vi.spyOn(client, 'raw').mockImplementation(((sql: string, ...rest: unknown[]) =>
+              /information_schema\.COLUMNS/.test(sql) ? answer() : raw(sql, ...(rest as []))) as never);
+            await expect(read(own)).rejects.toMatchObject({ code: 'INTERNAL_ERROR', status: 500 });
+            spy.mockRestore();
           }
-          expect((await own.find(ROWS, { where: seamed(shared()) } as never, BYPASS)).map((row) => row.title)).toEqual(['a']);
+          expect(await read(own)).toEqual(rows);
         } finally {
           await own.disconnect();
         }
@@ -468,7 +492,7 @@ declareDialectCell(ORACLE_CELL, 'an empty key at create', (c) =>
 declareDialectCell(ORACLE_CELL, 'a key of a table of another owner', (c) => {
   const NO_GRANT = "NOT EXISTS (SELECT 1 FROM ALL_TAB_PRIVS p WHERE p.TABLE_SCHEMA = c.OWNER AND p.TABLE_NAME = c.TABLE_NAME AND p.PRIVILEGE = 'INSERT')";
   /** What the driver makes for a number column that may be empty and that no default, identity or visible trigger fills. */
-  const sourceOf = async (which: string): Promise<unknown> => {
+  const sourceOf = async (which: string, skip: (note: string) => never): Promise<unknown> => {
     const driver = new SqlDriver({ ...(c.config() as object), schemaMode: 'external' } as never);
     try {
       const [found] = (await driver.getKnex().raw(
@@ -477,7 +501,7 @@ declareDialectCell(ORACLE_CELL, 'a key of a table of another owner', (c) => {
             AND NOT EXISTS (SELECT 1 FROM ALL_TRIGGERS g WHERE g.TABLE_OWNER = c.OWNER AND g.TABLE_NAME = c.TABLE_NAME)
             AND ${which} AND ROWNUM = 1`,
       )) as unknown as Array<{ OWNER: string; TABLE_NAME: string; COLUMN_NAME: string }>;
-      expect(found, `a dictionary table where ${which}`).toBeDefined();
+      if (found === undefined) skip(`this login sees no such table where ${which}`);
       driver.registerExternalObject({
         name: 'foreign', external: { remoteName: found!.TABLE_NAME, remoteSchema: found!.OWNER, columnMap: { [found!.COLUMN_NAME]: 'id' } }, fields: { id: { type: 'text' } },
       } as never);
@@ -486,11 +510,11 @@ declareDialectCell(ORACLE_CELL, 'a key of a table of another owner', (c) => {
       await driver.disconnect();
     }
   };
-  it('is left to the database where the login holds no grant to insert', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
-    expect(await sourceOf(NO_GRANT)).toBe('database');
+  it('is left to the database where the login holds no grant to insert', { timeout: LIVE_CELL_TIMEOUT_MS }, async ({ skip }) => {
+    expect(await sourceOf(NO_GRANT, skip)).toBe('database');
   });
-  it('is refused where the login holds one', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
+  it('is refused where the login holds one', { timeout: LIVE_CELL_TIMEOUT_MS }, async ({ skip }) => {
     // Every login may insert into the plan table.
-    expect(await sourceOf("c.TABLE_NAME = 'PLAN_TABLE$'")).toBe('VALIDATION_FAILED');
+    expect(await sourceOf("c.TABLE_NAME = 'PLAN_TABLE$'", skip)).toBe('VALIDATION_FAILED');
   });
 });
