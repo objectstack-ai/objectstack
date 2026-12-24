@@ -192,6 +192,10 @@ export * from './calendar-day';
 // `@objectstack/core` re-exports it. Beside it, the working calendar's codes,
 // column names and resolved-calendar types (the arithmetic is formula's).
 export * from './wall-clock';
+// [ADR-0053 D-D1 item 17] Where a calendar day starts in a reference timezone,
+// beside the filter lowering that anchors a bare day with it;
+// `@objectstack/core` re-exports it.
+export * from './day-start';
 export * from './work-calendar';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930] The shared `FilterCondition →
 // FilterCondition` lowering the seams run once, after the comparand doors and
@@ -317,6 +321,9 @@ export * from './hook-api';
 // flag per event so "not yet" can never read as "yes".
 export * from './bulk-write-hook-conformance';
 export * from './mapping.zod';
+// [#32062, ADR-0153 D1–D4] The one judgement of a mapping that names a source, asked by
+// `defineStack` and by the metadata door (`@objectstack/lint`).
+export * from './sourced-mapping';
 export * from './picklist.zod';
 export * from './data-engine.zod';
 export * from './driver.zod';

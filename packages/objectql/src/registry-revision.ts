@@ -134,6 +134,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   getPackageScopedItem: 'read',
   getEnvironmentScopedItem: 'read',
   getEnvironmentScopedActions: 'read',
+  getPackageOwnActions: 'read',
   readsByPackage: 'read',
   resolveItem: 'read',
   refuseAmbiguousObjectLessAction: 'read',

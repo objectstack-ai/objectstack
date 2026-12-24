@@ -43,7 +43,7 @@ import { assertFilterIsMaterializable, assertListComparandShapes, collectComposa
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { middlewareAndContextHost, securityResolversHost } from './engine-facet-hosts.js';
-import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
+import { completeFilterContext, MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam.js';
 import { assertHavingTemporalComparandsInterpretable, assertTemporalComparandsInterpretable } from './temporal-comparand-door.js';
 import { assertTextOperatorTargetsAreStringCapable } from './text-operator-declared-type-door.js';
@@ -80,12 +80,13 @@ import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import type { EngineDeleteDispatchInput } from './engine-delete-dispatch.js';
 import {
   ENGINE_AGGREGATE_OPTION_KEYS, ENGINE_DELETE_OPTION_KEYS, ENGINE_WHERE_SLOTS, declaredDatetimeLowering,
   describeNonFilterWhere, foldEngineOptionAliases, isWhereFilterObject, lowerWhereFilterArray, mergeReadContext,
-  CascadeBatchNarrowed, cascadeBatchIdsOf, organizationPredicateDeleteRefusal, rejectUnknownEngineOptions, resolveThenLowerWhere, whereResolvedTokenJudge,
+  CascadeBatchNarrowed, cascadeBatchIdsOf, organizationPredicateDeleteRefusal, inZoneDay, rejectUnknownEngineOptions, resolveThenLowerWhere, whereResolvedTokenJudge,
   writeFailureLogMeta,
 } from './engine-top-level.js';
 import type { EngineReadOptions, OperationContext } from './engine-top-level.js';
@@ -904,7 +905,14 @@ export class DeleteAndAggregateFacet {
                    deletedSecrets = deletedSecretSlots(deleteSchema, predicateMatchedRows
                      ?? (((await driver.find(object, { ...opCtx.ast!, fields: ['id', ...secretColumns] }, driverOptions)) ?? []) as Record<string, unknown>[]));
                  }
-                 result = await driver.deleteMany!(object, opCtx.ast!, driverOptions);
+                 // [#44389] Hooks run for the rows deleted, not for every row read.
+                 const outcome = await writeMatchedRows({
+                   driver, object, schema: deleteSchema, ast: opCtx.ast!, driverOptions,
+                   matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                   write: (reach, reachOptions) => driver.deleteMany!(object, reach, reachOptions),
+                 });
+                 result = outcome.result;
+                 bulkPerRowRows = outcome.written;
                } else {
                  // Otherwise: resolve the matched rows through the composed,
                  // row-scoped AST, run `cascadeDeleteRelations` once over them
@@ -956,6 +964,12 @@ export class DeleteAndAggregateFacet {
                      // the `isDeleteResultShape` check below refuses it.
                      if (typeof count !== 'number') return count;
                      removed += count;
+                   }
+                   // [#44389] Hooks run for the rows this read found and the
+                   // statement deleted, not for every row the hooks' read had.
+                   if (bulkPerRowRows) {
+                     const deletedIds = new Set(removed === 0 ? [] : matchedIds.map(String));
+                     bulkPerRowRows = bulkPerRowRows.filter((row) => deletedIds.has(String(row?.id)));
                    }
                    return removed;
                  };
@@ -1539,7 +1553,10 @@ export class DeleteAndAggregateFacet {
       // its declared field types; `having` narrows the aggregated row, so it
       // reads each aggregated column's type (`min` / `max` of a `datetime`
       // field is a `datetime`; a `count` is a number).
-      const rowLowering = declaredDatetimeLowering(this._registry.getObject(object));
+      // [ADR-0053 D-D1 item 14] A bare day in any of the three is read in the
+      // zone the query names for itself, the zone its buckets are in; a query
+      // that names none is bounded in the context's.
+      const rowLowering = inZoneDay(declaredDatetimeLowering(this._registry.getObject(object)), query.timezone);
       await this.resolveWhereTokens(opCtx.ast as QueryAST, opCtx.context, rowLowering, 'where', 'aggregate');
       // [#10576] Filter tokens (`{userId}`-style placeholders, #3810) resolve
       // in per-aggregation filters exactly as they do in `where` — a filter
@@ -1551,11 +1568,12 @@ export class DeleteAndAggregateFacet {
       {
           const astAggs = (opCtx.ast as QueryAST).aggregations;
           if (Array.isArray(astAggs) && astAggs.some((a) => (a as { filter?: unknown })?.filter != null)) {
+              const filterContext = await completeFilterContext(this.facade, astAggs.map((a) => (a as { filter?: unknown })?.filter), opCtx.context);
               (opCtx.ast as QueryAST).aggregations = astAggs.map((a, i) => {
                   const f = (a as { filter?: unknown })?.filter;
                   if (f == null) return a;
                   const resolved = resolveThenLowerWhere(
-                      f as any, opCtx.context, rowLowering,
+                      f as any, filterContext, rowLowering,
                       whereResolvedTokenJudge(object, 'aggregate', this._registry.getObject(object), `aggregations[${i}].filter`),
                   );
                   return resolved === f ? a : { ...(a as object), filter: resolved } as typeof a;
@@ -1579,7 +1597,7 @@ export class DeleteAndAggregateFacet {
           await this.resolveWhereTokens(
               opCtx.ast as QueryAST,
               opCtx.context,
-              { isDatetimeColumn: (column) => havingColumnTypes.get(column) === 'datetime' },
+              inZoneDay({ isDatetimeColumn: (column) => havingColumnTypes.get(column) === 'datetime' }, query.timezone),
               'having',
           );
       }

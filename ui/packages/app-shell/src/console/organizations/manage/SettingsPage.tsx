@@ -298,7 +298,7 @@ function SettingsPageBody() {
                 >
                   {t('organization.settings.slugLockedNote', {
                     defaultValue:
-                      'This organization has active environments, so its slug can’t be changed here: renaming it also moves their subdomains.',
+                      'This organization has an active system, so its slug can’t be changed here: renaming it also moves the system’s subdomain.',
                   })}
                 </p>
               )}
@@ -359,9 +359,9 @@ function SettingsPageBody() {
                       data-testid="settings-logo-upload-btn"
                     >
                       {isUploadingLogo ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <Loader2 className="me-2 h-4 w-4 animate-spin" />
                       ) : (
-                        <Upload className="mr-2 h-4 w-4" />
+                        <Upload className="me-2 h-4 w-4" />
                       )}
                       {logo
                         ? t('organization.settings.logoReplace', { defaultValue: 'Replace' })
@@ -375,7 +375,7 @@ function SettingsPageBody() {
                         onClick={() => setLogo('')}
                         data-testid="settings-logo-clear-btn"
                       >
-                        <X className="mr-2 h-4 w-4" />
+                        <X className="me-2 h-4 w-4" />
                         {t('organization.settings.logoClear', { defaultValue: 'Remove' })}
                       </Button>
                     )}
@@ -393,7 +393,7 @@ function SettingsPageBody() {
               </div>
             </div>
             <Button type="submit" disabled={isSaving} data-testid="settings-save-btn">
-              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isSaving && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('organization.settings.save', { defaultValue: 'Save changes' })}
             </Button>
           </form>
@@ -481,7 +481,7 @@ function SettingsPageBody() {
               onClick={handleLeave}
               disabled={isDangerLoading}
             >
-              {isDangerLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isDangerLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('organization.settings.leaveConfirmAction', { defaultValue: 'Leave' })}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -580,7 +580,7 @@ function SettingsPageBody() {
               disabled={isDangerLoading || deleteRefusal !== null || deleteConfirmSlug !== org.slug}
               data-testid="delete-confirm-btn"
             >
-              {isDangerLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isDangerLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('organization.settings.deleteConfirmAction', { defaultValue: 'Delete organization' })}
             </AlertDialogAction>
           </AlertDialogFooter>

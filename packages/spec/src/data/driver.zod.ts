@@ -187,6 +187,10 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `lockRows` — opt-IN for `DriverOptions.lockRows` on `find()`: the engine
  *   sends the lock request on a predicate delete's matched-row read only when
  *   the bit is set and the read runs inside a transaction.
+ * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
+ *   update's `increment` option there when the bit is set, and refuses it
+ *   (`NOT_IMPLEMENTED` / 501) when it is not. A bit and not method presence,
+ *   because one class serves databases that can and databases that cannot.
  * - `zonedDateBucketing` — opt-IN for a non-UTC reference zone on a date
  *   bucket of `aggregate()` (ADR-0053 Phase 2 D2 as amended): the engine ANDs
  *   it with method presence, because one driver class serves dialects with
@@ -442,6 +446,27 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Optional; absence means `false`, like `batchSchemaSync`.
    */
   lockRows: z.boolean().optional().describe('`find()` honours `DriverOptions.lockRows` inside a transaction: no other writer changes a returned row behind the transaction (it waits, or one side fails) (absence = false: the engine sends no lock request)'),
+
+  /**
+   * This driver's `incrementById()` changes a number by an amount, and checks
+   * the bounds, as ONE atomic change: no other writer comes in between.
+   *
+   * The bit speaks for the member alone. For an update's `increment` the engine
+   * also keeps the number that hooks and rules judge the one that is stored. It
+   * locks the row where the driver declares {@link lockRows} and a transaction
+   * reaches it, the caller's or one the engine opens. Elsewhere it hands the
+   * judged number to `incrementById()` as a `where`, so the member must compare
+   * and write in the same atomic change.
+   *
+   * ⛔ Not a way to say "the method exists": a class that serves several
+   * databases inherits the method where it refuses (SQL Server and Oracle on
+   * `SqlDriver`, the libSQL remote transport on `TursoDriver`). Declare it only
+   * where the change was measured under concurrent writers.
+   *
+   * Optional; absence means `false`: an update carrying `increment` is refused,
+   * never turned into a read and a write.
+   */
+  atomicIncrement: z.boolean().optional().describe('`incrementById()` changes a number by an amount, with bounds and a condition, as one atomic change. The engine locks the row as well where `lockRows` and a transaction allow it, and otherwise compares (absence = false: an update with `increment` is refused, NOT_IMPLEMENTED / 501)'),
 
   /**
    * `aggregate()` buckets a date `groupBy` item on the calendar of a named

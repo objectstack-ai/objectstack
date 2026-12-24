@@ -95,6 +95,7 @@ import type {
     SearchResult,
     ShareLink,
     SharingRuleRow,
+    ScheduledWorkState,
 } from '@objectstack/spec/contracts';
 import type { ActionDescriptor, ExecutionLog, FlowParsed } from '@objectstack/spec/automation';
 import type { ExplainDecision } from '@objectstack/spec/security';
@@ -1457,6 +1458,7 @@ export async function returnTypePrecisionPins23859(): Promise<void> {
     expectTypeOf(await client.automation.getRuntimeStatus()).toEqualTypeOf<{
         flows: FlowRuntimeState[];
         total: number;
+        scheduledWork?: ScheduledWorkState;
     }>();
 
     // ── the optional fields a caller can now read, with the contract's own

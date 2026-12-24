@@ -416,10 +416,10 @@ const DELEGATED_ENVELOPE = {
   rlsMembership: { team: ['t1'] },
   isSystem: false,
   // Middleware-private, resolved for `sys_comment` — NOT for the parent.
-  __readScope: 'org',
-  __writeScope: 'org',
-  __delegatorReadScope: 'org',
-  __delegatorWriteScope: 'org',
+  __readScope: { scope: 'org' },
+  __writeScope: { scope: 'org' },
+  __delegatorReadScope: { scope: 'org' },
+  __delegatorWriteScope: { scope: 'org' },
   __expandRead: true,
 } as const;
 
@@ -472,7 +472,7 @@ function sharingCanEditDouble(opts: { ownerId: string; setsWithBypass?: string[]
   return vi.fn(async (_object: string, _recordId: string, callerCtx: any) => {
     if (callerCtx?.isSystem) return true;
     if (!callerCtx?.userId) return false;
-    if ((callerCtx as any).__writeScope === 'org') return true; // depth fast-exit
+    if ((callerCtx as any).__writeScope?.scope === 'org') return true; // depth fast-exit
     if (String(callerCtx.userId) === opts.ownerId) return true;
     return hasWriteBypassDouble(callerCtx, opts.setsWithBypass ?? []);
   });
@@ -515,14 +515,14 @@ describe('#7141 — caller envelope forwarded to the sharing gate', () => {
     const exec: Record<string, unknown> = { ...DELEGATED_ENVELOPE };
     const canEdit = vi.fn(async (_o: string, _r: string, callerCtx: any) => {
       // What plugin-security does right before it calls the sharing service.
-      callerCtx.__writeScope = 'unit';
+      callerCtx.__writeScope = { scope: 'unit' };
       return true;
     });
     const { beforeDelete } = install({ comments: [row], sharing: { canEdit } });
     await beforeDelete(envelopeWriteCtx('beforeDelete', { id: 'c1' }, exec));
 
     expect(canEdit.mock.calls[0]![2]).not.toBe(exec);
-    expect(exec.__writeScope).toBe('org'); // untouched: still sys_comment's own
+    expect(exec.__writeScope).toEqual({ scope: 'org' }); // untouched: still sys_comment's own
   });
 
   it('REFUSES a delegated principal whose sets carry modifyAllRecords (fail-closed, #7141)', async () => {
@@ -672,7 +672,7 @@ const crmOpportunityObject = {
   },
 };
 
-/** In-memory driver whose WHERE matcher REFUSES combinators/operator values by
+/** In-memory driver whose WHERE matcher answers `$and` and REFUSES other combinators/operator values by
  * throwing — the conforming shape `check-where-matcher-conformance.mjs` asks of
  * a double (a silently wrong answer is the defect class, not incompleteness). */
 function makeWiredDriver() {
@@ -685,6 +685,10 @@ function makeWiredDriver() {
   const matches = (row: Record<string, unknown>, where: unknown): boolean => {
     if (!where || typeof where !== 'object') return true;
     for (const [k, v] of Object.entries(where)) {
+      if (k === '$and' && Array.isArray(v)) {
+        if (!v.every((clause) => matches(row, clause))) return false;
+        continue;
+      }
       if (k.startsWith('$')) throw new Error(`wired stub driver: unsupported combinator ${k}`);
       if (v !== null && typeof v === 'object') {
         // `{ $in: [...] }` alone — the gate's parent-read probe (#21755) and

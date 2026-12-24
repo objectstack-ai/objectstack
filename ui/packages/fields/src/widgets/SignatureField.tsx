@@ -173,7 +173,7 @@ export function SignatureField({
           onClick={clearSignature}
           disabled={readonly || isEmpty}
         >
-          <Eraser className="w-4 h-4 mr-2" />
+          <Eraser className="w-4 h-4 me-2" />
           Clear
         </Button>
       </div>

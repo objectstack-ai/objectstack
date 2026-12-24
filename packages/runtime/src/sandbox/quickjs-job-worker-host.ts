@@ -39,6 +39,7 @@ import { Worker } from 'node:worker_threads';
 
 import type { HookBodyCapability } from '@objectstack/spec/data';
 
+import { rememberBodyErrorPosition, type BodyErrorPosition } from './body-error-position.js';
 import type { ScriptContext, ScriptOrigin, ScriptResult } from './script-runner.js';
 import {
   callApiMethod,
@@ -64,7 +65,7 @@ export interface JobRun {
 
 /** The context members that are plain values. Each crosses as JSON, which is how it enters the VM. */
 const PLAIN_MEMBERS = [
-  'input', 'previous', 'user', 'session', 'event', 'object', 'recordId', 'record', 'recordLoadDenied', 'result',
+  'input', 'previous', 'user', 'session', 'timezone', 'event', 'object', 'recordId', 'record', 'recordLoadDenied', 'result',
   'dispatch', 'inputOptions', 'provenance', 'referentialFieldClear', 'referentialCascadeDelete',
 ] as const satisfies ReadonlyArray<keyof ScriptContext>;
 
@@ -106,7 +107,7 @@ export type JobWorkerMessage =
   | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; message: string; data: unknown }
   | { type: 'done'; result: ScriptResult }
   | { type: 'threw'; error: string }
-  | { type: 'threw'; ref: number };
+  | { type: 'threw'; ref: number; position?: BodyErrorPosition };
 
 export type JobHostMessage = JobRunRequest | { type: 'answer'; id: number; answer: JobHostAnswer };
 
@@ -317,9 +318,12 @@ function serveRun(worker: Worker, run: JobRun, ctx: ScriptContext, wasm: Compile
         case 'done':
           settle(() => resolve(message.result));
           break;
-        case 'threw':
-          settle(() => reject('ref' in message ? engineRefusals.get(message.ref) : decodeError(message.error)));
+        case 'threw': {
+          const err = 'ref' in message ? engineRefusals.get(message.ref) : decodeError(message.error);
+          if ('ref' in message) rememberBodyErrorPosition(err, message.position);
+          settle(() => reject(err));
           break;
+        }
       }
     };
     const onError = (err: unknown): void => endedEarly(`failed: ${messageOf(err)}`);

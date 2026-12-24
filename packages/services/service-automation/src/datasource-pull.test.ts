@@ -26,6 +26,8 @@ import { SysSyncRun } from './sys-sync-run.object.js';
 import { ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, closeInterruptedSyncRuns } from './sync-run-ledger.js';
 import { mappingNameResolver } from './connector-package-scope.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+import { SyncWriteBusyError } from './sync-lease.js';
+import { testLeases } from './sync-lease.testkit.js';
 
 type Rec = Record<string, unknown>;
 
@@ -262,6 +264,8 @@ describe('[ADR-0153 D1] a datasourceSource pull, end to end (built-in read path)
 describe('[ADR-0153 D1, D3, D4] the binding is judged again before the first read', () => {
     const cases: Array<[string, { source?: Rec; target?: Rec; mapping?: Rec }, string, number, string]> = [
         ['a target that is not managedBy synced', { target: { ...TARGET, managedBy: undefined } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
+        // [#32062, ruling 7989063972] A stored mapping older than the build's and the door's refusal.
+        ['a target in another system\'s database', { target: { ...TARGET, external: { remoteName: 'copies' } } }, 'VALIDATION_ERROR', 400, 'mapping_target_refused'],
         ['a source with no external binding', { source: { ...SOURCE, external: undefined } }, 'VALIDATION_ERROR', 400, 'source_binding_invalid'],
         ['a columnMap that maps nothing onto id', {
             source: { ...SOURCE, external: { ...SOURCE.external, columnMap: { UPDATED_AT: 'updated_at', AMOUNT: 'amount' } } },
@@ -272,6 +276,8 @@ describe('[ADR-0153 D1, D3, D4] the binding is judged again before the first rea
         ['a watermark no fieldMapping entry copies unchanged', {
             mapping: { ...MAPPING, fieldMapping: MAPPING.fieldMapping.filter((e) => e.source !== 'updated_at') },
         }, 'VALIDATION_ERROR', 400, 'watermark_field_unmapped'],
+        ['a stored mode other than upsert', { mapping: { ...MAPPING, mode: 'insert' } }, 'VALIDATION_ERROR', 400, 'write_mode_unhonourable'],
+        ['a stored mapping with no upsertKey', { mapping: { ...MAPPING, upsertKey: [] } }, 'VALIDATION_ERROR', 400, 'upsert_key_empty'],
     ];
     for (const [name, over, code, status, reason] of cases) {
         it(`${name} is refused ${reason} (${status}) and nothing is read or written`, async () => {
@@ -345,6 +351,73 @@ describe('[ADR-0153 D8] whose rows a pull reads under a walled posture', () => {
             mapping: MAPPING.name, context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID },
         });
         expect(result.pulled).toBe(2);
+        // The rows it writes are the job's organization's, so it still has to name one.
+        const err = await refusalOf(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }));
+        expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'job_organization_missing']);
+    });
+
+    describe('[ADR-0153 D8] a mapping that gives the row an organization', () => {
+        const SHARED = {
+            ...SOURCE,
+            tenancy: { enabled: false },
+            external: { ...SOURCE.external, columnMap: { ...SOURCE.external.columnMap, ORG: 'org' } },
+            fields: { ...SOURCE.fields, org: { name: 'org', label: 'Organization', type: 'text' } },
+        };
+        const NAMING = { ...MAPPING, fieldMapping: [...MAPPING.fieldMapping, { source: 'org', target: 'organization_id' }] };
+        const ROWS = [
+            { no: 'A-1', at: at(1000), org: DEFAULT_ORGANIZATION_ID },
+            { no: 'B-1', at: at(2000), org: 'org_other' },
+            { no: 'N-1', at: at(3000), org: '' },
+        ];
+        const JOB = { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID };
+        const placed = async (h: Harness) => Object.fromEntries(
+            (await h.ql.find('order_copy', { context: SYSTEM as never })).map((r: Rec) => [r.external_no, r.organization_id]));
+        const boot = async (rows = ROWS) => {
+            const h = await harness(rows, { source: SHARED, mapping: NAMING, runs: true });
+            // As the metadata service serves it: with the injected organization column.
+            h.meta.object.set('order_copy', h.ql.registry.getObject('order_copy') as Rec);
+            await h.ql.insert('sys_organization', { id: 'org_other', name: 'Other' }, { context: SYSTEM as never });
+            return h;
+        };
+
+        it('isolated: the job\'s organization, or none, is written; another one is refused ORGANIZATION_MISMATCH and listed', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot();
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect([result.summary.created, result.summary.errors], JSON.stringify(result.summary.results)).toEqual([2, 1]);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID, 'N-1': DEFAULT_ORGANIZATION_ID });
+            const [run] = await h.ql.find(SYNC_RUN_OBJECT, { context: SYSTEM as never }) as Rec[];
+            expect(run.status).toBe('degraded');
+            expect(run.refused_rows).toEqual([{ key: 'B-1', code: 'ORGANIZATION_MISMATCH', field: 'organization_id' }]);
+        });
+
+        it('isolated: an update is judged as a create is, and the refused row keeps its values', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot([ROWS[0]]);
+            await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            await h.erp.knex.raw("update ERP_ORDERS set ORG = 'org_other', AMOUNT = 77, UPDATED_AT = ?", [at(5000)]);
+            const second = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect([second.summary.updated, second.summary.errors]).toEqual([0, 1]);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID });
+            expect((await copies(h.ql))[0].amount).toBe(1);
+        });
+
+        it('isolated: the job\'s organization named by its name is resolved first, and written', async () => {
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const h = await boot([ROWS[0]]);
+            const own = await h.ql.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID }, context: SYSTEM as never }) as Rec;
+            await h.erp.knex.raw('update ERP_ORDERS set ORG = ?', [own.name]);
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect(result.summary.errors, JSON.stringify(result.summary.results)).toBe(0);
+            expect(await placed(h)).toEqual({ 'A-1': DEFAULT_ORGANIZATION_ID });
+        });
+
+        it('CONTROL: single has no such rule', async () => {
+            const h = await boot();
+            const result = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+            expect(result.summary.errors, JSON.stringify(result.summary.results)).toBe(0);
+            expect(await placed(h)).toMatchObject({ 'A-1': DEFAULT_ORGANIZATION_ID, 'B-1': 'org_other' });
+        });
     });
 });
 
@@ -589,6 +662,27 @@ describe('[ADR-0153 D7] the run record keeps the job run that drove the pull', (
 
         const [r] = await runRows(h.ql);
         expect([r.status, r.job_run_id, r.trigger]).toEqual(['failed', 'run_job_3', 'manual']);
+    });
+
+    it('a pull somebody started: who, and the run is named once nothing ahead of the first read can refuse it', async () => {
+        const h = await harness(THREE, { runs: true });
+        const reads = vi.spyOn(h.erp, 'find');
+        const seen: Array<[string | undefined, number]> = [];
+        const start = (source?: Rec) => {
+            if (source) h.meta.mapping.set(MAPPING.name, { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, ...source } });
+            return pullConnectorSource(h.deps, {
+                mapping: MAPPING.name, context: JOB, trigger: 'manual', requestedBy: 'usr_1',
+                onReading: (runId) => { seen.push([runId, reads.mock.calls.length]); },
+            });
+        };
+        await start();
+        const [r] = await runRows(h.ql);
+        expect([r.requested_by, r.trigger, r.job_run_id ?? null]).toEqual(['usr_1', 'manual', null]);
+        expect(seen).toEqual([[r.id, 0]]);
+        expect(reads).toHaveBeenCalled();
+        // A refused one names none.
+        await refusalOf(start({ watermark: { field: 'nope', start: '2026-01-01' } }));
+        expect(seen).toHaveLength(1);
     });
 
     it('a trigger with no job run id (a job service that keeps no run history) is kept alone', async () => {
@@ -860,6 +954,24 @@ describe('[ADR-0153 D7] the read position belongs to one mapping (its package an
     });
 });
 
+it('[ADR-0153 D2] every batch is written under the target\'s lease, and none without it', async () => {
+    process.env.OS_DATA_MAX_PAGE_SIZE = '2';
+    const h = await harness(THREE, { runs: true });
+    h.deps.leases = testLeases();
+    const write = vi.spyOn(h.deps.leases, 'write');
+    const { summary } = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+    expect(summary.created).toBe(THREE.length);
+    expect(write.mock.calls.length).toBeGreaterThan(1);
+    expect(new Set(write.mock.calls.map(([, object]) => object))).toEqual(new Set([MAPPING.targetObject]));
+
+    const busy = await harness(THREE, { runs: true });
+    busy.deps.leases = testLeases();
+    vi.spyOn(busy.deps.leases, 'write').mockRejectedValue(new SyncWriteBusyError('key'));
+    const err = await refusalOf(pullConnectorSource(busy.deps, { mapping: MAPPING.name, context: SYSTEM }));
+    expect([err.code, err.status, err.reason]).toEqual(['SERVICE_UNAVAILABLE', 503, 'sync_lease_unavailable']);
+    expect(await copies(busy.ql)).toEqual([]);
+});
+
 describe('[ADR-0153 D7] a run record that cannot be written stops the pull (run_record_unavailable)', () => {
     it('the run cannot be opened: refused 503 before anything is read', async () => {
         const h = await harness(THREE, { runs: true });
@@ -1106,6 +1218,46 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': false, 'A-3': false });
     });
 
+    const COLUMN_THAT_NEVER_CHANGES: Array<[string, Parameters<typeof harness>[1] & { mapping: Rec }, [string, string][]]> = [
+        ['the source\'s own integer key', {
+            keyColumn: 'integer',
+            source: { ...SOURCE, fields: { ...SOURCE.fields, id: { name: 'id', label: 'No', type: 'number', scale: 0, precision: 9 } } },
+            target: { ...TARGET, fields: { ...TARGET.fields, source_id: { name: 'source_id', label: 'Id (source)', type: 'number', scale: 0 } } },
+            mapping: {
+                ...FULL,
+                fieldMapping: [...MAPPING.fieldMapping.slice(0, 2), { source: 'id', target: 'source_id' }],
+                datasourceSource: { ...FULL.datasourceSource, watermark: { field: 'id', start: 0 } },
+            },
+        }, [['1', ''], ['2', ''], ['3', ''], ['0', '']]],
+        ['a creation date', {
+            source: { ...SOURCE, fields: { ...SOURCE.fields, updated_at: { name: 'updated_at', label: 'Created on', type: 'date' } } },
+            target: { ...TARGET, fields: { ...TARGET.fields, source_updated_at: { name: 'source_updated_at', label: 'Created on (source)', type: 'date' } } },
+            mapping: FULL,
+        }, [['1', '2026-01-02'], ['2', '2026-01-02'], ['3', '2026-01-04'], ['0', '2026-01-01']]],
+    ];
+    it.each(COLUMN_THAT_NEVER_CHANGES)('a table with no change-time column, windows cut on %s: every full pull finds the changed, new and gone rows', async (_name, over, [one, two, three, added]) => {
+        const h = await harness([one, two, three].map(([no, on]) => ({ no: no!, at: on || null, amount: 1 })), { ...over, runs: true });
+        const pull = () => pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+        expect((await pull()).summary.created).toBe(3);
+
+        await h.erp.knex.raw('update ERP_ORDERS set AMOUNT = 99 where ORDER_NO = 3');
+        await h.erp.knex.raw('delete from ERP_ORDERS where ORDER_NO = 2');
+        await h.erp.knex.raw('insert into ERP_ORDERS values (?, ?, ?, ?)', [added![0], added![1] || null, 7, DEFAULT_ORGANIZATION_ID]);
+        const second = await pull();
+        expect(second.source === 'datasource' && second.deletes).toMatchObject({ note: 'judged', marked: 1 });
+        expect((await copies(h.ql)).map((r) => [r.external_no, r.amount])).toEqual([['0', 7], ['1', 1], ['2', 1], ['3', 99]]);
+        expect(await marks(h.ql)).toEqual({ 0: false, 1: false, 2: true, 3: false });
+
+        // Read while it is empty: every row reads as gone, until a run reads them again.
+        const kept = await h.erp.knex.raw('select * from ERP_ORDERS');
+        await h.erp.knex.raw('delete from ERP_ORDERS');
+        await pull();
+        expect(await marks(h.ql)).toEqual({ 0: true, 1: true, 2: true, 3: true });
+        await h.erp.knex('ERP_ORDERS').insert(kept);
+        await pull();
+        expect(await marks(h.ql)).toEqual({ 0: false, 1: false, 2: true, 3: false });
+    });
+
     it('floored path: a full read the floor answered under the cap marks the gone row; a NULL count over the cap is recorded as the cap plus one', async () => {
         /** A plugin driver that applies the window's bounds and the NULL predicate, and stops at the limit it is sent. */
         const matches = (row: Rec, where: unknown): boolean => {
@@ -1294,6 +1446,102 @@ describe('[ADR-0153 D3] delete marking on a datasource source', () => {
         const third = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
         expect(third.source === 'datasource' && third.deletes).toMatchObject({ marked: 0, cleared: 1 });
         expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': false, 'A-3': false });
+    });
+
+    describe('the source loses the column deletedField names', () => {
+        const FLAGGED = {
+            ...SOURCE,
+            external: { ...SOURCE.external, columnMap: { ...SOURCE.external.columnMap, GONE: 'gone' } },
+            fields: { ...SOURCE.fields, gone: { name: 'gone', label: 'Gone', type: 'boolean' } },
+        };
+        const flagged = (over: Rec = {}) => ({
+            ...MAPPING, datasourceSource: { object: 'erp_order', watermark: { field: 'updated_at', start: '2026-01-01' }, deletedField: 'gone', ...over },
+        });
+        const pull = (h: Harness) => pullConnectorSource(h.deps, { mapping: MAPPING.name, context: JOB });
+        /** Three rows copied, A-1 marked by its flag. */
+        async function marked(over: Rec = {}, extra: Parameters<typeof harness>[1] = {}): Promise<Harness> {
+            const h = await harness([], { source: FLAGGED, mapping: flagged(over), runs: true, ...extra });
+            await h.erp.knex.raw('alter table ERP_ORDERS add column GONE integer');
+            for (const r of THREE) {
+                await h.erp.knex.raw('insert into ERP_ORDERS values (?, ?, ?, ?, ?)', [r.no, r.at, r.amount, DEFAULT_ORGANIZATION_ID, r.no === 'A-1' ? 1 : 0]);
+            }
+            await pull(h);
+            return h;
+        }
+        const MARKED = { 'A-1': true, 'A-2': false, 'A-3': false };
+        const dropColumn = async (h: Harness) => {
+            await h.erp.knex.raw('alter table ERP_ORDERS drop column GONE');
+            await h.erp.knex.raw('update ERP_ORDERS set UPDATED_AT = ?, AMOUNT = 77', [at(9000)]);
+        };
+
+        it.each([['incremental', {}], ['full', { full: true }]])('%s: refused source_column_missing before any write, and every mark stays', async (_kind, over) => {
+            const h = await marked(over);
+            expect(await marks(h.ql)).toEqual(MARKED);
+            const before = await copies(h.ql);
+            await dropColumn(h);
+            const err = await refusalOf(pull(h));
+            expect([err.code, err.status, err.reason]).toEqual(['INTEGRATION_ERROR', 502, 'source_column_missing']);
+            for (const words of ["'GONE'", "'gone' (the deletedField)", 'live again', "deletePolicy: 'ignore'"]) expect(err.message).toContain(words);
+            expect(err.message).not.toContain('fieldMapping entry');
+            expect(await marks(h.ql)).toEqual(MARKED);
+            expect(await copies(h.ql)).toEqual(before);
+
+            await h.erp.knex.raw('alter table ERP_ORDERS add column GONE integer');
+            await h.erp.knex.raw("update ERP_ORDERS set GONE = case ORDER_NO when 'A-2' then 1 else 0 end");
+            await pull(h);
+            expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': true, 'A-3': false });
+        });
+
+        it('a mapped column gone with it: one refusal names both, each with its remedy', async () => {
+            const h = await marked();
+            await dropColumn(h);
+            await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+            const err = await refusalOf(pull(h));
+            for (const words of ["'AMOUNT'", "'GONE'", 'remove its fieldMapping entry', 'name another deletedField']) expect(err.message).toContain(words);
+        });
+
+        it('a deleted-at column that is NULL on every row is there: the marks it no longer backs are cleared', async () => {
+            const h = await marked();
+            await h.erp.knex.raw('update ERP_ORDERS set GONE = null, UPDATED_AT = ?', [at(9000)]);
+            const result = await pull(h);
+            expect(result.source === 'datasource' && result.deletes).toMatchObject({ note: 'by deletedField', cleared: 1 });
+            expect(await marks(h.ql)).toEqual({ 'A-1': false, 'A-2': false, 'A-3': false });
+        });
+
+        it('CONTROL: under deletePolicy ignore nothing is read from it, so its loss refuses nothing', async () => {
+            const h = await marked({ deletePolicy: 'ignore' });
+            await dropColumn(h);
+            expect((await pull(h)).summary.updated).toBe(3);
+        });
+
+        it('nothing can say whether the column is there: the pull goes on as before, and the run and one warning say so', async () => {
+            const warns: string[] = [];
+            const h = await marked({}, { logger: { debug() {}, info() {}, error() {}, warn: (m: string) => { warns.push(m); } } });
+            await dropColumn(h);
+            // Every read that asks about the column fails for a reason of its own.
+            const findData = h.deps.protocol.findData.bind(h.deps.protocol);
+            h.deps.protocol.findData = async (req) => {
+                if (req.object === 'erp_order' && JSON.stringify(req.query?.where ?? {}).includes('gone')) throw new Error('connection reset');
+                return findData(req);
+            };
+            const result = await pull(h);
+            expect(result.source === 'datasource' && [result.deletes, result.drift])
+                .toEqual([{ note: 'unjudged, deletedField not seen', marked: 0, cleared: 1, skippedNullWatermark: 0 }, 'unjudged, columns not readable']);
+            const run = await lastRun(h.ql);
+            expect([run.status, run.deletes, run.marked_deleted_count, run.cleared_deleted_count]).toEqual(['completed', 'unjudged, deletedField not seen', 0, 1]);
+            expect(warns).toHaveLength(1);
+            for (const words of ["'gone' (the deletedField)", 'reads as live again']) expect(warns[0]).toContain(words);
+        });
+
+        it('marks an earlier version cleared: a full pull with the column back sets them again, an incremental one only for rows it reads', async () => {
+            const h = await marked();
+            await h.ql.update('order_copy', { _sync_deleted_at: null }, { where: { external_no: 'A-1' }, multi: true, context: markSyncPullWrite(SYSTEM) as never });
+            await pull(h);
+            expect((await marks(h.ql))['A-1']).toBe(false);
+            h.meta.mapping.set(MAPPING.name, flagged({ full: true }));
+            await pull(h);
+            expect(await marks(h.ql)).toEqual(MARKED);
+        });
     });
 
     it('an incremental source under mark with no deletedField is refused delete_policy_unhonourable (400) before anything is read', async () => {

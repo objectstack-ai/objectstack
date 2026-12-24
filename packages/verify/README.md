@@ -462,6 +462,10 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
   the sandbox's `SandboxError`, which carries a `code` and `status` the body
   declared on its throw; a body that crashes (a `TypeError`) has none, and REST
   answers it `500` `INTERNAL_ERROR`.
+- A body that fails is logged with its place: `at` names the body, line and
+  column, and `sourceLine` holds the text of that line. A crash prints at the
+  default level; for a refusal (a thrown business error, a refused write) run
+  the test with `OS_LOG_LEVEL=info`. The rejected error itself does not hold it.
 - A callable the build could not lower is bundled into
   `objectstack-runtime.*.mjs`, which a local artifact boot merges, so it runs
   in-process here as under `objectstack start`. `objectstack build
@@ -493,8 +497,18 @@ await expect(shipped.hooks.run('crm_lead', 'insert', { last_name: 'Ada' }, { sys
 | `verified` | every asserted field round-tripped |
 | `fidelity-gaps` | wrote a value, read back a different shape/type **(failure)** |
 | `create-failed` / `read-failed` | the write or read errored **(failure)** |
-| `needs-fixture` | the app's own validation rejected the auto-derived record (supply a fixture) |
-| `skipped` | object has a required field that can't be auto-synthesized (e.g. a required lookup) |
+| `needs-fixture` | the app's own validation refused the sample record verify wrote, so the object was not exercised; a field required only in one state (`requiredWhen`) is named with its condition |
+| `skipped` | object has a required field verify has no value for (an image, a location), or one that references an object it cannot create (the reason names it) |
+
+Verify writes these records itself: no flag or file hands it one. A required
+reference to a user (a `user` field, or a `lookup` to `sys_user`) names the
+signed-in caller, the dev admin in `os verify`, and never the persona an RLS
+probe runs as. A field whose `requiredWhen` holds on the sample record is filled
+where verify has a value for its type. To exercise an object reported
+`needs-fixture` or `skipped`, write its record in a test of your own, through the
+[in-process handle](#the-in-process-handle-drive-the-real-engine-from-a-test).
+The RLS family also probes a row the app seeds, when the admin's own create of
+that object is refused.
 
 **Authorization** (`runRlsProofs`):
 
@@ -713,5 +727,5 @@ serves 16.
   fan-out is never N× the reach.
 - **The auto-derived sweep is coarser than a hand-written matrix.** It exercises
   one synthesized record per object and skips fields it can't synthesize
-  (required lookups / master-detail, media, computed). It's a broad runtime
+  (media, structured values, computed). It's a broad runtime
   smoke test, not a substitute for targeted golden tests of specific behavior.

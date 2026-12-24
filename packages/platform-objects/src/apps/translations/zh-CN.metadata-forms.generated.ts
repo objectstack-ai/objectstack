@@ -2969,6 +2969,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降序"
         }
       },
+      hideZeroRows: {
+        label: "不列全为 0 的行",
+        helpText: "一行里所有数字都是 0 时不列出这一行，合计不变"
+      },
       drilldown: {
         label: "下钻",
         helpText: "点击汇总后的行或单元格，打开其中的记录"
@@ -3007,6 +3011,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全为 0 的行",
+        helpText: "此分块的一行里所有数字都是 0 时不列出这一行，合计不变"
       },
       runtimeFilter: {
         label: "运行时筛选",

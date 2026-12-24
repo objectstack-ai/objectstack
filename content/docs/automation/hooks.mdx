@@ -102,6 +102,28 @@ a hook can be, so review it as such:
 Where a wildcard is the honest answer, say so in `description` — it is the one
 place a reviewer can find out why the broad target was chosen.
 
+## Writes to many records
+
+A `multi: true` write runs the hook once for each record. `before*` hooks run
+for every record the condition matched. `after*` hooks, and the record-change
+flows that start from them, run only for the records the write changed.
+
+That makes a conditional write usable as a lock. Two servers can run this at
+the same time; one of them gets the count `1`, and only its hooks and flows run:
+
+```typescript
+await ctx.api.object('stock').update(
+  { is_low: true },
+  { where: { id, is_low: false }, multi: true },
+);
+```
+
+One limit: when a write matches several records and another writer takes some of
+them first, the platform needs row locks to tell which are left. PostgreSQL,
+MySQL and a local SQLite database have them. On remote Turso / libSQL, MongoDB
+and the memory driver, and on an external object, `after*` hooks then run for
+every record that matched. Write one record per call there when it matters.
+
 ## The `condition` gate
 
 A declarative hook can carry a CEL `condition`, evaluated **before** the handler:
@@ -183,6 +205,29 @@ object that declares neither they are refused as unknown fields.
 Decide in the hook body instead, which reads the request (`ctx.input`) and the reader
 (`ctx.user`), or move the read event into a hook of its own and keep the condition on
 the write events.
+
+**Guard every optional step of the request with its own `has(...)`.** Every read sets
+`record.ast` and `record.ast.object`. Every other member of `record.ast` (`where`,
+`fields`, `limit` and the rest), `record.options` itself and anything nested in either
+is absent, not `null`, on a read that did not set it; a read made with no options has
+no `record.options` at all. Reading an absent member faults and rejects the read, and a
+`!= null` test reads it too, so it does not help. `has(...)` proves the last step it
+names and no step before it. `os validate`, `os build` and the publish gate refuse a
+condition that reads an optional step with no `has(...)` for it:
+
+```ts
+// Refused: `limit` is absent on a read that set no limit, and `!= null` reads it
+condition: P`record.ast.limit != null && record.ast.limit > 1000`
+// Refused: nothing proves `record.options` is there
+condition: P`has(record.options.limit) && record.options.limit > 1000`
+
+// Accepted: one `has(...)` for each optional step
+condition: P`has(record.ast.limit) && record.ast.limit > 1000`
+condition: P`has(record.options) && has(record.options.limit) && record.options.limit > 1000`
+```
+
+A guarded condition is `false` on a read that left the member out, so the hook is
+skipped there. To run it on those reads too, write `!has(record.ast.limit) || …`.
 
 ## Elevation — `runAs`
 

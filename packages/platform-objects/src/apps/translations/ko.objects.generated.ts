@@ -287,7 +287,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "관리자 이메일",
-            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 환경의 사용자여야 합니다."
+            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 시스템의 사용자여야 합니다."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "조직 나가기",
-        confirmText: "이 조직에서 나가시겠습니까? 조직의 환경과 구성원에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다.",
         successMessage: "조직에서 나갔습니다"
       }
     },
@@ -1323,7 +1323,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다."
+        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다."
       },
       effective_from: {
         label: "유효 시작일",
@@ -1401,10 +1401,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "사용자가 여러 사업부에 속한 경우, 보고용 기준 사업부를 표시합니다."
       },
       effective_from: {
-        label: "유효 시작일"
+        label: "유효 시작일",
+        help: "이 소속이 적용되기 시작하는 시점입니다. 그 전에는 아무것도 주지 않습니다. 사업부 단위 레코드 액세스도, 사업부에 공유된 레코드도, 사업부 대기열이나 승인 단계 참여도 없습니다. 이미 적용 중이면 비워 두세요."
       },
       effective_to: {
-        label: "유효 종료일"
+        label: "유효 종료일",
+        help: "이 소속이 더 이상 적용되지 않는 시점입니다. 이때부터 아무것도 주지 않습니다. 사업부 단위 레코드 액세스도, 사업부에 공유된 레코드도, 사업부 대기열이나 새 승인 요청 참여도 없습니다. 규칙으로 공유된 레코드에는 몇 분 안에 반영되며, 이미 시작된 승인 요청은 기존 승인자에게 남습니다. 먼저 이 사람의 레코드를 인계하세요. 그 레코드는 더 이상 사업부의 레코드가 아닙니다."
       },
       created_at: {
         label: "생성 시각"
@@ -1784,7 +1786,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "이름",
-        help: "링크를 만들 때의 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
+        help: "이 링크 주인의 언어로 표시되는 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
       },
       object_name: {
         label: "객체",
@@ -4891,15 +4893,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "수명 주기 상태",
     pluralLabel: "수명 주기 상태",
-    description: "수명 주기 정리의 시계 상태입니다. 이 데이터 저장소에서 예약된 보존 기간 정리가 마지막으로 완료된 시각을 나타냅니다. 시계마다 한 행입니다.",
+    description: "주기적 작업의 시계 상태입니다. 각 작업이 이 데이터 저장소에서 어느 시각까지 처리했는지를 나타냅니다. 시계마다 한 행입니다.",
     fields: {
       id: {
         label: "시계 ID",
-        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리입니다. 시계마다 한 행입니다."
+        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리이고, `sharing_passed_dates`는 사업부 소속과 직위 배정의 날짜가 지나면 이를 적용하는 작업입니다. 시계마다 한 행입니다."
       },
       last_swept_at: {
         label: "마지막 정리 시각",
-        help: "이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다."
+        help: "`lifecycle`: 이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다. `sharing_passed_dates`: 이 시각까지 지난 날짜는 모두 적용되었습니다."
       },
       created_at: {
         label: "생성 시각"

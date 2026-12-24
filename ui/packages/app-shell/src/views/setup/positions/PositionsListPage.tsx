@@ -97,7 +97,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
         actions={
           canWrite ? (
             <Button size="sm" onClick={() => setCreating(true)} data-testid="setup-positions-new">
-              <Plus className="mr-1.5 h-4 w-4" />
+              <Plus className="me-1.5 h-4 w-4" />
               {c('list.new')}
             </Button>
           ) : undefined
@@ -105,14 +105,14 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
       />
       <div className="space-y-4 p-4 sm:p-6">
         <div className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={c('list.search')}
             aria-label={c('list.search')}
-            className="pl-8"
+            className="ps-8"
             data-testid="setup-positions-search"
           />
         </div>

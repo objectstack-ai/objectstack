@@ -287,7 +287,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "上级邮箱",
-            helpText: "可选。此人上级的邮箱地址，须是本环境中的用户。"
+            helpText: "可选。此人上级的邮箱地址，须是本系统中的用户。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出组织",
-        confirmText: "要退出该组织吗？退出后你将失去对其环境和成员的访问权限。",
+        confirmText: "要退出该组织吗？退出后你将失去对其系统和成员的访问权限。",
         successMessage: "你已退出该组织"
       }
     },
@@ -1323,7 +1323,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "启用",
-        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。"
+        help: "关闭后即停用该单元：授予该单元或其上级单元的共享等访问权限，将不再覆盖其成员及下级单元。上级单元中按单元获得记录访问的人，仍可看到其成员的记录。"
       },
       effective_from: {
         label: "生效时间",
@@ -1401,10 +1401,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "当用户属于多个业务单元时，用于标记报表上的主业务单元。"
       },
       effective_from: {
-        label: "生效时间"
+        label: "生效时间",
+        help: "该成员关系从何时起生效。在此之前它不给予任何权限：没有按单元的记录访问，看不到共享给该单元的记录，也不参与该单元的队列和审批步骤。已经生效的请留空。"
       },
       effective_to: {
-        label: "失效时间"
+        label: "失效时间",
+        help: "该成员关系从何时起失效。此后它不再给予任何权限：没有按单元的记录访问，看不到共享给该单元的记录，也不再参与该单元的队列和新的审批请求。由规则共享的记录会在几分钟内随之收回，已经发起的审批请求仍留在原审批人处。请先移交该人员的记录：这些记录将不再算该单元的。"
       },
       created_at: {
         label: "创建时间"
@@ -1784,7 +1786,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名称",
-        help: "创建链接时日历视图的名称；日历应用把它显示为日历名称。"
+        help: "日历视图的名称，按链接所有人的语言显示；日历应用把它显示为日历名称。"
       },
       object_name: {
         label: "对象",
@@ -4891,15 +4893,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "生命周期状态",
     pluralLabel: "生命周期状态",
-    description: "生命周期清理的时钟状态：定时保留期清理上一次在此数据存储上完成的时间。每个时钟一行。",
+    description: "定期任务的时钟状态：每个任务在此数据存储上已处理到的时间。每个时钟一行。",
     fields: {
       id: {
         label: "时钟 ID",
-        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理。每个时钟一行。"
+        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理，`sharing_passed_dates` 是在业务单元成员关系和岗位分配的日期到点时使其生效的任务。每个时钟一行。"
       },
       last_swept_at: {
         label: "上次清理时间",
-        help: "上一次清理在此数据存储上无策略错误完成的时间。如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。"
+        help: "`lifecycle`：上一次清理在此数据存储上无策略错误完成的时间；如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。`sharing_passed_dates`：在此时间之前到点的日期均已处理。"
       },
       created_at: {
         label: "创建时间"

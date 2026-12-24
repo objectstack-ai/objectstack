@@ -55,6 +55,7 @@ import {
   SystemWriteOrganizationRequiredError,
 } from '@objectstack/objectql';
 import { resolveTenancyPosture } from '@objectstack/types';
+import { SysShareLink } from './objects/sys-share-link.object.js';
 import type { SharingEngine } from './sharing-service.js';
 import {
   hashShareLinkPassword,
@@ -373,6 +374,50 @@ function passwordShape(raw: unknown): string | null {
 }
 
 /**
+ * The record a mint names is one record's id, never an object: an operator
+ * object (`{ $ne: null }`) would reach the record read as a condition and pick
+ * a row for the caller.
+ */
+function assertRecordIdShape(raw: unknown): void {
+  if (typeof raw === 'object') {
+    throw makeError(400, 'VALIDATION_FAILED', 'recordId must be the id of one record, as a string');
+  }
+}
+
+/**
+ * The addresses a mint allows, normalised, or `null` when it names none. A
+ * list is an array of strings: a single address sent as a string is refused
+ * rather than read as a list of one, and an object, a number or a boolean is
+ * refused rather than dropped, which left an `email` link nobody could open.
+ */
+function emailAllowlistShape(raw: unknown): string[] | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (!Array.isArray(raw) || raw.some((address) => typeof address !== 'string')) {
+    throw makeError(400, 'VALIDATION_FAILED', 'emailAllowlist must be an array of email addresses');
+  }
+  if (raw.length === 0) return null;
+  return raw.map((address: string) => address.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * The label a mint carries, held to the bound `sys_share_link.label` declares.
+ * The engine's record validator refuses the same values at the insert, but as
+ * the platform's own write, which the door can only answer as a fault.
+ */
+function labelShape(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw === 'object') {
+    throw makeError(400, 'VALIDATION_FAILED', 'label must be a string');
+  }
+  const max = SysShareLink.fields.label.maxLength;
+  const length = String(raw).length;
+  if (max !== undefined && length > max) {
+    throw makeError(400, 'VALIDATION_FAILED', `label must be at most ${max} characters (got ${length})`);
+  }
+  return raw as string;
+}
+
+/**
  * [#29130] Every `redactFields` entry must name a column a read of `object`
  * serves (`declaredColumnSet`). Refused with the door's request-shape family
  * (`400 VALIDATION_FAILED`), naming every unknown entry, so nothing is minted.
@@ -617,8 +662,11 @@ export class ShareLinkService implements IShareLinkService {
     // [#29130] The shape of `redactFields` is a request-shape check like the two
     // above; whether each name is a column of the object is judged after the
     // authority check below.
+    assertRecordIdShape(input.recordId);
+    const emailAllowlist = emailAllowlistShape(input.emailAllowlist);
     const redactFields = redactFieldsShape(input.redactFields);
     const password = passwordShape(input.password);
+    const label = labelShape(input.label);
 
     // Confirm the target record exists AND — for an HTTP caller — that the
     // caller holds authority over it. [Finding-2] Reading under the caller's
@@ -730,13 +778,10 @@ export class ShareLinkService implements IShareLinkService {
       permission,
       audience,
       expires_at,
-      email_allowlist:
-        input.emailAllowlist && input.emailAllowlist.length > 0
-          ? input.emailAllowlist.map((e) => e.trim().toLowerCase()).filter(Boolean)
-          : null,
+      email_allowlist: emailAllowlist,
       password_hash: passwordHash,
       redact_fields: redactFields.length > 0 ? redactFields : null,
-      label: input.label ?? null,
+      label,
       revoked_at: null,
       created_by: context.userId ?? null,
       created_at: new Date().toISOString(),

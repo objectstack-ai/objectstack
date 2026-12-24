@@ -124,8 +124,10 @@ function isRecordLinkField(field: { type?: string }): boolean {
  *    `required` fields itself, ADR-0113) and resumes with only the saved id
  *    bound to `idVariable`. There is no flat field list to validate against,
  *    and validating the bag against `[]` would reject that id as undeclared.
- *  - a **message-only** screen (`waitForInput: true`, no fields) — a
- *    confirmation step. It declares no keys, so it constrains none.
+ *  - a **message-only** screen (no fields; it pauses when `waitForInput` is
+ *    `true`, or, unset, when it has a title or text on a run a person started,
+ *    #43807) — a confirmation step. It declares no keys, so it constrains
+ *    none, and a resume with `values: {}` continues it.
  */
 export function screenDeclaresInputContract(screen: ScreenSpec | undefined): boolean {
   if (!screen) return false;

@@ -118,10 +118,10 @@ describe('objectui#12708 · CONTROL — a list whose rows offer actions keeps it
     await settle();
     const header = actionsHeader();
     expect(header).not.toBeNull();
-    expect(header).toHaveClass('sticky', 'right-0');
+    expect(header).toHaveClass('sticky', 'end-0');
     expect(screen.getAllByTestId('row-action-trigger')).toHaveLength(ROWS.length);
     const cells = Array.from(document.querySelectorAll('tbody tr')).map((tr) => tr.lastElementChild as HTMLElement);
-    for (const cell of cells) expect(cell).toHaveClass('sticky', 'right-0');
+    for (const cell of cells) expect(cell).toHaveClass('sticky', 'end-0');
   });
 
   it('draws it for a legacy row action that is not Edit or Delete, with nothing else wired', async () => {
@@ -182,7 +182,7 @@ describe('objectui#12708 · the grouped grid scrolls in the shared overflow box'
     expect(scroller.querySelector('.min-w-max')).not.toBeNull();
     const header = actionsHeader();
     expect(header).not.toBeNull();
-    expect(header).toHaveClass('sticky', 'right-0', 'group-data-[overflow-right=true]/hscroll:before:opacity-100');
+    expect(header).toHaveClass('sticky', 'end-0', 'group-data-[overflow-right=true]/hscroll:before:opacity-100');
     // Wider than the box: the box flags it for the pinned cells, and draws no
     // edge overlay of its own, because the shadow sits at the pinned seam.
     Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: 1477 });

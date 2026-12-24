@@ -640,7 +640,7 @@ function ParamOptionsEditor({ options, onCommit, disabled, locale }: {
       )}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => onCommit(appendArray(opts, { label: '', value: '' }))}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.action.addOption', locale)}
+          <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.action.addOption', locale)}
         </Button>
       )}
     </div>
@@ -1058,7 +1058,7 @@ export function ActionDefaultInspector({
                   disabled={readOnly}
                   onClick={() => commitFieldValueRows([...fieldValueRows, ['', '']])}
                 >
-                  <Plus className="mr-1 h-3 w-3" /> {tr('engine.inspector.action.addFieldValue')}
+                  <Plus className="me-1 h-3 w-3" /> {tr('engine.inspector.action.addFieldValue')}
                 </Button>
                 <div className="text-[11px] text-muted-foreground/70">
                   {tr('engine.inspector.action.updateHint')}
@@ -1204,7 +1204,7 @@ export function ActionDefaultInspector({
         )}
         {!readOnly && (
           <Button type="button" variant="outline" size="sm" onClick={() => onPatch({ params: appendArray(params, {} as ActionParam) })}>
-            <Plus className="mr-1 h-3.5 w-3.5" /> {tr('engine.inspector.action.addInput')}
+            <Plus className="me-1 h-3.5 w-3.5" /> {tr('engine.inspector.action.addInput')}
           </Button>
         )}
       </div>

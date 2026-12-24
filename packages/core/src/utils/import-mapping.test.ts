@@ -105,6 +105,42 @@ describe('applyMappingToRows — transform semantics', () => {
     });
 });
 
+describe('applyMappingToRows — a header the import template marked as required (#44464)', () => {
+    const rowsOf = (row: Record<string, unknown>, fieldMapping: MappingArtifactLike['fieldMapping']) => {
+        const r = applyMappingToRows([row], artifact(fieldMapping));
+        if (!r.ok) throw new Error(r.error);
+        return r.rows[0];
+    };
+
+    it.each<[string, MappingArtifactLike['fieldMapping'][number], Record<string, unknown>]>([
+        ['none', { source: 'A', target: 'a' }, { a: 'x y' }],
+        ['lookup', { source: 'A', target: 'a', transform: 'lookup' }, { a: 'x y' }],
+        ['uppercase', { source: 'A', target: 'a', transform: 'uppercase' }, { a: 'X Y' }],
+        ['map', { source: 'A', target: 'a', transform: 'map', params: { valueMap: { 'x y': 'z' } } }, { a: 'z' }],
+        ['split', { source: 'A', target: ['a', 'b'], transform: 'split' }, { a: 'x', b: 'y' }],
+        ['join', { source: ['A', 'B'], target: 'a', transform: 'join', params: { separator: '-' } }, { a: 'x y-b' }],
+    ])('%s reads the marked column when the row has no column of the exact name', (_name, entry, mapped) => {
+        expect(rowsOf({ 'A *': 'x y', B: 'b' }, [entry])).toEqual(mapped);
+    });
+
+    it('the exact name wins, a blank cell included', () => {
+        expect(rowsOf({ A: 'own', 'A *': 'marked' }, [{ source: 'A', target: 'a' }])).toEqual({ a: 'own' });
+        expect(rowsOf({ 'A *': 'marked', A: '' }, [{ source: 'A', target: 'a' }])).toEqual({ a: '' });
+    });
+
+    it('a source that itself ends in the mark reads its own column, and keeps it from the unmarked source', () => {
+        expect(rowsOf({ 'A *': 'x' }, [{ source: 'A *', target: 'a' }])).toEqual({ a: 'x' });
+        expect(rowsOf({ 'A *': 'x' }, [{ source: 'A', target: 'a' }, { source: 'A *', target: 'b' }]))
+            .toEqual({ a: undefined, b: 'x' });
+    });
+
+    it('reads no other spelling: letter case and a star without its space stay the author\'s to match', () => {
+        for (const header of ['a *', 'A*', 'A  *', '* A']) {
+            expect(rowsOf({ [header]: 'x' }, [{ source: 'A', target: 'a' }]), header).toEqual({ a: undefined });
+        }
+    });
+});
+
 describe('refuseUnknownMappingTargets — the door verdict (#20150)', () => {
     const object = { name: 'o', fields: { a: { type: 'text' }, first: { type: 'text' } } };
 

@@ -519,7 +519,8 @@ describe('MessagingService', () => {
 
 /**
  * A stateful in-memory engine for the inbox read API (ADR-0030). Supports the
- * flat-equality `where` filters listInbox/markRead/markAllRead issue, plus
+ * flat-equality `where` filters listInbox/markRead/markAllRead issue, the
+ * `$and` / `$or` / `$in` the organization filter composes with them, plus
  * `update(..., { where: { id } })` mutation and `insert`.
  */
 function inboxEngine(seed: { inbox?: any[]; receipts?: any[] } = {}) {
@@ -528,9 +529,16 @@ function inboxEngine(seed: { inbox?: any[]; receipts?: any[] } = {}) {
         sys_notification_receipt: [...(seed.receipts ?? [])],
     };
     let seq = 0;
-    const matches = (row: any, where: any = {}) =>
+    const matches = (row: any, where: any = {}): boolean =>
         Object.entries(where).every(([k, v]) => {
+            if (k === '$and') return (v as any[]).every((w) => matches(row, w));
+            if (k === '$or') return (v as any[]).some((w) => matches(row, w));
             if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+            if (v === null) return row[k] === null || row[k] === undefined;
+            if (typeof v === 'object') {
+                if (Object.keys(v as object).join() !== '$in') throw new Error(`fake driver: unsupported field operator on ${k}`);
+                return (v as { $in: unknown[] }).$in.includes(row[k]);
+            }
             return String(row[k]) === String(v);
         });
     const engine = {
@@ -1808,5 +1816,55 @@ describe('role: resolves in the emitting organization — the producer\'s, else 
         const { recipients, memberReads } = await emitRoleAdmin(null, 'org_b');
         expect(recipients).toEqual(['u_b_admin']);
         expect(memberReads.every((w) => w.organization_id === 'org_b')).toBe(true);
+    });
+});
+
+describe('[ADR-0093 D8.1] listInbox — who reads a notice of an organization is a member of it', () => {
+    const logger = silentLogger();
+    /** 30 notices of org_a, 30 of org_b, 5 that name no organization; the newest are org_a's. */
+    const seeded = () => {
+        const rows = seedInbox('u1', 65);
+        const organizationAt = (i: number) => (i < 5 ? undefined : i < 35 ? 'org_b' : 'org_a');
+        return rows.map((row, i) => ({ ...row, organization_id: organizationAt(i) }));
+    };
+    const service = () => {
+        const engine = inboxEngine({ inbox: seeded() });
+        engine.store.sys_organization = [{ id: 'org_a' }, { id: 'org_b' }];
+        return new MessagingService({ logger, getData: () => engine });
+    };
+    const organizationsOf = (ids: string[]) => {
+        const byNotification = new Map(seeded().map((r: any) => [r.notification_id, r.organization_id ?? null]));
+        return new Set(ids.map((id) => byNotification.get(id)));
+    };
+
+    it('serves a full page and the whole count of the organizations named, and the notices of none', async () => {
+        const res = await service().listInbox('u1', { limit: 10, organizations: ['org_b'] });
+        expect(res.notifications).toHaveLength(10);
+        expect(organizationsOf(res.notifications.map((n) => n.id))).toEqual(new Set(['org_b']));
+        expect(res.unreadCount).toBe(35);
+
+        const all = await service().listInbox('u1', { limit: 200, organizations: ['org_b'] });
+        expect(organizationsOf(all.notifications.map((n) => n.id))).toEqual(new Set(['org_b', null]));
+        expect(all.unreadCount).toBe(35);
+    });
+
+    it('a member of no organization is served the notices that name none', async () => {
+        const res = await service().listInbox('u1', { limit: 10, organizations: [] });
+        expect(organizationsOf(res.notifications.map((n) => n.id))).toEqual(new Set([null]));
+        expect([res.notifications.length, res.unreadCount]).toEqual([5, 5]);
+    });
+
+    it('CONTROL — several memberships serve each, and no option serves every notice', async () => {
+        expect((await service().listInbox('u1', { organizations: ['org_a', 'org_b'] })).unreadCount).toBe(65);
+        expect((await service().listInbox('u1')).unreadCount).toBe(65);
+    });
+
+    it('listInboxAsCaller reads the organizations off its caller', async () => {
+        const member = await service().listInboxAsCaller({ userId: 'u1', accessible_org_ids: ['org_b'] } as never);
+        expect(member.unreadCount).toBe(35);
+        const operator = await service().listInboxAsCaller(
+            { userId: 'u1', accessible_org_ids: [], posture: 'PLATFORM_ADMIN' } as never,
+        );
+        expect(operator.unreadCount).toBe(65);
     });
 });

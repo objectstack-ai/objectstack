@@ -287,6 +287,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/flow-variable-name-in-use.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/meta-compile-cache.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -603,6 +618,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol-stored-view-selection.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -2848,6 +2878,11 @@
     },
     {
       "file": "packages/metadata-protocol/src/reference-sites-book-pages-doc-38945.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/reference-sites-permission-sets-44489.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -5744,6 +5779,11 @@
     {
       "file": "packages/plugins/plugin-sharing/src/recipient-width.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/record-depth-legs.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

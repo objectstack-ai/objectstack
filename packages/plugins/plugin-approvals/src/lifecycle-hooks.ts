@@ -691,6 +691,9 @@ export async function recordsHeldByLockingApproval(
 //  - a write that carries a run of the approval: its root run is the one the
 //    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
 //    one of the runs the request names;
+//  - a write that carries a run of an approval that opened after the marked
+//    request and is not over: the older outcome waits for that approval, not
+//    the other way round;
 //  - the revise window: the hold stands only while the marked request is the
 //    approval's latest on the record, so a later returned request (its revise
 //    window), a later pending one (the pending lock's own rules) or an
@@ -824,10 +827,38 @@ export async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, mar
 }
 
 /**
+ * Whether the write is made by a run of an approval that opened on the record
+ * after `marked` did and is not over: a request of it is open, or its newest
+ * one was decided and is not judged yet. One that was recalled, cancelled,
+ * abandoned or judged is over. A read that fails answers no.
+ */
+async function writesAsNewerApproval(engine: Pick<MinimalEngine, 'find'>, marked: any, writer: WriterRuns): Promise<boolean> {
+  if (!writer.run) return false;
+  let rows: any[];
+  try {
+    const found = await engine.find('sys_approval_request', {
+      where: { object_name: marked.object_name, record_id: marked.record_id },
+      fields: ['id', 'status', 'created_at', 'unjudged_since', 'node_config_json', 'flow_run_id', 'root_run_id', 'record_run_id'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: { ...SYSTEM_CTX },
+    });
+    rows = Array.isArray(found) ? found : [];
+  } catch {
+    return false;
+  }
+  const since = new Date(marked?.created_at ?? '').getTime();
+  const newer = rows.filter((r) => writesAsApprovalRun(r, writer) && new Date(r?.created_at ?? '').getTime() > since);
+  if (newer.length === 0 || newer.some(snapshotAbandoned)) return false;
+  const [newest] = newer;
+  return newest.status === 'returned' || newer.some((r) => r.status === 'pending')
+    || ((newest.status === 'approved' || newest.status === 'rejected') && carriesMark(newest));
+}
+
+/**
  * The hold's judgement of one marked request against one write: `true` where
  * the write is refused. `changedFields` is the update's changed fields for the
- * record itself, where a write that carries only the mirror field passes; a
- * line write passes no field.
+ * record itself, where a write that carries only the mirror field passes, and
+ * so does a run of a newer approval; a line write passes no field, and is held
+ * against that run too.
  */
 async function passageHoldsAgainst(
   engine: Pick<MinimalEngine, 'find'>,
@@ -840,7 +871,8 @@ async function passageHoldsAgainst(
     const mirror = parseJson<any>(marked?.node_config_json, {})?.approvalStatusField;
     if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
   }
-  return approvalInPassage(engine, marked);
+  if (!(await approvalInPassage(engine, marked))) return false;
+  return !changedFields || !(await writesAsNewerApproval(engine, marked, writer));
 }
 
 /**

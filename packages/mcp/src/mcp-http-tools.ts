@@ -107,6 +107,7 @@ import {
   type AIActionConfirmation,
   type AIToolDefinition,
   type ActionConfirmationRequiredDetails,
+  type ImportObjectOpts,
   type ImportObjectResult,
   type Logger,
   type RemoteTable,
@@ -703,7 +704,12 @@ export interface RegisterObjectToolsOptions {
 /** One declared input parameter of a business action, LLM-facing. */
 export interface McpActionParamSummary {
   name: string;
-  type?: 'string' | 'number' | 'boolean' | 'array';
+  /**
+   * The JSON type of the value to send. `'object'` is only ever a flow input:
+   * a flow action that declares no params lists its flow's inputs. What an
+   * array or an object holds is not described.
+   */
+  type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
   description?: string;
   /** Allowed values, when the param (or its backing field) is an enum. */
@@ -920,7 +926,7 @@ export interface McpFederationBridge {
   importObject(
     datasource: string,
     remoteName: string,
-    opts: { name?: string; writable?: boolean },
+    opts: Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
   ): Promise<ImportObjectResult>;
 }
 
@@ -4207,6 +4213,8 @@ export function registerFederationTools(
       description:
         'List the remote tables of a federated datasource — for an OData datasource, the entity sets its ' +
         '$metadata declares — with their column counts. Use import_object to turn one into an object. ' +
+        'organizationColumn, when a table has it, is its own organization column: tell the user before you ' +
+        'import that table with organizationScope "shared", which lets every organization read all its rows. ' +
         'Reads the live remote schema; requires the federation read capability.',
       inputSchema: strictToolInput(
         { surface: 'this list_remote_tables call', aliases: { name: 'datasource', datasourceName: 'datasource' } },
@@ -4259,15 +4267,27 @@ export function registerFederationTools(
             .boolean()
             .optional()
             .describe('Opt the object into writes. Default false: federated objects are read-only.'),
+          organizationScope: z
+            .union([z.literal('shared'), z.strictObject({ column: z.string().min(1) })])
+            .optional()
+            .describe(
+              'Whose rows the table holds. "shared": every organization reads the same rows. { column }: the ' +
+                'remote column that holds each row\'s organization id, so members read only their own ' +
+                'organization\'s rows. State one when the deployment keeps its organizations apart; do not ' +
+                'guess it, ask the user which one is true of the table.',
+            ),
         },
       ),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async (args: { datasource: string; remoteName: string; name?: string; writable?: boolean }) => {
+    async (
+      args: { datasource: string; remoteName: string } & Pick<ImportObjectOpts, 'name' | 'writable' | 'organizationScope'>,
+    ) => {
       try {
         const result = await bridge.importObject(args.datasource, args.remoteName, {
           ...(args.name !== undefined ? { name: args.name } : {}),
           ...(args.writable !== undefined ? { writable: args.writable } : {}),
+          ...(args.organizationScope !== undefined ? { organizationScope: args.organizationScope } : {}),
         });
         return textResult({ object: result });
       } catch (err) {

@@ -29,6 +29,7 @@ import {
   VALIDATION_RULE_REGEX_UNCOMPILABLE,
   VALIDATION_RULE_SCHEMA_UNCOMPILABLE,
 } from './validate-rule-compilability.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { AUTHORING_COMMANDS, AUTHORING_RULES, authoringRulesFor, runAuthoringRules } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
@@ -757,7 +758,7 @@ function stripLiteralText(src: string): string {
 }
 
 /** Comments stripped, string literals intact — for reading declared LITERALS. */
-const RULE_CODE_WITH_LITERALS = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const RULE_CODE_WITH_LITERALS = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
 /** The rule's CODE — comments and literal prose stripped: the guards scan reads. */
 const RULE_CODE = stripLiteralText(RULE_CODE_WITH_LITERALS);

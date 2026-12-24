@@ -39,12 +39,17 @@ import {
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { PackageSummaryManifest } from '@objectstack/spec/api';
 import { whenQuiet } from '../../observability/settleSignal.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
+import { consoleApiFetch } from '../metadata-admin/metadataClientFactory.js';
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/**
+ * The console's one authenticated fetch: the stored bearer token beside the
+ * session cookie. The reads wait there for a system that is still starting
+ * (objectstack#44401); the writes are sent once.
+ */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export interface PkgEntry {
@@ -548,6 +553,23 @@ export function forgetPackageListReads(): void {
   forgetHeldPackageList();
 }
 
+/**
+ * objectstack#44401 — a list read that still ended in a 503 leaves its readers
+ * with a failure on screen. The connection notice's Retry sends the metadata
+ * refresh pulse once the system is up; the next pulse is then passed on, once,
+ * as the announcement those readers already read the list again on.
+ */
+let awaitingRefresh = false;
+function announceListOnNextRefresh(): void {
+  if (awaitingRefresh || typeof window === 'undefined') return;
+  awaitingRefresh = true;
+  const stop = subscribeMetadataRefresh(() => {
+    stop();
+    awaitingRefresh = false;
+    window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
+  });
+}
+
 function readPackagesPayload(): Promise<unknown> {
   // Registered on first use rather than at import, and so before the
   // switcher's own `objectui:packages-changed` listener (it calls this first,
@@ -566,6 +588,7 @@ function readPackagesPayload(): Promise<unknown> {
       cache: 'no-store',
     });
     if (!res.ok) {
+      if (res.status === 503) announceListOnNextRefresh();
       const payload = await res.json().catch(() => null);
       throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
     }
@@ -617,6 +640,7 @@ export function readPackageSummaryPayload(): Promise<unknown> {
       cache: 'no-cache',
     });
     if (!res.ok) {
+      if (res.status === 503) announceListOnNextRefresh();
       const payload = await res.json().catch(() => null);
       throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
     }

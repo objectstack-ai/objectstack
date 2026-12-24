@@ -59,7 +59,7 @@ export interface MetadataAreaHost {
   /**
    * objectstack#40333 — the types the open package takes, where its served
    * row restricts them (`admittedTypes`: the organization customization
-   * package takes positions and permission sets). A list offers its create
+   * package takes positions, permission sets and views). A list offers its create
    * only for a type this admits. Absent: no type is withheld.
    */
   admittedTypes?: readonly string[];

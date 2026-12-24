@@ -571,7 +571,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         )}
         {onRetryFeed && (
           <Button type="button" variant="outline" size="sm" onClick={onRetryFeed} disabled={loading} data-feed-retry="">
-            <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
+            <RefreshCw className="me-1 h-4 w-4" aria-hidden="true" />
             {t('detail.retryLoadFeed')}
           </Button>
         )}
@@ -999,7 +999,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               )}
               {/* The time sits on the right like every other row; the hover
                   actions come in just before it. */}
-              <span className="ml-auto flex items-center gap-2">
+              <span className="ms-auto flex items-center gap-2">
                 {(toggleReaction && (!item.reactions || item.reactions.length === 0)) || offersReply ? (
                   <span className={cn('flex items-center gap-1', ROW_ACTIONS_REVEAL)}>
                     {toggleReaction && (!item.reactions || item.reactions.length === 0) && (
@@ -1037,14 +1037,14 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               onEditComment={onEditComment}
               onDeleteComment={onDeleteComment}
               bodyClassName="inline text-sm leading-5 whitespace-pre-wrap break-words text-foreground"
-              controlsClassName={cn('ml-1 inline-flex h-5 items-center gap-0.5 align-top [&_button]:h-5 [&_button]:w-5', ROW_ACTIONS_REVEAL)}
+              controlsClassName={cn('ms-1 inline-flex h-5 items-center gap-0.5 align-top [&_button]:h-5 [&_button]:w-5', ROW_ACTIONS_REVEAL)}
             />
 
             {/* Drill to source rich entity (ADR-0052 ActivityPointer) */}
             {item.sourceObject && item.sourceId != null && (
               <a
                 href={`/objects/${item.sourceObject}/${item.sourceId}`}
-                className="ml-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                className="ms-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
                 data-testid="activity-source-link"
               >
                 {t('detail.viewSource')}
@@ -1124,7 +1124,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
           { 'data-stream-fold-row': '' },
         )}
         {expanded && (
-          <div className="ml-1.5 border-l border-border pl-3" data-testid="activity-fold-entries">
+          <div className="ms-1.5 border-s border-border ps-3" data-testid="activity-fold-entries">
             {entry.items.map((item) => renderItem(item))}
           </div>
         )}
@@ -1476,9 +1476,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
               data-stream-load-more={isStream ? '' : undefined}
             >
               {isLoadingMore ? (
-                <Loader2 className="h-4 w-4 animate-spin mr-1" />
+                <Loader2 className="h-4 w-4 animate-spin me-1" />
               ) : (
-                <ChevronDown className="h-4 w-4 mr-1" />
+                <ChevronDown className="h-4 w-4 me-1" />
               )}
               {t('detail.loadMore')}
             </Button>

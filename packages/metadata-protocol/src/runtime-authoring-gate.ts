@@ -54,6 +54,7 @@ import {
     type RuntimeStackContext,
     type StoredObjectExtension,
 } from '@objectstack/lint/runtime';
+import { withHeldFlowVariableNames } from './flow-variable-names-held.js';
 // The ONE declaration of "which `config` key on which container node type holds
 // a nested region" (#4401, `spec/src/automation/region-slots.ts`). Four passes
 // already walk regions over this table — three in `spec`, one in `lint` — and
@@ -97,6 +98,11 @@ import {
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
+import {
+    EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
+    findExternalObjectScopeGaps,
+    judgesExternalObjectScope,
+} from './external-object-scope-gaps.js';
 import { hierarchyScopeUserMessage } from './runtime-authoring-gate.user-text.js';
 
 /**
@@ -1504,6 +1510,15 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     tenancyPostureInForce?: TenancyPosture;
     /**
+     * [ADR-0015 §10] The tenancy posture the boot refuses an undeclared external
+     * object by, read off the services as the boot reads it
+     * (`bootTenancyPostureOf`). A fact only the host holds, of the #6285
+     * kind. It arms {@link findExternalObjectScopeGaps}, which must agree with
+     * the boot and not with the form doors {@link tenancyPostureInForce} speaks
+     * for. Absent (a host without a service registry), nothing is judged.
+     */
+    bootTenancyPosture?: TenancyPosture;
+    /**
      * [#20158] The host engine's judge-only filter admission
      * (`IObjectQLEngine.judgeFilter`, #19995 ruling C), BOUND to that engine.
      *
@@ -1639,6 +1654,13 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
     /**
+     * [#43647] On a `flow` write: the variable names the live flow it replaces
+     * already binds and no `{{ }}` hole reads, as the impure caller read them.
+     * `flow-variable-name-unreadable` is an advisory here for those names, not a
+     * refusal. Absent, every such name refuses.
+     */
+    heldFlowVariableNames?: ReadonlySet<string>;
+    /**
      * [#43823] On a `webhook` write: the live webhook it replaces is itself
      * active and without a trigger, as the impure caller read it. Then
      * `webhook/without-triggers` is an advisory here, not a refusal. Ignored on
@@ -1732,18 +1754,19 @@ export function evaluateRuntimeAuthoringGate(args: {
         )
         : undefined;
 
+    // [#33378] An object write is judged with its own package's extension
+    // of it folded on (published, or this batch's draft), as the build
+    // judges it; the stored body is the body as written.
+    const judgedBody = objectBodyAsJudged(
+        args.type,
+        args.name,
+        args.body,
+        args.ownObjectExtensionFields,
+        args.pending?.objectExtensions,
+    );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,
-        // [#33378] An object write is judged with its own package's extension
-        // of it folded on (published, or this batch's draft), as the build
-        // judges it; the stored body is the body as written.
-        item: objectBodyAsJudged(
-            args.type,
-            args.name,
-            args.body,
-            args.ownObjectExtensionFields,
-            args.pending?.objectExtensions,
-        ),
+        item: judgedBody,
         ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
         // [#10377] Live universe + this batch's own pending drafts, folded per
         // collection. Uniform across all five on purpose: the closure ruling
@@ -1811,11 +1834,13 @@ export function evaluateRuntimeAuthoringGate(args: {
     const heldWebhookFindings = args.type === 'webhook' && args.replacesNeverFiringWebhook === true
         ? ruled.errors.filter((finding) => finding.rule === WEBHOOK_WITHOUT_TRIGGERS)
         : [];
-    const result = heldWebhookFindings.length === 0 ? ruled : {
+    const judged = heldWebhookFindings.length === 0 ? ruled : {
         ...ruled,
         errors: ruled.errors.filter((finding) => !heldWebhookFindings.includes(finding)),
         advisories: [...ruled.advisories, ...heldWebhookFindings.map((finding) => ({ ...finding, severity: 'warning' as const }))],
     };
+    // [#43647] The same for a flow variable name the live flow already binds.
+    const result = withHeldFlowVariableNames(judged, args.body, args.type === 'flow' ? args.heldFlowVariableNames : undefined);
 
     // [#6285] The gate-local refusal, folded into the SAME verdict set as the
     // 26 shared rules — deliberately not a second envelope, a second hatch or a
@@ -1869,11 +1894,20 @@ export function evaluateRuntimeAuthoringGate(args: {
     // [#29025] The engine's registration refusal of an undeclared cycle, asked
     // of the same judge so the publish and the registration cannot disagree.
     const flowCycleGaps = findFlowCycleGaps({ type: args.type, name: args.name, body: args.body });
+    // [ADR-0015 §10] The gate-local refusal of an external object that states no
+    // organization scope on a walled deployment, which the next boot refuses.
+    const externalScopeGaps = findExternalObjectScopeGaps({
+        type: args.type,
+        name: args.name,
+        body: judgedBody,
+        ...(args.bootTenancyPosture !== undefined ? { bootTenancyPosture: args.bootTenancyPosture } : {}),
+    });
     const localIssues = [
         ...flowCycleGaps,
         ...scheduleOrgGaps,
         ...packagedRuleCopyGaps,
         ...hierarchyScopeGaps,
+        ...externalScopeGaps,
         ...(pageSourceFindings ?? []).filter((f) => f.severity === 'error').map(toIssue),
     ];
     const advisoryFindings = [
@@ -1940,6 +1974,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : []),
         ...(pageSourceFindings !== null ? [HTML_PAGE_SOURCE_COMPILE, PAGE_REQUIRES_DISAGREES_WITH_SOURCE] : []),
         ...(args.type === 'object' && args.packagedRuleCopyRefusal !== undefined ? [VALIDATION_RULE_COPY_CHANGED] : []),
+        ...(judgesExternalObjectScope(args.type, args.bootTenancyPosture)
+            ? [EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]
+            : []),
     ];
 
     if (unlintedWritesAllowed()) {

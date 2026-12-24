@@ -49,6 +49,7 @@ import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, LIKE_ESCAPE_CHARACTER,
   MYSQL_DATETIME_PRECISION, SEQUENCES_TABLE, isUpsertFenceRefusal, refuseCrossRowIdentityMerge,
@@ -579,6 +580,8 @@ export class SequenceSemanticsFacet {
       // a key left to the database would go out below as a plain INSERT instead.
       assignInsertKey(toUpsert, this.isMssql ? 'nanoid' : await insertKeySource(this, object, options));
     }
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, [toUpsert], options);
 
     // [#43013] An external table's key text the database would round names another row.
     await assertExactKeys(this, object, [toUpsert.id], options);
@@ -663,8 +666,8 @@ export class SequenceSemanticsFacet {
     // reaches here. The remedy is therefore `create()`'s, verbatim: re-seed and
     // re-issue, but only when the collision is provably this counter's
     // ({@link collidingAutoNumberReservations}), and only outside a caller
-    // transaction (inside one the sequence UPDATE rolls back with the refused
-    // INSERT, so nothing is burned and there is nothing to repair — measured).
+    // transaction (inside one `fillAutoNumberFields` has already looked for a
+    // stale counter before the write, #44558).
     const mayRetry = options?.transaction === undefined;
     // The row the last attempt SENT, in storage form: the read-back below
     // looks the landed row up by its conflict-key values.

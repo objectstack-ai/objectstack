@@ -369,8 +369,8 @@ export function PhoneCardSubtitle({
     >
       <div
         className={cn(
-          '-ml-3 flex flex-wrap items-center gap-y-0.5',
-          spread && '@xl:ml-0 @xl:grid @xl:auto-cols-fr @xl:grid-flow-col @xl:items-end @xl:gap-x-4',
+          '-ms-3 flex flex-wrap items-center gap-y-0.5',
+          spread && '@xl:ms-0 @xl:grid @xl:auto-cols-fr @xl:grid-flow-col @xl:items-end @xl:gap-x-4',
         )}
       >
         {shown.map((part, i) => {
@@ -500,7 +500,7 @@ export function PhoneCardFigures({
   const amountColumn = (body: React.ReactNode) => (
     <div
       data-testid="grid-card-amount-column"
-      className={cn('ml-auto flex shrink-0 flex-col items-end @xl:min-w-28', !hasAmount && 'hidden @xl:flex')}
+      className={cn('ms-auto flex shrink-0 flex-col items-end @xl:min-w-28', !hasAmount && 'hidden @xl:flex')}
     >
       {amountLabel !== undefined && (
         <span data-testid="grid-card-amount-label" className="hidden text-xs text-muted-foreground @xl:block">
@@ -526,7 +526,7 @@ export function PhoneCardFigures({
           <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>,
         )
       ) : (
-        <div data-testid="grid-card-amount" className={cn('ml-auto', amountClass)}>{amount}</div>
+        <div data-testid="grid-card-amount" className={cn('ms-auto', amountClass)}>{amount}</div>
       ))}
       {emptyAmountColumn && amountColumn(
         <div data-testid="grid-card-amount-empty" className="whitespace-nowrap text-sm text-muted-foreground">

@@ -639,14 +639,14 @@ describe('[#33216] the publish door judges the one-hop leaf through a lookup the
         fields: { daily_hours: { name: 'daily_hours', label: 'Daily Hours', type: 'number' } },
     };
     const MANAGER = { manager__c: { type: 'lookup', label: 'Manager', reference: 'crm_contact' } };
-    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes. */
+    /** A rule reading `record.manager__c.LEAF`, gated on the reference as the traversal check prescribes and on the leaf as the null guard does. */
     const ruleBody = (leaf: string) => ({
         extend: TARGET,
         fields: { ...MANAGER },
         validations: [{
             name: 'long_day__c', type: 'conditional', message: 'Refused.',
             when: 'record.manager__c != null',
-            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} > 12`, message: 'Refused.' },
+            then: { name: 'hours', type: 'script', condition: `record.manager__c.${leaf} != null && record.manager__c.${leaf} > 12`, message: 'Refused.' },
         }],
     });
     const formulaBody = (leaf: string) => ({
@@ -808,6 +808,75 @@ describe('[#33494] the publish door serves the winner `os build` serves when ano
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect((err.issues ?? []).filter((i: any) => i.rule === 'expression-invalid').map((i: any) => i.where))
             .toEqual(["object 'crm_account' · objectExtensions[0] · field 's__c' expression"]);
+    }, 60_000);
+});
+
+describe('[#44107] the publish door judges the labels an extension\'s `fieldPatches` leave on the object, as `os build` does', () => {
+    const LEAD = 'crm_lead';
+    const SIBLING = 'com.acme.sibling';
+    const lead = {
+        name: LEAD,
+        label: 'Lead',
+        fields: {
+            status: { name: 'status', label: 'Status', type: 'text' },
+            stage: { name: 'stage', label: 'Stage', type: 'text' },
+        },
+    };
+    /** One package patches the vendor's `stage` into the label `status` shows. */
+    const patchIntoTaken = { extend: LEAD, fieldPatches: { stage: { label: 'Status' } } };
+    /** One package adds a field under `Status` and patches the vendor's `status` away from it. */
+    const addAndPatchAway = {
+        extend: LEAD,
+        fields: { status_two__c: { type: 'text', label: 'Status' } },
+        fieldPatches: { status: { label: 'Vendor status' } },
+    };
+    const atBuild = (...entries: readonly unknown[]) => {
+        const stack = { objects: [lead], packages: entries.map((entry) => ({ manifest: { objectExtensions: [entry] } })) };
+        return runAuthoringRules('build', { normalized: stack, parsed: stack } as any)
+            .filter((f) => f.rule === 'field-label-duplicate')
+            .map((f) => f.message);
+    };
+    /** Publish `item` from the pair, beside a sibling's registered extension when one is given. */
+    const publish = async (item: unknown, sibling?: Record<string, unknown>) => {
+        const rig = await boot([lead]);
+        if (sibling) rig.engine.registry.registerObjectExtension(sibling as any, SIBLING);
+        const err: any = await rig.saveAndPublish(PAIR, item, LEAD).then(() => undefined, (e: any) => e);
+        const fields = (rig.engine.registry.getObject(LEAD) as any).fields;
+        return {
+            err,
+            messages: (err?.issues ?? []).filter((i: any) => i.rule === 'field-label-duplicate').map((i: any) => i.message),
+            served: Object.fromEntries(['status', 'stage', 'status_two__c'].filter((n) => fields[n]).map((n) => [n, fields[n].label])),
+        };
+    };
+
+    it('⭐ LIT — a patch into a label the object already shows is refused, with the build\'s message; the vendor\'s label stays served', async () => {
+        const built = atBuild(patchIntoTaken);
+        expect(built).toHaveLength(1);
+        const { err, messages, served } = await publish(patchIntoTaken);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(messages).toEqual(built);
+        expect(served).toEqual({ status: 'Status', stage: 'Stage' });
+    }, 60_000);
+
+    it('⭐ LIT — a field added under a taken label whose holder the same entry patches away publishes, and the object serves no clash', async () => {
+        expect(atBuild(addAndPatchAway)).toEqual([]);
+        const { err, served } = await publish(addAndPatchAway);
+        expect(err, JSON.stringify(err?.issues)).toBeUndefined();
+        expect(served).toEqual({ status: 'Vendor status', stage: 'Stage', status_two__c: 'Status' });
+    }, 60_000);
+
+    it('⭐ LIT — another package\'s patch of the same label decides by priority: outranked or tied, the entry is not charged', async () => {
+        for (const priority of [300, 200]) {
+            const sibling = { extend: LEAD, priority, fieldPatches: { stage: { label: 'Phase' } } };
+            expect(atBuild(sibling, patchIntoTaken)).toEqual([]);
+            const { err, served } = await publish(patchIntoTaken, sibling);
+            expect(err, JSON.stringify(err?.issues)).toBeUndefined();
+            // At 300 the sibling wins outright; a tie is registration order's.
+            if (priority === 300) expect(served).toEqual({ status: 'Status', stage: 'Phase' });
+        }
+        // The control: a sibling the entry outranks saves nothing.
+        const { messages } = await publish(patchIntoTaken, { extend: LEAD, priority: 150, fieldPatches: { stage: { label: 'Phase' } } });
+        expect(messages).toHaveLength(1);
     }, 60_000);
 });
 

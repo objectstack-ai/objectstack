@@ -593,7 +593,7 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
   return (
     <div className="flex items-baseline justify-between gap-4 py-1.5">
       <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="min-w-0 text-sm font-medium text-right break-words">{children}</span>
+      <span className="min-w-0 text-sm font-medium text-end break-words">{children}</span>
     </div>
   );
 }
@@ -841,7 +841,7 @@ export function PackageDetailSheet({
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => startAction(() => setViewOpen(true))} disabled={!!busy}>
-              <Eye className="mr-1.5 h-3.5 w-3.5" />
+              <Eye className="me-1.5 h-3.5 w-3.5" />
               {t('engine.packages.detail.viewInfo', locale)}
             </Button>
             {/* Disable is offered where the disable door accepts it, the
@@ -857,9 +857,9 @@ export function PackageDetailSheet({
                 disabled={!!busy}
               >
                 {enabled ? (
-                  <PowerOff className="mr-1.5 h-3.5 w-3.5" />
+                  <PowerOff className="me-1.5 h-3.5 w-3.5" />
                 ) : (
-                  <Power className="mr-1.5 h-3.5 w-3.5" />
+                  <Power className="me-1.5 h-3.5 w-3.5" />
                 )}
                 {enabled ? t('engine.packages.detail.disable', locale) : t('engine.packages.detail.enable', locale)}
               </Button>
@@ -872,7 +872,7 @@ export function PackageDetailSheet({
                 disabled={!!busy}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
-                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                <Trash2 className="me-1.5 h-3.5 w-3.5" />
                 {busy === 'delete' ? t('engine.packages.detail.deleting', locale) : t('engine.packages.detail.deletePackage', locale)}
               </Button>
             )}
@@ -1304,7 +1304,7 @@ export function PackagesPage() {
   const importLabel = importing ? t('engine.packages.importing', locale) : t('engine.packages.import', locale);
   const newPackageButton = (
     <Button size="sm" onClick={() => setCreateOpen(true)}>
-      <Plus className="mr-1.5 h-3.5 w-3.5" />
+      <Plus className="me-1.5 h-3.5 w-3.5" />
       {t('engine.packages.new', locale)}
     </Button>
   );
@@ -1327,7 +1327,7 @@ export function PackagesPage() {
           onClick={() => fileRef.current?.click()}
           disabled={importing}
         >
-            <FileUp className="mr-1.5 h-3.5 w-3.5" />
+            <FileUp className="me-1.5 h-3.5 w-3.5" />
             {importLabel}
           </Button>
           {newPackageButton}
@@ -1396,9 +1396,9 @@ export function PackagesPage() {
       {/* Toolbar — first in the body when no import message precedes it. */}
       <div className={`${importMsg ? 'mt-5 ' : ''}flex flex-wrap items-center justify-between gap-3`}>
         <div className="relative w-full max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="pl-8"
+            className="ps-8"
             placeholder={t('engine.packages.search', locale)}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -1502,7 +1502,7 @@ export function PackagesPage() {
                 <TableHead className="w-28">{t('engine.packages.col.source', locale)}</TableHead>
                 <TableHead>{t('engine.packages.installedApps.col.update', locale)}</TableHead>
                 {showActionsColumn && (
-                  <TableHead className="text-right">{t('engine.packages.col.actions', locale)}</TableHead>
+                  <TableHead className="text-end">{t('engine.packages.col.actions', locale)}</TableHead>
                 )}
               </TableRow>
             </TableHeader>
@@ -1518,7 +1518,7 @@ export function PackagesPage() {
                       className={cn(
                         PHONE_CARD_ROW,
                         p ? 'cursor-pointer' : undefined,
-                        module ? 'bg-muted/30 max-md:ml-6' : undefined,
+                        module ? 'bg-muted/30 max-md:ms-6' : undefined,
                       )}
                       onClick={p ? () => openDetail(p) : undefined}
                       id={module ? moduleRowDomId(moduleIdBase, rowId) : undefined}
@@ -1526,7 +1526,7 @@ export function PackagesPage() {
                       data-module-of={module ? row.id : undefined}
                     >
                       <TableCell className="font-medium max-md:p-0 max-md:pb-1">
-                        <div className={cn('flex items-center gap-2', module ? 'pl-8 max-md:pl-0' : undefined)}>
+                        <div className={cn('flex items-center gap-2', module ? 'ps-8 max-md:ps-0' : undefined)}>
                           {!module && modules.length > 0 ? (
                             <Button
                               variant="ghost"
@@ -1552,7 +1552,7 @@ export function PackagesPage() {
                               }}
                               data-testid={`pkg-modules-toggle-${rowId}`}
                             >
-                              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4 rtl:rotate-180" />}
                             </Button>
                           ) : null}
                           <div className="flex min-w-0 flex-col">
@@ -1595,7 +1595,7 @@ export function PackagesPage() {
                         )}
                       </TableCell>
                       {showActionsColumn && (
-                        <TableCell className="text-right max-md:flex max-md:justify-end max-md:p-0 max-md:pt-1 max-md:empty:hidden">
+                        <TableCell className="text-end max-md:flex max-md:justify-end max-md:p-0 max-md:pt-1 max-md:empty:hidden">
                           {actionEntry && (
                             <MarketplaceRowActions
                               entry={actionEntry}

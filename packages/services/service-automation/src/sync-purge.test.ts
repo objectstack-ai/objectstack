@@ -16,7 +16,9 @@ import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { NO_SOURCE_MAPPING, ObjectStoreSyncRunLedger, SYNC_RUN_OBJECT, closeInterruptedSyncRuns } from './sync-run-ledger.js';
 import { PURGE_BATCH, SyncPurger, type SyncPurgeDeps } from './sync-purge.js';
+import { InterruptedSyncRuns } from './interrupted-sync-runs.js';
 import { SysSyncRun } from './sys-sync-run.object.js';
+import { testLeases } from './sync-lease.testkit.js';
 
 type Rec = Record<string, unknown>;
 
@@ -59,11 +61,12 @@ async function harness(objects: Rec[] = [], over: { target?: Rec; deps?: Partial
     await installDefaultOrganization(ql as never);
     const errors: string[] = [];
     const logger = { debug() {}, info() {}, warn() {}, error: (message: string) => { errors.push(message); } };
-    const purger = new SyncPurger(() => ({ engine: ql, logger: logger as never, mappingByPackage: () => undefined, ...over.deps }));
+    const leases = testLeases();
+    const purger = new SyncPurger(() => ({ engine: ql, logger: logger as never, mappingByPackage: () => undefined, leases, ...over.deps }));
     const ledger = new ObjectStoreSyncRunLedger(ql as never);
     let n = 0;
     return {
-        ql, main, purger, ledger, errors,
+        ql, main, purger, ledger, errors, leases,
         /** Rows at rest, as a pull left them. */
         async rows(holder: string | null, nos: string[], more: Rec = {}) {
             for (const no of nos) {
@@ -527,9 +530,30 @@ describe('sync purge: stopping half-way', () => {
         expect((await h.nos()).length).toBe(3);
         expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
         await expect(h.purger.start(request())).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
-        const next = new SyncPurger(() => ({ engine: h.ql, logger: { error() {} } as never, mappingByPackage: () => undefined }));
+        const next = new SyncPurger(() => ({ engine: h.ql, logger: { error() {} } as never, mappingByPackage: () => undefined, leases: testLeases() }));
         await h.ended((await next.start(request())).runId);
         expect(await h.nos()).toEqual([]);
+    });
+
+    it('[ADR-0153 D7] another server of the cluster that boots while a batch is in flight closes nothing', async () => {
+        const h = await harness();
+        await h.rows(PKG, Array.from({ length: PURGE_BATCH + 1 }, (_, i) => `L-${i}`));
+        const boot = new InterruptedSyncRuns(h.ql as never, h.leases, { info() {}, warn() {} } as never);
+        let begun!: () => void;
+        let release!: () => void;
+        const batch = new Promise<void>((resolve) => { begun = resolve; });
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        h.ql.registerHook('beforeDelete', async (ctx) => { if (ctx.object === TARGET) { begun(); await held; } });
+        try {
+            const { runId } = await h.purger.start(request());
+            await batch;
+            expect(await boot.close()).toBe(0);
+            release();
+            expect(await h.ended(runId)).toMatchObject({ status: 'completed', purged_count: PURGE_BATCH + 1 });
+        } finally {
+            release();
+            boot.stop();
+        }
     });
 
     it('stops once the next boot has closed its run record', async () => {

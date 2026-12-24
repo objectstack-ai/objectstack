@@ -287,7 +287,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "主管電子郵件",
-            helpText: "選填。此人主管的電子郵件地址，須為本環境中的使用者。"
+            helpText: "選填。此人主管的電子郵件地址，須為本系統中的使用者。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出組織",
-        confirmText: "要退出該組織嗎？退出後你將失去對其環境和成員的存取權限。",
+        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。",
         successMessage: "你已退出該組織"
       }
     },
@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。"
       },
       effective_from: {
         label: "生效時間",
@@ -1401,10 +1401,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "當使用者屬於多個業務單位時，用於標記報表上的主業務單位。"
       },
       effective_from: {
-        label: "生效時間"
+        label: "生效時間",
+        help: "該成員關係從何時起生效。在此之前它不給予任何權限：沒有按單位的記錄存取，看不到共用給該單位的記錄，也不參與該單位的佇列和審批步驟。已經生效的請留空。"
       },
       effective_to: {
-        label: "失效時間"
+        label: "失效時間",
+        help: "該成員關係從何時起失效。此後它不再給予任何權限：沒有按單位的記錄存取，看不到共用給該單位的記錄，也不再參與該單位的佇列和新的審批請求。由規則共用的記錄會在幾分鐘內隨之收回，已經發起的審批請求仍留在原審批人處。請先移交該人員的記錄：這些記錄將不再算該單位的。"
       },
       created_at: {
         label: "建立時間"
@@ -1784,7 +1786,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "名稱",
-        help: "建立連結時日曆檢視的名稱；行事曆應用程式會把它顯示為日曆名稱。"
+        help: "日曆檢視的名稱，依連結擁有者的語言顯示；行事曆應用程式會把它顯示為日曆名稱。"
       },
       object_name: {
         label: "物件",
@@ -4891,15 +4893,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "生命週期狀態",
     pluralLabel: "生命週期狀態",
-    description: "生命週期清理的時鐘狀態：排程的保留期清理上一次在此資料儲存上完成的時間。每個時鐘一列。",
+    description: "定期任務的時鐘狀態：每個任務在此資料儲存上已處理到的時間。每個時鐘一列。",
     fields: {
       id: {
         label: "時鐘 ID",
-        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理。每個時鐘一列。"
+        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理，`sharing_passed_dates` 是在業務單位成員關係和崗位分配的日期到點時使其生效的任務。每個時鐘一列。"
       },
       last_swept_at: {
         label: "上次清理時間",
-        help: "上一次清理在此資料儲存上無政策錯誤完成的時間。如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。"
+        help: "`lifecycle`：上一次清理在此資料儲存上無政策錯誤完成的時間；如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。`sharing_passed_dates`：在此時間之前到點的日期均已處理。"
       },
       created_at: {
         label: "建立時間"

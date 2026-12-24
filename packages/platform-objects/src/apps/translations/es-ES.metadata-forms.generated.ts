@@ -2969,6 +2969,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Descendente"
         }
       },
+      hideZeroRows: {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas cuyos números son todos 0. Los totales no cambian."
+      },
       drilldown: {
         label: "Desglose",
         helpText: "Haz clic en una fila o celda resumida para abrir los registros que hay detrás."
@@ -3007,6 +3011,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas de este bloque cuyos números son todos 0. Los totales no cambian."
       },
       runtimeFilter: {
         label: "Filtro en tiempo de ejecución",

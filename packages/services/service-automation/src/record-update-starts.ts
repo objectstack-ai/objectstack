@@ -99,6 +99,7 @@ export function listRecordUpdateStarts(
         event: 'afterUpdate',
         ...(typeof input.userId === 'string' && input.userId !== '' ? { userId: input.userId } : {}),
         ...(typeof input.tenantId === 'string' && input.tenantId !== '' ? { tenantId: input.tenantId } : {}),
+        ...(typeof input.timezone === 'string' && input.timezone !== '' ? { timezone: input.timezone } : {}),
     };
     const starts: RecordUpdateStart[] = [];
     for (const [key, flow] of this.flows) {

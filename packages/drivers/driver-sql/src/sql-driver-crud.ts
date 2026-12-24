@@ -40,6 +40,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped } from './sql-driver-instant-order.js';
 import { readStatement } from './sql-driver-read-statement.js';
 import { assertExactKeys } from './sql-driver-federated-key-text.js';
@@ -240,6 +241,8 @@ export class CrudFacet {
       // [#42787] In the form the key column holds: see `sql-driver-federated-key.ts`.
       assignInsertKey(toInsert, await insertKeySource(this, object, options));
     }
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, [toInsert], options);
 
     // [#43013] An external table's key text the database would round names another row.
     await assertExactKeys(this, object, [toInsert.id], options);
@@ -255,12 +258,11 @@ export class CrudFacet {
     // {@link collidingAutoNumberReservations} for how that is decided and why
     // it cannot be decided from the error text alone.
     //
-    // Retrying is confined to the no-caller-transaction case on purpose. Inside
-    // a caller's transaction there is nothing to repair here — the sequence
-    // UPDATE shares that transaction and rolls back with the refused INSERT, so
-    // no number is burned (measured) — and there is something to break: on
-    // Postgres a constraint failure aborts the whole transaction, so a retry
-    // issued on it could not succeed anyway. The caller owns that retry.
+    // Retrying is confined to the no-caller-transaction case on purpose: on
+    // Postgres a constraint failure aborts the caller's whole transaction, so a
+    // retry issued on it could not succeed. Inside one, `fillAutoNumberFields`
+    // looks for a stale counter BEFORE the write instead (#44558), so a refusal
+    // that still arrives here is the caller's.
     const mayRetry = options?.transaction === undefined;
     for (let attempt = 0; ; attempt++) {
       const reservations = await this.fillAutoNumberFields(object, toInsert, options);

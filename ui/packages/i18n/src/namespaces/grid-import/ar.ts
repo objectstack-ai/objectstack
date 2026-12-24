@@ -80,6 +80,7 @@ const ar = {
       validateHint: "التحقق من كل صف على الخادم قبل الاستيراد.",
       validatePassed: "جميع الصفوف ({{ok}}) صالحة.",
       validateFailed: "{{ok}} صالحة، و{{errors}} بها أخطاء.",
+      validateAppMayFill: "قد يملأ التطبيق هذه الحقول الفارغة عند الحفظ: {{fields}}. لا يُستورد الصف الذي يبقى فيه أحدها فارغًا.",
       errorRowPrefix: "الصف {{row}}: ",
       referenceNotFound: "لا يوجد سجل مطابق لـ «{{value}}»",
       referenceAmbiguous: "«{{value}}» يطابق أكثر من سجل — استخدم قيمة فريدة أو معرّف السجل",

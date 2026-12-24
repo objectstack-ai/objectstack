@@ -69,7 +69,7 @@ const testButton = (provider: string) => ({
 
 const manifest = {
   namespace: 'ai',
-  version: 1,
+  version: 2,
   label: 'AI',
   icon: 'Sparkles',
   // No knowledge-base wording: the embedder section that serves the knowledge
@@ -103,8 +103,8 @@ const manifest = {
     // (`registerLiveStatus`), never derived here. Not `required` either: unset
     // is a served state (a provider may come from boot environment variables),
     // and the console blocks every save on the page while a visible required
-    // key reads empty, which would keep the Embedder and Observability
-    // sections from saving on their own.
+    // key reads empty, which would keep the Embedder and the other sections
+    // from saving on their own.
     { type: 'group', id: 'provider', label: 'Providers', required: false,
       description: 'Turn on each provider whose models may be used. The default provider is always on.' },
     { type: 'select', key: 'provider', label: 'Default provider', required: false,
@@ -140,7 +140,7 @@ const manifest = {
       required: true, encrypted: true,
       description: 'Used instead of the key set in the server configuration. Stored encrypted at rest.',
       visible: on('openai') },
-    { type: 'text', key: 'openai_model', label: 'Model', required: false, default: 'gpt-4o',
+    { type: 'text', key: 'openai_model', label: 'Model', required: false, default: 'gpt-6-luna',
       description: 'Default model id. Per-agent overrides take precedence.',
       visible: on('openai') },
     modelList('openai'),
@@ -205,7 +205,7 @@ const manifest = {
       description: 'sk-... — issued at dashscope.console.aliyun.com.',
       visible: on('dashscope') },
     { type: 'text', key: 'dashscope_model', label: 'Model', required: false,
-      default: 'qwen-plus',
+      default: 'qwen3.7-plus',
       description: 'Examples: qwen3.7-plus, qwen4-max, qwen3.8-flash.',
       visible: on('dashscope') },
     modelList('dashscope'),
@@ -215,7 +215,7 @@ const manifest = {
       visible: on('cloudflare'),
       description:
         'Uses the /compat endpoint, so the model is written provider/model (e.g. ' +
-        'openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). ' +
+        'openai/gpt-6-luna, anthropic/claude-sonnet-4.6). ' +
         'Note: alibaba/qwen* is NOT supported by Cloudflare /compat — use the DashScope provider for Qwen.' },
     { type: 'text', key: 'cloudflare_account_id', label: 'Cloudflare account id', required: true,
       description: 'The 32-char hex id from your Cloudflare dashboard URL.',
@@ -228,7 +228,7 @@ const manifest = {
       description: 'Issued in AI Gateway → "API tokens" tab (cfut_… or sk_…).',
       visible: on('cloudflare') },
     { type: 'text', key: 'cloudflare_model', label: 'Model', required: false,
-      default: 'openai/gpt-4o-mini',
+      default: 'openai/gpt-6-luna',
       pattern: `^${CLOUDFLARE_MODEL_ID}$`,
       description:
         'Format: provider/model. Allowed providers (per Cloudflare /compat): anthropic, openai, groq, ' +
@@ -258,7 +258,7 @@ const manifest = {
       description: 'sk-or-...',
       visible: on('openrouter') },
     { type: 'text', key: 'openrouter_model', label: 'Model', required: false,
-      default: 'openai/gpt-4o-mini',
+      default: 'openai/gpt-6-luna',
       description: 'Format: provider/model (e.g. anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
       visible: on('openrouter') },
     modelList('openrouter'),
@@ -283,14 +283,28 @@ const manifest = {
     // as a value constraint on both doors, and temperature's true domain is
     // continuous on [0, 2] — a 0.1 grid refused legal values like `0.15`.
     // `min`/`max` stay: the window IS the true domain, so it binds honestly.
+    // The console derives the movement of its slider from the window.
     { type: 'slider', key: 'temperature', label: 'Temperature',
       required: false, default: 0.7, min: 0, max: 2,
-      description: '0 = deterministic, 2 = highly creative.' },
+      description:
+        '0 = deterministic, 2 = highly creative. The built-in assistant uses 0.2 until this is ' +
+        'changed. An agent or a request with its own temperature keeps it. Some models ignore ' +
+        'this setting, mainly those that reason before they answer.' },
+    // No `default` on these two: unset means the AI runtime's own limits stay,
+    // and those are no one number. A default here would show an administrator
+    // a limit nothing applies. The runtime uses a value only when its `source`
+    // is not `default`.
     { type: 'number', key: 'max_tokens', label: 'Max output tokens',
-      required: false, default: 4096, min: 1, max: 1048576,
-      description: 'Hard cap on tokens generated per response.' },
+      required: false, min: 1, max: 1048576,
+      description:
+        'The most tokens the model may write in one call, its thinking included. A low value cuts ' +
+        "answers short. Leave blank to use the model's own limit. An agent or a request with its own " +
+        'limit keeps it.' },
     { type: 'number', key: 'request_timeout_ms', label: 'Request timeout (ms)',
-      required: false, default: 60000, min: 1000, max: 600000 },
+      required: false, min: 1000, max: 600000,
+      description:
+        'How long one call to the model may take before it is stopped. One answer can take several ' +
+        "calls. Leave blank to use the AI service's own limit." },
 
     // ── Conversation titles ──────────────────────────────────────
     // After the first assistant turn lands, service-ai fires a one-shot
@@ -309,21 +323,6 @@ const manifest = {
       required: false, default: 16, min: 8, max: 80,
       description: 'Hard cap on the generated title. Anything longer is truncated server-side.',
       visible: "${data.title_generation_enabled !== false}" },
-
-    // ── Observability ────────────────────────────────────────────
-    { type: 'group', id: 'observability', label: 'Observability', required: false },
-    { type: 'toggle', key: 'trace_enabled', label: 'Record traces',
-      required: false, default: true,
-      description: 'Keep a record of each AI request and its response, so a conversation can be inspected and replayed when something goes wrong.' },
-    { type: 'toggle', key: 'log_prompts', label: 'Log full prompts',
-      required: false, default: false,
-      description: 'Include rendered prompts (not just metadata) in trace rows.' },
-    // The PII warning is an `info_banner` row (`bannerSeverity: 'warning'`), not
-    // a sentence in the toggle's help; its copy lives under
-    // `settings.ai.banners.log_prompts_warning` in the locale bundles.
-    { type: 'info_banner', id: 'log_prompts_warning', label: 'Prompts may contain PII',
-      required: false, bannerSeverity: 'warning',
-      bannerText: 'May leak PII — disable in regulated environments.' },
 
     // ── Probe ────────────────────────────────────────────────────
     { type: 'action_button', id: 'test', label: 'Test connection',
@@ -527,7 +526,7 @@ export const aiTestActionHandler: SettingsActionHandler = async ({ values, paylo
     if (!values.cloudflare_api_key) {
       return { ok: false, severity: 'error', message: 'Cloudflare AI Gateway token is required.' };
     }
-    const model = values.cloudflare_model ?? '(default openai/gpt-4o-mini)';
+    const model = values.cloudflare_model ?? '(default openai/gpt-6-luna)';
     return {
       ok: true,
       severity: 'info',
