@@ -3,7 +3,8 @@
 /**
  * objectstack#44574 — the reads of Studio that have a fetch of their own (flow
  * states, runs, node types, connectors, the activation ledger, sharing rules,
- * agent runs, datasources and more) go out through the console's shared fetch,
+ * agent runs, datasources, the changes panel, packages and more), the two asked
+ * by a listed POST included, go out through the console's shared fetch,
  * so the data adapter waits for a system that is still starting and sends them
  * again. An answer that is no declared "still starting" is never waited on, and
  * the writes beside the reads are sent once.
@@ -22,6 +23,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveOrganizationStorage, TokenStorage } from '@object-ui/auth';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { DraftChangesPanel } from '../../preview/DraftChangesPanel';
+import { readDraftChecks } from '../../preview/flowDraftChecks';
 import {
   confirmSuggestedBinding,
   dismissSuggestedBinding,
@@ -29,6 +32,7 @@ import {
   reopenSuggestedBinding,
 } from '../../services/suggestedBindingsApi';
 import { readFlowRuntimeRows } from '../studio-design/FlowOffMark';
+import { AccessExplainPanel } from './AccessExplainPanel';
 import { readAgentActivation, readCatalogLedger, writeAgentActivation, writeCatalogActivation } from './catalog-activation';
 import { DatasourceResourcePage } from './datasource/DatasourceResourcePage';
 import { generateObjectDraft, importRemoteTable, listRemoteTables, refreshCatalog, validateDatasource } from './external/api';
@@ -37,6 +41,7 @@ import { ReferenceCombobox } from './inspectors/FlowReferenceField';
 import { fetchStoreRetrieval } from './knowledgeRetrieval';
 import { sendMetadataThrough } from './metadataClientFactory';
 import { readPackageAccessCensus } from './packageAccessCensus';
+import { deletePackage, packagesApiJson, readPackageLifecycle, revertPackage, setPackageEnabled } from './packageActions';
 import {
   AGENT_BATCH_POLL_MS,
   fetchAgentBatch,
@@ -47,6 +52,7 @@ import {
   useAgentBatches,
 } from './previews/agent-batch-api';
 import { fetchAgentBackground, fetchAgentRuns, fetchAgentWebSearch, runAgent, updateAgentBackground } from './previews/agent-run-api';
+import { renderEmailTemplate } from './previews/email-template-render';
 import { fetchFlowRuns } from './previews/FlowRunsPanel';
 import { PagePreview } from './previews/PagePreview';
 import { useActionDescriptors } from './previews/useFlowNodePalette';
@@ -78,10 +84,23 @@ const ANSWERS: Record<string, unknown> = {
   '/api/v1/datasources': { datasources: [{ name: 'warehouse', driver: 'postgres', schemaMode: 'external', origin: 'runtime', active: true }] },
   '/api/v1/datasources/erp/external/tables': { tables: [{ name: 'orders' }] },
   '/api/v1/security/package-access-census': { package: 'app.crm', adjustments: [] },
+  '/api/v1/meta/_drafts': { drafts: [{ type: 'dashboard', name: 'sales', packageId: null }] },
+  '/api/v1/meta/dashboard': { items: [] },
+  '/api/v1/meta/dashboard/sales': { type: 'dashboard', name: 'sales', item: { name: 'sales', label: 'Sales' } },
+  '/api/v1/meta/flow/nightly': { item: { name: 'nightly', _diagnostics: { warnings: [{ message: 'No trigger.' }] } } },
+  '/api/v1/packages/app.crm': { writable: true },
+  '/api/v1/email/render': { subject: 'Welcome', html: '', text: '', version: 'published', locale: 'en-US' },
   [`${AGENT}/batches`]: { batches: [BATCH] },
   [`${AGENT}/batches/b1`]: BATCH,
 };
-const up = (path: string) => json({ success: true, data: ANSWERS[path] ?? {} });
+/** Doors read here that answer with no envelope. */
+const BARE = /^\/api\/v1\/(?:meta\/(?:_drafts|dashboard|flow)|security\/explain)/;
+const EXPLAIN = '/api/v1/security/explain';
+const EXPLAINED = { allowed: true, object: 'ticket', operation: 'read', principal: { positions: [], permissionSets: [] }, layers: [] };
+const up = (path: string) => {
+  const body = path === EXPLAIN ? EXPLAINED : (ANSWERS[path] ?? {});
+  return json(BARE.test(path) ? body : { success: true, data: body });
+};
 
 const server = { sent: [] as Array<{ path: string; init: RequestInit }>, answer: up as (path: string) => Response };
 const sentTo = (path: string) => server.sent.filter((s) => s.path === path);
@@ -140,6 +159,17 @@ const pagePreview: Read = () => {
   return () => sentTo('/api/v1/data/ticket').length > 0 && document.body.textContent?.includes('Broken lamp');
 };
 
+/** The changes panel over one draft; `confirm` opens the draft's row. */
+const changesPanel = (posture: 'review' | 'confirm', shown: () => unknown): Read => () => {
+  render(<DraftChangesPanel open onOpenChange={() => {}} posture={posture} onPublish={() => {}} />);
+  return shown;
+};
+const explainPanel: Read = () => {
+  render(<AccessExplainPanel open onOpenChange={() => {}} defaultObject="ticket" />);
+  fireEvent.click(screen.getByRole('button', { name: /explain$/i }));
+  return () => screen.queryByTestId('explain-verdict');
+};
+
 /** Name, the read, the path it asks, and whether the answer of a system that is up has arrived. */
 const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ['the flow states', calling(readFlowRuntimeRows), '/api/v1/automation/_status', (rows) => rows?.[0]?.name === 'nightly'],
@@ -160,6 +190,12 @@ const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ["an agent's background state", calling(() => fetchAgentBackground('helper')), `${AGENT}/background`, (result) => !!result],
   ["an agent's web search", calling(() => fetchAgentWebSearch('helper')), `${AGENT}/web-search`, (result) => !!result],
   ["an agent's batches", calling(() => fetchAgentBatches({ agentName: 'helper' })), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
+  ['whether a pending change is new', changesPanel('review', () => screen.queryByText('New')), '/api/v1/meta/dashboard', (badge) => !!badge],
+  ["a pending change's contents", changesPanel('confirm', () => screen.queryByText('label')), '/api/v1/meta/dashboard/sales', (row) => !!row],
+  ["what a flow draft's publish would say", calling(() => readDraftChecks([{ type: 'flow', name: 'nightly', packageId: null }])), '/api/v1/meta/flow/nightly', (checks) => checks?.length === 1],
+  ["a package's own row", calling(() => readPackageLifecycle('app.crm')), '/api/v1/packages/app.crm', (facts) => facts?.writable === true],
+  ['why a person has access', explainPanel, EXPLAIN, (verdict) => !!verdict],
+  ['the preview of an email template', calling(() => renderEmailTemplate({ template: 'welcome', data: {} })), '/api/v1/email/render', (result) => result?.kind === 'rendered'],
   ['one batch', calling(() => fetchAgentBatch({ agentName: 'helper' }, 'b1')), `${AGENT}/batches/b1`, (result) => result?.kind === 'ok'],
 ];
 
@@ -230,7 +266,11 @@ const WRITES: Array<[string, () => Promise<unknown>, string]> = [
   ['read the remote catalog again', () => refreshCatalog('erp'), 'POST'],
   ['check a datasource', () => validateDatasource('erp'), 'POST'],
   ['import a remote table', () => importRemoteTable('erp', { name: 'orders' } as never), 'POST'],
-  // A question asked by POST through a door the adapter does not list as a read.
+  ['take a package back', () => revertPackage('app.crm'), 'POST'],
+  ['disable a package', () => setPackageEnabled('app.crm', false), 'PATCH'],
+  ['delete a package', () => deletePackage('app.crm', 'structure'), 'DELETE'],
+  ['move items into a package', () => packagesApiJson('/api/v1/packages/app.crm/move-in', { method: 'POST', body: '{}' }), 'POST'],
+  // A question asked by POST whose door may write (it makes a store's empty tables), so it is no listed read.
   ['the knowledge index state', () => fetchStoreRetrieval(undefined), 'POST'],
 ];
 
