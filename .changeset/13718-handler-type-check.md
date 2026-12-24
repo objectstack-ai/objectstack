@@ -1,5 +1,5 @@
 ---
-'@objectstack/cli': minor
+'@objectstack/cli': patch
 ---
 
 feat(cli): `os build` and `os validate` check the types of a `handler` function from `logic/`
