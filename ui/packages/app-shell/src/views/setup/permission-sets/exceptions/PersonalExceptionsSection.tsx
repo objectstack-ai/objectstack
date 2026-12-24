@@ -477,7 +477,7 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
   if (row.system) return <span className="text-muted-foreground">{c('ex.system')}</span>;
   const from =
     statusOf(row, nowMs) === 'scheduled' && row.validFrom !== null ? (
-      <span className="me-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
+      <span className="me-1 [unicode-bidi:isolate] text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
     ) : null;
   if (row.validUntil === null && !isLegacyOpenEnded(row)) {
     return (

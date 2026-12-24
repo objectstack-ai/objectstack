@@ -63,4 +63,15 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
     expect((src.match(POSITION) ?? []).filter((side) => !/^-?right-(?:0\.5|1|1\.5)$/.test(side))).toEqual([]);
   });
+
+  // Two left-to-right texts side by side in one line, a record's number and its
+  // object's name, are one run in a right-to-left page: the run keeps its order and
+  // `ms-*` falls on its outer edge. Isolated, the note is a run of its own, and the
+  // gap stands between the two.
+  it.each([
+    ['layout/InboxPopover.tsx', 1],
+    ['views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx', 1],
+  ])('%s: %i notes in a line of text are runs of their own', (file, count) => {
+    expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
+  });
 });

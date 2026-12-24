@@ -818,7 +818,7 @@ export function InboxPopover({
                                 <div className="text-xs text-muted-foreground mt-1">
                                   {timeAgo(group.latestCreatedAt, displayLocale)}
                                   {group.unreadCount > 0 && (
-                                    <span className="ms-1">
+                                    <span className="ms-1 [unicode-bidi:isolate]">
                                       ·{' '}
                                       {t('notifications.groupUnread', {
                                         defaultValue: '{{count}} unread',
