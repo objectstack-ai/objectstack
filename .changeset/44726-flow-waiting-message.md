@@ -1,0 +1,13 @@
+---
+"@object-ui/app-shell": patch
+"@object-ui/i18n": patch
+---
+
+fix(console): a flow that goes on into a wait is no longer called completed
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+When a flow paused at a step that opens no screen, such as a timer, a named signal or an approval, the Console showed the "completed" message or the author's success message, although the later steps had not run. It now says that the flow is not finished, is waiting, and goes on by itself. This holds when the flow is started and when a screen is answered. The page still refreshes, the author's `successMessage` is not shown, and the action's `onSuccess` navigation does not run.
+
+`@object-ui/i18n` gains the key `flowRunner.waiting` in every language pack and the export `activeTranslationResources`.
