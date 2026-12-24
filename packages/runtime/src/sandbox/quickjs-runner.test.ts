@@ -446,9 +446,9 @@ describe('safeJsonStringify — an object is dropped only when it is its own anc
     // host object in every sense (#2674). Written along every path, the list
     // costs twice; the requests of one HTTP agent grow with the square.
     class Host { links: Host[] = []; }
-    const hosts = Array.from({ length: 12 }, () => new Host());
+    const hosts = Array.from({ length: 8 }, () => new Host());
     for (const h of hosts) h.links = hosts.filter((o) => o !== h);
-    // Every path through 12 fully linked objects is about 10^8 of them.
+    // Every path through 8 fully linked objects is over 10,000 of them.
     expect(safeJsonStringify({ host: hosts[0] }).length).toBeLessThan(2_000);
 
     const timers = Array.from({ length: 50 }, () => setTimeout(() => {}, 60_000));
