@@ -596,7 +596,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3" data-testid="settings-platform-managed">
           <CardContent className="py-8 text-center text-sm">
@@ -617,7 +617,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3">
           <CardContent className="py-8 text-center text-sm text-destructive">
@@ -874,7 +874,7 @@ export function SettingsView() {
       }
       subtitle={description}
       breadcrumb={
-        <span className="mr-1.5 inline-flex items-center gap-1 align-top">
+        <span className="me-1.5 inline-flex items-center gap-1 align-top">
           <button
             type="button"
             className="hover:text-foreground hover:underline"
@@ -1025,10 +1025,10 @@ export function SettingsView() {
                 }}
                 disabled={saving}
               >
-                <RotateCcw className="h-4 w-4 mr-1" /> {t('console.settingsView.discard')}
+                <RotateCcw className="h-4 w-4 me-1" /> {t('console.settingsView.discard')}
               </Button>
               <Button onClick={onSave} disabled={saving}>
-                {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+                {saving ? <Loader2 className="h-4 w-4 me-1 animate-spin" /> : null}
                 {t('console.settingsView.saveChanges')}
               </Button>
             </div>

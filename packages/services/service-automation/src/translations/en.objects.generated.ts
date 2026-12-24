@@ -181,5 +181,185 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Created At"
       }
     }
+  },
+  sys_automation_run: {
+    label: "Automation Run",
+    pluralLabel: "Automation Runs",
+    description: "Paused automation runs waiting to resume, and the recent history of finished runs.",
+    fields: {
+      id: {
+        label: "Run ID"
+      },
+      display_title: {
+        label: "Title",
+        help: "Record title: the flow and, when recorded, its node (computed on read)"
+      },
+      organization_id: {
+        label: "Organization",
+        help: "Organization of the record that triggered this run (falls back to the acting context when the trigger has none)"
+      },
+      flow_name: {
+        label: "Flow"
+      },
+      flow_package: {
+        label: "Flow Package",
+        help: "The app the flow comes from. Filled in by the platform; empty for flows created here."
+      },
+      flow_version: {
+        label: "Flow Version"
+      },
+      flow_checksum: {
+        label: "Flow Checksum",
+        help: "Content checksum of the flow definition the run started on; a waiting run resumes on that definition even after the flow is republished. Empty on runs recorded before checksums were kept."
+      },
+      node_id: {
+        label: "Node",
+        help: "For a suspended run, the node it is paused at (resume continues from its out-edges); for a terminal run, the last node reached — except the one class of terminal row that carries a consumed suspension (a run whose resume consumed its pause and then failed downstream, answered `status: 'stranded'`), which keeps the PAUSED node so a restore re-arms the pause rather than the node that threw. On that row the last node reached is the final entry of steps_json and the failure is in error; the Runs surface titles the row with this column, so a stranded run reads as its pause node there."
+      },
+      node_type: {
+        label: "Node Type",
+        help: "Registry type of the node a suspended run paused at (approval / screen / wait / …). Keys the resume authorization gate, which decides from the paused node's type who may continue the run (an approval pause only through its owning service) — captured at suspend time rather than re-read from a flow that may have been republished since. Null on rows written before the gate shipped, and on terminal history rows — except the one class of terminal row that carries a restorable consumed suspension (a run whose resume consumed its pause and then failed downstream), which keeps the paused node's type so a restore re-arms the gate."
+      },
+      status: {
+        label: "Status",
+        help: "paused = a live suspended run (resumable); completed / failed / cancelled / timed_out / refused / missed = a terminal run kept as durable history. refused = the flow reached an `end` node declaring `outcome: 'refused'` — a successful evaluation that said no, distinct from failed, with the rendered reason in refusal_message. missed = a scheduled run that came due while the environment was not running; it is recorded afterwards and never run (started_at is the due time, finished_at when it was found).",
+        options: {
+          running: "running",
+          paused: "paused",
+          completed: "completed",
+          failed: "failed",
+          cancelled: "cancelled",
+          timed_out: "timed_out",
+          refused: "refused",
+          missed: "missed"
+        }
+      },
+      correlation: {
+        label: "Correlation",
+        help: "Correlation key from the pausing node (e.g. approval request id)."
+      },
+      user_id: {
+        label: "User",
+        help: "User who triggered the run (from context.userId)."
+      },
+      trigger_type: {
+        label: "Trigger Type",
+        help: "What fired this run — the runtime trigger event (record-after-update / schedule / api / time_relative / manual / …). Null on rows written before run history recorded its trigger (they were not backfilled), which is NOT the same as \"no trigger\": every run has one."
+      },
+      trigger_object: {
+        label: "Trigger Object",
+        help: "Object whose record fired this run. Null for kinds that carry no record (schedule, api without a record context)."
+      },
+      trigger_record_id: {
+        label: "Trigger Record",
+        help: "Id of the record that fired this run — the correlation from a run back to its cause, and the reason the run log is usable as an audit trail for record_change flows. Null for record-less trigger kinds and for rows written before run history recorded its trigger (they were not backfilled)."
+      },
+      trigger_origin: {
+        label: "Trigger Origin",
+        help: "'guest' when the run began for the guest principal: a write a public form submission or an anonymous door made fired it. Null for every other run, whose trigger user (or its absence) says who it began for, and for rows written before run history recorded the origin."
+      },
+      variables_json: {
+        label: "Variables",
+        help: "JSON snapshot of the flow variable map at suspend time. On a terminal row its PRESENCE is the discriminator: nothing but the consumed-suspension path writes it there, so variables_json present on a completed/failed row ⇒ the row's run had a pause that its resume consumed before a downstream node failed — the store's deserializer keys off exactly this. ⛔ It does NOT hold in reverse: the terminal write is an upsert that always writes these columns, NULL included, so a stranded run that was restored and then finished has its row rewritten with NULLs. Absence therefore means \"nothing to restore NOW\", never \"this run never had a consumed suspension\" — the restore verb says exactly that when it refuses, naming the status it observed instead of claiming which. Two shapes on such a row: the snapshot itself (a restorable suspension), or a one-key notice `{\"$consumedSuspensionDropped\": …}` recording that the snapshot existed and was NOT persisted (over the store's row budget) — the notice is not a restorable snapshot; such a run can be restored only by the process that stranded it, while it runs."
+      },
+      steps_json: {
+        label: "Steps",
+        help: "JSON step log: for a paused run, the steps executed so far (resume state); for a terminal history row, the bounded per-node step log, so a finished run's per-node detail survives a restart."
+      },
+      context_json: {
+        label: "Context",
+        help: "JSON snapshot of the trigger / automation context."
+      },
+      screen_json: {
+        label: "Screen",
+        help: "JSON snapshot of the screen spec the run is waiting on (screen-flow runtime)."
+      },
+      started_at: {
+        label: "Started At"
+      },
+      start_time: {
+        label: "Start Time (epoch ms)",
+        help: "Epoch ms when the run started; used to compute duration on resume."
+      },
+      active_ms: {
+        label: "Active Time Before Pause (ms)",
+        help: "On a paused run: the milliseconds it had spent executing when it paused (its age minus every earlier pause) — the clock its resume derives `wait_ms` from. On a failed run whose resume consumed a pause: that pause's value, for a restore. Null otherwise, and on rows written before this was tracked."
+      },
+      finished_at: {
+        label: "Finished At",
+        help: "When a terminal run (completed / failed) ended. Null while running / paused."
+      },
+      duration_ms: {
+        label: "Duration (ms)",
+        help: "Wall-clock duration of a terminal run."
+      },
+      wait_ms: {
+        label: "Wait (ms)",
+        help: "The part of `duration_ms` the run spent suspended (at a screen, approval, wait or other pausing node), summed over all its pauses — so `duration_ms - wait_ms` is the time it spent executing. 0 for a run that never paused; null on rows written before this was tracked, which is not the same as zero."
+      },
+      error: {
+        label: "Error",
+        help: "Failure reason for a `failed` run — the message a designer needs to fix it."
+      },
+      refusal_message: {
+        label: "Refusal Message",
+        help: "Rendered refusal for a `refused` run — the `end` node's `message` template interpolated against the run's variables at the moment it was reached, so the stored text names the record (the same rendering a screen `description` gets). Null on every other status: a completion has nothing to say and a failure's reason is in `error`."
+      },
+      selected_count: {
+        label: "Records Selected",
+        help: "Records this run READ across its data nodes. Null on rows written before run summaries existed — which is NOT the same as zero."
+      },
+      acted_count: {
+        label: "Records Acted On",
+        help: "Records this run created / updated / deleted, plus effects dispatched (notifications delivered). `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` is the FIRST FILTER for a broken sweep, not a verdict: a healthy idempotent sweep that re-selects the same records and gates each one on \"already handled\" satisfies it on every run while that work stands, so \"over N consecutive runs\" does not separate the two. `summary_json` does: a healthy skip is accounted for by a read this run performed — the lookup the gate depends on shows `runs > 0` and `selected > 0` in `nodes[]` — while a dead gate skips just as often with nothing behind it (`runs: 0`, or `selected: 0`)."
+      },
+      skipped_count: {
+        label: "Gate Skips",
+        help: "Node executions a closed gate prevented — one per loop iteration whose conditional edge evaluated false. Many skips with no writes names the gate as the suspect; `summary_json` is what convicts or clears it — `gates[]` names which edge closed and how often, and `nodes[]` says whether the lookup that gate depends on ran and found anything (see `acted_count`)."
+      },
+      unmeasured_count: {
+        label: "Uncountable Effects",
+        help: "Executions that reached something the platform cannot count (a `connector_action`, a mutating `http` call whose response was lost, a notification queued for delivery). The qualifier `acted_count` needs to be trusted: the broken-sweep filter is `selected_count > 0 AND acted_count = 0 AND unmeasured_count = 0` (a filter, not a verdict — see `acted_count`), because a run with uncountable effects has an INCOMPLETE acted count, not a zero one. Null on rows written before this was tracked."
+      },
+      summary_json: {
+        label: "Run Summary",
+        help: "JSON per-node breakdown (terminal status, runs, failures, selected/acted) plus which gates closed and how often — AND the run-level totals, which is where `failed` lives: the count of node executions that failed (`failed = Σ nodes[].failures`, contained ones included, so a green run can carry a non-zero `failed`). READ LOST-ROW COUNTS FROM HERE — `failed` has no column of its own, deliberately (see the comment above `selected_count`), so \"which runs lost rows?\" is answered by parsing this blob, not by a WHERE clause. Absent `failed` = not tracked (an older run), which is not the same as zero. Folded from the FULL step log, so its counts stay exact even when `steps_json` is compacted — and the totals survive this blob's own compaction too, which drops only the per-node detail (`detailOmitted`)."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Flow Dispatch",
+    pluralLabel: "Flow Dispatches",
+    description: "Idempotency ledger for trigger dispatches: one row per claimed dispatch key — (flow, record, matched-window) for a time-relative sweep, (flow, tick-window) for a scheduled flow — so a re-scan, a reload or restart, or an operator replay never re-launches a flow for a window it already delivered.",
+    fields: {
+      id: {
+        label: "Dispatch Key"
+      },
+      dispatched_at: {
+        label: "Dispatched At",
+        help: "When the dispatch key was claimed (immediately before the flow launch it deduplicates)."
+      },
+      outcome: {
+        label: "Outcome",
+        help: "For a scheduled-flow (schedule:) claim, what the dispatch turned into: succeeded (delivered — an unforced replay of this window is refused) or failed (the flow threw; a replay re-runs it). Succeeded is absorbing: a later failed run never overwrites it. Null means not delivered — claimed and never settled, written before this column existed, or a time-relative claim, which never settles.",
+        options: {
+          succeeded: "succeeded",
+          failed: "failed"
+        }
+      },
+      settled_at: {
+        label: "Settled At",
+        help: "When the outcome was recorded (immediately after the flow launch this row deduplicates returned). Null wherever outcome is."
+      },
+      created_at: {
+        label: "Created At"
+      }
+    }
   }
 };

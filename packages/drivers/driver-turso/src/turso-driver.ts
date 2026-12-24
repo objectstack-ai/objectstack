@@ -2014,7 +2014,8 @@ export class TursoDriver extends SqlDriver {
       // SqlDriver's `true` promised that lock to a caller that reads the bit
       // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
       // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
-      ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
+      // `incrementById()` is refused there (501), so its bit is off with it.
+      ...(this.transportMode === 'remote' ? { lockRows: false, atomicIncrement: false } : {}),
 
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
       // embedded-replica modes run SqlDriver's compile, and remote mode's
@@ -3165,12 +3166,14 @@ export class TursoDriver extends SqlDriver {
    * The remote statement moves the counter FORWARD only, in one atomic step:
    * `UPDATE … SET last_value = ? WHERE key_hash = ? AND last_value < ?` — the
    * same "never rewind" rule the inherited version applies in its transaction,
-   * without needing one.
+   * without needing one. `parentTrx` is a caller's transaction (#44558), which
+   * only the local faces accept: every remote write refuses one.
    */
   protected override async resyncSequenceToDataMax(
     reservation: Parameters<SqlDriver['resyncSequenceToDataMax']>[0],
+    parentTrx?: Parameters<SqlDriver['resyncSequenceToDataMax']>[1],
   ): Promise<void> {
-    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation);
+    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation, parentTrx);
     await this.ensureRemoteSequencesTable();
     const resolvedTenantId = this.resolveSequenceTenantId(
       reservation.tenantField,

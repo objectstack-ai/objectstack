@@ -203,10 +203,10 @@ export function StudioPaletteGroups({
                   data-testid={`studio-palette-entry-${entry.key}`}
                   onSelect={() => open(studioMenuEntryWithSetupPointer(entry, setupDirectory).to)}
                 >
-                  <Icon className="mr-2 h-4 w-4" />
+                  <Icon className="me-2 h-4 w-4" />
                   <span className="truncate">{entryLabel(entry)}</span>
                   {entry.count !== undefined && (
-                    <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+                    <span className="ms-auto shrink-0 text-xs tabular-nums text-muted-foreground">
                       {tFormat('engine.studio.menu.itemCount', locale, { count: entry.count })}
                     </span>
                   )}
@@ -220,9 +220,9 @@ export function StudioPaletteGroups({
                 data-testid={`studio-palette-item-${item.type}:${item.name}`}
                 onSelect={() => open(studioPaletteItemAddress(segment, item))}
               >
-                <ItemIcon className="mr-2 h-4 w-4" />
+                <ItemIcon className="me-2 h-4 w-4" />
                 <span className="truncate">{itemLabel(item)}</span>
-                <span className="ml-auto max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
+                <span className="ms-auto max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
                   {itemDetail(item)}
                 </span>
               </CommandItem>

@@ -181,5 +181,185 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Creado el"
       }
     }
+  },
+  sys_automation_run: {
+    label: "Ejecución de automatización",
+    pluralLabel: "Ejecuciones de automatización",
+    description: "Ejecuciones de automatización en pausa que esperan reanudarse, y el historial reciente de las ejecuciones finalizadas.",
+    fields: {
+      id: {
+        label: "ID de ejecución"
+      },
+      display_title: {
+        label: "Título",
+        help: "Título del registro: el flujo y, si se conoce, su nodo. Se calcula al leerlo."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización del registro que desencadenó esta ejecución. Si no hay registro, la organización en la que se inició; vacía si tampoco la hay."
+      },
+      flow_name: {
+        label: "Flujo"
+      },
+      flow_package: {
+        label: "Aplicación del flujo",
+        help: "La aplicación de la que procede el flujo. La rellena la plataforma; vacía en los flujos creados aquí."
+      },
+      flow_version: {
+        label: "Versión del flujo"
+      },
+      flow_checksum: {
+        label: "Suma de comprobación del flujo",
+        help: "Suma de comprobación de la definición del flujo con la que empezó la ejecución. Una ejecución en pausa continúa con esa definición, aunque el flujo se haya vuelto a publicar. Vacía en las ejecuciones registradas antes de guardar este dato."
+      },
+      node_id: {
+        label: "Nodo",
+        help: "En una ejecución en pausa, el nodo donde está detenida; en una finalizada, el último nodo alcanzado. Si la ejecución falló después de reanudarse, aquí se conserva el nodo de la pausa para poder restaurarla. En ese caso, el último nodo alcanzado es la última entrada de «Pasos» y la causa está en «Error»."
+      },
+      node_type: {
+        label: "Tipo de nodo",
+        help: "El tipo del nodo en el que se detuvo la ejecución, por ejemplo aprobación, pantalla o espera. Determina quién puede continuarla: una pausa de aprobación solo continúa mediante la aprobación. Vacío en las ejecuciones finalizadas, salvo si falló después de reanudarse y se puede restaurar. También vacío en los registros antiguos."
+      },
+      status: {
+        label: "Estado",
+        help: "Una ejecución «En pausa» está esperando y puede continuar. «Completada», «Falló», «Cancelada», «Tiempo agotado», «Rechazada» y «Perdida» son ejecuciones finalizadas que se conservan como historial. «Rechazada»: el flujo se ejecutó bien y respondió que no. No es un fallo; el motivo está en «Mensaje de rechazo». «Perdida»: una ejecución programada cuya hora llegó cuando el entorno no estaba funcionando. Se registra después y nunca se ejecuta: «Iniciada el» es la hora prevista y «Finalizada el», cuándo se detectó.",
+        options: {
+          running: "Ejecutando",
+          paused: "En pausa",
+          completed: "Completada",
+          failed: "Falló",
+          cancelled: "Cancelada",
+          timed_out: "Tiempo agotado",
+          refused: "Rechazada",
+          missed: "Perdida"
+        }
+      },
+      correlation: {
+        label: "Clave de correlación",
+        help: "La clave que aporta el nodo en pausa, por ejemplo el ID de la solicitud de aprobación."
+      },
+      user_id: {
+        label: "Usuario",
+        help: "El ID del usuario que desencadenó la ejecución."
+      },
+      trigger_type: {
+        label: "Desencadenante",
+        help: "El evento que desencadenó la ejecución, por ejemplo `record-after-update` (tras actualizar un registro), `schedule` (programación), `api`, `time_relative` (fecha de un registro) o `manual` (a mano). Vacío en los registros antiguos, cuando aún no se guardaba. Eso no significa que no hubiera ninguno."
+      },
+      trigger_object: {
+        label: "Objeto desencadenante",
+        help: "El objeto del registro que desencadenó la ejecución. Vacío cuando no interviene ningún registro, por ejemplo en una programación."
+      },
+      trigger_record_id: {
+        label: "Registro desencadenante",
+        help: "El ID del registro que desencadenó la ejecución. Sirve para encontrar la causa. Vacío en las ejecuciones sin registro y en los registros antiguos."
+      },
+      trigger_origin: {
+        label: "Origen del desencadenante",
+        help: "`guest` cuando la ejecución se debe a un invitado: envió un formulario público o escribió un registro por un acceso sin inicio de sesión. Vacío en las demás ejecuciones y en los registros antiguos."
+      },
+      variables_json: {
+        label: "Variables",
+        help: "Los valores de las variables del flujo en el momento de la pausa, en JSON. Entre las ejecuciones finalizadas, solo los conservan las que fallaron después de reanudarse, para poder restaurarlas. Si eran demasiado grandes para guardarlos, aquí solo hay un aviso. Se borran cuando la ejecución se restaura y finaliza, así que un campo vacío no significa que nunca hubiera una pausa."
+      },
+      steps_json: {
+        label: "Pasos",
+        help: "El registro de pasos, en JSON. En una ejecución en pausa, los pasos ejecutados hasta ahora; en una finalizada, el registro de cada nodo, con longitud limitada."
+      },
+      context_json: {
+        label: "Contexto",
+        help: "El contexto en el que se desencadenó la ejecución, en JSON."
+      },
+      screen_json: {
+        label: "Pantalla",
+        help: "La pantalla cuya entrada espera la ejecución, en JSON."
+      },
+      started_at: {
+        label: "Iniciada el"
+      },
+      start_time: {
+        label: "Hora de inicio (tiempo Unix en ms)",
+        help: "El inicio de la ejecución en tiempo Unix, en milisegundos. Se usa al reanudar para calcular la duración."
+      },
+      active_ms: {
+        label: "Tiempo de ejecución antes de la pausa (ms)",
+        help: "En una ejecución en pausa, los milisegundos que pasó realmente ejecutándose, sin contar las pausas anteriores. Al reanudar se usa para calcular el «Tiempo de espera». Si la ejecución falló después de reanudarse, se conserva para poder restaurarla. Vacío en los demás casos y en los registros antiguos."
+      },
+      finished_at: {
+        label: "Finalizada el",
+        help: "Cuándo finalizó la ejecución. Vacío mientras se está ejecutando o en pausa."
+      },
+      duration_ms: {
+        label: "Duración (ms)",
+        help: "El tiempo total de una ejecución finalizada, de principio a fin."
+      },
+      wait_ms: {
+        label: "Tiempo de espera (ms)",
+        help: "La parte de la «Duración» que pasó en pausa, por ejemplo en una pantalla, una aprobación o un nodo de espera, sumando todas las pausas. «Duración» menos este valor es el tiempo real de ejecución. 0 si nunca se detuvo. Vacío en los registros antiguos, lo que no significa 0."
+      },
+      error: {
+        label: "Error",
+        help: "Por qué falló la ejecución, para que quien diseñó el flujo pueda corregirlo."
+      },
+      refusal_message: {
+        label: "Mensaje de rechazo",
+        help: "El mensaje de una ejecución «Rechazada»: el del nodo final, con los valores que tenían las variables en ese momento. Vacío en cualquier otro estado. El motivo de un fallo está en «Error»."
+      },
+      selected_count: {
+        label: "Registros leídos",
+        help: "Cuántos registros leyó la ejecución en sus nodos de datos. Vacío en los registros antiguos, lo que no significa 0."
+      },
+      acted_count: {
+        label: "Registros procesados",
+        help: "Cuántos registros creó, actualizó y eliminó la ejecución, más las notificaciones entregadas. Si se leyeron registros pero este valor y «Acciones no contables» son ambos 0, puede haber un problema. También puede ser que ya estuvieran todos procesados. El «Resumen de la ejecución» lo aclara: si se omitieron con razón, la búsqueda de la que depende la condición se ejecutó y leyó registros; si la condición falla, no se ejecutó o no leyó nada."
+      },
+      skipped_count: {
+        label: "Omisiones por condición",
+        help: "Cuántas veces no se ejecutó un nodo porque no se cumplía una condición; en un bucle se cuenta cada iteración. Si hay muchas omisiones y ninguna escritura, revise primero la condición. El «Resumen de la ejecución» indica qué conexión se omitió y cuántas veces."
+      },
+      unmeasured_count: {
+        label: "Acciones no contables",
+        help: "Cuántas acciones no puede contar la plataforma: acciones de conector, llamadas HTTP de escritura sin respuesta recibida y notificaciones pendientes de envío. Si es mayor que 0, «Registros procesados» está incompleto y no debe leerse como 0. Vacío en los registros antiguos."
+      },
+      summary_json: {
+        label: "Resumen de la ejecución",
+        help: "El resumen en JSON: de cada nodo, su estado, sus ejecuciones, sus fallos y los registros leídos y procesados; además, qué condiciones provocaron omisiones y cuántas, y los totales de la ejecución. El número de ejecuciones de nodo que fallaron (`failed`) solo está aquí, y una ejecución completada también puede tenerlo. Si no aparece, no se contó; no significa 0. Las cifras son exactas aunque «Pasos» se haya abreviado."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Activación de flujo",
+    pluralLabel: "Activaciones de flujos",
+    description: "Registra qué desencadenantes ya iniciaron un flujo, para que no se ejecute dos veces. En los flujos que dependen de la fecha de un registro hay una entrada por flujo, registro y período; en los flujos programados, una por flujo y hora prevista. Una nueva búsqueda, un reinicio o una repetición manual no vuelven a iniciar el flujo para un período ya completado.",
+    fields: {
+      id: {
+        label: "Clave de activación"
+      },
+      dispatched_at: {
+        label: "Activado el",
+        help: "Cuándo se anotó la activación, justo antes de iniciar el flujo."
+      },
+      outcome: {
+        label: "Resultado",
+        help: "Solo para flujos programados. «Completado»: el flujo se ejecutó y el período solo se repite si se fuerza. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Vacío significa no completado: no llegó ningún resultado, la entrada es anterior a este campo o el flujo depende de la fecha de un registro y nunca tiene resultado.",
+        options: {
+          succeeded: "Completado",
+          failed: "Falló"
+        }
+      },
+      settled_at: {
+        label: "Resultado anotado el",
+        help: "Cuándo se anotó el resultado, justo después de que el flujo iniciado respondiera. Vacío mientras «Resultado» esté vacío."
+      },
+      created_at: {
+        label: "Creado el"
+      }
+    }
   }
 };

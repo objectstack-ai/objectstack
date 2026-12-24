@@ -238,6 +238,122 @@ describe('[#43828] a related path elsewhere on the list view', () => {
   });
 });
 
+describe('[#44556] a related path where only a flat key is read', () => {
+  /** One list view of `type`, its block beside it. Its `columns` are plain unless given. */
+  const drawn = (type: string, patch: AnyRec) => ({ type, columns: ['title'], ...patch });
+
+  it.each([
+    ['kanban', 'columns', 'the card shows nothing for it', 'Name "account" itself'],
+    ['gallery', 'visibleFields', 'the card shows nothing for it', 'Name "account" itself'],
+    ['tree', 'fields', 'the tree leaves its cells empty', 'Name "account" itself'],
+  ])('`%s.%s`: warned at the entry', (type, key, cost, wayOut) => {
+    const finding = only(drawn(type, { [type]: { [key]: ['amount', 'account.industry'] } }));
+    expect(finding).toMatchObject({
+      rule: LIST_VIEW_FIELD_DOTTED,
+      severity: 'warning',
+      where: `view "crm_deal" › list › ${type}`,
+      path: `views[0].list.${type}.${key}[1]`,
+    });
+    expect(finding.message).toContain(`${key}[1] "account.industry"`);
+    expect(finding.message).toContain('only a grid draws');
+    expect(finding.message).toContain(cost);
+    expect(finding.hint).toContain(wayOut);
+    // Control: the lookup itself is a field of the listed object.
+    expect(judge(drawn(type, { [type]: { [key]: ['amount', 'account'] } }))).toEqual([]);
+  });
+
+  it.each([
+    ['kanban', 'titleField', "titled by the record's own name"],
+    ['gallery', 'titleField', "titled by the record's own name"],
+    ['gallery', 'coverField', 'shows no cover'],
+    ['tree', 'labelField', 'empty label'],
+    ['calendar', 'titleField', "titled by the record's own name"],
+    ['timeline', 'titleField', 'shows no title'],
+    ['map', 'titleField', "titled by the record's own name"],
+    ['map', 'descriptionField', 'shows no description'],
+  ])('`%s.%s`: warned', (type, key, cost) => {
+    const finding = only(drawn(type, { [type]: { [key]: 'account.industry' } }));
+    expect(finding).toMatchObject({ rule: LIST_VIEW_FIELD_DOTTED, severity: 'warning', path: `views[0].list.${type}.${key}` });
+    expect(finding.message).toContain(cost);
+    expect(judge(drawn(type, { [type]: { [key]: 'title' } }))).toEqual([]);
+  });
+
+  it('a gantt walks a path at its title and tooltip: not warned', () => {
+    expect(judge(drawn('gantt', { gantt: { titleField: 'account.name', tooltipFields: ['account.industry'] } }))).toEqual([]);
+  });
+
+  it.each(['kanban', 'gallery', 'tree', 'calendar', 'timeline', 'gantt', 'map'])(
+    '`columns` of a %s no reader can open as a grid: warned, in either spelling',
+    (type) => {
+      for (const [column, path] of [['account.industry', 'columns[1]'], [{ field: 'account.industry' }, 'columns[1].field']] as const) {
+        const finding = only({ type, columns: ['title', column] });
+        expect(finding).toMatchObject({ rule: LIST_VIEW_FIELD_DOTTED, severity: 'warning', path: `views[0].list.${path}` });
+        expect(finding.message).toContain(`this ${type} view shows nothing for it`);
+        expect(finding.hint).toContain('`appearance.allowedVisualizations`');
+      }
+      // Two layouts, neither of them a grid.
+      only({ type, columns: ['account.industry'], appearance: { allowedVisualizations: [type, 'chart'] } });
+    },
+  );
+
+  it('the way out at `columns` names the lookup only where the layout draws the list', () => {
+    expect(only({ type: 'kanban', columns: ['account.industry'], kanban: { groupByField: 'account', columns: [] } }).hint).toContain('Name "account" itself');
+    expect(only({ type: 'kanban', columns: ['account.industry'], kanban: { groupByField: 'account', columns: ['amount'] } }).hint).toContain('Remove the column');
+    expect(only({ type: 'gallery', columns: ['account.industry'] }).hint).toContain('Remove the column');
+  });
+
+  it('`columns` a grid of the same view draws: not warned', () => {
+    const columns = ['title', { field: 'account.industry' }];
+    expect(judge({ type: 'grid', columns })).toEqual([]);
+    expect(judge({ type: undefined, columns })).toEqual([]);
+    for (const type of ['kanban', 'gallery', 'calendar']) {
+      expect(judge({ type, columns, appearance: { allowedVisualizations: [type, 'grid'] } })).toEqual([]);
+    }
+    // The card list of the same view is the card's alone, so it still is.
+    const switched = { type: 'kanban', columns, appearance: { allowedVisualizations: ['kanban', 'grid'] } };
+    expect(only({ ...switched, kanban: { columns: ['account.industry'] } }).path).toBe('views[0].list.kanban.columns[0]');
+  });
+
+  it('one finding per name', () => {
+    // Refused as a column, or for a key it carries: the error alone.
+    expect(only({ type: 'kanban', columns: ['partners.name'] }).severity).toBe('error');
+    expect(only({ type: 'kanban', columns: [{ field: 'account.industry', sortable: true }] })).toMatchObject({
+      severity: 'error',
+      path: 'views[0].list.columns[0].sortable',
+    });
+    // A head that resolves to nothing: the unknown-field verdict alone.
+    expect(only({ type: 'kanban', kanban: { columns: ['acount.industry'] } }).rule).toBe(LIST_VIEW_FIELD_UNKNOWN);
+    // Named on the card and in the view's own list: told at the card.
+    expect(only({ type: 'kanban', columns: ['account.industry'], kanban: { columns: ['account.industry'] } }).path).toBe('views[0].list.kanban.columns[0]');
+    // A refusal at `columns[1]` does not silence `columns[10]`.
+    const columns = ['title', 'partners.name', ...Array.from({ length: 8 }, () => 'amount'), 'account.industry'];
+    expect(judge({ type: 'kanban', columns }).map((f) => [f.path, f.severity])).toEqual([
+      ['views[0].list.columns[1]', 'error'],
+      ['views[0].list.columns[10]', 'warning'],
+    ]);
+  });
+
+  it('a field declared under the whole dotted name is a field: not warned', () => {
+    const objects = [{ name: 'crm_deal', fields: { account: { type: 'text' }, 'account.industry': { type: 'text' } } }];
+    const list = listView({ type: 'gallery', columns: ['account'], gallery: { visibleFields: ['account.industry'] } });
+    expect(validateListViewFieldRefs({ objects, views: [{ name: 'crm_deal', object: 'crm_deal', list }] })).toEqual([]);
+  });
+
+  it('no door refuses it: `os validate`, `os build` and the save door answer a warning', () => {
+    const view = { type: 'kanban', columns: ['title', 'account.industry'], kanban: { groupByField: 'account', columns: ['account.score'] } };
+    const stack = stackOf(view);
+    for (const command of ['validate', 'build'] as const) {
+      const { errors, advisories } = splitBySeverity(runAuthoringRules(command, { normalized: stack }));
+      expect(errors.filter((e) => e.rule === LIST_VIEW_FIELD_DOTTED)).toEqual([]);
+      expect(advisories.filter((e) => e.rule === LIST_VIEW_FIELD_DOTTED)).toHaveLength(2);
+    }
+    const item = { name: 'crm_deal.board', object: 'crm_deal', viewKind: 'list', config: listView(view) };
+    const saved = runRuntimeAuthoringRules({ type: 'view', item, context: { objects: OBJECTS } });
+    expect(saved.errors).toEqual([]);
+    expect(saved.advisories.filter((e) => e.rule === LIST_VIEW_FIELD_DOTTED)).toHaveLength(2);
+  });
+});
+
 it('[#43828] `os explain list-view-field-dotted` states the form, its limits and the platform version it needs', () => {
   const text = explainRule(LIST_VIEW_FIELD_DOTTED)!.paragraphs.join('\n');
   for (const fact of ['`<lookup>.<field>`', '`sys_user`', 'two hops', '`sortable: true`', '`summary`', '`link: true`', '`engines`']) {

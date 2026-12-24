@@ -139,6 +139,7 @@ const en = {
       validateHint: 'Check every row against the server before importing.',
       validatePassed: 'All {{ok}} rows are valid.',
       validateFailed: '{{ok}} valid, {{errors}} with errors.',
+      validateAppMayFill: 'Your app may fill these blank fields when the rows are saved: {{fields}}. A row where one stays blank is not imported.',
       errorRowPrefix: 'Row {{row}}: ',
       referenceNotFound: 'No matching record for "{{value}}"',
       referenceAmbiguous: '"{{value}}" matches more than one record — use a unique value or the record id',

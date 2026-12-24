@@ -112,7 +112,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Paquets",
-        help: "Les packages qui déclaraient ces instances lors de la dernière définition de cette référence, séparés par des virgules. À titre d’information."
+        help: "Les paquets qui déclaraient ces instances lors de la dernière définition de cette référence, séparés par des virgules. À titre d’information."
       },
       status: {
         label: "Statut",
@@ -176,6 +176,186 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       value: {
         label: "Valeur",
         help: "Les identifiants, chiffrés au repos par le fournisseur de chiffrement de l’hôte et masqués à chaque lecture. Déchiffrés uniquement sur le serveur, pour vérifier un webhook reçu ou signer la requête d’un nœud HTTP."
+      },
+      created_at: {
+        label: "Créé le"
+      }
+    }
+  },
+  sys_automation_run: {
+    label: "Exécution d’automatisation",
+    pluralLabel: "Exécutions d’automatisation",
+    description: "Exécutions d’automatisation en pause qui attendent leur reprise, et historique récent des exécutions finies.",
+    fields: {
+      id: {
+        label: "ID de l’exécution"
+      },
+      display_title: {
+        label: "Titre",
+        help: "Titre de l’enregistrement : le flux et, s’il est connu, son nœud. Calculé à la lecture."
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "L’organisation de l’enregistrement qui a déclenché cette exécution. Sans enregistrement déclencheur, celle dans laquelle l’exécution a été lancée ; vide s’il n’y en a pas non plus."
+      },
+      flow_name: {
+        label: "Flux"
+      },
+      flow_package: {
+        label: "Application du flux",
+        help: "L’application d’où provient le flux. Renseignée par la plateforme ; vide pour les flux créés ici."
+      },
+      flow_version: {
+        label: "Version du flux"
+      },
+      flow_checksum: {
+        label: "Somme de contrôle du flux",
+        help: "Somme de contrôle de la définition du flux au début de l’exécution. Une exécution en pause reprend avec cette définition, même si le flux a été republié depuis. Vide pour les exécutions antérieures à l’ajout des sommes de contrôle."
+      },
+      node_id: {
+        label: "Nœud",
+        help: "Pour une exécution en pause, le nœud où elle s’est arrêtée ; pour une exécution finie, le dernier nœud atteint. Si l’exécution a échoué après sa reprise, le nœud de la pause est conservé pour permettre une restauration. Le dernier nœud atteint est alors la dernière entrée de « Étapes », et la cause se trouve dans « Erreur »."
+      },
+      node_type: {
+        label: "Type de nœud",
+        help: "Le type du nœud où l’exécution s’est mise en pause, par exemple approbation, écran ou attente. Il détermine qui peut la reprendre : une pause d’approbation ne reprend que par l’approbation. Vide pour une exécution finie, sauf si elle a échoué après sa reprise et peut être restaurée. Vide aussi pour les anciens enregistrements."
+      },
+      status: {
+        label: "Statut",
+        help: "Une exécution « En pause » attend et peut reprendre. « Terminée », « Échec », « Annulée », « Délai dépassé », « Refusée » et « Manquée » désignent des exécutions finies, conservées comme historique. « Refusée » : le flux s’est déroulé normalement et a répondu non. Ce n’est pas un échec ; la raison est dans « Message de refus ». « Manquée » : une exécution planifiée était prévue alors que l’environnement ne tournait pas. Elle est enregistrée après coup et n’est jamais lancée : « Commencée le » est l’heure prévue, « Finie le » celle où elle a été découverte.",
+        options: {
+          running: "En cours",
+          paused: "En pause",
+          completed: "Terminée",
+          failed: "Échec",
+          cancelled: "Annulée",
+          timed_out: "Délai dépassé",
+          refused: "Refusée",
+          missed: "Manquée"
+        }
+      },
+      correlation: {
+        label: "Clé de corrélation",
+        help: "La clé fournie par le nœud en pause, par exemple l’ID de la demande d’approbation."
+      },
+      user_id: {
+        label: "Utilisateur",
+        help: "L’identifiant de l’utilisateur qui a déclenché l’exécution."
+      },
+      trigger_type: {
+        label: "Déclencheur",
+        help: "L’événement qui a déclenché l’exécution, par exemple `record-after-update` (après la modification d’un enregistrement), `schedule` (planification), `api`, `time_relative` (date d’un enregistrement) ou `manual` (à la main). Vide pour les anciens enregistrements, où le déclencheur n’était pas encore noté. Cela ne veut pas dire qu’il n’y en avait pas."
+      },
+      trigger_object: {
+        label: "Objet déclencheur",
+        help: "L’objet de l’enregistrement qui a déclenché l’exécution. Vide quand aucun enregistrement n’est en cause, par exemple pour une planification."
+      },
+      trigger_record_id: {
+        label: "Enregistrement déclencheur",
+        help: "L’ID de l’enregistrement qui a déclenché l’exécution. Permet de remonter à la cause. Vide pour les exécutions sans enregistrement et pour les anciens enregistrements."
+      },
+      trigger_origin: {
+        label: "Origine du déclencheur",
+        help: "`guest` quand un invité est à l’origine de l’exécution : il a envoyé un formulaire public ou écrit un enregistrement par un accès sans connexion. Vide pour toute autre exécution et pour les anciens enregistrements."
+      },
+      variables_json: {
+        label: "Variables",
+        help: "Les valeurs des variables du flux au moment de la pause, en JSON. Parmi les exécutions finies, seules celles qui ont échoué après leur reprise les conservent, pour permettre une restauration. Si elles étaient trop volumineuses pour être stockées, seule une note le signale ici. Elles sont effacées une fois l’exécution restaurée et finie : un champ vide ne veut donc pas dire que l’exécution n’a jamais été en pause."
+      },
+      steps_json: {
+        label: "Étapes",
+        help: "Le journal des étapes, en JSON. Pour une exécution en pause, les étapes exécutées jusqu’ici ; pour une exécution finie, le journal de chaque nœud, de longueur limitée."
+      },
+      context_json: {
+        label: "Contexte",
+        help: "Le contexte dans lequel l’exécution a été déclenchée, en JSON."
+      },
+      screen_json: {
+        label: "Écran",
+        help: "L’écran dont l’exécution attend la saisie, en JSON."
+      },
+      started_at: {
+        label: "Commencée le"
+      },
+      start_time: {
+        label: "Heure de début (temps Unix en ms)",
+        help: "Le début de l’exécution en temps Unix, en millisecondes. Sert à calculer la durée à la reprise."
+      },
+      active_ms: {
+        label: "Temps d’exécution avant la pause (ms)",
+        help: "Pour une exécution en pause, le nombre de millisecondes réellement passées à s’exécuter, sans les pauses précédentes. Sert à calculer le « Temps d’attente » à la reprise. Conservé si l’exécution a échoué après sa reprise, pour permettre une restauration. Vide sinon, et pour les anciens enregistrements."
+      },
+      finished_at: {
+        label: "Finie le",
+        help: "Date de fin de l’exécution. Vide tant qu’elle est en cours ou en pause."
+      },
+      duration_ms: {
+        label: "Durée (ms)",
+        help: "Le temps total d’une exécution finie, du début à la fin."
+      },
+      wait_ms: {
+        label: "Temps d’attente (ms)",
+        help: "La part de la « Durée » passée en pause, par exemple sur un écran, une approbation ou un nœud d’attente, toutes pauses additionnées. « Durée » moins « Temps d’attente » donne le temps d’exécution réel. 0 pour une exécution sans pause. Vide pour les anciens enregistrements, ce qui ne veut pas dire 0."
+      },
+      error: {
+        label: "Erreur",
+        help: "La raison de l’échec, pour que l’auteur du flux puisse corriger le problème."
+      },
+      refusal_message: {
+        label: "Message de refus",
+        help: "Le message d’une exécution « Refusée » : celui du nœud de fin, avec les valeurs des variables à ce moment-là. Vide pour tout autre statut. La raison d’un échec est dans « Erreur »."
+      },
+      selected_count: {
+        label: "Enregistrements lus",
+        help: "Le nombre d’enregistrements lus par les nœuds de données de l’exécution. Vide pour les anciens enregistrements, ce qui ne veut pas dire 0."
+      },
+      acted_count: {
+        label: "Enregistrements traités",
+        help: "Le nombre d’enregistrements créés, modifiés et supprimés, plus les notifications remises. Si des enregistrements ont été lus alors que ce nombre et « Actions non comptables » valent tous deux 0, il y a peut-être un problème. Il se peut aussi que tout ait déjà été traité. Le « Résumé de l’exécution » permet de trancher : si le saut est normal, la recherche dont dépend la condition a été exécutée et a lu des enregistrements ; si la condition est en défaut, elle n’a pas été exécutée ou n’a rien lu."
+      },
+      skipped_count: {
+        label: "Sauts dus à une condition",
+        help: "Le nombre de fois où un nœud n’a pas été exécuté parce qu’une condition n’était pas remplie, compté à chaque itération d’une boucle. Beaucoup de sauts sans aucune écriture : vérifiez d’abord la condition. Le « Résumé de l’exécution » indique quelle liaison a été sautée et combien de fois."
+      },
+      unmeasured_count: {
+        label: "Actions non comptables",
+        help: "Le nombre d’actions dont la plateforme ne peut pas compter l’effet : actions de connecteur, appels HTTP d’écriture restés sans réponse, notifications en attente d’envoi. Au-dessus de 0, « Enregistrements traités » est incomplet et ne doit pas se lire comme 0. Vide pour les anciens enregistrements."
+      },
+      summary_json: {
+        label: "Résumé de l’exécution",
+        help: "Le bilan en JSON : pour chaque nœud, son statut, ses exécutions, ses échecs et les enregistrements lus et traités ; puis les conditions qui ont provoqué des sauts, avec leur nombre, et les totaux de l’exécution. Le nombre d’exécutions de nœud en échec (`failed`) ne figure qu’ici, et une exécution terminée peut en avoir. S’il est absent, il n’a pas été compté ; ce n’est pas 0. Les nombres restent exacts même quand « Étapes » a été abrégé."
+      },
+      created_at: {
+        label: "Créé le"
+      },
+      updated_at: {
+        label: "Mis à jour le"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Déclenchement de flux",
+    pluralLabel: "Déclenchements de flux",
+    description: "Garde la trace des déclenchements qui ont déjà lancé un flux, pour éviter de l’exécuter deux fois. Un flux lié à la date d’un enregistrement a une ligne par flux, enregistrement et période ; un flux planifié, une ligne par flux et échéance. Une nouvelle recherche, un redémarrage ou une relance manuelle ne relance pas le flux pour une période déjà traitée.",
+    fields: {
+      id: {
+        label: "Clé de déclenchement"
+      },
+      dispatched_at: {
+        label: "Déclenché le",
+        help: "Date à laquelle le déclenchement a été noté, juste avant le lancement du flux."
+      },
+      outcome: {
+        label: "Résultat",
+        help: "Uniquement pour les flux planifiés. « Réussi » : le flux s’est exécuté, et cette période n’est relancée que si on la force. « Échec » : le flux a rencontré une erreur, et une relance l’exécute à nouveau. Un échec ultérieur ne remplace pas « Réussi ». Vide signifie non traité : aucun résultat reçu, ligne antérieure à l’ajout de ce champ, ou flux lié à la date d’un enregistrement, qui n’a jamais de résultat.",
+        options: {
+          succeeded: "Réussi",
+          failed: "Échec"
+        }
+      },
+      settled_at: {
+        label: "Résultat noté le",
+        help: "Date à laquelle le résultat a été noté, juste après le retour du flux lancé. Vide tant que « Résultat » est vide."
       },
       created_at: {
         label: "Créé le"

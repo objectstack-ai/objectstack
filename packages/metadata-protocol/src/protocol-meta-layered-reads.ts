@@ -59,6 +59,7 @@ import {
     resolveBundleMemberSelector,
 } from './protocol-bundle-members.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import {
     admitExactQualifier,
     declinedCopyReplaced,
@@ -299,7 +300,9 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         ? undefined
         : await declaredMemberOverrideAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member))
             ?? await rowHeldBaseAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
-    const draftPackageId = request.packageId;
+    // [#43523] …nor does the environment's customization of the served holder's
+    // item (`kind: 'environment'`): the draft layer stays at that holder.
+    const draftPackageId = request.packageId ?? (judged?.kind === 'environment' ? judged.holder : undefined);
     const callerPackageId = servedAddress === undefined ? request.packageId : undefined;
     if (declaredOverrideAt !== undefined) request = { ...request, packageId: declaredOverrideAt };
     // [#26699] Ruling 6116165299 (Q2 i), extended to this read by the
@@ -584,7 +587,11 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 name: request.name,
                 ...(request.packageId ? { packageId: request.packageId } : {}),
                 ...memberOption(member),
-            }, 'active');
+            }, 'active', request.packageId
+                ? undefined
+                // [#43523] …at the row a save naming no package writes, as the
+                // plain read's ({@link packagelessSaveBinding}).
+                : packagelessSaveBinding(host, request.type, request.name, member, await host.packagelessAddress(pluralToSingular(request.type), request.name, member)));
         } catch (error) {
             // [#5707] The overlay read's rule: an unprovisioned store holds
             // no active row (`null` is then the truth); any other failure is

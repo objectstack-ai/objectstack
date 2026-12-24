@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
 import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -76,7 +76,8 @@ import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
-import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
+import { declaresAllRecords, externalGrantPatch, grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
+import { delegatedSharingReadFilter } from './security-plugin-read-filter.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
@@ -415,8 +416,25 @@ async function explainForCallerSettledOnce(
       : false;
     return { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
   };
-  const withWriteScope = async (o: string, c: any): Promise<any> =>
-    actsOnBehalfOf(c) ? c : { ...c, __writeScope: await this.resolveWriteScopeForSharing(o, c) };
+  // Step 2.6's other stamp on a by-id write: on an object without an owner, what
+  // `holder` holds that opens a record to an external member. `depths` are the
+  // write's own depths ({@link declaresAllRecords}).
+  const rowRuleStamp = async (
+    o: string, c: any, op: 'update' | 'delete', holder: any, depths: ReadonlyArray<RecordDepth | undefined>,
+  ): Promise<Record<string, unknown>> => {
+    const meta = await this.getObjectSecurityMeta(o);
+    if (!isExternalAudienceContext(c) || !meta.unownedBusinessObject) return {};
+    const sets = await this.resolvePermissionSetsForContext(holder);
+    return externalGrantPatch(
+      c, o, 'write', (rlsOp) => this.collectRLSPolicies(sets, o, rlsOp, (holder?.positions ?? []) as string[], holder), op,
+      declaresAllRecords(meta, this.permissionEvaluator, 'write', o, sets, depths),
+    );
+  };
+  const withWriteScope = async (o: string, c: any, op: 'update' | 'delete'): Promise<any> => {
+    if (actsOnBehalfOf(c)) return c;
+    const depth = await this.resolveWriteScopeForSharing(o, c);
+    return { ...c, __writeScope: depth, ...(await rowRuleStamp(o, c, op, c, [depth])) };
+  };
   /**
    * [#24646 / ADR-0090 D10] The two contexts the by-id write path hands
    * plugin-sharing's per-record gate for an on-behalf-of principal, built as
@@ -436,7 +454,7 @@ async function explainForCallerSettledOnce(
    * the organization the write runs in, on a walled posture: the prologue
    * refuses it there ({@link delegatedOrganizationRefusal}).
    */
-  const delegatedWriteContexts = async (o: string, c: any): Promise<{ agent: any; delegator: any } | null> => {
+  const delegatedWriteContexts = async (o: string, c: any, op: 'update' | 'delete'): Promise<{ agent: any; delegator: any } | null> => {
     const del = await resolveDelegatorContext(this.ql, c);
     if (del.kind !== 'resolved') return null;
     if (delegatedOrganizationRefusal(c, del.context, this.tenancyPosture) !== undefined) return null;
@@ -447,10 +465,12 @@ async function explainForCallerSettledOnce(
     ]);
     const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
     const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
+    const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
     const agent = {
       ...c,
-      __writeScope: { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope } satisfies RecordDepth,
+      __writeScope: agentDepth,
       __delegatorWriteScope: delegatorDepth,
+      ...(await rowRuleStamp(o, c, op, del.context, [agentDepth, delegatorDepth])),
     };
     return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorDepth } };
   };
@@ -461,10 +481,10 @@ async function explainForCallerSettledOnce(
    * admits, as the delegator — the sharing middleware's two calls, in its
    * order ({@link delegatedWriteContexts}).
    */
-  const delegatedWriteGate = (gate: (o: string, rid: string, c: any) => Promise<boolean>) =>
+  const delegatedWriteGate = (op: 'update' | 'delete', gate: (o: string, rid: string, c: any) => Promise<boolean>) =>
     async (o: string, rid: string, c: any): Promise<boolean> => {
-      if (!actsOnBehalfOf(c)) return gate(o, rid, await withWriteScope(o, c));
-      const legs = await delegatedWriteContexts(o, c);
+      if (!actsOnBehalfOf(c)) return gate(o, rid, await withWriteScope(o, c, op));
+      const legs = await delegatedWriteContexts(o, c, op);
       if (!legs) return false;
       if (!(await gate(o, rid, legs.agent))) return false;
       return gate(o, rid, legs.delegator);
@@ -477,6 +497,20 @@ async function explainForCallerSettledOnce(
   // direction).
   const readFilterWithReadScope = (o: string, c: any): Promise<unknown | null> =>
     this.resolveSharingReadFilter(o, { ...c, __readScope: undefined });
+  // An agent acting for an external member, on an object without an owner: the
+  // read door's own two calls, whose stamps the bare delegated context lacks.
+  // `null` hands every other delegated read back to the call below it.
+  const delegatedUnownedReadFilter = async (o: string, c: any): Promise<{ filter: unknown | null } | null> => {
+    if (!isExternalAudienceContext(c) || !(await this.getObjectSecurityMeta(o)).unownedBusinessObject) return null;
+    const del = await resolveDelegatorContext(this.ql, c);
+    if (del.kind !== 'resolved') return null;
+    if (delegatedOrganizationRefusal(c, del.context, this.tenancyPosture) !== undefined) return { filter: { id: '__deny_all__' } };
+    const [sets, delegatorSets] = await Promise.all([
+      this.resolvePermissionSetsForContext(c),
+      this.resolvePermissionSetsForContext(del.context),
+    ]);
+    return { filter: await delegatedSharingReadFilter.call(this, o, { sets, context: c }, { sets: delegatorSets, context: del.context }) };
+  };
 
   /**
    * [#29112] The engine's deps for one explanation: of the record `rid`, or
@@ -576,8 +610,11 @@ async function explainForCallerSettledOnce(
       },
       ...(sharing && typeof sharing.buildReadFilter === 'function'
         ? {
-            sharingReadFilter: (o: string, c: any) =>
-              actsOnBehalfOf(c) ? sharing.buildReadFilter(o, c) : readFilterWithReadScope(o, c),
+            sharingReadFilter: async (o: string, c: any) => {
+              if (!actsOnBehalfOf(c)) return readFilterWithReadScope(o, c);
+              const unowned = await delegatedUnownedReadFilter(o, c);
+              return unowned ? unowned.filter : sharing.buildReadFilter(o, c);
+            },
           }
         : {}),
       // [ADR-0155 D4, Q2 as ruled] A share-grant leaf in that filter, resolved
@@ -657,12 +694,12 @@ async function explainForCallerSettledOnce(
         ? { listApprovalReadGrants: (o: string, rid: string, c: any) => sharing.listApprovalReadGrants(o, rid, c) }
         : {}),
       ...(sharing && typeof sharing.canEdit === 'function'
-        ? { canEditRecord: delegatedWriteGate((o, rid, c) => sharing.canEdit(o, rid, c)) }
+        ? { canEditRecord: delegatedWriteGate('update', (o, rid, c) => sharing.canEdit(o, rid, c)) }
         : {}),
       // [ADR-0111 D3] The narrower delete gate — an edit share opens update
       // but not delete, so a delete explanation must consult this.
       ...(sharing && typeof sharing.canDelete === 'function'
-        ? { canDeleteRecord: delegatedWriteGate((o, rid, c) => sharing.canDelete(o, rid, c)) }
+        ? { canDeleteRecord: delegatedWriteGate('delete', (o, rid, c) => sharing.canDelete(o, rid, c)) }
         : {}),
       // [#5493 / ADR-0105 D3] The by-id write gate's deferral, asked through
       // the sharing service's own probe, the member its middleware asks
@@ -675,8 +712,8 @@ async function explainForCallerSettledOnce(
       ...(sharing && typeof sharing.probeAuthoredRowWrite === 'function'
         ? {
             probeAuthoredRowWrite: async (o: string, rid: string, op: AuthoredRowWriteOperation, c: any) => {
-              if (!actsOnBehalfOf(c)) return sharing.probeAuthoredRowWrite(o, rid, op, await withWriteScope(o, c));
-              const legs = await delegatedWriteContexts(o, c);
+              if (!actsOnBehalfOf(c)) return sharing.probeAuthoredRowWrite(o, rid, op, await withWriteScope(o, c, op));
+              const legs = await delegatedWriteContexts(o, c, op);
               return legs ? sharing.probeAuthoredRowWrite(o, rid, op, legs.agent) : 'abstain';
             },
           }

@@ -159,6 +159,7 @@ import { createRequire } from 'node:module';
 // eagerly would drag ajv onto the boot path through the back door.
 import type { Options as AjvOptions } from 'ajv';
 import { objectExtensionsByTarget, recordsOf } from './object-graph.js';
+import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
 export type RuleCompilabilitySeverity = 'error';
 
@@ -443,7 +444,7 @@ export function walkObjectValidationRules(stack: unknown): WalkedValidationRule[
   const walked: WalkedValidationRule[] = [];
   if (!isRec(stack)) return walked;
 
-  for (const obj of recordsOf(stack.objects)) {
+  for (const obj of recordsOf(subjectCollection(stack, 'objects'))) {
     const objectName = typeof obj.name === 'string' ? obj.name : '(unnamed object)';
     // `validations` is the key `ObjectSchema` declares; `validationRules` is a
     // rejected alias of it (#5096) — see the `### The keys read` note above.
@@ -470,7 +471,7 @@ export function walkObjectValidationRules(stack: unknown): WalkedValidationRule[
   // no field of the target to judge. Destructured, so the #5096 receiver scan
   // sees no new receiver: the fold hands back `ObjectExtensionSchema`'s
   // `validations` as records, read through `recordsOf` there.
-  for (const [target, entries] of objectExtensionsByTarget(stack)) {
+  for (const [target, entries] of objectExtensionsByTarget(subjectExtensions(stack))) {
     for (const { path: entryPath, validations: rules } of entries) {
       for (const authored of rules) {
         for (const { rule, label, path } of flattenRules(authored, '', '')) {

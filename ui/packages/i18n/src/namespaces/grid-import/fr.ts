@@ -68,6 +68,7 @@ const fr = {
       validateHint: "Vérifier chaque ligne auprès du serveur avant l'import.",
       validatePassed: "Les {{ok}} lignes sont toutes valides.",
       validateFailed: "{{ok}} valides, {{errors}} en erreur.",
+      validateAppMayFill: "L'application peut remplir ces champs vides à l'enregistrement : {{fields}}. Une ligne où l'un d'eux reste vide n'est pas importée.",
       errorRowPrefix: "Ligne {{row}} : ",
       referenceNotFound: "Aucun enregistrement correspondant à « {{value}} »",
       referenceAmbiguous: "« {{value}} » correspond à plusieurs enregistrements — utilisez une valeur unique ou l'identifiant de l'enregistrement",

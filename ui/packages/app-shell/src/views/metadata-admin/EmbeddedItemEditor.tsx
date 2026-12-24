@@ -303,15 +303,15 @@ export function EmbeddedItemEditor({
         />
         {error && (
           <div className="whitespace-pre-line text-sm text-destructive border border-destructive/30 rounded p-2 bg-destructive/5">
-            <AlertTriangle className="h-4 w-4 inline mr-1" /> {error}
+            <AlertTriangle className="h-4 w-4 inline me-1" /> {error}
           </div>
         )}
         <div className="flex justify-end">
           <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 me-1 animate-spin" />
             ) : (
-              <Save className="h-4 w-4 mr-1" />
+              <Save className="h-4 w-4 me-1" />
             )}
             {tFormat('engine.embedded.saveIntoParent', locale, { parentType: 'parent' })}
           </Button>
@@ -381,9 +381,9 @@ export function EmbeddedItemEditor({
       <div className="flex justify-end gap-2 pt-2 border-t">
         <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {tFormat('engine.embedded.saveIntoParent', locale, { parentType })}
         </Button>

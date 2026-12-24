@@ -168,7 +168,7 @@ const bodyOf = (type: string, label: string): Row => ({ ...((getMetadataCreateSe
  * Every type an administrator can write at runtime, derived from the type
  * registry, less two whose published row only their own Setup door removes
  * (refused `400` here, as before). The types left out are code-only
- * (`field`, `job` and others): no door stores a row of one.
+ * (`field` and others): no door stores a row of one.
  */
 const TYPES: readonly string[] = (DEFAULT_METADATA_TYPE_REGISTRY as ReadonlyArray<{ type: string; allowRuntimeCreate?: boolean; allowEnvironmentOverlay?: boolean }>)
   .filter((entry) => entry.allowRuntimeCreate === true || entry.allowEnvironmentOverlay === true)
