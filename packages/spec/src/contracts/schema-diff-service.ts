@@ -88,6 +88,15 @@ export interface IntrospectedColumn {
   defaultValue?: unknown;
   /** Whether this column is a primary key */
   primaryKey: boolean;
+  /**
+   * A DECIMAL column's declared digits, where the producer reads them apart
+   * from `type` (`numeric(12,2)` reports 12 and 2). Absent on every other
+   * column, on a decimal declared without them, and where `type` itself
+   * carries the parentheses.
+   */
+  numericPrecision?: number;
+  /** The decimal places of that declaration. */
+  numericScale?: number;
 }
 
 /**

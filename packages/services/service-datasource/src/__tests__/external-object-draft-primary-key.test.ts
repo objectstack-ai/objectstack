@@ -46,6 +46,7 @@
  * `src/` and are correct without a build.
  */
 
+import '@objectstack/driver-sql'; // its first load is paid here, not inside a clocked case
 import { describe, it, expect } from 'vitest';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
@@ -121,8 +122,10 @@ describe('direction 1 — the unauthorable key is ABSENT from the definition', (
       primaryKey: ['order_id'],
     });
 
+    // `amount` is `numeric(10,2)`: its digits are authorable field keys.
+    const digits = { amount: ['precision', 'scale'] } as Record<string, string[]>;
     for (const [name, record] of fieldRecords(draft)) {
-      expect(Object.keys(record), `field '${name}'`).toEqual(['type', 'label']);
+      expect(Object.keys(record), `field '${name}'`).toEqual(['type', 'label', ...(digits[name] ?? [])]);
     }
     // Spelled twice on purpose: the loop above forbids ANY extra key, this
     // line names the one the defect was about, so a regression reports it.

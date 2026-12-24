@@ -1066,6 +1066,11 @@ const pt = {
     readOnly: {
       short: "Somente leitura",
     },
+    synced: {
+      title: 'Sincronizado de outro sistema',
+      body: 'Uma sincronização grava estes registros, por isso aqui eles são somente leitura. Altere-os no sistema de origem; a próxima sincronização traz a alteração.',
+      note: 'Sincronizado de outro sistema, aqui somente leitura. Edite lá',
+    },
     systemWritable: {
       short: "Integrado · editável",
       title: "Definido pela plataforma, gravável pelo administrador",

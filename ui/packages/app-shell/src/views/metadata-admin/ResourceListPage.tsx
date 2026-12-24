@@ -1708,10 +1708,10 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               setCreateOpen(false);
               navigate(path);
             }}
-            onCreated={({ name, packageId }) => {
+            onCreated={({ name, packageId, tab }) => {
               setCreateOpen(false);
               refresh();
-              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}`);
+              navigate(`./${encodeURIComponent(name)}?package=${encodeURIComponent(packageId)}${tab ? `&tab=${tab}` : ''}`);
             }}
           />
         )}

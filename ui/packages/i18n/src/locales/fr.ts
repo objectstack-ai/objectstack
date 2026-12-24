@@ -1066,6 +1066,11 @@ const fr = {
     readOnly: {
       short: "Lecture seule",
     },
+    synced: {
+      title: 'Synchronisé depuis un autre système',
+      body: 'Une synchronisation écrit ces enregistrements, ils sont donc en lecture seule ici. Modifiez-les dans le système source ; la prochaine synchronisation reprendra la modification.',
+      note: 'Synchronisé d’un autre système, lecture seule ici. À modifier là-bas',
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
