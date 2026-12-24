@@ -150,7 +150,7 @@ table does not have, both are refused with the same two codes and the reason
 remote column.
 
 The object's **own** `datasource` must name a datasource declared
-`schemaMode: 'external'` or `'validate-only'` (ADR-0015 §4.2). An `external` binding on
+`schemaMode: 'external'` or `'validate-only'`. An `external` binding on
 `'default'` (also the value when `datasource` is omitted) is refused by `ObjectSchema.create()`,
 which sees only the object. A binding on either `'default'` or a `managed` datasource is refused
 by `defineStack` and `composeStacks` (for a datasource the stack, or another input of the
@@ -162,9 +162,9 @@ remove `external` from the objects before making it managed.
 
 <Callout type="warn">
 **`field.columnName` no longer exists.** It was removed from `FieldSchema` in the
-16.x line (#2377, ADR-0049) — the SQL driver always used the field key as the
+16.x line — the SQL driver always used the field key as the
 physical column, so a custom column name was silently ignored — and the
-ADR-0062 D7 lint that rejected it on external objects was removed with it.
+lint that rejected it on external objects was removed with it.
 `external.columnMap` (`remoteColumn → localField`) is the single, authoritative
 column mapping for a federated object.
 </Callout>
@@ -222,8 +222,8 @@ it holds, as at the `/meta` doors ([tenancy modes](/docs/deployment/tenancy-mode
 An object that binds explicitly via `datasource: '…'` has **no fallback** — it
 never falls through to the `default` driver, so an unconnected datasource means
 every read and write of that object fails. The boot therefore **refuses to start**
-when a datasource in that position cannot be connected
-([#3758](https://github.com/objectstack-ai/objectstack/issues/3758)), rather than
+when a datasource in that position cannot be connected,
+rather than
 leaving a server that looks healthy and errors only on the affected pages:
 
 | Gate | Connect fails at boot |
@@ -263,8 +263,7 @@ declaring a datasource name the runtime already holds is refused `409`.
 ### Seeing the state of a datasource
 
 Every connect attempt's verdict is retained, so a datasource that is down no
-longer has to be diagnosed by restarting the server and re-reading boot logs
-([#3827](https://github.com/objectstack-ai/objectstack/issues/3827)).
+longer has to be diagnosed by restarting the server and re-reading boot logs.
 
 **Setup → Integrations & Developer → Datasources** and `GET /api/v1/datasources` report a
 `status` per datasource:
@@ -289,7 +288,7 @@ pull an otherwise-working replica out of the load balancer.
 
 An object bound to a datasource with no live driver fails with
 `ERR_DATASOURCE_UNAVAILABLE` (HTTP **503**), and the message says which situation
-it is ([#3828](https://github.com/objectstack-ai/objectstack/issues/3828)):
+it is:
 refused by policy, or a connect that failed. A failed connect is recorded the
 same way whether it failed at startup under `OS_ALLOW_DRIVER_CONNECT_FAILURE`,
 at a package install or in Setup, so the message names no origin; it says a
@@ -427,7 +426,7 @@ An **API-backed** datasource, one served by a plugin driver such as the
 [OData driver](/docs/data-modeling/odata-datasources), has a second channel. When a
 [connector instance](/docs/automation/connectors#declaring-a-provider-bound-instance)
 already authorizes the vendor, name it in `external.connector` and the datasource
-borrows that instance's credential (ADR-0015 amendment D7). The credential is set once,
+borrows that instance's credential. The credential is set once,
 where the connector's own is set
 ([What `credentialRef` resolves through](/docs/automation/connectors#what-credentialref-resolves-through)),
 and it serves both the connector's flow actions and the datasource's records.
@@ -538,8 +537,7 @@ an `external` block whose `schemaMode` is `managed` — and
 A managed datasource has **no** platform read-only gate, deliberately: read-only
 for a database ObjectStack owns is a database account privilege (`GRANT SELECT`).
 See [Read-only: grant it at the database, not in metadata](/docs/data-modeling/drivers#read-only-grant-it-at-the-database-not-in-metadata)
-for why an application-layer flag is the wrong boundary
-([#4584](https://github.com/objectstack-ai/objectstack/issues/4584)).
+for why an application-layer flag is the wrong boundary.
 </Callout>
 
 ## 6. Analytics over external objects
@@ -773,4 +771,3 @@ default allows all connects (subject to the gating above).
   a plugin driver you write, for a remote that is not a database.
 - [Datasource reference](/docs/references/data/datasource) — every `defineDatasource` field.
 - The `examples/app-showcase` `showcase_external` datasource — a runnable end-to-end demo.
-- ADR-0015 (federation spec) and ADR-0062 (external-datasource runtime).
