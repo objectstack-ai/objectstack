@@ -1539,10 +1539,12 @@ const APPROVAL_OUTCOME_KEYS: Readonly<Record<keyof typeof APPROVAL_BRANCH_LABELS
  * the author's own label.
  */
 function approvalOutcomeWord(edge: FlowDesignerEdge, { sources, windows, locale }: ApprovalWords): string | undefined {
-  const keyword = typeof edge.label === 'string' ? edge.label.trim().toLowerCase() : '';
-  if (!Object.hasOwn(APPROVAL_OUTCOME_KEYS, keyword)) return undefined;
+  const label = typeof edge.label === 'string' ? edge.label.trim().toLowerCase() : '';
+  const keywords = Object.keys(APPROVAL_OUTCOME_KEYS) as Array<keyof typeof APPROVAL_OUTCOME_KEYS>;
+  const keyword = keywords.find((k) => k === label);
+  if (!keyword) return undefined;
   const from = keyword === APPROVAL_BRANCH_LABELS.resubmit ? windows : sources;
-  return from.has(edge.source) ? tr(APPROVAL_OUTCOME_KEYS[keyword as keyof typeof APPROVAL_OUTCOME_KEYS], locale) : undefined;
+  return from.has(edge.source) ? tr(APPROVAL_OUTCOME_KEYS[keyword], locale) : undefined;
 }
 
 /**
