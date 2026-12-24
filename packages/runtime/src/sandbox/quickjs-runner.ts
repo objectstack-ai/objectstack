@@ -850,6 +850,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       vm.setProp(ctxObj, 'timezone', tzH);
       tzH.dispose();
     }
+    if (typeof ctx.currency === 'string') {
+      const currencyH = vm.newString(ctx.currency);
+      vm.setProp(ctxObj, 'currency', currencyH);
+      currencyH.dispose();
+    }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
     }

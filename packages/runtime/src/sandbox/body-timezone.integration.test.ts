@@ -3,7 +3,8 @@
 /**
  * [#44366] A hook, an action and a job body read their organization's time zone
  * as `ctx.timezone`, so the day a body names is the day a formula's `today()`
- * names for a signed-in user of that organization.
+ * names for a signed-in user of that organization. [#45099] They read its
+ * default currency as `ctx.currency`, from the same resolution.
  *
  * Measured in composition: a real `ObjectQL` on a real SQLite driver, the real
  * `SettingsService` over it, the real body-runner factories and the real
@@ -89,6 +90,8 @@ describe('ctx.timezone in a hook, an action and a job body', () => {
   }
   const setZone = (timezone: string, organizationId: string): Promise<unknown> =>
     settings.set('localization', 'timezone', timezone, { tenantId: organizationId });
+  const setCurrency = (currency: string, organizationId: string): Promise<unknown> =>
+    settings.set('localization', 'currency', currency, { tenantId: organizationId });
 
   const options = () => ({
     ql: engine,
@@ -103,10 +106,10 @@ describe('ctx.timezone in a hook, an action and a job body', () => {
     bindHooksToEngine(engine, [{ ...hook, body: { language: 'js', source, capabilities: ['api.read'] } } as any], { packageId: 'zone' });
   };
 
-  /** The context a signed-in user of `organizationId` has: the zone is resolved with the request. */
+  /** The context a signed-in user of `organizationId` has: zone and currency are resolved with the request. */
   const signedIn = async (organizationId: string) => {
-    const { timezone } = await resolveLocalizationContext({ ql: engine, settings, organizationId, userId: 'u_1' });
-    return { userId: 'u_1', tenantId: organizationId, timezone };
+    const { timezone, locale, currency } = await resolveLocalizationContext({ ql: engine, settings, organizationId, userId: 'u_1' });
+    return { userId: 'u_1', tenantId: organizationId, timezone, locale, workspaceLocale: locale, currency };
   };
   /** `today()` as that user reads it in a formula field. */
   const formulaDay = async (organizationId: string): Promise<string> => {
@@ -117,16 +120,16 @@ describe('ctx.timezone in a hook, an action and a job body', () => {
 
   const fromHook = async (context: Record<string, unknown>): Promise<string> =>
     ((await engine.insert('zone_note', { seen: '' }, { context })) as any).seen;
-  const fromAction = (executionContext?: Record<string, unknown>): Promise<unknown> =>
+  const fromAction = (executionContext?: Record<string, unknown>, seen = SEEN): Promise<unknown> =>
     actionBodyRunnerFactory(runner, options())({
-      name: 'zone_action', type: 'script', body: { language: 'js', source: `return ${SEEN};`, capabilities: [] },
+      name: 'zone_action', type: 'script', body: { language: 'js', source: `return ${seen};`, capabilities: [] },
     })!({ params: {}, engine, executionContext });
-  const fromJob = async (organization?: string): Promise<unknown> => {
+  const fromJob = async (organization?: string, seen = SEEN): Promise<unknown> => {
     const lines: string[] = [];
     const logger = { info: (line: string) => lines.push(line), warn() {}, error() {}, debug() {} };
     const started = jobWorkersStarted();
     await jobBodyRunnerFactory(runner, { ...options(), logger })({
-      name: 'zone_job', organization, body: { language: 'js', source: `ctx.log.info('seen=' + ${SEEN});`, capabilities: ['log'] },
+      name: 'zone_job', organization, body: { language: 'js', source: `ctx.log.info('seen=' + ${seen});`, capabilities: ['log'] },
     })!({ jobId: 'run_1' });
     expect(jobWorkersStarted()).toBe(started + 1);
     return lines.map((line) => /seen=(.*)$/.exec(line)?.[1]).find(Boolean);
@@ -197,6 +200,77 @@ describe('ctx.timezone in a hook, an action and a job body', () => {
     expect(await fromHook({ isSystem: true, tenantId: ORG })).toBe(EAST);
     expect(await fromHook({ userId: 'u_1', tenantId: ORG, timezone: WEST })).toBe(WEST);
     expect(has).toEqual([true, true]);
+  });
+
+  describe('ctx.currency', () => {
+    const CURRENCY = 'String(ctx.currency)';
+    /** What a job body and an action body with no organization read, run as the system. A record always has one, so no hook. */
+    const nowhere = async (): Promise<unknown[]> => [await fromAction({ isSystem: true }, CURRENCY), await fromJob(undefined, CURRENCY)];
+    /** What a hook, an action and a job body of `organization` read, each run as the system. */
+    const everywhere = async (organization: string): Promise<unknown[]> => {
+      bindBody({ name: 'zone_hook', object: 'zone_note', events: ['beforeInsert'] }, `if (!ctx.input.seen) ctx.input.seen = ${CURRENCY};`);
+      const system = { isSystem: true, tenantId: organization };
+      return [await fromHook(system), await fromAction(system, CURRENCY), await fromJob(organization, CURRENCY)];
+    };
+    const all = (currency: string) => [currency, currency, currency];
+
+    it('is the one each organization set, and undefined where nobody set one', async () => {
+      expect(await everywhere(ORG)).toEqual(all('undefined'));
+      expect(await nowhere()).toEqual(['undefined', 'undefined']);
+      await setCurrency('CNY', ORG);
+      await setCurrency('EUR', OTHER_ORG);
+      expect(await everywhere(ORG)).toEqual(all('CNY'));
+      expect(await everywhere(OTHER_ORG)).toEqual(all('EUR'));
+    }, 60_000);
+
+    it('is the one the environment pins, with no setting stored and over a stored one', async () => {
+      useSettings({ OS_LOCALIZATION_CURRENCY: 'CHF' });
+      expect(await everywhere(ORG)).toEqual(all('CHF'));
+      expect(await nowhere()).toEqual(['CHF', 'CHF']);
+      useSettings({});
+      await setCurrency('CNY', ORG);
+      useSettings({ OS_LOCALIZATION_CURRENCY: 'CHF' });
+      expect(await everywhere(ORG)).toEqual(all('CHF'));
+    }, 60_000);
+
+    it('is the one the context names; a request that found none reads nothing again', async () => {
+      const hookAndAction = async (context: Record<string, unknown>) =>
+        [await fromHook(context), await fromAction({ ...context, isSystem: true }, CURRENCY)];
+      await everywhere(ORG); // binds the hook
+      const none = await signedIn(ORG);
+      const reads = vi.spyOn(settings, 'getMany');
+      expect(await hookAndAction(none)).toEqual(['undefined', 'undefined']);
+      expect(await hookAndAction({ ...none, currency: 'JPY' })).toEqual(['JPY', 'JPY']);
+      expect(reads).toHaveBeenCalledTimes(0);
+    }, 30_000);
+
+    it('is resolved for a context that names the zone alone, with one read, and the zone stays the context\'s', async () => {
+      await setCurrency('CNY', ORG);
+      await setZone(EAST, ORG);
+      const reads = vi.spyOn(settings, 'getMany');
+      const context = { userId: 'u_1', tenantId: ORG, timezone: WEST };
+      expect(await fromAction(context, `ctx.timezone + ' ' + ctx.currency`)).toBe(`${WEST} CNY`);
+      expect(await fromAction({ isSystem: true, tenantId: ORG }, `ctx.timezone + ' ' + ctx.currency`)).toBe(`${EAST} CNY`);
+      expect(reads).toHaveBeenCalledTimes(1);
+    }, 30_000);
+
+    it('is undefined for an anonymous write', async () => {
+      await everywhere(ORG); // binds the hook
+      await setCurrency('CNY', ORG);
+      expect(await fromHook({ tenantId: ORG })).toBe('undefined');
+    }, 30_000);
+
+    it('gives an in-process handler the same key', async () => {
+      const seen: unknown[] = [];
+      bindHooksToEngine(engine, [{
+        name: 'zone_handler', object: 'zone_note', events: ['beforeInsert'],
+        handler: async (ctx: any) => { seen.push('currency' in ctx, ctx.currency); },
+      } as any], { packageId: 'zone', wrapHandler: (handler: any, hook: any) => withInProcessHookTitle(handler, engine, hook, options()) } as any);
+      await fromHook({ isSystem: true, tenantId: ORG });
+      await setCurrency('CNY', ORG);
+      await fromHook({ isSystem: true, tenantId: ORG });
+      expect(seen).toEqual([false, undefined, true, 'CNY']);
+    }, 30_000);
   });
 
   describe('a hook on every object, which also fires on the settings the zone is read from', () => {
