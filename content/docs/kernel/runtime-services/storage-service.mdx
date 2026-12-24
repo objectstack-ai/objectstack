@@ -13,8 +13,7 @@ description: File/object storage contract for upload/download and presigned URL 
 
 ## Registry slot and its deprecated alias
 
-`storage` is the canonical registry slot (maintainer ruling, 2026-08-18, issue
-#9683): it is a member of `CoreServiceName`
+`storage` is the canonical registry slot: it is a member of `CoreServiceName`
 (`packages/spec/src/system/core-services.zod.ts`), `CORE_SERVICE_PROVIDER` maps
 it to `@objectstack/service-storage`, and it is the key the `/api/v1/discovery`
 document reports this service's availability under. The accessor spelling and

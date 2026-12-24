@@ -33,6 +33,7 @@ import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
 import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
+  canonicalizeSqlType,
   suggestFieldTypeForSqlType,
   isCompatible,
   ExternalCatalogSchema,
@@ -623,6 +624,41 @@ function navigationCandidates(table: IntrospectedTable): NavigationCandidate[] {
  * the object's own label uses, so a synced object's forms read as sentences.
  */
 type DraftField = { type: FieldType; label: string; reference?: string };
+
+/** The most decimal places a field's `scale` admits. */
+const MAX_FIELD_SCALE = 100;
+
+/**
+ * The digits a numeric column declares ({@link ObjectDraft.digits}): an integer has no decimal places, a decimal the ones it names. The producer
+ * reports them apart from the type or inside it (`decimal(12,2)`); a float, and a
+ * decimal reported with no digits, says nothing.
+ */
+function numberDigits(column: IntrospectedColumn, dialect: SqlDialect | undefined): NonNullable<ObjectDraft['digits']>[string] | undefined {
+  const canonical = canonicalizeSqlType(column.type, dialect);
+  if (canonical === 'integer' || canonical === 'bigint') return { scale: 0 };
+  if (canonical !== 'decimal') return undefined;
+  const spelled = /\(\s*(\d+)\s*,\s*(\d+)\s*\)/.exec(column.type);
+  const precision = column.numericPrecision ?? (spelled ? Number(spelled[1]) : undefined);
+  const scale = column.numericScale ?? (spelled ? Number(spelled[2]) : undefined);
+  if (precision === undefined || scale === undefined) return undefined;
+  // PostgreSQL admits a scale from -1000 to 1000 and Oracle up to 127, which a field cannot declare.
+  return scale < 0 || scale > MAX_FIELD_SCALE ? undefined : { precision, scale };
+}
+
+/**
+ * The dialects whose `smallint` and `int` hold 16 and 32 bits. SQLite's hold 64
+ * whatever they are called, and other databases' may; nothing is claimed for a
+ * dialect that is not named here.
+ */
+const SIZED_INTEGERS: ReadonlySet<SqlDialect> = new Set<SqlDialect>(['postgres', 'mysql', 'mssql']);
+
+/** A number no value of a 16- or 32-bit integer column is below. */
+function lowestInteger(column: IntrospectedColumn, dialect: SqlDialect | undefined): number | undefined {
+  if (dialect === undefined || !SIZED_INTEGERS.has(dialect)) return undefined;
+  const type = column.type.trim().toLowerCase();
+  if (/^(smallint|int2|smallserial)\b/.test(type)) return -(2 ** 15);
+  return /^(int|integer|int4|serial)\b/.test(type) ? -(2 ** 31) : undefined;
+}
 
 /**
  * The org-wide default every generated federated object declares.
@@ -1292,6 +1328,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // there is no authorable field key to put it on — see
     // REMOTE_PRIMARY_KEY_COMMENT for the ruling and the measurements.
     const primaryKeyFields: string[] = [];
+    const digits: NonNullable<ObjectDraft['digits']> = {};
+    const lowest: Record<string, number> = {};
     const review: ObjectDraft['review'] = [];
     // remote column → local field, for every column whose field is named
     // differently: the binding the driver reads and Gate 2 inverts.
@@ -1347,6 +1385,12 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       // raw remote spelling: the same derivation as the object's label below.
       fields[fieldName] = { type: fieldType, label: toLabel(fieldName) };
       if (isPk) primaryKeyFields.push(fieldName);
+      if (fieldType === 'number') {
+        const declared = numberDigits(col, dialect);
+        if (declared) digits[fieldName] = declared;
+        const floor = lowestInteger(col, dialect);
+        if (floor !== undefined) lowest[fieldName] = floor;
+      }
     }
     if (organizationColumn !== undefined && !Object.prototype.hasOwnProperty.call(fields, ORGANIZATION_FIELD)) {
       throw importScopeRefusedError(
@@ -1400,6 +1444,9 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       datasource,
       definition,
       source: renderObjectSource(definition, fields, review, namespace, primaryKeyFields),
+      primaryKey: primaryKeyFields,
+      ...(Object.keys(digits).length > 0 ? { digits } : {}),
+      ...(Object.keys(lowest).length > 0 ? { lowest } : {}),
       review,
     };
   }

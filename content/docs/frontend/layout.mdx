@@ -93,7 +93,7 @@ does not register it, and nothing else in this repo does either, so a
 - `sdui-parser` reports it before render, as an `error`-severity diagnostic with code
   `unknown-component` and the message `<app-shell> is not a known component`.
 
-It **was** registered until objectui#4841, and the registration could never produce a
+It **was** registered in earlier releases, and the registration could never produce a
 shell. Four of the eight props are `React.ReactNode` slots that a JSON document cannot
 fill, so a node had exactly two outcomes: `children` was stripped by `SchemaRenderer`
 before a node's keys were spread as props — `AppShell` reads its `children` prop, never
@@ -102,7 +102,7 @@ schema written into `sidebar` / `navbar` / `rightRail` arrived as a plain object
 React refuses to render, replacing the node with an error box. Only `className`,
 `defaultOpen` and `branding` ever survived the JSON path, i.e. the best result JSON could
 reach was a shell with no navigation, no top bar and an empty content area. The key was
-retired under ADR-0049 (enforce-or-remove) so that this comes out as a named refusal
+retired so that this comes out as a named refusal
 rather than a page that renders nothing.
 
 Two doors remain, one per capability:
@@ -227,21 +227,21 @@ refuses it by name, but nothing on the render path does: `BaseSchema` is `.passt
 so the rendering face keeps the unknown key and `button.tsx`, which reads `schema.label`,
 renders a button with no text.
 
-> **⛔ `actions` on a `page` node is refused by name** (objectui#7926). This page used to
+> **⛔ `actions` on a `page` node is refused by name**. This page used to
 > teach `"actions": [ … ]` as a sibling of `title`, and it drew **nothing**: `PageRenderer`
 > has never had a read point for the key, and `BaseSchema`'s `.passthrough()` kept the array
-> rather than refusing it — so the author got a green validation and an empty page (before
-> objectui#7933 it also reached the DOM as `actions="[object Object]"`). `PageNodeSchema`
+> rather than refusing it — so the author got a green validation and an empty page (in earlier
+> releases it also reached the DOM as `actions="[object Object]"`). `PageNodeSchema`
 > now declares the key as a refusal, so the same document fails with the remedy in the
 > message instead of rendering silently short. Buttons in `children`, as above; on a record page,
 > the `page:header` block's own `actions` — which are **action ids**, not nodes
 > (see the [PageHeader reference](/docs/ui/pages)).
 
-> **⛔ `breadcrumbs` on a `page` node is refused by name** (objectui#8871). This page used
+> **⛔ `breadcrumbs` on a `page` node is refused by name**. This page used
 > to declare it in the Schema API block below and author it in two passages, and it drew
 > **nothing**: no renderer has ever read the key, and `BaseSchema`'s `.passthrough()` kept
 > the array rather than refusing it — the same silent-accept shape as `actions`, retired
-> under the same ADR-0049 enforce-or-remove gate. The trail is a **node**, not a key: put
+> the same way. The trail is a **node**, not a key: put
 > a `breadcrumb` node in `children`, as [Breadcrumbs for Deep Navigation](#2-breadcrumbs-for-deep-navigation)
 > shows. ⛔ Not the `page:header` block's `breadcrumb` either — that one is a singular
 > **boolean** the renderer ignores, not a list of links.
@@ -257,16 +257,16 @@ renders a button with no text.
   title?: string,               // Page heading; not drawn on a 'record' page, whose heading is a `page:header` block
   description?: string,         // Line under the heading; a 'record' page does not draw it
   icon?: string,               // Optional icon
-  // NO `actions` — refused by name (objectui#7926); put the buttons in `children`
-  // NO `breadcrumbs` — refused by name (objectui#8871); put a `breadcrumb` node in `children`
+  // NO `actions` — refused by name; put the buttons in `children`
+  // NO `breadcrumbs` — refused by name; put a `breadcrumb` node in `children`
 
   // Content
   children: SchemaNode,            // Main page content
 
   // Layout
   pageType?: 'record' | 'home' | 'app' | 'utility' | 'list',  // default 'record'; sets the width rule and who draws the heading
-  // NO `maxWidth` — refused by name (objectui#11318); use `pageType`, or a `container` in `children`
-  // NO `padding` — refused by name (objectui#11318); put a `container` with `padding` in `children`
+  // NO `maxWidth` — refused by name; use `pageType`, or a `container` in `children`
+  // NO `padding` — refused by name; put a `container` with `padding` in `children`
 
   // Styling
   className?: string,
@@ -275,7 +275,7 @@ renders a button with no text.
 
 ### Content Width
 
-A `page` node has no `maxWidth` key. **`pageType`** picks the width rule (ADR-0167).
+A `page` node has no `maxWidth` key. **`pageType`** picks the width rule.
 `utility`, `home` and `app` are **column pages**: the title and the content sit in one
 centred column, 720px wide, or 960px when the page holds a table anywhere in its tree, a
 table in a hidden tab included. The width is derived from the blocks, never authored;
@@ -328,7 +328,7 @@ For a column narrower than the page's own column or cap, wrap the content in a `
 }
 ```
 
-> **⛔ `maxWidth` on a `page` node is refused by name** (objectui#11318). This page used to
+> **⛔ `maxWidth` on a `page` node is refused by name**. This page used to
 > teach `"maxWidth": "lg"` beside `title`, with a list of sizes, and it changed **nothing**:
 > `PageRenderer` has no read for the key and takes its width from `pageType`, while
 > `BaseSchema`'s `.passthrough()` kept the value rather than refusing it. `PageNodeSchema`
@@ -447,7 +447,7 @@ name there, resolved by `resolveIcon`. Every row draws its icon on a tile of one
 `object` entry (with or without a `viewName`) on its object's colour tile (`ObjectIconTile`),
 every other entry on the light grey `NeutralIconTile`, with the entry's own `icon` else its
 kind's (`NAV_KIND_ICON`). There is no page node for navigation:
-`navigation-renderer` was retired (objectui#11441), so a node written with that type
+`navigation-renderer` was retired, so a node written with that type
 renders the same "Unknown component type" panel.
 
 ### Features
@@ -724,7 +724,7 @@ Any other number is refused:
 also caps its own width at its default, `xl`. The
 [Container reference](/docs/ui) lists both scales.
 
-> **⛔ `padding` on a `page` node is refused by name** (objectui#11318). This page used to
+> **⛔ `padding` on a `page` node is refused by name**. This page used to
 > teach `"padding": false` here, and it removed **nothing**: the page wrapper kept its inset,
 > because `PageRenderer` has no read for the key and `BaseSchema`'s `.passthrough()` kept the
 > value rather than refusing it. The refusal's message names the `container` and its `padding`.
@@ -766,8 +766,8 @@ page — `breadcrumb`, singular, is the registered renderer:
 ellipsis while keeping the first crumb and the current page. See the
 [Breadcrumb reference](/docs/frontend/renderers) for the per-key face.
 
-⛔ Not `"breadcrumbs"` on the `page` node — that key has no reader and is refused by name
-(objectui#8871), the same way `actions` is. ⛔ Nor the `page:header` block's `breadcrumb`,
+⛔ Not `"breadcrumbs"` on the `page` node — that key has no reader and is refused by name,
+the same way `actions` is. ⛔ Nor the `page:header` block's `breadcrumb`,
 a **boolean** the renderer ignores rather than a list of links.
 
 ### 3. Action Buttons at the Top of the Body
@@ -795,16 +795,16 @@ of orders is a `list` page, which draws its `title` as the heading above them:
 }
 ```
 
-⛔ Not `"actions"` on the `page` node — that key has no reader and is refused by name
-(objectui#7926). A record page has a second door: the `page:header` block, whose `actions`
+⛔ Not `"actions"` on the `page` node — that key has no reader and is refused by name.
+A record page has a second door: the `page:header` block, whose `actions`
 are **action ids** resolved from the object's own actions metadata, not nodes
 (see the [PageHeader reference](/docs/ui/pages)).
 
 ### 4. Constrained Width for Forms
 
 Give forms and reading content a narrow column: a `container` with its own `maxWidth`,
-inside the page. ⛔ Not `maxWidth` on the `page` node, which is refused by name
-(objectui#11318); the page's own column or cap comes from `pageType` (see [Content Width](#content-width)).
+inside the page. ⛔ Not `maxWidth` on the `page` node, which is refused by name;
+the page's own column or cap comes from `pageType` (see [Content Width](#content-width)).
 
 ```json
 {
