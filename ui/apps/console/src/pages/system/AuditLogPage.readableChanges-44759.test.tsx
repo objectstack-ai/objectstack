@@ -142,8 +142,8 @@ describe('AuditLogPage — a data change reads in the record history’s words (
     expect(dialog.querySelector('pre')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Change payload JSON' }));
     const [before, after] = [...dialog.querySelectorAll('pre')].map((pre) => JSON.parse(pre.textContent!));
-    expect(before).toEqual(JSON.parse(LEDGER[0]!.old_value as string));
-    expect(after).toEqual(JSON.parse(LEDGER[0]!.new_value as string));
+    expect(before).toEqual(JSON.parse(String(LEDGER[0]!.old_value)));
+    expect(after).toEqual(JSON.parse(String(LEDGER[0]!.new_value)));
   });
 
   it('a create lists what was set and a delete what was lost, the same way', async () => {
