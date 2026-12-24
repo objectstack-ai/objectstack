@@ -432,6 +432,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Finalizar delegación",
+        successMessage: "La delegación termina ahora en el momento que has indicado.",
+        params: {
+          valid_until: {
+            helpText: "El nuevo fin debe ser anterior al actual. Para quitar una delegación que aún no ha empezado, elimínala."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

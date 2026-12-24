@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
 import { APPROVAL_DECIDER_CREDENTIAL } from '@objectstack/spec/contracts';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
   requestVisibilitySourceOf, slotLabelSourceOf,
@@ -4065,8 +4066,9 @@ describe('ApprovalService — out-of-office delegation (#1322)', () => {
 // forge a delegation for someone else (delegator_id = victim) and reroute the
 // victim's approvals. The guard forces delegator_id == acting user for EVERY
 // non-system write — since #4839 there is no admin exemption, only the system
-// context bypasses. Row-ownership on update/delete is the platform's created_by
-// RLS (not exercised here).
+// context bypasses. On an update the STORED row decides: someone who is not its
+// delegator may only end it early. Who may reach a row is the platform's row
+// policy (not exercised here).
 describe('sys_approval_delegation write guard (#1322)', () => {
   const DEL = 'sys_approval_delegation';
   let engine: ReturnType<typeof makeFakeEngine>;
@@ -4078,8 +4080,20 @@ describe('sys_approval_delegation write guard (#1322)', () => {
 
   const fireInsert = (data: any, session: any) =>
     (engine as any).fire('beforeInsert', { object: DEL, input: { data }, session });
-  const fireUpdate = (data: any, session: any) =>
-    (engine as any).fire('beforeUpdate', { object: DEL, input: { id: data?.id ?? 'd1', data }, session });
+  /**
+   * The engine binds the stored row as `previous` on every update it dispatches
+   * (by id, and per matched row of a predicate update). `null` leaves it unbound.
+   */
+  const fireUpdate = (data: any, session: any, stored: any = { delegator_id: session?.userId }) =>
+    (engine as any).fire('beforeUpdate', {
+      object: DEL,
+      input: { id: data?.id ?? 'd1', data },
+      session,
+      ...(stored === null ? {} : { previous: { id: 'd1', delegate_id: 'u2', ...stored } }),
+    });
+  /** What the guard answered: `null` when it let the write through, else its envelope. */
+  const verdictOf = async (run: Promise<unknown>) =>
+    run.then(() => null, (e: any) => ({ code: e.code, statusCode: e.statusCode, userMessage: e.userMessage }));
   const member = (userId?: string) => ({ isSystem: false, roles: [], ...(userId ? { userId } : {}) });
 
   it('allows a member to create their own delegation', async () => {
@@ -4139,6 +4153,81 @@ describe('sys_approval_delegation write guard (#1322)', () => {
 
   it('allows a member update that does not touch delegator_id', async () => {
     await expect(fireUpdate({ id: 'd1', valid_until: '2026-06-01T00:00:00Z' }, member('u1'))).resolves.toBeUndefined();
+  });
+
+  // ── Someone else's row: end it early, and nothing else ────────────
+  const VICTIM = { delegator_id: 'victim' };
+  const END = '2026-06-10T00:00:00.000Z';
+  const REFUSED = {
+    code: 'FORBIDDEN', statusCode: 403, userMessage: BUILTIN_OPERATION_MESSAGES.en.approval_delegation_not_delegator,
+  };
+
+  it.each(ADMIN_SESSIONS)('lets %s only end someone else\'s delegation early', async (_label, session) => {
+    const stored = { ...VICTIM, valid_until: END };
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, session, stored))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ valid_until: '2026-06-11T00:00:00Z' }, session, stored))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ valid_until: '2026-06-09T00:00:00Z' }, session, stored))).toBeNull();
+  });
+
+  it.each([
+    ['an ISO string', END],
+    ['an ISO string with an offset', '2026-06-10T02:00:00+02:00'],
+    ['a Date', new Date(END)],
+    ['epoch milliseconds', Date.parse(END)],
+  ])('compares the new end with an end stored as %s', async (_label, valid_until) => {
+    const stored = { ...VICTIM, valid_until };
+    const at = (ms: number) => new Date(Date.parse(END) + ms);
+    for (const spelled of [(d: Date) => d, (d: Date) => d.toISOString()]) {
+      expect(await verdictOf(fireUpdate({ valid_until: spelled(at(-1)) }, member('u1'), stored))).toBeNull();
+      expect(await verdictOf(fireUpdate({ valid_until: spelled(at(1)) }, member('u1'), stored))).toEqual(REFUSED);
+    }
+  });
+
+  it('refuses an end it cannot compare: an unreadable stored end, an unreadable or empty new one', async () => {
+    expect(await verdictOf(fireUpdate({ valid_until: END }, member('u1'), { ...VICTIM, valid_until: 'garbage' }))).toEqual(REFUSED);
+    for (const valid_until of ['soon', '', null, undefined, {}, Number.NaN, new Date(Number.NaN)]) {
+      expect(await verdictOf(fireUpdate({ valid_until }, member('u1'), { ...VICTIM, valid_until: END }))).toEqual(REFUSED);
+    }
+  });
+
+  it('a new end with no zone is read as UTC, as it is stored', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Asia/Shanghai'; // UTC+8: read as local time, 00:30 would be the day before
+    try {
+      const stored = { ...VICTIM, valid_until: END };
+      expect(await verdictOf(fireUpdate({ valid_until: '2026-06-10T00:30:00' }, member('u1'), stored))).toEqual(REFUSED);
+      expect(await verdictOf(fireUpdate({ valid_until: '2026-06-09T23:30:00' }, member('u1'), stored))).toBeNull();
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
+  it('refuses an update whose stored row it was not handed, and lets a system write through', async () => {
+    expect(await verdictOf(fireUpdate({ valid_until: END }, member('u1'), null))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, { isSystem: true }, null))).toBeNull();
+  });
+
+  it('a caller with no user id owns no row, one with no delegator included', async () => {
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, member(), { delegator_id: null }))).toEqual(REFUSED);
+    expect(await verdictOf(fireUpdate({ delegate_id: 'u3' }, member(), { delegator_id: '' }))).toEqual(REFUSED);
+  });
+
+  it('the engine\'s own update stamp and the row\'s id are not changes', async () => {
+    const stamp = { id: 'd1', updated_at: '2026-06-01T00:00:00Z', updated_by: 'u1' };
+    const stored = { ...VICTIM, valid_until: END, updated_at: null, updated_by: 'victim' };
+    expect(await verdictOf(fireUpdate({ ...stamp, valid_until: '2026-06-09T00:00:00Z' }, member('u1'), stored))).toBeNull();
+    expect(await verdictOf(fireUpdate({ ...stamp, reason: 'x' }, member('u1'), stored))).toEqual(REFUSED);
+  });
+
+  it('words the refusal in the writer\'s language, a deployment\'s own wording first', async () => {
+    const zh = { ...member('u1'), locale: 'zh-CN' };
+    expect((await verdictOf(fireUpdate({ reason: 'x' }, zh, VICTIM)))?.userMessage)
+      .toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].approval_delegation_not_delegator);
+    engine = makeFakeEngine();
+    bindDelegationWriteGuard(engine as any, undefined, () => ({
+      t: (key: string) => (key === 'errors.approval_delegation_not_delegator' ? '本公司的说法' : key),
+    }) as any);
+    expect((await verdictOf(fireUpdate({ reason: 'x' }, zh, VICTIM)))?.userMessage).toBe('本公司的说法');
   });
 
   it('rejects a batch insert if any row names a foreign delegator', async () => {

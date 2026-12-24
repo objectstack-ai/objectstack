@@ -148,8 +148,8 @@
  * unbound on plugin stop.
  */
 
-import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from '@objectstack/core';
-import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
+import { collectInternalWriteResponseFields, isGrantActive, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
@@ -1569,19 +1569,63 @@ export function bindRecordDeleteCancelHook(
 export const DELEGATION_OBJECT = 'sys_approval_delegation';
 
 /**
+ * Keys of an update patch that are never the caller's change to a delegation:
+ * the row's address, and the engine's own update stamp, written on the payload
+ * by an earlier hook (a caller-supplied stamp is `readonly` and never arrives).
+ */
+const DELEGATION_UNJUDGED_KEYS: ReadonlySet<string> = new Set(['id', 'updated_at', 'updated_by']);
+const DELEGATION_WINDOW_KEYS: ReadonlySet<string> = new Set(['valid_from', 'valid_until']);
+
+/** Whether a patch value is the stored one, a window bound compared as an instant. */
+function isStoredDelegationValue(key: string, next: unknown, stored: unknown): boolean {
+  if (Object.is(next ?? null, stored ?? null)) return true;
+  if (!DELEGATION_WINDOW_KEYS.has(key)) return false;
+  const instant = utcInstantMs(next);
+  return instant !== null && instant === utcInstantMs(stored);
+}
+
+/**
+ * Whether an update patch does nothing to the stored delegation except end it
+ * earlier: every key that differs from the stored row is `valid_until`, and it
+ * names an instant at which the stored row had not ended yet. That is the
+ * resolver's own `isGrantActive`, so an empty stored end takes any instant and
+ * a stored end nobody can read takes none. The new end is read as the store
+ * will read it (`utcInstantMs`: no zone means UTC).
+ */
+function onlyEndsDelegationEarlier(patch: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  return Object.keys(patch).every((key) => {
+    if (DELEGATION_UNJUDGED_KEYS.has(key) || isStoredDelegationValue(key, patch[key], stored[key])) return true;
+    if (key !== 'valid_until') return false;
+    const end = utcInstantMs(patch.valid_until);
+    return end !== null && isGrantActive({ valid_until: stored.valid_until }, end);
+  });
+}
+
+/**
  * Self-service write guard for `sys_approval_delegation` (#1322 follow-up).
  *
  * The object is `apiEnabled` CRUD so a user can declare their own out-of-office
- * delegation. But it is a system object: it gets no auto `owner_id` anchor and
- * (with no `sharingModel`) defaults to a `public` sharing model, so an
- * unguarded member could **forge a delegation for someone else**
- * (`delegator_id = victim`) and reroute the victim's individually-routed
- * approvals to themselves. This guard forces a normal user's writes to name
- * themselves as the delegator:
+ * delegation, and a delegation reroutes its delegator's individually-routed
+ * approvals. So it is written by its delegator:
  *
- *   - **system** context (service / seed / import) → bypass;
- *   - otherwise `delegator_id` must equal the acting user — an absent delegator
- *     on insert is stamped to the caller, a foreign delegator is rejected.
+ *   - **system** context (service / seed) → bypass. A user-run data import is
+ *     not one: it writes each row as that user, and each row is judged here;
+ *   - **insert**: `delegator_id` must equal the acting user — an absent
+ *     delegator is stamped to the caller, a foreign delegator is rejected;
+ *   - **update of the caller's own delegation**: any change, except to another
+ *     delegator;
+ *   - **update of someone else's delegation**: it may only END it, moving
+ *     `valid_until` earlier and changing nothing else
+ *     ({@link onlyEndsDelegationEarlier}). Anything else is refused whole;
+ *   - **delete** is not judged here: who may delete a delegation is the
+ *     permission set's grant and the row policy.
+ *
+ * Whose delegation it is, is read off the STORED row, never off the patch. The
+ * engine binds that row as `previous` on a by-id update and, per matched row
+ * and before any row is written, on a predicate update, so one refused row
+ * refuses the whole write. An update dispatched without it is refused. A row
+ * that does not exist, or that the caller may not see, never reaches this hook:
+ * the engine answers not-found first.
  *
  * ## Delegation is SELF-MANAGED — there is no admin exemption (#4839)
  *
@@ -1608,17 +1652,25 @@ export const DELEGATION_OBJECT = 'sys_approval_delegation';
  * one privilege vocabulary this codebase has (ADR-0090 D3 / ADR-0095 D3) — never
  * by comparing a session field against the string `'admin'`.
  *
- * Row-level ownership on update/delete (you can only touch a delegation you
- * created) is already enforced by `member_default`'s wildcard
- * `created_by == current_user.id` RLS; this guard adds the delegator-identity
- * check that RLS alone can't express. Mirrors the ADR-0092 identity write-guard
- * shape and the security plugin's `owner_id` anchor guard, scoped to this one
- * object.
+ * WHICH rows a caller reaches is `member_default`'s row policies on this
+ * object: their own (`sys_approval_delegation_self`), or every row for an
+ * organization owner or administrator (`sys_approval_delegation_org_admin`).
+ * This guard adds what a caller may do to a row they reach, which a row policy
+ * cannot express. Mirrors the ADR-0092 identity write-guard shape and the
+ * security plugin's `owner_id` anchor guard, scoped to this one object.
+ *
+ * `i18nService` words the refusal's `userMessage` in the writer's locale, as the
+ * record lock's is ({@link refusalLocalization}); `message` stays the
+ * developer sentence.
  */
-export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: MinimalLogger): void {
+export function bindDelegationWriteGuard(
+  engine: MinimalEngine,
+  logger?: MinimalLogger,
+  i18nService?: () => ReaderLabelI18n | undefined,
+): void {
   const makeGuard = (isInsert: boolean) => async (ctx: any) => {
     const session = (ctx?.session ?? {}) as any;
-    if (session.isSystem) return;                                    // service / seed / import
+    if (session.isSystem) return;                                    // service / seed
     // NOTE (#4839): no admin exemption — a delegation names its own author as
     // delegator. Acting on another user's in-flight approvals is the approval
     // service's audited override (reassign / recall / reject), not a forged
@@ -1635,6 +1687,20 @@ export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: Minimal
       err.statusCode = 403;
       throw err;
     };
+    const previous = ctx?.previous as Record<string, unknown> | undefined;
+    const isOwnRow = userId !== '' && String(previous?.delegator_id ?? '') === userId;
+    if (!isInsert && !isOwnRow) {
+      if (previous && rows.every((patch) => onlyEndsDelegationEarlier(patch, previous))) return;
+      const { locale, translate } = refusalLocalization(ctx, i18nService);
+      const err: any = new Error(
+        'FORBIDDEN: an out-of-office delegation is managed by its delegator — anyone else may only end it '
+        + "(move 'valid_until' earlier, changing nothing else) or delete it",
+      );
+      err.code = 'FORBIDDEN';
+      err.statusCode = 403;
+      err.userMessage = renderOperationMessage({ messageKey: 'approval_delegation_not_delegator' }, { locale, translate });
+      throw err;
+    }
     for (const row of rows) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const has = Object.prototype.hasOwnProperty.call(row, 'delegator_id');
