@@ -231,7 +231,9 @@ submit:
   `record` and bare field names are deliberately unavailable — at an approval
   node "the record" is ambiguous between two times, so the expression must say
   which one; referencing anything else fails the node loudly at entry rather
-  than resolving a silently-empty slate. The optional
+  than resolving a silently-empty slate. `today()` is the day in the run's
+  organization, as in the rest of the flow
+  ([which day](/docs/automation/flows#expressions-in-flows)). The optional
   `resolveAs: 'user' (default) | 'department' | 'position' | 'team'` re-expands
   each resolved id through the same graph lookups the static types use — and
   with `behavior: 'per_group'`, each intermediate value (e.g. each returned

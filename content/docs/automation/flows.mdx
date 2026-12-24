@@ -3209,8 +3209,9 @@ date-time. A schedule's `timezone` decides when a flow runs, never which day
 this is. A run with no user (a schedule, a record change made by a system write)
 reads the organization's day too. The zone is read when the run starts and again
 each time it resumes after a pause. `now()` is an instant and has no zone, so
-`isoDate(now())` is always the UTC day. In a screen field's `visibleWhen` and an
-approval step's `expression` approver, `today()` is still the UTC day.
+`isoDate(now())` is always the UTC day. An approval step's `expression` approver
+reads the run's day too. In a screen field's `visibleWhen`, `today()` is still the
+UTC day.
 
 Every CEL expression in a flow — a condition or a value envelope — sees
 **`current_user`**, the run's user: `current_user.id`, `current_user.positions`,

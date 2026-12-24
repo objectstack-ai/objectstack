@@ -323,6 +323,9 @@ export function registerApprovalNode(
           // `vars.*` root for `expression` approvers; `record` above doubles as
           // their `trigger.*` snapshot root.
           variables: nestVariables(variables),
+          // [ADR-0053 D-D1 item 16] The zone the engine seeded on this run or
+          // resumed segment, which the flow's own CEL names days in.
+          timezone: typeof context?.timezone === 'string' ? context.timezone : undefined,
           // The node object this run executes: a step naming the platform
           // administrators opens only when it belongs to the armed body.
           node,

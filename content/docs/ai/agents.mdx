@@ -581,7 +581,9 @@ defineAgent({
   record-change flow's start condition reads them. Write it as a CEL string or as a
   `P` literal (`{ dialect: 'cel', source }`); a blank one is refused. After an insert
   `previous` is null, so a condition under `create` or `write` that reads a field of
-  `previous` guards it with `previous == null ||`, as above. It is parsed
+  `previous` guards it with `previous == null ||`, as above. `today()` is the day in
+  the time zone of the save's organization, as in a flow, else in the deployment's
+  default. It is parsed
   where it is written, by the same check a flow's start condition gets: a condition
   that does not parse is refused at `os build` / `os validate`, at publish and at
   install (at `agents[i].trigger.condition`). A condition that still cannot be

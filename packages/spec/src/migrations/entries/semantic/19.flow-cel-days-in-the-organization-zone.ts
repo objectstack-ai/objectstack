@@ -4,15 +4,16 @@ import type { SemanticMigration } from '../../types.js';
 
 // The D3 entry for the days a flow's CEL names (#44135, ADR-0053 D-D1 item
 // 16): today(), daysFromNow() and daysAgo() read the organization's calendar.
-// No stored flow is rewritten and there is no D2 conversion: whether an
+// An AI agent's record trigger reads it too (#44509): its condition is a
+// record-change flow's start condition in all but the run. No stored flow is rewritten and there is no D2 conversion: whether an
 // expression meant the UTC day or the organization's is the author's to say.
 export const entry: SemanticMigration = {
   id: 'flow-cel-days-in-the-organization-zone',
   surface:
     'today(), daysFromNow() and daysAgo() in the CEL of a flow: a start condition, an edge condition, a decision '
     + 'branch, and every CEL value envelope (record field values, assignment values, filter operands, and the inputs '
-    + 'handed to a subflow, map, script, notify or http node). Not a screen field\'s visibleWhen or an approval step\'s '
-    + 'expression approver: there they still name the UTC day',
+    + 'handed to a subflow, map, script, notify or http node), and an approval step\'s expression approver. Also in the '
+    + 'condition of an agent\'s record trigger. Not a screen field\'s visibleWhen: there they still name the UTC day',
   replacement:
     'Nothing to rewrite where the expression means the organization\'s own calendar day: that is what it now names. To '
     + 'keep the UTC day, read it off the instant: isoDate(now()) in place of isoDate(today()), isoDate(addDays(now(), 7)) '
@@ -24,16 +25,17 @@ export const entry: SemanticMigration = {
     + 'and a due date was written a day early. A filter\'s {today} in the same flow already named the organization\'s day. '
     + 'Both now name one day: the zone is the organization\'s own setting, else the deployment\'s default (for a run that '
     + 'names no organization, under the single tenancy posture with exactly one organization, that organization\'s). It '
-    + 'holds for a run with no user too, and is read again when a paused run resumes. Where the zone is UTC every flow '
-    + 'answers as before. ADR-0053 D-D1 item 16.',
+    + 'holds for a run with no user too, and is read again when a paused run resumes. An expression approver chosen by '
+    + 'the day could name yesterday\'s person, and an agent\'s condition on the day could start it a day late; both now '
+    + 'read the same day as the flow. Where the zone is UTC every expression answers as before. ADR-0053 D-D1 item 16.',
   acceptanceCriteria:
-    'Read the effective time zone first; if it is UTC, nothing to check. Otherwise search the flows for today(), '
-    + 'daysFromNow( and daysAgo(. Each result changes only while the organization\'s day is not the UTC day: the first '
+    'Read the effective time zone first; if it is UTC, nothing to check. Otherwise search the flows and the '
+    + 'agents\' trigger conditions for today(), daysFromNow( and daysAgo(. Each result changes only while the organization\'s day is not the UTC day: the first '
     + 'hours of the local day ahead of UTC, the last hours behind it. Confirm that each expression means the '
     + 'organization\'s day, first where a flow was rewritten from a {TODAY()} macro, which named the UTC day, and where '
     + 'it writes the day into a record or sends it to another system that expects the UTC day. A flow that runs daily in '
     + 'those hours shows the change once, at its first run after the upgrade: ahead of UTC no run names one of the days, '
     + 'and behind UTC two runs name the same day, so check those records by hand. A later change of the organization\'s '
     + 'time zone has the same one-time effect.',
-  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
+  relevantWhen: { kind: 'stack-declares', keys: ['flows', 'agents'] },
 };

@@ -22,10 +22,11 @@
  * `metadata:reloaded`, and binds nothing from a re-read that lands after it
  * was destroyed. Two packages' agents of one name are bound side by side and
  * each asks its own package's switch (ADR-0150 D4): one package's switched
- * off never stops the other's.
+ * off never stops the other's. `today()` in a condition is the day in the
+ * save's organization (ADR-0053 D-D1 item 16).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { AutomationEngine } from '@objectstack/service-automation';
 import {
@@ -966,5 +967,88 @@ describe('[#44539] the checks and the message are about the stored record, whate
     await engine.update('ticket', { id: 't1', title: 'b', summary: 's' }, { context: ctx } as any);
     await settle();
     expect(sent.map((m) => [m.event, m.recordId])).toEqual([['create', 't1'], ['update', 't1']]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [ADR-0053 D-D1 item 16] `today()` in a condition: the organization's day
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('[ADR-0053 D-D1 item 16] a condition names the day in the save\'s organization', () => {
+  /** The slot the data engine fills with its reading of a context's zone (`context-timezone.ts`, `@objectstack/objectql`). */
+  const SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+  /** 2026-10-02 01:00 in Shanghai. */
+  const NOW = '2026-10-01T17:00:00.000Z';
+  const UTC_DAY = '2026-10-01';
+  const LOCAL_DAY = '2026-10-02';
+  const ZONES: Record<string, string> = { org_shanghai: 'Asia/Shanghai' };
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  type ZoneRead = (context: { tenantId?: string }) => Promise<{ timezone?: string }>;
+
+  /** An agent that starts when a ticket's title is today; the engine reads zones through `read`. */
+  async function dayRig(read?: ZoneRead) {
+    const r = await rig({
+      agent: {
+        name: 'due_today',
+        writeBack: { object: 'ticket', field: 'summary' },
+        trigger: { on: 'write', condition: 'record.title == isoDate(today())' },
+      },
+    });
+    if (read) (r.engine as unknown as Record<symbol, unknown>)[SLOT] = read;
+    return r;
+  }
+  const byOrganization: ZoneRead = async (context) => ({ ...context, timezone: ZONES[context.tenantId ?? ''] });
+  /** Save a ticket for each day, and answer the days that started the agent. */
+  async function startedBy(r: Awaited<ReturnType<typeof dayRig>>, context?: Record<string, unknown>) {
+    for (const day of [UTC_DAY, LOCAL_DAY]) await r.engine.insert('ticket', { id: day, title: day }, { context } as any);
+    await settle();
+    return r.sent.map((m) => m.recordId);
+  }
+
+  it.each([
+    ['org_shanghai', LOCAL_DAY],
+    ['org_utc', UTC_DAY],
+  ])('%s: a create on %s starts the agent, and the neighbouring day does not', async (tenantId, day) => {
+    expect(await startedBy(await dayRig(byOrganization), { userId: 'u1', tenantId })).toEqual([day]);
+  });
+
+  it('an update is judged on the organization\'s day too', async () => {
+    const r = await dayRig(byOrganization);
+    const context = { userId: 'u1', tenantId: 'org_shanghai' };
+    await r.engine.insert('ticket', { id: 't1', title: 'later' }, { context } as any);
+    await r.engine.update('ticket', { title: UTC_DAY }, { where: { id: 't1' }, context } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('ticket', { title: LOCAL_DAY }, { where: { id: 't1' }, context } as any);
+    await settle();
+    expect(r.sent.map((m) => m.event)).toEqual(['update']);
+  });
+
+  it('the zone is asked as the system, for the save\'s organization and user, and for a save that names neither', async () => {
+    const asked: unknown[] = [];
+    const r = await dayRig(async (context) => { asked.push(context); return { ...context, timezone: 'Asia/Shanghai' }; });
+    await r.engine.insert('ticket', { id: 'a', title: LOCAL_DAY }, { context: { userId: 'u1', tenantId: 'org_shanghai' } } as any);
+    await r.engine.insert('ticket', { id: 'b', title: LOCAL_DAY }, { context: { isSystem: true } } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['a', 'b']);
+    expect(asked).toEqual(expect.arrayContaining([{ isSystem: true, tenantId: 'org_shanghai', userId: 'u1' }, { isSystem: true }]));
+  });
+
+  it('a zone that cannot be read is UTC, as it is for a flow: the save is judged on the UTC day, and the log says so', async () => {
+    const r = await dayRig(async (context) => {
+      if ('userId' in context && 'isSystem' in context) throw new Error('settings are down');
+      return context;
+    });
+    expect(await startedBy(r, { userId: 'u1', tenantId: 'org_shanghai' })).toEqual([UTC_DAY]);
+    const logged = r.logger.warn.mock.calls.map((c) => String(c[0]));
+    expect(logged.filter((l) => l.includes("agent 'due_today'") && l.includes('time zone') && l.includes('settings are down'))).toHaveLength(2);
+    expect(r.logger.error).not.toHaveBeenCalled();
+  });
+
+  it('an engine with no such step names the UTC day', async () => {
+    expect(await startedBy(await dayRig(), { userId: 'u1', tenantId: 'org_shanghai' })).toEqual([UTC_DAY]);
   });
 });
