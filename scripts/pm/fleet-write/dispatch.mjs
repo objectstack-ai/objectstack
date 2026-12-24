@@ -459,7 +459,8 @@
  * `--repo objectstack-ai/cloud` — `[{ "op": "workflow_dispatch", "workflow":
  * "deploy-staging.yml", "ref": "main", "inputs": { "apps": "affected" } }]` —
  * and its run is read back from CLOUD's run list, the stroke's own target; the
- * same file on any other repository is refused here.
+ * same file on any other repository is refused here. cloud's forced full battery
+ * is that stroke with `"workflow": "test.yml"` and `"inputs": { "force_tests": true }`.
  *
  * ## The no-run conformance — every sender, one answer
  *

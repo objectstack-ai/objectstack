@@ -92,6 +92,7 @@ import {
 import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
+import { phoneCardTint } from './objectGridPhoneCardTint';
 import { GroupRow } from './GroupRow';
 import { resolveRowCrudAffordances, resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -2205,6 +2206,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
   // --- Row color support ---
   const getRowClassName = useRowColor(schema.rowColor);
+  // The row's tint, on its table row and on its phone card alike: a host's
+  // `rowTint` wins over the authored `rowColor`.
+  const rowTintClassOf = (row: any): string | undefined => rowTintClass(rowTint?.(row)) ?? getRowClassName(row);
 
   // --- Conditional formatting support ---
   // Delegates to the shared CEL evaluator (issue #1584 / ADR-0058) so the grid
@@ -4288,7 +4292,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     showAddRow: !!operations?.create && addRowGranted,
     onAddRecord: onAddRecord,
     rowClassName: schema.rowColor || rowTint
-      ? (row: any, _idx: number) => rowTintClass(rowTint?.(row)) ?? getRowClassName(row)
+      ? (row: any, _idx: number) => rowTintClassOf(row)
       : undefined,
     rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
     frozenColumns: declaredFrozenColumns,
@@ -4878,6 +4882,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     return (row: any, idx: number) => {
       const cardSelected = cardSelecting && selectedKeys.has(cardRowKey(row));
+      // objectstack#44867 — the row rules' look, on the plain and the grouped
+      // cards alike.
+      const tint = phoneCardTint(rowTintClassOf(row), getRowStyle(row), cardSelected);
       // objectstack#39024 — a card that follows highlightFields keeps an empty
       // value as a slot (a grey dash in its wide column), so stacked cards
       // keep one column count.
@@ -4916,8 +4923,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
             followsHighlights && '@container',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
+            tint.className,
             cardSelected && 'border-primary bg-primary/5',
+            cardSelected && tint.style && 'ring-1 ring-primary',
           )}
+          style={tint.style}
           // objectstack#36044 — while a selection is open the card owns every tap
           // inside it: a tap on a link, a referenced record's chip, an image or
           // a button the card draws ticks or unticks the card and opens nothing,
