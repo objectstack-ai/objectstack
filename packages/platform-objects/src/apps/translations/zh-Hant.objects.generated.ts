@@ -287,7 +287,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "主管電子郵件",
-            helpText: "選填。此人主管的電子郵件地址，須為本環境中的使用者。"
+            helpText: "選填。此人主管的電子郵件地址，須為本系統中的使用者。"
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出組織",
-        confirmText: "要退出該組織嗎？退出後你將失去對其環境和成員的存取權限。",
+        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。",
         successMessage: "你已退出該組織"
       }
     },

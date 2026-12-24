@@ -287,7 +287,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "البريد الإلكتروني للمدير",
-            helpText: "اختياري. عنوان البريد الإلكتروني لمدير هذا الشخص، وهو مستخدم في هذه البيئة."
+            helpText: "اختياري. عنوان البريد الإلكتروني لمدير هذا الشخص، وهو مستخدم في هذا النظام."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "مغادرة المؤسسة",
-        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى بيئاتها وأعضائها.",
+        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى نظامها وأعضائها.",
         successMessage: "لقد غادرت المؤسسة"
       }
     },
