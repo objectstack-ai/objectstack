@@ -2432,7 +2432,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // its value.
   const recordClosed = recordClosedByLock(approvals);
   const closedLockReason = String(t('detail.lockedClosedTooltip', {
-    defaultValue: 'This record is closed, so it can\'t be changed.',
+    defaultValue: 'This record can\'t be changed or deleted in its current status.',
   }));
   // objectstack#35599 — the record page's EDIT STATE (`recordEditState.tsx`):
   // on a page that draws master-detail body tables, Edit turns the overview
@@ -5311,7 +5311,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const stateLockLabel = t('detail.lockedByState', { defaultValue: 'Not editable in its current state' });
   // ADR-0162 — a closed record's chip, in the state chip's place: it names no
   // field and no value, so a reader who may not see the state field reads it too.
-  const closedLockLabel = t('detail.lockedClosed', { defaultValue: 'Closed' });
+  const closedLockLabel = t('detail.lockedClosed', { defaultValue: 'Locked' });
   const stateLockChip = recordClosed ? (
     <span
       role="status"

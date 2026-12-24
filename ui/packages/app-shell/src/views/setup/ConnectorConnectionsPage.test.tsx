@@ -11,7 +11,9 @@
  *   2. **connect** — the sign-in window opens on the click, is detached from
  *      the page, and is sent to the URL the begin leg answered; the URL is
  *      never rendered. The page re-reads the status until the connect lands,
- *      then closes the window and shows the new status.
+ *      then closes the window and shows the new status. A connect the server
+ *      stored and the vendor then refused ends the wait too, told from the
+ *      refusal a reconnect started on by `connectedAt` (objectstack#44436).
  *   3. **refusals** — a blocked window sends nothing; a refused begin closes
  *      the window and shows the server's words; a URL that is not http(s) is
  *      never navigated to.
@@ -368,6 +370,77 @@ describe('connect', () => {
     fakeWindow!.closed = true;
     await waitFor(() => expect(within(row('notion')).getByRole('button', { name: 'Connect' })).toBeEnabled());
     expect(within(row('notion')).getByText('Not connected')).toBeInTheDocument();
+  });
+
+  describe('a connect the vendor refuses once it is stored (objectstack#44436)', () => {
+    const WAITING = 'Finish signing in in the window that opened.';
+    const AGAIN = 'This connection stopped working: choose “Reconnect” and sign in to the vendor again.';
+    /** What the server holds of `hubspot` before its Reconnect: the refusal the wait must not end on. */
+    const OLD = state('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: '2026-10-30T08:00:00.000Z' });
+    const NEW_AT = '2026-11-01T10:00:00.000Z';
+    const read = (over: ConnectorConnectionState) => ({ status: 200, body: envelope(over) });
+    const refused = (name: string) => state(name, { status: 'reconnect_required', statusReason: REASON, connectedAt: NEW_AT });
+
+    /** Click the row's connect button and wait until its sign-in is being waited for. */
+    const begin = async (name: string, button: string) => {
+      answer('POST', door(name), { status: 200, body: envelope({ connector: name, organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+      renderPage();
+      await screen.findByTestId(`connection-row-${name}`);
+      fireEvent.click(within(row(name)).getByRole('button', { name: button }));
+      await within(row(name)).findByText(WAITING);
+    };
+    /** The wait outlives several more reads of the same answer. */
+    const keepsWaiting = async (name: string) => {
+      const before = sent('GET', door(name)).length;
+      await waitFor(() => expect(sent('GET', door(name)).length).toBeGreaterThan(before + 3));
+      expect(within(row(name)).getByText(WAITING)).toBeInTheDocument();
+      expect(fakeWindow!.close).not.toHaveBeenCalled();
+    };
+    const endedRefused = async (name: string) => {
+      await waitFor(() => expect(within(row(name)).queryByText(WAITING)).toBeNull());
+      expect(within(row(name)).getByText('Reconnect required')).toBeInTheDocument();
+      expect(within(row(name)).getByText(AGAIN)).toBeInTheDocument();
+      expect(within(row(name)).getByText(REASON).closest('details')).not.toHaveAttribute('open');
+      expect(within(row(name)).getByRole('button', { name: 'Reconnect' })).toBeEnabled();
+      expect(fakeWindow!.close).toHaveBeenCalled();
+      expect(screen.queryByText(`Connected ${name}.`)).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+    };
+
+    it('a first connect: the wait ends, and the row says to reconnect', async () => {
+      await begin('notion', 'Connect');
+      answer('GET', door('notion'), read(refused('notion')));
+      await endedRefused('notion');
+    });
+
+    it('the other rows can be connected again at once', async () => {
+      await begin('notion', 'Connect');
+      expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeDisabled();
+      answer('GET', door('notion'), read(refused('notion')));
+      await waitFor(() => expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeEnabled());
+
+      answer('POST', door('hubspot'), { status: 200, body: envelope({ connector: 'hubspot', organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
+      fireEvent.click(within(row('hubspot')).getByRole('button', { name: 'Reconnect' }));
+      await waitFor(() => expect(sent('POST', door('hubspot'))).toHaveLength(1));
+    });
+
+    it('a reconnect keeps waiting on the old refusal, then lands', async () => {
+      answer('GET', door('hubspot'), read(OLD));
+      await begin('hubspot', 'Reconnect');
+      await keepsWaiting('hubspot');
+      answer('GET', door('hubspot'), read(state('hubspot', { status: 'connected', connectedAt: NEW_AT })));
+      expect(await screen.findByText('Connected hubspot.')).toBeInTheDocument();
+      expect(within(row('hubspot')).getByText('Connected')).toBeInTheDocument();
+      expect(fakeWindow!.close).toHaveBeenCalled();
+    });
+
+    it('a reconnect keeps waiting on the old refusal, then is refused again', async () => {
+      answer('GET', door('hubspot'), read(OLD));
+      await begin('hubspot', 'Reconnect');
+      await keepsWaiting('hubspot');
+      answer('GET', door('hubspot'), read(refused('hubspot')));
+      await endedRefused('hubspot');
+    });
   });
 });
 

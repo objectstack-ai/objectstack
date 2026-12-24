@@ -56,7 +56,7 @@ const useClosedAffordanceTranslation = createSafeTranslation(
     'form.noPermissionToEdit': "You don't have permission to edit {{object}} records. The fields are read-only.",
     'form.noPermissionToEditRecord': "You don't have permission to edit this record. The fields are read-only.",
     'detail.lockedTooltip': 'This record has a pending approval request; editing is locked',
-    'detail.lockedClosedTooltip': "This record is closed, so it can't be changed.",
+    'detail.lockedClosedTooltip': "This record can't be changed or deleted in its current status.",
   },
   'form.noPermissionToCreate',
 );

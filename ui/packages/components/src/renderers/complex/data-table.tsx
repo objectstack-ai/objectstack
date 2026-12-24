@@ -3534,8 +3534,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     switch (e.key) {
       case 'ArrowUp': return { rowIndex: Math.max(0, rowIndex - 1), colIndex };
       case 'ArrowDown': return { rowIndex: Math.min(lastRow, rowIndex + 1), colIndex };
-      case 'ArrowLeft': return { rowIndex, colIndex: Math.max(0, colIndex - 1) };
-      case 'ArrowRight': return { rowIndex, colIndex: Math.min(lastCol, colIndex + 1) };
+      // The side keys follow the screen: in a right-to-left page the next column is on the left.
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const forward = (e.key === 'ArrowRight') !== isRightToLeft(e.currentTarget);
+        return { rowIndex, colIndex: forward ? Math.min(lastCol, colIndex + 1) : Math.max(0, colIndex - 1) };
+      }
       case 'Home': return { rowIndex, colIndex: 0 };
       case 'End': return { rowIndex, colIndex: lastCol };
       default: return null;

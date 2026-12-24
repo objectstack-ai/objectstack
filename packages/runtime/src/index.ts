@@ -274,6 +274,10 @@ export type { ExternalSchemaDriftEvent } from './external-validation-plugin.js';
 // `@objectstack/datasource-admin` package and no longer ships here.
 export { createDispatcherPlugin } from './dispatcher-plugin.js';
 export type { DispatcherPluginConfig } from './dispatcher-plugin.js';
+// [ADR-0078 · ADR-0164 D4] Which agents nothing on this deployment runs — the one
+// reading the boot line and the marketplace install share.
+export { deploymentRunsAgents, describeAgentsWithoutAiService, runnableAgents } from './agents-without-ai-service.js';
+export type { AgentRunHost, NamedAgent } from './agents-without-ai-service.js';
 export { createSystemEnvironmentPlugin, SYSTEM_ENVIRONMENT_ID } from './system-environment-plugin.js';
 export type { SystemEnvironmentPluginConfig } from './system-environment-plugin.js';
 

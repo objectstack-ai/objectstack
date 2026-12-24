@@ -287,7 +287,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "E-mail du responsable",
-            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de cet environnement."
+            helpText: "Facultatif. L'adresse e-mail du responsable de cette personne, un utilisateur de ce système."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Quitter l’organisation",
-        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à ses environnements et à ses membres.",
+        confirmText: "Quitter cette organisation ? Vous perdrez l’accès à son système et à ses membres.",
         successMessage: "Vous avez quitté l’organisation"
       }
     },
@@ -1323,7 +1323,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent."
+        help: "Désactivez pour retirer l’unité : le partage et les autres accès accordés à cette unité, ou à une unité au-dessus d’elle, n’atteignent plus ses membres ni les unités qui en dépendent. Les personnes des unités au-dessus qui ont un accès aux enregistrements par unité voient toujours ceux de ses membres."
       },
       effective_from: {
         label: "En vigueur depuis le",
@@ -1401,10 +1401,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Lorsque l’utilisateur appartient à plusieurs unités commerciales, indique celle qui fait référence pour le reporting."
       },
       effective_from: {
-        label: "En vigueur depuis le"
+        label: "En vigueur depuis le",
+        help: "Date à partir de laquelle cette appartenance compte. Avant cette date, elle ne donne rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les étapes d’approbation de l’unité. Laissez vide si elle compte déjà."
       },
       effective_to: {
-        label: "En vigueur jusqu’au"
+        label: "En vigueur jusqu’au",
+        help: "Date à laquelle cette appartenance cesse de compter. Dès lors, elle ne donne plus rien : ni accès aux enregistrements par unité, ni enregistrements partagés avec l’unité, ni place dans les files d’attente ou les nouvelles demandes d’approbation de l’unité. Les enregistrements partagés par une règle suivent en quelques minutes, et une demande déjà ouverte reste chez son approbateur. Transférez d’abord les enregistrements de la personne : ils ne sont plus ceux de l’unité."
       },
       created_at: {
         label: "Créé le"
@@ -4891,15 +4893,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "État du cycle de vie",
     pluralLabel: "États du cycle de vie",
-    description: "État de l’horloge du nettoyage du cycle de vie : date à laquelle le nettoyage de conservation planifié s’est terminé pour la dernière fois sur ce magasin de données. Une ligne par horloge.",
+    description: "État de l’horloge des traitements périodiques : jusqu’à quel moment chacun a fait son travail sur ce magasin de données. Une ligne par horloge.",
     fields: {
       id: {
         label: "ID de l’horloge",
-        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL. Une ligne par horloge."
+        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL, `sharing_passed_dates` le traitement qui applique les dates des appartenances aux unités et des affectations de poste lorsqu’elles sont passées. Une ligne par horloge."
       },
       last_swept_at: {
         label: "Dernier nettoyage",
-        help: "Date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données. Pour un magasin que le processus a créé vide, c’est le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne."
+        help: "`lifecycle` : date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données ; pour un magasin que le processus a créé vide, le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne. `sharing_passed_dates` : l’instant jusqu’auquel toute date passée a été appliquée."
       },
       created_at: {
         label: "Créé le"

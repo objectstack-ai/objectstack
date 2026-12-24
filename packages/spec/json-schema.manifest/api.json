@@ -528,6 +528,8 @@
     "api/RouteHealthReport",
     "api/RouterConfig",
     "api/RunAiSavedQuestionResponse",
+    "api/RunPullJobRequest",
+    "api/RunPullJobResponse",
     "api/RuntimeAuthoringIssue",
     "api/RuntimeBuildIssue",
     "api/SaveMetaItemRequest",

@@ -385,19 +385,44 @@ export function planRowActionMenu(input: {
 }
 
 /**
- * Is a declared row action off for this row, and why: the one reading of its
- * `disabled`, for the menu item, the button, and the selection bar's report to
- * the command palette (objectstack#43809). Fails CLOSED, as
+ * Is a declared action off for this record? The rule, without a hook, so a
+ * selection can ask it once per record (`../bulkEligibility`,
+ * objectstack#44500) and give the row menu's answer. Fails CLOSED, as
  * {@link RowActionMenuItem} says, and only where a gate is declared.
+ */
+export function isRowActionDisabled(
+  def: { name: string; disabled?: unknown },
+  row: any,
+  scope: Record<string, unknown>,
+  objectFields: unknown,
+): boolean {
+  const gate = def.disabled;
+  if (!hasDeclaredPredicate(gate)) return false;
+  if (typeof gate === 'boolean') return gate;
+  return evalRowPredicate(gate as never, row ?? {}, {
+    fallback: true,
+    scope,
+    warnOnError: true,
+    label: `${def.name}:disabled`,
+    fields: objectFields as never,
+  });
+}
+
+/**
+ * {@link isRowActionDisabled} for one row, and why: read by the menu item, the
+ * button, and the selection bar's report to the command palette
+ * (objectstack#43809).
  */
 export function useRowActionDisabled(
   def: RowActionDef,
   row: any,
   objectFields: unknown,
 ): { isDisabled: boolean; disabledReason: ReturnType<typeof useDisabledReason> } {
-  const disabledGate = def.disabled;
-  const disabledVerdict = useRowPredicate(disabledGate, row, { fallback: true, warnOnError: true, label: `${def.name}:disabled`, fields: objectFields });
-  const isDisabled = hasDeclaredPredicate(disabledGate) && disabledVerdict;
+  const scope = usePredicateScope();
+  const isDisabled = React.useMemo(
+    () => isRowActionDisabled(def, row, scope, objectFields),
+    [def, row, scope, objectFields],
+  );
   // The record header's reason for the same verdict; only the declared
   // `disabled` earns it.
   const disabledReason = useDisabledReason(isDisabled, def.disabledReason);
