@@ -317,7 +317,9 @@ export interface SeededRunContext extends AutomationContext {
    * [ADR-0150 D3] The acting user's permission-set addresses, as the same
    * resolver reports them (`resolveUserAuthzGrants`' own field). Seeded with
    * the positions and permission sets, and removed with them by the decision
-   * switch: they address those names and nothing else.
+   * switch: they address those names and nothing else. The posts each one
+   * states are dropped when the run goes on after a pause
+   * (`resumed-run-posts.ts`).
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
   /**

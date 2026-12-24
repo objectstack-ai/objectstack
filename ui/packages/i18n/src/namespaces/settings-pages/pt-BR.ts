@@ -147,7 +147,7 @@ const pt = {
     refusalServer: "o servidor recusou a alteração. Tente novamente ou fale com um administrador.",
     refusalAddressTaken: "o formulário “{{holder}}” já usa o mesmo endereço. Dê outro endereço a um dos dois formulários no App Studio.",
     refusalAddressTakenUnknown: "outro formulário já usa o mesmo endereço. Dê outro endereço a um dos dois formulários no App Studio.",
-    switchedOnEarlierVersion: "{{name}} está ativado. Ele continua na versão anterior {{version}} do aplicativo, que este ambiente personalizou; para usar o formulário atual do aplicativo, restaure o original no App Studio.",
+    switchedOnEarlierVersion: "{{name}} está ativado. Ele continua na versão anterior {{version}} do aplicativo, que este sistema personalizou; para usar o formulário atual do aplicativo, restaure o original no App Studio.",
     noSwitchPermission: "Ativar ou desativar formulários exige permissão para alterar a configuração do aplicativo, que você não tem.",
     shippedOff: "Desativado (pelo aplicativo)",
     statusUnknown: "Desconhecido (não foi possível ler a versão do aplicativo deste formulário)",
