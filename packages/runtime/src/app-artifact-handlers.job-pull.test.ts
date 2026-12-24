@@ -170,7 +170,7 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
             summary: { total: 0, processed: 0, created: 0, updated: 0, skipped: 0, errors: 0, ok: 0, cancelled: false } };
         expect(pullRunOutcomeOf(result)).toEqual({
             outcome: 'degraded',
-            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull`,
+            reason: `mapping 'crm': ${says}. Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)`,
         });
     });
 

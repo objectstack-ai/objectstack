@@ -597,7 +597,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     readObjectScope,
     activeApp,
     shellReadsOnly ? '' : appSubPath,
-    location.search,
+    // objectstack#44390 — the route's scope is the same with a record form
+    // open over it as without one.
+    withoutRecordFormParams(location.search),
     hostRoutePaths,
     (pageName) => {
       // objectstack#28645 — the bundle's page when it holds this package's;
@@ -664,11 +666,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // objectstack#33112 — and so does a drawer open over a record page, whose
   // levels live in its component state rather than the URL: they report here.
   const [recordPageDrawersOpen, setRecordPageDrawersOpen] = useState<RecordPageDrawersOpen>(NO_RECORD_PAGE_DRAWERS_OPEN);
-  const drawerReadsRegistry =
-    !!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0);
-  const drawerRegistrySettled = useLazyMetadataSettled(drawerReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
+  // objectstack#44390 — and so does the record form (`?form=`), on every
+  // route. It waits for its own object's definition alone (`formObjectDef`,
+  // below): a form of an object the scope holds opens at once, one of an
+  // object outside it once the registry has brought that object.
+  const overlayReadsRegistry =
+    searchParamsHasRecordForm(location.search) ||
+    (!!objectScope && (searchParamsHasRecordDrawer(location.search) || recordPageDrawersOpen.size > 0));
+  const overlayRegistrySettled = useLazyMetadataSettled(overlayReadsRegistry ? 'object' : '', ensureType, getTypeStatus);
   const scopeObjects: any[] | undefined = objectScope?.objects;
-  const registryObjects: any[] | undefined = drawerReadsRegistry && drawerRegistrySettled ? metadata.objects : undefined;
+  const registryObjects: any[] | undefined = overlayReadsRegistry && overlayRegistrySettled ? metadata.objects : undefined;
   const scopeWithRegistry = useMemo(
     () => (scopeObjects && registryObjects ? joinRegistryToScope(scopeObjects, registryObjects) : undefined),
     [scopeObjects, registryObjects],
@@ -688,15 +695,14 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // page list), and waits for that read rather than for the `page` bucket.
   const recordRoute = recordPageRouteRecord(appSubPath, hostRoutePaths);
   const recordPagesSettled = recordRoute && readRecordPages ? readRecordPages(recordRoute.objectName).settled : undefined;
-  const routeReadsKey = [
-    ...routeReads.filter(
+  const routeReadsKey = routeReads
+    .filter(
       (type) =>
         (type !== 'object' || readsWholeRegistry) &&
         !(type === 'page' && (pageRouteReadsBundle || recordPagesSettled !== undefined)) &&
         !(type === 'dashboard' && dashboardRouteReadsBundle),
-    ),
-    ...(searchParamsHasRecordForm(location.search) && !routeReads.includes('object') ? ['object'] : []),
-  ].join(',');
+    )
+    .join(',');
   const bucketsSettled = useLazyMetadataSettled(routeReadsKey, ensureType, getTypeStatus);
   // objectstack#39926 — the reads above decide WHETHER the slot waits; what
   // it draws while it waits comes from the URL alone. objectstack#39928 — the
@@ -1422,14 +1428,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     // (`RECORD_FORM_CREATE_VALUES_STATE`). Page mode carries them in its URL,
     // above (`resolveRecordFormTarget`).
     const createValues = recordFormCreateValues(record);
-    setSearchParams(
-      sp,
-      createValues
+    setSearchParams(sp, {
+      // objectstack#44390 — pressed again before the form covers the button
+      // (a double click): the same address, so one entry, and one Back closes.
+      replace: sp.toString() === new URLSearchParams(window.location.search).toString(),
+      ...(createValues
         ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } }
         : options?.focusField
           ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
-          : undefined,
-    );
+          : {}),
+    });
   };
 
   // objectstack#43804 — a record page's Duplicate opens the create form of its
@@ -2531,6 +2539,13 @@ function RouteNotFound() {
 function searchParamsHasRecordForm(search: string): boolean {
   const sp = new URLSearchParams(search);
   return sp.has(RECORD_FORM_PARAM) || sp.has(RECORD_FORM_OBJECT_PARAM);
+}
+
+/** The query without the record-form overlay's params: what the route under the form reads. */
+function withoutRecordFormParams(search: string): string {
+  const sp = new URLSearchParams(search);
+  for (const param of [RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM]) sp.delete(param);
+  return sp.toString();
 }
 
 /**

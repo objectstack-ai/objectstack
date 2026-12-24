@@ -373,6 +373,7 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       'database_snapshot',
       'customization_package',
       'no_language',
+      'not_readable',
       'not_supported',
     ]).describe(
       'Why they were left out. `connection_details`: a datasource holds the connection details of this '
@@ -380,6 +381,8 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       + 'connected database, read again from the database in the target environment. `customization_package`: an '
       + 'install of a customization package does not accept items of this type, so they are made again in the '
       + 'target environment. `no_language`: a translation that does not say which language it is for. '
+      + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
+      + 'A `seed` listed so is in `data` without its records. '
       + '`not_supported`: this version of the export cannot carry the type.',
     ),
   }).strict()).optional().describe(

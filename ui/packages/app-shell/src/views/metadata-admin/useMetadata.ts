@@ -21,6 +21,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/react';
 import { toast } from 'sonner';
 import { usePreviewDrafts } from '../../preview/PreviewModeContext.js';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { createConsoleMetadataClient } from './metadataClientFactory.js';
 import { installLiveDeletePulse } from './liveDeletePulse.js';
 import { dropPublishedViewList, installViewListDrop } from './viewListDrop.js';
@@ -131,6 +132,38 @@ export interface RichMetadataTypeEntry {
   ui?: Record<string, unknown>;
 }
 
+/** Every `MetadataClient` door that only reads; `list` goes through `listResponse`. */
+const READ_DOORS = [
+  'listTypes', 'listResponse', 'listDrafts', 'get', 'getDraft', 'layered',
+  'diagnostics', 'references', 'diff', 'history', 'audit',
+] as const;
+
+/** Whether a read of one client was answered yet. */
+interface ReadsSoFar {
+  answered: boolean;
+}
+
+/**
+ * Note in `soFar` that a read of `client` was answered, and call `onNotStarted`
+ * when one ends in a 503: past its wait, the system was still starting. The
+ * caller's answer or error is untouched.
+ */
+function noteReads(client: MetadataClient, soFar: ReadsSoFar, onNotStarted: () => void): MetadataClient {
+  const doors = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  for (const door of READ_DOORS) {
+    const read = doors[door].bind(client);
+    doors[door] = (...args: unknown[]) => {
+      const answer = read(...args);
+      answer.then(
+        () => { soFar.answered = true; },
+        (err) => { if ((err as { status?: unknown } | null)?.status === 503) onNotStarted(); },
+      );
+      return answer;
+    };
+  }
+  return client;
+}
+
 /**
  * Use a single MetadataClient for the whole admin engine.
  *
@@ -139,6 +172,14 @@ export interface RichMetadataTypeEntry {
  * every console surface shares one authenticated client — see
  * `metadataClientFactory.ts`. The hook caches per `baseUrl + environmentId +
  * previewDrafts` so `client.withEnvironment(...)` swaps without remounting.
+ *
+ * objectstack#44285 — a page whose first load met a system that never started
+ * has nothing to show, and most pages load again only for a new client. So on
+ * the metadata-refresh pulse (`ConnectionBanner`'s Retry sends it) a client
+ * that ended in a 503 and never got an answer is replaced. ⛔ One that was
+ * answered once is never replaced: its page may hold edits, and the load a new
+ * client starts would replace them. A page that stays open from one item to the
+ * next listens to the pulse itself for a load that failed later.
  */
 export function useMetadataClient(environmentId?: string): MetadataClient {
   // ADR-0037: inside a draft-preview tree (?preview=draft), reads overlay
@@ -178,8 +219,12 @@ export function useMetadataClient(environmentId?: string): MetadataClient {
   const adapterRef = useRef(adapter);
   adapterRef.current = adapter;
 
-  return useMemo(
-    () =>
+  const [replaced, setReplaced] = useState(0);
+  // The client whose read met a system that never started; `null` for almost every page.
+  const [notStarted, setNotStarted] = useState<ReadsSoFar | null>(null);
+  const { client, soFar } = useMemo(() => {
+    const soFar: ReadsSoFar = { answered: false };
+    const client =
       // objectstack#43258 — and a live delete of this client is announced to
       // the surfaces that show the item (see `liveDeletePulse.ts`).
       installLiveDeletePulse(
@@ -190,9 +235,18 @@ export function useMetadataClient(environmentId?: string): MetadataClient {
             /* a drop must never turn a settled write into a thrown error */
           }
         }),
-      ),
-    [environmentId, previewDrafts, onSaveAdvisory],
-  );
+      );
+    return { client: noteReads(client, soFar, () => setNotStarted(soFar)), soFar };
+    // `replaced` is no input: a new number asks for a new client.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [environmentId, previewDrafts, onSaveAdvisory, replaced]);
+  useEffect(() => {
+    if (notStarted !== soFar) return;
+    return subscribeMetadataRefresh(() => {
+      if (!soFar.answered) setReplaced((n) => n + 1);
+    });
+  }, [notStarted, soFar]);
+  return client;
 }
 
 /**

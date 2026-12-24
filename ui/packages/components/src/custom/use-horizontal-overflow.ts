@@ -2,15 +2,19 @@ import * as React from 'react';
 
 /**
  * The horizontal-overflow affordance every wide table shares (objectui#12708):
- * a box that scrolls sideways says so with a right-edge shadow while columns
- * remain to its right, and shows its scrollbar while the pointer is over it or
+ * a box that scrolls sideways says so with a shadow at its end edge (the right,
+ * or the left in a right-to-left page) while columns remain past it, and shows its scrollbar while the pointer is over it or
  * focus is inside it. Built once, here, and used by `data-table`'s own scroll
  * box, `ObjectGrid`'s grouped scroller and any table a page mounts itself.
  */
 
-/** Whether `box` can scroll further to the right (one pixel of slack for sub-pixel layouts). */
+/**
+ * Whether `box` can scroll further toward its end (one pixel of slack for
+ * sub-pixel layouts): the right, or the left in a right-to-left page, where
+ * `scrollLeft` counts down from zero (objectstack#44399).
+ */
 export function hasOverflowRight(box: Pick<HTMLElement, 'scrollLeft' | 'clientWidth' | 'scrollWidth'>): boolean {
-  return box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
+  return Math.abs(box.scrollLeft) + box.clientWidth < box.scrollWidth - 1;
 }
 
 /**
@@ -72,11 +76,11 @@ export const HOVER_SCROLLBAR_CLASSES =
 
 /**
  * Classes for a RIGHT-PINNED cell inside a {@link HorizontalOverflowBox} with
- * `seam="pinned"`: the cell draws the shadow on its own left edge, the seam
- * where the scrolling columns slide under it, while the box can scroll further
- * right. Needs no measurement, because the pinned cell is where the seam is.
+ * `seam="pinned"`: the cell draws the shadow on its own start edge, the seam
+ * where the scrolling columns slide under it, while the box can scroll
+ * further. Needs no measurement, because the pinned cell is where the seam is.
  * Spelled out in full (as the edge overlay below is) so Tailwind's source scan
  * sees every utility.
  */
 export const PINNED_RIGHT_SEAM_SHADOW_CLASSES =
-  'before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-6 before:bg-gradient-to-l before:from-foreground/10 before:to-transparent before:opacity-0 group-data-[overflow-right=true]/hscroll:before:opacity-100';
+  'before:pointer-events-none before:absolute before:inset-y-0 before:end-full before:w-6 before:bg-gradient-to-l rtl:before:bg-gradient-to-r before:from-foreground/10 before:to-transparent before:opacity-0 group-data-[overflow-right=true]/hscroll:before:opacity-100';

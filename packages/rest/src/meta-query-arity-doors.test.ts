@@ -97,8 +97,9 @@ function bootRest() {
     };
     const server = { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn() };
     const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
-    // `isSystem` clears the capability gates that run before the query is read.
-    (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1' });
+    // `isSystem` clears the capability gates that run before the query is read,
+    // and `studio.access` the `package` type's, which reads the held set alone.
+    (rest as any).resolveExecCtx = async () => ({ isSystem: true, userId: 'u1', systemPermissions: ['studio.access'] });
     rest.registerRoutes();
     const route = (path: string) => (rest as any).getRoutes().find((r: any) => r.method === 'GET' && r.path === path);
     return { protocol, route };

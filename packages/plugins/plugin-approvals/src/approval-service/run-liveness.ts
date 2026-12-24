@@ -517,8 +517,8 @@ export interface ReviseWindowSweepHost {
   listReturned(): Promise<any[]>;
   /** The run's status, or `undefined` when it cannot be told. A throw is unknown liveness too. */
   runStatus(runId: string): Promise<string | undefined>;
-  /** The id of the newest request the run opened, or `undefined` for none. */
-  latestRequestIdOfRun(runId: string): Promise<string | undefined>;
+  /** Whether the approval went on past the request (`superseded.ts`, the rule the doors ask). */
+  superseded(raw: any): Promise<boolean>;
   /** Whether the request recorded a `resubmit`: its last continuation was then the resubmit. */
   resubmitted(requestId: string): Promise<boolean>;
   /** Whether the outcome of an older approval on the record waits for the request's approval, of which it is the newest request. */
@@ -529,8 +529,8 @@ export interface ReviseWindowSweepHost {
   runGone(runId: string): Promise<boolean>;
   /** The requests the sweep before found to have a run that was gone; what this one finds takes their place. */
   readonly goneBefore: Set<string>;
-  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`). */
-  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`); whether it closed it. */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<boolean>;
   readonly logger?: { warn?: (msg: string, meta?: Record<string, unknown>) => void };
 }
 
@@ -546,8 +546,9 @@ export interface ReviseWindowSweepHost {
  *    inspection's, and `restoreConsumedSuspension` repairs it from that row;
  *  - its run reads terminal ({@link TERMINAL_RUN_STATUSES}); an unknown status
  *    is not death, as in the pending arm;
- *  - it is the newest request its run opened: a resubmitted round stays
- *    `returned` for good, and a later round or a later step supersedes it;
+ *  - no later request supersedes it, by the rule the doors ask
+ *    (`superseded.ts`): a later round or a later step does, and a parallel
+ *    branch's request on the same run does not (#42869);
  *  - it recorded no `resubmit`: the resubmit consumed the window and the run
  *    went on, so the run's end is not the window's.
  *
@@ -607,10 +608,9 @@ export async function releaseDeadReviseWindows(
       }
       const ended = !!status && TERMINAL_RUN_STATUSES.has(status);
       if (!ended && !(await nothingGoesOn(raw, runId, status))) continue;
-      if ((await host.latestRequestIdOfRun(runId)) !== String(raw.id)) continue;
+      if (await host.superseded(raw)) continue;
       if (ended && (stranded || await host.resubmitted(String(raw.id))) && !(await nothingGoesOn(raw, runId, status))) continue;
-      await host.abandonForDeadRun(raw, runId, ended ? status! : 'gone');
-      released++;
+      if (await host.abandonForDeadRun(raw, runId, ended ? status! : 'gone')) released++;
     } catch (err: any) {
       host.logger?.warn?.('[approvals] dead-run release failed for request', {
         request: raw?.id, error: err?.message ?? String(err),

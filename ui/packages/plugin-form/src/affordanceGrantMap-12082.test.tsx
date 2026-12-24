@@ -685,6 +685,9 @@ const RELATED_LIST_BLOCK = 'packages/plugin-detail/src/renderers/record-related-
 const ASSIGNED_USERS = 'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx';
 const POSITION_HOLDERS = 'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx';
 const POSITION_MEMBERS_TAB = 'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx';
+// The shell's line for positions nobody holds (objectstack#44221) mounts the
+// dialog that offers the same Add.
+const CONSOLE_LAYOUT = 'packages/app-shell/src/layout/ConsoleLayout.tsx';
 const HELD_DELETE = 'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx';
 const SET_EXCEPTIONS = 'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx';
 // Setup's declared sharing rules: the list offers Clone only where the caller
@@ -785,10 +788,11 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // rows (`relatedNew`); Remove and End early delete one (`relatedRowDelete`). Since objectstack#41805 a row is
   // edited in place (`relatedRowEdit`), and a move, an ended person's re-add and Add's re-add of an ended row each
   // remove a row and write one in ONE batch.
-  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: create':
-    mapped(['relatedNew'], POSITION_MEMBERS_TAB),
-  'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > add :: batch': {
-    ...mapped(['relatedNew'], POSITION_MEMBERS_TAB),
+  // The Add's write is one function, shared with the shell's dialog for positions nobody holds (objectstack#44221).
+  'packages/app-shell/src/views/setup/positions/members/addMembersWrite.ts :: addMembers :: create':
+    mapped(['relatedNew'], POSITION_MEMBERS_TAB, CONSOLE_LAYOUT),
+  'packages/app-shell/src/views/setup/positions/members/addMembersWrite.ts :: addMembers :: batch': {
+    ...mapped(['relatedNew'], POSITION_MEMBERS_TAB, CONSOLE_LAYOUT),
     note:
       "Add's re-add of a person whose row has ended: the ended row's delete is a step of the Add, not an affordance, " +
       'committed with the fresh row or not at all; the server asks the delete grant of it like any other, and a ' +
