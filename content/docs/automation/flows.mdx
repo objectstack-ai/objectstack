@@ -1700,11 +1700,15 @@ on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel save
   [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
   So an MCP caller is not left with a run it cannot continue. The params of the
   call never answer such a screen: it has no field to answer.
-- **An endpoint call passes through.** A declared `type: 'flow'` endpoint is
-  an API, so its caller, signed-in or a guest of an `authRequired: false`
-  endpoint, gets the finished run back, never one paused on a confirmation it
-  may not be able to continue. Studio cannot see which endpoints start a flow,
-  so it draws the switch from the flow's own start.
+- **An endpoint call passes it.** A declared `type: 'flow'` endpoint is an
+  API, so for its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, a text-only screen with `waitForInput` unset passes through. A
+  screen set to stop (`waitForInput: true`, as a confirmation written before
+  this change usually is), a screen with fields the call did not answer, an
+  object form, an approval or a wait still parks the run there, and a guest
+  cannot continue a parked run (the resume door answers it `401`). Studio
+  cannot see which endpoints start a flow, so it draws the switch from the
+  flow's own start.
 
 Before this change, such a screen passed through unless its author set
 `waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`

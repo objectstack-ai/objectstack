@@ -12,11 +12,14 @@
  * operation drift, and an endpoint whose semantics cannot be read off the
  * existing docs is a hidden dialect (Prime Directive #12).
  *
- * So there is **zero new execution semantics** here. `object_operation`
+ * So there is no new execution semantics here but one. `object_operation`
  * delegates to `action-execution.callData` — the same call `/data` makes, with
  * the same argument shape, cited line by line below — and `flow` delegates to
  * `IAutomationService.execute` with the context `buildAutomationContext`
- * builds, the same one `POST /automation/:name/trigger` sends. What this module
+ * builds, the same one `POST /automation/:name/trigger` sends, except for its
+ * trigger event: an endpoint run carries the webhook's `'api'` rather than
+ * `'manual'` ({@link ENDPOINT_RUN_EVENT}, #43807 ruling A), so it reads as a
+ * run with no person behind it. What this module
  * contributes is only: which pipeline, with which arguments, and how its answer
  * (or its throw) becomes an HTTP response.
  *
@@ -716,8 +719,9 @@ async function executeFlow(
     // the TRIGGER door's way, not `/actions`'s, and the difference is decided
     // by what a declared endpoint IS. #5040 §4 (this module's opening rule)
     // makes a `type: 'flow'` endpoint a stable URL plus a policy layer over
-    // `POST /automation/:name/trigger`: same context builder, same `execute`
-    // call, so the same answer, or the alias has become the second execution
+    // `POST /automation/:name/trigger`: same context builder (only its trigger
+    // event differs, `ENDPOINT_RUN_EVENT`), same `execute` call, so the same
+    // answer to the same run, or the alias has become the second execution
     // dialect the whole module exists to prevent. `/actions` refuses the
     // residual under its own #3962 ruling about ITS route; adopting that here
     // would PROMOTE an exit the producer never classified — the one thing the
