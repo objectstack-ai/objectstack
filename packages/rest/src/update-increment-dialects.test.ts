@@ -394,7 +394,9 @@ for (const cell of CELLS) for (const locked of [true, false]) {
         expect(handles.size, 'one transaction for both').toBe(1);
       });
 
-      describe.runIf(!locked)('with no lock to hold', () => {
+      // Declared only where it applies: a skipped block inside a skipped cell gets
+      // no outcome from vitest, and check-test-completeness counts it as missing.
+      if (!locked) describe('with no lock to hold', () => {
         it('a number another process moved after the read refuses the write: 409 CONCURRENT_UPDATE, nothing written', async () => {
           // Past the engine, as a second server process writes.
           onBefore = async () => { await driver.update(ITEM, 'i1', { qty: 8 }); };
