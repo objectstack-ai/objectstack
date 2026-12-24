@@ -348,7 +348,7 @@ describe('a run its hook no longer waits for', () => {
   it.each([
     ['ctx.input.x', `ctx.input.name = 'late';`],
     ['a new ctx.input.data', `ctx.input.data = { name: 'late' };`],
-    ['ctx.input.id', `ctx.input.id = 'late';`],
+    ['another key', `ctx.input.id = 'late';`],
     ['a removed key', `delete ctx.input.name;`],
     ['a value inside a key', `ctx.input.meta.at = 'late';`],
     ['the returned object', `return { name: 'late', id: 'late', data: { name: 'late' } };`],

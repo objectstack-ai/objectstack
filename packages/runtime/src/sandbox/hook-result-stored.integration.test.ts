@@ -421,7 +421,7 @@ describe('once a body has run out of time, nothing it does counts: the stored ro
       stored: { a: KEPT, b: KEPT, c: ['sent', null, 1] }, rows: ['c'] },
     { what: 'update by id', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { id: 'a', name: 'sent' }, AS),
       stored: { a: ['sent', 'kept', 1], b: KEPT }, rows: ['a'] },
-    { what: 'update by `where: { id }`', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { name: 'sent' }, { where: { id: 'a' }, ...AS }),
+    { what: 'update by `where`', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { name: 'sent' }, { where: { id: 'a' }, ...AS }),
       stored: { a: ['sent', 'kept', 1], b: KEPT }, rows: ['a'] },
     { what: 'bulk update', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { name: 'sent' }, { where: { n: 1 }, multi: true, ...AS }),
       stored: { a: ['sent', 'kept', 1], b: ['sent', 'kept', 1] }, rows: ['a', 'b'] },
@@ -442,7 +442,7 @@ describe('once a body has run out of time, nothing it does counts: the stored ro
       expect(JSON.stringify(runs.map((r) => r.ctx.input))).not.toContain('late');
     }, 30_000);
 
-  it.each(WHEN)('update by `where: { id }`, ctx.input.id = value, %s', async (when) => {
+  it.each(WHEN)('update by `where`, another key of ctx.input, %s', async (when) => {
     const { event, run, stored } = WRITES[2];
     const ql = await gated(event, `${READ} ctx.input.id = 'b';`, LATE, when);
     await run(ql);
