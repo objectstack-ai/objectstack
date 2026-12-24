@@ -112,6 +112,7 @@ import {
   replyEmailDedupKey,
   type MentionBuiltinTemplate,
 } from './mention-email.js';
+import { commentNoticePreview } from './comment-notice-text.js';
 // [ADR-0139 E6] The ONE derivation of the two writer-stamped columns the
 // withheld-row rule reads, shared with the before-insert hook and the backfill.
 import {
@@ -3321,7 +3322,7 @@ export function installAuditWriters(
       const api: any = (ctx as any).api;
       actorName = api?.sudo ? (await resolveActorSnapshot(api, editorId)).name : null;
     }
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     const tenantId: string | null = sess.organizationId ?? row.organization_id ?? null;
     const commentId = row.id != null ? String(row.id) : null;
     // [#36410] The notice opens the record with its comment panel at this
@@ -3531,7 +3532,7 @@ export function installAuditWriters(
     // thread's top-level comment, scrolled to this reply.
     const replyPath = commentRecordPath(source_object, source_id, thread.rootId, commentId);
     const replyUrl = consoleCommentUrl(replyPath);
-    const bodyPreview = String(row.body ?? '').slice(0, 240);
+    const bodyPreview = commentNoticePreview(row.body);
     for (const uid of userIds) {
       try {
         const tr = translateWith(await resolveWriteLocale(tenantId ?? undefined, uid));

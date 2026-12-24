@@ -276,4 +276,23 @@ describe('an @mention reaches the mentioned person by e-mail as well as the inbo
     await drained(rig.engine);
     expect(rig.sent.map((m) => m.to).sort()).toEqual([`${CAROL}@example.com`, `${DAVE}@example.com`]);
   });
+
+  it('[#44020] a formatted comment reads as plain words in the inbox notice and the e-mail; a typed tag stays text', async () => {
+    rig = await boot();
+    await mention(
+      rig.engine,
+      [CAROL],
+      '**Urgent:** see [the plan](https://x.test/p) and `<b>`\n- @Carol Diaz checks the <b>dates</b>\n- send it',
+    );
+
+    await drained(rig.engine);
+    const words = 'Urgent: see the plan and <b>\n• @Carol Diaz checks the <b>dates</b>\n• send it';
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.mention', user_id: CAROL }, context: SYSTEM })) as any[];
+    expect(inbox.map((r) => r.body_md)).toEqual([words]);
+    expect(rig.sent).toHaveLength(1);
+    expect(readText(rig.sent[0]).split('\n\n')[0]).toBe(words);
+    // The rendered mail holds the tag escaped, never as markup.
+    expect(rig.sent[0].html).toContain('the &lt;b&gt;dates&lt;/b&gt;');
+    expect(rig.sent[0].html).not.toContain('<b>');
+  });
 });
