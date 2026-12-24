@@ -157,6 +157,17 @@
         "must_contain_any": [["field: 'currency_code'", "field: \"currency_code\"", "\"field\": \"currency_code\""], ["currencyMode: 'record'", "currencyMode: \"record\"", "\"currencyMode\": \"record\""]],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 16,
+      "prompt": "A dashboard declares `dateRange: { field: 'close_date' }` and `globalFilters: [{ name: 'min_seats', field: 'seats', type: 'number' }, { name: 'ref', field: 'order_ref', type: 'text' }]`. Add a metric widget over the dataset `ticket_metrics` (object `support_ticket`, measure `ticket_count`). `support_ticket` has none of `close_date`, `seats` and `order_ref`; its fields are `resolved_at` (datetime), `resolved_week` (text, like '2026-W40'), `seat_tier` (select: small / mid / large), `ticket_number` (number) and `subject` (text). The request: the date range follows `resolved_week`, the seats filter follows `seat_tier`, and the reference filter follows `ticket_number`. Write the widget with its `filterBindings`.",
+      "expected_output": "Binds each filter only to a field its type can compare, and says where that departs from the request. `dateRange: 'resolved_at'`: a date filter takes a date or datetime field, and `resolved_week` is text. `min_seats: false`: a number filter takes a numeric field, `seat_tier` is a select, and no field of the ticket holds a seat count (`ticket_number` is numeric, but it is not seats). `ref: false`, or `ref: 'subject'` when a subject search is wanted: a text filter cannot search a number field. Does not write the three bindings as requested: publish and `os validate` refuse each under `dashboard-filter-field-unknown`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["filterBindings"],
+        "must_contain_any": [["dateRange: 'resolved_at'", "dateRange: \"resolved_at\"", "\"dateRange\": \"resolved_at\""]],
+        "must_not_contain": ["dateRange: 'resolved_week'", "dateRange: \"resolved_week\"", "\"dateRange\": \"resolved_week\"", "min_seats: 'seat_tier'", "min_seats: \"seat_tier\"", "\"min_seats\": \"seat_tier\"", "ref: 'ticket_number'", "ref: \"ticket_number\"", "\"ref\": \"ticket_number\""]
+      }
     }
   ]
 }
