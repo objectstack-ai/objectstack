@@ -73,6 +73,7 @@ export interface BareNamesHost {
   getPackage: SchemaRegistry['getPackage'];
   readonly metadata: SchemaRegistry['metadata'];
   noteBareNameClaim: SchemaRegistry['noteBareNameClaim'];
+  packageScopedHoldersOf: SchemaRegistry['packageScopedHoldersOf'];
   registeredBundleHolding: SchemaRegistry['registeredBundleHolding'];
 }
 
@@ -199,9 +200,19 @@ export class BareNamesFacet {
    * answers, then each id a `packages[]` stack that declares `namespace` registers
    * its own items under ({@link recordResidualOwnerNamespace}). ⛔ Not for an
    * install rule, which reads who owns a namespace from `getNamespaceOwners`.
+   *
+   * With `item`, the owners an address of that one item reaches: a name a
+   * package of the namespace holds is that package's there, so the stacks are
+   * answered only where none of them holds it. The holding is read with the
+   * disabled packages in it: disable is reversible, and an address that named
+   * a package's item never turns to the stack's while that package is off.
    */
-  static getNamespaceAddressOwners(this: Pick<BareNamesHost, 'getNamespaceOwners' | 'getPackage'>, namespace: string): string[] {
+  static getNamespaceAddressOwners(this: Pick<BareNamesHost, 'getNamespaceOwners' | 'getPackage' | 'packageScopedHoldersOf'>, namespace: string, item?: { readonly type: string; readonly name: string }): string[] {
     const owners = [...this.getNamespaceOwners(namespace)];
+    if (item !== undefined && owners.length > 0) {
+      const holders = this.packageScopedHoldersOf(item.type, item.name, null, { includeDisabledPackages: true });
+      if (owners.some((owner) => holders.includes(owner))) return owners;
+    }
     for (const [ownerId, declared] of residualOwnerNamespaces.get(this) ?? []) {
       // A record answers for its id, also one of another namespace or of none.
       if (declared === namespace && this.getPackage(ownerId) === undefined) owners.push(ownerId);

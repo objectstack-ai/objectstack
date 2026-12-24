@@ -48,7 +48,7 @@ type InboundHookSlotAnswer =
 
 /** [ADR-0150 D5] The slice of the ObjectQL service the qualified hook reads: the namespace table. */
 interface NamespaceRegistrySurface {
-    registry?: { getNamespaceAddressOwners?(namespace: string): string[] };
+    registry?: { getNamespaceAddressOwners?(namespace: string, item?: { readonly type: string; readonly name: string }): string[] };
 }
 
 /** The slice of the Hono host server this plugin needs. */
@@ -308,7 +308,7 @@ export class ApiTriggerPlugin implements Plugin {
                 const flowName: string = c.req.param('flowName');
                 const hookId: string = c.req.param('hookId');
                 const reg = registry();
-                const namespaceOwners = typeof reg?.getNamespaceAddressOwners === 'function' ? reg.getNamespaceAddressOwners(qualifier) ?? [] : [];
+                const namespaceOwners = typeof reg?.getNamespaceAddressOwners === 'function' ? reg.getNamespaceAddressOwners(qualifier, { type: 'flow', name: flowName }) ?? [] : [];
                 const slot = slotOf(flowName, { qualifier, namespaceOwners });
                 if (slot) return answerInboundHookSlot(trigger, c, slot, { flowName, hookId, qualifier });
                 // An engine that cannot say who ships the flow admits no address.

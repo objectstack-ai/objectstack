@@ -239,7 +239,7 @@ export async function handleInboundHookRequest(
         // The request kernel's engine judges the address, as its member serves it (`readDoorSlot`).
         const engine = await readDoorSlot(deps, context, 'automation') as InboundHookEngine | undefined;
         const registry = await inboundHookRegistry(deps, context);
-        const namespaceOwners = typeof registry?.getNamespaceAddressOwners === 'function' ? registry.getNamespaceAddressOwners(qualifier) ?? [] : [];
+        const namespaceOwners = typeof registry?.getNamespaceAddressOwners === 'function' ? registry.getNamespaceAddressOwners(qualifier, { type: 'flow', name: flowName }) ?? [] : [];
         const slot = typeof engine?.inboundHookSlot === 'function' ? engine.inboundHookSlot(flowName, { qualifier, namespaceOwners }) : undefined;
         if (slot?.status === 'served' && typeof (service as InboundHookSlotDoor).handleInboundSlotHook === 'function') {
             const door = service as InboundHookSlotDoor;

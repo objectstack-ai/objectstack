@@ -303,6 +303,25 @@ describe('the owners a namespace address reaches', () => {
     expect(owners(ql, 'core')).toEqual([[BODY, SUITE], [BODY]]);
   });
 
+  it('asked for one item: the packages of the namespace alone where one of them holds the name, a disabled one included, per type and name', async () => {
+    const { ql } = await boot([appWith(ALPHA, 'suite', 'flow'), suite({ type: 'flow', body: { flows: [{ ...item('flow', 'core'), name: 'core_flow' }] } })]);
+    const of = (type: string, name: string, ns = 'suite') => ql.registry.getNamespaceAddressOwners(ns, { type, name });
+    expect(owners(ql, 'suite')).toEqual([[ALPHA, SUITE], [ALPHA]]);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    expect(of('connector', NAME)).toEqual([ALPHA, SUITE]);
+    // Held only outside the namespace, or by nobody: the stack is reached.
+    expect(of('flow', 'core_flow')).toEqual([ALPHA, SUITE]);
+    expect(of('flow', 'nobody')).toEqual([ALPHA, SUITE]);
+    ql.registry.disablePackage(ALPHA);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    ql.registry.enablePackage(ALPHA);
+    expect(of('flow', NAME)).toEqual([ALPHA]);
+    // The stack alone in its namespace, and a namespace nobody declares.
+    const alone = await boot([suite({ type: 'flow' })]);
+    expect(alone.ql.registry.getNamespaceAddressOwners('suite', { type: 'flow', name: NAME })).toEqual([SUITE]);
+    expect(alone.ql.registry.getNamespaceAddressOwners('nobody', { type: 'flow', name: NAME })).toEqual([]);
+  });
+
   it('a stack that declares no namespace is reached by none; one that holds no item of its own is still its namespace\'s owner', async () => {
     const none = await boot([suite({ namespace: undefined })]);
     expect(owners(none.ql, 'suite')).toEqual([[], []]);

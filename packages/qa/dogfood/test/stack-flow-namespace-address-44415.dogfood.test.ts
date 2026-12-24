@@ -13,6 +13,11 @@
 // `automation-stack-namespace-address.hono.integration.test.ts`; what only a
 // boot shows is the real engine running the right package's flow from the
 // address, and the address outliving the other package's install and a restart.
+//
+// The second block: a name a separate package of the SAME namespace holds stays
+// that package's there. The state needs a restart (a live install of the second
+// holder is refused): the package is installed first, and a later release of
+// the stack adds flows of its names.
 
 import { createHmac } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,6 +26,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
+import { dispatchToolRecord } from '@objectstack/runtime';
 import { ApiTriggerPlugin } from '@objectstack/trigger-api';
 import { defineStack } from '@objectstack/spec';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
@@ -49,6 +55,18 @@ const object = (name: string) => ({
   name, label: name, sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' } },
 });
 
+const CONNECTOR = 'qa_suite_api';
+const connector = (label: string) => ({ name: CONNECTOR, label, type: 'api', description: label });
+/** An instance an administrator connects: only one like it has a connection to read. Nothing dials these hosts before a connect. */
+const connectable = (label: string) => ({
+  ...connector(label), provider: 'rest', providerConfig: { baseUrl: 'https://vendor.example.com' },
+  auth: {
+    type: 'oauth2', grant: 'authorization_code', clientSource: 'installer', scopes: ['vendor.read'],
+    authorizationUrl: 'https://idp.example.com/authorize', tokenUrl: 'https://idp.example.com/token',
+  },
+});
+const TOOL = 'qa_suite_tool';
+
 /** Two packages of the stack, one in the stack's own namespace, and two flows no package declares. */
 const suite = defineStack({
   manifest: { id: SUITE, namespace: 'suite', name: 'qa_suite', version: '1.0.0', type: 'app' },
@@ -70,7 +88,27 @@ const other = {
   },
 };
 
-describe('a flow the stack itself holds, at the stack\'s namespace address, on a real boot (#44415)', () => {
+/** A release of a stack whose packages leave its own namespace free, holding `own`. */
+const suiteAlone = (version: string, own: Record<string, unknown>) => defineStack({
+  manifest: { id: SUITE, namespace: 'suite', name: 'qa_suite', version, type: 'app' },
+  requires: ['automation', 'triggers'],
+  packages: [
+    { manifest: { id: `${SUITE}.core`, namespace: 'core', name: 'qa_suite_core', version: '1.0.0', type: 'module', objects: [object('core_item')] } },
+  ],
+  ...own,
+} as never);
+/** The separate package in the stack's own namespace, with a tool record bound to its flow. */
+const neighbour = {
+  manifest: {
+    ...other.manifest, namespace: 'suite', objects: [object('suite_other_item')],
+    connectors: [connectable('other connector')],
+    tools: [{ name: TOOL, label: 'QA tool', description: 'Runs the flow', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: NAME }, effect: 'write' }],
+  },
+};
+
+/** One stack of the calling block, booted on `release`, and the readers over it. */
+function useStack(release: unknown) {
+  let config = release;
   let stack: VerifyStack;
   let admin: string;
   let dir: string;
@@ -89,7 +127,7 @@ describe('a flow the stack itself holds, at the stack\'s namespace address, on a
     async start() {},
   };
   const boot = async () => {
-    stack = await bootStack(suite as never, {
+    stack = await bootStack(config as never, {
       automation: true,
       extraPlugins: [
         queue as never,
@@ -125,6 +163,35 @@ describe('a flow the stack itself holds, at the stack\'s namespace address, on a
     });
     return [res.status, enqueued];
   };
+  /** Stop, and start on `next` over the same installs. */
+  const restart = async (next: unknown = config) => {
+    await stack.stop();
+    config = next;
+    await boot();
+  };
+  /** The other package's tool record, run from a host's own door: the status, and whose flow ran. */
+  const runTool = async () => {
+    const before = await runsOf(OTHER);
+    const answer = await dispatchToolRecord(stack.kernel as never, {
+      toolName: TOOL, callerPackageId: OTHER, confirm: true, executionContext: { userId: 'usr_qa_44415', systemPermissions: [] },
+    } as never);
+    return [answer.status, (await runsOf(OTHER)) - before];
+  };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'dogfood-44415-'));
+    await boot();
+  }, BOOT_TIMEOUT);
+  afterAll(async () => {
+    await stack?.stop().catch(() => undefined);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return { call, read, runsOf, post, restart, runTool, automation, objectql: () => (stack.kernel as any).getService('objectql') };
+}
+
+describe('a flow the stack itself holds, at the stack\'s namespace address, on a real boot (#44415)', () => {
+  const { call, read, runsOf, post, restart } = useStack(suite);
+
   /** The namespace address reads, lists and runs the stack's own flow, and nobody else's. */
   const expectAddressReachesTheStack = async () => {
     expect(await read(`/automation/suite/${NAME}`)).toBe('suite flow');
@@ -149,15 +216,6 @@ describe('a flow the stack itself holds, at the stack\'s namespace address, on a
     expect(await post(HOOK, SUITE_SECRET)).toEqual([401, []]);
   };
 
-  beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'dogfood-44415-'));
-    await boot();
-  }, BOOT_TIMEOUT);
-  afterAll(async () => {
-    await stack?.stop().catch(() => undefined);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
   it('answers while the stack alone holds the name, beside the bare address', async () => {
     await expectAddressReachesTheStack();
     expect(await read(`/automation/${NAME}`)).toBe('suite flow');
@@ -173,8 +231,73 @@ describe('a flow the stack itself holds, at the stack\'s namespace address, on a
     expect(installed.status, JSON.stringify(installed.body)).toBeLessThan(300);
     await expectBothHeld();
 
-    await stack.stop();
-    await boot();
+    await restart();
     await expectBothHeld();
+  }, BOOT_TIMEOUT);
+});
+
+/** Every answer in this block is the one the doors gave before a stack's own items had an address. */
+describe('a name a separate package of the stack\'s namespace holds stays that package\'s, on a real boot (#44415)', () => {
+  const { call, read, runsOf, post, restart, runTool, automation, objectql } = useStack(suiteAlone('1.0.0', {}));
+
+  /** What every door of the shared name answers, and whose flow ran. */
+  const answers = async () => {
+    const before = [await runsOf(SUITE), await runsOf(OTHER)];
+    const triggers = [];
+    for (const path of [`/automation/suite/${NAME}/trigger`, `/automation/trigger/suite/${NAME}`]) {
+      triggers.push((await call('POST', path, { params: {} })).status);
+    }
+    const ran = [await runsOf(SUITE) - before[0], await runsOf(OTHER) - before[1]];
+    const connection = await call('GET', `/automation/connectors/suite/${CONNECTOR}/connection`);
+    return {
+      read: await read(`/automation/suite/${NAME}`),
+      runs: (await call('GET', `/automation/suite/${NAME}/runs`)).status,
+      triggers, ran,
+      hook: await post(`suite/${HOOK}`, OTHER_SECRET),
+      stackSecretHook: await post(`suite/${HOOK}`, SUITE_SECRET),
+      tool: await runTool(),
+      connection: [connection.status, connection.body?.data?.status],
+    };
+  };
+  const REFUSED = [401, []];
+  const others = (hookKey: string) => ({
+    read: 'other flow', runs: 200, triggers: [200, 200], ran: [0, 2],
+    hook: [202, [`flow-api:${hookKey}`]], stackSecretHook: REFUSED, tool: [200, 1], connection: [200, 'not_connected'],
+  });
+
+  it('live, after a restart that finds both, and while that flow is switched off, disabled or withdrawn', async () => {
+    const installed = await call('POST', '/marketplace/install-local', neighbour);
+    expect(installed.status, JSON.stringify(installed.body)).toBeLessThan(300);
+    expect(await answers()).toEqual(others(HOOK));
+
+    await restart(suiteAlone('1.1.0', {
+      flows: [flow('suite flow'), hooked('suite hook', SUITE_SECRET)],
+      connectors: [{ ...connector('suite connector'), enabled: false }],
+    }));
+    const both = others(`${OTHER}/${HOOK}`);
+    expect(await answers()).toEqual(both);
+    expect(await read(`/automation/${NAME}`)).toBe('409 RESOURCE_CONFLICT');
+
+    // Switched off at the same address: that package's flow is off, and the stack's does not run instead.
+    const toggle = async (enabled: boolean) =>
+      expect((await call('POST', `/automation/suite/${NAME}/toggle`, { enabled })).status).toBe(200);
+    await toggle(false);
+    expect(await answers()).toEqual({ ...both, triggers: [409, 409], ran: [0, 0], tool: [409, 0] });
+    await toggle(true);
+
+    // Disabled on the registry: the package door refuses to disable an installed app.
+    objectql().registry.disablePackage(OTHER);
+    expect(await answers()).toEqual({
+      read: '409 RESOURCE_CONFLICT', runs: 409, triggers: [409, 409], ran: [0, 0],
+      hook: REFUSED, stackSecretHook: REFUSED, tool: [404, 0], connection: [409, undefined],
+    });
+    objectql().registry.enablePackage(OTHER);
+    expect(await answers()).toEqual(both);
+
+    // Withdrawn from the engine while the package still declares it.
+    for (const name of [NAME, HOOK]) automation().withdrawFlowSlot(OTHER, name);
+    expect(await answers()).toEqual({
+      ...both, read: '404 RESOURCE_NOT_FOUND', runs: 404, triggers: [404, 404], ran: [0, 0], hook: REFUSED, tool: [404, 0],
+    });
   }, BOOT_TIMEOUT);
 });

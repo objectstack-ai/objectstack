@@ -19,7 +19,7 @@
  * `_status`, `_record-starts`, `_sync-purge`; `credential-refs` and `oauth` under `connectors`) first, then
  * `_env`, then an installed namespace (the registry's `getNamespaceAddressOwners`:
  * the packages of the namespace, and a `packages[]` stack that declares it for
- * the items it holds itself), else the bare grammar. An addressed path
+ * the items it holds itself, where none of those packages holds the name), else the bare grammar. An addressed path
  * comes back as the bare path after its qualifier, so every gate of the domain,
  * which reads `parts[]` by position, judges exactly the shape it judged
  * before (seat ruling Q3 = A).
@@ -150,7 +150,7 @@ export interface AutomationAddressReading {
 
 /** The slice of the ObjectQL registry the address reads: the namespace table and the holders. */
 export interface AutomationAddressRegistry extends Partial<PackageScopedRegistry> {
-    getNamespaceAddressOwners?(namespace: string): string[];
+    getNamespaceAddressOwners?(namespace: string, item?: { readonly type: string; readonly name: string }): string[];
 }
 
 /** The registry the ObjectQL service holds, or `undefined` when it holds none that can answer. */
@@ -343,7 +343,7 @@ export function admitAutomationAddress(
         if (registry.getEnvironmentScopedItem(type, name) !== undefined || holders.length === 0) return undefined;
         return refused('not-held-by-qualifier', type, name, null, holders.map((packageId) => ({ kind: 'package' as const, packageId })));
     } else {
-        const owners = typeof registry.getNamespaceAddressOwners === 'function' ? registry.getNamespaceAddressOwners(qualifier.namespace) ?? [] : [];
+        const owners = typeof registry.getNamespaceAddressOwners === 'function' ? registry.getNamespaceAddressOwners(qualifier.namespace, { type, name }) ?? [] : [];
         const holding = owners.filter((owner) => holders.includes(owner));
         if (holding.length > 1) {
             return refused('ambiguous-in-namespace', type, name, null, holding.map((packageId) => ({ kind: 'package' as const, packageId })));

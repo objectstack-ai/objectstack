@@ -2367,8 +2367,7 @@ export class SchemaRegistry {
   // ==========================================
 
   /**
-   * Register a namespace for a package.
-   * Multiple packages can share the same namespace (e.g. 'sys').
+   * Register a namespace for a package. Multiple packages can share the same namespace (e.g. 'sys').
    */
   registerNamespace(namespace: string, packageId: string): void {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
@@ -2393,9 +2392,9 @@ export class SchemaRegistry {
     return NamespacesAndClaimsFacet.getNamespaceOwners.call(namespacesAndClaimsHost.of(this), namespace);
   }
 
-  /** [ADR-0150 D5] The ids an address in `namespace` reaches: its packages, then each `packages[]` stack that declares it for its own items. ⛔ An install rule reads {@link getNamespaceOwners}. */
-  getNamespaceAddressOwners(namespace: string): string[] {
-    return BareNamesFacet.getNamespaceAddressOwners.call(bareNamesHost.of(this), namespace);
+  /** [ADR-0150 D5] The ids an address in `namespace` reaches: its packages, then each `packages[]` stack that declares it for its own items; for one `item`, no stack where a package of the namespace holds the name. ⛔ An install rule reads {@link getNamespaceOwners}. */
+  getNamespaceAddressOwners(namespace: string, item?: { readonly type: string; readonly name: string }): string[] {
+    return BareNamesFacet.getNamespaceAddressOwners.call(bareNamesHost.of(this), namespace, item);
   }
 
   // ==========================================
@@ -6091,6 +6090,7 @@ export class SchemaRegistry {
       getPackage: (...a) => registry.getPackage(...a),
       get metadata() { return registry.metadata; },
       noteBareNameClaim: (...a) => registry.noteBareNameClaim(...a),
+      packageScopedHoldersOf: (...a) => registry.packageScopedHoldersOf(...a),
       registeredBundleHolding: (...a) => registry.registeredBundleHolding(...a),
     }));
     itemsHost.install((registry) => ({
