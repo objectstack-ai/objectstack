@@ -313,6 +313,18 @@ export interface RunImportOptions {
    */
   captureUndo?: boolean;
   /**
+   * The {@link ImportUndoLog} to accumulate into when `captureUndo` is set, for
+   * a caller that stores it while the import runs. Defaults to a fresh one.
+   */
+  undoLog?: ImportUndoLog;
+  /**
+   * Called with the ids of a batch of new records before any of them is
+   * written, when `captureUndo` is set. A caller that stores them can undo a
+   * batch whose answer it never saw. Not every id becomes a record: a refused
+   * row creates none.
+   */
+  onBeforeCreate?: (ids: string[]) => void | Promise<void>;
+  /**
    * `II18nService.t`-compatible lookup so this runner's own messages (cell
    * coercion) resolve a deployment's `validation.field.*` overrides — the same
    * hook the engine gets (#3957). The locale itself rides `context.locale`.
@@ -962,7 +974,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
     writeMode, matchFields, dryRun, runAutomations, treatAsHistorical,
     trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
-    onProgress, shouldCancel, captureUndo, createOnlyFields,
+    onProgress, shouldCancel, captureUndo, onBeforeCreate, createOnlyFields,
   } = opts;
   // One key set is the one-element case of ordered key sets, except for a row
   // blank on it: only the ordered form reports that row as an error.
@@ -980,7 +992,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     return patch;
   };
   const collectUndo = !!captureUndo && !dryRun;
-  const undoLog: ImportUndoLog = { created: [], updated: [] };
+  const undoLog: ImportUndoLog = opts.undoLog ?? { created: [], updated: [] };
   // Snapshot only the fields the import touched, so undo restores exactly what
   // changed. A field absent before the import is recorded as null → undo clears
   // it. Never captured on dry runs (nothing was written).
@@ -1545,6 +1557,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     for (const b of batch) {
       if (b.data.id == null || b.data.id === '') b.data.id = randomUUID();
     }
+    if (collectUndo && onBeforeCreate) await onBeforeCreate(batch.map((b) => String(b.data.id)));
     // [#22183] Each row's kept option values, keyed by the row object itself
     // (the same objects `bulkWrite` hands the closures), so every write call
     // below carries the values of exactly the rows it writes.

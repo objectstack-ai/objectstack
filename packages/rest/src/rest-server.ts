@@ -440,6 +440,7 @@ import {
     type EndpointMatchAuthority,
 } from './served-endpoints.js';
 
+import { isImportJobUnfinished, pendingUndoIds } from './import-job-lifetime.js';
 import { logError, logWarn } from './log.js';
 import { rethrowUnjudgedCallerFault } from './exec-ctx-fault.js';
 // [commit 8664a2c99] The ADR-0112 error/fault-classification prologue — how a thrown thing
@@ -1046,13 +1047,14 @@ export function parseUndoLog(raw: any): { created: string[]; updated: Array<{ id
 }
 
 /** True when a job can still be undone: it wrote data (undo log present with
- *  entries), hasn't already been reverted, and finished in a terminal state. */
+ *  entries), hasn't already been reverted, and its worker is done. [#44861] An
+ *  interrupted or aborted (`failed`) job is; a `cancelled` one is only once
+ *  `completed_at` is set, because its worker writes on until it notices. */
 export function importJobUndoable(row: any): boolean {
     if (row?.reverted_at) return false;
-    const status = String(row?.status ?? '');
-    if (status !== 'succeeded' && status !== 'cancelled') return false;
+    if (isImportJobUnfinished(row)) return false;
     const log = parseUndoLog(row?.undo_log);
-    return !!log && (log.created.length > 0 || log.updated.length > 0);
+    return !!log && (log.created.length > 0 || log.updated.length > 0 || pendingUndoIds(row?.undo_log).length > 0);
 }
 
 /**
@@ -1170,6 +1172,7 @@ export function importJobToProgress(row: any): Record<string, any> {
         errors: Number(row?.error_count ?? 0),
         percentComplete: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (processed > 0 ? 100 : 0),
         ...(row?.error ? { error: String(row.error) } : {}),
+        ...(row?.error_code ? { code: String(row.error_code) } : {}),
         ...(row?.started_at ? { startedAt: canonicalIsoStamp(row.started_at) } : {}),
         ...(row?.completed_at ? { completedAt: canonicalIsoStamp(row.completed_at) } : {}),
         createdAt: canonicalIsoStamp(row?.created_at),
