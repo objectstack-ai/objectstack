@@ -127,9 +127,8 @@ TypeScript; **objectstack-formula**).
 - A yes/no flag is `{ type: 'boolean', defaultValue: false }`. `required` on
   it refuses only `null`, so it never means "must be checked": that is a
   `validations[]` rule.
-- A dynamic default (`'current_user'`, a CEL `today()`) is stored when the
-  record is SAVED with the field empty. The create form shows the ones it can
-  work out; `'NOW()'` stays empty until the save.
+- A dynamic default (`defaultValue: 'current_user'`) fills a field
+  SAVED empty on create.
 
 More: [Field Types](./rules/field-types.md#choosing-a-type).
 
@@ -161,6 +160,4 @@ Set grants take `readScope` (`private` reads), `writeScope` (`private`,
 `public_read` writes; `public_read_write` deletes): `own` (default),
 `own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
 paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
-and stack `requires: ['hierarchy-security']`. A depth is read post by post:
-`unit` depths apply in the unit of each assignment
-([Security](./rules/security.md#access-depth--readscope--writescope)).
+and stack `requires: ['hierarchy-security']`: [Security](./rules/security.md).

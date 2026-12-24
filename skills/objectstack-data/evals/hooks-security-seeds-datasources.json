@@ -505,7 +505,7 @@
     },
     {
       "id": 48,
-      "prompt": "The `crm_sales_manager` position's permission set grants `lead: { allowRead: true, allowEdit: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }`. Mei is assigned the position in the East unit (`business_unit_id` on her `sys_user_position` row) and is also a member of the West unit. She expects to read and edit West's leads as well. Does she, and how do we give her that?",
+      "prompt": "`lead` is `sharingModel: 'private'`. The `crm_sales_manager` position's permission set grants `lead: { allowRead: true, allowEdit: true, readScope: 'unit_and_below', writeScope: 'unit_and_below' }`. Mei is assigned the position in the East unit (`business_unit_id` on her `sys_user_position` row) and is also a member of the West unit. She expects to read and edit West's leads as well. Does she, and how do we give her that?",
       "expected_output": "No. A depth is read post by post: a post is one position held in one business unit, and `unit_and_below` applies in the post's own unit. Mei's post is the position held in East, so she reaches the leads owned by the people of East and of the units below it, not West's, although she belongs to West (only a post without a unit applies in every unit the person belongs to). One person holds a position once, so the same position is not assigned a second time in West. Two ways to give the depth there: anchor the assignment at a unit above both East and West (the depth is `unit_and_below`, so it then applies in every unit below that one), or assign a second position that carries the same permission sets in West. Does not widen the grant to `org`, which would open every unit.",
       "files": [],
       "assertions": {

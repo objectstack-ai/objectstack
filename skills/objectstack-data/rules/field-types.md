@@ -307,14 +307,14 @@ Beyond `SKILL.md` § Field Type Selection:
   `false`, not a null that only looks unchecked.
 - A person (approver, reviewer) stays optional: the platform already
   stamps the owner and `created_by`.
-- A dynamic default may also be `'NOW()'` or a CEL envelope. The server stores
-  it when the record is saved with the field empty. The console's create form
-  shows, as it opens, the ones it can work out: `'current_user'` on a `user`
-  field, and a CEL default such as `today()` or a date counted from another
-  field, worked out again when a field it reads changes. `'NOW()'`, CEL `now()`
-  and an expression that reads what only the server knows (`label()`,
-  `current_user.can()`, working days) stay empty until the save. A value the
-  person typed or cleared is never replaced.
+- A dynamic default may also be `'NOW()'` or a CEL envelope. The console's
+  create form shows, as it opens, the ones it can work out: `'current_user'` on
+  a `user` field, and a CEL default such as `today()` or a date counted from
+  another field, worked out again when a field it reads changes. `'NOW()'`, CEL
+  `now()` and an expression that reads what only the server knows (`label()`,
+  `current_user.can()`, working days) stay empty until the save. The form does
+  not refill a field the person typed in or cleared; a field saved empty still
+  takes the default.
 
 ## Changing a field that has data
 

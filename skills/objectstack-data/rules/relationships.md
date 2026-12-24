@@ -182,9 +182,8 @@ operator and compound forms work
 completion rate = a child count ÷ a capacity) is a `formula` over a working
 `summary` — author the summary first; the rate computes only once it does.
 
-**The recompute runs only on a child write.** A `summary` declared after its
-parent rows exist reads `NULL` on every existing parent until a child write that can
-move it. The backfill is `os migrate summary-nulls --apply`
+A `summary` declared **after its parent rows exist** reads `NULL` on every
+existing parent until a child write that can move it. The backfill is `os migrate summary-nulls --apply`
 (`--recompute-undefined-on-empty OBJECT.FIELD` for a `min` / `max` / `avg`
 declared late) — never an edit to a child. Declare the summary with the object
 where you can; declared late, run the migration before you call the number ready.

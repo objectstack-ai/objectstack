@@ -189,9 +189,10 @@ and narrow to that.
 sort: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'asc' }]  // `order` is required
 ```
 
-A `select` / `radio` field sorts in its declared option order, so declare stages
-in pipeline order; `desc` reverses it. Values no option lists, then empty ones,
-come last either way.
+A single-value `select` / `radio` field sorts in its declared option order, so
+declare stages in pipeline order; `desc` reverses it. Values no option lists,
+then empty ones, come last either way. A multi-value field sorts by what it
+stores.
 
 ### Grouping
 

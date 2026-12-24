@@ -247,7 +247,6 @@ The person is a record: roster `employee` declares
 Fields are visible by default: a field no set names follows the object grant;
 across sets the most permissive wins. Write only exceptions:
 
-- **Ordinary:** nothing.
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
   object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ leaving the
   object out of the set hides every department.
@@ -411,8 +410,8 @@ unit. What the posts bring adds up.
 - `unit` / `unit_and_below` apply in the post's own unit; a post without a unit
   applies in every unit the person belongs to.
 - A `writeScope` counts only where the post's own sets, a direct grant or
-  `everyone` also grant a write on the object. Another position's write grant
-  does not count. A `readScope` has no such condition.
+  `everyone` also grant a write on the object, never another position's. A
+  `readScope` has no such condition.
 - `org`, `viewAllRecords` and `modifyAllRecords` ignore the unit.
 
 One person holds a position once. To give its depth where it is needed: set the
