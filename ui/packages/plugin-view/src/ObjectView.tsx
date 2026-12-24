@@ -44,7 +44,7 @@ import {
   DialogTitle,
   DialogDescription,
   Drawer,
-  DrawerContent,
+  FocusedDrawerContent,
   DrawerHeader,
   DrawerTitle,
   DrawerDescription,
@@ -2990,7 +2990,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
     if (isMobile) {
       return (
         <Drawer open={isFormOpen} onOpenChange={setIsFormOpen}>
-          <DrawerContent>
+          <FocusedDrawerContent>
             <DrawerHeader>
               <DrawerTitle>{getFormTitle()}</DrawerTitle>
               {formDescriptionText && (
@@ -2998,7 +2998,7 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
               )}
             </DrawerHeader>
             {form}
-          </DrawerContent>
+          </FocusedDrawerContent>
         </Drawer>
       );
     }

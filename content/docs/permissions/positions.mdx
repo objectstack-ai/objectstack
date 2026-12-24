@@ -129,6 +129,12 @@ including holders of plain CRUD on the table — is denied.
 
 ### A new position starts with no holders
 
+Installing an app creates its positions and assigns nobody to them, the person
+who installed it included. The console tells an administrator which of the open
+app's positions have no holder, and they assign them there
+([administrator guide](/docs/permissions/administrator-guide#step-3--assign-positions)).
+Nothing is assigned without that click.
+
 An assignment names its position by name. Creating a position under a name that
 assignments still carry is refused with `409 RESOURCE_CONFLICT`: at a live save,
 at a publish, and at a rollback that brings a deleted position back. A commit

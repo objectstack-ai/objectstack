@@ -283,7 +283,7 @@ A value: a CEL value envelope `{ dialect: 'cel', source }` evaluated by the expr
 | **title** | `string` | optional | Heading shown above the screen — a template rendered per run with `{{ }}` holes over the flow's variables (`{{ record.name }}`); falls back to the node label when it renders nothing |
 | **description** | `string` | optional | Body text shown under the heading — a template rendered per run with `{{ }}` holes (`{{ record.name }}`) |
 | **fields** | `{ name: string; label?: string; type?: Enum<'text' \| 'textarea' \| 'email' \| 'url' \| 'phone' \| 'number' \| 'currency' \| …>; required?: boolean; … }[]` | optional | Input fields collected on this screen |
-| **waitForInput** | `boolean` | optional | Pause to show the screen even with no fields; false forces a server pass-through |
+| **waitForInput** | `boolean` | optional | Stop for the user to confirm. Unset, a screen with fields stops, and a field-less one with a title or text stops on a run a person started (a record-change, schedule or webhook run passes through); true always stops; false skips the screen |
 | **objectName** | `string` | optional | Render this object's full create/edit form instead of a flat field list |
 | **idVariable** | `string` | optional | Object form only: variable bound to the saved record's id — a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}` |
 | **mode** | `Enum<'create' \| 'edit'>` | optional (default: `"create"`) | Object form only: create (default) or edit; 'edit' needs a recordId to name its target |
