@@ -285,7 +285,7 @@ const SortableRow: React.FC<RowProps> = ({
         ) : (
           <button
             type="button"
-            className="w-full text-left text-sm font-medium truncate cursor-pointer flex items-center gap-1.5"
+            className="w-full text-start text-sm font-medium truncate cursor-pointer flex items-center gap-1.5"
             onDoubleClick={(e) => {
               e.stopPropagation();
               renameAction?.(view.id);
@@ -302,16 +302,16 @@ const SortableRow: React.FC<RowProps> = ({
             )}
             {view.isDefault && (
               <span
-                className="ml-1 inline-flex items-center text-[10px] uppercase tracking-wide text-muted-foreground"
+                className="ms-1 inline-flex items-center text-[10px] uppercase tracking-wide text-muted-foreground"
                 title={vt('view.defaultView', 'Default view')}
               >
-                <Star className="h-3 w-3 mr-0.5 fill-current" /> {vt('view.defaultBadge', 'default')}
+                <Star className="h-3 w-3 me-0.5 fill-current" /> {vt('view.defaultBadge', 'default')}
               </span>
             )}
             {customized && (
               <span
                 data-testid={`manage-views-customized-${view.id}`}
-                className="ml-1 shrink-0 rounded border px-1 text-[10px] uppercase tracking-wide text-muted-foreground"
+                className="ms-1 shrink-0 rounded border px-1 text-[10px] uppercase tracking-wide text-muted-foreground"
                 title={vt('view.customizedTitle', 'Changed here: everyone sees this copy instead of the version its package ships.')}
               >
                 {vt('view.customizedBadge', 'customized')}
@@ -392,7 +392,7 @@ const SortableRow: React.FC<RowProps> = ({
                 data-testid={`manage-views-action-rename-${view.id}`}
                 onClick={() => renameAction(view.id)}
               >
-                <Pencil className="h-4 w-4 mr-2" /> {vt('view.rename', 'Rename')}
+                <Pencil className="h-4 w-4 me-2" /> {vt('view.rename', 'Rename')}
               </DropdownMenuItem>
             )}
             {duplicateAction && (
@@ -400,7 +400,7 @@ const SortableRow: React.FC<RowProps> = ({
                 data-testid={`manage-views-action-duplicate-${view.id}`}
                 onClick={() => duplicateAction(view.id)}
               >
-                <Copy className="h-4 w-4 mr-2" /> {vt('view.duplicateView', 'Duplicate View')}
+                <Copy className="h-4 w-4 me-2" /> {vt('view.duplicateView', 'Duplicate View')}
               </DropdownMenuItem>
             )}
             {configAction && (
@@ -409,8 +409,8 @@ const SortableRow: React.FC<RowProps> = ({
                 onClick={() => configAction(view.id)}
               >
                 {definitionReadonly
-                  ? <><Eye className="h-4 w-4 mr-2" /> {vt('view.showViewConfig', 'View config')}</>
-                  : <><Pencil className="h-4 w-4 mr-2" /> {vt('view.editViewConfig', 'Edit view config')}</>}
+                  ? <><Eye className="h-4 w-4 me-2" /> {vt('view.showViewConfig', 'View config')}</>
+                  : <><Pencil className="h-4 w-4 me-2" /> {vt('view.editViewConfig', 'Edit view config')}</>}
               </DropdownMenuItem>
             )}
             {setDefaultAction && (
@@ -418,7 +418,7 @@ const SortableRow: React.FC<RowProps> = ({
                 data-testid={`manage-views-action-default-${view.id}`}
                 onClick={() => setDefaultAction(view.id)}
               >
-                <Star className="h-4 w-4 mr-2" /> {vt('view.setAsDefault', 'Set as Default')}
+                <Star className="h-4 w-4 me-2" /> {vt('view.setAsDefault', 'Set as Default')}
               </DropdownMenuItem>
             )}
             {pinAction && (
@@ -427,8 +427,8 @@ const SortableRow: React.FC<RowProps> = ({
                 onClick={() => pinAction(view.id, !view.isPinned)}
               >
                 {view.isPinned
-                  ? <><PinOff className="h-4 w-4 mr-2" /> {vt('view.unpinView', 'Unpin View')}</>
-                  : <><Pin className="h-4 w-4 mr-2" /> {vt('view.pinView', 'Pin View')}</>}
+                  ? <><PinOff className="h-4 w-4 me-2" /> {vt('view.unpinView', 'Unpin View')}</>
+                  : <><Pin className="h-4 w-4 me-2" /> {vt('view.pinView', 'Pin View')}</>}
               </DropdownMenuItem>
             )}
             {restoreAction && (
@@ -436,7 +436,7 @@ const SortableRow: React.FC<RowProps> = ({
                 data-testid={`manage-views-action-restore-${view.id}`}
                 onClick={() => restoreAction(view.id)}
               >
-                <RotateCcw className="h-4 w-4 mr-2" /> {vt('view.restoreFactory', 'Restore factory version')}
+                <RotateCcw className="h-4 w-4 me-2" /> {vt('view.restoreFactory', 'Restore factory version')}
               </DropdownMenuItem>
             )}
             {deleteAction && (
@@ -447,7 +447,7 @@ const SortableRow: React.FC<RowProps> = ({
                   onClick={() => deleteAction(view.id)}
                   className="text-destructive focus:text-destructive"
                 >
-                  <Trash2 className="h-4 w-4 mr-2" /> {vt('view.deleteView', 'Delete View')}
+                  <Trash2 className="h-4 w-4 me-2" /> {vt('view.deleteView', 'Delete View')}
                 </DropdownMenuItem>
               </>
             )}
@@ -564,12 +564,12 @@ export const ManageViewsDialog: React.FC<ManageViewsDialogProps> = ({
         {/* Search */}
         <div className="px-5 pb-3">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={vt('view.searchViews', 'Search views')}
-              className="pl-8 h-9"
+              className="ps-8 h-9"
               data-testid="manage-views-search"
             />
           </div>
@@ -637,7 +637,7 @@ export const ManageViewsDialog: React.FC<ManageViewsDialogProps> = ({
               data-testid="manage-views-add"
               className="text-sm"
             >
-              <Plus className="h-4 w-4 mr-1.5" /> {vt('view.addNewView', 'Add new view')}
+              <Plus className="h-4 w-4 me-1.5" /> {vt('view.addNewView', 'Add new view')}
             </Button>
           ) : <span />}
           <Button
