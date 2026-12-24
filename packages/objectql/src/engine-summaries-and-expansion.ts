@@ -38,7 +38,7 @@
  * this module.
  */
 
-import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf, summaryRelationOf } from '@objectstack/spec/data';
 import type { QueryAST, ServiceObject } from '@objectstack/spec/data';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -49,7 +49,7 @@ import { ruleReadKey, summaryFieldsReadByRules, type RuleReads } from './summary
 import { conversionsPassed, type ConvertingAmount } from './summary-computed-values.js';
 import { EXCHANGE_RATE_OBJECT } from './home-amount-projection.js';
 import type { SummaryDescriptor } from './summary-aggregate.js';
-import { reportRefusedSummaries, summaryForeignKeyOf, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
+import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
@@ -439,15 +439,23 @@ export class SummariesAndExpansionFacet {
         // rather than thrown on — see the two comments below.
         const unreadableCarriers: string[] = [];
         if (!fkField) {
-          // [#19082] The carrier is read through the ONE arbiter, and a
-          // carrier it cannot read is recorded instead of thrown on: this is
-          // a scan for the one field that points back, so the first
-          // unreadable carrier must not hide a readable sibling that IS the
-          // foreign key. Absence stays silent; unreadability is what the skip
-          // below stops being silent about.
-          const unreadable: string[] = [];
-          fkField = summaryForeignKeyOf(this._registry.getObject(childObject), parent.name, unreadable);
-          for (const cfName of unreadable) unreadableCarriers.push(`${childObject}.${cfName}`);
+          // [#44748] An authored link wins over the platform's own columns
+          // ({@link summaryRelationOf}).
+          //
+          // [#19082] The carrier is read through the ONE arbiter, the same
+          // one {@link ObjectQL.planCascadeAtomicity} and
+          // {@link ObjectQL.cascadeDeleteRelations} were routed through —
+          // but its refusal is CAUGHT here instead of propagated, for a
+          // reason those two seams do not have: this is a SCAN over every
+          // relation field on the child, looking for the one that points
+          // back. Letting the first unreadable carrier throw would hide a
+          // perfectly readable sibling that IS the foreign key, turning a
+          // roll-up that works today into a hard failure of every write.
+          // Unreadability is recorded, and it is what the skip below stops
+          // being silent about; a field that names no target is a legal thing
+          // to declare and stays silent.
+          fkField = summaryRelationOf(this._registry.getObject(childObject), parent.name,
+            (field) => unreadableCarriers.push(`${childObject}.${field}`))?.field;
         }
         if (!fkField) {
           // [#19082] The skip is unchanged; its SILENCE is what ends here.
@@ -498,17 +506,20 @@ export class SummariesAndExpansionFacet {
         const filter = so.filter && typeof so.filter === 'object' && !Array.isArray(so.filter)
           ? so.filter as Record<string, unknown>
           : undefined;
+        const descriptor: SummaryDescriptor = {
+          parentObject: parent.name, summaryField, childObject, fkField, fn, sourceField: so.field, filter,
+        };
         // A roll-up names no column the platform never returns: such a one is
         // left out of both indexes, so nothing computes it and no child write
         // fails over it, and the log names it once (`summary-read-guard.ts`).
-        const refusal = summaryReadRefusal(parent.name, summaryField, so, (name) => this._registry.getObject(name));
+        // Asked about the descriptor, so what is judged is what is computed.
+        const refusal = summaryReadRefusal(parent.name, summaryField, {
+          object: childObject, function: fn, field: descriptor.sourceField, filter, relationshipField: fkField,
+        }, (name) => this._registry.getObject(name));
         if (refusal) {
           refused.set(`${parent.name}.${summaryField}`, refusal);
           continue;
         }
-        const descriptor: SummaryDescriptor = {
-          parentObject: parent.name, summaryField, childObject, fkField, fn, sourceField: so.field, filter,
-        };
         const list = index.get(childObject) ?? [];
         list.push(descriptor);
         index.set(childObject, list);

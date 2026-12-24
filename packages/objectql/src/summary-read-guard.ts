@@ -8,12 +8,16 @@
  * name one:
  *
  *  - `relationshipField`, the column that says which parent a row belongs to
- *    (written, or found as the child's reference to the parent);
+ *    (written, or the child's link the engine reads through,
+ *    `summaryRelationOf`);
  *  - `field`, the column `sum` / `min` / `max` / `avg` aggregate. `count`
  *    reads none, so a `field` beside it is not judged;
  *  - `filter`, at any depth, a condition on a related object included. A
  *    has-a-value check on a `secret` / `password` column is accepted, as it
  *    is on every read (`credential-evaluation-guard.ts`).
+ *
+ * Each is judged by the column its path starts at, as a filter key is:
+ * `meta.code` reads the column `meta`.
  *
  * ⛔ No rule of its own and no walk over a filter: the three places are handed
  * to the engine's own judgements, in the forms that bind a system caller too
@@ -23,7 +27,8 @@
  * Asked twice, about the same query:
  *
  *  - where the engine turns `summaryOperations` into what it computes
- *    (`buildSummaryIndex`): a refused roll-up is left out, so nothing
+ *    (`buildSummaryIndex`, about the very names it will compute with): a
+ *    refused roll-up is left out, so nothing
  *    recomputes, seeds, back-fills or announces it, no write of a child row
  *    fails over it, and one `error` line names it
  *    ({@link reportRefusedSummaries});
@@ -32,7 +37,7 @@
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
-import { referenceCarrierOf } from '@objectstack/spec/data';
+import { summaryRelationOf } from '@objectstack/spec/data';
 import { assertNoCredentialEvaluated } from './credential-evaluation-guard.js';
 import { rejectCredentialAggregation } from './engine-count-aggregate.js';
 import { assertNoInternalFieldEvaluated } from './internal-field-evaluation-guard.js';
@@ -49,41 +54,8 @@ export interface SummaryReadRefusal {
   readonly message: string;
 }
 
-/** The slice of a declared object the guard reads. */
-interface DeclaredObject {
-  fields?: unknown;
-}
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-/**
- * The column of the child that holds the parent's id when `relationshipField`
- * names none: its first `master_detail` / `lookup` that references `parent`.
- * A field whose `reference` no reader can read is put on `unreadable`, never
- * thrown on, so it cannot hide a readable sibling that is the foreign key.
- */
-export function summaryForeignKeyOf(
-  child: unknown,
-  parent: string,
-  unreadable: string[] = [],
-): string | undefined {
-  const fields = isPlainRecord(child) && isPlainRecord((child as DeclaredObject).fields)
-    ? (child as { fields: Record<string, unknown> }).fields
-    : {};
-  for (const [name, def] of Object.entries(fields) as Array<[string, any]>) {
-    if (def?.type !== 'master_detail' && def?.type !== 'lookup') continue;
-    let carrier: string | undefined;
-    try {
-      carrier = referenceCarrierOf(def, 'ObjectQL.buildSummaryIndex');
-    } catch {
-      unreadable.push(name);
-      continue;
-    }
-    if (carrier === parent) return name;
-  }
-  return undefined;
 }
 
 /** What an engine judgement said: the column it refuses, or why it could not judge. */
@@ -115,8 +87,8 @@ const PLACE: Record<SummaryReadRefusal['key'], string> = {
  * judged when it is registered.
  *
  * A roll-up the judgement cannot be asked about (a filter over a related
- * object whose `reference` no reader can read) is refused too, never waved
- * through. A `schemaOf` that throws is a failed registry read, which says
+ * object whose `reference` no reader can read, a name that is not a string) is
+ * refused too, never waved through. A `schemaOf` that throws is a failed registry read, which says
  * nothing about the roll-up, so it propagates.
  */
 export function summaryReadRefusal(
@@ -127,7 +99,15 @@ export function summaryReadRefusal(
 ): SummaryReadRefusal | undefined {
   if (!isPlainRecord(operations)) return undefined;
   const { object: child, function: fn, field, filter, relationshipField } = operations;
-  if (typeof child !== 'string' || child === '' || typeof fn !== 'string') return undefined;
+  if (!child || !fn) return undefined;
+  const rollUp = `Roll-up '${parent}.${summaryField}'`;
+  const unjudged = (key: SummaryReadRefusal['key'], why: string): SummaryReadRefusal => ({
+    key, object: String(child), field: '',
+    message: `${rollUp} is not computed: whether the columns its ${key} names may be read cannot be told (${why}).`,
+  });
+  if (typeof child !== 'string' || typeof fn !== 'string') return unjudged('field', 'its object and function are not names');
+  if (relationshipField && typeof relationshipField !== 'string') return unjudged('relationshipField', 'it is not a name');
+  if (fn !== 'count' && field && typeof field !== 'string') return unjudged('field', 'it is not a name');
   let failedRead: { error: unknown } | undefined;
   const read = (name: string) => {
     try {
@@ -137,15 +117,14 @@ export function summaryReadRefusal(
       throw error;
     }
   };
-  const key = typeof relationshipField === 'string' && relationshipField !== ''
-    ? relationshipField
-    : summaryForeignKeyOf(schemaOf(child), parent);
+  const key = (relationshipField as string | undefined) || summaryRelationOf(schemaOf(child), parent)?.field;
+  const column = (path: string) => path.split('.', 1)[0]!;
   const host = { _registry: { getObject: read } } as unknown as ThisParameterType<typeof rejectCredentialAggregation>;
   const named = (query: object) => judged(() => rejectCredentialAggregation.call(host, child, query as never));
 
   const places: Array<[SummaryReadRefusal['key'], () => Judged]> = [
-    ['relationshipField', () => (key === undefined ? undefined : named({ groupBy: [key] }))],
-    ['field', () => (fn === 'count' || typeof field !== 'string' ? undefined : named({ aggregations: [{ function: fn, field, alias: 'value' }] }))],
+    ['relationshipField', () => (key === undefined ? undefined : named({ groupBy: [column(key)] }))],
+    ['field', () => (fn === 'count' || !field ? undefined : named({ aggregations: [{ function: fn, field: column(field as string), alias: 'value' }] }))],
     ['filter', () => (isPlainRecord(filter)
       ? judged(() => {
           assertNoInternalFieldEvaluated(child, { where: filter } as never, read);
@@ -153,17 +132,11 @@ export function summaryReadRefusal(
         })
       : undefined)],
   ];
-  const rollUp = `Roll-up '${parent}.${summaryField}'`;
   for (const [place, ask] of places) {
     const hit = ask();
     if (failedRead) throw failedRead.error;
     if (!hit) continue;
-    if ('unjudged' in hit) {
-      return {
-        key: place, object: child, field: '',
-        message: `${rollUp} is not computed: whether the columns its ${place} names may be read cannot be told (${hit.unjudged}).`,
-      };
-    }
+    if ('unjudged' in hit) return unjudged(place, hit.unjudged);
     return {
       key: place,
       ...hit,

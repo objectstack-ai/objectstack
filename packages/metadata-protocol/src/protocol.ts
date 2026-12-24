@@ -9116,7 +9116,7 @@ export class ObjectStackProtocolImplementation implements
         return unknownPicklistBindingSaveRefusal.call(host, singularType, item, name, writeFace);
     }
 
-    /** A roll-up names no column the platform never returns: asked by every door {@link unknownPicklistBindingSaveRefusal} is, and its body's docblock is the contract. */
+    /** A roll-up names no column the platform never returns: asked by every door {@link seedExternalIdSaveRefusal} is, and its body's docblock is the contract. */
     private summaryReadSaveRefusal(
         singularType: string,
         item: unknown,

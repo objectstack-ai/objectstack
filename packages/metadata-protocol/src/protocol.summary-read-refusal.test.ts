@@ -77,6 +77,16 @@ describe('a roll-up names no column the platform never returns: the doors', () =
         expect(await back.ask('object', deal({ a: lines() }), 'qa_deal', [plainLine])).toBeUndefined();
     });
 
+    it('judges a column an object extension of the same batch adds to the child, whichever comes first', async () => {
+        const extension = { extend: 'qa_line', fields: { code: { type: 'text', internal: true } } };
+        const bare = { name: 'qa_line', fields: { title: { type: 'text' } } };
+        for (const [registered, batch] of [[{ qa_line: bare }, [extension]], [{}, [bare, extension]], [{}, [extension, bare]]] as const) {
+            const { ask, asked } = host({ registered });
+            expect(await ask('object', deal({ a: lines() }), 'qa_deal', batch)).toMatchObject({ code: 'INVALID_METADATA' });
+            expect(asked[0]!.child).toEqual({ name: 'qa_line', fields: { title: { type: 'text' }, code: { type: 'text', internal: true } } });
+        }
+    });
+
     it('judges a roll-up over the object itself on the body being saved', async () => {
         const { ask } = host();
         const own = { a: lines({ object: 'qa_deal' }), code: { type: 'text', internal: true } };

@@ -895,8 +895,8 @@ export async function unknownPicklistBindingSaveRefusal(
  * computed), so a door and the recompute cannot disagree.
  *
  * The child is judged as the publish will have it: the body itself for a
- * roll-up over its own object, an object of the same batch (`pending`), else
- * the engine's registered definition. On a draft save, a column of an object
+ * roll-up over its own object, an object or an extension of the same batch
+ * (`pending`), else the engine's registered definition. On a draft save, a column of an object
  * that is itself still a draft, the child or one the `filter` reaches, is
  * judged at the publish. A child nothing knows is judged on
  * nothing: the engine judges it when it is registered.
@@ -931,12 +931,12 @@ export async function summaryReadSaveRefusal(
     const registry = this.engine.registry as { getObject?(name: string): unknown } | undefined;
     const declared = new Map<string, unknown>();
     const declare = (of: string, body: unknown) => {
-        const registered = registry?.getObject?.(of) as { fields?: object } | undefined;
-        declared.set(of, { ...registered, ...(body as object), fields: { ...registered?.fields, ...(body as { fields?: object }).fields } });
+        const known = (declared.get(of) ?? registry?.getObject?.(of)) as { fields?: object } | undefined;
+        declared.set(of, { ...known, ...(body as object), fields: { ...known?.fields, ...(body as { fields?: object }).fields } });
     };
-    for (const body of Array.isArray(pending) ? pending as Array<{ name?: unknown } | null> : []) {
-        if (typeof body?.name === 'string') declare(body.name, body);
-    }
+    const batch = Array.isArray(pending) ? pending as Array<{ name?: unknown; extend?: unknown; fields?: unknown } | null> : [];
+    for (const body of batch) if (typeof body?.name === 'string' && typeof body.extend !== 'string') declare(body.name, body);
+    for (const body of batch) if (typeof body?.extend === 'string') declare(body.extend, { fields: body.fields });
     declare(object, { fields });
     const drafts = pending === 'drafts'
         ? new Set((await this.listDrafts({ type: 'object' })).drafts.map((draft) => draft.name))

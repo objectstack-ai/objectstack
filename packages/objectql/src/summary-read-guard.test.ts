@@ -68,6 +68,38 @@ describe('a roll-up names no column the platform never returns: the engine', () 
     }
   });
 
+  it('judges each name by the column its path starts at', () => {
+    const { computed, engine } = engineOf(line, order({
+      summed: over({ function: 'sum', field: 'mark.size' }),
+      keyed: over({ relationshipField: 'mark.id' }),
+      filtered: over({ filter: { 'mark.size': 1 } }),
+      nested: over({ function: 'sum', field: 'amount.value' }),
+    }));
+    expect(computed()).toEqual(['nested']);
+    for (const [key, operations] of [
+      ['field', { function: 'max', field: 'pin.x' }], ['relationshipField', { relationshipField: 'pin.x' }], ['filter', { filter: { 'pin.x': 1 } }],
+    ] as const) {
+      expect(engine.summaryReadRefusal('qa_order', 'n', over(operations))).toMatchObject({ key, object: 'qa_line', field: 'pin' });
+    }
+  });
+
+  it('refuses a name that is not a string, for it cannot be judged', () => {
+    const { computed, errors } = engineOf(line, order({
+      keyed: over({ relationshipField: ['mark'] }), summed: over({ function: 'sum', field: ['rank'] }), all: over({}),
+    }));
+    expect(computed()).toEqual(['all']);
+    expect(errors).toEqual([expect.stringContaining('cannot be told'), expect.stringContaining('cannot be told')]);
+  });
+
+  it('judges the parent reference the engine reads through: the authored link, not the first one', () => {
+    const user = { name: 'sys_user', label: 'User', fields: { n: { type: 'summary', summaryOperations: over({}) } } } as unknown as ServiceObject;
+    const owned = (internal: boolean) => ({
+      ...line, fields: { created_by: { type: 'lookup', reference: 'sys_user', internal: !internal }, keeper: { type: 'user', reference: 'sys_user', internal } },
+    }) as unknown as ServiceObject;
+    expect(engineOf(owned(false), user).computed('sys_user')).toEqual(['n']);
+    expect(engineOf(owned(true), user).computed('sys_user')).toEqual([]);
+  });
+
   it('judges the parent reference it finds by itself as it judges a written one', () => {
     const hidden = { ...line, fields: { ...line.fields, order: { type: 'lookup', reference: 'qa_order', internal: true } } } as unknown as ServiceObject;
     const { computed, engine } = engineOf(hidden, order({ n: over({}) }));

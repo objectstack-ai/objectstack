@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useAiUsage } from '../useAiUsage';
 import { AI_USAGE_REFRESH_EVENT } from '@object-ui/plugin-chatbot';
+import { PLATFORM_LOCALE_READ_ALIASES, PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
 const POOL = { planType: 'free', fraction: 0.5, unmetered: false, resetKind: 'weekly', resetsAt: null, upgrade: true, topUp: false };
 
@@ -102,8 +103,8 @@ describe('useAiUsage', () => {
       nextGrantAt: '2027-01-01T00:00:00.000Z',
     };
     const NOTICE = {
-      messages: { en: 'Credits used up.', zh: '积分已用完。', ja: 'クレジットを使い切りました。', es: 'Créditos agotados.' },
-      actionLabels: { en: 'Top up credits', zh: '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' },
+      messages: { en: 'Credits used up.', 'zh-Hans': '积分已用完。', ja: 'クレジットを使い切りました。', es: 'Créditos agotados.' },
+      actionLabels: { en: 'Top up credits', 'zh-Hans': '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' },
     };
     const CREDIT_POOL = { ...POOL, planType: 'paid', resetKind: 'monthly', resetsAt: CREDITS.nextGrantAt, upgrade: false, topUp: false };
 
@@ -148,8 +149,8 @@ describe('useAiUsage', () => {
       ['a balance as text', { ...CREDITS, balance: '12340' }],
       ['no usedThisMonth', { ...CREDITS, usedThisMonth: undefined }],
       ['a nextGrantAt that is no date', { ...CREDITS, nextGrantAt: 'soon' }],
-      ['a notice missing a language', { ...CREDITS, notice: { messages: { en: 'x', zh: 'x', ja: 'x' } } }],
-      ['a button label missing a language', { ...CREDITS, notice: { ...NOTICE, actionLabels: { en: 'x' } } }],
+      ['a notice with no English', { ...CREDITS, notice: { messages: { zh: 'x', ja: 'x', es: 'x' } } }],
+      ['a button label with no English', { ...CREDITS, notice: { ...NOTICE, actionLabels: { es: 'x' } } }],
     ])('drops a malformed `credits` (%s) on its own — the pool and its split still stand', async (_label, credits) => {
       const r = await read({ ...RESP, credits });
       expect(r.usage).toEqual(RESP);
@@ -184,15 +185,42 @@ describe('useAiUsage', () => {
       it.each([
         ['null', null],
         ['an unknown audience', { ...MEMBER, audience: 'guest' }],
-        ['a sentence missing a language', { ...MEMBER, messages: { en: 'x', zh: 'x', ja: 'x' } }],
+        ['a sentence with no English', { ...MEMBER, messages: { zh: 'x', ja: 'x', es: 'x' } }],
         ['an action that is no object', { ...ADMIN, action: 'topUp' }],
         ['an unknown kind', { ...ADMIN, action: { ...ADMIN.action, kind: 'call' } }],
-        ['a button label missing a language', { ...ADMIN, action: { ...ADMIN.action, labels: { en: 'x' } } }],
+        ['a button label with no English', { ...ADMIN, action: { ...ADMIN.action, labels: { en: 1, es: 'x' } } }],
         ['a script address', { ...ADMIN, action: { ...ADMIN.action, url: 'javascript:alert(1)' } }],
         ['a relative address', { ...ADMIN, action: { ...ADMIN.action, url: '/billing' } }],
       ])('drops a malformed banner (%s) on its own: the balance and its notice still stand', async (_label, banner) => {
         const r = await read({ pool: CREDIT_POOL, credits: { ...SPENT, notice: NOTICE, banner } });
         expect(r.usage?.credits).toEqual({ ...SPENT, notice: NOTICE });
+      });
+    });
+
+    // objectstack#44934 — the copy keeps every platform language the server sends.
+    describe('the languages of the server copy', () => {
+      const EVERY = Object.fromEntries(PLATFORM_LOCALE_TAGS.map((tag) => [tag, `text ${tag}`]));
+      const messagesOf = async (messages: unknown) =>
+        (await read({ pool: CREDIT_POOL, credits: { ...CREDITS, notice: { messages } } })).usage?.credits?.notice?.messages;
+
+      it('keeps every language of the platform table under its tag', async () => {
+        expect(await messagesOf(EVERY)).toEqual(EVERY);
+      });
+
+      it('reads every alias spelling of the table to its tag', async () => {
+        for (const [alias, tag] of Object.entries(PLATFORM_LOCALE_READ_ALIASES)) {
+          const english = tag === 'en' ? {} : { en: 'x' };
+          expect(await messagesOf({ ...english, [alias]: 'aliased' }), alias).toEqual({ ...english, [tag]: 'aliased' });
+        }
+      });
+
+      it("the platform's own tag wins over an alias of it, in either order", async () => {
+        expect(await messagesOf({ en: 'x', zh: 'alias', 'zh-Hans': 'tag' })).toEqual({ en: 'x', 'zh-Hans': 'tag' });
+        expect(await messagesOf({ en: 'x', 'zh-Hans': 'tag', zh: 'alias' })).toEqual({ en: 'x', 'zh-Hans': 'tag' });
+      });
+
+      it('a language that is missing or no string, and a key the table does not name, are only absent', async () => {
+        expect(await messagesOf({ en: 'x', ko: 7, fr: null, xx: 'y', constructor: 'z' })).toEqual({ en: 'x' });
       });
     });
 

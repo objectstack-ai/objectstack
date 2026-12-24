@@ -1974,9 +1974,8 @@ export class MessagingService {
         // `emit()` goes on when the unique key refuses this row, and a caller's
         // open transaction must be able to: PostgreSQL ends a transaction on a
         // refused statement, and the caller's own rows with it. Hence the
-        // savepoint, around this one insert and nothing of the fan-out. A write
-        // the caller runs at the same time in that transaction is undone with
-        // it (see `runInSavepoint`). Without a key nothing is raced for.
+        // savepoint, around this one insert and nothing of the fan-out.
+        // Without a key nothing is raced for.
         const created = input.dedupKey ? await runInSavepoint(data, insert) : await insert();
         const id = Array.isArray(created) ? created[0]?.id : created?.id ?? created;
         const stored: unknown = Array.isArray(created) ? created[0] : created;

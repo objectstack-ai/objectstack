@@ -1569,11 +1569,13 @@ export class ProtocolHistoryAndPublishFacet {
         // a column the platform never returns: a draft stored before this
         // refusal, or one over an object that was itself a draft at its save.
         // Judged on the draft body, before `repo.promoteDraft` writes, so a
-        // batch publish aborts on it too; an object draft of the same batch is
-        // judged as it will be published. See {@link summaryReadSaveRefusal}.
+        // batch publish aborts on it too; an object or object-extension draft
+        // of the same batch is judged as it will be published. See
+        // {@link summaryReadSaveRefusal}.
         if (draftForGate) {
             const summaryRefusal = await host.summaryReadSaveRefusal(
-                singularType, draftForGate.body, request.name, request.pending?.objects,
+                singularType, draftForGate.body, request.name,
+                [...(request.pending?.objects ?? []), ...(request.pending?.objectExtensions ?? [])],
             );
             if (summaryRefusal) throw summaryRefusal;
         }

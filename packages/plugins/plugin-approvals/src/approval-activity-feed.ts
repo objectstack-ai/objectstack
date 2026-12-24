@@ -43,6 +43,29 @@
  * (`recordActivityFeed.ts` in `@object-ui/plugin-detail`, which restates the
  * three values because it cannot depend on this server plugin).
  *
+ * ## One submission, one entry
+ *
+ * Every request writes a `submit` row as it opens, whichever step of its
+ * approval it is, the submitter as its actor (ADR-0019: the decision log is
+ * the immutable audit, and keeps them all). Only an approval's first request
+ * opens because a person submitted: the system opens every later one, the next
+ * step or the round after a resubmit. So a later step's `submit` row writes no
+ * entry. Which request is a later step is the approvals door's own rule for
+ * its timeline (`opensLaterStep`, `later-step-opening.ts`). A submission again
+ * after a reject or a recall is a new run, so its own approval and its own
+ * entry; a `resubmit` row writes the entry of the person's resubmission.
+ *
+ * An entry stored before that rule is answered on the read: the read gate
+ * below leaves the submitted entry of a later step out of a read that names
+ * the record (`object_name` + `record_id` both pinned, as the record page
+ * reads its stream), from its rows and its count alike. A read that names no
+ * record is served it as stored, until `sys_activity`'s retention removes it:
+ * placing it there would read every approval of the window on every poll of
+ * the recent-activity feeds.
+ *
+ * The rule failing to read costs no entry, on the write or on the read: an
+ * entry too many is better than a lost one.
+ *
  * The row carries no decision comment and no snapshot value: it is the one
  * line the stream draws, and the request's detail stays on the approvals tab.
  *
@@ -160,6 +183,8 @@ import {
   type ReaderObjectSource,
 } from './reader-locale-labels.js';
 import { enMessages, type ApprovalMessageId } from './translations/messages.js';
+import { laterStepRequestsOn, opensLaterStep } from './approval-service/later-step-opening.js';
+import type { ApprovalEngine } from './approval-service/options.js';
 import {
   restorePutBackNothing,
   restoreRefusalCauseOfNote,
@@ -179,6 +204,9 @@ export const APPROVAL_ACTIVITY_TYPE = 'system';
 
 /** `metadata.kind` of an approval entry: the domain kind (ADR-0052 §5). */
 export const APPROVAL_ACTIVITY_KIND = 'approval';
+
+/** The decision log's `action` of a request's opening row. */
+const SUBMIT_ACTION_KIND = 'submit';
 
 /** `sys_activity.source_object` of an approval entry: the request it drills to. */
 export const APPROVAL_ACTIVITY_SOURCE_OBJECT = APPROVAL_REQUEST_OBJECT;
@@ -613,6 +641,19 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     return people;
   };
 
+  /** Whether a `submit` row is a later step's opening, which no person submitted (see the header). */
+  const opensLater = async (action: Record<string, unknown>, transaction: unknown): Promise<boolean> => {
+    if (text(action.action) !== SUBMIT_ACTION_KIND || action.request_id == null) return false;
+    try {
+      return await opensLaterStep(engine as Pick<ApprovalEngine, 'find'>, String(action.request_id), transaction);
+    } catch (err: any) {
+      logger?.warn('[approvals] could not read whether a request is a later step of its approval; its submitted entry is written', {
+        request: action.request_id, error: err?.message ?? String(err),
+      });
+      return false;
+    }
+  };
+
   /** The flow a request runs (`process_name` without `flow:`), the key its step label is translated by. */
   const flowOf = async (requestId: unknown, transaction: unknown): Promise<string | null> => {
     if (requestId == null) return null;
@@ -640,6 +681,7 @@ export function bindApprovalActivityFeed(engine: ApprovalActivityEngine, logger?
     // [L1 N2] An object that opts out of its timeline gets no entry, as the CRUD mirror writes none.
     const governed = text(action.object_name);
     if (!governed || objectMutesActivities(engine, governed)) return;
+    if (await opensLater(action, ctx?.transaction)) return;
     const actorId = text(action.actor_id);
     const actor = actorId ? await actorOf(actorId) : { name: null, avatarUrl: null };
     const handoff = text(action.action) === REASSIGN_ACTION_KIND
@@ -704,25 +746,61 @@ export function approvalActivityVisibilityFilter(
 }
 
 /**
+ * The conjunct that leaves out the submitted entries of `laterSteps`, requests
+ * the system opened (see the header, "One submission, one entry"), or `null`
+ * where there are none. A submitted entry is told by its stored line, the one
+ * column a query can name it by: `metadata` is stored as text.
+ */
+export function laterStepSubmissionFilter(laterSteps: readonly string[]): Readonly<Record<string, unknown>> | null {
+  if (laterSteps.length === 0) return null;
+  return {
+    $or: [
+      { source_object: null },
+      { source_object: { $ne: APPROVAL_ACTIVITY_SOURCE_OBJECT } },
+      { source_id: { $nin: [...laterSteps] } },
+      { summary: { $ne: approvalActivitySummary(SUBMIT_ACTION_KIND, null) } },
+    ],
+  };
+}
+
+/**
  * Bind the read gate on `sys_activity` that serves an approval entry only to a
- * caller the approvals door serves its request (see the header).
+ * caller the approvals door serves its request, and, on a read that names the
+ * record, leaves out a later step's stored submitted entry (see the header).
  */
 export function bindApprovalActivityReadGate(
-  engine: MiddlewareEngine,
+  engine: MiddlewareEngine & Partial<Pick<ApprovalEngine, 'find'>>,
   source: RequestVisibilitySource,
   logger?: Logger,
 ): void {
+  /** The conjunct for the record a read names; none where the rule cannot be read: the entries are served as stored. */
+  const laterSubmissions = async (target: { object: string; recordId: string }) => {
+    if (typeof engine.find !== 'function') return null;
+    try {
+      return laterStepSubmissionFilter(
+        await laterStepRequestsOn(engine as Pick<ApprovalEngine, 'find'>, target.object, target.recordId),
+      );
+    } catch (err: any) {
+      logger?.warn('[approvals] could not read which requests are later steps of their approval; their stored submitted entries are served', {
+        object: target.object, record: target.recordId, error: err?.message ?? String(err),
+      });
+      return null;
+    }
+  };
+
   engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
     const ast = opCtx?.ast as { where?: unknown } | undefined;
     const context = opCtx?.context;
     if (!REQUEST_READ_OPS.has(opCtx?.operation) || !ast || !context) return next();
+    const object = pinnedEquality(ast.where, 'object_name');
+    const recordId = pinnedEquality(ast.where, 'record_id');
+    const target = object !== null && recordId !== null ? { object, recordId } : undefined;
     let filter: Readonly<Record<string, unknown>> | null;
+    let servesApprovals = true;
     try {
-      const object = pinnedEquality(ast.where, 'object_name');
-      const recordId = pinnedEquality(ast.where, 'record_id');
-      const target = object !== null && recordId !== null ? { object, recordId } : undefined;
       const visible = await source.visibleRequestIdsFor(context, target);
       filter = approvalActivityVisibilityFilter(visible, visible === null ? await source.organizationsFor(context) : null);
+      servesApprovals = visible === null || visible.size > 0;
     } catch (err: any) {
       logger?.warn?.(
         '[approvals] activity read gate could not resolve which approval requests the caller may see — '
@@ -730,8 +808,12 @@ export function bindApprovalActivityReadGate(
         { operation: opCtx.operation, error: err?.message ?? String(err) },
       );
       filter = approvalActivityVisibilityFilter(new Set());
+      servesApprovals = false;
     }
-    if (filter) ast.where = ast.where ? { $and: [ast.where, filter] } : filter;
+    const submissions = target && servesApprovals ? await laterSubmissions(target) : null;
+    for (const conjunct of [filter, submissions]) {
+      if (conjunct) ast.where = ast.where ? { $and: [ast.where, conjunct] } : conjunct;
+    }
     return next();
   }, { object: ACTIVITY_OBJECT });
 }
