@@ -77,6 +77,13 @@ export const SysImportJob = ObjectSchema.create({
 
     // ── outcome ──
     error: Field.textarea({ label: 'Failure Reason', required: false, group: 'Outcome' }),
+    error_code: Field.text({
+      label: 'Failure Code',
+      required: false,
+      maxLength: 64,
+      description: 'Code beside the failure reason, set when the import was interrupted (IMPORT_JOB_INTERRUPTED)',
+      group: 'Outcome',
+    }),
     results: Field.json({
       label: 'Row Results (sample)',
       required: false,
@@ -88,7 +95,7 @@ export const SysImportJob = ObjectSchema.create({
     undo_log: Field.json({
       label: 'Undo Log',
       required: false,
-      description: 'Reversal instructions ({created:[ids], updated:[{id,before}]}) captured for small non-dry-run jobs so the import can be undone. A partial undo keeps only the unreverted rows here, with a failures list giving each one\'s id, action, code and refusal',
+      description: 'Reversal instructions ({created:[ids], updated:[{id,before}]}) captured for small non-dry-run jobs so the import can be undone, and written while the job runs so an interrupted one can be undone too. A partial undo keeps only the unreverted rows here, with a failures list giving each one\'s id, action, code and refusal',
       group: 'Outcome',
     }),
     reverted_at: Field.datetime({

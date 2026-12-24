@@ -70,6 +70,7 @@ import {
 } from './export-format.js';
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
+import { ImportJobWriter, isImportJobAbandoned, IMPORT_JOB_INTERRUPTED, pendingUndoIds, settleImportJob } from './import-job-lifetime.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
 import { callerReads, judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
@@ -771,6 +772,25 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
         return rows[0];
     };
 
+    // [#44861] What the import-job routes read: the row, ended first when its
+    // worker is gone (`settleImportJob`). ⛔ Not the worker's own re-reads: those
+    // ask whether somebody else ended the job, and end nothing.
+    const settleJob = (row: any, p: any, environmentId?: string, context?: any): Promise<any> => settleImportJob(row, {
+        load: (jobId) => loadImportJob(p, jobId, environmentId, context),
+        update: (jobId, data, expectedVersion) => {
+            const jobEndRequest: ServerScopedDataRequest<UpdateDataRequest> = {
+                object: IMPORT_JOB_OBJECT, id: jobId, data, expectedVersion,
+                context: { ...(context as any), isSystem: true }, // [ADR-0103] engine-owned
+                ...(environmentId ? { environmentId } : {}),
+            };
+            return p.updateData(jobEndRequest);
+        },
+    });
+    const readImportJob = async (p: any, jobId: string, environmentId?: string, context?: any): Promise<any | undefined> => {
+        const row = await loadImportJob(p, jobId, environmentId, context);
+        return row ? settleJob(row, p, environmentId, context) : undefined;
+    };
+
     // POST /data/:object/import/jobs — create an async import job.
     this.routeManager.register({
         method: 'POST',
@@ -869,7 +889,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
-                const patch = async (data: Record<string, any>) => {
+                const writeJob = async (data: Record<string, any>) => {
                     try {
                         // [ADR-0103] engine-owned
                         const jobPatchRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: IMPORT_JOB_OBJECT, id: jobId, data, context: { ...(context as any), isSystem: true }, ...(environmentId ? { environmentId } : {}) };
@@ -881,6 +901,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // Record undo instructions for small non-dry-run jobs so the
                 // import can be logically rolled back later.
                 const captureUndo = !prepared.dryRun && prepared.rows.length <= IMPORT_JOB_UNDO_MAX_ROWS;
+                // [#44861] Every write below goes through the writer: it carries
+                // the undo log so far, and its timer keeps the row moving while
+                // the worker lives, so a reader can tell when it is gone.
+                const job = new ImportJobWriter(writeJob, captureUndo);
+                const patch = (data: Record<string, any>) => job.patch(data);
                 void (async () => {
                     // Cancelled while still pending? Don't start (and don't let
                     // the 'running' patch below overwrite the durable 'cancelled').
@@ -890,31 +915,40 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         return;
                     }
                     await patch({ status: 'running', started_at: new Date().toISOString() });
+                    job.start();
                     try {
                         const summary = await runImport({
                             p, objectName, environmentId, context, ...prepared,
                             translate: messageTranslator,
                             captureUndo,
+                            undoLog: job.undoLog,
+                            onBeforeCreate: (ids) => job.announceCreates(ids),
                             progressEvery: 200,
-                            onProgress: (pr) => patch({
-                                processed_rows: pr.processed,
-                                created_count: pr.created,
-                                updated_count: pr.updated,
-                                skipped_count: pr.skipped,
-                                error_count: pr.errors,
-                            }),
+                            onProgress: (pr) => {
+                                job.confirmCreates();
+                                return patch({
+                                    processed_rows: pr.processed,
+                                    created_count: pr.created,
+                                    updated_count: pr.updated,
+                                    skipped_count: pr.skipped,
+                                    error_count: pr.errors,
+                                });
+                            },
                             shouldCancel: async () => {
                                 if (this.cancelledImportJobs.has(jobId)) return true;
                                 // Durable fallback: the cancel route also writes
                                 // status='cancelled' to the job row, so a cancel
                                 // accepted by another process (or after a restart
                                 // dropped the in-memory flag) still stops the worker.
+                                // [#44861] So does any other ending: a reader that
+                                // saw this row stand still too long ended the job.
                                 try {
                                     const row = await loadImportJob(p, jobId, environmentId, context);
-                                    return String(row?.status ?? '') === 'cancelled';
+                                    return !!row && !['pending', 'running'].includes(String(row.status ?? ''));
                                 } catch { return false; }
                             },
                         });
+                        job.confirmCreates();
                         // A cancel that lands after the last checkpoint must still
                         // win the terminal state: the cancel route already marked
                         // the durable row 'cancelled', and a late 'succeeded' here
@@ -922,11 +956,18 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         // truthful either way — they reflect what was written.
                         let finalStatus: 'cancelled' | 'succeeded' | 'failed' = summary.cancelled ? 'cancelled' : 'succeeded';
                         if (finalStatus === 'succeeded' && this.cancelledImportJobs.has(jobId)) finalStatus = 'cancelled';
-                        if (finalStatus === 'succeeded') {
+                        // [#44861] A reader ended this job as interrupted while the
+                        // worker was silent. Stopped early by that, the job stays
+                        // `failed` with its reason; with every row done, the reason
+                        // is untrue and goes.
+                        let endedAsInterrupted = false;
+                        if (!this.cancelledImportJobs.has(jobId)) {
                             try {
                                 const row = await loadImportJob(p, jobId, environmentId, context);
                                 if (String(row?.status ?? '') === 'cancelled') finalStatus = 'cancelled';
-                            } catch { /* keep succeeded */ }
+                                endedAsInterrupted = row?.error_code === IMPORT_JOB_INTERRUPTED;
+                                if (endedAsInterrupted && summary.cancelled) finalStatus = 'failed';
+                            } catch { /* keep the status the run itself gave */ }
                         }
                         // A job that was not cancelled, had rows, and created,
                         // updated or skipped none of them accomplished nothing: it
@@ -941,6 +982,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         if (everyRowFailed) finalStatus = 'failed';
                         await patch({
                             status: finalStatus,
+                            ...(endedAsInterrupted && !summary.cancelled ? { error: null, error_code: null } : {}),
                             ...(everyRowFailed ? { error: IMPORT_JOB_EVERY_ROW_FAILED } : {}),
                             processed_rows: summary.processed,
                             created_count: summary.created,
@@ -949,7 +991,6 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             error_count: summary.errors,
                             results: capImportResults(summary.results),
                             completed_at: new Date().toISOString(),
-                            ...(summary.undoLog ? { undo_log: summary.undoLog } : {}),
                         });
                     } catch (err: any) {
                         await patch({
@@ -958,6 +999,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             completed_at: new Date().toISOString(),
                         });
                     } finally {
+                        job.stop();
                         this.cancelledImportJobs.delete(jobId);
                     }
                 })();
@@ -982,7 +1024,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 const jobId = String(req.params.jobId || '');
-                const row = await loadImportJob(p, jobId, environmentId, context);
+                const row = await readImportJob(p, jobId, environmentId, context);
                 if (!row) {
                     res.status(404).json({ code: 'NOT_FOUND', error: `No import job ${jobId}` });
                     return;
@@ -990,10 +1032,14 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const status = String(row.status ?? '');
                 if (status === 'pending' || status === 'running') {
                     // Signal the in-process worker and mark the durable row.
+                    // [#44861] ⛔ No `completed_at` here: the worker writes rows until
+                    // its next boundary, and sets it when it stops. Until then the
+                    // job cannot be undone, and if the worker is gone a later read
+                    // sets it (`settleImportJob`).
                     this.cancelledImportJobs.add(jobId);
                     try {
                         // [ADR-0103] engine-owned
-                        const jobCancelRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: IMPORT_JOB_OBJECT, id: jobId, data: { status: 'cancelled', completed_at: new Date().toISOString() }, context: { ...(context as any), isSystem: true }, ...(environmentId ? { environmentId } : {}) };
+                        const jobCancelRequest: ServerScopedDataRequest<UpdateDataRequest> = { object: IMPORT_JOB_OBJECT, id: jobId, data: { status: 'cancelled' }, context: { ...(context as any), isSystem: true }, ...(environmentId ? { environmentId } : {}) };
                         await p.updateData(jobCancelRequest);
                     } catch { /* worker will still stop via the in-memory flag */ }
                 }
@@ -1018,7 +1064,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 const jobId = String(req.params.jobId || '');
-                const row = await loadImportJob(p, jobId, environmentId, context);
+                const row = await readImportJob(p, jobId, environmentId, context);
                 if (!row) {
                     res.status(404).json({ code: 'NOT_FOUND', error: `No import job ${jobId}` });
                     return;
@@ -1046,13 +1092,32 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const failures: ImportUndoFailure[] = [];
                 const unreverted: { created: string[]; updated: typeof log.updated } = { created: [], updated: [] };
 
+                // [#44861] Records an interrupted worker had named but not confirmed:
+                // each may or may not have been created.
+                const unconfirmed = new Set(pendingUndoIds(row.undo_log).filter((id) => !log.created.includes(id)));
+                const existsInStore = async (id: string): Promise<boolean> => {
+                    const existsRequest: ServerScopedDataRequest<FindDataRequest> = {
+                        object: objectName,
+                        query: { object: objectName, where: { id }, fields: ['id'], limit: 1 },
+                        context: { ...(context as any), isSystem: true }, // existence, not visibility
+                        ...(environmentId ? { environmentId } : {}),
+                    };
+                    const found = await p.findData(existsRequest);
+                    return (found?.records?.length ?? 0) > 0;
+                };
+
                 // Delete created records first (they didn't exist before).
-                for (const id of log.created) {
+                for (const id of [...log.created, ...unconfirmed]) {
                     try {
                         const undoDeleteRequest: ServerScopedDataRequest<DeleteDataRequest> = { object: objectName, id, context: writeCtx, ...(environmentId ? { environmentId } : {}) };
                         await p.deleteData(undoDeleteRequest);
                         deleted++;
                     } catch (error: unknown) {
+                        // An unconfirmed record that was never written leaves nothing
+                        // to undo. One that exists and is out of the caller's sight is
+                        // a failure, like any other row that was not reverted.
+                        if (unconfirmed.has(id) && (error as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND'
+                            && !(await existsInStore(id))) continue;
                         failures.push(importUndoFailure(id, 'delete', error, objectName));
                         unreverted.created.push(id);
                     }
@@ -1104,7 +1169,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 const jobId = String(req.params.jobId || '');
-                const row = await loadImportJob(p, jobId, environmentId, context);
+                const row = await readImportJob(p, jobId, environmentId, context);
                 if (!row) {
                     res.status(404).json({ code: 'NOT_FOUND', error: `No import job ${jobId}` });
                     return;
@@ -1130,7 +1195,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
                 const jobId = String(req.params.jobId || '');
-                const row = await loadImportJob(p, jobId, environmentId, context);
+                const row = await readImportJob(p, jobId, environmentId, context);
                 if (!row) {
                     res.status(404).json({ code: 'NOT_FOUND', error: `No import job ${jobId}` });
                     return;
@@ -1189,11 +1254,21 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     ...(environmentId ? { environmentId } : {}),
                     ...(context ? { context } : {}),
                 };
-                const r: any = await p.findData(jobsListRequest);
-                const rows = Array.isArray(r?.records) ? r.records
-                    : Array.isArray(r?.data) ? r.data
-                        : Array.isArray(r?.rows) ? r.rows
-                            : Array.isArray(r) ? r : [];
+                const listJobs = async (): Promise<any[]> => {
+                    const r: any = await p.findData(jobsListRequest);
+                    return Array.isArray(r?.records) ? r.records
+                        : Array.isArray(r?.data) ? r.data
+                            : Array.isArray(r?.rows) ? r.rows
+                                : Array.isArray(r) ? r : [];
+                };
+                let rows = await listJobs();
+                // [#44861] End the jobs on this page whose worker is gone, then list
+                // again: a `status` filter must not answer the state they just left.
+                const abandoned = rows.filter((row) => isImportJobAbandoned(row));
+                if (abandoned.length > 0) {
+                    for (const row of abandoned) await settleJob(row, p, environmentId, context);
+                    rows = await listJobs();
+                }
                 res.json({ jobs: rows.map(importJobToSummary) });
             } catch (error: any) {
                 handleRouteError(res, error, '');

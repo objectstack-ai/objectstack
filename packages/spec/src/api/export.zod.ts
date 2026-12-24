@@ -517,12 +517,17 @@ export const IMPORT_JOB_MAX_ROWS = 50_000;
  * `succeeded`. A dry run follows the same rule. A cancel wins over that
  * counting rule, so over both of its outcomes, but not over a fatal abort: an
  * error thrown after the job was cancelled still ends it `failed`.
+ *
+ * A job whose worker is gone, because the server restarted or was replaced in
+ * mid-run, ends `failed` too, with `code` `IMPORT_JOB_INTERRUPTED` and the
+ * counts it reached. The rows it wrote stay, and the job is undoable if it
+ * kept an undo log. A job the caller had already cancelled stays `cancelled`.
  */
 export const ImportJobStatus = z.enum([
   'pending',    // Row persisted, worker not yet started
   'running',    // Worker streaming through the batch
   'succeeded',  // Finished with a row created, updated or skipped, or with no rows (other rows may still have per-row errors)
-  'failed',     // Aborted on a fatal error, or every row failed (rows existed and none was created, updated or skipped)
+  'failed',     // Aborted on a fatal error, cut off when its worker went away, or every row failed (rows existed and none was created, updated or skipped)
   'cancelled',  // Cancelled by the caller before completion
 ]);
 export type ImportJobStatus = z.input<typeof ImportJobStatus>;
@@ -570,7 +575,13 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
   error: z.string().optional().describe(
     'Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, '
-    + 'one sentence pointing at the job\'s `results`, which carry each row\'s reason',
+    + 'one sentence pointing at the job\'s `results`, which carry each row\'s reason, or, when the job was '
+    + 'interrupted, how far it got',
+  ),
+  code: z.string().optional().describe(
+    'Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: '
+    + '`IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job '
+    + 'that failed for another reason',
   ),
   startedAt: z.string().optional().describe('Processing start timestamp (ISO 8601)'),
   completedAt: z.string().optional().describe('Completion timestamp (ISO 8601)'),
