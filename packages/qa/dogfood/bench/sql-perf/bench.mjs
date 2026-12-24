@@ -845,8 +845,8 @@ async function main() {
   const loaded = await withDeadline(bulkLoad(databaseUrl, template), args.seedTimeoutMs, 'the bulk load');
   const seedMs = Date.now() - seedStarted;
 
-  // Boot 2: measure — through the latency proxy (R8) and with the grants
-  // cache TTL (R8) when the run asks for them.
+  // Boot 2: measure — through the latency proxy (R8) when the run asks for it,
+  // and with what `measureEnv` carries.
   let proxy;
   let network;
   if (args.dbLatencyMs > 0) {

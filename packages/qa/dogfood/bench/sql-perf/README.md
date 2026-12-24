@@ -128,8 +128,10 @@ is a run of its own (`unit-rules.mjs`), with a database of its own
 
 It writes `results/<dialect>-<records>-unitrules.json` and `.md`, with the row
 count and size of the grant table, the database's version and the machine. Give
-MySQL a buffer pool that holds the data (about 5 GB at the default size), or
-the run times the disk.
+MySQL a buffer pool that holds the data (4 GB at the default size), or the run
+times the disk. On PostgreSQL the leg runs `VACUUM` and `CHECKPOINT` after each
+load, which needs an admin connection: while the server is still writing the
+loaded pages out, reads that touch many grants take about twice as long.
 
 ### The paged-list total (R12)
 
