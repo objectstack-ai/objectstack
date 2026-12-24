@@ -116,6 +116,9 @@ import {
 import { joinBalancedGroup, quoteSqliteIdentifier, withheldFilterDiagnosticOf } from '@objectstack/driver-sql';
 import { nanoid } from 'nanoid';
 import { asSingleStatementError } from './remote-batch-error.js';
+import { isReadStatement } from './remote-statement-kind.js';
+import { isUnitStep, type RemoteUnit, type RemoteUnitStream } from './remote-unit.js';
+import { RemoteWriteGate } from './remote-write-gate.js';
 // Server-Timing `db`: every statement this transport sends is one round trip
 // knex never sees, so it is counted here, into the same ambient collector and
 // under the same mark `SqlDriver.installQueryTiming()` feeds on the local face.
@@ -2217,9 +2220,54 @@ export class RemoteTransport {
   // `TursoDriver.supports.transactionsUnsupported` is true on this arm, and the
   // engine gates the transactional path on that declaration.
   //
-  // Implementing transactions here is a separate piece of work and a much
-  // larger one: it needs every data method to accept and thread a handle, which
-  // means a libSQL transport that can carry one at all.
+  // [#44244] What a short transaction has instead is a transport of its own:
+  // {@link forUnit} answers a view of this one whose statements go to that
+  // transaction's stream. So the data methods still take no `options`, and
+  // `TursoDriver.transportFor` picks the transport a handle belongs to.
+
+  /**
+   * [#44244] A stream for one short transaction. Opening it sends nothing. Each
+   * request on it is counted into Server-Timing, `COMMIT` and `ROLLBACK`
+   * included, under the text of its first statement behind the unit's own steps.
+   */
+  async openStream(): Promise<RemoteUnitStream> {
+    const client = await this.ensureConnected();
+    const stream = await client.transaction('write');
+    const shape = (statements: InStatement[]) => {
+      const asked = statements.filter((stmt) => !isUnitStep(RemoteTransport.statementShape(stmt)));
+      return asked.length === 1 ? RemoteTransport.statementShape(asked[0]!) : RemoteTransport.batchShape(asked);
+    };
+    return {
+      batch: (statements) => this.timed(() => shape(statements), () => stream.batch(statements)),
+      rollback: () => this.timed(() => 'ROLLBACK', () => stream.rollback()),
+      close: () => stream.close(),
+    };
+  }
+
+  /**
+   * [#44244] This transport, with every statement sent in `unit` for `handle`.
+   * The compilers and the row mapping are shared, so a statement in a short
+   * transaction is the statement outside it.
+   */
+  forUnit(unit: RemoteUnit, handle: object): RemoteTransport {
+    const view = Object.create(this) as RemoteTransport;
+    // The unit opened its stream on a client that was connected; no statement of it reconnects one.
+    view.ensureConnected = async () => this.client as Client;
+    // Counted into Server-Timing by the stream they leave on (see `openStream`).
+    view.sendStatement = (stmt) => unit.execute(handle, stmt);
+    view.sendBatch = (statements) => unit.batch(handle, statements);
+    return view;
+  }
+
+  /**
+   * [#44244] Let at most `limit` plain writes of this process wait at the
+   * database at once, or lift the bound with `null` (the default). See
+   * {@link RemoteWriteGate}. Statements of a short transaction are not counted.
+   */
+  boundWaitingWrites(limit: number | null): void {
+    this.writeGate = limit === null ? null : new RemoteWriteGate(limit);
+  }
+  private writeGate: RemoteWriteGate | null = null;
 
   // ===================================
   // Schema Management
@@ -2502,17 +2550,25 @@ export class RemoteTransport {
    * is kept as its shape: values travel in `args`, which are NEVER recorded.
    */
   private async sendStatement(stmt: InStatement): Promise<ResultSet> {
+    // Taken before any wait at the gate: after a disconnect the client answers for itself.
+    const client = this.client!;
+    const shape = () => RemoteTransport.statementShape(stmt);
+    const send = () => client.execute(stmt);
+    const gate = this.writeGate;
+    return this.timed(shape, gate && !isReadStatement(shape()) ? () => gate.run(send) : send);
+  }
+
+  /** Run one round trip and count it into Server-Timing, any wait before it included (see {@link sendStatement}). */
+  private async timed<T>(shape: () => string, send: () => Promise<T>): Promise<T> {
     const timing = currentPerfTiming();
-    if (!timing) return this.client!.execute(stmt);
+    if (!timing) return send();
     const t0 = perfNow();
     try {
-      return await this.client!.execute(stmt);
+      return await send();
     } finally {
       const dur = perfNow() - t0;
       timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        timing.recordDetail('db', RemoteTransport.statementShape(stmt), dur);
-      }
+      if (timing.detailEnabled) timing.recordDetail('db', shape(), dur);
     }
   }
 
@@ -2523,19 +2579,10 @@ export class RemoteTransport {
    * `batch(N): <first statement's shape>`, bindings never recorded.
    */
   private async sendBatch(statements: InStatement[], mode: 'read' | 'write'): Promise<ResultSet[]> {
-    const timing = currentPerfTiming();
-    if (!timing) return this.client!.batch(statements, mode);
-    const t0 = perfNow();
-    try {
-      return await this.client!.batch(statements, mode);
-    } finally {
-      const dur = perfNow() - t0;
-      timing.count('db', dur, 'queries');
-      if (timing.detailEnabled) {
-        const first = statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : '';
-        timing.recordDetail('db', `batch(${statements.length}): ${first}`, dur);
-      }
-    }
+    const client = this.client!;
+    const send = () => client.batch(statements, mode);
+    const gate = this.writeGate;
+    return this.timed(() => RemoteTransport.batchShape(statements), gate && mode === 'write' ? () => gate.run(send) : send);
   }
 
   /**
@@ -2564,6 +2611,11 @@ export class RemoteTransport {
     } catch (error) {
       throw asSingleStatementError(error);
     }
+  }
+
+  /** The label of a batch in a detail sample: its size and its first statement's shape. */
+  private static batchShape(statements: InStatement[]): string {
+    return `batch(${statements.length}): ${statements.length > 0 ? RemoteTransport.statementShape(statements[0]!) : ''}`;
   }
 
   /** A statement's SQL text without its bindings: the shape a detail sample records. */
