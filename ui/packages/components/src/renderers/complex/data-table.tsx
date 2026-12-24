@@ -25,7 +25,7 @@ import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize }
 import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext, useReportRecordChanges } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -53,6 +53,7 @@ import {
   ChevronUp, 
   ChevronDown, 
   ChevronsUpDown,
+  ListFilter,
   Search,
   Download,
   Edit,
@@ -343,6 +344,7 @@ const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'table.noResultsHint': 'Try adjusting your filters or search query.',
   'table.sortAsc': 'Sort ascending',
   'table.sortDesc': 'Sort descending',
+  'table.filterByColumn': 'Filter by this column',
   'table.hideColumn': 'Hide column',
   'table.exportCSV': 'Export CSV',
   'table.addRecord': 'Add record',
@@ -2244,6 +2246,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // objectstack#44855 — on a record page, its actions wait for a cell that is
+  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
+  // page asks first and may drop them here.
+  useReportRecordChanges({
+    unsaved: pendingChanges.size > 0,
+    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
+    discard: () => {
+      setPendingChanges(new Map());
+      setCellErrors(new Map());
+      setRowRefusals(new Map());
+      setFailureNotice(null);
+    },
+  });
   // objectstack#44385 — the list around the table hears which records have an
   // edit under way: from the editor's opening until its save has settled, the
   // host's question and its conflict dialog included.
@@ -2295,6 +2310,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // arrows and Enter work at once.
   const columnMenuByKeyboardRef = useRef(false);
   const columnMenuContentRef = useRef<HTMLDivElement | null>(null);
+  // A chosen entry that opens something of the host's: run once the menu has
+  // closed and focus is back on the header, so what opens takes focus from
+  // there and can hand it back.
+  const afterColumnMenuRef = useRef<(() => void) | undefined>(undefined);
   // objectstack#28434 — the row context menu: which row it is open on, where,
   // and the element focus goes back to when it closes (the focused cell for
   // the keyboard, the cell under the pointer for a right-click).
@@ -2774,6 +2793,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const contextMenuColumn = contextMenu
     ? columns.find((col) => col.accessorKey === contextMenu.columnKey)
     : undefined;
+
+  // The host's filter on this column (objectstack#43834), where it offers one.
+  const filterByColumn = contextMenu ? schema.onColumnFilter?.(contextMenu.columnKey) : undefined;
 
   const hideColumn = (columnKey: string) => {
     // The header the menu came from is about to go: focus returns to the
@@ -6023,6 +6045,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               e.preventDefault();
               if (!columnMenuClosedOutsideRef.current) columnMenuReturnFocusRef.current?.focus();
               columnMenuClosedOutsideRef.current = false;
+              const after = afterColumnMenuRef.current;
+              afterColumnMenuRef.current = undefined;
+              after?.();
             }}
           >
             {/* Sort entries exactly where the header sorts: the header's one
@@ -6059,6 +6084,15 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 </p>
                 <DropdownMenuSeparator />
               </>
+            )}
+            {filterByColumn && (
+              <DropdownMenuItem
+                onSelect={() => { afterColumnMenuRef.current = filterByColumn; }}
+                data-testid="column-menu-filter"
+              >
+                <ListFilter className="h-3.5 w-3.5" />
+                {t('table.filterByColumn')}
+              </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => hideColumn(contextMenu.columnKey)}>
               <X className="h-3.5 w-3.5" />

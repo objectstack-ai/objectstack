@@ -49,6 +49,7 @@ import {
   ConditionChipRow,
   ConditionDiscardButton,
   SortPanel,
+  advancedFilterFields,
   useRelatedConditions,
   withRelatedConditionFields,
 } from './ListConditionControls';
@@ -165,7 +166,7 @@ export const ListConditionsBlock: React.FC<ListConditionsHostProps> = ({
         <h4 className="font-medium text-sm">{t('list.filterRecords')}</h4>
       </div>
       <FilterBuilder
-        fields={filterFields}
+        fields={advancedFilterFields(filterFields, filters)}
         value={filters}
         extraOperators={LIST_VIEW_EXTRA_OPERATORS}
         onChange={applyFilters}

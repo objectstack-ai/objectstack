@@ -950,6 +950,7 @@ const en = {
     selectRow: 'Select row',
     selectAllRows: 'Select all rows',
     rowActions: 'Row actions',
+    filterByColumn: 'Filter by this column',
     hideColumn: 'Hide column',
     pageInfo: 'Page {{current}} of {{total}}',
     firstPage: 'First page',

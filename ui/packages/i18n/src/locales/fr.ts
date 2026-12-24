@@ -657,6 +657,7 @@ const fr = {
     selectRow: "Sélectionner la ligne",
     selectAllRows: "Sélectionner toutes les lignes",
     rowActions: "Actions de la ligne",
+    filterByColumn: "Filtrer par cette colonne",
     hideColumn: "Masquer la colonne",
     pageInfo: "Page {{current}} sur {{total}}",
     firstPage: "Première page",

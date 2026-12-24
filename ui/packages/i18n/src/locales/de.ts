@@ -653,6 +653,7 @@ const de = {
     selectRow: "Zeile auswählen",
     selectAllRows: "Alle Zeilen auswählen",
     rowActions: "Zeilenaktionen",
+    filterByColumn: "Nach dieser Spalte filtern",
     hideColumn: "Spalte ausblenden",
     pageInfo: "Seite {{current}} von {{total}}",
     firstPage: "Erste Seite",
