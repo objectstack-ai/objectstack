@@ -237,10 +237,9 @@ function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, 
  * on every dialect but PostgreSQL, and for a `where` holding neither a leaf nor
  * a number with a fraction.
  * `options.transaction`, when present, is where the catalog is read: on the
- * caller's connection, inside a savepoint. While that savepoint is open, knex
- * runs the caller's other concurrent statements on the same transaction
- * inside it, so a catalog read that fails rolls back a concurrent write the
- * caller made on that transaction during the read.
+ * caller's connection, inside a savepoint. The caller's other concurrent
+ * statements on that transaction wait until it has ended
+ * (`sql-driver-savepoint-turns.ts`), so a catalog read that fails undoes none.
  *
  * [#43021] It is also the one prime every door hands its transaction to, so
  * SQL Server's columns coarser than the millisecond are learned here too

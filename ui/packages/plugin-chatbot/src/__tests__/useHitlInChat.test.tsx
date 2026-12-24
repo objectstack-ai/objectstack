@@ -265,6 +265,63 @@ describe('useHitlInChat', () => {
     expect(continueConversation).not.toHaveBeenCalled();
   });
 
+  describe('a refusal that carries a sentence for the person (objectstack#45026)', () => {
+    // The approve route's answer when the approved write meets a record locked
+    // by a pending approval: `message` leads with the code, `userMessage` is
+    // the sentence without it.
+    const MESSAGE = 'RECORD_LOCKED: "Acme renewal" is waiting for approval and cannot be changed.';
+    const USER_MESSAGE = '"Acme renewal" is waiting for approval and cannot be changed.';
+    const refuse = (marked: Record<string, unknown>) =>
+      decisionReply({
+        ok: false,
+        status: 409,
+        text: async () =>
+          JSON.stringify({
+            success: false,
+            error: {
+              code: 'RECORD_LOCKED',
+              message: MESSAGE,
+              ...marked,
+              details: { pendingAction: { id: 'pa_42', status: 'failed' } },
+            },
+          }),
+      } as Response);
+    const decideWith = async (approved: boolean) => {
+      const onDecided = vi.fn();
+      const { result } = renderHook(() =>
+        useHitlInChat({ messages: [baseMessage('pa_42')], onDecided }),
+      );
+      await act(async () => {
+        await result.current.decide('tc-1', approved);
+      });
+      return { decision: result.current.decisions['tc-1'], onDecided };
+    };
+
+    it.each([
+      ['approve', true, 'approved'],
+      ['reject', false, 'rejected'],
+    ] as const)('draws `userMessage` on %s and hands onDecided the `message`', async (_side, approved, decision) => {
+      refuse({ userMessage: USER_MESSAGE });
+      const drawn = await decideWith(approved);
+      expect(drawn.decision).toEqual({ state: 'error', message: USER_MESSAGE, decision });
+      expect(drawn.onDecided).toHaveBeenCalledWith('tc-1', {
+        id: 'pa_42',
+        status: 'failed',
+        error: MESSAGE,
+      });
+    });
+
+    it.each([
+      ['absent', {}],
+      ['blank', { userMessage: '  ' }],
+      ['not a string', { userMessage: { en: USER_MESSAGE } }],
+    ])('draws `message` when `userMessage` is %s', async (_case, marked) => {
+      refuse(marked);
+      const { decision } = await decideWith(true);
+      expect(decision).toEqual({ state: 'error', message: MESSAGE, decision: 'approved' });
+    });
+  });
+
   it('draws an unrecognised 2xx status as an error, never a success, and does not continue (objectstack#32603)', async () => {
     // The `else` fallback in `decide()`. `status` is read off an unparsed
     // `Record<string, unknown>`, so the closed enum exerts no exhaustiveness

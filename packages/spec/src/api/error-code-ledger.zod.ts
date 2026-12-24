@@ -251,6 +251,7 @@ export const ERROR_CODE_LEDGER = {
     'FORM_NOT_FOUND',
     'FORM_RESOLVE_FAILED',
     'IMPORT_JOB_CREATE_FAILED',
+    'IMPORT_JOB_INTERRUPTED',        // the `code` of an async import job whose worker went away in mid-run; a job's reason, never a response status
     'IMPORT_ROW_FAILED',
     'INTERNAL',
     'INVALID_REQUEST',
