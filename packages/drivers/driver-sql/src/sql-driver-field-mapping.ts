@@ -328,9 +328,9 @@ export function assertFilterFieldHasRemoteColumn(object: string | null, field: s
 /**
  * The refusal for a WRITE whose statement the database refused for a field
  * without a remote column. A payload, an id, a conflict key and a filter are
- * refused before the statement; what still gets here is a column the driver
- * adds to it, such as the tenant's. The database stored nothing. `undefined`
- * for any other error.
+ * refused before the statement; what still gets here is the id of
+ * `incrementById`, and a column the driver adds, such as the tenant's. The
+ * database stored nothing. `undefined` for any other error.
  */
 export function rowsByFieldWithoutRemoteColumnRefusal(
   host: { remoteColumn: SqlDriver['remoteColumn'] },
