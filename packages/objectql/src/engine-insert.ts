@@ -70,7 +70,7 @@ import type { staticReadonlyInsertSubject } from './validation/rule-validator.js
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
-import { linkBatchRows } from './hook-stored-row.js';
+import { linkBatchRows, storedAnswer } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
@@ -1768,15 +1768,19 @@ export class InsertFacet {
           // {@link omitInternalFields} still runs on every find/findOne.
         }
 
+        // [#44539] The rows as stored: a hook above may have edited the ones the driver answered.
+        const storedRows = this.realtimeService || this.getSummaryDescriptors(object).length > 0
+          ? resultRows.map((row, k) => storedAnswer(afterContexts[k], row) as any)
+          : resultRows;
+
         // Roll-up: recompute parent summary fields that aggregate this object.
-        const summaryFailures = await this.recomputeSummaries(object, result, null, opCtx.context);
+        const summaryFailures = await this.recomputeSummaries(object, isBatch ? storedRows : storedRows[0], null, opCtx.context);
 
         // Publish one data.record.created DataEvent per written record (#4626).
         // A batch insert is N record events, not one event about N records —
         // `DataEvent.recordId` is per record.
         if (this.realtimeService) {
-          const createdRows: any[] = Array.isArray(result) ? result : [result];
-          for (const record of createdRows) {
+          for (const record of storedRows) {
             await this.publishDataEvent('created', object, {
               recordId: record?.id,
               after: record,
