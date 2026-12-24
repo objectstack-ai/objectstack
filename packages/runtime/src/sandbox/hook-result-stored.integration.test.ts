@@ -355,3 +355,120 @@ describe('a stored write is finished before its refusal leaves', () => {
     });
   });
 });
+
+describe('once a body has run out of time, nothing it does counts: the stored rows', () => {
+  const NOTE = { name: 'hrs_note', label: 'Note', fields: { ...FIELDS, note: { type: 'text', name: 'note' }, n: { type: 'number', name: 'n' } } };
+  const GATE = { name: 'hrs_gate', label: 'Gate', fields: FIELDS };
+  /** Names its zone, so that a body starts in the tick its hook does. */
+  const AS = { context: { isSystem: true, timezone: 'UTC' } } as const;
+  const READ = `await ctx.api.object('hrs_gate').findOne({ where: { id: 'g' } });`;
+  const WAITING = Symbol.for('objectstack.hookRunWait');
+
+  /** The bodies' runs, each with what says whether its hook still waits for it, and the contexts they ran on. */
+  let runs: Array<{ ended: Promise<void>; wait?: { over: boolean }; ctx: Row }>;
+  /** The gate's readers that wait. `open` waits for every run to be there, lets them go on, and is over when they have ended. */
+  let held: Array<() => void>;
+  let reads: number;
+  const open = async (): Promise<void> => {
+    await vi.waitFor(() => expect(reads).toBe(runs.length), { timeout: 10_000, interval: 5 });
+    for (const go of held.splice(0)) go();
+    await Promise.all(runs.map((r) => r.ended));
+  };
+
+  const WHEN = ['while a later before hook runs', 'after the before hooks'] as const;
+  const BETWEEN = 'between two attempts';
+
+  /** Rows `a` and `b`, the hook, and the gate: opened at `when`, or never shut. The test itself opens it `BETWEEN`, and it stays open. */
+  async function gated(event: string, source: string, policy: Row, when?: (typeof WHEN)[number] | typeof BETWEEN): Promise<ObjectQL> {
+    const ql = (engine = new ObjectQL());
+    const driver = sqlite('first');
+    ql.registerDriver(driver as any, true);
+    await ql.init();
+    for (const o of [NOTE, GATE]) ql.registry.registerObject(o as any);
+    await driver.initObjects([NOTE, GATE] as any);
+    await ql.insert(GATE.name, { id: 'g', name: 'gate' }, AS);
+    await ql.insert(NOTE.name, ['a', 'b'].map((id) => ({ id, name: 'before', note: 'kept', n: 1 })), AS);
+    [runs, held, reads] = [[], [], 0];
+    ql.registerHook('afterFind', async () => {
+      reads += 1;
+      if (when && !(when === BETWEEN && reads > 1)) await new Promise<void>((resolve) => { held.push(resolve); });
+    }, { object: GATE.name });
+    const factory = hookBodyRunnerFactory(new QuickJSScriptRunner({ hookTimeoutMs: 5_000 }), { ql, appId: 'hrs' } as any);
+    const bodyRunner = (hook: any) => {
+      const handler = factory(hook);
+      return handler && ((ctx: any) => {
+        const run = handler(ctx);
+        runs.push({ ended: run.catch(() => {}), wait: ctx[WAITING], ctx });
+        return run;
+      });
+    };
+    const hooks: Row[] = [{ name: 'slow', object: NOTE.name, events: [event], body: { language: 'js', source, capabilities: ['api.read'] }, ...policy }];
+    if (when === WHEN[0]) hooks.push({ name: 'next', object: NOTE.name, events: [event], priority: 900, handler: open });
+    if (when === WHEN[1]) {
+      // The engine's last step before the statement.
+      const step = (ql as any).persistSecretRows.bind(ql);
+      vi.spyOn(ql as any, 'persistSecretRows').mockImplementation(async (...args: unknown[]) => { await open(); return step(...args); });
+    }
+    expect(bindHooksToEngine(ql, hooks as any, { packageId: 'hrs', bodyRunner } as any).errors).toEqual([]);
+    return ql;
+  }
+  const rowsOf = async (ql: ObjectQL): Promise<Row> =>
+    Object.fromEntries(((await ql.find(NOTE.name, { orderBy: [{ field: 'id', order: 'asc' }], ...AS })) as Row[]).map((r) => [r.id, [r.name, r.note, r.n]]));
+
+  const KEPT = ['before', 'kept', 1];
+  const WRITES = [
+    { what: 'create', event: 'beforeInsert', id: `id: 'c', `, run: (ql: ObjectQL) => ql.insert(NOTE.name, { id: 'c', name: 'sent', n: 1 }, AS),
+      stored: { a: KEPT, b: KEPT, c: ['sent', null, 1] }, rows: ['c'] },
+    { what: 'update by id', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { id: 'a', name: 'sent' }, AS),
+      stored: { a: ['sent', 'kept', 1], b: KEPT }, rows: ['a'] },
+    { what: 'update by `where: { id }`', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { name: 'sent' }, { where: { id: 'a' }, ...AS }),
+      stored: { a: ['sent', 'kept', 1], b: KEPT }, rows: ['a'] },
+    { what: 'bulk update', event: 'beforeUpdate', id: '', run: (ql: ObjectQL) => ql.update(NOTE.name, { name: 'sent' }, { where: { n: 1 }, multi: true, ...AS }),
+      stored: { a: ['sent', 'kept', 1], b: ['sent', 'kept', 1] }, rows: ['a', 'b'] },
+  ];
+  const FORMS = [
+    { form: 'ctx.input.x = value', source: () => `ctx.input.note = 'late';` },
+    { form: 'ctx.input.data = { x: value }', source: (id: string) => `ctx.input.data = { ${id}note: 'late' };` },
+    { form: 'return { x: value }', source: () => `return { note: 'late' };` },
+  ];
+  const LATE = { onError: 'log', timeoutMs: 20 };
+
+  it.each(WRITES.flatMap((w) => FORMS.flatMap((f) => WHEN.map((when) => ({ ...w, ...f, when })))))(
+    '$what, $form, $when', async ({ event, id, run, stored, source, when }) => {
+      const ql = await gated(event, `${READ} ${source(id)}`, LATE, when);
+      await run(ql);
+      expect(runs.map((r) => r.wait?.over)).toEqual(runs.map(() => true));
+      expect(await rowsOf(ql)).toEqual(stored);
+      expect(JSON.stringify(runs.map((r) => r.ctx.input))).not.toContain('late');
+    }, 30_000);
+
+  it.each(WHEN)('update by `where: { id }`, ctx.input.id = value, %s', async (when) => {
+    const { event, run, stored } = WRITES[2];
+    const ql = await gated(event, `${READ} ctx.input.id = 'b';`, LATE, when);
+    await run(ql);
+    expect(await rowsOf(ql)).toEqual(stored);
+    expect(runs.map((r) => r.ctx.input.id)).toEqual(['a']);
+  }, 30_000);
+
+  it.each([
+    { what: 'create', event: 'beforeInsert', run: WRITES[0].run, stored: { a: KEPT, b: KEPT, c: ['sent', null, 2] } },
+    { what: 'update by id', event: 'beforeUpdate', run: (ql: ObjectQL) => ql.update(NOTE.name, { id: 'a', name: 'sent', n: 1 }, AS), stored: { a: ['sent', 'kept', 2], b: KEPT } },
+  ])('$what: the first attempt ends late, and the second one is stored once', async ({ event, run, stored }) => {
+    // The first attempt takes all of `timeoutMs`, which leaves the second one enough on a slow machine.
+    const ql = await gated(event, `${READ} ctx.input.n += 1;`, { onError: 'abort', timeoutMs: 1_000, retryPolicy: { maxRetries: 1, backoffMs: 300 } }, BETWEEN);
+    const written = run(ql);
+    await vi.waitFor(() => expect(runs[0]?.wait?.over).toBe(true), { timeout: 10_000, interval: 5 });
+    await open();
+    await written;
+    expect(runs).toHaveLength(2);
+    expect(await rowsOf(ql)).toEqual(stored);
+  }, 30_000);
+
+  it.each(WRITES.flatMap((w) => FORMS.map((f) => ({ ...w, ...f }))))(
+    'CONTROL: a run that ends in time writes: $what, $form', async ({ event, id, run, source, rows }) => {
+      const ql = await gated(event, `${READ} ${source(id)}`, { onError: 'abort', timeoutMs: 5_000 });
+      await run(ql);
+      const stored = await rowsOf(ql);
+      expect(rows.map((r) => stored[r][1])).toEqual(rows.map(() => 'late'));
+    }, 30_000);
+});

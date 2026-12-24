@@ -22,8 +22,9 @@
  *      proxy bound to the current organization/user.
  *   3. `ScriptRunner.runScript` evaluates the body inside QuickJS with
  *      the declared capabilities + timeout.
- *   4. After settle, we write back two kinds of mutations to the host
- *      `ctx.input`:
+ *   4. After settle, we write the body's change to `ctx.result` back to the
+ *      host context on an `after*` event (`hook-result-carry.ts`), and two
+ *      kinds of mutations to the host `ctx.input`:
  *      a. `result.mutatedInput` — a snapshot of `ctx.input` taken inside
  *         the VM, used to propagate direct property writes such as
  *         `ctx.input.account_number = 'ABC'`.
@@ -35,6 +36,9 @@
  *      keys the VM deleted are diffed out of the entry snapshot and
  *      deleted on the host separately (#12277) — see
  *      {@link applyMutationsToInput}.
+ *      Once a body has run out of time, nothing it does counts: a run its hook
+ *      no longer waits for writes back neither, and one not started yet is not
+ *      started.
  *
  * The ACTION path deliberately has no step 4: its output is the script's
  * return value, and its write channel is `ctx.api.object(...)`. In particular
@@ -682,6 +686,8 @@ export function hookBodyRunnerFactory(
       // [#44366] After everything above has read the engine's context: awaiting
       // first would let a fire-and-forget hook read it once the engine moved on.
       sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
+      // Once a body has run out of time, nothing it does counts: not started here, not written back below.
+      if (wait?.over) return;
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
         const result = await withoutZoneWait(engineCtx, () => runner.run(body, sandboxCtx, {
@@ -698,8 +704,6 @@ export function hookBodyRunnerFactory(
           resultChange,
         }));
         if (result.resultChange) {
-          // A run its hook gave up on (`timeoutMs`) has nothing left to change:
-          // by now the caller, a later hook or a retry has the result.
           if (!wait?.over) engineCtx.result = result.resultChange.commit();
         } else if (result.resultChanged && !toldUnusedResultChange) {
           toldUnusedResultChange = true;
@@ -709,7 +713,7 @@ export function hookBodyRunnerFactory(
             { appId: opts.appId, hook: hook.name, event: engineCtx.event },
           );
         }
-        applyMutationsToInput(engineCtx, result, sandboxCtx.input);
+        if (!wait?.over) applyMutationsToInput(engineCtx, result, sandboxCtx.input);
       } catch (err: any) {
         // The body ran, and what it did to `ctx.result` cannot be handed on. The
         // operation fails whatever the hook's `onError` says, and the body is

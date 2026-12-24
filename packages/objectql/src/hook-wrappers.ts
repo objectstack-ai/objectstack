@@ -285,11 +285,10 @@ function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
 /**
  * Where a handler's run finds out whether its hook still waits for it: an
  * `{ over }` object, on the context for the synchronous start of the call only.
- * A handler that goes on after its hook's `timeoutMs` ran out reads `over` and
- * leaves the result alone: the caller, a later hook or a retry has it by then.
- * Read by `packages/runtime/src/sandbox/body-runner.ts`, which spells the same
- * registered symbol; an in-process handler edits the engine's own objects and
- * cannot be held back this way.
+ * Once a body has run out of time, nothing it does counts: a run that goes on
+ * after its hook's `timeoutMs` reads `over` and changes neither `ctx.input` nor
+ * `ctx.result`. Read by `packages/runtime/src/sandbox/body-runner.ts`, which
+ * spells the same registered symbol.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
 

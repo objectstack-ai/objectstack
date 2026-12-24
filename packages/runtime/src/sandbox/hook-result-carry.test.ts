@@ -345,6 +345,58 @@ describe('a run its hook no longer waits for', () => {
     expect(ctx.result.map((r: Row) => r.label)).toEqual(['one!', 'two', 'three', undefined]);
   });
 
+  it.each([
+    ['ctx.input.x', `ctx.input.name = 'late';`],
+    ['a new ctx.input.data', `ctx.input.data = { name: 'late' };`],
+    ['ctx.input.id', `ctx.input.id = 'late';`],
+    ['a removed key', `delete ctx.input.name;`],
+    ['a value inside a key', `ctx.input.meta.at = 'late';`],
+    ['the returned object', `return { name: 'late', id: 'late', data: { name: 'late' } };`],
+  ])('changes no key of ctx.input, of any form: %s', async (_form, change) => {
+    let answer!: (row: null) => void;
+    const asked = new Promise<null>((resolve) => { answer = resolve; });
+    const hook = { name: 'slow', object: 'thing', events: ['beforeUpdate'], onError: 'log', body: { language: 'js', source: `${READS} ${change}`, capabilities: ['api.read'] } } as any;
+    const handler = hookBodyRunnerFactory(runner, { ql: {}, appId: 'app' } as any)(hook)!;
+    const sent = () => ({ name: 'sent', meta: { at: 'sent' } });
+    /** One write's hook, and its input when the run has ended: with a limit the answer comes after it, without one at once. */
+    const input = async (timeoutMs?: number): Promise<unknown> => {
+      let ended!: Promise<void>;
+      const ctx = context({ event: 'beforeUpdate', input: sent(), result: undefined, api: { object: () => ({ findOne: () => asked }) } });
+      const run = wrapDeclarativeHook({ ...hook, timeoutMs }, ((c: any) => (ended = handler(c))) as any, { logger: logger() as any })(ctx as any);
+      if (timeoutMs !== undefined) await run;
+      answer(null);
+      await ended;
+      await run;
+      return ctx.input;
+    };
+    expect(await input(20)).toStrictEqual(sent());
+    expect(await input(), 'CONTROL: a run its hook waits for').not.toStrictEqual(sent());
+  });
+
+  it('is not started when the wait ended before it could start', async () => {
+    let zone!: (answer: Row) => void;
+    const settings = { get: async () => undefined, getMany: () => new Promise((resolve) => { zone = resolve; }) };
+    const run = vi.fn(async () => ({ value: { name: 'late' } }));
+    const hook = { name: 'waits', object: 'thing', events: ['beforeInsert'], onError: 'log', body: { language: 'js', source: 'void 0;' } } as any;
+    const handler = hookBodyRunnerFactory({ run } as any, { ql: {}, appId: 'app', getService: () => settings } as any)(hook)!;
+    const start = async (timeoutMs?: number): Promise<Row> => {
+      let ended!: Promise<void>;
+      const ctx = context({ event: 'beforeInsert', input: { data: { name: 'sent' }, options: {} }, result: undefined, api: { executionContext: { isSystem: true } } });
+      const waited = wrapDeclarativeHook({ ...hook, timeoutMs }, ((c: any) => (ended = handler(c))) as any, { logger: logger() as any })(ctx as any);
+      if (timeoutMs !== undefined) await waited;
+      else await later(0);
+      zone({ timezone: { value: 'Asia/Tokyo' } });
+      await ended;
+      await waited;
+      return ctx.input;
+    };
+    const input = await start(20);
+    expect(run).not.toHaveBeenCalled();
+    expect(input).toStrictEqual({ data: { name: 'sent' }, options: {} });
+    expect(await start(), 'CONTROL: a hook that waits').toStrictEqual({ data: { name: 'late' }, options: {} });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   // Both timers fire before anything else runs, so nothing but the end of the wait itself decides.
   it.each(['before', 'after'])('changes nothing when it finishes in the tick the wait ends in, just %s it', async (order) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -352,7 +404,7 @@ describe('a run its hook no longer waits for', () => {
       const commit = vi.fn(() => []);
       let finish!: (result: unknown) => void;
       const finished = new Promise((resolve) => { finish = resolve; });
-      const finishAtTheEnd = () => setTimeout(() => finish({ value: undefined, resultChange: { commit } }), 100);
+      const finishAtTheEnd = () => setTimeout(() => finish({ value: { returned: 1 }, mutatedInput: { written: 1 }, resultChange: { commit } }), 100);
       if (order === 'before') finishAtTheEnd();
       const hook = { name: 'tied', object: 'thing', events: ['afterFind'], onError: 'log', timeoutMs: 100, body: { language: 'js', source: 'void 0;' } } as any;
       const handler = hookBodyRunnerFactory({ run: () => finished } as any, { ql: {}, appId: 'app' } as any)(hook)!;
@@ -367,6 +419,7 @@ describe('a run its hook no longer waits for', () => {
       for (let i = 0; i < 10; i++) await Promise.resolve();
       expect(commit).not.toHaveBeenCalled();
       expect(ctx.result).toHaveLength(3);
+      expect(ctx.input).toStrictEqual({});
     } finally {
       vi.useRealTimers();
     }
