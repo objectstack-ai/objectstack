@@ -6267,7 +6267,6 @@ const ko = {
       clusterCount_one: "마커 {{count}}개",
       clusterCount_other: "마커 {{count}}개",
       canvasLabel: "지도",
-      markerLabel: "지도 마커",
       closePopup: "팝업 닫기",
       resetBearing: "드래그하여 지도 회전, 클릭하여 북쪽으로 재설정",
       toggleAttribution: "지도 출처 표시 전환",

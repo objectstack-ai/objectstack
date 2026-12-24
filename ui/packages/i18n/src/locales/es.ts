@@ -6428,7 +6428,6 @@ const es = {
       clusterCount_many: "{{count}} de marcadores",
       clusterCount_other: "{{count}} marcadores",
       canvasLabel: "Mapa",
-      markerLabel: "Marcador del mapa",
       closePopup: "Cerrar ventana emergente",
       resetBearing: "Arrastra para girar el mapa; haz clic para volver a orientarlo al norte",
       toggleAttribution: "Mostrar u ocultar la atribución",

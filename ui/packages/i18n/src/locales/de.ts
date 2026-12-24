@@ -6269,7 +6269,6 @@ const de = {
       clusterCount_one: "{{count}} Markierung",
       clusterCount_other: "{{count}} Markierungen",
       canvasLabel: "Karte",
-      markerLabel: "Kartenmarkierung",
       closePopup: "Pop-up schließen",
       resetBearing: "Ziehen, um die Karte zu drehen; klicken, um sie nach Norden auszurichten",
       toggleAttribution: "Quellenangaben ein- oder ausblenden",

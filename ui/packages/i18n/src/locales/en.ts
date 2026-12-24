@@ -7252,8 +7252,8 @@ const en = {
       listLabel: 'Locations',
       listEmpty: 'No locations to list.',
       // objectstack#44828 — the map's other words: MapLibre's own (`canvasLabel`,
-      // `markerLabel`, `closePopup`, `resetBearing`, `toggleAttribution`) go in
-      // through its `locale` option.
+      // `closePopup`, `resetBearing`, `toggleAttribution`) go in through its
+      // `locale` option.
       loading: 'Loading map…',
       searchPlaceholder: 'Search locations…',
       showMyLocation: 'Show my location',
@@ -7268,7 +7268,6 @@ const en = {
       clusterCount_one: '{{count}} marker',
       clusterCount_other: '{{count}} markers',
       canvasLabel: 'Map',
-      markerLabel: 'Map marker',
       closePopup: 'Close popup',
       resetBearing: 'Drag to rotate map, click to reset north',
       toggleAttribution: 'Toggle attribution',

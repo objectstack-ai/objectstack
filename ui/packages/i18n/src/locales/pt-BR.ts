@@ -6423,7 +6423,6 @@ const pt = {
       clusterCount_many: "{{count}} de marcadores",
       clusterCount_other: "{{count}} marcadores",
       canvasLabel: "Mapa",
-      markerLabel: "Marcador do mapa",
       closePopup: "Fechar pop-up",
       resetBearing: "Arraste para girar o mapa; clique para voltar ao norte",
       toggleAttribution: "Mostrar ou ocultar a atribuição",

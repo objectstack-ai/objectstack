@@ -6270,7 +6270,6 @@ const ja = {
       clusterCount_one: "{{count}} 個のマーカー",
       clusterCount_other: "{{count}} 個のマーカー",
       canvasLabel: "地図",
-      markerLabel: "地図のマーカー",
       closePopup: "ポップアップを閉じる",
       resetBearing: "ドラッグで地図を回転、クリックで北を上に戻す",
       toggleAttribution: "地図の出典表示を切り替え",

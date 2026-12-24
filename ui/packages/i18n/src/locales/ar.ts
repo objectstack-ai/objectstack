@@ -6908,7 +6908,6 @@ const ar = {
       clusterCount_many: "{{count}} علامة",
       clusterCount_other: "{{count}} علامة",
       canvasLabel: "خريطة",
-      markerLabel: "علامة على الخريطة",
       closePopup: "إغلاق النافذة المنبثقة",
       resetBearing: "اسحب لتدوير الخريطة، وانقر لإعادة توجيهها نحو الشمال",
       toggleAttribution: "إظهار مصادر الخريطة أو إخفاؤها",

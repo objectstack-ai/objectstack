@@ -6424,7 +6424,6 @@ const fr = {
       clusterCount_many: "{{count}} de marqueurs",
       clusterCount_other: "{{count}} marqueurs",
       canvasLabel: "Carte",
-      markerLabel: "Marqueur de la carte",
       closePopup: "Fermer la fenêtre contextuelle",
       resetBearing: "Faites glisser pour faire pivoter la carte, cliquez pour la réorienter vers le nord",
       toggleAttribution: "Afficher ou masquer les attributions",

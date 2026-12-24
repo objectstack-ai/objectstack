@@ -6308,7 +6308,6 @@ const zhHant = {
       clusterCount_one: '{{count}} 個標記',
       clusterCount_other: '{{count}} 個標記',
       canvasLabel: '地圖',
-      markerLabel: '地圖上的標記',
       closePopup: '關閉彈窗',
       resetBearing: '拖動可旋轉地圖，點選恢復正北朝上',
       toggleAttribution: '顯示或隱藏地圖來源',

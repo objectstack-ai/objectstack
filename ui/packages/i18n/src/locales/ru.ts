@@ -6596,7 +6596,6 @@ const ru = {
       clusterCount_many: "{{count}} маркеров",
       clusterCount_other: "{{count}} маркера",
       canvasLabel: "Карта",
-      markerLabel: "Маркер на карте",
       closePopup: "Закрыть всплывающее окно",
       resetBearing: "Перетащите, чтобы повернуть карту; нажмите, чтобы вернуть север вверх",
       toggleAttribution: "Показать или скрыть сведения об источниках карты",

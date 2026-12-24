@@ -688,22 +688,22 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   const isMobile = useIsMobile();
   const mapRef = useRef<MapRef | null>(null);
   const [userLocation, setUserLocation] = useState<{ lng: number; lat: number } | null>(null);
-  // `''` when the browser gave no reason of its own; the pack's sentence is
-  // drawn at render, so it follows a language switch.
-  const [geoError, setGeoError] = useState<'unsupported' | { reason: string } | null>(null);
+  // Which way the location request failed. The sentence is chosen at render, so
+  // it follows a language switch.
+  const [geoError, setGeoError] = useState<'unsupported' | 'failed' | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
   const { t } = useObjectTranslation();
-  // MapLibre writes these words itself (the zoom buttons, the canvas, each
-  // marker, the popup's close button), so they go in through its `locale`
-  // option. The option is read once, when the map is built; `mapWordsKey` keys
-  // `MapGL`, so a language switch builds a map that speaks the new language.
+  // MapLibre writes these words itself (the zoom buttons, the canvas, the
+  // popup's close button), so they go in through its `locale` option. The
+  // option is read once, when the map is built; `mapWordsKey` keys `MapGL`, so
+  // a language switch builds a map that speaks the new language. That new map
+  // starts at the initial camera, with no popup open.
   const mapWords: Record<string, string> = {
     'NavigationControl.ZoomIn': t('gantt.toolbar.zoomIn', { defaultValue: 'Zoom in' }),
     'NavigationControl.ZoomOut': t('gantt.toolbar.zoomOut', { defaultValue: 'Zoom out' }),
     'NavigationControl.ResetBearing': t('element.map.resetBearing', { defaultValue: 'Drag to rotate map, click to reset north' }),
     'AttributionControl.ToggleAttribution': t('element.map.toggleAttribution', { defaultValue: 'Toggle attribution' }),
     'Map.Title': t('element.map.canvasLabel', { defaultValue: 'Map' }),
-    'Marker.Title': t('element.map.markerLabel', { defaultValue: 'Map marker' }),
     'Popup.Close': t('element.map.closePopup', { defaultValue: 'Close popup' }),
   };
   const mapWordsKey = Object.values(mapWords).join('|');
@@ -746,7 +746,10 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
       },
       (err) => {
         setGeoBusy(false);
-        setGeoError({ reason: err.message });
+        // The browser's own message is a debugging text, in English whatever
+        // language the page is in, so it goes to the console and not the map.
+        console.warn('[ObjectMap] Could not read the location:', err.message);
+        setGeoError('failed');
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
     );
@@ -1355,8 +1358,9 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
    * Initial camera. Read once, when `MapGL` mounts — which is also every time
    * the query changes, because the `loading` gate below unmounts the map for
    * the duration of each fetch the query's inputs cause. So the one-shot
-   * camera always reflects the records that query returned, and nothing here
-   * ever yanks a camera the user has since panned. A re-read of the query
+   * camera always reflects the records that query returned, and only a language
+   * switch, which builds a new map (`mapWordsKey`), takes a camera the user has
+   * since panned back to it. A re-read of the query
    * already on screen, caused by the data-invalidation bus (objectui#10623), is
    * silent and keeps the map mounted, whether it succeeds or fails: the markers
    * move and the camera stays where the user left it.
@@ -1742,7 +1746,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
            <div className="absolute top-2 left-14 right-2 z-10 text-xs px-3 py-1.5 rounded-md bg-destructive/10 text-destructive border border-destructive/30">
              {geoError === 'unsupported'
                ? t('element.map.geolocationUnavailable', { defaultValue: 'Geolocation is not available in this browser.' })
-               : geoError.reason || t('element.map.locationFailed', { defaultValue: 'Unable to retrieve location.' })}
+               : t('element.map.locationFailed', { defaultValue: 'Unable to retrieve location.' })}
            </div>
          )}
       </div>
