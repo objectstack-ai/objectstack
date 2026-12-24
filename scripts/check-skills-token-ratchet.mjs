@@ -1226,6 +1226,12 @@ export const CEILINGS = new Map([
   // router target (decision record 6943107981, S3 = A) by record 7701941824 and by no more than
   // it.
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9233 / 4)
+  // 2309 -> 2309: trap 1's refusal sentence reaches, in a validation rule, a nullable field of
+  // the referenced record, and one sentence sends an optional reference to the `conditional`
+  // rule of `objectstack-data`. PAID IN FULL inside the file, no raise: the title's suffix, the
+  // type name beside the envelope, six asides that state no rule, one tightened clause in trap
+  // 2 and the tail of trap 1's flow example. 9256 -> 9254 bytes (9236 -> 9234 priced).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9234 / 4)
   ['skills/objectstack-formula/SKILL.md', 2309], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243), then +57 (was 2252)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
@@ -2376,13 +2382,13 @@ export const CEILINGS = new Map([
   // tokens, no headroom to absorb any of it, ceiling +136, the measured amount, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18984 / 4)
-  // 4746 -> 4744: § Expression Syntax says the operator null guard covers a nullable field of
+  // 4746 -> 4741: § Expression Syntax says the operator null guard covers a nullable field of
   // the referenced record and that `has(...)` is no guard, and the § Conditional Validation
   // example tests both operands. PAID DOWN FIRST inside the file: the note on what the example
-  // gate skips and the example comment the new test replaces. 18982 -> 18973 bytes; LOWERED to
+  // gate skips and the example comment the new test replaces. 18982 -> 18961 bytes; LOWERED to
   // the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18973 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4744],
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18961 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4741],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

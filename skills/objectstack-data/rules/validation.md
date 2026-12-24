@@ -33,8 +33,8 @@ read in a rule that runs on insert (the default): guard it
 is no guard) or run it update-only (`events: ['update']`). CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
-`defaultValue` is refused at publish unless a `!= null` test guards it
-(`has(...)` is no guard), a nullable field of the referenced record too:
+`defaultValue`, the referenced record's included, is refused at publish
+unless a `!= null` test guards it (`has(...)` is no guard):
 `record.invoice.amount != null && record.amount > record.invoice.amount`.
 So is a read through a reference with no `required: true` / `defaultValue`
 (`record.invoice.amount`, `record.owner_id.name`), and no test in the same
