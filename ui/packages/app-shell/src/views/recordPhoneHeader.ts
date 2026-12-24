@@ -17,26 +17,32 @@
  * guessed (objectstack#28868).
  */
 
+import * as React from 'react';
+import { declaresUnitCode, withObjectUnitCode, type UnitBearingField } from '@object-ui/core';
+import { UnitCodeText } from '@object-ui/fields';
+
 /** The highlights after the subtitle's, at most; the default page draws no strip, so nothing reads them there. */
 export const PHONE_HIGHLIGHTS_MAX = 4;
 
 /** The declared text highlights the subtitle reads, at most. */
 const PHONE_SUBTITLE_FIELDS = 2;
 
-/** A field's declared type, from either form of an object's `fields`. */
-function fieldType(def: unknown, name: string): string | undefined {
+/** A field's definition, from either form of an object's `fields`, a unit code field when a quantity points at it. */
+function fieldDefOf(def: unknown, name: string): UnitBearingField | undefined {
   const fields = (def as { fields?: unknown } | null | undefined)?.fields;
-  if (Array.isArray(fields)) {
-    const field = fields.find((f) => (f as { name?: unknown } | null)?.name === name) as { type?: unknown } | undefined;
-    return typeof field?.type === 'string' ? field.type : undefined;
-  }
-  const field = (fields as Record<string, { type?: unknown } | undefined> | undefined)?.[name];
-  return typeof field?.type === 'string' ? field.type : undefined;
+  const field = Array.isArray(fields)
+    ? fields.find((f) => (f as { name?: unknown } | null)?.name === name)
+    : (fields as Record<string, unknown> | undefined)?.[name];
+  return withObjectUnitCode((field ?? undefined) as UnitBearingField | undefined, name, fields);
 }
 
 export interface PhoneRecordHeader {
-  /** The subtitle line, `''` when the declared text highlights hold no value. */
-  subtitle: string;
+  /**
+   * The subtitle line, `''` when the declared text highlights hold no value.
+   * Text, or a node when one of them is a unit code, which reads by its unit's
+   * name.
+   */
+  subtitle: React.ReactNode;
   /** The strip's fields, after the subtitle's, at most {@link PHONE_HIGHLIGHTS_MAX}. */
   highlightFields: string[];
 }
@@ -57,13 +63,17 @@ export function phoneRecordHeader(
   record: Record<string, unknown> | null | undefined,
 ): PhoneRecordHeader {
   const subtitleFields = (declared ?? [])
-    .filter((name) => fieldType(def, name) === 'text')
+    .filter((name) => fieldDefOf(def, name)?.type === 'text')
     .slice(0, PHONE_SUBTITLE_FIELDS);
-  const subtitle = subtitleFields
-    .map((name) => record?.[name])
-    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-    .map((value) => value.trim())
-    .join(' · ');
+  const parts = subtitleFields.flatMap((name) => {
+    const value = record?.[name];
+    if (typeof value !== 'string' || value.trim() === '') return [];
+    const field = fieldDefOf(def, name);
+    return [declaresUnitCode(field) ? React.createElement(UnitCodeText, { value, field: field as never, record }) : value.trim()];
+  });
+  const subtitle = parts.every((part) => typeof part === 'string')
+    ? parts.join(' · ')
+    : React.createElement(React.Fragment, null, ...parts.flatMap((part, i) => (i > 0 ? [' · ', part] : [part])));
   const strip = declared ?? [];
   return {
     subtitle,

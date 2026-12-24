@@ -84,7 +84,7 @@ set, and the gate resolves the name in the security catalog. The gate's rules:
 | Rule | Effect |
 |---|---|
 | Tenant admins pass through | The superuser wildcard reaches the ordinary CRUD/RLS checks — delegation constrains *delegates*, not HQ |
-| Subtree anchoring | Assignments a delegate creates must be anchored (`sys_user_position.business_unit_id`) inside their subtree, and the target user must be one the delegate can read and must sit inside it, through one of the user's own business units. Editing an assignment is judged on both as well, and an edit that moves it to another user on both users; removing one is judged on its anchor alone. A direct grant's holder must too, at both ends of an edit that moves the grant to another user: a delegate can neither capture nor evict a direct grant beyond its subtree |
+| Subtree anchoring | Assignments a delegate creates must be anchored (`sys_user_position.business_unit_id`) inside their subtree, and the target user must be one the delegate can read and must sit inside it, through one of the user's own business units. Editing an assignment is judged on both as well, and an edit that moves it to another user on both users; removing one is judged on its anchor alone. A direct grant's holder must too, at both ends of an edit that moves the grant to another user: a delegate can neither capture nor evict a direct grant beyond its subtree. A unit membership puts the user inside only within its dates; [what takes away is judged on ended memberships too](#a-membership-that-ended) |
 | Allowlist, no self-escalation | Every set reached by the write — bound to the assigned position, or granted directly — must be on `assignablePermissionSets`. Granting an un-allowlisted set is refused **for anyone, including the delegate themselves**. An edit that re-names a stored direct grant is judged on the set it takes away as well, exactly as removing that grant is: a delegate can neither capture nor evict a direct grant beyond its scope. An edit that changes the position of a stored assignment is judged on both positions, the stored one as removing that assignment is |
 | A position that carries no permission set | Outside every delegated scope: the allowlist names permission sets, so it covers no such position. A delegate neither assigns it, nor edits its assignments, nor removes its holders, and the refusal is `403 DELEGATION_SCOPE_VIOLATION`. A tenant admin staffs it, or an organization administrator. Such a position still decides things, an approval step that routes to its holders for one |
 | Action flag | `manageAssignments` gates the assignment rows — `sys_user_position`, and direct `sys_user_permission_set` grants — and is the scope's only action right. A position's sets are part of its definition and a permission set is a definition: both are written through the metadata door, which admits a `manage_metadata` holder (the platform operator under `group` or `isolated`) and reads no `adminScope` (ADR-0131 D3). The scope's former `manageBindings` and `authorEnvironmentSets` named the retired `sys_position_permission_set` and `sys_permission_set` rows, admitted no write once those objects were gone, and are retired: the schema refuses both with the fix |
@@ -213,6 +213,24 @@ The [explain engine](/docs/permissions/explain) closes the loop twice:
   user the same way, a stored grant's holder included;
 - contributor attribution plus the `granted_by` stamp answer both *who
   granted this* and *who could have*.
+
+### A membership that ended
+
+A business unit membership counts
+[within its dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates).
+For a delegated scope that means:
+
+- **Giving.** A person whose membership in the subtree has ended or has not begun
+  is outside the scope: the delegate gives them no position and no permission
+  set, and moves nobody else's assignment or grant to them. Their primary unit
+  does not stand in for the membership.
+- **Taking away.** The delegate who could remove the person's assignments and
+  direct grants while the membership counted still can, and can move them to
+  somebody inside the subtree. An edit that leaves the person as the holder is
+  giving: remove the row instead.
+- **Delegating your own position.** A position you hold without a unit is
+  delegated in the units you belong to today. A membership of yours that ended
+  gives no range.
 
 ## Reading your own scope
 

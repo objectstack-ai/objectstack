@@ -704,7 +704,12 @@ export interface RegisterObjectToolsOptions {
 /** One declared input parameter of a business action, LLM-facing. */
 export interface McpActionParamSummary {
   name: string;
-  type?: 'string' | 'number' | 'boolean' | 'array';
+  /**
+   * The JSON type of the value to send. `'object'` is only ever a flow input:
+   * a flow action that declares no params lists its flow's inputs. What an
+   * array or an object holds is not described.
+   */
+  type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
   description?: string;
   /** Allowed values, when the param (or its backing field) is an enum. */

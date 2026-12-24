@@ -2767,7 +2767,7 @@ export async function resumeActionRun(
     }
     // [ADR-0093 D8.1] Who continues a run of an organization is a member of it:
     // the same one answer, so nothing about the run is told apart.
-    if (!(await admitsPausedRunOrganization(automation, runId, ec))) {
+    if (!(await admitsPausedRunOrganization(automation, runId, ec, deps.logger))) {
         throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0090 D10] A delegated agent resumes only a run that carries its
