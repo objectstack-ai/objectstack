@@ -10,7 +10,7 @@ fix(runtime): a hook body's change to `ctx.result` reaches the caller
 
 Clause-②: yes
 Metadata-protocol: none
-Skills-docs: none — `skills/objectstack-data/references/data-hooks.md` already lists `ctx.result` as mutable on an `after*` event and says nothing of a body that has run out of time, so nothing in it becomes false
+Skills-docs: none — `skills/objectstack-data/references/data-hooks.md` already lists `ctx.result` as mutable on an `after*` event and says nothing of a body that ends after its `timeoutMs`, so nothing in it becomes false
 
 A hook on an `after*` event may change `ctx.result`: edit a record in place, drop or add rows, remove a key, assign a new list or record, answer `null` on a single read or an update, or answer `false` on a delete. The change reaches the caller from a `body` as it does from source. It applies to every body: lowered by the build, or authored as `body`. An app built before this release needs no rebuild.
 
