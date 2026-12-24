@@ -12,7 +12,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { usePermissions } from '@object-ui/permissions';
 
 // The drawer's chrome is eager; the chat graph (plugin-chatbot, shiki,
 // streamdown, mermaid, @ai-sdk) loads with its body, when it first opens.
@@ -21,6 +23,7 @@ import { ChatDockControlProvider } from './chatDockControl.js';
 import { consoleChatSurface } from './chatSurfaceContext.js';
 import { DraftPreviewBar } from '../preview/DraftPreviewBar.js';
 import { UnpublishedAppBar } from '../preview/UnpublishedAppBar.js';
+import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
 import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from './PhoneAppNavBar.js';
@@ -30,7 +33,7 @@ import { SidebarDocsNavSlotProvider } from './sidebarDocsNavSlot.js';
 import { useLastApp } from '../context/LastAppProvider.js';
 import { rememberAppReturnPage } from '../utils/appReturnPage.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, studioPackageId } from '../utils/appRoute.js';
 import { ShellAssistantFallback, ShellPageActionsScope, ShellSidebarExpandFallback } from './ShellPageActions.js';
 import { ChromeBannerHost } from './chromeBannerHost.js';
 import { ConnectionBanner } from './ConnectionBanner.js';
@@ -149,6 +152,38 @@ function SkipToContentLink({ targetRef }: { targetRef: React.RefObject<HTMLDivEl
 
 // objectstack#35981 — shared with the boot frame, which draws the same shape.
 export { isAppDocsPath, isRecordPagePath } from './consoleRoutePaths.js';
+
+// objectstack#44221 — out of the shell's first download: only a caller who may
+// assign positions asks for it. A chunk that does not load costs the notice,
+// never the app under it.
+const UnheldPositionsNotice = React.lazy(() =>
+  import('./unheldPositions/UnheldPositionsNotice.js').then(
+    (m) => ({ default: m.UnheldPositionsNotice }),
+    () => ({ default: () => null }),
+  ),
+);
+
+/**
+ * objectstack#44221 — the notice that the open app ships positions nobody
+ * holds, for a caller whose grants admit writing an assignment row. An app
+ * still in preview, or not published yet, has its own bar and no members.
+ *
+ * The row is the one the position's Members tab reads for its Add. It is asked
+ * without the object's schema, which only the whole object registry carries:
+ * a page of the app must not load that for one line.
+ */
+function UnheldPositionsLine({ app, appLabel }: { app: any; appLabel: string }) {
+  const preview = usePreviewDrafts();
+  const perms = usePermissions();
+  const packageId = studioPackageId(app);
+  if (!packageId || preview || app?._unpublished === true) return null;
+  if (!resolveAffordance('relatedNew', { objectName: 'sys_user_position', perms }).allowed) return null;
+  return (
+    <React.Suspense fallback={null}>
+      <UnheldPositionsNotice packageId={packageId} appLabel={appLabel} />
+    </React.Suspense>
+  );
+}
 
 /** Inner component that can access SidebarProvider context */
 function ConsoleLayoutInner({ children }: { children: React.ReactNode }) {
@@ -415,6 +450,7 @@ export function ConsoleLayout({
         {/* ADR-0045: materialized-but-unlisted app — real and interactive,
             invisible to end users until the Publish visibility flip. */}
         <UnpublishedAppBar />
+        <UnheldPositionsLine app={activeApp} appLabel={appLabel} />
         {/* #3014: `displayType: 'banner'` notifications. In flow, above the
             route content and below the two preview bars — a banner states a
             standing condition, same as its neighbours here. */}

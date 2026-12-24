@@ -68,6 +68,22 @@ const TEXT_OF: Readonly<Record<string, string>> = {
   postgresql: 'cast(?? as text)',
 };
 
+/** The rank `column` is ordered by in the declared order of `codes`: always ascending, the column itself the next key. */
+export function declaredOptionRank(
+  dialect: string,
+  column: string,
+  codes: readonly string[],
+  direction: 'asc' | 'desc',
+): { readonly sql: string; readonly bindings: string[] } {
+  const listed = [...new Set(codes)];
+  const last = listed.length - 1;
+  const arms = listed.map((_, i) => `when ? then ${direction === 'desc' ? last - i : i}`).join(' ');
+  return {
+    sql: `case ${TEXT_OF[dialect] ?? '??'} ${arms} else case when ?? is null then ${listed.length + 1} else ${listed.length} end end`,
+    bindings: [column, ...listed, column],
+  };
+}
+
 /** Order `builder` by `column` in the declared order of `codes`. */
 export function orderByDeclaredOption(
   builder: Knex.QueryBuilder,
@@ -75,14 +91,6 @@ export function orderByDeclaredOption(
   codes: readonly string[],
   direction: 'asc' | 'desc',
 ): Knex.QueryBuilder {
-  const listed = [...new Set(codes)];
-  const last = listed.length - 1;
-  const arms = listed.map((_, i) => `when ? then ${direction === 'desc' ? last - i : i}`).join(' ');
-  const text = TEXT_OF[builder.client.dialect] ?? '??';
-  return builder
-    .orderByRaw(
-      `case ${text} ${arms} else case when ?? is null then ${listed.length + 1} else ${listed.length} end end`,
-      [column, ...listed, column],
-    )
-    .orderBy(column, direction);
+  const rank = declaredOptionRank(builder.client.dialect, column, codes, direction);
+  return builder.orderByRaw(rank.sql, rank.bindings).orderBy(column, direction);
 }

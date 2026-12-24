@@ -99,7 +99,7 @@ describe('which calls are reported', () => {
     ['the `filter` alias', '{ filter: { id } }'],
     ['every option beside `where`', '{ where: { id }, multi: false, permanent, expect, transaction: tx }'],
     ['a stray key that may be null', '{ where: { id }, note }'],
-    ['the id beside `multi`, which deletes when it is null', '{ id, multi: true }'],
+    ['the id beside `multi`, which the engine refuses when it runs', '{ id, multi: true }'],
     ['every row in scope', '{ multi: true }'],
     ['a filter with no id, beside `multi`', '{ where: { status }, multi }'],
     ['a filter with more keys beside the id', '{ where: { id, status } }'],

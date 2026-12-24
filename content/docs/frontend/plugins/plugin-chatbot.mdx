@@ -770,6 +770,85 @@ export function useAskChat(api: string, conversationId: string) {
   answered with its stopped turn end and runs nothing.
 - Strings come from the `chatbot.turnStopped.*` keys of `@object-ui/i18n`.
 
+### Where the assistant's view starts: `conversationRead`
+
+An assistant does not see all of a long conversation: the server cuts the
+oldest part, and the assistant looks it up when it needs it. The chat draws one
+line above the first message the assistant sees directly: "The assistant sees
+the conversation from here on, and looks up earlier parts when needed". Two
+sources name that message, in one shape (`ConversationWindowSchema` from
+`@objectstack/spec/ai`, `{ firstMessageId }`). No host sends either of them yet.
+
+- The stream of a chat turn: the `data-conversation-window` part
+  (`CONVERSATION_WINDOW_PART_TYPE`). `useObjectChat` reads it in API mode.
+- The read of the conversation, `GET /api/v1/ai/conversations/:id`: the field
+  `conversationWindow`. Hand the whole answer to the hook as `conversationRead`,
+  its `messages` too, with the time the read was sent, after every read of that
+  route.
+
+```tsx
+import { useRef, useState } from 'react';
+import { ChatbotEnhanced, toRuntimeMessages, useObjectChat, type UseObjectChatOptions } from '@object-ui/plugin-chatbot';
+
+export function AskChat({ api, conversationId }: { api: string; conversationId: string }) {
+  const [conversationRead, setConversationRead] = useState<UseObjectChatOptions['conversationRead']>();
+  const newest = useRef(0);
+  const chat = useObjectChat({ api, conversationId, conversationRead });
+
+  // Call it when the host reads the conversation: on open, and after a broken stream.
+  async function read() {
+    const readAt = Date.now();   // when the read is SENT: a turn that spoke later wins
+    newest.current = readAt;
+    const answer = await fetch(`/api/v1/ai/conversations/${conversationId}`);
+    if (answer.ok && newest.current === readAt) setConversationRead({ ...(await answer.json()), readAt });
+  }
+
+  return (
+    <>
+      <button type="button" onClick={read}>Reload</button>
+      <ChatbotEnhanced
+        messages={toRuntimeMessages(chat.messages)}
+        isLoading={chat.isLoading}
+        onSendMessage={chat.sendMessage}
+      />
+    </>
+  );
+}
+```
+
+- Mount one hook per conversation, and clear the read with it, as the console
+  does: `<AskChat key={conversationId} … />` in the example. The hook keeps what
+  its turns said for as long as it is mounted, and a read says nothing about
+  another conversation.
+- One conversation has at most one line, and the newest turn that ran decides
+  it. A turn's window replaces the earlier one. A turn that ends without a
+  window part cut nothing, and the line goes away.
+- A turn end with `stopped: true` ran nothing, and a stream that ends with no
+  turn end does not say. Both leave the line where it was, until a read of the
+  host decides.
+- What a turn's stream said stands until a read holds the end of that turn, or
+  of one sent after it: a row of the turn in `messages` carries `turnEnd`. The store can
+  be behind the stream, so a read sent right after a Stop can still have the
+  earlier window, and the line does not jump back to it. After a Retry or a
+  resume, which run a turn again under its id, a read decides only when its
+  `turnEnd` differs from every end the hook saw for that turn before it sent the
+  request, in its messages or in a read passed to it. An earlier end it never
+  saw counts as new. When the rows carry no `turnId` or no `turnEnd`, what
+  the stream said stands until the next turn, or until the hook is mounted again.
+- The window may name a message by the id the client gave it or by the id of its
+  stored row. A host that folds several stored rows into one message lists the
+  other rows' ids in that message's `rowIds`, and the line goes above it.
+- No line is drawn without a window, when no drawn message has the id, and when
+  the value does not parse. The messages are drawn as before.
+- When the window names the first message on the screen, the line is drawn above
+  it: the server sends a window only when it cut something, so there are earlier
+  messages that the page does not show.
+- `useObjectChat` marks the message with `windowStart: true`, which
+  `ChatbotEnhanced` reads, so a view that gets its messages from anywhere else,
+  such as a shared conversation, draws no line.
+- The line is a `separator` named by its sentence, the key
+  `chatbot.conversationWindow.start` of `@object-ui/i18n`.
+
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 
 Two switches on `ChatbotEnhanced` add member controls to a finished assistant
