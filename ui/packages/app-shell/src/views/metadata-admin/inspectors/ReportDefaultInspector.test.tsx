@@ -116,9 +116,9 @@ describe('ReportDefaultInspector — dataset binding (9.0 single form)', () => {
     // Two add-popovers (values + rows) — open the first (values).
     const addButtons = screen.getAllByText(/add field/i);
     fireEvent.click(addButtons[0]);
-    // The popover item shows the measure's label and its aggregate in the
-    // designer locale ('deal_count · Count').
-    fireEvent.click(screen.getByText('deal_count · Count'));
+    // The popover item shows the measure's text in the designer locale: a row
+    // count with no label reads as its aggregate alone.
+    fireEvent.click(screen.getByText('Count'));
     expect(onPatch).toHaveBeenCalledWith({ values: ['total_amount', 'deal_count'] });
   });
 

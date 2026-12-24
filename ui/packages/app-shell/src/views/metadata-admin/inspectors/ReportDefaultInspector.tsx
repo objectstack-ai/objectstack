@@ -211,9 +211,13 @@ function readNames(value: unknown): string[] {
  */
 export { datasetPickerOptions };
 
-/** A measure's aggregate hint, appended where the options have always shown it. */
+/**
+ * A measure's aggregate hint, appended where the options have always shown it.
+ * Not after a text that already is the aggregate's name: a row count with no
+ * label reads `Count`, never `Count · Count` (objectstack#44776).
+ */
 function withAggregate(text: string, aggregate: string | undefined): string {
-  return aggregate ? `${text} · ${aggregate}` : text;
+  return aggregate && aggregate !== text ? `${text} · ${aggregate}` : text;
 }
 
 /**

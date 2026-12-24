@@ -193,8 +193,8 @@ describe('the report inspector shows the dataset text, not the names (objectui#1
       await mountReport(lang, { dataset: 'sales_pipeline' });
       expect(await openAddMember(lang, 0)).toEqual([
         [`${x.revenue} · ${agg(lang, 'sum')}`, 'revenue'],
-        // Nothing declared: the name is the only word there is.
-        [`deal_count · ${agg(lang, 'count')}`, 'deal_count'],
+        // A row count with no label reads as the chart names it (objectstack#44776).
+        [agg(lang, 'count'), 'deal_count'],
       ]);
     });
 
@@ -213,7 +213,7 @@ describe('the report inspector shows the dataset text, not the names (objectui#1
       await flush();
       expect(await selectItems(t('engine.inspector.report.chartY', LOCALE[lang]))).toEqual([
         `${x.revenue} · ${agg(lang, 'sum')}`,
-        `deal_count · ${agg(lang, 'count')}`,
+        agg(lang, 'count'),
       ]);
     });
   }
@@ -294,7 +294,7 @@ describe('the dashboard-widget inspector shows the dataset text, not the names (
       await flush();
       expect(await openAddMember(lang, 1)).toEqual([
         [`${x.revenue} · ${agg(lang, 'sum')}`, 'revenue'],
-        [`deal_count · ${agg(lang, 'count')}`, 'deal_count'],
+        [agg(lang, 'count'), 'deal_count'],
       ]);
     });
 
