@@ -9,7 +9,7 @@ Part of the [AI module](/docs/ai) — how existing Action metadata becomes LLM-c
 This is what makes the app you built **AI-operable**: connect an MCP client (Claude Code, Cursor, …) and your business Actions become callable tools — so an agent can "resolve this ticket" or "convert this lead" through the same logic and permissions as the Console button.
 
 Any business `Action` you already have — a `script` action or a Flow — can be
-reached by an LLM as a callable tool. On the **open edition** this happens
+reached by an LLM as a callable tool. On the **Community edition** this happens
 through [`@objectstack/mcp`](/docs/ai): your own AI (Claude, Cursor, any MCP
 client, or a local model) connects over the Model Context Protocol, and the
 server exposes three business-action tools — `list_actions`, `run_action` and
@@ -34,7 +34,7 @@ the caller's identity forwarded.
 </Callout>
 
 <Callout type="info">
-**ObjectOS** layers an in-product chat *runtime*
+**ObjectOS Cloud and Enterprise** layer an in-product chat *runtime*
 on top of these same actions: it generates one tool per exposed action
 and hands a gated call to the same pending-confirmation service the MCP doors
 use. Both the open MCP path and the tools ObjectOS generates from actions gate
@@ -195,11 +195,11 @@ the user for the invoke-time gates and the subject-record load. (Flow bodies the
 honour `runAs`; `script`/`body` handlers run trusted — see the warning above.)
 
 <Callout type="info">
-**ObjectOS** — the in-product runtime wires actions through its own bridge
+**ObjectOS Cloud and Enterprise** — the in-product runtime wires actions through its own bridge
 (including `type:'api'` dispatch), and reports per-action registration results
 with reasons like `"not AI-exposed"` or `"requires confirmation … wire HITL
 approval"` so authors can see whether an action is LLM-callable. See the
-[ObjectOS docs](https://docs.objectos.app/docs/ai) for its configuration.
+[ObjectOS docs](https://docs.objectos.ai/docs/configure/ai) for its configuration.
 </Callout>
 
 ### Example
@@ -300,7 +300,7 @@ host that registers no such service refuses an MCP call it cannot elicit `428`
 `'no_confirmation_service'`; the open build registers none.
 
 <Callout type="info">
-**ObjectOS** — the in-product chat runtime hands a gated call from its own
+**ObjectOS Cloud and Enterprise** — the in-product chat runtime hands a gated call from its own
 action tools to that same service: the tool answers the model
 `status: 'pending_confirmation'` with the item's `pendingId` instead of
 executing, and the person sees the item as a pending card in the conversation
@@ -309,7 +309,7 @@ confirmation is not turned on for the assistant, the assistant does not offer a
 declared-gated action as a tool at all. Conversations stored before the
 assistant moved to this service carry the retired answer `{ status: 'pending_approval', pendingActionId }`; the
 chat still reads it, through the same reader, taking `pendingActionId` as the
-`pendingId`. See the [ObjectOS docs](https://docs.objectos.app/docs/ai) for
+`pendingId`. See the [ObjectOS docs](https://docs.objectos.ai/docs/configure/ai) for
 configuration.
 </Callout>
 
@@ -350,7 +350,7 @@ action into AI only when its logic is safe to run on behalf of anyone the
 capability gate admits.
 
 <Callout type="info">
-**ObjectOS** — the in-product chat route, `/api/v1/ai/agents/:agentName/chat`,
+**ObjectOS Cloud and Enterprise** — the in-product chat route, `/api/v1/ai/agents/:agentName/chat`,
 resolves the authenticated principal from `req.user` — both cookie session
 (`better-auth.session_token`) and Bearer token are handled — and forwards it to
 `aiService.chatWithTools(...)` as

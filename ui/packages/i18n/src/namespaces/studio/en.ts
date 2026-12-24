@@ -4341,6 +4341,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
   'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateJobsOff': 'These background jobs run by themselves, so they were saved switched off in the copy: {jobs}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
@@ -4847,7 +4848,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.continue': 'Continue',
   // objectstack#38149 — a create in an app that no package can take, said
   // instead of saving it outside every package.
-  'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
@@ -5301,8 +5301,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
   'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
   'engine.bookPreview.noDocuments': 'No published document is in this group.',
-  'engine.bookPreview.noPackageDocuments': 'No published document of this package is in this group.',
-  'engine.bookPreview.otherPackage': 'This group takes documents from the package {package}. They are not listed here.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',

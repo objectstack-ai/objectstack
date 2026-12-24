@@ -1,6 +1,7 @@
 # ADR-0148: The recycle bin is a separate store — one entry per delete operation, restore under the original ids, retention in days through a host hook
 
 **Status**: Accepted — 2026-11-05, recording the maintainer's ruling of 2026-11-04 on [#3146](https://github.com/objectstack-ai/objectstack/issues/3146) (ruling record [`6629858351`](https://github.com/objectstack-ai/objectstack/issues/3146#issuecomment-6629858351), verbatim: 「同意，企业版功能在 cloud 中立卡后续开发」). **This record declares; it implements nothing.** Nothing below ships on `main` today: every delete is a physical delete, and each mechanism here is cut as a child of #3146 that triage filed ([`6648418282`](https://github.com/objectstack-ai/objectstack/issues/3146#issuecomment-6648418282)) — [#30235](https://github.com/objectstack-ai/objectstack/issues/30235) (spec), [#30237](https://github.com/objectstack-ai/objectstack/issues/30237) (engine), [#30239](https://github.com/objectstack-ai/objectstack/issues/30239) (Console) — each landing after this record and citing it. `docs/adr/` is Tier H (Prime Directive #14): the record lands by the maintainer's hand (merge or enqueue), and that act is its acceptance.
+· **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D2's permissions: `allowRestoreOwnDeleted` is the grant paired with [ADR-0090](./0090-permission-model-v2-concept-convergence.md)'s own-row delete bit, and `everyone` may carry it. D1 to D7 are left as written.
 - **Date**: 2026-11-05
 - **Card**: [#30234](https://github.com/objectstack-ai/objectstack/issues/30234) (#3146 slice 1), the first of the
   four children. The card restates the ruling; where the two differ in words, the ruling binds.
@@ -222,6 +223,25 @@ empties the bin. The grants are new permission keys ([D5](#d5--the-readers-that-
 not the tombstoned `allowRestore` / `allowPurge`. The `restore` and `purge` verbs are already in the evaluator's
 fail-closed destructive class, so until the new grants map them, a dispatched restore is denied — the ADR-0049 posture
 this record keeps.
+
+> **Note (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the restore grant is paired with an
+> own-row delete.** The maintainer, 2026-12-09, verbatim: 「认所有者，配套恢复」. The note of the same date
+> under D5 of [ADR-0090](./0090-permission-model-v2-concept-convergence.md) lets a set bound to `everyone`
+> carry `allowDeleteOwn`, a by-id delete of a row the caller owns. `allowRestoreOwnDeleted`, the grant
+> behind "a person restores what they deleted" above and in
+> [D5](#d5--the-readers-that-will-exist-and-the-keys-that-stay-retired)'s table, is its pair and may sit on
+> `everyone` beside it.
+>
+> That sentence keeps its meaning in both places: the restore reads who deleted the entry, not who owned the row, and
+> D2's refusals apply to it unchanged. A delete that `allowDeleteOwn` admits and that lands leaves an entry: where
+> the bin would not keep the row, that bit admits nothing. The detail lines that go with the record are in
+> that same entry and come back with it, as D1 and D2 say of a cascade. "This record adds no permission
+> beyond that" in [D7](#d7--what-this-record-fixes-that-the-ruling-left-open) stays true of this record: the
+> new key is ADR-0090's.
+>
+> In v1 the member's restore is the Undo the delete offers: the restore door takes the entry's id, which
+> the delete answers. Listing entries stays with the bin-admin grant (`manageRecycleBin`), and the
+> member-facing page stays a later item (D4). A member who no longer has the Undo asks a bin admin.
 
 ### D3 — Retention in days, default 30, through a host resolver hook; open source owns the mechanism
 
