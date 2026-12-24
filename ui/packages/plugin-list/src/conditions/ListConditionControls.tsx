@@ -51,13 +51,13 @@ import {
   UNMATERIALIZED_FIELD_TYPES,
   type parseRelatedColumn,
 } from '@object-ui/core';
-import { useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
+import { useRelatedColumns, useRelatedFieldChoices, type RelatedColumnFace } from '@object-ui/plugin-grid';
 import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
 import { isMultiValueField } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
-import { FieldList, type FieldListItem, type RelatedFieldGroup } from './FieldList';
+import { FieldList, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
   addSortLevel,
@@ -346,10 +346,14 @@ export interface RelatedConditions {
  * of an object whose records the data API does not list. A condition already
  * held on one stays, as a chip the reader can open and remove.
  *
+ * `shown`: the list's own related columns, in the faces it draws them by. They
+ * are offered before the reader asks, by the same rule and with no read of
+ * their own, so a column's menu knows whether the panel takes its field.
+ *
  * `leftOut`: names of the listed object the host already leaves out of the
  * query and says so; a condition through one is not judged a second time.
  */
-export function useRelatedConditions({ dataSource, objectName, fields, filters, viewFilter, leftOut, asked }: {
+export function useRelatedConditions({ dataSource, objectName, fields, filters, viewFilter, leftOut, asked, shown }: {
   dataSource: Pick<DataSource, 'getObjectSchema'> | null | undefined;
   objectName: string | undefined;
   fields: ListedFields;
@@ -357,6 +361,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
   viewFilter?: unknown;
   leftOut?: ReadonlySet<string>;
   asked: boolean;
+  shown?: ReadonlyMap<string, RelatedColumnFace>;
 }): RelatedConditions {
   const { t } = useListConditionTranslation();
   const viewPaths = React.useMemo(() => {
@@ -382,14 +387,13 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
 
   const sources = React.useMemo((): RelatedConditionSource[] => {
     const loaded = new Map<string, RelatedConditionSource>();
-    for (const [lookup, list] of offered) {
-      for (const [path, shortLabel] of list) {
-        const face = offeredColumn(path);
-        if (face?.status === 'ready' && face.targetListed && !UNMATERIALIZED_FIELD_TYPES.has(face.def.type)) {
-          loaded.set(path, { path, lookup, label: face.label, shortLabel, def: face.def, offered: true, gone: false });
-        }
-      }
-    }
+    const offer = (path: string, face: RelatedColumnFace | null) => {
+      if (loaded.has(path) || !face?.offered || !face.targetListed || UNMATERIALIZED_FIELD_TYPES.has(face.def.type)) return;
+      const { lookup, label, shortLabel, def } = face;
+      loaded.set(path, { path, lookup, label, shortLabel, def, offered: true, gone: false });
+    };
+    for (const [, list] of offered) for (const [path] of list) offer(path, offeredColumn(path));
+    for (const [path, face] of shown ?? []) offer(path, face);
     for (const path of held) {
       const { lookup, field } = relationPathOf(path)!;
       if (loaded.has(path) || !fields || leftOut?.has(lookup) || parentRelationshipFieldDef(fields, path)) continue;
@@ -404,7 +408,7 @@ export function useRelatedConditions({ dataSource, objectName, fields, filters, 
       });
     }
     return [...loaded.values()];
-  }, [offered, offeredColumn, held, heldColumn, fields, leftOut]);
+  }, [offered, offeredColumn, shown, held, heldColumn, fields, leftOut]);
 
   // Read for the query, so its identity moves only when what it says does.
   const heldSources = sources.filter((s) => held.includes(s.path));
@@ -460,6 +464,22 @@ export function withRelatedConditionFields<T extends ConditionField>(
       };
     }),
   ];
+}
+
+/**
+ * The fields the advanced panel lists, which has no mark for one that is only
+ * named: such a field stands there while a condition of `group` is on it, so
+ * its row reads and can be changed or removed.
+ */
+export function advancedFilterFields<T extends ConditionField>(fields: ReadonlyArray<T>, group: FilterBuilderRowGroup): T[] {
+  const held = new Set((group.conditions ?? []).map((c) => c.field));
+  return fields.filter((f) => !f.disabled || held.has(f.value));
+}
+
+/** Whether the filter panel's field list offers `name`, a related field's path included, for a new condition. */
+export function filterPanelOffers(fields: ReadonlyArray<ConditionField>, name: string): boolean {
+  return fields.some((f) => f.value === name && !f.disabled && !f.related)
+    || relatedGroupsOf(fields).some((group) => group.fields.some((f) => f.value === name));
 }
 
 /** The related fields among `fields` a new condition may take, grouped by lookup for the field list. */
@@ -589,6 +609,8 @@ export interface FilterPanelProps {
   renderAdvanced: () => React.ReactNode;
   /** Open on this row's values instead of the field list. */
   conditionId?: string;
+  /** Open on this field's values, as if it was picked from the list. */
+  startField?: string;
   /** Every edit of a row, unfinished ones too, which `onChange` never carries. */
   onRowEdit?: (row: FilterBuilderRow) => void;
   /**
@@ -609,16 +631,25 @@ export function FilterPanel({
   onChange,
   renderAdvanced,
   conditionId,
+  startField,
   onRowEdit,
   advancedOffered = true,
   testId = 'filter-panel',
 }: FilterPanelProps) {
   const { t } = useListConditionTranslation();
   const rows = value.conditions ?? [];
+  /** The row a pick of `name` opens: the one already held on that field, else a new one. */
+  const rowOn = (name: string): FilterBuilderRow => {
+    const held = rows.find((c) => c.field === name);
+    if (held) return held;
+    const operator = defaultQuickOperator(fields.find((f) => f.value === name));
+    return { id: newConditionId(), field: name, operator, value: seedValueFor(operator, undefined) };
+  };
   const [step, setStep] = React.useState<FilterStep>(() => {
     if (!chipsAreIndependent(value)) return { kind: 'advanced' };
     const row = conditionId ? rows.find((c) => c.id === conditionId) : undefined;
-    return row ? { kind: 'values', row } : { kind: 'fields' };
+    if (row) return { kind: 'values', row };
+    return startField ? { kind: 'values', row: rowOn(startField) } : { kind: 'fields' };
   });
 
   // The rows the group holds are written as the values change, and only once
@@ -631,18 +662,15 @@ export function FilterPanel({
     else if (held) onChange(removeCondition(value, row.id));
   };
 
-  const pickField = (item: FieldListItem) => {
-    const field = fields.find((f) => f.value === item.value);
-    const existing = rows.find((c) => c.field === item.value);
-    if (existing) {
-      setStep({ kind: 'values', row: existing });
-      return;
-    }
-    const operator = defaultQuickOperator(field);
-    const row: FilterBuilderRow = { id: newConditionId(), field: item.value, operator, value: seedValueFor(operator, undefined) };
-    if (isValuelessOperator(operator)) commit(row);
+  // A new row whose operator needs no value filters as soon as it is there.
+  const openRow = (row: FilterBuilderRow) => {
+    if (isValuelessOperator(row.operator) && !rows.includes(row)) commit(row);
     else setStep({ kind: 'values', row });
   };
+  React.useEffect(() => {
+    if (startField && step.kind === 'values') openRow(step.row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pick the panel opened with, once
+  }, []);
 
   if (step.kind === 'advanced') {
     return (
@@ -670,7 +698,7 @@ export function FilterPanel({
       fields={fields.filter((f) => !f.disabled && !f.related)}
       relatedFields={relatedGroupsOf(fields)}
       shownFields={shownFields}
-      onPick={pickField}
+      onPick={(item) => openRow(rowOn(item.value))}
       testId={`${testId}-fields`}
       footer={advancedOffered ? (
         <button
@@ -835,6 +863,11 @@ export interface ConditionChipRowProps {
   end?: React.ReactNode;
   /** The reader may add a filter (`userActions.filter`); `false` ⇒ no 「Filter」 and no 「+」. */
   filterOffered?: boolean;
+  /**
+   * Open the filter panel on this field, as a column's menu asks; a new object
+   * is a new request. Escape then gives focus back to where it was.
+   */
+  filterAsked?: { field: string };
   /** The reader opened the filter's panel: the host reads the fields it offers on demand. */
   onFilterOpen?: () => void;
   /**
@@ -887,6 +920,7 @@ export function ConditionChipRow({
   end,
   filterOffered = true,
   onFilterOpen,
+  filterAsked,
   collapsibleLabels = false,
   className,
 }: ConditionChipRowProps) {
@@ -902,13 +936,30 @@ export function ConditionChipRow({
   const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number; field?: ConditionField } | null>(null);
   const rowRef = React.useRef<HTMLDivElement | null>(null);
   const leaving = useFocusAfterRemoval(rowRef);
-  const openPanel = (key: string | null) => {
+  // The field the add panel opens on, and where focus was, when `filterAsked`
+  // opened the panel rather than a button of this row.
+  const [startField, setStartField] = React.useState<string | undefined>(undefined);
+  const openedFrom = React.useRef<Element | null>(null);
+  const openPanel = (key: string | null, asked?: string) => {
+    if (key !== null) {
+      setStartField(asked);
+      openedFrom.current = asked ? document.activeElement : null;
+    }
     // Closed unfinished, the filter goes, and its chip with it.
     if (unfinished) leaving(chipRows.indexOf(unfinished.row));
     setOpenChip(key);
     setEdited(null);
     if (key !== null && key !== 'sort') onFilterOpen?.();
   };
+  // A request already answered, or made before this row was drawn, opens nothing.
+  const answered = React.useRef(filterAsked);
+  React.useEffect(() => {
+    if (!filterAsked || answered.current === filterAsked) return;
+    answered.current = filterAsked;
+    const held = independent ? chipRows.find((c) => c.field === filterAsked.field) : undefined;
+    openPanel(held?.id ?? 'add', filterAsked.field);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one request, one opening
+  }, [filterAsked]);
 
   // Keyed on the names, not on the array the host may rebuild every render.
   const hostDrawnKey = (hostDrawnFields ?? []).join('\u0000');
@@ -950,7 +1001,20 @@ export function ConditionChipRow({
   const filterPopover = (key: string, trigger: React.ReactNode, conditionId?: string) => (
     <Popover key={key} open={openChip === key} onOpenChange={(open) => openPanel(open ? key : null)}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" className={POPOVER_CLASS} data-testid={`condition-popover-${key}`}>
+      <PopoverContent
+        align="start"
+        className={POPOVER_CLASS}
+        data-testid={`condition-popover-${key}`}
+        // A press elsewhere puts focus there itself.
+        onInteractOutside={() => { openedFrom.current = null; }}
+        onCloseAutoFocus={(event) => {
+          const from = openedFrom.current;
+          openedFrom.current = null;
+          if (!(from instanceof HTMLElement) || !from.isConnected || from === document.body) return;
+          event.preventDefault();
+          from.focus();
+        }}
+      >
         <FilterPanel
           fields={conditionId ? rowFields : filterFields}
           shownFields={shownFields}
@@ -962,6 +1026,7 @@ export function ConditionChipRow({
           }}
           renderAdvanced={renderAdvanced}
           conditionId={conditionId}
+          startField={key === 'add' ? startField : undefined}
           onRowEdit={conditionId ? (row) => setEdited({
             row,
             at: unfinished?.at ?? rows.findIndex((c) => c.id === row.id),

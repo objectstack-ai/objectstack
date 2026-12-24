@@ -662,6 +662,7 @@ const es = {
     selectRow: "Seleccionar fila",
     selectAllRows: "Seleccionar todas las filas",
     rowActions: "Acciones de fila",
+    filterByColumn: "Filtrar por esta columna",
     hideColumn: "Ocultar columna",
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primera página",
@@ -1077,6 +1078,11 @@ const es = {
     },
     readOnly: {
       short: "Solo lectura",
+    },
+    synced: {
+      title: 'Sincronizado desde otro sistema',
+      body: 'Una sincronización escribe estos registros, por lo que aquí son de solo lectura. Modifíquelos en el sistema de origen; la próxima sincronización traerá el cambio.',
+      note: 'Sincronizado de otro sistema, aquí solo lectura. Edítelo allí',
     },
     systemWritable: {
       short: "Integrado · editable",
@@ -3661,7 +3667,7 @@ const es = {
         submitting: "Actualizando…",
         mismatch: "Las nuevas contraseñas no coinciden.",
         sameAsTemporary: "Elija una nueva contraseña distinta de su contraseña temporal.",
-        wrongPassword: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+        wrongPassword: "La contraseña actual es incorrecta. Revísela e inténtelo de nuevo.",
         failed: "No se pudo cambiar la contraseña.",
       },
       mfa: {
@@ -3825,6 +3831,13 @@ const es = {
     docConflictTitle: 'Elija un paquete',
     docConflictDescription: 'Más de un paquete instalado proporciona un documento llamado {{name}}. Abra el que quiera leer.',
     docConflictCandidates: 'Paquetes que proporcionan este documento',
+    docAccessDenied: 'No tiene acceso a esta documentación',
+    docNotFoundTitle: 'Documentación no encontrada',
+    docNotFoundDescription: 'No hay ningún documento instalado con el nombre {{name}}. Puede pertenecer a un paquete que no está instalado o haberse eliminado en una versión más reciente.',
+    bookNotFoundTitle: 'Manual no encontrado',
+    bookNotFoundDescription: 'No hay ningún manual instalado con el nombre {{name}}.',
+    bookOrDocNotFoundDescription: 'No hay ningún manual ni documento instalado con el nombre {{name}}.',
+    bookEmpty: 'Este manual aún no tiene documentos.',
     documentation: 'Documentación',
     uncategorized: 'Sin categoría',
     backToApp: 'Volver a {{app}}',

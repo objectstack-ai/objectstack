@@ -25,7 +25,7 @@
  *   another scope), with no prompt;
  * - a reload loses it, the module's memory with it. When the reloaded page
  *   is the list itself, the address's `uf_*` copy of the toolbar state is
- *   dropped too (`takeDocumentReload`, read by the list's seed), so the list
+ *   dropped too (`pendingReloadAddress`, read by the list's seed), so the list
  *   opens as its view declares it. A reload of another page does not touch a
  *   list an in-app link opens later.
  *
@@ -272,38 +272,35 @@ export function useListDraft(scope: string): {
 }
 
 /**
- * Was THIS list's address the one a reload opened? Read once per document:
- * only the first list this page seeds can be the one the reload asked for
- * again, and only when the reloaded address is the address that list opens
- * on (path and query; the hash is ignored). A reload of another page (the AI
- * chat page, say) followed by an in-app link to a list with `uf_*` state is
- * NOT a reload of that list: the link's state applies.
+ * Whether the reload that opened this document is dealt with: its list is on
+ * screen under an address without the dropped state, or the reader went to
+ * another list first. From then on every address is an opened link's.
  */
-let reloadConsumed = false;
-export function takeDocumentReload(currentHref?: string): boolean {
-  if (reloadConsumed) return false;
-  reloadConsumed = true;
+let reloadSettled = false;
+
+/**
+ * The address this document reloaded, until {@link settleDocumentReload}, else
+ * `undefined` (a first load, a link, Back).
+ *
+ * A read and nothing more: a render asks it, and React may throw a render away
+ * and ask again (Suspense, StrictMode), so asking never changes the answer.
+ * Only a committed page settles it.
+ */
+export function pendingReloadAddress(): URL | undefined {
+  if (reloadSettled) return undefined;
   try {
     const entry = typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
       ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
       : undefined;
-    if (entry?.type !== 'reload') return false;
-    const here = currentHref ?? (typeof window !== 'undefined' ? window.location.href : '');
-    return sameAddress(entry.name, here);
+    return entry?.type === 'reload' ? new URL(entry.name) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
-/** Two absolute addresses name the same page: origin, path and query alike. */
-function sameAddress(a: string, b: string): boolean {
-  try {
-    const x = new URL(a);
-    const y = new URL(b);
-    return x.origin === y.origin && x.pathname === y.pathname && x.search === y.search;
-  } catch {
-    return false;
-  }
+/** The document's reload is dealt with ({@link pendingReloadAddress}). For an effect, never a render. */
+export function settleDocumentReload(): void {
+  reloadSettled = true;
 }
 
 /**
@@ -334,6 +331,6 @@ export function listDraftPreference(
 /** Test seam: forget the held draft and the reload read. */
 export function resetListDraftStoreForTests(): void {
   slot = { scope: '', draft: EMPTY_DRAFT };
-  reloadConsumed = false;
+  reloadSettled = false;
   emit();
 }

@@ -675,6 +675,7 @@ const ar = {
     selectRow: "تحديد صف",
     selectAllRows: "تحديد جميع الصفوف",
     rowActions: "إجراءات الصف",
+    filterByColumn: "التصفية حسب هذا العمود",
     hideColumn: "إخفاء العمود",
     pageInfo: "صفحة {{current}} من {{total}}",
     firstPage: "الصفحة الأولى",
@@ -1138,6 +1139,11 @@ const ar = {
     },
     readOnly: {
       short: "للقراءة فقط",
+    },
+    synced: {
+      title: 'متزامن من نظام آخر',
+      body: 'تكتب المزامنة هذه السجلات، لذا فهي للقراءة فقط هنا. عدّلها في النظام المصدر، وستنقل المزامنة التالية التعديل.',
+      note: 'متزامن من نظام آخر، للقراءة فقط هنا. عدّله في النظام المصدر',
     },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
@@ -3866,7 +3872,7 @@ const ar = {
         submitting: "جارٍ التحديث…",
         mismatch: "كلمتا المرور الجديدتان غير متطابقتين.",
         sameAsTemporary: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
-        wrongPassword: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+        wrongPassword: "كلمة المرور الحالية غير صحيحة. تحقق منها وحاول مرة أخرى.",
         failed: "تعذّر تغيير كلمة المرور.",
       },
       mfa: {
@@ -4030,6 +4036,13 @@ const ar = {
     docConflictTitle: 'اختر حزمة',
     docConflictDescription: 'توفّر أكثر من حزمة مثبّتة مستندًا باسم {{name}}. افتح المستند الذي تريد قراءته.',
     docConflictCandidates: 'الحزم التي توفّر هذا المستند',
+    docAccessDenied: 'ليس لديك حق الوصول إلى هذه الوثائق',
+    docNotFoundTitle: 'لم يتم العثور على الوثائق',
+    docNotFoundDescription: 'لا يوجد مستند مثبّت باسم {{name}}. قد يكون تابعًا لحزمة غير مثبّتة، أو أُزيل في إصدار أحدث.',
+    bookNotFoundTitle: 'لم يتم العثور على الدليل',
+    bookNotFoundDescription: 'لا يوجد دليل مثبّت باسم {{name}}.',
+    bookOrDocNotFoundDescription: 'لا يوجد دليل أو مستند مثبّت باسم {{name}}.',
+    bookEmpty: 'لا يحتوي هذا الدليل على أي مستندات بعد.',
     documentation: 'الوثائق',
     uncategorized: 'غير مصنف',
     backToApp: 'العودة إلى {{app}}',

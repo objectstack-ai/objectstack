@@ -359,11 +359,12 @@ export function readAffectedRows(hookCtx: any): AffectedRows {
  * exists to forbid. An in-process queue is present in every composition that
  * has the hooks at all.
  *
- * Durability comes from the layer that already provides it: the plugin's
- * `kernel:bootstrapped` pass (`backfillRuleGrants`) reconciles EVERY rule on
- * every boot and `evaluateRule` is idempotent, so a re-grant lost to a crash
- * is repaired by the next start. That is the compensating executor this
- * design leans on; nothing here needs to survive the process.
+ * Durability comes from the row each rule has in `sys_sharing_rule_pass`
+ * (`rule-pass-progress.ts`): whoever queues a re-grant records the rule as owed
+ * a pass with the write that calls for it, and the next boot runs every rule
+ * still owed one. The boot alone would not: it reconciles every STORED rule in
+ * full, but a declared rule whose version is recorded only has its recipients
+ * checked. Nothing here needs to survive the process.
  *
  * Tasks are serialized (never concurrent) so a bulk write cannot fan out into
  * hundreds of parallel criteria queries.

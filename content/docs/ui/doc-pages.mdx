@@ -54,7 +54,7 @@ When a `*.md` file is collected, it becomes a `doc` item with this shape:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `name` | `string` | ✅ | Machine name (`snake_case`), from the filename stem. Must match `^[a-z][a-z0-9_]*$`. The build lint still requires a **namespace prefix** for authoring hygiene (ADR-0048), though doc resolution is package-scoped |
+| `name` | `string` | ✅ | Machine name (`snake_case`), from the filename stem. Must match `^[a-z][a-z0-9_]*$`. The build lint still requires a **namespace prefix** for authoring hygiene, though doc resolution is package-scoped |
 | `label` | `string` | — | Display title (from frontmatter `title`) |
 | `description` | `string` | — | One-line summary for listings (from frontmatter `description`) |
 | `content` | `string` | ✅ | The Markdown body |
@@ -75,15 +75,15 @@ src/docs/user_guide.md          ❌  bare name — lint error (docs/namespace-pr
 ```
 
 Docs have their own rule id. Like object names, doc names keep the literal
-package-namespace prefix (ADR-0150 D1), while flows, pages and other
+package-namespace prefix, while flows, pages and other
 behavioural names stay short. The runtime does not rely on the prefix to
-keep docs apart, however: per **ADR-0048**, doc resolution is
+keep docs apart, however: doc resolution is
 **package-scoped**. Packaged items are stored under a
 composite `<packageId>:<name>` registry key, and each retains its
 `_packageId`, so two installed packages may each ship a doc with the same
 bare name and coexist — neither silently overwrites the other.
 
-> **Resolution model.** Doc resolution is package-scoped (ADR-0048). The
+> **Resolution model.** Doc resolution is package-scoped. The
 > single-doc detail route resolves a name within a package id —
 > `getItem('doc', name, packageId)`, surfaced as
 > `?package=<packageId>` on `GET /api/v1/meta/doc/<name>`. A bare
@@ -96,9 +96,7 @@ bare name and coexist — neither silently overwrites the other.
 > `/docs/<packageId>/<name>?package=<packageId>`. That address opens whether or
 > not the package ships an app; `/apps/<packageId>/docs/<name>` opens the same
 > doc inside the package's app, and only for a reader who can open that app.
-> Neither changes who may read the doc. The earlier "one global URL per doc"
-> framing from ADR-0046 was superseded by ADR-0048's package-scoped
-> resolution.
+> Neither changes who may read the doc.
 
 ## Cross-references
 
@@ -177,7 +175,7 @@ surface in two books, or in none. Books are authored in `*.book.ts` files.
 
 ### Membership is derived, never stored
 
-This is the load-bearing decision of the design ([ADR-0046](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0046-package-docs-as-metadata.md) §6.2.1),
+This is the load-bearing decision of the design,
 and it is why a book has no member array to keep up to date. A group declares a **rule**;
 the tree is computed against whatever docs exist at the moment it is requested.
 
@@ -296,8 +294,8 @@ doors.
 <Callout type="info">
 The gate is a **capability** reference, never a distribution one: packages own permission
 sets but never positions, so a package gating its own Admin Guide keeps provenance and
-uninstall semantics intact. (ADR-0046 §6.7 sketched this as `{ profile }`; the shipped
-key is `permissionSet`, per ADR-0090.)
+uninstall semantics intact. (An early design sketched this as `{ profile }`; the shipped
+key is `permissionSet`.)
 </Callout>
 
 ### A worked example
@@ -447,5 +445,3 @@ the resolved groups and entries. Two behaviours follow from that:
 
 - See the in-repo authoring reference in the showcase package:
   `examples/app-showcase/src/docs/showcase_docs_guide.md`.
-- Read [ADR-0046](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0046-package-docs-as-metadata.md)
-  for the full design rationale and rollout phases.

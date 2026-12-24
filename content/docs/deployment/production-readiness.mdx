@@ -72,7 +72,7 @@ is the registered pattern (`/api/v1/data/:id`), never the concrete path.
 (middleware chain and body parse included), not the handler alone — so p95 is
 the latency a caller experiences minus the network.
 
-**`http_request_errors_total` was retired in 17.2.0** (#9834). Nothing declares
+**`http_request_errors_total` was retired in 17.2.0**. Nothing declares
 or emits it any more, so a dashboard keyed on that name reads a flat zero —
 that is the removal, not a healthy server. **Alert on
 `http_requests_total{status=~"5.."}` instead**: the transport emits it for every
@@ -208,7 +208,7 @@ unless the kernel registers a shared `cache` service. See the
       arm must declare `config.organization`. See
       [Tenancy Modes & Membership](/docs/deployment/tenancy-modes).
 - [ ] Backup / restore drill documented and tested.
-- [ ] Data-retention windows reviewed (ADR-0057): the platform's default
+- [ ] Data-retention windows reviewed: the platform's default
       `lifecycle` declarations bound telemetry (activity 14d, job runs 30d,
       notifications 90d, audit 90d-hot); extend per environment/tenant via
       the `lifecycle.retention_overrides` setting **before** go-live if your
@@ -221,9 +221,8 @@ unless the kernel registers a shared `cache` service. See the
 
 Object schemas are the hottest metadata read — every list, form and detail
 render fetches one — so they are the first thing an operator reaches for when
-putting a CDN or reverse proxy in front of the runtime. Since
-[ADR-0106](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0106-metadata-plane-fls-object-schema-masking.md)
-those responses are **per-caller**, and the rules below are what keep that safe.
+putting a CDN or reverse proxy in front of the runtime.
+Those responses are **per-caller**, and the rules below are what keep that safe.
 
 - **The response is already marked private.** `GET /meta/object/:name` answers
   `Cache-Control: private, no-cache` — store it in the *client*, revalidate on
@@ -236,7 +235,7 @@ those responses are **per-caller**, and the rules below are what keep that safe.
   hashing the set of fields that caller cannot read. Consequences worth knowing
   before tuning anything:
   - A caller who can read every field produces **no** suffix, so their ETag and
-    body are byte-identical to pre-ADR-0106 releases — existing cache hit rates
+    body are byte-identical to earlier releases — existing cache hit rates
     on unrestricted deployments are unchanged.
   - Callers in the same permission cohort share one validator, and therefore
     share `304`s. Cache storage stays O(objects), not O(users × objects).
@@ -293,6 +292,6 @@ strongly, so a layer that weakens it to `W/` makes those saves fail.
   recipe, not the endpoint, because TLS / auth / path conventions vary.
 - **A built-in audit log immutability layer.** `@objectstack/plugin-audit`
   writes `sys_audit_log` records via ObjectQL afterInsert/afterUpdate/afterDelete
-  hooks and seals them (ADR-0154), so a change or delete made outside the
+  hooks and seals them, so a change or delete made outside the
   platform shows in `os audit verify`. Sealing detects; it does not prevent:
   write-once storage is the host's choice (append-only S3, immudb, etc.).
