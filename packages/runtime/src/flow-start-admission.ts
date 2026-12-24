@@ -370,6 +370,12 @@ export async function flowRunsElevated(automation: unknown, flowName: string): P
 export interface FlowDeclaredRecordRead {
     object: string;
     many: boolean;
+    /**
+     * [#43185] `true` when what reads the id is a screen's `lookup` field: the
+     * read holds only for a value the start answers that screen with, which
+     * the door states (`screenAnswers`, `refuseUnreadableFlowStartRecords`).
+     */
+    screenField?: true;
 }
 
 /**
@@ -448,6 +454,12 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    `objectName` whose `filter.id` is the input (one id), or whose
  *    `filter.id.$eq` / `filter.id.$in` is (one id / a list of ids);
  *  - a `screen` node with a literal `objectName` whose `recordId` is the input;
+ *  - a `screen` node's `type: 'lookup'` field of the input's own name, read
+ *    from the field's `reference` object (one id). A start that carries it
+ *    answers the screen ahead of its pause. Marked
+ *    {@link FlowDeclaredRecordRead.screenField}, because only a door that
+ *    states the start answers screens asks it. An object form draws no
+ *    `fields`, so it declares none;
  *  - a `subflow` node with a literal `flowName` that hands the input on to a
  *    callee input, or a `map` node that hands it on as it is or per item (a
  *    callee input taking the iterator variable of a `collection` that is the
@@ -520,7 +532,7 @@ async function declaredReadsOf(
     const inputs = new Set<string>();
     const add = (input: string, read: FlowDeclaredRecordRead): void => {
         const list = reads.get(input) ?? [];
-        if (!list.some((r) => r.object === read.object && r.many === read.many)) list.push(read);
+        if (!list.some((r) => r.object === read.object && r.many === read.many && r.screenField === read.screenField)) list.push(read);
         reads.set(input, list);
     };
     for (const variable of Array.isArray(flow.variables) ? flow.variables : []) {
@@ -577,6 +589,14 @@ async function declaredReadsOf(
                     const object = literalString(config, 'objectName');
                     const input = inputOf(config.recordId);
                     if (object !== undefined && input !== undefined) add(input, { object, many: false });
+                    if (object !== undefined) continue;
+                    for (const raw of Array.isArray(config.fields) ? config.fields : []) {
+                        const field = recordOf(raw);
+                        if (field?.type !== 'lookup') continue;
+                        const name = literalString(field, 'name');
+                        const reference = literalString(field, 'reference');
+                        if (name !== undefined && reference !== undefined && inputs.has(name)) add(name, { object: reference, many: false, screenField: true });
+                    }
                 } else if (type === 'subflow' || type === 'map') {
                     const calleeName = literalString(config, 'flowName');
                     const handed = recordOf(config.input);
@@ -601,7 +621,7 @@ async function declaredReadsOf(
                             // One id read per item makes the input a list of ids;
                             // a list read per item (a list of lists) states no row.
                             if (perItem && read.many) continue;
-                            add(input, { object: read.object, many: perItem || read.many });
+                            add(input, { ...read, many: perItem || read.many });
                         }
                     }
                 }

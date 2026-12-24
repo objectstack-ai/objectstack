@@ -93,6 +93,8 @@ import {
     refuseUnreadableFlowStartRecords,
     type FlowStartRecordKeys,
 } from '../action-execution.js';
+// [#43185] The records a screen's answer names, read as the caller at resume.
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 // [#12156] ADR-0126 §7.1 clone — the whole-definition copy, the keys it must
 // not carry forward, the same-name refusal and the references notice.
 import {
@@ -5118,6 +5120,23 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 if (await runIsOutsideFlow(automationService, name, parts[2])) {
                     const notFound = await classifyResumeResult(deps, automationService, parts[2], unknownSuspendedRun(parts[2]));
                     return { handled: true, response: deps.error(notFound!.message, notFound!.status, notFound!.details) };
+                }
+                // [#43185] The record ids the submission answers the paused
+                // screen with, read in the caller's own scope, as the start
+                // doors read an action's: one the caller cannot read is their
+                // `404 RECORD_NOT_FOUND`. Last before the engine, so the run
+                // stays parked. A service that serves no screen declares none.
+                if (inputs !== undefined && typeof automationService.getSuspendedScreen === 'function') {
+                    try {
+                        await refuseUnreadableScreenInput(
+                            await automationService.getSuspendedScreen(parts[2]),
+                            signal.variables,
+                            context?.executionContext,
+                            (object, id) => callData(deps, context, 'get', { object, id }, context?.dataDriver, context?.environmentId, context?.executionContext),
+                        );
+                    } catch (err) {
+                        return { handled: true, response: deps.errorFromThrown(err, 500) };
+                    }
                 }
                 const result = await automationService.resume(parts[2], signal);
                 // [#15705] The engine's answer is classified by

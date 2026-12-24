@@ -78,7 +78,9 @@
  *   of those has been keeping the wizard open for a retry that can only 404
  *   again. Keyed on the STATUS alone, deliberately: a 404 from a proxy or an
  *   unmounted route carries no envelope to read a code out of, and the user's
- *   disposition must not depend on whether a body parsed.
+ *   disposition must not depend on whether a body parsed. One code is read:
+ *   `RECORD_NOT_FOUND` (objectstack#43185) is about a record the ANSWER names,
+ *   not about the run, which stays paused, so it stays retryable.
  *
  * Landing this BEFORE the backend flip is the ruling's explicit sequencing
  * (objectstack#8684, maintainer ruling of 2026-08-15, sub-decision 3). It is
@@ -615,13 +617,16 @@ export function interpretFlowResponse<S = unknown>(
         // Nothing to resume (or no such flow, or — on the action door — the
         // subject record the caller-scoped load could not read). A retry
         // cannot conjure the run back; status alone decides, since a proxy
-        // 404 carries no envelope. Every arm below reads the refusal's
-        // `userMessage` before its message (objectstack#36390).
+        // 404 carries no envelope. The one exception is `RECORD_NOT_FOUND`
+        // (objectstack#43185): on a resume it names a record the answer
+        // carries, the run is still paused, and another record can be picked.
+        // Every arm below reads the refusal's `userMessage` before its
+        // message (objectstack#36390).
         if (res.status === 404) {
             return {
                 kind: 'failed',
                 error: refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
-                retryable: false,
+                retryable: errorCodeIs(json?.error, 'RECORD_NOT_FOUND'),
             };
         }
 

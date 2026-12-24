@@ -1,0 +1,22 @@
+---
+'@objectstack/runtime': patch
+---
+
+fix(runtime)!: a record picked on a flow screen is refused when the person who sends it cannot read it
+
+Clause-②: no (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the answer to a resume or a start that names a record its caller cannot read -->
+
+**BREAKING** for a caller that answers a flow's screen, at its pause or through a param-less flow action, naming a record it cannot read. The values reached the flow unread, so a flow declared `runAs: 'system'` acted on a record the person could not see. No switch restores the old behaviour.
+
+**Resuming a screen.** `POST /api/v1/automation/:name/runs/:runId/resume`, the MCP `resume_run` tool and a host's `dispatchActionResume` now load, in the caller's own scope, the id under each `lookup` field (from the field's `reference` object) and an object form's saved id (from the form's object).
+
+- FROM: the run continued with any id. TO: an id the caller cannot read, and one that names no record, answer `404 RECORD_NOT_FOUND`. A value that is no id answers `400 VALIDATION_FAILED`. A `lookup` field that names no object, on a run suspended before the platform required one, answers `503`.
+- A refused resume changes nothing: the run stays paused on its screen, and the corrected answer still lands.
+- The flow's `runAs` makes no difference, and no key exempts a field. An id the screen prefilled through `defaultValue` is read like any other.
+
+**Starting a flow through an action that declares no params.** Such a `type: 'flow'` action (REST and MCP `run_action`) hands the call's keys to the flow as they are, and a key named like a screen's field answers that screen before it is shown. The id under a screen's `lookup` field is now loaded the same way before the run exists. FROM: the run started and could skip the screen with any id. TO: `404 RECORD_NOT_FOUND`, or `400 VALIDATION_FAILED` for a value that is not one id, and no run is created. An action that declares its params is judged by that declaration, as before.
+
+**The fix for a caller:** send the id of a record the caller can read. **For a flow author** whose flow must carry a record the person may not see: look it up in the flow, or keep it in a variable that is not a screen field. The system principal is not read, and a person who picks from the screen's own picker sees no change.
