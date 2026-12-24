@@ -1182,7 +1182,8 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
             // armed, never a stamp on the definition. A flow a Studio package
             // stores names that package where the name would be refused without
             // it (two packages hold it) or means the same with it
-            // (`deferredNameCallerPackage`). A flow of no package (or an
+            // (`deferredNameCallerPackage`), and so does a declared override
+            // of a packaged flow, for its `.custom` package. A flow of no package (or an
             // environment override of a packaged one) names none, and the
             // delivery resolves the name as a caller with no package.
             // A template reference written in the literal `payload` (which the
