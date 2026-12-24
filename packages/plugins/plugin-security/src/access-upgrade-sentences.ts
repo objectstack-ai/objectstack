@@ -35,16 +35,10 @@ import type { AccessAdjustmentFinding } from '@objectstack/core';
 import type { II18nService } from '@objectstack/spec/contracts';
 import {
   itemOwnerPackageId,
-  itemTranslateOptions,
   registeredItemOwnerPackageId,
-  resolveBundleLocale,
   resolveLocaleAmong,
   translateObject,
-  translatePermissionSet,
-  translatePosition,
   type ObjectLike,
-  type ResolveOptions,
-  type TranslationBundle,
 } from '@objectstack/spec/system';
 import {
   accessNoticeItems,
@@ -53,6 +47,7 @@ import {
   type AccessUpgradeReport,
   type AccessUpgradeReportEngine,
 } from './access-upgrade-report.js';
+import { catalogLabelOf, labelText, labelTranslation } from './security-catalog-labels.js';
 import { enUpgradeReportTopicMessages as EN } from './translations/upgrade-report-topics.js';
 import { SecurityTranslations } from './translations/index.js';
 
@@ -94,28 +89,6 @@ const EMPTY: AccessUpgradeReport = {
   agentCeilingClamps: [], absent: [],
 };
 
-const labelText = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
-
-/** Every locale the `i18n` service holds, and the metadata route's resolve options for `requested`. */
-function labelTranslation(i18n: Partial<II18nService> | undefined, requested: string): { bundle: TranslationBundle; locale: string; optionsFor: (ownerPackageId: string | undefined) => ResolveOptions } | undefined {
-  if (typeof i18n?.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
-  try {
-    const bundle: Record<string, unknown> = {};
-    for (const code of i18n.getLocales()) {
-      const data = i18n.getTranslations(code);
-      if (data && typeof data === 'object') bundle[code] = data;
-    }
-    const locale = resolveBundleLocale(bundle, requested) ?? requested;
-    return {
-      bundle: bundle as TranslationBundle,
-      locale,
-      optionsFor: (owner) => itemTranslateOptions(i18n, locale, owner),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
 /** The sentences in `requested`'s language, or `undefined` when nothing is to be translated (module doc). */
 export function accessSentencesFor(requested: string | undefined, sources: AccessSentenceSources): AccessSentences | undefined {
   if (requested === undefined) return undefined;
@@ -156,13 +129,7 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
   /** A permission set's or a position's label, translated over the authored one. */
   const catalogLabel = (type: 'permission' | 'position', name: string, authored: string): string => {
     if (translation === undefined) return authored;
-    try {
-      const translate = type === 'permission' ? translatePermissionSet : translatePosition;
-      const options = translation.optionsFor(registeredItemOwnerPackageId(engine.registry, type, name));
-      return labelText(translate({ name, label: authored }, translation.bundle, options).label) ?? authored;
-    } catch {
-      return authored;
-    }
+    return catalogLabelOf(translation, type, { name, label: authored, packageId: registeredItemOwnerPackageId(engine.registry, type, name) });
   };
 
   function say(param: AccessNoticeParam): string {

@@ -1153,21 +1153,21 @@ function MenuItemPicker({
         </DialogHeader>
         {kind !== 'url' && kind !== 'aiChat' && (
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <Search className="pointer-events-none absolute start-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <Input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('designMode.menu.search', { defaultValue: 'Search…' })}
               aria-label={t('designMode.menu.search', { defaultValue: 'Search…' })}
-              className="pl-8"
+              className="ps-8"
               data-testid="design-menu-picker-search"
             />
           </div>
         )}
         {kind !== null && (
           <Button type="button" variant="ghost" size="sm" className="w-fit gap-1 px-1" onClick={() => setKind(null)}>
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
             {kindText(kind)}
           </Button>
         )}
@@ -1209,11 +1209,11 @@ function MenuItemPicker({
                   <button
                     type="button"
                     onClick={() => setKind(k)}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-start text-sm hover:bg-accent"
                   >
                     <Icon className="h-4 w-4 text-muted-foreground" />
                     <span className="flex-1">{kindText(k)}</span>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
                   </button>
                 </li>
               );
@@ -1226,7 +1226,7 @@ function MenuItemPicker({
                 <button
                   type="button"
                   onClick={() => setNaming(kind)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-primary hover:bg-accent"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-start text-sm font-medium text-primary hover:bg-accent"
                   data-testid={`design-menu-picker-new-${kind}`}
                 >
                   <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1248,7 +1248,7 @@ function MenuItemPicker({
                     <button
                       type="button"
                       onClick={() => onPick(row.kind, row.name)}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-start text-sm hover:bg-accent"
                     >
                       <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <span className="flex-1 truncate">{row.label}</span>

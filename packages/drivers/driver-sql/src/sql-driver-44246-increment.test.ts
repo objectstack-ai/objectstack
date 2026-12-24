@@ -254,12 +254,57 @@ const floatColumns = (single: string, double: string, decimal: string, type: (co
     expect(await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1, min: 0 } } })).toMatchObject({ qty: 19999999 });
   });
 
-  it('reads the catalog once for a table without one', async () => {
-    await driver.execute(type('qty', decimal));
+  it('reads the catalog once for a column, also beside a 4-byte float', async () => {
     const asked: string[] = [];
     (driver as any).knex.on('query', ({ sql }: { sql: string }) => { if (/pg_attribute|information_schema/.test(sql)) asked.push(sql); });
-    for (let i = 0; i < 3; i++) await driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } });
+    for (let i = 0; i < 3; i++) await driver.incrementById(TABLE, 'r1', { increment: { stars: { by: 1 } } });
     expect(asked).toHaveLength(1);
+  });
+
+  it('an external object: the remote table and column are the ones read', async () => {
+    const external = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as any);
+    try {
+      await external.connect();
+      external.registerExternalObject({
+        name: 'os44246_ext',
+        external: { remoteName: TABLE, columnMap: { qty: 'on_hand', stars: 'rank_no' } },
+        fields: { on_hand: { type: 'number' }, rank_no: { type: 'number' } },
+      } as any);
+      await expect(external.incrementById('os44246_ext', 'r1', { increment: { on_hand: { by: -1, min: 0 } } }))
+        .rejects.toMatchObject({ status: 501, message: expect.stringMatching(/column 'qty' is a 4-byte float/) });
+      expect(await external.incrementById('os44246_ext', 'r1', { increment: { rank_no: { by: 1 } } })).toMatchObject({ rank_no: 3 });
+    } finally {
+      await external.disconnect();
+    }
+  });
+
+  it.runIf(cell.label === MYSQL_CELL.label)('a client that answers numbers as text reads the same types', async () => {
+    const url = new URL(String(cell.config().connection));
+    url.searchParams.set('supportBigNumbers', 'true');
+    url.searchParams.set('bigNumberStrings', 'true');
+    const text = new SqlDriver({ ...cell.config(), connection: url.toString() } as any);
+    try {
+      await text.initObjects([SHAPE]);
+      await expect(text.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } })).rejects.toMatchObject({ status: 501 });
+      expect(Number((await text.incrementById(TABLE, 'r1', { increment: { stars: { by: 1 } } }))!.stars)).toBe(3);
+    } finally {
+      await text.disconnect();
+    }
+  });
+
+  it.runIf(cell.label === PG_CELL.label)('a domain over a domain over real is a 4-byte float', async () => {
+    await driver.execute('drop domain if exists os44246_outer');
+    await driver.execute('drop domain if exists os44246_inner');
+    await driver.execute('create domain os44246_inner as real');
+    await driver.execute('create domain os44246_outer as os44246_inner');
+    try {
+      await driver.execute(type('qty', 'os44246_outer'));
+      await expect(driver.incrementById(TABLE, 'r1', { increment: { qty: { by: -1 } } })).rejects.toMatchObject({ status: 501 });
+    } finally {
+      await driver.execute(type('qty', 'real'));
+      await driver.execute('drop domain os44246_outer');
+      await driver.execute('drop domain os44246_inner');
+    }
   });
 };
 declareDialectCell(PG_CELL, 'increment on float columns [#44246]',

@@ -19,7 +19,8 @@
  * page (`opener` cleared), then sent to the `authorizationUrl` the server
  * answered. The vendor redirects that window to the server's callback, which
  * stores the connection; this page re-reads the status until the connect
- * lands, the window is closed, or the begun connect expires.
+ * lands, the vendor refuses what was just stored, the window is closed, or the
+ * begun connect expires.
  *
  * An instance declaring `clientSource: 'installer'` (ADR-0143 D2.1, the
  * 2026-11-02 amendment) first asks for the OAuth client the administrator
@@ -101,7 +102,7 @@ const SIGN_IN_FEATURES = 'popup,width=560,height=720';
 interface Waiting {
   name: string;
   window: Window;
-  /** The connect being waited for has landed once `connectedAt` moves off this. */
+  /** The connect being waited for was stored once `connectedAt` moves off this. */
   before?: string;
   /** When the begun connect stops being completable, as the server answered it. */
   until?: number;
@@ -210,7 +211,7 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
       : cur));
   };
 
-  // A begun connect: re-read until it lands, its window closes, or it expires.
+  // A begun connect: re-read until it lands, it is refused, its window closes, or it expires.
   useEffect(() => {
     if (!waiting) return;
     const current = waiting;
@@ -224,14 +225,19 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
       void fetchConnection(current.name).then((read) => {
         busy = false;
         if (cancelled) return;
-        const landed = read.ok && read.state.status === 'connected' && read.state.connectedAt !== current.before;
+        // The server moves `connectedAt` only when it stores a connect, and keeps it when it then
+        // marks the connection `reconnect_required`: a reconnect's old refusal still reads `before`.
+        const stored = read.ok && read.state.connectedAt !== current.before ? read.state.status : undefined;
+        const landed = stored === 'connected';
+        const refused = stored === 'reconnect_required';
         const expired = Date.now() > deadline;
-        if (!landed && !closed && !expired) return;
+        if (!landed && !refused && !closed && !expired) return;
         applyConnection(current.name, read);
         if (!current.window.closed) current.window.close();
         setWaiting(null);
         if (landed) setNotice({ tone: 'ok', kind: 'connected', name: current.name });
-        else if (expired && !closed) setNotice({ tone: 'error', kind: 'expired', name: current.name });
+        // A refused connect has no notice: its row says "Reconnect required" and what to do.
+        else if (expired && !closed && !refused) setNotice({ tone: 'error', kind: 'expired', name: current.name });
       }, () => { busy = false; });
     }, pollMs);
     return () => {

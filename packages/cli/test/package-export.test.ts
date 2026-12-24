@@ -174,6 +174,9 @@ describe('os package export', () => {
         { type: 'external_catalog', count: 2, reason: 'database_snapshot' },
         { type: 'dashboard', count: 1, reason: 'not_readable' },
         { type: 'later_type', count: 1, names: ['x'], reason: 'a_later_reason' },
+        { type: 'functions', count: 2, names: ['closeDeal', 'syncDeals'], reason: 'code' },
+        { type: 'requires', count: 1, names: ['ai'], reason: 'deployment_settings' },
+        { type: 'aLaterKey', count: 1, reason: 'not_supported' },
       ],
     };
     const pair = { ...PAIR, leftOut: [{ type: 'translation', count: 1, names: ['crm_zh_cn'], reason: 'customization_package' }] };
@@ -185,11 +188,14 @@ describe('os package export', () => {
     const at = (text: string) => lines.findIndex((l) => l.endsWith(text));
     const baseAt = at('Left out of com.acme.crm:');
     expect(baseAt, r.out).toBeGreaterThan(-1);
-    expect(lines.slice(baseAt + 1, baseAt + 6)).toEqual([
+    expect(lines.slice(baseAt + 1, baseAt + 9)).toEqual([
       "1 datasource ('crm_dw'): connection details stay in this environment. Set it up again in the target environment.",
       '2 external catalogs: a copy of what a connected database holds. Read the database again in the target environment.',
       '1 dashboard: your account may not open this. Export again with an account that may.',
       "1 later type ('x'): reason given by the runtime: a_later_reason.",
+      "2 `functions` ('closeDeal', 'syncDeals'): code cannot travel in this file. It is in the package's own build: install that build to have it.",
+      "1 `requires` ('ai'): a setting of the server, not of the package. Set it on the target server.",
+      '1 `aLaterKey`: this version of the export cannot carry it. Make it again in the target environment.',
       "`providerConfig.headers` of connector 'crm_erp': it may hold credentials. Enter it again in the target environment.",
     ]);
     const pairAt = at('Left out of com.acme.crm.custom:');

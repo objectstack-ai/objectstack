@@ -1,0 +1,10 @@
+// The type-check program for `scripts/`, the input to this package's i18n
+// extraction, which `tsconfig.json` (`src` only) does not read. Named in the
+// `typecheck` script; strictness, module semantics and `rootDir` inherited.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["scripts/**/*"]
+}

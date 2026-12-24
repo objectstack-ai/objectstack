@@ -361,7 +361,7 @@ export const en: PlatformTranslationData = {
           help: 'Used instead of the key set in the server configuration. Stored encrypted at rest.' },
         google_model: { label: 'Model' },
         temperature: { label: 'Temperature',
-          help: '0 = deterministic, 2 = highly creative.' },
+          help: '0 = deterministic, 2 = highly creative. The built-in assistant uses 0.2 until this is changed. An agent or a request with its own temperature keeps it. Some models ignore this setting, mainly those that reason before they answer.' },
         max_tokens: { label: 'Max output tokens',
           help: 'Hard cap on tokens generated per response.' },
         request_timeout_ms: { label: 'Request timeout (ms)' },
