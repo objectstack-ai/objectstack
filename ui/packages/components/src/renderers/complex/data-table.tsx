@@ -9,7 +9,6 @@
 // Enterprise-level DataTable Component (Airtable-like)
 import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
-import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
@@ -26,7 +25,7 @@ import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize }
 import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext, useReportRecordChanges } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -54,6 +53,7 @@ import {
   ChevronUp, 
   ChevronDown, 
   ChevronsUpDown,
+  ListFilter,
   Search,
   Download,
   Edit,
@@ -344,6 +344,7 @@ const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'table.noResultsHint': 'Try adjusting your filters or search query.',
   'table.sortAsc': 'Sort ascending',
   'table.sortDesc': 'Sort descending',
+  'table.filterByColumn': 'Filter by this column',
   'table.hideColumn': 'Hide column',
   'table.exportCSV': 'Export CSV',
   'table.addRecord': 'Add record',
@@ -1398,6 +1399,28 @@ function sameDrawnSizes(a: DrawnColumnSizes, b: DrawnColumnSizes): boolean {
  * @returns {JSX.Element} Rendered data table component
  */
 /**
+ * The hint under the mouse is the text the cell SHOWS, so that a cut-off text
+ * can be read in full; a cell that shows no text has none (objectstack#44685).
+ * It is read off the drawn cell when the mouse enters: a column's `cell` may
+ * draw anything, and the stored value is a code the reader has never seen
+ * (`own_use` under "Own Use", `H87` under "piece"). `innerText`, for it keeps
+ * two badges apart; a DOM without layout has `textContent` only. A `title` that
+ * a cell renderer sets on its own element stands: the browser shows the innermost.
+ */
+function showCellHint(event: React.MouseEvent<HTMLElement>): void {
+  const cell = event.currentTarget;
+  const drawsEmpty = cell.querySelector('[data-slot="empty-value"]') !== null;
+  const text = drawsEmpty ? '' : (cell.innerText ?? cell.textContent ?? '').trim();
+  if (text === '') cell.removeAttribute('title');
+  else cell.title = text;
+}
+
+/** The node is reused for another row or column: it keeps no hint once the mouse is gone. */
+function clearCellHint(event: React.MouseEvent<HTMLElement>): void {
+  event.currentTarget.removeAttribute('title');
+}
+
+/**
  * objectstack#35684 — why a selected cell opens no editor, drawn on the cell
  * when an edit is asked of it. It takes no focus (typing carries on in the
  * cell) and closes on the next key, press or selection.
@@ -2223,6 +2246,19 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // objectstack#44855 — on a record page, its actions wait for a cell that is
+  // saving, and for one a refusal kept. Leaving drops the kept ones, so the
+  // page asks first and may drop them here.
+  useReportRecordChanges({
+    unsaved: pendingChanges.size > 0,
+    saving: Array.from(cellSaveStates.values()).some((cells) => Object.values(cells).includes('saving')),
+    discard: () => {
+      setPendingChanges(new Map());
+      setCellErrors(new Map());
+      setRowRefusals(new Map());
+      setFailureNotice(null);
+    },
+  });
   // objectstack#44385 — the list around the table hears which records have an
   // edit under way: from the editor's opening until its save has settled, the
   // host's question and its conflict dialog included.
@@ -2274,6 +2310,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // arrows and Enter work at once.
   const columnMenuByKeyboardRef = useRef(false);
   const columnMenuContentRef = useRef<HTMLDivElement | null>(null);
+  // A chosen entry that opens something of the host's: run once the menu has
+  // closed and focus is back on the header, so what opens takes focus from
+  // there and can hand it back.
+  const afterColumnMenuRef = useRef<(() => void) | undefined>(undefined);
   // objectstack#28434 — the row context menu: which row it is open on, where,
   // and the element focus goes back to when it closes (the focused cell for
   // the keyboard, the cell under the pointer for a right-click).
@@ -2753,6 +2793,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const contextMenuColumn = contextMenu
     ? columns.find((col) => col.accessorKey === contextMenu.columnKey)
     : undefined;
+
+  // The host's filter on this column (objectstack#43834), where it offers one.
+  const filterByColumn = contextMenu ? schema.onColumnFilter?.(contextMenu.columnKey) : undefined;
 
   const hideColumn = (columnKey: string) => {
     // The header the menu came from is about to go: focus returns to the
@@ -5682,16 +5725,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                       ? 'w-full whitespace-normal break-words'
                                       : 'truncate w-full'
                                 }
-                                // No tooltip on a MASKED column (objectui#10583):
-                                // the title carried the raw value, so a hover
-                                // showed what the cell's mask hides. None on a
-                                // FOREIGN-KEY column either (objectui#13377): its
-                                // raw value is the referenced record's id, which
-                                // the drawn name (or "Restricted record") withholds.
-                                // None on a PLACEHOLDER email either (ruling
-                                // 7828495574): the cell draws it as empty, and
-                                // a hover must not show what the cell withholds.
-                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' && !isPlaceholderEmail(cellValue) ? String(cellValue) : undefined}
+                                // No hint on a MASKED column (objectui#10583) or a
+                                // FOREIGN-KEY one (objectui#13377), nor on a fit
+                                // cell, whose content is buttons.
+                                onMouseEnter={!isFit && !col.masked && !col.foreignKey ? showCellHint : undefined}
+                                onMouseLeave={clearCellHint}
                                 // The cell half of the drawn-size read the
                                 // auto width is estimated from (objectui#11682).
                                 data-auto-width-key={autoWidthKey(col)}
@@ -6007,6 +6045,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               e.preventDefault();
               if (!columnMenuClosedOutsideRef.current) columnMenuReturnFocusRef.current?.focus();
               columnMenuClosedOutsideRef.current = false;
+              const after = afterColumnMenuRef.current;
+              afterColumnMenuRef.current = undefined;
+              after?.();
             }}
           >
             {/* Sort entries exactly where the header sorts: the header's one
@@ -6043,6 +6084,15 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 </p>
                 <DropdownMenuSeparator />
               </>
+            )}
+            {filterByColumn && (
+              <DropdownMenuItem
+                onSelect={() => { afterColumnMenuRef.current = filterByColumn; }}
+                data-testid="column-menu-filter"
+              >
+                <ListFilter className="h-3.5 w-3.5" />
+                {t('table.filterByColumn')}
+              </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={() => hideColumn(contextMenu.columnKey)}>
               <X className="h-3.5 w-3.5" />

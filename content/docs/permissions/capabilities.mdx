@@ -29,7 +29,7 @@ Read the next section before you write either.
 | **Needed but undeclared** | Nothing to detect — a name is minted here, then granted | A `defineStack` **error** too: a hierarchy scope (`unit` / `unit_and_below` / `own_and_reports`) needs `hierarchy-security`, and a `record_change` / `schedule` / `time_relative` / `api` flow needs `triggers` and `automation` (the triggers install into the automation engine) — without them the runtime fails closed (owner-only visibility) or, for flows, silently never fires. ⚠️ `triggers` is a *capability*, not the whole declaration: a `schedule` / `time_relative` flow also [declares the organization it runs as](/docs/automation/flows#the-acting-organization), and one that does not is refused at bind rather than fired org-less |
 | **Consumed by** | `systemPermissions` (grant) and `requiredPermissions` (requirement), by name string | The runtime capability loader, which resolves each token to a service plugin |
 | **When it bites** | Never at boot — an ungranted capability is simply held by nobody | **Fail-fast at startup**: a declared-but-missing provider aborts boot instead of degrading silently |
-| **Spec** | ADR-0066 D1 | Platform service vocabulary — see the [CLI reference](/docs/deployment/cli) |
+| **Spec** | [Authorization architecture](/docs/permissions/authorization) | Platform service vocabulary — see the [CLI reference](/docs/deployment/cli) |
 
 The word "capability" is doing double duty across two protocols, which is why
 this trap is easy to fall into and expensive to leave in place. The one-line
@@ -126,7 +126,7 @@ export default defineStack({
 | `label` | `string` | optional | Shown to the administrator who grants it. Defaults to a humanized `name` |
 | `description` | `string` | optional | What holding the capability permits |
 | `scope` | `'platform' \| 'org'` | optional | Defaults to `'platform'`. `org` = scoped to the caller's organization |
-| `packageId` | `string` | optional | Author-declared fallback provenance (ADR-0086 D3). Normally the registry stamps this for you |
+| `packageId` | `string` | optional | Author-declared fallback provenance. Normally the registry stamps this for you |
 
 The shape is **strict**: an unrecognised key is a parse error at authoring
 time, not a silently dropped field. Three near-miss keys get a named refusal
@@ -148,7 +148,7 @@ plain names. Three consequences worth internalising before you pick one:
 - **A typo fails closed, and quietly.** `mange_users` is a perfectly valid
   capability name; it is simply held by nobody, so the caller is denied. That is
   the safe direction, but nothing about the denial says the name exists nowhere.
-  The authoring lint `validateCapabilityReferences` (ADR-0066 ⑨) closes part of
+  The authoring lint `validateCapabilityReferences` closes part of
   this gap: it resolves every `requiredPermissions` reference, and every book's
   `audience: { systemPermission }`, against the capabilities known at author time and **warns** on the unresolved ones. It
   reads every package of the artifact being built, so a grant in a sibling
@@ -265,9 +265,9 @@ read and the metadata door serve.
 and resource `requiredPermissions` match capability names **as strings**. The
 boot writes no row for a capability, declared or curated: both are served by
 the registry. The `sys_capability` object itself is retired and no longer
-registered (ADR-0131 D3): a row an older database still holds is served by no
+registered: a row an older database still holds is served by no
 route and read by nothing. [`os migrate organization-ownership --apply`](/docs/deployment/cli#os-migrate-organization-ownership) reports the authored rows and
-deletes the seeded copies (ADR-0131 D10).
+deletes the seeded copies.
 Withdraw a capability by withdrawing the **grant**.
 </Callout>
 
@@ -295,7 +295,7 @@ Every such write is judged before anything is stored:
   name has one holder.
 
 At the `everyone` anchor, a token a package's declaration names is the app's
-own and is excused (ADR-0090 D5): one an app ships, one an unmanaged copy
+own and is excused: one an app ships, one an unmanaged copy
 writes, and one saved into a package the environment can write (a copy, a
 duplicate, a base you author). A capability saved with no package is not,
 whatever package its own `packageId` names: binding a permission set that grants it to `everyone` is judged as for any
@@ -309,7 +309,7 @@ declaration decides its `scope` and excuses it at the anchor. Only a holder of
 
 Under a `group` or `isolated` tenancy posture, a caller below the platform
 operator reads the walled refusal every environment-metadata write takes there
-(ADR-0131 D3, D12 items 7–8) before any of these.
+before any of these.
 
 The package-declaration channel is untouched: `AppPlugin` registers stack
 `capabilities[]` through the in-memory registry, and a `MetadataPlugin` built

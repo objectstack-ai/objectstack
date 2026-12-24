@@ -23,6 +23,7 @@
  */
 
 import React from 'react';
+import { useReportRecordChanges } from './RecordChangesContext.js';
 
 /**
  * Server-computed decision aggregation of the record's pending approval node
@@ -383,6 +384,9 @@ export const InlineEditProvider: React.FC<InlineEditProviderProps> = ({
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string> | null>(null);
+  // The page's record actions wait for this session's draft and its save
+  // (objectstack#44855). No `discard`: the page asks for this session itself.
+  useReportRecordChanges({ unsaved: Object.keys(draft).length > 0, saving });
 
   const enter = React.useCallback(
     (field?: string) => {

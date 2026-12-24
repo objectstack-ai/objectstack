@@ -40,9 +40,7 @@ export function QuantityText({
       {display.unit ? (
         <>
           {'\u00a0'}
-          <span className="text-muted-foreground" title={unit?.label ? unit.code : undefined}>
-            {display.unit}
-          </span>
+          <span className="text-muted-foreground">{display.unit}</span>
         </>
       ) : null}
     </span>
@@ -51,8 +49,9 @@ export function QuantityText({
 
 /**
  * A unit-code field (`text` with `unitConfig: { unitMode: 'code' }`, ADR-0158
- * Open item 8 ruled A): the code's label, with the code itself as its title,
- * or the bare code when the unit has no label to show.
+ * Open item 8 ruled A): the code's label, or the bare code when the unit has
+ * no label to show. No hint carries the code: the reader has never seen it
+ * (objectstack#44685).
  */
 export function UnitCodeText({
   value,
@@ -67,7 +66,7 @@ export function UnitCodeText({
 }): React.ReactElement {
   const unit = useQuantityUnit(field, record, value);
   return (
-    <span className={className} data-quantity-unit={unit?.code} title={unit?.label ? unit.code : undefined}>
+    <span className={className} data-quantity-unit={unit?.code}>
       {unit?.label ?? value}
     </span>
   );

@@ -332,7 +332,7 @@ await kernel.use(plugin); // refused without the verdict
 Plugin configuration is the plugin's own concern: take it as a constructor or
 factory argument and parse it at your own seam (a Zod `schema.parse` in the
 factory, constructor or `init`). The kernel-side `configSchema` metadata field
-was retired under ADR-0049 — the kernel never received a plugin's config, so
+was retired — the kernel never received a plugin's config, so
 the field could not validate anything.
 
 ### Startup Timeout
@@ -456,8 +456,8 @@ plugin-my-feature/
 **Naming Rules**:
 - Domain directories: `snake_case`
 - Semantic metadata suffixes: `.object.ts`, `.field.ts`, `.view.ts`, `.page.ts`,
-  `.dashboard.ts`, `.flow.ts`, `.app.ts`. ADR-0088 retired `.trigger.ts`,
-  `.router.ts`, `.function.ts`, and `.service.ts` — plain source modules
+  `.dashboard.ts`, `.flow.ts`, `.app.ts`. The suffixes `.trigger.ts`,
+  `.router.ts`, `.function.ts`, and `.service.ts` are retired — plain source modules
   (services, helpers) simply carry no semantic suffix.
 - Entry point: `index.ts` in every module
 
