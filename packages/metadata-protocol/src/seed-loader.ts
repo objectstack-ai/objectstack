@@ -69,6 +69,7 @@ import {
 // [#44126] The person the rows a load creates belong to.
 import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
 import { StoredRows } from './stored-rows.js';
+import { SeedBatchIds } from './seed-batch-ids.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -2223,6 +2224,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       if (pendingInserts.length === 0) return;
       const batch = pendingInserts.splice(0, pendingInserts.length);
       const opts = batchOpts;
+      const ownIds = new SeedBatchIds(objectDefinition, batch, (ids) => this.rowsByOwnId(objectName, ids)); // [#44379]
       let alone: Record<string, unknown> | undefined;
       const writeResults: BulkWriteRowResult[] = await bulkWrite(
         batch.map(b => b.record),
@@ -2285,6 +2287,11 @@ export class SeedLoaderService implements ISeedLoaderService {
               const hit = await this.rowOfPriorAttempt(objectName, row, opts, externalId, config.organizationId);
               if (hit) return hit; // already committed by a prior attempt
             }
+            const stored = await ownIds.stored(row, attempt > 1);
+            if (stored) {
+              this.totals.noteStored(objectName, stored, opts);
+              return stored;
+            }
             return this.writeRecoveringSummary(objectName, () => this.insertRecord(objectName, row, opts));
           },
           isTransientError: (e) => this.isRetryableInsert(alone, e),
@@ -2299,6 +2306,13 @@ export class SeedLoaderService implements ISeedLoaderService {
             externalId, organizationId: config.organizationId, options: opts,
             ...(mode === 'upsert' || mode === 'ignore' ? { ownRow: rowBeforeThisLoad } : {}),
           });
+          if ('conflict' in settled && settled.conflict.id === record.id && ownIds.has(record.id)) {
+            // [#44379] It collided with itself: the refused batch had stored it, and asking which rows it stored failed.
+            ownIds.found++;
+            this.totals.noteStored(objectName, record, opts);
+            await noteInserted(recordIndex, externalIdValue, record);
+            continue;
+          }
           if ('conflict' in settled) {
             // [#39798] A unique column other than the key names the row this
             // record collided with: it is the record's row, left as it is.
@@ -2327,6 +2341,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           );
         }
       }
+      if (ownIds.found > 0) this.reportHooksNotRun(objectName, ownIds.found);
     };
 
     // [ADR-0131 D3 / D9] Does a row of this object carry an organization at
@@ -4707,6 +4722,38 @@ export class SeedLoaderService implements ISeedLoaderService {
           error: f?.error instanceof Error ? f.error.message : f?.error,
         })),
       },
+    );
+  }
+
+  /** [#44379] The stored rows among `ids`, the ones a batch of `objectName` was given. A failed read is said, and answers `undefined`. */
+  private async rowsByOwnId(objectName: string, ids: string[]): Promise<Record<string, unknown>[] | undefined> {
+    try {
+      return await this.engine.find(objectName, {
+        where: { id: { $in: ids } }, limit: ids.length, context: { isSystem: true, [RAW_FILE_VALUES_CONTEXT_KEY]: true },
+      } as EngineQueryOptions);
+    } catch (error) {
+      this.logger.warn(
+        `[SeedLoader] ${objectName}: a batch of seed rows failed, and the rows it may have stored could not be read ` +
+          `(${error instanceof Error ? error.message : String(error)}). Each row is inserted again under the id it ` +
+          `already has, so the database refuses one that is stored.`,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * [#44379] Rows a failed batch had stored count as inserted. Not an error of
+   * the row, as one whose hook threw is ({@link StoredRows}): nothing failed for
+   * it, and a row found after a lost answer counts the same way.
+   */
+  private reportHooksNotRun(objectName: string, count: number): void {
+    this.logger.error(
+      `[SeedLoader] ${count} ${objectName} row(s) were stored by a batch insert that failed. They are counted as inserted, ` +
+        `but their afterInsert hooks never ran, so anything those hooks write (an audit entry, a related ` +
+        `record) is MISSING, and loading again finds the rows and does not run them either. If it matters, delete ` +
+        `these rows and load the seed again, once a row reported as failed is corrected.`,
+      undefined,
+      { object: objectName, rows: count },
     );
   }
 
