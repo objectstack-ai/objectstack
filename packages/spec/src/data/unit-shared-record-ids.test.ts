@@ -291,7 +291,7 @@ describe('the comparand-shape door admits the leaf only for a caller that names 
   });
 
   it('refuses it for a caller that names no brand, or only the first leaf\'s', () => {
-    for (const options of [undefined, {}, { admitReadableIds: true }, { admitFixedReadLeaves: [SHARED_RECORD_IDS_BRAND] }]) {
+    for (const options of [undefined, {}, { admitReadableIds: true }, { admitFixedReadLeaves: [SHARED_RECORD_IDS_BRAND] }] as const) {
       expect(envelopeOf(refusalOf(() => assertListComparandShapes({ id: { $in: readLeaf() } }, undefined, 'where', options)))).toEqual(ENVELOPE);
     }
     expect(envelopeOf(refusalOf(() => assertListComparandShapes(
