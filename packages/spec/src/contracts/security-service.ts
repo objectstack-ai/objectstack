@@ -1660,6 +1660,65 @@ export interface ISecurityService {
   canReadObject?(object: string, context?: SecurityContext): Promise<boolean>;
 
   /**
+   * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records
+   * of `object` AT ALL: the write twin of {@link canReadObject}, for a door
+   * that must know the answer without making the write. There is no delete
+   * arm.
+   *
+   * **`true` means "none of the refusals named here applies", never "the
+   * write will succeed".** Each is a refusal the engine middleware makes too;
+   * the list is not the order it makes them in: the ADR-0103 engine-owned
+   * write guard, the ADR-0090 D12 delegated-administration gate, the ADR-0096
+   * D5 refusal of a context that carries no principal, the refusal on an
+   * unresolvable object posture, the ADR-0066 D3 `requiredPermissions`
+   * capability AND-gate, and the `allowCreate` / `allowEdit` grant for the
+   * operation asked (a caller that resolves no permission set holds none, the
+   * ADR-0056 D2 deny baseline). For an on-behalf-of caller, ADR-0090 D10 also
+   * asks the delegator: they must resolve, hold the same capabilities and
+   * grant, and, when the write runs in an organization, be a member of it.
+   * With `data` (the caller's raw payload, one row or an array) it also asks
+   * the field-level write gate over the keys that payload names and, when the
+   * context names a user, the ADR-0123 D2 organization wall; without `data`
+   * neither is asked. A bare day in a field permission's `when` is judged in
+   * the time zone `context` carries, and in UTC when it carries none, where
+   * the write itself reads the organization's zone: on such a condition the
+   * two can differ, either way, unless the caller hands a `context` that
+   * carries its zone.
+   *
+   * It is handed no stored row, so it says nothing about which records the
+   * caller may change: row-level and post-image rules, controlled-by-parent,
+   * the tenant post-image, provenance gates, the `owner_id` forge, validation
+   * rules and constraints are all still to be judged by the write itself.
+   * Nothing here may be used to widen.
+   *
+   * **`false` means refused, or not resolvable.** It fails CLOSED:
+   * implementations return `false` when they cannot resolve the answer, and
+   * callers must treat a throw as `false`. An update whose answer depends on
+   * the stored row is answered on its refusing side, so `false` can refuse an
+   * update the middleware would admit for a particular row. An empty object
+   * name is `false` for every caller.
+   *
+   * **A system context returns `true` for any named object**, with none of
+   * the above asked. The write itself still refuses a few system writes, so
+   * this `true` is no promise either.
+   *
+   * **OPTIONAL, and absence means "nobody judged this", never "allowed".** A
+   * service that omits the member is still a legal implementation, and a
+   * consumer feature-detects (`typeof svc.canWriteObject === 'function'`) and
+   * states what it does then. The flow dry run reports the write as
+   * `'not_judged'` (`FlowDryRunWritePermission`). The comment-thread
+   * resolution door in `@objectstack/plugin-audit` skips its posting check and
+   * admits, which is why `@objectstack/plugin-security` must always serve this
+   * member.
+   */
+  canWriteObject?(
+    object: string,
+    operation: 'insert' | 'update',
+    context?: SecurityContext,
+    data?: unknown,
+  ): Promise<boolean>;
+
+  /**
    * [ADR-0111 D2] Whether `context` holds the super-user WRITE bypass
    * (`modifyAllRecords`, "Modify All Data") for `object` — the EXPLICIT bit
    * only, resolved from the caller's permission sets exactly as the CRUD
