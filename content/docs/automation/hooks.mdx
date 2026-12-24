@@ -371,6 +371,13 @@ export const OpportunityAfterUpdate: Hook = {
 };
 ```
 
+An after hook may also change what the write returns, by changing `ctx.result`:
+the later hooks read it and the caller receives it. The stored record stays as
+written, and the platform's own steps after the write, such as the parent's
+roll-up totals and the [realtime event](/docs/protocol/kernel/realtime-protocol),
+work from that stored record. To change what is stored, set the field in a before
+hook.
+
 ## After hooks run inside the unit of work
 
 An `after*` hook does **not** mean "the write happened". It means **the write

@@ -43,7 +43,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 import { ObjectGrid } from '../ObjectGrid';
 import { resetUndeclaredActionNamesWarnings } from '../undeclaredActionNames';
 import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider } from '@object-ui/react';
+import { ActionProvider, I18nProvider } from '@object-ui/react';
 import { createServerActionHandler } from '@object-ui/core';
 
 registerAllFields();
@@ -86,6 +86,10 @@ function renderGrid(opts: {
   schemaRead?: 'absent' | 'fails';
   /** Mount under React StrictMode, as the Console does. */
   strict?: boolean;
+  /** Host handlers of the provider: the toast, and the action's result dialog. */
+  host?: Pick<React.ComponentProps<typeof ActionProvider>, 'onToast' | 'onResultDialog'>;
+  /** The session's language, through the console's own i18n provider. */
+  language?: string;
 }) {
   const rows = opts.rows ?? ROWS;
   const dataSource: any = {
@@ -108,11 +112,16 @@ function renderGrid(opts: {
     ...opts.schema,
   };
   const tree = (
-    <ActionProvider handlers={opts.handlers ?? {}}>
+    <ActionProvider handlers={opts.handlers ?? {}} {...opts.host}>
       <ObjectGrid schema={schema} dataSource={dataSource} />
     </ActionProvider>
   );
-  const result = render(opts.strict ? <React.StrictMode>{tree}</React.StrictMode> : tree);
+  const localized = opts.language ? (
+    <I18nProvider config={{ defaultLanguage: opts.language, detectBrowserLanguage: false }} persistLanguage={false}>
+      {tree}
+    </I18nProvider>
+  ) : tree;
+  const result = render(opts.strict ? <React.StrictMode>{localized}</React.StrictMode> : localized);
   dataSource.unmount = result.unmount;
   return dataSource;
 }
@@ -760,6 +769,131 @@ describe('an aggregate run reports its BulkActionResult per row', () => {
     expect(screen.queryByText(/Failed/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('bulk-unconfirmed-records')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bulk-aggregate-unreadable')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#44799 — an aggregate action runs ONCE for the whole selection,
+ * so a success has one report: the action's own, the one it gives on one
+ * record. Before, its message was muted and the result said "Succeeded 2 / 2"
+ * whatever the action had written. Driven through the console's `script`
+ * dispatch and the `/actions` door's envelope, like the block above.
+ */
+describe('an aggregate run shows the action\'s own success report (objectstack#44799)', () => {
+  const DELIVER = {
+    name: 'deliver',
+    label: 'Deliver',
+    type: 'script',
+    successMessage: 'Made {{ result.made }}. Left out: {{ result.leftOut }}.',
+  };
+  const ANSWER = { made: 'DO-1, DO-2', leftOut: 'line 3' };
+  const SENTENCE = 'Made DO-1, DO-2. Left out: line 3.';
+
+  async function run(
+    action: Record<string, unknown>,
+    data: unknown,
+    more: Partial<Parameters<typeof renderGrid>[0]> = {},
+  ) {
+    const actionsFetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data }) }));
+    const script = createServerActionHandler({ fetch: actionsFetch as any, baseUrl: '' });
+    const ds = await renderAndSelectAll({
+      objectActions: [action],
+      schema: { bulkActionDefs: [{ name: 'deliver', operation: 'custom', execution: 'aggregate' }] },
+      handlers: { script },
+      ...more,
+    });
+    fireEvent.click(await screen.findByTestId('bulk-action-deliver'));
+    const runLabel = more.language === 'zh-Hans' ? '执行' : 'Run';
+    fireEvent.click(await screen.findByRole('button', { name: runLabel }));
+    await waitFor(() => expect(actionsFetch).toHaveBeenCalledTimes(1));
+    return ds;
+  }
+
+  it('shows the message, filled from the answer, in place of a row count and a list of rows', async () => {
+    const onToast = vi.fn();
+    await run(DELIVER, ANSWER, { host: { onToast } });
+
+    const message = await screen.findByTestId('bulk-aggregate-message');
+    expect(message).toHaveTextContent(SENTENCE);
+    expect(message).toHaveAttribute('data-tone', 'success');
+    expect(screen.queryByText(/Succeeded/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-succeeded-records')).not.toBeInTheDocument();
+    // One report: the dialog's. No toast repeats it.
+    expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('shows the sentence the answer carries where `toast.answerPath` names it', async () => {
+    await run(
+      { ...DELIVER, successMessage: undefined, toast: { answerPath: 'message' } },
+      { message: 'DO-1 made; line 3 has nothing left to deliver.' },
+    );
+    await waitFor(() => expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent('DO-1 made; line 3 has nothing left to deliver.'));
+  });
+
+  it('shows the answered outcome\'s sentence in its declared tone', async () => {
+    await run({
+      ...DELIVER,
+      outcomeMessages: { nothing: 'Nothing was left to deliver.' },
+      outcomeSeverity: { nothing: 'warning' },
+    }, { outcome: 'nothing' });
+    await waitFor(() => expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent('Nothing was left to deliver.'));
+    expect(screen.getByTestId('bulk-aggregate-message')).toHaveAttribute('data-tone', 'warning');
+  });
+
+  it('shows the message in the session\'s language', async () => {
+    await run(
+      { ...DELIVER, successMessage: { en: 'Done.', 'zh-Hans': '已生成 {{ result.made }}。' } },
+      ANSWER,
+      { language: 'zh-Hans' },
+    );
+    await waitFor(() => expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent('已生成 DO-1, DO-2。'));
+  });
+
+  it('keeps the counts of a per-row answer, with the message beside them', async () => {
+    await run(DELIVER, { ...ANSWER, succeeded: ['r1'], failed: [{ id: 'r2', message: 'Nothing left.' }] });
+
+    await waitFor(() => expect(screen.getByTestId('bulk-aggregate-message')).toHaveTextContent(SENTENCE));
+    expect(screen.getByText(/Succeeded 1 \/ 2/)).toBeInTheDocument();
+    expect(screen.getByText(/Failed 1/)).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-error-row-r2')).toHaveTextContent('Nothing left.');
+  });
+
+  it('never shows the message over an answer that could not be read', async () => {
+    await run(DELIVER, { ...ANSWER, succeeded: 2 });
+    expect(await screen.findByTestId('bulk-aggregate-unreadable')).toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-aggregate-message')).not.toBeInTheDocument();
+  });
+
+  it('opens the declared result dialog once with the answer, then closes the run and re-reads the rows', async () => {
+    let acknowledge = () => {};
+    const onResultDialog = vi.fn(() => new Promise<void>((resolve) => { acknowledge = resolve; }));
+    const resultDialog = { title: 'Deliveries made', fields: [{ path: 'made', label: 'Made', format: 'text' }] };
+    const ds = await run({ ...DELIVER, resultDialog }, ANSWER, { host: { onResultDialog } as any });
+
+    await waitFor(() => expect(onResultDialog).toHaveBeenCalledTimes(1));
+    expect((onResultDialog.mock.calls as unknown[][])[0].slice(0, 2)).toEqual([resultDialog, ANSWER]);
+    const before = ds.find.mock.calls.length;
+    acknowledge();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(ds.find.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('keeps the per-row result on screen after the declared result dialog', async () => {
+    const onResultDialog = vi.fn(async () => {});
+    await run(
+      { ...DELIVER, resultDialog: { title: 'Deliveries made' } },
+      { ...ANSWER, succeeded: ['r1'], failed: [{ id: 'r2', message: 'Nothing left.' }] },
+      { host: { onResultDialog } },
+    );
+    await waitFor(() => expect(screen.getByTestId('bulk-error-row-r2')).toHaveTextContent('Nothing left.'));
+    expect(onResultDialog).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('bulk-aggregate-message')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: an action that declares no success copy keeps the count', async () => {
+    await run({ ...DELIVER, successMessage: undefined }, ANSWER);
+    expect(await screen.findByText(/Succeeded 2 \/ 2/)).toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-aggregate-message')).not.toBeInTheDocument();
   });
 });
 
