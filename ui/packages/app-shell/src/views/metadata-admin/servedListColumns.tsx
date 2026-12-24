@@ -13,7 +13,8 @@
  * 3. else the default name / label / description;
  *
  * and after whichever applies, the console's `listExtraColumns`: values the
- * server stamps on a row that are not keys of the type's schema.
+ * server stamps on a row that are not keys of the type's schema. The row's own
+ * identity, where the schema states none, is one of them and leads the list.
  *
  * A served header is already in the reader's locale (the server translates it
  * through the form field slot of the same path), so it is shown as served and
@@ -227,9 +228,14 @@ export function servedListColumns(
   });
 }
 
-/** `base`, then each of the console's extra columns whose key `base` does not already show. */
-export function withExtraColumns(base: ListColumns, extra: ListColumns | undefined): ListColumns {
+/**
+ * `base`, then each of the console's extra columns whose key `base` does not
+ * already show. An extra column that is the row's identity (`primaryKey`)
+ * leads instead: it is the cell a list opens the item from (objectstack#39767).
+ */
+export function withExtraColumns(base: ListColumns, extra: ListColumns | undefined, primaryKey: string): ListColumns {
   if (!extra || extra.length === 0) return base;
   const shown = new Set(base.map((c) => c.key));
-  return [...base, ...extra.filter((c) => !shown.has(c.key))];
+  const added = extra.filter((c) => !shown.has(c.key));
+  return [...added.filter((c) => c.key === primaryKey), ...base, ...added.filter((c) => c.key !== primaryKey)];
 }

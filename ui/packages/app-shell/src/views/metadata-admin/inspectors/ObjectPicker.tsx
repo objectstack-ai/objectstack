@@ -684,7 +684,7 @@ export function ObjectPicker({
                         {entry.draft && (
                           <>
                             {' '}
-                            <span data-draft-marker="" className="ml-auto shrink-0 text-[10px] text-muted-foreground">
+                            <span data-draft-marker="" className="ms-auto shrink-0 text-[10px] text-muted-foreground">
                               {t('engine.inspector.draftSuffix', locale)}
                             </span>
                           </>

@@ -62,7 +62,7 @@ const NavItem = ({ item, currentPath, isSidebarOpen, onNavigate, level = 0 }: an
                  <div className="flex items-center overflow-hidden">
                     {Icon && (
                         // eslint-disable-next-line react-hooks/static-components -- getLazyIcon returns a module-cached stable component per name, not one created during render
-                        <Icon className={`h-4 w-4 shrink-0 ${isSidebarOpen ? 'mr-3' : ''}`} />
+                        <Icon className={`h-4 w-4 shrink-0 ${isSidebarOpen ? 'me-3' : ''}`} />
                     )}
                     <span className={`whitespace-nowrap overflow-hidden transition-all duration-300 ${isSidebarOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 hidden'}`}>
                         {item.label}
@@ -101,7 +101,7 @@ const NavItem = ({ item, currentPath, isSidebarOpen, onNavigate, level = 0 }: an
     >
       {Icon && (
         // eslint-disable-next-line react-hooks/static-components -- getLazyIcon returns a module-cached stable component per name, not one created during render
-        <Icon className={`h-4 w-4 shrink-0 ${isSidebarOpen ? 'mr-3' : ''} ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
+        <Icon className={`h-4 w-4 shrink-0 ${isSidebarOpen ? 'me-3' : ''} ${isActive ? 'text-primary-foreground' : 'text-muted-foreground group-hover:text-foreground'}`} />
       )}
       <span className={`whitespace-nowrap overflow-hidden transition-all duration-300 ${isSidebarOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 hidden'}`}>
         {item.label}
@@ -174,7 +174,7 @@ export const LayoutRenderer = ({ app, children, currentPath, onNavigate }: Layou
               <LogoIcon className="h-6 w-6" />
             ) : <Box className="h-6 w-6" />}
             
-            <span className={`ml-2 whitespace-nowrap overflow-hidden transition-all duration-300 ${isSidbarOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 hidden'}`}>
+            <span className={`ms-2 whitespace-nowrap overflow-hidden transition-all duration-300 ${isSidbarOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0 hidden'}`}>
                 {app.title || app.name || 'Object UI'}
             </span>
           </div>
@@ -200,7 +200,7 @@ export const LayoutRenderer = ({ app, children, currentPath, onNavigate }: Layou
              {/* Toggle Sidebar Button */}
              <button type="button" 
                 onClick={() => setSidebarOpen(!isSidbarOpen)}
-                className="p-2 -ml-2 text-muted-foreground hover:bg-muted hover:text-foreground rounded-md transition-colors"
+                className="p-2 -ms-2 text-muted-foreground hover:bg-muted hover:text-foreground rounded-md transition-colors"
              >
                 <Menu className="h-5 w-5" />
              </button>

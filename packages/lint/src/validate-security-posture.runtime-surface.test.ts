@@ -115,6 +115,7 @@ import {
   validateSecurityRoleWord,
   type SecurityFinding,
 } from './validate-security-posture.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -155,7 +156,7 @@ function stackKeysJudgedByRoleWord(): string[] {
   expect(start, 'validateSecurityRoleWord left its module \u2014 re-point this derivation').toBeGreaterThan(-1);
   const end = source.indexOf('\n}\n', start);
   expect(end, "the rule's body must terminate at column 0 \u2014 re-point this derivation").toBeGreaterThan(start);
-  const body = source.slice(start, end);
+  const body = withPlainReads(source.slice(start, end));
   const direct = [...body.matchAll(/\bstack\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
   const viaFold = /\bobjectExtensionsByTarget\(stack\)/.test(body) ? ['objectExtensions'] : [];
   return [...new Set([...direct, ...viaFold])].sort();

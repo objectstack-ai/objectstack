@@ -37,6 +37,10 @@ vi.mock('../useMetadata', () => ({ useMetadataClient: () => h.client }));
 
 import { InspectorComboField } from './InspectorComboField';
 import { ObjectPicker } from './ObjectPicker';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -50,7 +54,7 @@ const FIELD_OPTIONS = [
 
 /** The text spans of an option row, in DOM order, without the type hint. */
 function rowTexts(option: HTMLElement): HTMLElement[] {
-  return Array.from(option.querySelectorAll('span')).filter((s) => !s.className.includes('ml-auto')) as HTMLElement[];
+  return Array.from(option.querySelectorAll('span')).filter((s) => !s.className.includes('ms-auto')) as HTMLElement[];
 }
 
 describe('Display field (InspectorComboField) — label first, api name second (objectui#12303)', () => {

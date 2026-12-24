@@ -21,11 +21,11 @@
  *   permission predicate included), and when it reads a row holding one,
  *   unless its projection names neither a pending roll-up nor a computed
  *   field. An `expand` reads the row it expands through the same seam;
- * - it reads the record shares while an object that holds a pending roll-up
- *   has a code hook of its own on update: a sharing rule whose criteria name
- *   the total grants and revokes from that hook, when the roll-up is written.
- *   A read a sharing scope narrows reads them too, through the
- *   `SharedRecordIds` leaf in its filter;
+ * - it reads the record shares while the pending recompute could move them
+ *   ({@link recomputeMovesAccess}): a sharing rule whose criteria name the
+ *   total grants and revokes from an update hook on the object that holds it,
+ *   when the roll-up is written. A read a sharing scope narrows reads them
+ *   too, through the `SharedRecordIds` leaf in its filter;
  * - it writes a row whose `after*` chain runs an app-declared hook. That hook
  *   runs when the row is stored and before the row's own recompute, so today
  *   it reads the total WITHOUT its own row. Recomputed inside the hook, the
@@ -63,9 +63,10 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
-import { isFixedReadLeaf } from '@objectstack/spec/data';
+import { isFixedReadLeaf, SEARCH_COMPANION_FIELD } from '@objectstack/spec/data';
 import type { SummaryDescriptor } from './summary-aggregate.js';
-import { hookMatchesObject, type HookEntry, type OperationContext } from './engine-top-level.js';
+import { convertedFields } from './summary-computed-values.js';
+import { hookMatchesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 
 /** The `after*` event a write verb dispatches. */
 const AFTER_EVENT_OF: Partial<Record<OperationContext['operation'], string>> = {
@@ -115,6 +116,8 @@ export function insideHookBody(): boolean {
 
 /** What {@link needsPendingRollUps} reads of the engine. */
 export interface RollUpReads {
+  /** What the hook says its effect on access depends on ({@link HookEntry.accessReads}); `undefined` for anything, or when it does not say. */
+  accessReadsOf(entry: HookEntry): Promise<HookAccessReads>;
   descriptorsOf(childObject: string): readonly SummaryDescriptor[];
   fieldsOf(object: string): Record<string, { type?: unknown; expression?: unknown } | null | undefined> | undefined;
   hooksOn(event: string): readonly HookEntry[];
@@ -180,26 +183,66 @@ function hooksItsOwn(entry: HookEntry, object: string): boolean {
   return Array.isArray(entry.object) ? entry.object.includes(object) : entry.object === object;
 }
 
+/** `fields`, roll-ups of an object declaring `declared`, with what is calculated from one: a computed field may be calculated from a roll-up of its own row, so each one counts. */
+function withComputed(fields: ReadonlySet<string>, declared: ReturnType<RollUpReads['fieldsOf']>): Set<string> {
+  const names = new Set(fields);
+  for (const [field, def] of Object.entries(declared ?? {})) if (def?.expression !== undefined) names.add(field);
+  // [#44307] …and so do a home amount and its rate, converted from one.
+  for (const [amount, filled] of convertedFields(declared)) if (names.has(amount)) for (const field of filled) names.add(field);
+  return names;
+}
+
+/**
+ * [#44353] Is `entry` one of the hooks on `holder` whose effect on access is
+ * asked for? A hook in code, by name; one on every object is not (the module
+ * header says why).
+ *
+ * An app's own hook (`meta`) is not asked for either: when it moves, from the
+ * total, a field a sharing rule reads, the grant follows when the batch ends,
+ * and the lines still to come in that one batch are saved. The maintainer
+ * ruled that on #44353 (record 8033600154); a rule that reads the total itself
+ * is still judged after every line.
+ */
+function countsForAccess(entry: HookEntry, holder: string): boolean {
+  return !entry.meta && hooksItsOwn(entry, holder);
+}
+
+/** What the write of a recompute stamps, beside the roll-ups and what is calculated from them. The search companion follows a display field that is. */
+const STAMPED = ['updated_at', 'updated_by', SEARCH_COMPANION_FIELD] as const;
+
+/**
+ * [#44353] Could the recompute of `holder`, whose write moves `moved`, change
+ * who may reach a record? An `afterUpdate` hook grants and revokes, by the
+ * filters and fields it names, or by anything when it does not say. A
+ * `beforeUpdate` hook can set a field such a filter reads, so one that does not
+ * say counts too, once there is a filter to move.
+ */
+async function recomputeMovesAccess(holder: string, moved: ReadonlySet<string>, reads: RollUpReads): Promise<boolean> {
+  const answersOf = (event: string) => Promise.all(reads.hooksOn(event).filter((entry) => countsForAccess(entry, holder)).map((entry) => reads.accessReadsOf(entry)));
+  const decides = (answer: HookAccessReads) => answer === undefined || namesOneOf(answer, moved);
+  const grants = await answersOf('afterUpdate');
+  if (grants.some(decides)) return true;
+  return grants.some((answer) => answer!.length > 0) && (await answersOf('beforeUpdate')).some(decides);
+}
+
 /** Must the recomputes recorded for `childObjects` run before `op` does its own work? See the module header. */
-export function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, childObjects: Iterable<string>, reads: RollUpReads): boolean {
+export async function needsPendingRollUps(op: Pick<OperationContext, 'object' | 'operation' | 'ast'>, childObjects: Iterable<string>, reads: RollUpReads): Promise<boolean> {
   const afterEvent = AFTER_EVENT_OF[op.operation];
   if (afterEvent && reads.hooksOn(afterEvent).some((entry) => entry.meta && hookMatchesObject(entry, op.object))) return true;
 
   const pending = pendingRollUps(childObjects, reads);
   const { fields: projection, object: _object, ...predicate } = (op.ast ?? {}) as unknown as Record<string, unknown>;
-  if ((op.object === RECORD_SHARES || readsRecordShares(predicate))
-    && [...pending.keys()].some((holder) => reads.hooksOn('afterUpdate').some((entry) => !entry.meta && hooksItsOwn(entry, holder)))) return true;
-  if (op.object === RECORD_SHARES) return false;
+  if (op.object === RECORD_SHARES || readsRecordShares(predicate)) {
+    for (const [holder, fields] of pending) {
+      if (await recomputeMovesAccess(holder, new Set([...withComputed(fields, reads.fieldsOf(holder)), ...STAMPED]), reads)) return true;
+    }
+    if (op.object === RECORD_SHARES) return false;
+  }
   const held = pending.get(op.object);
   if (op.operation === 'update' && held) return true;
 
-  // A computed field may be calculated from a roll-up of its own row, so each
-  // one of a holding object counts as the roll-up.
   const names = new Set<string>();
-  for (const [object, fields] of pending) {
-    for (const field of fields) names.add(field);
-    for (const [field, def] of Object.entries(reads.fieldsOf(object) ?? {})) if (def?.expression !== undefined) names.add(field);
-  }
+  for (const [object, fields] of pending) for (const field of withComputed(fields, reads.fieldsOf(object))) names.add(field);
   if (namesOneOf(predicate, names)) return true;
   if (afterEvent && computesFrom(reads.fieldsOf(op.object), names)) return true;
   if (!held || afterEvent || op.operation === 'count' || ENGINE_WORK.getStore() === true) return false;

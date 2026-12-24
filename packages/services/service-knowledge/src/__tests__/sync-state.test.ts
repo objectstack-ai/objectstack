@@ -557,6 +557,7 @@ describe('sync failures: one per dead letter, cleared by the reconcile that repa
     expect(store.docs.size).toBe(2);
   });
 
+  // One kernel boot and a hundred writes in a row: 0.90 s worst measured under doubled suite load, x20 headroom.
   it('the first failure asks for one reconcile of the source; a hundred ask for one', async () => {
     const store = makeStore();
     const n = await bootNode({ file: freshFile(), store });
@@ -572,7 +573,7 @@ describe('sync failures: one per dead letter, cleared by the reconcile that repa
     expect(arm).toHaveBeenCalledTimes(1);
     expect(arm.mock.calls[0]![0]).toBe('kb');
     expect((n.service as unknown as { pendingReconciles: Map<string, unknown> }).pendingReconciles.size).toBe(1);
-  });
+  }, 19_000);
 
   it('index_status adds the record syncs waiting on the queue', async () => {
     const store = makeStore();

@@ -168,7 +168,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce = false, 
               aria-expanded={open}
               data-testid="position-set-view"
             >
-              {open ? <ChevronDown className="mr-1 h-3.5 w-3.5" /> : <ChevronRight className="mr-1 h-3.5 w-3.5" />}
+              {open ? <ChevronDown className="me-1 h-3.5 w-3.5" /> : <ChevronRight className="me-1 h-3.5 w-3.5" />}
               {open ? c('sets.hide') : c('sets.view')}
             </Button>
           )}
@@ -581,7 +581,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
 
       {(editable || adjustable) && !everyone && !guest && (
         <Button variant="outline" size="sm" onClick={() => setPicking(true)} data-testid="position-set-add">
-          <Plus className="mr-1.5 h-4 w-4" />
+          <Plus className="me-1.5 h-4 w-4" />
           {c('sets.add')}
         </Button>
       )}

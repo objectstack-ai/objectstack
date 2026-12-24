@@ -68,6 +68,7 @@ const es = {
       validateHint: "Comprobar cada fila en el servidor antes de importar.",
       validatePassed: "Las {{ok}} filas son válidas.",
       validateFailed: "{{ok}} válidas, {{errors}} con errores.",
+      validateAppMayFill: "La aplicación puede completar estos campos vacíos al guardar: {{fields}}. Una fila en la que alguno siga vacío no se importa.",
       errorRowPrefix: "Fila {{row}}: ",
       referenceNotFound: "No hay ningún registro que coincida con «{{value}}»",
       referenceAmbiguous: "«{{value}}» coincide con más de un registro: use un valor único o el id del registro",

@@ -684,6 +684,17 @@ export function useObjectLabel() {
     },
 
     /**
+     * Resolve one translated text of a widget's own `emptyState`.
+     * Convention: `{ns}.dashboards.{dashboardName}.widgets.{widgetId}.emptyState.{part}`.
+     */
+    widgetEmptyStateText: (
+      dashboardName: string,
+      widgetId: string,
+      part: 'title' | 'message' | 'link.label',
+      fallback: string,
+    ) => resolve(dashboardSuffixes(dashboardName, `widgets.${widgetId}.emptyState.${part}`), fallback),
+
+    /**
      * Resolve translated page label, falling back to pageDef.label.
      * Convention: `{ns}.pages.{pageName}.label`. See `dashboardLabel` for the
      * served-label rule.

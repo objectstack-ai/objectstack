@@ -285,8 +285,8 @@ for some input, so the rewrite is yours to judge.
 | braces meant literally, `'{"a": 1}'` | `source: "'{\"a\": 1}'"` | a CEL string literal |
 | `'{$User.Id}'` | `source: 'current_user.id'` | `current_user` is the run's user, and `null` in a run with none (a schedule, a record change made by a system write), where this read fails the run. In a flow that can run without a user, write `current_user != null ? current_user.id : null`: it writes `null` where the template wrote nothing, which on `update_record` clears a stored value the template left alone — or skip the node on `current_user != null` |
 | `'{$User.Email}'`, `'{$User.Name}'`, any other `$User` path | read the user record by `current_user.id`: a `get_record` on `sys_user` with `filter: { id: { dialect: 'cel', source: 'current_user.id' } }` and `outputVariable: 'me'`, then `source: 'me.email'` | these never resolved in any shipped run — they wrote nothing. `current_user` carries only what the run holds: `id`, `positions`, `organizationId`, `isPlatformAdmin` |
-| `'{TODAY()}'` | `source: 'isoDate(today())'` | none: `isoDate` writes the `YYYY-MM-DD` text the macro wrote, on the UTC calendar |
-| `'{TODAY() + 7}'`, `'{TODAY() - 3}'` | `source: 'isoDate(daysFromNow(7))'`, `source: 'isoDate(daysAgo(3))'` | none for a whole number of days. A fraction (`'{TODAY() - 1.5}'`) is not: the template truncated the day of the month plus the offset, `addDays(today(), -1.5)` truncates the offset, so going back they land a day apart on most days of a month, and `daysAgo(1.5)` is refused at build. Write the whole number of days you mean |
+| `'{TODAY()}'` | `source: 'isoDate(today())'` | `isoDate` writes the `YYYY-MM-DD` text the macro wrote. The macro named the UTC day; `today()` names the day in the organization's time zone |
+| `'{TODAY() + 7}'`, `'{TODAY() - 3}'` | `source: 'isoDate(daysFromNow(7))'`, `source: 'isoDate(daysAgo(3))'` | the day only, as above, for a whole number of days. A fraction (`'{TODAY() - 1.5}'`) changes more: the template truncated the day of the month plus the offset, `addDays(today(), -1.5)` truncates the offset, so going back they land a day apart on most days of a month, and `daysAgo(1.5)` is refused at build. Write the whole number of days you mean |
 | `'{NOW()}'` | `source: 'isoDatetime(now())'` | none: `isoDatetime` writes the `YYYY-MM-DDTHH:mm:ss.sssZ` text the macro wrote |
 | `'{NOW() + 2}'`, `'{NOW() - 1}'` | `source: 'isoDatetime(addDays(now(), 2))'`, `source: 'isoDatetime(addDays(now(), -1))'` | none — `addDays` keeps the time of day, where `daysFromNow` would land on midnight |
 | `'{TODAY() + days}'` | `source: 'isoDate(addDays(today(), days))'` | the template added 0 days, without a word, when `days` was absent or not a number; CEL fails the run on either. It also looked the offset up as one name, so `'{TODAY() + record.days}'` added 0 where CEL reads the path |
@@ -674,7 +674,7 @@ refuses it.
       title: { dialect: 'cel', source: "'Follow up on ' + record.name" },
       assignee: { dialect: 'cel', source: 'has(record.owner) ? record.owner : null' },
       estimate: { dialect: 'cel', source: 'round(record.amount * 0.15 * 100.0) / 100.0' },
-      // a date as its ISO text, on the UTC calendar — what `{TODAY() + 7}` wrote
+      // a date as its ISO text: seven days from today, in the organization's time zone
       due_date: { dialect: 'cel', source: 'isoDate(daysFromNow(7))' },
       status: 'open',              // a literal
     },
@@ -1503,7 +1503,8 @@ decider — whoever sent the values. The route therefore admits only:
 
 The first two must also be a current member of the run's organization, or of any
 organization when the run names none; a platform administrator needs no
-membership. Read access reaches the runs it reads: under the `isolated` tenancy
+membership. Anyone who is not is told nothing of the run: every answer is the one
+an unknown run id gets. Read access reaches the runs it reads: under the `isolated` tenancy
 posture, those of the organization the caller is active in. The user who started
 the run needs the membership alone. With an automation service that cannot say a
 run's organization (`suspendedRunOrganization`), nobody can be shown to be a
@@ -1517,8 +1518,9 @@ parked for the person it is waiting on. This is the same rule, code and status
 as reading the run's screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`),
 checked by the same function. The check runs after the body checks, so a
 malformed body is still a `400` for every caller. If the run id does not
-resolve, only an admitted caller (a system context or a `sys_automation_run`
-reader) gets the engine's `404`. Everyone else gets the `403`, because a run
+resolve, or is a run the caller's memberships or read access do not reach, only
+an admitted caller (a system context or a `sys_automation_run` reader) gets the
+engine's `404`. Everyone else gets the `403`, because a run
 that is still paused can read as "not found" while the run store is degraded.
 The MCP `resume_run` tool is stricter: only the user who started the run, with
 no operator override (see [actions as tools](/docs/ai/actions-as-tools)).
@@ -2152,8 +2154,9 @@ there is no form to show and the answer is **404**; the parent is still waiting.
 When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
-**A child that ended with no result gives none.** When the child was cancelled, a
-resume of the parent moves it on along the way the flow has for no result.
+**A child that ended with no result gives none.** A child that was cancelled is the
+usual case; one that failed while the parent still waits is another. A resume of
+the parent then moves it on along the way the flow has for no result.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
@@ -2161,7 +2164,9 @@ earlier step set. With no `defaultValue` it has no value, and a condition that
 reads it ends the parent as failed. So declare one that no real result equals, and
 let the next condition compare with it: for a child whose output `decision` is
 `approved` or `rejected`, give the output variable `signoff` the default
-`{ decision: 'none' }` and test `signoff.decision == 'none'`. A form the call first
+`{ decision: 'none' }` and test `signoff.decision == 'none'`. An edge with no
+condition is followed after no result too, so put that condition before any step
+that cannot be undone. A form the call first
 paused at is still checked: its required fields are sent, and are not taken either.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
@@ -2219,7 +2224,28 @@ of #15556 an approval `decide()` also reports the stranded parent on
 `resumeFailure` (`{ code: 'RESUME_FAILED', runId: '<parent>', status:
 'stranded', repairable: true }`). Repair it the same way: the same
 `restore-suspension` verb (`restoreConsumedSuspension` underneath), issued on
-the parent's run id — the `runId` `resumeFailure` names, not the child's.
+the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
+resume the parent with nothing in the request: the child's result was kept with
+the parent's pause, and the parent goes on with it. Nothing the resume sends
+(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+only a name reserved to the engine is still refused. A batch is repaired the
+same way when a step after the `map` node fails: the last item's output was kept,
+and the batch records it and goes on.
+
+A result is kept only of a child that completed. When the platform reads that the
+child completed, the parent goes on only with the result that was kept. If that
+result is not there, a resume of the parent is refused **409
+`RESUME_CHILD_PENDING`** and the parent stays parked. That is so for a pause kept
+before results were, for a store of your own that does not return the result, and
+for a child that ended before its parent's pause was stored. End the parent with
+`POST …/runs/{runId}/cancel` and start it again.
+
+A pause kept for a restore, with its variables and that result, is stored up to
+256 KB. A larger one is not stored: the server log says so at `warn`, with the
+size, and only the process whose resume failed can restore the run, while it is
+running. Anywhere else, and after a restart, `restore-suspension` is refused with
+`NO_CONSUMED_SUSPENSION` and a message that names the size and the limit. Start the
+flow again then.
 
 See the worked example pair in the showcase app:
 `showcase_project_closure` invokes the reusable `showcase_closure_signoff`
@@ -3138,8 +3164,8 @@ stage confirm name those flows under their sentence (objectstack#35928).
 
 The answer is a preview, not a promise: the write itself is judged when it
 happens, and a condition that reads a field the caller cannot see is judged
-here on what the caller sees. Of the caller, the preview binds the user id and
-the tenant only. A live save also binds the writer's positions, the request's
+here on what the caller sees. Of the caller, the preview binds the user id, the
+tenant and the time zone only. A live save also binds the writer's positions, the request's
 params and its expand, so a condition that reads those is judged here without
 them, and the preview can differ from the save in either direction: it can miss
 a flow the save starts, or list one the save does not (a negated test of the
@@ -3171,8 +3197,20 @@ is a CEL envelope, everything else is a literal. The `{token}` template dialect
 it used to read is retired: `objectstack validate`, `registerFlow` and the
 executor refuse a `{…}` token in a value slot with its CEL spelling (see *The
 `{…}` template dialect is retired from value slots* above). A date macro is its
-CEL string form: `isoDate(today())` / `isoDatetime(now())` write the ISO text
-the macros wrote, where a bare `today()` / `now()` would write a timestamp.
+CEL string form: `isoDate(today())` / `isoDatetime(now())` write ISO text as
+the macros did, where a bare `today()` / `now()` would write a timestamp.
+
+**`today()` is the day in the run's organization**: the calendar day in its
+**Localization** time zone, else in the deployment's default. `daysFromNow(n)`
+and `daysAgo(n)` count from that day, and it is the day the query placeholder
+`{today}` names in the same run, so a condition and a filter name one day. The
+value is that day at UTC midnight, so compare it with a date, not with a
+date-time. A schedule's `timezone` decides when a flow runs, never which day
+this is. A run with no user (a schedule, a record change made by a system write)
+reads the organization's day too. The zone is read when the run starts and again
+each time it resumes after a pause. `now()` is an instant and has no zone, so
+`isoDate(now())` is always the UTC day. In a screen field's `visibleWhen` and an
+approval step's `expression` approver, `today()` is still the UTC day.
 
 Every CEL expression in a flow — a condition or a value envelope — sees
 **`current_user`**, the run's user: `current_user.id`, `current_user.positions`,
@@ -3299,7 +3337,7 @@ curl -b cookies.txt -X POST \
 | `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
-| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run |
+| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
@@ -3319,7 +3357,7 @@ door's own admission check, made before anything is dispatched:
 
 | Status | `error.code` | What happened | What to do |
 |:---|:---|:---|:---|
-| `403` | `PERMISSION_DENIED` | The caller is a signed-in person who is a member of no organization, or an AI service account that holds no membership. The same answer at every door that starts a flow by name, checked before the name is looked up, so it says nothing about the flow. A member of any organization, a platform administrator, an external user (who has a membership) and the system principal are not refused by this row. An endpoint declared `authRequired: false` serves such a person as the guest it serves signed out | Give the person a membership (an invitation, or `POST /api/v1/auth/organization/add-member`). A `runAs: 'user'` flow with no data step to run before a human decision can also be started, as a guest, through an [endpoint that needs no sign-in](/docs/api/declarative-endpoints#anonymous-endpoints-are-an-open-execution-entry-point) |
+| `403` | `PERMISSION_DENIED` | The caller is a signed-in person who is a member of no organization, or an AI service account that holds no membership. The same answer at every door that starts a flow by name, checked before the name is looked up, so it says nothing about the flow. A member of any organization, a platform administrator, an external user (who has a membership) and the system principal are not refused by this row. An endpoint declared `authRequired: false` serves such a person, and no AI service account, as the guest it serves signed out | Give the person a membership (an invitation, or `POST /api/v1/auth/organization/add-member`). A `runAs: 'user'` flow with no data step to run before a human decision can also be started, as a guest, through an [endpoint that needs no sign-in](/docs/api/declarative-endpoints#anonymous-endpoints-are-an-open-execution-entry-point) |
 | `404` | — | No flow by that name is held in this deployment. A flow stored with no `start` node is never armed (see the `FLOW_NO_START_NODE` row), so it answers here too | Check the name; nothing was dispatched |
 | `403` | `PERMISSION_DENIED` | The caller is not the system principal, and the flow is declared `runAs: 'system'` with a self-triggered `type` (`autolaunched`, `record_change`, `schedule`). The same answer at every door that starts a flow by name: this route, a `type: 'flow'` action (REST and MCP `run_action`) and a declared `type: 'flow'` endpoint | Let it run on its own trigger, or call it from a parent flow's `subflow` node. If members are meant to start it, declare it `type: 'screen'` (or `'api'` for a signed inbound hook) |
 | `403` | `PERMISSION_DENIED` | The caller is an [AI service account](/docs/ai/agents) and the flow is declared `runAs: 'system'`. An account starts a flow that runs as the system only through an action its author opted into AI (`ai.exposed: true`). This route and a declared `type: 'flow'` endpoint start a flow by name with no action in hand, so they refuse an account every elevated flow; a `type: 'flow'` action (REST and MCP `run_action`) admits the account when the action declares the opt-in, and refuses it otherwise. Checked after the row above, at the same doors. A person, an agent acting for a person over OAuth and the system principal are not judged by this row, and neither is a flow that runs as the user | Declare `ai: { exposed: true, description: … }` on an action of `type: 'flow'` whose `target` is the flow, and have the account run that action (`POST /api/v1/actions/...` or MCP `run_action`). A flow the account should run under its own grants declares `runAs: 'user'` instead |

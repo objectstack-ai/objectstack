@@ -4,7 +4,7 @@
  * fleet-write-service/writer — the one queue every write of the service goes through, a Durable Object.
  *
  * One object for the whole fleet (`WRITER_NAME`), so one place decides order, pace and "was this request done before".
- * It runs only with an App key and the mode `write` (`writes`); without them the service records, as in step 1, and what
+ * It runs only with an App key and the mode `trial` or `write` (`writes`); without them the service records, as in step 1, and what
  * this object still holds is closed with zero writes (`standDown`).
  *
  * ## The life of a request
@@ -33,7 +33,7 @@
 import { judgeRelayAge, neverStartedAfterMs } from '../fleet-write/dead-letter.mjs';
 import { CONTENT_CREATING_OPS, strokePacing } from '../fleet-write/dispatch.mjs';
 import { executeFleetWrite } from '../fleet-write/execute.mjs';
-import { SERVICE_LIMIT_MS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, answerName, serviceTakes, statusId } from '../fleet-write/service-route.mjs';
+import { SERVICE_LIMIT_MS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, SAYS, answerName, serviceTakes, statusId } from '../fleet-write/service-route.mjs';
 import { validatePayload } from '../fleet-write/validate.mjs';
 import { createGitHub, githubFetch } from './github.mjs';
 import { createPace } from './pace.mjs';
@@ -41,6 +41,9 @@ import { STAMP } from './stamp.mjs';
 
 export const WRITER_NAME = 'fleet';
 export const MODE_WRITE = 'write';
+/** Writes like `write`, for the seats that ask for the service alone (`service-route.mjs`). */
+export const MODE_TRIAL = 'trial';
+export const WRITING_MODES = Object.freeze([MODE_TRIAL, MODE_WRITE]);
 /** The service says it is writing only while deliveries arrive: with the App's webhook off it falls silent by itself. */
 export const DELIVERY_FRESH_MS = 15 * 60_000;
 export const KEEP_MS = 7 * 24 * 60 * 60_000;
@@ -68,7 +71,7 @@ const TABLES = [
   'CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT)',
 ];
 
-export const writes = (env) => env.FLEET_WRITE_SERVICE_MODE === MODE_WRITE && Boolean(env.OS_FLEET_PRIVATE_KEY && env.OS_FLEET_APP_ID && env.WRITER);
+export const writes = (env) => WRITING_MODES.includes(env.FLEET_WRITE_SERVICE_MODE) && Boolean(env.OS_FLEET_PRIVATE_KEY && env.OS_FLEET_APP_ID && env.WRITER);
 
 /** How many of a payload's actions create content, in GitHub's sense of its hourly limit. */
 export const contentOf = (payload) => (Array.isArray(payload?.actions) ? payload.actions.filter((action) => CONTENT_CREATING_OPS.includes(action?.op)).length : 0);
@@ -301,9 +304,9 @@ export class FleetWriter {
     const fields = {
       status: 'completed',
       conclusion: 'neutral',
-      external_id: statusId(writing, at),
+      external_id: statusId(!writing ? SAYS.idle : this.env.FLEET_WRITE_SERVICE_MODE === MODE_TRIAL ? SAYS.trial : SAYS.writing, at),
       details_url: `${this.meta.get('origin')}/version`,
-      output: { title: writing ? 'writing' : 'not writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.` },
+      output: { title: !writing ? 'not writing' : this.env.FLEET_WRITE_SERVICE_MODE === MODE_TRIAL ? 'writing, on trial' : 'writing', summary: `Build ${STAMP.commit}. Refreshed every ${STATUS_EVERY_MS / 60_000} minutes while the service writes. The App's content-creating requests seen in the last hour: ${this.pace.contentInHour()}.` },
     };
     try {
       let id = Number(this.meta.get('status_check')) || null;

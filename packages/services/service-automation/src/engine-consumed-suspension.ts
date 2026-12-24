@@ -63,9 +63,11 @@ export class ConsumedSuspensionModule {
      * [#13909] Run ids currently mid-RESTORE — the same synchronous in-process
      * guard shape as `SuspensionModule#resuming`, so two operators racing the verb produce
      * one restored pause and one refusal instead of two `restored: true`
-     * answers. Across processes the guarantee is carried by the paused row
-     * itself: a suspension is keyed by run id, so a second restore finds one
-     * live and refuses `RUN_SUSPENDED`.
+     * answers. Across processes the guarantee is carried by the run's own
+     * rows: a suspension is keyed by run id, so a second restore finds one
+     * live and refuses `RUN_SUSPENDED`; and once the run has left that pause,
+     * the history row no longer holds the snapshot the first restore took
+     * (./suspension-park-if-absent.ts).
      */
     private restoring = new Set<string>();
 
@@ -234,6 +236,14 @@ export class ConsumedSuspensionModule {
      * honoured. A hot copy answers alone where there is no row to ask: no
      * store, no run history, a write that never landed or is still in flight.
      *
+     * A consumed pause is put back at most once, and over a store that takes
+     * it off the row (./suspension-park-if-absent.ts) two more readings follow.
+     * A write can land and still answer an error, so a row without a snapshot
+     * that ended no earlier than an unlanded hot copy is that strand's own row,
+     * its snapshot taken, or a later one: the copy is stale. And where the
+     * run's row is GONE, a copy that had landed is stale too: retention removed
+     * the one place that said whether the pause was used.
+     *
      * ⚠️ Sampling instant (#15358 contract review): the hot copy is read HERE,
      * i.e. AFTER the caller's `await loadTerminal(...)`, where the inline read
      * this replaced took it BEFORE that await. The decision table is the same;
@@ -245,11 +255,13 @@ export class ConsumedSuspensionModule {
      * notices moved.
      *
      * @param terminal - The durable terminal row, already loaded by the
-     *   caller (each caller owns its own outage posture for that read).
+     *   caller (each caller owns its own outage posture for that read). `null`
+     *   when the run is known to have none, `undefined` when there is no store
+     *   to ask or its silence says nothing.
      */
     private resolveConsumedSuspensionWitnesses(
         runId: string,
-        terminal: RunRecord | null,
+        terminal: RunRecord | null | undefined,
     ): {
         consumed?: ConsumedSuspension;
         witness?: 'journal' | 'durable';

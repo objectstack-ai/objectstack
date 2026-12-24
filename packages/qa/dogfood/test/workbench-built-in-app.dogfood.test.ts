@@ -61,7 +61,7 @@ describe('the built-in Workbench app on a served stack', () => {
     await stack?.stop();
   });
 
-  it('every signed-in person is offered it, and its menu opens the platform home, approvals, tasks and notes', async () => {
+  it('every signed-in person is offered it, and its menu opens the platform home, approvals, tasks, notes and people', async () => {
     expect(await offered(stack, memberTok), 'a plain member is offered the Workbench').toContain('workbench');
     expect(await offered(stack, adminTok), 'the admin is offered the Workbench').toContain('workbench');
 
@@ -72,6 +72,7 @@ describe('the built-in Workbench app on a served stack', () => {
     expect(byId.get('nav_workbench_approvals')).toMatchObject({ type: 'component', componentRef: 'approvals:inbox' });
     expect(byId.get('nav_workbench_tasks')).toMatchObject({ type: 'object', objectName: 'sys_task', viewName: 'assigned_to_me' });
     expect(byId.get('nav_workbench_notes')).toMatchObject({ type: 'object', objectName: 'sys_note', viewName: 'mine' });
+    expect(byId.get('nav_workbench_people')).toMatchObject({ type: 'component', componentRef: 'workbench:people' });
   });
 
   it('a permission set may hide it, for that person only', async () => {

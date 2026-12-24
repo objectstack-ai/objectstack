@@ -679,6 +679,7 @@ export {
   type AppAccessSide,
   type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
+export { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
 // own gives the row; who holds the set, for the audience floor and the
@@ -809,12 +810,25 @@ export {
 // `sudo()` writes. Set by objectql and runtime, read by plugin-security.
 export {
   APP_AUTOMATION_ELEVATION,
+  APP_AUTOMATION_ELEVATIONS,
+  appAuthoredSystemContext,
   markAppAutomationElevation,
   appAutomationElevationOf,
   carryAppAutomationElevation,
   withoutAppAutomationElevation,
   type AppAutomationElevation,
 } from './app-automation-elevation.js';
+
+// #44280 — whose app-authored body a context runs, beside the mark above.
+export {
+  APP_AUTOMATION_OWNER,
+  appAutomationOwnerOf,
+  sameAppAutomationOwner,
+  shippedByPackage,
+  storedInEnvironment,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from './app-automation-owner.js';
 
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's

@@ -216,7 +216,7 @@ export function ListEmptyState({
       data-testid="empty-state-add-record"
       onClick={() => onAddRecord()}
     >
-      <Plus className="h-4 w-4 mr-1.5" />
+      <Plus className="h-4 w-4 me-1.5" />
       {t('list.addRecord')}
     </Button>
   ) : undefined;
@@ -229,7 +229,7 @@ export function ListEmptyState({
       data-testid="empty-state-clear-filters"
       onClick={() => onClearFilters()}
     >
-      <X className="h-4 w-4 mr-1.5" />
+      <X className="h-4 w-4 me-1.5" />
       {t('list.clearFilters')}
     </Button>
   ) : onClearSearch ? (
@@ -239,7 +239,7 @@ export function ListEmptyState({
       data-testid="empty-state-clear-search"
       onClick={() => onClearSearch()}
     >
-      <X className="h-4 w-4 mr-1.5" />
+      <X className="h-4 w-4 me-1.5" />
       {t('list.clearSearch')}
     </Button>
   ) : undefined;

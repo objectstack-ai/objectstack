@@ -11,13 +11,14 @@ import {
 } from './engine.js';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT, describeMissingOwnershipQueueService } from './assignment-rules.js';
 import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone } from './context-timezone.js';
+import { publishTrioHandleFor, type MiddlewareAndContextHost } from './engine-middleware-and-context.js';
 import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
 import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, isServiceNotRegisteredError } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -992,6 +993,9 @@ export class ObjectQLPlugin implements Plugin {
     // [ADR-0053 D-D1 items 11-18] The step that gives a context built without a
     // zone its organization's. The settings service is asked for at use, so
     // plugin order cannot leave it out; a host without one stays on UTC.
+    // The read rides a transaction the context names only by its handle: a
+    // caller outside the middleware chain (the `security` service, a dry run)
+    // asks here, and a one-connection pool would wait for that transaction.
     (this.ql as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT] = (context: Parameters<typeof completeContextTimezone>[0]) => {
       let settings: unknown;
       try {
@@ -999,7 +1003,11 @@ export class ObjectQLPlugin implements Plugin {
       } catch {
         return context;
       }
-      return completeContextTimezone(context, { ql: this.ql, settings });
+      let completed = context;
+      const { txStore } = this.ql as unknown as Pick<MiddlewareAndContextHost, 'txStore'>;
+      return publishTrioHandleFor(txStore, context?.transaction, async () => {
+        completed = await completeContextTimezone(context, { ql: this.ql, settings });
+      }).then(() => completed);
     };
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
@@ -3866,7 +3874,9 @@ export class ObjectQLPlugin implements Plugin {
    *    `name` is filed under its slot, and one that is not container-shaped
    *    (`isViewContainerShaped`) is refused 422 `INVALID_METADATA` by the
    *    seam's own refusal (`viewsEntryNotContainerRefusal`, `engine.ts`).
-   *  - Every other item is one `registerItem` under its name.
+   *  - Every other item is one `registerItem` under its name, all in one run
+   *    (`options.run`), so two actions of one name on different objects both
+   *    stay, as two of a body's do (ADR-0150 D4).
    *
    * No body declares one of these names — that is what makes it residual — so
    * none of them shadows a body's entry. Each is stamped on a shallow copy,
@@ -3893,6 +3903,7 @@ export class ObjectQLPlugin implements Plugin {
       const refusal = collectionItemOwnerStampRefusal(item, type, name ?? '(unnamed)', ownerId);
       if (refusal) throw refusal;
     };
+    const run = new Set<string>();
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);
@@ -3924,7 +3935,7 @@ export class ObjectQLPlugin implements Plugin {
       if (type === 'view' && !isViewContainerShaped(toRegister)) {
         throw viewsEntryNotContainerRefusal(name, 'manifest', ownerId);
       }
-      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId);
+      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId, { run });
     }
   }
 
@@ -4347,7 +4358,9 @@ export class ObjectQLPlugin implements Plugin {
           // so provenance-aware consumers of the bound hook can read it.
           const recPkg = row.package_id ?? undefined;
           if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-          hooks.push(data);
+          // Whose hook it is, read off the ROW: the body's own `_packageId`
+          // is a value its author wrote.
+          hooks.push(withAppAutomationOwner(data, storedInEnvironment(row.package_id)));
         } catch {
           // Malformed row — skip it, keep the rest.
         }
@@ -4490,7 +4503,8 @@ export class ObjectQLPlugin implements Plugin {
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
    * packages included: a reversible disable never moves a binding), read
-   * prefer-local. Deduplicated; a holder whose own read answers another
+   * prefer-local, with those it ships on its other objects
+   * (`getPackageOwnActions`). Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
   private artifactActionsNamed(name: string): any[] {
@@ -4505,6 +4519,8 @@ export class ObjectQLPlugin implements Plugin {
     for (const packageId of holders) {
       const own = registry.getArtifactItem('action', name, packageId);
       if (own !== undefined && own !== null) found.add(own);
+      // [ADR-0150 D4] One package may ship the name on several objects.
+      for (const each of registry.getPackageOwnActions?.(name, packageId) ?? []) if (!isTenantAuthored(each)) found.add(each);
     }
     return [...found];
   }
@@ -4537,7 +4553,8 @@ export class ObjectQLPlugin implements Plugin {
         if (!data || typeof data !== 'object') return undefined;
         const recPkg = row.package_id ?? undefined;
         if (recPkg && data._packageId === undefined) data._packageId = recPkg;
-        return data;
+        // Whose action it is, read off the ROW, as readAuthoredHookRows does.
+        return withAppAutomationOwner(data, storedInEnvironment(row.package_id));
       } catch {
         return undefined; // malformed row — skip it, keep the rest
       }
@@ -4580,7 +4597,7 @@ export class ObjectQLPlugin implements Plugin {
         if (!obj || typeof obj.name !== 'string' || !Array.isArray(obj.actions)) continue;
         for (const action of obj.actions) {
           if (!action || typeof action !== 'object' || typeof action.name !== 'string') continue;
-          const copy = { ...action };
+          const copy = withAppAutomationOwner({ ...action }, appAutomationOwnerOf(obj));
           if (typeof copy.object !== 'string' && typeof copy.objectName !== 'string') {
             copy.object = obj.name;
           }

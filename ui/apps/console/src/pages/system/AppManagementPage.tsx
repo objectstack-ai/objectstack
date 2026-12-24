@@ -684,7 +684,7 @@ export function AppManagementPage() {
       subtitle={t('appManagement.subtitle', { defaultValue: 'Manage all configured applications' })}
       actions={
         <Button size="sm" onClick={() => navigate(`${basePath}/create-app`)} data-testid="create-app-btn">
-          <Plus className="h-4 w-4 mr-2" />
+          <Plus className="h-4 w-4 me-2" />
           {t('appManagement.newApp', { defaultValue: 'New App' })}
         </Button>
       }

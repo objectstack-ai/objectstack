@@ -2039,6 +2039,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "説明"
       },
+      "widgets.emptyState": {
+        label: "空の状態",
+        helpText: "リストやグラフに行がないときに表示する内容：見出し、メッセージ、アイコン、リンク 1 つ。空のままにすると標準の文言を表示します。数値を 1 つだけ表示するウィジェットでは使えません。"
+      },
       "widgets.type": {
         label: "可視化タイプ"
       },
@@ -2969,6 +2973,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降順"
         }
       },
+      hideZeroRows: {
+        label: "すべて 0 の行を表示しない",
+        helpText: "すべての数値が 0 の行を省きます。合計は変わりません。"
+      },
       drilldown: {
         label: "ドリルダウン",
         helpText: "集計された行またはセルをクリックして、その元になっているレコードを開きます。"
@@ -3007,6 +3015,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "並び順"
+      },
+      "blocks.hideZeroRows": {
+        label: "すべて 0 の行を表示しない",
+        helpText: "このブロックで、すべての数値が 0 の行を省きます。合計は変わりません。"
       },
       runtimeFilter: {
         label: "実行時フィルター",

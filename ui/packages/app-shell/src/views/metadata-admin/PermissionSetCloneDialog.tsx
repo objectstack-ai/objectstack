@@ -262,7 +262,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
               {t('engine.cancel')}
             </Button>
             <Button type="submit" disabled={!ready || busy}>
-              {busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              {busy && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
               {t('perm.clone.confirm')}
             </Button>
           </DialogFooter>

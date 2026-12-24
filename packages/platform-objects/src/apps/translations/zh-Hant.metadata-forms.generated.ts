@@ -2039,6 +2039,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "widgets.description": {
         label: "描述"
       },
+      "widgets.emptyState": {
+        label: "空狀態",
+        helpText: "清單或圖表沒有資料列時顯示的內容：標題、說明、圖示和一個連結。留空則顯示標準文字。只顯示一個數字的元件不支援此項。"
+      },
       "widgets.type": {
         label: "視覺化類型"
       },
@@ -2969,6 +2973,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideZeroRows: {
+        label: "不列全為 0 的行",
+        helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
+      },
       drilldown: {
         label: "下鑽",
         helpText: "點選聚合後的列/儲存格，開啟其底層記錄"
@@ -3007,6 +3015,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideZeroRows": {
+        label: "不列全為 0 的行",
+        helpText: "此分塊的一行裡所有數字都是 0 時不列出這一行，合計不變"
       },
       runtimeFilter: {
         label: "執行時篩選",

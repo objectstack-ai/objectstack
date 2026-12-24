@@ -96,6 +96,17 @@ describe('[#5495] TursoDriver autonumber re-seed', () => {
     expect(created.case_number).toBe('CASE-00031');
   });
 
+  it("LOCAL: [#44558] inside a caller's transaction the counter catches up on that transaction", async () => {
+    // The pool holds one connection and the caller has it: a re-seed that opened
+    // its own would wait for the caller for ever.
+    const knex = (driver as any).knex;
+    await driver.create('crm_case', { organization_id: 'orgA', title: 'first' });
+    await knex('crm_case').insert({ id: 's2', organization_id: 'orgA', case_number: 'CASE-00002', title: 'seed' });
+    const created = await knex.transaction((trx: any) =>
+      driver.create('crm_case', { organization_id: 'orgA', title: 'in a transaction' }, { transaction: trx } as any));
+    expect(created.case_number).toBe('CASE-00003');
+  });
+
   it('REMOTE: the transport still has no autonumber machinery of its own', async () => {
     const remote = new TursoDriver({ url: 'libsql://example.turso.io', authToken: 'placeholder' });
     expect(remote.transportMode).toBe('remote');

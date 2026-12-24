@@ -402,7 +402,7 @@ export class RotationFacet {
     const dateCols: string[] = [];
     const datetimeCols: string[] = [];
     const timeCols: string[] = [];
-    const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }> = [];
+    const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }> = [];
     // Tenant-isolation column: explicit tenancy opt-out → declared field →
     // implicit `organization_id`. See {@link computeAndRecordTenantField}
     // (shared with registerExternalObject so the two paths can't drift).
@@ -453,7 +453,10 @@ export class RotationFacet {
           // field interpolation (`{island_zone}`) and the sequence slot at
           // fill time. The counter scopes to whatever renders before the slot.
           const tokens = parseAutonumberFormat(fmt);
-          autoNumberCols.push({ name, format: fmt, tokens, tenantField });
+          // [#44558] Whether a unique key covers the number: the field's own
+          // `unique`, or a declared unique index that lists it.
+          const unique = indexedKeyColumns({ table: tableName, fields: obj.fields, tenantField, declaredIndexes: obj.indexes }).get(name)?.unique === true;
+          autoNumberCols.push({ name, format: fmt, tokens, tenantField, unique });
         }
       }
     }

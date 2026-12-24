@@ -211,7 +211,7 @@ export function PackageDependenciesEditor({
           className="h-8 text-xs"
           onClick={() => commit([...rows, { id: nextId(), name: '', range: '' }])}
         >
-          <Plus className="mr-1 h-3.5 w-3.5" />
+          <Plus className="me-1 h-3.5 w-3.5" />
           {t('engine.packages.dependencies.add', locale)}
         </Button>
       )}

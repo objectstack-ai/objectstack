@@ -950,11 +950,26 @@ const ENUM_FIELD_TO_META: Record<string, keyof typeof FLOW_META_ZH> = {
 };
 
 /**
+ * Enum values the strings table names in every language it carries, English
+ * included: field name -> value -> key. For a value whose name the form cannot
+ * hold, because a form option's value has to start with a lower-case letter
+ * (`_self`, `_blank`). The menu link's `target` reads the words the app
+ * navigation inspector shows for the same setting.
+ */
+const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
+  target: {
+    _self: 'engine.inspector.appNav.urlTargetSelf',
+    _blank: 'engine.inspector.appNav.urlTargetBlank',
+  },
+};
+
+/**
  * Localized label for a raw JSON-Schema enum option in the metadata SchemaForm
  * (e.g. the flow `type` picker: `autolaunched` → 自动启动). Keyed by field name
  * so it's unambiguous; English (and any value not translated) shows the raw
- * value, so unknown enums across the metadata types are never hidden. Reuses
- * {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
+ * value, so unknown enums across the metadata types are never hidden, except a
+ * value {@link ENUM_VALUE_NAME_KEY} names, which reads its name in every
+ * language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
  * strings-table extension point for anything else.
  */
 export function translateEnumOption(
@@ -962,6 +977,8 @@ export function translateEnumOption(
   value: string,
   locale?: SupportedLocale | string,
 ): string {
+  const nameKey = ENUM_VALUE_NAME_KEY[fieldName]?.[value];
+  if (nameKey) return lookupString(nameKey, locale) ?? value;
   if (!isZhLocale(locale)) return value;
   const kind = ENUM_FIELD_TO_META[fieldName];
   if (kind && FLOW_META_ZH[kind]?.[value]) return FLOW_META_ZH[kind][value];
@@ -1086,6 +1103,8 @@ export interface SchemaIssueDetail {
 const SPEC_PATTERN_ROWS: Readonly<Record<string, string>> = Object.freeze({
   '^[a-z][a-z0-9_]*$': 'engine.validation.spec.snakeCaseIdentifier',
   '^[a-z][a-z0-9_.]*$': 'engine.validation.spec.systemIdentifier',
+  // `METADATA_ITEM_NAME_PATTERN`, the server's rule for every item's name.
+  '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$': 'engine.validation.spec.systemIdentifier',
 });
 
 /** `/source/flags` or a bare `source` → `source`. */

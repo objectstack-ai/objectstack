@@ -46,7 +46,8 @@
  *    entry for that field. An unlisted field is visible and editable, so the
  *    customer set exposes what the vendor now hides.
  * 6. **Access adjustments** (ADR-0168 D2, D4) — each app pair's adjustment
- *    rows, each cell judged against the app as this boot installed it by the
+ *    rows, each cell judged against the app as this boot installed it, and
+ *    the fields its objects carry beside it (`fieldsBesideApp`), by the
  *    rule the upgrade plan read before the upgrade (`classifyAccessAdjustments`,
  *    `@objectstack/core`). The plan's information class (`vendor_added_set`,
  *    a set the app added to an adjusted position, S32) needs the previous
@@ -147,6 +148,7 @@ import { createHash } from 'node:crypto';
 import {
   appAccessSideOf,
   classifyAccessAdjustments,
+  fieldsBesideApp,
   isOwedAccessAdjustment,
   METADATA_ACTIVATION_TABLE,
   positionGrantedSets,
@@ -732,10 +734,7 @@ function readBootAdjustments(
   record: AccessUpgradeRecordReader | undefined,
   setLabelOf: (set: string) => unknown,
 ): AccessAdjustmentFinding[] {
-  const registry = engine.registry as (AccessAdjustmentRegistry & {
-    getPackage?: (id: string) => { manifest?: unknown } | undefined;
-    getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
-  }) | undefined;
+  const registry = engine.registry as AccessAdjustmentRegistry | undefined;
   if (typeof registry?.listItems !== 'function') {
     report.absent.push('registry');
     return [];
@@ -744,7 +743,7 @@ function readBootAdjustments(
     // A pair whose app is not registered at all has no upgrade to report: nothing ships its targets.
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)) });
     const installedVersion = (base: string): unknown => (manifestOf(base) as { version?: unknown } | undefined)?.version;
     const kept = findings.flatMap((f) => keptDefaultVisibilityOf(registry, rows, f));
     if (kept.length > 0) report.keptDefaultVisibility = kept;
@@ -789,7 +788,7 @@ const IN_FORCE_CLASSES: ReadonlySet<AccessAdjustmentFinding['class']> = new Set(
  * takes no adjustment, keeps nothing.
  */
 function keptDefaultVisibilityOf(
-  registry: { getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }> },
+  registry: Pick<AccessAdjustmentRegistry, 'getObjectContributors'>,
   rows: readonly AccessAdjustmentRow[],
   finding: AccessAdjustmentFinding,
 ): KeptDefaultVisibility[] {
