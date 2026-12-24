@@ -251,10 +251,11 @@ describe('one widget-type registry, derived from the spec (objectstack#26745)', 
 
 /**
  * objectstack#44774 — the menu listed `bar` beside `column` and `metric` beside
- * `kpi`, and each pair shows one picture. Which types share a picture is not
+ * `kpi`: one chart, and one number in two frames. Which types pair up is not
  * restated here: every spec type is drawn by the real `DashboardRenderer` over
  * the same answer, and two types are the same when a reader sees the same words
- * and the same marks.
+ * and the same marks. The card carries no description, which `metric` and `kpi`
+ * lay out differently.
  */
 describe('no two offered types draw the same (objectstack#44774)', () => {
   // jsdom lays nothing out, so the chart's own container is given a size.

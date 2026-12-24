@@ -23,8 +23,8 @@
  *
  * ## Not offered: a name that adds no drawing (objectstack#43810, objectstack#44774)
  *
- * Two entries never draw the same picture: an author could not tell them
- * apart. A type that draws what another entry already draws carries
+ * No two entries draw the same chart or the same number: an author could not
+ * tell them apart. A type that adds no drawing of its own carries
  * `offered: false` on its row, and neither picker offers it:
  *
  * - `gauge`, `solid-gauge` and `bullet` draw one number today, exactly as
@@ -32,8 +32,12 @@
  *   author who picks one gets something that does not look like its name. When
  *   such a type gets its own drawing, removing the flag from its row is the
  *   whole change here.
- * - `column` draws what `bar` draws, and `kpi` what `metric` draws: two names
- *   for one thing. The picker keeps `bar` and `metric`.
+ * - `column` draws the chart `bar` draws. The picker keeps `bar`.
+ * - `kpi` shows the number `metric` shows, in another frame and with other
+ *   words around it: a `kpi` card has a title bar, its description and the
+ *   measure's name; a `metric` card puts the title inside the tile, and its
+ *   description takes the place of the measure's name. The picker keeps
+ *   `metric`.
  *
  * A widget STORED with one of the five keeps it, draws as before, and still
  * reads its name in the Type select. `AddWidgetPicker.oneRegistry-26745.test.tsx`
