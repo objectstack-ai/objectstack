@@ -354,7 +354,7 @@ import {
 // [ADR-0015 §10] The one reading of an external object's organization scope and
 // the provenance test it composes: `@objectstack/core`'s, which this plugin's
 // `external-organization-scope.ts` and `federated-phantom-anchors.ts` re-export.
-import { externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor } from '@objectstack/core';
+import { externalOrganizationScopeIsUndeclared, hasPhantomTenantAnchor, isUnownedBusinessObject } from '@objectstack/core';
 import {
   securityObjects,
   securityDefaultPermissionSets,
@@ -551,6 +551,14 @@ interface ObjectSecurityMeta {
    * retried rather than frozen into an over-strict answer.
    */
   owdOpensRowWrites: boolean;
+  /**
+   * The object is a business object without an owner column, where an external
+   * member reaches a record only by a row rule (`isUnownedBusinessObject`,
+   * `@objectstack/core`). Read by the row-rule stamp and by explain; the sharing
+   * service makes its own reading of the same test. `false` when the schema does
+   * not resolve, which every access decision refuses on its own.
+   */
+  unownedBusinessObject: boolean;
   requiredPermissions: NormalizedRequiredPermissions;
   fieldRequiredPermissions: Record<string, string[]>;
   /**
@@ -2452,7 +2460,8 @@ export class SecurityPlugin implements Plugin {
       const readPermissionEvaluator = () => this.permissionEvaluator;
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
+      const readTenancyPosture = () => this.tenancyPosture;
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2475,6 +2484,7 @@ export class SecurityPlugin implements Plugin {
         get fieldMasker() { return readFieldMasker(); },
         getCallerPreImage: (...a) => this.getCallerPreImage(...a),
         getObjectFieldNames: (...a) => this.getObjectFieldNames(...a),
+        getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
         get logger() { return readLogger(); },
         maskOperationResult: (...a) => this.maskOperationResult(...a),
         ownershipQueues: (...a) => this.ownershipQueues(...a),
@@ -2491,6 +2501,7 @@ export class SecurityPlugin implements Plugin {
         resolveSharingWriteVerdict: (...a) => this.resolveSharingWriteVerdict(...a),
         resolveVettedDelegator: (...a) => this.resolveVettedDelegator(...a),
         resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
+        get tenancyPosture() { return readTenancyPosture(); },
         writeCheckFieldOptions: (...a) => this.writeCheckFieldOptions(...a),
       };
       this.authzMiddleware = registerAuthzMiddleware.call(host, ctx, ql, metadata);
@@ -2504,7 +2515,8 @@ export class SecurityPlugin implements Plugin {
       const writeClaimTargetAdminUserId = (v: SecurityPlugin['claimTargetAdminUserId']) => { this.claimTargetAdminUserId = v; };
       const readMetadata = () => this.metadata;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<StartHooksHost, 'bootstrapPermissionSets' | 'claimTargetAdminUserId' | 'declareEveryone' | 'deploymentAcceptance' | 'deploymentOrgScopingEntitlement' | 'metadata' | 'tenancyPosture'> = {
+      const readPermissionEvaluator = () => this.permissionEvaluator;
+      const host: StartHooksHost = {
         bootstrapPermissionSets: this.bootstrapPermissionSets,
         get claimTargetAdminUserId() { return readClaimTargetAdminUserId(); },
         set claimTargetAdminUserId(v) { writeClaimTargetAdminUserId(v); },
@@ -2513,6 +2525,11 @@ export class SecurityPlugin implements Plugin {
         deploymentOrgScopingEntitlement: (...a) => this.deploymentOrgScopingEntitlement(...a),
         get metadata() { return readMetadata(); },
         get tenancyPosture() { return readTenancyPosture(); },
+        get permissionEvaluator() { return readPermissionEvaluator(); },
+        collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
+        getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+        resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
+        resolveSharingReadFilter: (...a) => this.resolveSharingReadFilter(...a),
       };
       registerStartHooks.call(host, ctx, ql);
     }
@@ -2862,13 +2879,20 @@ export class SecurityPlugin implements Plugin {
   ): Promise<boolean> {
     // [#25223 cut 10] The body moved to `security-plugin-sharing-verdicts.ts` (see `SharingVerdictsHost`).
     const readLogger = () => this.logger;
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'> = {
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
       get resolveKernelService() { return readResolveKernelService(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
+      get tenancyPosture() { return readTenancyPosture(); },
     };
     return resolveSharingCanEdit.call(host, object, recordId, context, resolvedSets);
   }
@@ -2949,13 +2973,20 @@ export class SecurityPlugin implements Plugin {
   ): Promise<SharingWriteVerdict> {
     // [#25223 cut 10] The body moved to `security-plugin-sharing-verdicts.ts` (see `SharingVerdictsHost`).
     const readLogger = () => this.logger;
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'logger' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing'> = {
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
       get resolveKernelService() { return readResolveKernelService(); },
       resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
+      get tenancyPosture() { return readTenancyPosture(); },
     };
     return resolveSharingWriteVerdict.call(host, rlsOperation, object, recordId, context, resolvedSets);
   }
@@ -6377,6 +6408,7 @@ export class SecurityPlugin implements Plugin {
       externalOrganizationScopeUndeclared: externalOrganizationScopeIsUndeclared(obj),
       // [#8023] The author's DECLARED OWD, not the effective sharing bucket.
       owdOpensRowWrites: owdDeclaresOpenRowWrites(obj),
+      unownedBusinessObject: isUnownedBusinessObject(obj),
       requiredPermissions: normalizeRequiredPermissions((obj as any)?.requiredPermissions),
       fieldRequiredPermissions,
       fieldMaskingRules,

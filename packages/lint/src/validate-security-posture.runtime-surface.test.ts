@@ -294,19 +294,23 @@ describe('validateSecurityPosture at the runtime publish surface (#7576 → #830
     expect(clean.advisories).toEqual([]);
   });
 
-  it('[ADR-0117 D1] a private object owned by a business unit is REFUSED at the real gate; its neighbours are clean', () => {
+  it('[ADR-0117 D1] a private object without a readable owner is REFUSED at the real gate; its neighbours are clean', () => {
     const publish = (over: Record<string, unknown>) =>
       runRuntimeAuthoringRules({ type: 'object', item: { name: 'new_object', label: 'New Object', fields: {}, ...over } });
-    const real = publish({ sharingModel: 'private', ownership: 'business_unit' });
-    expect(real.errors.map((f) => [f.rule, f.severity, f.path])).toEqual([
-      [SECURITY_PRIVATE_NO_READABLE_OWNER, 'error', 'objects.new_object.sharingModel'],
-    ]);
+    for (const refused of [
+      { ownership: 'business_unit' }, { ownership: 'org' }, { ownership: 'none' }, { managedBy: 'synced' }, { systemFields: false },
+    ]) {
+      const real = publish({ sharingModel: 'private', ...refused });
+      expect(real.errors.map((f) => [f.rule, f.severity, f.path]), JSON.stringify(refused)).toEqual([
+        [SECURITY_PRIVATE_NO_READABLE_OWNER, 'error', 'objects.new_object.sharingModel'],
+      ]);
+    }
     for (const clean of [
       { sharingModel: 'public_read', ownership: 'business_unit' },
       { sharingModel: 'public_read_write', ownership: 'business_unit' },
       { sharingModel: 'private', ownership: 'user' },
-      { sharingModel: 'private', ownership: 'org' },
-      { sharingModel: 'private', ownership: 'none' },
+      { sharingModel: 'public_read', ownership: 'org' },
+      { sharingModel: 'public_read_write', ownership: 'none' },
     ]) {
       const verdict = publish(clean);
       expect(verdict.errors, JSON.stringify(clean)).toEqual([]);

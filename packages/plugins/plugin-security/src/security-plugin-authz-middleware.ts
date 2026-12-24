@@ -168,7 +168,7 @@ import {
   stampEmptyOwner,
   writesOwner,
 } from './owner-anchor-stamp.js';
-import { externalGrantPatch } from './external-owd-grant-stamp.js';
+import { declaresAllRecords, externalGrantHolder, externalGrantPatch } from './external-owd-grant-stamp.js';
 import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js';
 import {
   asksModifyAllRecordAccess,
@@ -636,6 +636,7 @@ export interface AuthzMiddlewareHost {
   extractSingleId: SecurityPlugin['extractSingleId'];
   getCallerPreImage: SecurityPlugin['getCallerPreImage'];
   getObjectFieldNames: SecurityPlugin['getObjectFieldNames'];
+  getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   maskOperationResult: SecurityPlugin['maskOperationResult'];
   ownershipQueues: SecurityPlugin['ownershipQueues'];
   raiseWriteWallRefusal: SecurityPlugin['raiseWriteWallRefusal'];
@@ -649,6 +650,7 @@ export interface AuthzMiddlewareHost {
   resolveVettedDelegator: SecurityPlugin['resolveVettedDelegator'];
   resolveWriteScopeForSharing: SecurityPlugin['resolveWriteScopeForSharing'];
   writeCheckFieldOptions: SecurityPlugin['writeCheckFieldOptions'];
+  readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
 }
 
 /**
@@ -685,7 +687,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -1565,13 +1567,19 @@ export function registerAuthzMiddleware(
       // resolved, and handed over beside the depth above
       // (`external-owd-grant-stamp.ts`, `@objectstack/core`
       // `external-owd-floor.ts`). An internal principal is never stamped.
+      // On a delegated operation over an object without an owner the grants
+      // asked are the person's: `externalGrantHolder`.
       if (isExternalAudienceContext(sc)) {
+        const holder = externalGrantHolder(secMeta, { sets: permissionSets, context: sc }, delegatorSets && { sets: delegatorSets, context: delegatorContext });
         const collect = (rlsOperation: string) =>
-          this.collectRLSPolicies(permissionSets, opCtx.object, rlsOperation, (sc.positions ?? []) as string[], sc);
+          this.collectRLSPolicies(holder.sets, opCtx.object, rlsOperation, (holder.context.positions ?? []) as string[], holder.context);
+        const allRecords = (opClass: 'read' | 'write', own: string, delegators: string) =>
+          declaresAllRecords(secMeta, this.permissionEvaluator, opClass, opCtx.object, holder.sets,
+            (delegatorSets ? [stamps[own], stamps[delegators]] : [stamps[own]]) as RecordDepth[]);
         if (['find', 'findOne', 'count', 'aggregate'].includes(opCtx.operation)) {
-          Object.assign(stamps, externalGrantPatch(sc, opCtx.object, 'read', collect));
+          Object.assign(stamps, externalGrantPatch(sc, opCtx.object, 'read', collect, undefined, allRecords('read', '__readScope', '__delegatorReadScope')));
         } else if (['update', 'delete', 'transfer', 'restore', 'purge'].includes(opCtx.operation)) {
-          Object.assign(stamps, externalGrantPatch(sc, opCtx.object, 'write', collect, rlsOperationForVerb(opCtx.operation)));
+          Object.assign(stamps, externalGrantPatch(sc, opCtx.object, 'write', collect, rlsOperationForVerb(opCtx.operation), allRecords('write', '__writeScope', '__delegatorWriteScope')));
         }
       }
     }
@@ -3508,7 +3516,7 @@ export function idsOfReadableScope(scope: Record<string, unknown>): (string | nu
  * readable scope beside this one still binds.
  */
 async function predicateWriteFloorRelief(
-  this: Pick<AuthzMiddlewareHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing'>,
+  this: Pick<AuthzMiddlewareHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeWriteCheckFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   opCtx: any,
   permissionSets: PermissionSet[],
   floored: Record<string, unknown>,

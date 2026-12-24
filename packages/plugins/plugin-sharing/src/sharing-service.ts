@@ -42,7 +42,7 @@ import {
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
-import { owdForAudience } from '@objectstack/core';
+import { externalNeedsRowRule, owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
@@ -273,8 +273,10 @@ function assertDirectGrantIsManual(input: GrantShareInput): void {
  * Owner field convention. Hard-coded to `owner_id` for MVP — the
  * sharing model in Salesforce / ServiceNow / Dynamics all assume a
  * single owner field, and customising it is a follow-up. Objects
- * without `owner_id` are treated as "unowned" and read filters are
- * suppressed (they fall back to OWD-public behaviour).
+ * without `owner_id` are treated as "unowned": for an ordinary member the
+ * filters are suppressed (they fall back to OWD-public behaviour), and an
+ * external member reaches a row only by a row rule (`externalNeedsRowRule`,
+ * `@objectstack/core`).
  */
 const OWNER_FIELD = 'owner_id';
 
@@ -905,6 +907,9 @@ export class SharingService implements ISharingService {
     // scopes, the answer is deny-all, whatever its bound sets admit at the
     // object level.
     if (isGuestPrincipal(context)) return { id: '__deny_all__' };
+    // An external member reads a record without an owner only by a row rule. A
+    // pending approval step still shows its approver the record it waits on.
+    if (externalNeedsRowRule(schema, context, object, 'read')) return this.pendingApprovalRowsOnly(object, context);
     // [Ruling of record 6355206139, letter B] The EXTERNAL rung's OWD floor:
     // for an external principal the object's org-wide default is owner_only
     // unless a held grant's RLS speaks for the object ({@link owdForPrincipal})
@@ -949,10 +954,7 @@ export class SharingService implements ISharingService {
     // never reads the owner column, so it is unchanged. A federated object that
     // DECLARES its owner column keeps ordinary scoping, and every local object
     // is untouched; see `federated-phantom-anchors.ts`.
-    if (hasPhantomOwnerAnchor(schema)) {
-      const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
-      return approvalIds.length > 0 ? { id: { $in: approvalIds } } : { id: '__deny_all__' };
-    }
+    if (hasPhantomOwnerAnchor(schema)) return this.pendingApprovalRowsOnly(object, context);
     const ownerIds = await this.resolveOwnerScopeIds(context, readDepth);
     const ownerMatch: Record<string, unknown> = ownerIds.length === 1
       ? { [OWNER_FIELD]: ownerIds[0] }
@@ -990,6 +992,12 @@ export class SharingService implements ISharingService {
     // without its arms.
     disjuncts.push(...(await primaryRecordReadArms(this.engine, object, context)));
     return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
+  }
+
+  /** The records a pending approval step waits on the caller for, and nothing else. */
+  private async pendingApprovalRowsOnly(object: string, context: ExecutionContext): Promise<unknown> {
+    const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
+    return approvalIds.length > 0 ? { id: { $in: approvalIds } } : { id: '__deny_all__' };
   }
 
   /**
@@ -1040,7 +1048,8 @@ export class SharingService implements ISharingService {
    * Single-id writes are gated by {@link canEdit}; a `update({multi:true})` /
    * `deleteMany` has no single id, so without this filter it would touch every
    * matching row regardless of ownership (#2982). Returns `null` when no
-   * restriction applies (system/bypass, public objects, no owner field).
+   * restriction applies (system/bypass, public objects, no owner field; an
+   * external member with no row rule edits no row of an object without one).
    *
    * Editable-set = owner-match (widened by write DEPTH) OR records shared to
    * the caller at a {@link WRITE_ACCESS_LEVELS} level. Unlike reads, this
@@ -1058,6 +1067,8 @@ export class SharingService implements ISharingService {
 
     const schema = this.engine.getSchema?.(object);
     if (!schema) return null;
+    // The write half of the read filter's row-rule condition.
+    if (externalNeedsRowRule(schema, context, object, 'write')) return { id: '__deny_all__' };
     // [Ruling of record 6355206139] The write half of the EXTERNAL OWD floor
     // (see buildReadFilter): a `public_read_write` object is not write-open to
     // an external unless a held grant's RLS speaks for it.
@@ -1362,7 +1373,8 @@ export class SharingService implements ISharingService {
    * `created_by` ownership floor: an ordinary member's cross-creator UPDATE
    * succeeded on owner-less objects, where the floor alone had been refusing it.
    *
-   * `deny` for everything else, including a lookup that throws.
+   * `deny` for everything else, including a lookup that throws, and an external
+   * member on an object without an owner who holds no row rule there.
    */
   async checkEdit(
     object: string,
@@ -1394,7 +1406,8 @@ export class SharingService implements ISharingService {
    * Return `true` if the caller may UPDATE `(object, recordId)`: ownership
    * (widened by write DEPTH), an explicit write-level share, or — [#4647] —
    * the `modifyAllRecords` super-user bypass. Always `true` for system context,
-   * public objects, and objects without an owner field.
+   * public objects, and objects without an owner field, except to an external
+   * member, who writes a record without an owner only by a row rule.
    *
    * [#6428] The two-state PROJECTION of {@link checkEdit}: `true` for every
    * verdict that is not `deny`. The truth table is byte-for-byte the historical
@@ -1470,7 +1483,9 @@ export class SharingService implements ISharingService {
    *    belongs to `allow`, tested before the public-OWD abstain, so on an open
    *    OWD too the answer is `allow` (which lifts the platform's `created_by`
    *    floor for a member); the basis never reaches delete;
-   * 4. [Ruling of record 6355206139] the EXTERNAL OWD floor: a write-open
+   * 4. an external member on an object without an owner, with no row rule,
+   *    `deny` (`externalNeedsRowRule`, `@objectstack/core`); then
+   *    [Ruling of record 6355206139] the EXTERNAL OWD floor: a write-open
    *    object `abstain` (for DELETE an owned `public_read_write` object is not
    *    write-open, {@link ownershipDecidesDeleteOnOpenWrites}); an object with
    *    no owner field `abstain`; a principal-less context `deny`;
@@ -1524,7 +1539,8 @@ export class SharingService implements ISharingService {
         queues = this.ownershipQueues?.() ?? undefined;
       }
       try {
-        if (writeOwdForVerb(schema, context, object, verb) === 'public') objectLevel = 'abstain';
+        if (externalNeedsRowRule(schema, context, object, 'write')) objectLevel = 'deny';
+        else if (writeOwdForVerb(schema, context, object, verb) === 'public') objectLevel = 'abstain';
         else if (!hasOwnerField(schema)) objectLevel = 'abstain';
         else if (!context.userId) objectLevel = 'deny';
       } catch (error) {
@@ -1700,7 +1716,8 @@ export class SharingService implements ISharingService {
    * objects without an owner field, as {@link canEdit} is, except on an object
    * that declares `public_read_write` and carries an owner column, where delete
    * follows the record's owner ({@link ownershipDecidesDeleteOnOpenWrites},
-   * ruling of record 7288570890) while {@link canEdit} stays open.
+   * ruling of record 7288570890) while {@link canEdit} stays open. The external
+   * member's exception is {@link canEdit}'s.
    *
    * [#6428] The two-state PROJECTION of {@link checkDelete}, on the same rule
    * as {@link canEdit}: `true` for everything that is not a `deny`.
