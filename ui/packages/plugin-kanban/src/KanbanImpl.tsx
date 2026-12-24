@@ -642,7 +642,7 @@ function QuickAddForm({ columnId, onAdd }: { columnId: string; onAdd: (columnId:
           setTimeout(() => inputRef.current?.focus(), 0)
         }}
       >
-        <Plus className="h-4 w-4 mr-1" />
+        <Plus className="h-4 w-4 me-1" />
         {t('kanban.addCard')}
       </Button>
     )
@@ -1135,14 +1135,14 @@ function LaneHeaderActions({
           {onToggleCollapse && (
             <DropdownMenuItem onSelect={() => onToggleCollapse()} data-kanban-lane-menu-collapse="">
               {collapsed
-                ? <UnfoldHorizontal className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-                : <FoldHorizontal className="mr-2 h-3.5 w-3.5" aria-hidden="true" />}
+                ? <UnfoldHorizontal className="me-2 h-3.5 w-3.5" aria-hidden="true" />
+                : <FoldHorizontal className="me-2 h-3.5 w-3.5" aria-hidden="true" />}
               {collapsed ? t('kanban.laneMenu.expand') : t('kanban.laneMenu.collapse')}
             </DropdownMenuItem>
           )}
           {hide && (
             <DropdownMenuItem onSelect={() => hide(laneId)} data-kanban-lane-menu-hide="" className="items-start">
-              <EyeOff className="mr-2 mt-0.5 h-3.5 w-3.5" aria-hidden="true" />
+              <EyeOff className="me-2 mt-0.5 h-3.5 w-3.5" aria-hidden="true" />
               {/* objectstack#36370 — the view's lanes pick lanes, not records
                   (#28211): a hidden lane's cards show under Uncategorized,
                   and the item says so. */}
@@ -1173,7 +1173,7 @@ function LaneCreateRow({ column }: { column: KanbanColumn }) {
       type="button"
       onClick={() => create(laneId)}
       aria-label={t('kanban.laneMenu.createIn', { column: column.title })}
-      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-kanban-lane-create-row=""
     >
       <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

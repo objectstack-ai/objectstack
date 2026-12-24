@@ -154,7 +154,7 @@ export function ModelPicker({
                 {m.label ?? m.id}
                 {m.provider ? ` · ${m.provider}` : ''}
                 {drawn !== undefined ? (
-                  <span className="ml-1.5 tabular-nums text-muted-foreground" data-testid="model-cost-multiplier">
+                  <span className="ms-1.5 tabular-nums text-muted-foreground" data-testid="model-cost-multiplier">
                     ×{multiplierText(drawn)}
                   </span>
                 ) : null}
