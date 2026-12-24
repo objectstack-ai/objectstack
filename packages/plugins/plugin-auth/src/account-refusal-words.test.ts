@@ -95,7 +95,10 @@ describe('the four account doors', () => {
 
   it('a wrong password on the change-password form names the current password, as the field label does', async () => {
     for (const language of LANGUAGES) {
-      const label = SetupAppTranslations[language]?.objects?.sys_user?._actions?.change_my_password?.params?.currentPassword?.label;
+      // The sentence is the Console pack's, whose profile page labels the field 當前密碼; the dialog says 目前密碼.
+      const label = language === 'zh-Hant'
+        ? '當前密碼'
+        : SetupAppTranslations[language]?.objects?.sys_user?._actions?.change_my_password?.params?.currentPassword?.label;
       const { userMessage } = await answer('/change-password', 'INVALID_PASSWORD', language);
       // Word by word without the last letter: German inflects the label's adjective in a sentence.
       for (const word of label!.toLowerCase().split(' ')) {
