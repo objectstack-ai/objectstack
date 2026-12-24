@@ -14,7 +14,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 let holds = true;
@@ -26,10 +26,6 @@ vi.mock('../../runtime-config', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   isAiStudioEnabled: () => true,
   isMarketplaceEnabled: () => false,
-}));
-const refresh = vi.fn(async () => {});
-vi.mock('../../providers/MetadataProvider.js', () => ({
-  useMetadata: () => ({ refresh }),
 }));
 vi.mock('../NewBlankAppDialog.js', () => ({
   NewBlankAppDialog: ({
@@ -62,6 +58,7 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import { NewPackageDialogHost } from '../NewPackageDialogHost';
 import { addAppEntryClick, useAddAppEntries } from '../useAddAppEntries';
+import { ConsoleBootShell } from '../../console/ConsoleBootShell';
 
 function Where() {
   const loc = useLocation();
@@ -97,7 +94,6 @@ function renderAt(withHost: boolean) {
 afterEach(() => {
   cleanup();
   holds = true;
-  refresh.mockClear();
 });
 
 describe('「新建空白应用」 opens the name-only dialog in place (ruling record 7902262538)', () => {
@@ -112,13 +108,12 @@ describe('「新建空白应用」 opens the name-only dialog in place (ruling r
     expect(screen.getByTestId('where')).toHaveTextContent('/home');
   });
 
-  it('a created app opens, after the app list is read again', async () => {
+  it('a created app opens, and the dialog closes', async () => {
     renderAt(true);
     fireEvent.click(screen.getByTestId('door'));
     fireEvent.click(await screen.findByTestId('fake-create'));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/apps/field_service'));
-    expect(refresh).toHaveBeenCalledWith('app');
-    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull());
   });
 
   it('a package whose app was refused lands on its Studio Overview', async () => {
@@ -133,6 +128,57 @@ describe('「新建空白应用」 opens the name-only dialog in place (ruling r
     renderAt(false);
     fireEvent.click(screen.getByTestId('door'));
     expect(screen.getByTestId('where')).toHaveTextContent('new=package');
+    expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#44777: between Create and the new app, the route draws the
+ * chrome's empty frame for as long as the server takes to answer the app list.
+ * The dialog was already closed by then, so nothing on screen said the app was
+ * on its way.
+ */
+describe('the dialog stays on screen until the new app has drawn (objectstack#44777)', () => {
+  /** The app route: one gate's frame, then the next gate's, then the app. */
+  function renderApp() {
+    let advance: () => void = () => {};
+    function AppRoute() {
+      const [step, setStep] = React.useState(0);
+      advance = () => setStep((n) => n + 1);
+      if (step === 0) return <ConsoleBootShell key="app-list" />;
+      if (step === 1) return <ConsoleBootShell key="permissions" />;
+      return <main data-testid="the-app" />;
+    }
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <NewPackageDialogHost>
+          <Where />
+          <Routes>
+            <Route path="/home" element={<Door />} />
+            <Route path="/apps/*" element={<AppRoute />} />
+          </Routes>
+        </NewPackageDialogHost>
+      </MemoryRouter>,
+    );
+    return { advance: () => act(async () => advance()) };
+  }
+
+  it('no moment between Create and the app has the empty frame without the dialog over it', async () => {
+    const { advance } = renderApp();
+    fireEvent.click(screen.getByTestId('door'));
+    await act(async () => fireEvent.click(await screen.findByTestId('fake-create')));
+
+    expect(screen.getByTestId('where')).toHaveTextContent('/apps/field_service');
+    expect(document.querySelector('[data-boot-shell]')).not.toBeNull();
+    expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
+
+    // The next gate's frame takes over in one commit: still waiting.
+    await advance();
+    expect(document.querySelector('[data-boot-shell]')).not.toBeNull();
+    expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
+
+    await advance();
+    expect(screen.getByTestId('the-app')).toBeInTheDocument();
     expect(screen.queryByTestId('new-blank-app-dialog')).toBeNull();
   });
 });

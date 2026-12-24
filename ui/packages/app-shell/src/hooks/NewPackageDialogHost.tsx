@@ -15,6 +15,15 @@
  * A package whose app was refused lands on its Studio Overview, where an app
  * can be created again.
  *
+ * THE WAIT (objectstack#44777). The dialog stays on screen, busy, until the new
+ * app's route has drawn. The publish makes every mounted `MetadataProvider`
+ * read the app list again, and until that answer names the new app its route
+ * draws the chrome's empty frame (`ConsoleBootShell`): grey blocks only, close
+ * to black in the dark theme, for as long as the server takes. This host sits
+ * above every `MetadataProvider` (`ConsoleShell`), so it cannot wait for the
+ * read itself; it waits for the frame to leave (`bootShellOnScreen.ts`), which
+ * covers every other read the frame waits on too.
+ *
  * The host mounts the dialog only once a door asks for it, and loads it
  * lazily, so a session that never creates an app pays nothing for it.
  *
@@ -22,9 +31,9 @@
  */
 
 import * as React from 'react';
-import { useInRouterContext, useNavigate } from 'react-router-dom';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
+import { isBootShellOnScreen, useBootShellOnScreen } from '../console/bootShellOnScreen.js';
 import { NewPackageDialogContext } from './newPackageDialogContext.js';
-import { useMetadata } from '../providers/MetadataProvider.js';
 import { forgetPackageListReads } from '../views/studio-design/packages-io.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 import type { BlankAppCreated } from './NewBlankAppDialog.js';
@@ -42,7 +51,8 @@ export function NewPackageDialogHost({ children }: { children: React.ReactNode }
 
 function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
-  const { refresh } = useMetadata();
+  const { key: locationKey } = useLocation();
+  const bootShellOnScreen = useBootShellOnScreen();
   const [open, setOpen] = React.useState(false);
   // Mounted on first open and kept, so closing plays the dialog's own exit.
   const [mounted, setMounted] = React.useState(false);
@@ -50,21 +60,30 @@ function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode })
     setMounted(true);
     setOpen(true);
   }, []);
+  // The way to a created app: where it left from, and what to call once its
+  // route has drawn. `null` when no app is on its way.
+  const [opening, setOpening] = React.useState<{ from: string; opened: () => void } | null>(null);
+  const locationKeyRef = React.useRef(locationKey);
+  React.useEffect(() => {
+    locationKeyRef.current = locationKey;
+    if (!opening || opening.from === locationKey || isBootShellOnScreen()) return;
+    setOpening(null);
+    opening.opened();
+  }, [opening, locationKey, bootShellOnScreen]);
   const onCreated = React.useCallback(
     async ({ packageId, app }: BlankAppCreated) => {
       forgetPackageListReads();
       if (app) {
-        // The app list is read again before the app opens, so the menus that
-        // list apps carry the new one. A failed read does not keep the app
-        // closed: its own route reads it.
-        await refresh('app').catch(() => undefined);
+        const from = locationKeyRef.current;
+        const opened = new Promise<void>((resolve) => setOpening({ from, opened: resolve }));
         navigate(`/apps/${encodeURIComponent(app)}`);
+        await opened;
       } else {
         navigate(studioPackageOverviewPath(packageId));
       }
       setOpen(false);
     },
-    [navigate, refresh],
+    [navigate],
   );
   return (
     <NewPackageDialogContext.Provider value={openDialog}>
