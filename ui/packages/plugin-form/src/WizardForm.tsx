@@ -828,28 +828,26 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   );
 
   /**
-   * The declared fields of every step that a CREATE wizard holds no value for,
-   * each with what an untouched field reads as (objectstack#44660): `false` for
-   * a two-state control, `null` for the rest. CEL throws "No such key" on a
-   * missing field, so a rule reading a field nobody touched would count as
-   * broken. The form renderer seeds its own fields for that reason (`ruleRecord`
-   * in `form.tsx`), but a step form is handed its own step only and the final
-   * gate the merged answers. Both take these, so a rule is judged as the
-   * one-page form judges it.
+   * The declared fields of every step that a CREATE wizard holds no value for
+   * (objectstack#44660). CEL throws "No such key" on a missing field, so a rule
+   * reading a field nobody touched would count as broken. The form renderer
+   * reads its own untouched fields as empty for that reason (`ruleRecord` in
+   * `form.tsx`), but a step form is handed its own step only and the final gate
+   * the merged answers. Both take these, so a rule is judged as the one-page
+   * form judges it.
    *
    * Rules only: none of these reaches `formData` or the payload. A field on no
    * step is not listed, as the one-page form does not seed it either. An edit
    * wizard lists nothing: a column its read left out may hold a stored value.
    */
   const untouchedFields = useCallback(
-    (held: Record<string, any>): Map<string, { label?: string; reads: false | null }> => {
-      const out = new Map<string, { label?: string; reads: false | null }>();
+    (held: Record<string, any>): Map<string, FormField> => {
+      const out = new Map<string, FormField>();
       if (!isCreateWizard) return out;
       for (const section of schema.sections) {
         for (const field of buildSectionFields(section)) {
           if (!field?.name || field.type === 'section-divider' || held[field.name] !== undefined) continue;
-          const twoState = field.type === 'field:boolean' && !isServerOwnedValue(field, true);
-          out.set(field.name, { label: field.label, reads: twoState ? false : null });
+          out.set(field.name, field);
         }
       }
       return out;
@@ -865,11 +863,31 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     return [];
   }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
 
-  /** The {@link untouchedFields} of the OTHER steps, for the step form's rules to read. */
+  /**
+   * The {@link untouchedFields} of the OTHER steps, as the hidden rows the step
+   * form gets for its rules to read. A row keeps what decides its control and
+   * who fills it, so the renderer opens it at the value the one-page form would:
+   * `false` for a two-state control, nothing for the rest.
+   */
   const otherStepsUntouched = useMemo(() => {
-    const out = untouchedFields(formData);
-    for (const field of currentSectionFields) out.delete(field.name);
-    return out;
+    const untouched = untouchedFields(formData);
+    for (const field of currentSectionFields) untouched.delete(field.name);
+    const rows = new Map<string, FormField>();
+    for (const [name, field] of untouched) {
+      const { label, type, widget, field: meta } = field as FormField & {
+        widget?: string;
+        field?: { widget?: string; defaultValue?: unknown };
+      };
+      rows.set(name, {
+        name,
+        label,
+        type,
+        ...(widget === undefined ? {} : { widget }),
+        ...(meta ? { field: { widget: meta.widget, defaultValue: meta.defaultValue } } : {}),
+        hidden: true,
+      } as FormField);
+    }
+    return rows;
   }, [untouchedFields, formData, currentSectionFields]);
 
   /**
@@ -929,15 +947,16 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const gateFinalSubmit = useCallback(
     (
       record: Record<string, any>,
+      submitted: Record<string, any>,
     ): { missing: Map<number, string[]>; faultedVisibleWhen: Map<number, string[]> } => {
       const out = new Map<number, string[]>();
       const faultedVisibleWhen = new Map<number, string[]>();
       // The record the rules are judged on: the fields nobody touched read as
-      // empty (see `untouchedFields`), and the object's formulas computed over it
-      // (see `formulaPlan`). Emptiness is still read off `record`, the values
-      // that are written.
+      // the step form holds them, else as empty (see `untouchedFields`), and the
+      // object's formulas computed over it (see `formulaPlan`). Emptiness is
+      // still read off `record`, the values that are written.
       const seeded = { ...record };
-      for (const [name, { reads }] of untouchedFields(record)) seeded[name] = reads;
+      for (const name of untouchedFields(record).keys()) seeded[name] = submitted[name] ?? null;
       const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
@@ -1055,7 +1074,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // included. That one is no answer: it is neither held nor written.
     const stepData = Object.fromEntries(
       Object.entries(submitted).filter(
-        ([name, value]) => !(value === false && otherStepsUntouched.get(name)?.reads === false),
+        ([name, value]) => !(value === false && otherStepsUntouched.has(name)),
       ),
     );
     const mergedData = { ...formData, ...stepData };
@@ -1094,7 +1113,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // gateFinalSubmit) — then point the user at the first step that is
       // short something, instead of letting the server answer with a 400 that
       // names fields the user cannot even see.
-      const { missing, faultedVisibleWhen } = gateFinalSubmit(mergedData);
+      const { missing, faultedVisibleWhen } = gateFinalSubmit(mergedData, submitted);
       // A faulted `visibleWhen` first (objectui#8069): it names the field and
       // the rule, and nothing typed on any step can clear it.
       if (faultedVisibleWhen.size > 0) {
@@ -1443,12 +1462,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // such key when a rule of this step names it (`untouchedFields`).
     fields: [
       ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
-      ...[...otherStepsUntouched].map(([name, { label, reads }]): FormField => ({
-        name,
-        label,
-        type: reads === false ? 'checkbox' : 'input',
-        hidden: true,
-      })),
+      ...otherStepsUntouched.values(),
     ],
     columns: stepGridColumns,
     ...(stepFieldContainerClass ? { fieldContainerClass: stepFieldContainerClass } : {}),

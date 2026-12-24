@@ -19,5 +19,6 @@ and when it checks the whole form before saving.
 - Nothing new is written: an untouched field is still left out of the save.
 - A rule that is really broken, such as one naming a field the form does not
   have, is still refused and named. An edit wizard is unchanged.
-- A server refusal that names a `hidden` form field is said in the form's banner
-  and no longer blocks the next submit.
+- After a server refusal that names a field drawing no input (a `hidden` one, or
+  one in a section that is still folded), the next submit goes through. It used
+  to be held.

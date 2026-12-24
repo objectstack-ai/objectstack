@@ -186,6 +186,52 @@ describe('the verdict itself, not only the save (objectstack#44660)', () => {
     expect(await created(ds)).not.toHaveProperty('vip');
   });
 
+  it.each([
+    ['a form-level `type: checkbox`', { name: 'vip', type: 'checkbox' }],
+    ['a form-level `type: switch`', { name: 'vip', type: 'switch' }],
+    ['a two-state `widget` on another type', { name: 'vip', type: 'input', widget: 'switch' }],
+  ])('%s reads as false on a later step and on a skipped one, as the one-page form reads it', async (_what, member) => {
+    const rule = { visibleWhen: '!record.vip' };
+    const onePage = makeDataSource(rule);
+    render(
+      <ObjectForm
+        schema={{ type: 'object-form', formType: 'simple', objectName: 'case', mode: 'create', fields: ['subject', 'vip', 'reason'], customFields: [member] } as never}
+        dataSource={onePage as never}
+      />,
+    );
+    await drawn('reason');
+    fill('subject', 'Outage');
+    press(/Create/i);
+    await created(onePage);
+    cleanup();
+
+    const ds = makeDataSource(rule);
+    wizard(ds, [['reason', 'subject'], ['vip'], ['notes']], { allowSkip: true, customFields: [member] });
+    await drawn('subject');
+    expect(field('reason')).toBeTruthy();
+    fill('subject', 'Outage');
+    press(/Next/i);
+    await drawn('vip');
+    toIndicator(2);
+    await drawn('notes');
+    press(/Create/i);
+    expect(await created(ds)).not.toHaveProperty('vip');
+  });
+
+  it('a two-state field the server fills on insert reads as null, as the one-page form reads it', async () => {
+    const ds = makeDataSource({ requiredWhen: 'record.vip == null' });
+    wizard(ds, [['subject'], ['reason'], ['vip'], ['notes']], {
+      allowSkip: true,
+      customFields: [{ name: 'vip', type: 'checkbox', field: { defaultValue: { dialect: 'cel', source: 'true' } } }],
+    });
+    await drawn('subject');
+    toIndicator(3);
+    await drawn('notes');
+    press(/Create/i);
+    await drawn('reason');
+    expect(ds.create).not.toHaveBeenCalled();
+  });
+
   it('what was typed on a step survives going back and forth', async () => {
     const ds = makeDataSource({ visibleWhen: "record.region == 'EU'" });
     wizard(ds, [['subject', 'region'], ['notes', 'reason']]);

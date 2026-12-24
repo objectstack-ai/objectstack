@@ -3629,9 +3629,7 @@ ComponentRegistry.register('form',
         const shownInline = new Set<string>();
         if (fieldErrors) {
           const known = fieldErrors.filter((fe) =>
-            // A `hidden` row has no input: an error set on it could not be seen,
-            // and nothing would clear it, so it would hold every later submit.
-            (fields as FormFieldConfig[]).some((f) => f?.name === fe.field && !f.hidden),
+            (fields as FormFieldConfig[]).some((f) => f?.name === fe.field),
           );
           for (const fe of known) if (fieldWrapper(fe.field)) shownInline.add(fe.field);
           for (const fe of known) {
@@ -3782,6 +3780,13 @@ ComponentRegistry.register('form',
         }));
         setRejectedFieldNames(faultedUiReadonlyWhenFieldNames);
         return Promise.resolve();
+      }
+      // The server's verdict on the previous attempt is not this one's.
+      // react-hook-form re-judges only mounted controls, so on a row that draws
+      // no input (a `hidden` one, a collapsed section's) the error would stay
+      // and hold every later submit (objectstack#44660).
+      for (const f of fields as FormFieldConfig[]) {
+        if (f?.name && form.getFieldState(f.name).error?.type === 'server') form.clearErrors(f.name);
       }
       return submitThroughValidation(event);
     };

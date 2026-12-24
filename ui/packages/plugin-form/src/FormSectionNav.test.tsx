@@ -229,6 +229,52 @@ describe('ModalForm section navigation (objectstack#34605)', () => {
 });
 
 describe('ObjectForm section navigation (objectstack#34605)', () => {
+  it('a server refusal naming a field of a collapsed section is counted there, focuses the drawn field, and does not hold the next submit (objectstack#44660)', async () => {
+    const refusal = Object.assign(new Error('Notes is too short; Amount is too high'), {
+      code: 'VALIDATION_FAILED',
+      status: 400,
+      fields: [
+        { field: 'notes', code: 'invalid', message: 'Notes is too short' },
+        { field: 'amount', code: 'invalid', message: 'Amount is too high' },
+      ],
+    });
+    ds.create.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+    render(
+      <ObjectForm
+        schema={{
+          type: 'object-form',
+          objectName: 'deal',
+          mode: 'create',
+          sections: [
+            FOUR_SECTIONS[0],
+            { name: 'strategy', label: 'Strategy', fields: ['notes'], collapsible: true, collapsed: true },
+          ],
+        } as any}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(nav()).not.toBeNull());
+    const create = () => fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    create();
+
+    const count = () => screen.getByTestId('form-section-nav:__section_strategy').textContent;
+    await waitFor(() => expect(count()).toContain('1'));
+    const amount = document.querySelector('[data-field="amount"]')!;
+    await waitFor(() => expect(amount.contains(document.activeElement)).toBe(true));
+
+    // Still folded: the reason sits on a field that draws no input, and must
+    // not hold the next submit.
+    create();
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
+
+    // Unfolding the section shows the reason under its field.
+    await waitFor(() => expect(count()).toContain('1'));
+    fireEvent.click(screen.getByTestId('form-section-nav:__section_strategy'));
+    await waitFor(() =>
+      expect(document.querySelector('[data-field="notes"]')?.textContent).toContain('Notes is too short'),
+    );
+  });
+
   it('draws the navigation above a full-page sectioned form', async () => {
     render(
       <ObjectForm
