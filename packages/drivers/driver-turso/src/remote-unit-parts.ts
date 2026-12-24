@@ -38,7 +38,7 @@ export class UnitPart {
   private readonly letIn: Promise<void>;
   private giveWay!: () => void;
   private running = 0;
-  private quietSince = performance.now();
+  private quietSince = 0;
   /** Set once somebody waits, so a part nobody waits for starts no timer. */
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -58,6 +58,12 @@ export class UnitPart {
     return calledIn.run(this.inside(), body);
   }
 
+  /** Its opening had its turn, so its body starts now. */
+  opened(): void {
+    this.quietSince = performance.now();
+  }
+
+  /** A statement in it is under way, until {@link answered}. */
   began(): void {
     this.running += 1;
   }

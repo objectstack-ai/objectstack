@@ -602,6 +602,22 @@ describe('[#44244] the clock of a short transaction', () => {
       expect(b.sent.slice(1)).toEqual(['RELEASE os_unit; SAVEPOINT os_unit; b', 'RELEASE os_unit; RELEASE os_part_1; COMMIT', '(close)']);
     });
 
+    it('counted from its opening, not from when it was asked for', async () => {
+      const first = gate();
+      const b = bench({}, [first.promise]);
+      const a = b.run('a');
+      const inPart = b.handle.transaction(() => new Promise((resolve) => { setTimeout(resolve, 500); }));
+      await settle();
+      const beside = b.run('b');
+      await vi.advanceTimersByTimeAsync(3_000);
+      first.open('ok');
+      await vi.advanceTimersByTimeAsync(499);
+      expect(b.sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all([a, inPart, beside]);
+      expect(b.sent[1]).toBe('RELEASE os_unit; SAVEPOINT os_unit; b');
+    });
+
     it('undone over a write it let in, nothing is stored and COMMIT says so', async () => {
       const b = bench();
       const all = start(b, 'b', true);

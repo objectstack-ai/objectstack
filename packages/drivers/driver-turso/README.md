@@ -220,7 +220,9 @@ other writes wait at the database at once, so that reads still get through.
   nothing behind, and the transaction goes on. `unit.transaction(async (part) => …)`
   runs a part of its own: undone when the function throws, kept when it does not.
   Undoing it takes no other write along: what other code asks for meanwhile waits
-  until the part has ended, or has sent nothing for a second.
+  until the part has ended, or has sent nothing for a second. A part undone over
+  a write it let in that way costs the whole: `commit()` is refused, and nothing is
+  stored.
 - **A lost connection, or a transaction that the database ended,** ends it. Every
   later call is refused, and nothing is stored.
 
@@ -230,7 +232,7 @@ A refusal of the transaction itself is a `RemoteUnitError`. Its `reason` says wh
 |:---|:---|:---|
 | `cap`: it held the lock for too long | `ERR_TRANSACTION_TIME_LIMIT` / 409 | Nothing |
 | `wait`: the lock was not free within `maxWaitMs`, or ten already waited | `ERR_TRANSACTION_BUSY` / 409 | Nothing |
-| `ended`: it is over, or the database ended it | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
+| `ended`: it is over, the database ended it, or undoing a part took another write along | `ERR_TRANSACTION_ENDED` / 409 | Nothing, unless the message says that it was committed |
 | `transport`: a request failed, and no answer shows that it is still open | `ERR_TRANSACTION_ENDED` / 409 | Nothing |
 | `not-in-a-unit`: this call cannot run in it | `INVALID_QUERY` / 400 | The transaction goes on |
 | `commit-unknown`: `COMMIT` was sent and its answer is missing | `ERR_TRANSACTION_OUTCOME_UNKNOWN` / 500 | ⚠️ Not known. Look for the records before you save them again |

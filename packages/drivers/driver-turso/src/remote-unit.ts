@@ -358,6 +358,7 @@ export class RemoteUnit {
       await this.inTurn(false, () => {
         if (!parent.open) throw new RemoteUnitError('ended', 'The short transaction this part belongs to is over.');
         this.openParts.push(part);
+        part.opened();
         this.steps.push(['open', part.name!]);
       });
       let answer: T;
