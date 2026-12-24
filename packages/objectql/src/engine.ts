@@ -4561,9 +4561,9 @@ export class ObjectQL implements IObjectQLEngine {
    * quietly executes. So the gap is documented rather than closed: audit and
    * ownership stamps are `system`/`readonly`, so validation never requires
    * them, and (#21663) the only thing it asks of a readonly value is its
-   * shape, which a platform stamp always has — so what remains is the narrow
-   * case of a hook deriving a *business* field that its object also
-   * validates.
+   * shape, which a platform stamp always has. What remains is a hook deriving
+   * a *business* field its object validates: where the app declares a hook for
+   * the write, a BLANK field is a warning, no refusal ([#44465], `appMayFillBlanks`).
    *
    * ## An `update`-mode preview judges the stored row (#22445)
    *
@@ -4680,7 +4680,7 @@ export class ObjectQL implements IObjectQLEngine {
       homeAmountServing: (...a) => this.homeAmountServing(...a),
       find: (...a) => this.find(...a),
       getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
+      buildDriverOptions: (...a) => this.buildDriverOptions(...a), hooks: this.hooks, // [#44465]
     };
     return validate.call(host, object, data, options);
   }

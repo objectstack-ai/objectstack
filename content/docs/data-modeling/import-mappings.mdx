@@ -207,6 +207,13 @@ with `xlsxBase64` — and on the asynchronous
 Add `"dryRun": true` to get the same report with nothing persisted; the verdict comes
 from the engine's own write-path validation.
 
+A dry run runs no [hook](/docs/automation/hooks), so it does not know what a
+`beforeInsert` or `beforeUpdate` hook fills in, nor which rows a hook refuses. Where your
+app has such a hook for the object, a blank required field, or a blank unit or currency code
+beside a value, is not a refusal: the row is `ok: true` and names the field in its
+`warnings`, and the import refuses the row only if the field is still blank after the hook.
+With `runAutomations: false` the hooks do not run, and the blank is refused as usual.
+
 ### What the artifact contributes to the request
 
 | Request key | When omitted | When present |

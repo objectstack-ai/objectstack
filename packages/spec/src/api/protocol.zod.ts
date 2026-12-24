@@ -3850,19 +3850,33 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * shapes: the same elements a create / update / clone answers as its own
  * `warnings`, so the preview fills the key the write fills, from the same
  * `evaluateValidationRules` call.
+ *
+ * [#44465] And it carries a BLANK field the app may still fill. The preview runs
+ * no hook, so where a `beforeInsert` / `beforeUpdate` hook the app declares runs
+ * on the write, a blank the write would refuse is not known to be a refusal: the
+ * finding keeps its code (`required`, `ERR_UNIT_CODE_REQUIRED`,
+ * `ERR_CURRENCY_CODE_REQUIRED`) and moves from `errors` to `warnings`. Those
+ * codes appear in `warnings` for no other reason.
  */
 export const ValidateDataResponseSchema = lazySchema(() => z.object({
   object: z.string().describe('The object name.'),
   mode: z.enum(['insert', 'update']).describe('The write mode the verdict was reached for.'),
   valid: z.boolean().describe('True when EVERY row is valid — the whole-set answer.'),
   results: z.array(z.object({
-    valid: z.boolean().describe('True when this row would be accepted by the write path.'),
+    valid: z.boolean().describe(
+      'True when this row would be accepted by the write path, provided the app fills each blank field its '
+      + '`warnings` name.',
+    ),
     errors: z.array(ValidateDataIssueSchema).describe('Findings that would REJECT this row. Empty when valid.'),
     warnings: z.array(ValidateDataIssueSchema).describe(
       'Findings the target deployment ADMITS rather than rejects; the row is valid, and the write would store it. ' +
-      'Two populations, in this order: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
-      'the same complaint), then the hits of ADVISORY validation rules (`severity: \'warning\'` or `\'info\'`), ' +
-      'each naming its `rule` and `severity` — the same elements the write answers as its own `warnings`. ' +
+      'Three populations: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
+      'the same complaint); each blank field the app may still fill, under the code the write refuses the blank ' +
+      'with (`required`, `ERR_UNIT_CODE_REQUIRED`, `ERR_CURRENCY_CODE_REQUIRED`), reported here instead of in ' +
+      '`errors` where a `beforeInsert` / `beforeUpdate` hook the app declares runs on the write, which refuses the ' +
+      'row if the field is still blank after it; and, last, the hits of ADVISORY validation rules ' +
+      '(`severity: \'warning\'` or `\'info\'`), each naming its `rule` and `severity` — the same elements the ' +
+      'write answers as its own `warnings`. ' +
       'An advisory hit is reported only on a row the verdict accepts, as on the write, which answers a refused ' +
       'row with its error.',
     ),

@@ -452,7 +452,9 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
   ),
   warnings: z.array(ValidateDataIssueSchema).optional().describe(
     'Findings this deployment ADMITS rather than rejects, copied verbatim from the validate verdict\'s row '
-    + '`warnings`: ADR-0104 value shapes under a warn-first posture, then the hits of advisory validation rules '
+    + '`warnings`: ADR-0104 value shapes under a warn-first posture, each blank field a hook of the app may still '
+    + 'fill (`code` `required`, `ERR_UNIT_CODE_REQUIRED` or `ERR_CURRENCY_CODE_REQUIRED`; the import refuses the row '
+    + 'if the field stays blank), then the hits of advisory validation rules '
     + '(`severity: \'warning\'` or `\'info\'`, each naming its `rule` and `severity`). Set only on a dry-run row '
     + 'the verdict accepted: the row is `ok` because the write would store it. A committed row does not carry '
     + 'it: the import does not copy a write answer\'s `warnings` onto the row.',
