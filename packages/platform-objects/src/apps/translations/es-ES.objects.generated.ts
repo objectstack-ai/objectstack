@@ -287,7 +287,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Correo del responsable",
-            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este entorno."
+            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este sistema."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso a sus entornos y miembros.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
         successMessage: "Ha abandonado la organización"
       }
     },

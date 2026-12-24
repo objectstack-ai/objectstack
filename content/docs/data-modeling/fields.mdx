@@ -413,6 +413,19 @@ are inserted, updated, or deleted. `relationshipField` is optional when the chil
 has only one `lookup`/`master_detail` field pointing back to the parent; set it
 when multiple relationships target the same parent object.
 
+An update of a child recomputes only the summaries it can move: those whose
+summed field, relationship field or `filter` field it writes, or whose value is
+computed or converted from a field it writes. Any other update,
+such as a delivery quantity or a note, leaves the parent as it is: its
+`updated_at` does not move, and its hooks, flows and audit trail do not run.
+Three kinds of summary are recomputed by every child update: one whose `filter`
+reads through a reference or holds a placeholder such as `{today}`, one that
+reads a formula field or `updated_at`, and one over an external object.
+
+If a stored total is ever wrong, for example after a direct database change,
+write one of those fields on any child, even with the value it already has.
+Adding or deleting a child does the same.
+
 A summary field is read-only on create and on update whether or not it declares
 `readonly: true`. A value that a `POST`, an import (any `writeMode`), an MCP
 create or update (over HTTP or stdio), a `PATCH` or a bulk update sends for it
@@ -424,7 +437,7 @@ which is anonymous and answers with the created record's id alone, so the
 person who submitted it is not shown the drop. A record created with its value
 dropped starts as if no value had been sent: `0`
 for `count` and `sum`, empty for `min`, `max` and `avg`, and the next child write
-replaces it with the computed value. Under `strictReadonlyWrites` the whole write
+that can move the summary replaces it with the computed value. Under `strictReadonlyWrites` the whole write
 is refused. Seed data never stores a summary value, and that includes the seed
 data a package install loads, since it goes through the same seed loader: a value a
 seed record supplies for a summary field is not written, on create or on
@@ -442,7 +455,7 @@ which only the system principal may send) keeps a pre-computed total, on create
 and on update. Undoing an ordinary
 import restores the rows through an ordinary update, so a summary value that an
 import committed before this rule overwrote is not put back by the undo; it stays
-until the next child write recomputes it.
+until the next child write that can move the summary recomputes it.
 
 Because the roll-up is engine-derived state rather than a user write, the
 recompute runs under a system context: a user who may create a child does not
@@ -519,8 +532,8 @@ batches of a dry run both preview valid, while the import refuses the second.
 recomputes the parents' summaries once, when the batch ends, unless a rule
 reads one of the summaries that child object rolls up: a validation rule of any
 object reading it one hop through a reference, a detail object's
-`requiredWhen` / `readonlyWhen` reading it on `parent`, or a rule of the parent
-object itself reading its own summary (a cap such as `record.line_count <= 5`,
+`requiredWhen` / `readonlyWhen`, or the `visibleWhen` of its `required` field,
+reading it on `parent`, or a rule of the parent object itself reading its own summary (a cap such as `record.line_count <= 5`,
 or a declared bound such as `min` / `max` / `precision` / `unique` on the
 summary, a declared unique index naming it, or any stored computed field of the
 parent calculated from it, whose value the recompute's write judges whatever it
@@ -555,6 +568,12 @@ itself judges the summary once, after the write.
 **Hooks and flow steps read the value from before the batch:** inside one bulk
 create or bulk update, a hook or flow step that reads a parent's summary reads
 it as stored before the batch, on create and update alike.
+A `POST /api/v1/batch` request, which can write a parent and its children
+together, is different: a hook in it reads the summary the earlier operations
+leave, and each parent is still recomputed once for a run of children that
+nothing reads in between. Deleting a parent inside a bulk update recomputes what
+is waiting first, so a hook that runs after the delete reads the summary as of
+that moment.
 **Concurrent writes are not guaranteed (并发不保证):** two writes in flight at
 the same time each read the summary they started from, so a guard like the one
 above can still admit one row from each.

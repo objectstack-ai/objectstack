@@ -175,7 +175,7 @@ describe('GridField shows a currency cell in its resolved currency (objectui#103
 
 /**
  * objectstack#36678 — a cell's adornment never sits on the typed amount. The
- * cell control reserved a fixed `pl-6` for a `left-2` symbol sized like `$`;
+ * cell control reserved a fixed `ps-6` for a `start-2` symbol sized like `$`;
  * zh-CN renders USD as `US$`, wider than that inset. jsdom has no layout, so
  * the adornment is given the box Chromium gives it (text-xs).
  */
@@ -210,13 +210,13 @@ describe('GridField cell adornment — the control reserves at least the symbol\
     const input = priceInput('zh-CN');
     expect(flat(input.parentElement?.textContent)).toBe('US$');
     expect(reservedRem(input) * 16).toBeGreaterThan(SYMBOL_LEFT_PX + SYMBOL_PX['US$']);
-    expect(input).not.toHaveClass('pl-6');
+    expect(input).not.toHaveClass('ps-6');
   });
 
   it('`$` keeps exactly the inset it always had', () => {
     layOut();
     const input = priceInput('en-US');
     expect(flat(input.parentElement?.textContent)).toBe('$');
-    expect(input).toHaveClass('pl-6');
+    expect(input).toHaveClass('ps-6');
   });
 });

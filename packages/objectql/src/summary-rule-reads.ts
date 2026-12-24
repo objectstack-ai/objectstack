@@ -23,11 +23,13 @@
  *   ({@link collectPredicateRelationships}) — the class #25579 covers for a
  *   multi-row insert;
  * - (ii) a field-level `requiredWhen` / `readonlyWhen` of a detail object that
- *   reads the field on its `parent` (the master-detail header), by field name;
+ *   reads the field on its `parent` (the master-detail header), by field name.
+ *   [#44239] The `visibleWhen` of a `required` field is one of these: it
+ *   decides on the write whether the field is required (ADR-0113 D1);
  * - (iii) a rule of the summary's OWN object that reads the field on `record`
  *   or `previous`: a validation rule (a CEL condition, or the field a
- *   `state_machine` / `format` / `json_schema` rule names) or a field-level
- *   `requiredWhen` / `readonlyWhen`. The recompute's own write is an update of
+ *   `state_machine` / `format` / `json_schema` rule names) or one of the
+ *   field-level predicates of (ii). The recompute's own write is an update of
  *   that row, judged by those rules: one by one they judge every intermediate
  *   value (an atomic move A→B then B→A over a cap refuses the first), so
  *   deferred they would judge only the last. That write also judges every
@@ -58,14 +60,24 @@
 
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { referenceTargetOf } from '@objectstack/spec/data';
+import { requiredWhenShown } from './validation/record-validator.js';
 import { collectPredicateRelationships } from './validation/rule-validator.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 
 /** The CEL scope root a master-detail header is bound under (`rule-validator.ts`). */
 const PARENT_ROOT = 'parent';
 
-/** The field-level predicates that may read `parent` (#4889, #4977). */
-const PARENT_PREDICATE_SLOTS = ['requiredWhen', 'readonlyWhen'] as const;
+/**
+ * The CEL sources of the field-level predicates a write judges `def` by, each
+ * of which may read `parent` (#4889, #4977): `requiredWhen`, `readonlyWhen`,
+ * and the `visibleWhen` of a field that is required when shown
+ * ({@link requiredWhenShown}). A `visibleWhen` without `required` is display
+ * only, and no write reads it.
+ */
+function predicateSourcesOf(def: Record<string, unknown>): string[] {
+  const slots = [def.requiredWhen, def.readonlyWhen, ...(requiredWhenShown(def) ? [def.visibleWhen] : [])];
+  return slots.map(celSource).filter((source): source is string => source !== undefined);
+}
 
 /**
  * The declared bounds a write judges on the summary's stored value
@@ -202,9 +214,7 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
     if (Array.isArray(schema?.validations)) for (const rule of schema.validations) ownFieldsReadByRule(rule, own);
     for (const def of Object.values(fields)) {
       if (!def || typeof def !== 'object') continue;
-      for (const slot of PARENT_PREDICATE_SLOTS) {
-        const source = celSource(def[slot]);
-        if (!source) continue;
+      for (const source of predicateSourcesOf(def)) {
         for (const root of OWN_ROW_ROOTS) for (const field of fieldsReadOn(source, root)) own.add(field);
       }
     }
@@ -252,9 +262,7 @@ export function summaryFieldsReadByRules(objects: Iterable<unknown>, links: Iter
     let master: string | null | undefined;
     for (const def of Object.values(fields)) {
       if (!def || typeof def !== 'object') continue;
-      for (const slot of PARENT_PREDICATE_SLOTS) {
-        const source = celSource(def[slot]);
-        if (!source) continue;
+      for (const source of predicateSourcesOf(def)) {
         const read = fieldsReadOn(source, PARENT_ROOT);
         if (read.length === 0) continue;
         // No single master-detail relation: `parent` is unbound and the

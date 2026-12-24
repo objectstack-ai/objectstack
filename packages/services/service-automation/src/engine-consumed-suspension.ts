@@ -358,6 +358,7 @@ export class ConsumedSuspensionModule {
             restoring: this.restoring,
             refuseRestore: (...a) => this.refuseRestore(...a),
             resuming: this.resuming,
+            advancingRuns: this.collaborators.advancingRuns,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
             logger: this.logger,
             get store() { return readStore(); },

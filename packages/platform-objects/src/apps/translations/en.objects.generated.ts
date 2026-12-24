@@ -287,7 +287,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Manager Email",
-            helpText: "Optional. The email address of this person's manager, a user of this environment."
+            helpText: "Optional. The email address of this person's manager, a user of this system."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Leave Organization",
-        confirmText: "Leave this organization? You will lose access to its environments and members.",
+        confirmText: "Leave this organization? You will lose access to its system and members.",
         successMessage: "You have left the organization"
       }
     },
