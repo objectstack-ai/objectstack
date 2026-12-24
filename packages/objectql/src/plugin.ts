@@ -3874,7 +3874,9 @@ export class ObjectQLPlugin implements Plugin {
    *    `name` is filed under its slot, and one that is not container-shaped
    *    (`isViewContainerShaped`) is refused 422 `INVALID_METADATA` by the
    *    seam's own refusal (`viewsEntryNotContainerRefusal`, `engine.ts`).
-   *  - Every other item is one `registerItem` under its name.
+   *  - Every other item is one `registerItem` under its name, all in one run
+   *    (`options.run`), so two actions of one name on different objects both
+   *    stay, as two of a body's do (ADR-0150 D4).
    *
    * No body declares one of these names — that is what makes it residual — so
    * none of them shadows a body's entry. Each is stamped on a shallow copy,
@@ -3901,6 +3903,7 @@ export class ObjectQLPlugin implements Plugin {
       const refusal = collectionItemOwnerStampRefusal(item, type, name ?? '(unnamed)', ownerId);
       if (refusal) throw refusal;
     };
+    const run = new Set<string>();
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);
@@ -3932,7 +3935,7 @@ export class ObjectQLPlugin implements Plugin {
       if (type === 'view' && !isViewContainerShaped(toRegister)) {
         throw viewsEntryNotContainerRefusal(name, 'manifest', ownerId);
       }
-      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId);
+      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId, { run });
     }
   }
 
@@ -4498,7 +4501,8 @@ export class ObjectQLPlugin implements Plugin {
    * first match by bare name (`getArtifactItem`, what one holder always
    * answered), and each holder's own (`packageScopedHoldersOf`, disabled
    * packages included: a reversible disable never moves a binding), read
-   * prefer-local. Deduplicated; a holder whose own read answers another
+   * prefer-local, with those it ships on its other objects
+   * (`getPackageOwnActions`). Deduplicated; a holder whose own read answers another
    * package's artifact adds nothing that is not a genuine artifact.
    */
   private artifactActionsNamed(name: string): any[] {
@@ -4513,6 +4517,8 @@ export class ObjectQLPlugin implements Plugin {
     for (const packageId of holders) {
       const own = registry.getArtifactItem('action', name, packageId);
       if (own !== undefined && own !== null) found.add(own);
+      // [ADR-0150 D4] One package may ship the name on several objects.
+      for (const each of registry.getPackageOwnActions?.(name, packageId) ?? []) if (!isTenantAuthored(each)) found.add(each);
     }
     return [...found];
   }
