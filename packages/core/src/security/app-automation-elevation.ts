@@ -78,9 +78,9 @@
 /**
  * What derived the elevation: a hook's `runAs: 'system'`, an action body, or a
  * scheduled job. The one list: the type and the reader
- * ({@link appAutomationElevationOf}) both read it.
+ * ({@link appAutomationElevationOf}) both read it, so it is frozen.
  */
-export const APP_AUTOMATION_ELEVATIONS = ['hook', 'action', 'job'] as const;
+export const APP_AUTOMATION_ELEVATIONS = Object.freeze(['hook', 'action', 'job'] as const);
 
 /** One of {@link APP_AUTOMATION_ELEVATIONS}. */
 export type AppAutomationElevation = (typeof APP_AUTOMATION_ELEVATIONS)[number];

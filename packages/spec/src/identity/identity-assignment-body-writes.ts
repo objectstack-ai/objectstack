@@ -12,8 +12,9 @@
  * `PERMISSION_DENIED`. This module is the save-time half: the authoring
  * schemas (`HookSchema`, `ActionSchema`, `JobSchema`) refuse a sandboxed body that runs
  * elevated AND names such a write in its source, so the author meets the
- * refusal at `os validate`, `defineStack` and the metadata save door instead
- * of in a failed run.
+ * refusal at `os validate`, `defineStack` and, for a hook or an action, the
+ * metadata save door instead of in a failed run. A job has no save door: it is
+ * judged wherever it is parsed.
  *
  * It imports nothing, on purpose: `data/hook.zod.ts`, `ui/action.zod.ts` and
  * `system/job.zod.ts` read it, and a leaf keeps each schema's import graph unchanged (the

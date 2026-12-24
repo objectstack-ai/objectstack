@@ -7,7 +7,8 @@ import type { SemanticMigration } from '../../types.js';
 // and `18.flow-run-as-system-identity-assignment-write-refused`. `JobSchema`
 // refuses a job whose sandboxed JS body names a write to one of the four
 // identity-assignment objects, and the data middleware refuses the write of
-// every run form. It narrows an accept set; no key is removed, so there is no
+// every run form (a `handler`'s where it passes the `executionContext` it is
+// handed). It narrows an accept set; no key is removed, so there is no
 // tombstone, and no D2 conversion either: who makes the grant is an authoring
 // choice no rewrite can make for the author.
 export const entry: SemanticMigration = {
@@ -15,7 +16,8 @@ export const entry: SemanticMigration = {
   surface:
     'a job (jobs[], in any run form: body, handler or pull) that writes sys_user_position, '
     + 'sys_user_permission_set, sys_invitation or sys_member, or that updates, transfers, deletes, purges or '
-    + 'restores a record of an object declared managedBy append-only; at parse, a job whose sandboxed js '
+    + 'restores a record of an object declared managedBy append-only, or deletes a record that a row of one '
+    + 'references; for a handler, the writes made with the `executionContext` it is handed; at parse, a job whose sandboxed js '
     + 'body.source calls insert, update, updateById, delete, updateMany, deleteMany or upsert on ctx.api.object of '
     + 'one of those four objects',
   replacement:
@@ -24,13 +26,15 @@ export const entry: SemanticMigration = {
     + 'delegated-administration gate then judges that user and records them as the grant\'s `granted_by`. For '
     + 'invitations and memberships, call the organization endpoints (`POST /api/v1/auth/organization/invite-member`, '
     + '`cancel-invitation`, `update-member-role`, `remove-member`), which apply the invitation\'s placement and '
-    + 'role-cap checks. For an append-only object, keep a value the job must change on an object of the app\'s own; '
-    + 'in a job `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with '
-    + '`ctx.activity.append` (capability `activity.append`).',
+    + 'role-cap checks. For an append-only object, keep a value the job must change on an object of the app\'s own, '
+    + 'and retire a referenced record (mark it inactive) instead of deleting it; in a job `body`, send mail with `ctx.email.send` (capability `email.send`) and add a timeline entry with '
+    + '`ctx.activity.append` (capability `activity.append`). In a `handler`, whose `ql` is the raw engine, pass the '
+    + '`executionContext` it is handed as each `ql` call\'s `context`.',
   reason:
     'What an app\'s job writes is judged as app automation. A job runs as system and acts for no user, and '
     + 'app-authored automation does not use elevation to write the four identity-assignment objects or to change or '
-    + 'delete the rows of an append-only object. The data middleware refuses those writes from a job with '
+    + 'delete the rows of an append-only object. The data middleware refuses those writes from a `body`, from a '
+    + '`pull`, and from a `handler` that writes with the `executionContext` it is handed, with '
     + '`PERMISSION_DENIED` (403), the answer a flow that runs as system, a hook that runs as system and an action '
     + 'body get, and the parse refuses a job whose sandboxed JS (`language: \'js\'`) `body.source` names such an '
     + 'identity write as a literal, on the handle or on a name the body bound it to, with one issue per object at '
@@ -41,9 +45,11 @@ export const entry: SemanticMigration = {
     + 'those objects.',
   acceptanceCriteria:
     '`objectstack validate` reports no issue at `jobs.N.body.source`: no job has a sandboxed JS body that writes '
-    + '`sys_user_position`, `sys_user_permission_set`, `sys_invitation` or `sys_member`. Trigger each job once: its '
-    + 'run is recorded `success` in the job run history, and no run records a `PERMISSION_DENIED` for one of those '
-    + 'objects or for an append-only object. Each grant a job made is made by a person and carries that person\'s '
+    + '`sys_user_position`, `sys_user_permission_set`, `sys_invitation` or `sys_member`. Each `handler` '
+    + 'passes its `executionContext` as the `context` of every `ql` call. Trigger each job once: the run of a `body` '
+    + 'or a `handler` is recorded `success` in the job run history, with no `PERMISSION_DENIED` for one of those '
+    + 'objects or for an append-only object, and the run of a `pull` is recorded `success`, not `failed` (its '
+    + 'mapping targets an object no pull may write) and not `degraded` (rows were refused; the reason counts them). Each grant a job made is made by a person and carries that person\'s '
     + '`granted_by`.',
   relevantWhen: { kind: 'stack-declares', keys: ['jobs'] },
 };

@@ -376,7 +376,8 @@ export const JobSchema = lazySchema(() => strictObject({
    * code. Its writes to `sys_user_position`, `sys_user_permission_set`,
    * `sys_invitation` and `sys_member`, and its change or delete of an
    * append-only object's rows, are refused at run time with
-   * `PERMISSION_DENIED`, in every run form; the refinement on
+   * `PERMISSION_DENIED`: in a `body`, in a `pull`, and in a `handler` for the
+   * writes it makes with the `executionContext` it is handed. The refinement on
    * {@link JobSchema} refuses a `body` whose `source` names such an identity
    * write. A person makes the grant (for example from a flow whose `runAs` is
    * `'user'`, which an action of `type: 'flow'` runs as the invoking user);
@@ -403,7 +404,7 @@ export const JobSchema = lazySchema(() => strictObject({
       + "Every door that brings an artifact in schedules a job's `body` — the boot, and `os package install` on install and on every restart — while a `handler` is code that travels only in the artifact's runtime module and runs only on a boot that loads it (a config, or `os start --artifact`); `os package install` therefore refuses an enabled job with no `body`. "
       + 'A `pull` is data too, so an enabled `pull` job is judged by its `pull` instead: it installs when the `pull` binds (it names a mapping the package declares, with a `connectorSource`) and is refused when it does not, as is a job whose `body` the declaration refuses. '
       + 'Refused beside `pull`. '
-      + 'A job runs as system and follows the same write rules as the app\'s other code, whichever form it runs: its governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED, and a job whose body names such a write is refused at save; have a person make a grant, for example from a flow whose runAs is `user` that an action of type `flow` runs as the invoking user, and change invitations and memberships through the organization endpoints. '
+      + 'A job runs as system and follows the same write rules as the app\'s other code, whichever form it runs: in a `body` and a `pull` for every write, and in a `handler` for every write made with the `executionContext` it is handed (its `ql` is the raw engine, so it passes that as each call\'s `context`). Its governed writes (insert, update, delete, transfer, restore, purge) to sys_user_position, sys_user_permission_set, sys_invitation and sys_member are refused with PERMISSION_DENIED, and a job whose body names such a write is refused where the job is parsed; have a person make a grant, for example from a flow whose runAs is `user` that an action of type `flow` runs as the invoking user, and change invitations and memberships through the organization endpoints. '
       + "Its update, transfer, delete, purge or restore of an object declared managedBy: 'append-only' is refused with PERMISSION_DENIED; an insert is not judged by this rule.",
   ),
   /**
