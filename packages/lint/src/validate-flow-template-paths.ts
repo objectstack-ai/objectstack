@@ -111,7 +111,7 @@ import {
   unprovisionedAnchorFix,
 } from './system-fields.js';
 import { walkFlowNodes, type WalkedFlowNode } from './flow-walk.js';
-import { createRecordItemNames } from './flow-variable-scope.js';
+import { collectFlowVariableNames, collectScreenFieldNames, createRecordItemNames } from './flow-variable-scope.js';
 import { objectsAsServed, recordsOf } from './object-graph.js';
 import type { UserTextParams } from './finding-user-text.js';
 
@@ -624,8 +624,15 @@ export function validateFlowTemplatePaths(stack: AnyRec): FlowTemplatePathFindin
     }
 
     // The nodes that create a list: they answer counts under their id, no record.
+    // An id that something else in the run also binds may well hold one, so it is
+    // left out, as an ambiguous root is above.
+    // (The ids themselves are taken off first: the collector counts them too.)
+    const graph = [{ nodes: walked.map(({ node }) => ({ ...node, id: undefined })) }];
+    const boundNames = new Set([...collectFlowVariableNames(flow, graph), ...collectScreenFieldNames(graph), ...triggerScope]);
     const listCreates = new Set(
-      walked.filter(({ node }) => createRecordItemNames(node).length > 0).map(({ node }) => node.id),
+      walked
+        .filter(({ node }) => createRecordItemNames(node).length > 0 && !boundNames.has(String(node.id)))
+        .map(({ node }) => node.id),
     );
 
     if (roots.size === 0 && listCreates.size === 0) return;

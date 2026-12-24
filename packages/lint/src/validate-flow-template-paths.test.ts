@@ -1155,6 +1155,12 @@ describe('a `create_record` over a list answers no single record', () => {
     expect(fired(stackWith({ fields: { company: 'x' } }, '{{ enroll.id }} {{ enroll.record.company }}'))).toEqual([]);
   });
 
+  it('stands down on an id that a flow variable shares', () => {
+    const shared = stackWith(LIST, '{{ enroll.id }}');
+    (shared.flows as AnyRec[])[0]!.variables = [{ name: 'enroll', type: 'object', isInput: true }];
+    expect(fired(shared)).toEqual([]);
+  });
+
   it('reads an item name in that node over a node of the same id', () => {
     const own = { ...LIST, iteratorVariable: 'enroll', fields: { company: { dialect: 'template', source: '{{ enroll.id }}' } } };
     expect(fired(stackWith(own, 'x'))).toEqual([]);
