@@ -65,7 +65,7 @@ export function LightboxImageView({
  * case. A single image simply omits the arrows and counter.
  */
 export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange }: ImageLightboxProps) {
-  const { t } = useObjectTranslation();
+  const { t, direction } = useObjectTranslation();
   const count = images.length;
   const current = images[index];
 
@@ -78,17 +78,22 @@ export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange
     [count, index, onIndexChange],
   );
 
+  // Next stands at the end of the line and previous at its start, so in a
+  // right-to-left page the arrow keys swap with the buttons (objectstack#44164).
+  const [nextKey, previousKey] =
+    direction === 'rtl' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
+
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === 'ArrowRight') {
+      if (e.key === nextKey) {
         e.preventDefault();
         go(1);
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === previousKey) {
         e.preventDefault();
         go(-1);
       }
     },
-    [go],
+    [go, nextKey, previousKey],
   );
 
   if (!current) return null;
@@ -110,17 +115,17 @@ export function ImageLightbox({ images, index, open, onOpenChange, onIndexChange
                 type="button"
                 onClick={() => go(-1)}
                 aria-label={t('fields.image.previous')}
-                className="absolute left-2 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
+                className="absolute start-2 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
               >
-                <ChevronLeft className="size-5" />
+                <ChevronLeft className="size-5 rtl:rotate-180" />
               </button>
               <button
                 type="button"
                 onClick={() => go(1)}
                 aria-label={t('fields.image.next')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
+                className="absolute end-2 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
               >
-                <ChevronRight className="size-5" />
+                <ChevronRight className="size-5 rtl:rotate-180" />
               </button>
               <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/50 px-2.5 py-1 text-xs font-medium text-white">
                 {t('fields.image.counter', { current: index + 1, total: count })}
