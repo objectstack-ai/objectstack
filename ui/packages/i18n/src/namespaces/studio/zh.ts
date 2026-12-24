@@ -4797,8 +4797,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.bookPreview.treeFailed': '无法加载文档：{message}',
   'engine.bookPreview.unpublished': '尚未发布。发布后会在此列出文档。',
   'engine.bookPreview.noDocuments': '此分组中没有已发布的文档。',
-  'engine.bookPreview.noPackageDocuments': '此分组中没有本软件包已发布的文档。',
-  'engine.bookPreview.otherPackage': '此分组的文档来自软件包 {package}，不在此处列出。',
   'engine.bookPreview.tree': '解析后的目录树',
   'engine.bookPreview.audience.public': '公开',
   'engine.bookPreview.audience.permissionSet': '权限集：{name}',

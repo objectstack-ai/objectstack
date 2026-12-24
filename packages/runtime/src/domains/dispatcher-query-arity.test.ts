@@ -252,7 +252,7 @@ describe('[#23214] /meta — the four arity doors, over the list both transports
         });
     });
 
-    describe('GET /meta/book/:name/tree — one package scopes the book', () => {
+    describe('GET /meta/book/:name/tree — one package picks the book', () => {
         it.each(META_QUERY_ARITY_DOORS['book-tree'])('refuses a repeated `%s` before the book is read', async (name) => {
             const { dispatcher, protocol } = boot();
             const answer = await get(dispatcher, '/meta/book/handbook/tree', { [name]: ['a', 'b'] });
@@ -260,11 +260,13 @@ describe('[#23214] /meta — the four arity doors, over the list both transports
             expect(protocol.getMetaItems).not.toHaveBeenCalled();
         });
 
-        it('preserves one `package`, handed to the book read', async () => {
+        it('preserves one `package`, handed to the read that picks the book, and to no other', async () => {
             const { dispatcher, protocol } = boot();
             await get(dispatcher, '/meta/book/handbook/tree', { package: 'com.acme' });
-            expect(protocol.getMetaItems).toHaveBeenCalled();
-            expect(protocol.getMetaItems.mock.calls[0][0]).toMatchObject({ packageId: 'com.acme' });
+            const scoped = protocol.getMetaItems.mock.calls
+                .filter(([input]: any) => input.packageId !== undefined)
+                .map(([input]: any) => [input.type, input.packageId]);
+            expect(scoped).toEqual([['book', 'com.acme']]);
         });
     });
 
