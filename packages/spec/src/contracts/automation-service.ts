@@ -698,6 +698,9 @@ export interface AutomationResult {
      *    names the item run and the remedy, which is cancelling the parent run
      *    to end the batch, or retrying once the store is readable. A cancelled
      *    item is not refused: the map records it and goes on.
+     *    And it answers a run parked on a `subflow` node whose called run
+     *    completed with a result that is not kept for it. Nothing moves; the
+     *    remedy is cancelling the parked run.
      *  - `'INVALID_SCREEN_INPUT'` — the run is parked on a `screen` node and
      *    the submitted bag violates that screen's declared field contract: a
      *    `required` field the caller WAS asked for is missing, or a key the
@@ -2901,7 +2904,10 @@ export interface IAutomationService {
      *    screen — and nothing else; ⚠️ the resume signal is NOT replayed (the
      *    continuation must be re-issued through {@link resume}, through the
      *    same authority gate as any other), and ⚠️ the failed attempt is NOT
-     *    undone — this re-arms a pause, it does not roll a transaction back;
+     *    undone — this re-arms a pause, it does not roll a transaction back. A
+     *    pause that waited for a called run or a batch item goes back with the
+     *    result that run handed over: resume it with nothing, and the run goes
+     *    on with that result, not with what the resume carries;
      *  - it does not resume: it re-arms the pause and stops;
      *  - it is idempotent by construction: a suspension is keyed by run id,
      *    so a second restore finds one live and is refused (`RUN_SUSPENDED`),

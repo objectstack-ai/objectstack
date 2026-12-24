@@ -40,6 +40,11 @@ vi.mock('./useMetadata', () => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// The components load these on demand. Load them while the file is collected, not inside a timed case.
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
 
 afterEach(cleanup);
 
@@ -84,7 +89,7 @@ describe('the field sub-table when the matrix scrolls sideways (objectstack#2684
     const count = screen.getByTestId('perm-field-count-a_project');
     expect(count).toHaveTextContent('8 / 8');
     expect(count.previousElementSibling).toBe(screen.getByLabelText(t('perm.field.filter', 'en')));
-    expect(count).not.toHaveClass('ml-auto');
+    expect(count).not.toHaveClass('ms-auto');
     expect(count).toHaveClass('shrink-0', 'whitespace-nowrap');
   });
 
@@ -94,10 +99,10 @@ describe('the field sub-table when the matrix scrolls sideways (objectstack#2684
       await renderExpanded(studio);
       if (studio) expect(screen.getByTestId('perm-studio-matrix')).toBeInTheDocument();
       const panel = screen.getByTestId('perm-field-panel-a_project');
-      // Pinned at the expanded cell's own left inset (pl-12 / px-12), as wide as
+      // Pinned at the expanded cell's own left inset (ps-12 / px-12), as wide as
       // the pane shows less both insets: the pane is the size container.
       expect(panel).toHaveClass('sticky', 'left-12', 'max-w-[calc(100cqi-6rem)]');
-      expect(panel.closest('td')?.className).toMatch(/(^|\s)(px|pl)-12(\s|$)/);
+      expect(panel.closest('td')?.className).toMatch(/(^|\s)(px|ps)-12(\s|$)/);
       expect(screen.getByTestId('perm-matrix-pane').parentElement).toHaveClass('@container');
       // The toolbar, the header and every row with its boxes sit inside it.
       expect(panel).toContainElement(screen.getByTestId('perm-field-count-a_project'));

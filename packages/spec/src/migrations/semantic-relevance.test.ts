@@ -139,6 +139,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:inline-grid-total-only-where-declared': ['objects', 'objectExtensions', 'pages'],
   '19:insert-previous-read-the-null-guard-leaves-refused': ['hooks', 'objects', 'objectExtensions'],
   '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
+  '19:job-system-identity-assignment-and-ledger-write-refused': ['jobs'],
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
   '19:knowledge-source-where-field-unknown-refused': ['knowledgeSources'],
@@ -180,6 +181,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:seed-mode-insert-replace-retired': ['data'],
   '19:seed-record-refused-before-load': ['data'],
   '19:seed-summary-value-not-stored': ['data'],
+  '19:sourced-mapping-judged-at-the-door': ['mappings'],
   '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
   '19:time-relative-window-counts-from-the-organization-day': ['flows'],
   '19:timestamp-call-number-field-ordering-refused':

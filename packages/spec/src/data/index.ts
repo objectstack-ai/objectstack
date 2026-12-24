@@ -321,6 +321,9 @@ export * from './hook-api';
 // flag per event so "not yet" can never read as "yes".
 export * from './bulk-write-hook-conformance';
 export * from './mapping.zod';
+// [#32062, ADR-0153 D1–D4] The one judgement of a mapping that names a source, asked by
+// `defineStack` and by the metadata door (`@objectstack/lint`).
+export * from './sourced-mapping';
 export * from './picklist.zod';
 export * from './data-engine.zod';
 export * from './driver.zod';

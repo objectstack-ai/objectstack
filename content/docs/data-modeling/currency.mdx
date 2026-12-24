@@ -432,7 +432,8 @@ Each refusal is answered before anything is written, and the row is not stored:
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
 
 The `validate()` preview, and an import's dry run, answer the same refusals for the same
-rows.
+rows, except that a blank document date
+[a hook of the app may fill](/docs/data-modeling/import-mappings) is a warning there.
 
 ### Recomputing stored home amounts
 
