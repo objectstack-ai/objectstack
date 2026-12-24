@@ -54,8 +54,8 @@ function open(entry: string, language: string) {
           <Route path="/docs" element={<DocsLayout />}>
             <Route path=":slug" element={<DocsSlug />} />
             <Route path=":slug/:name" element={<DocPage />} />
+            <Route path="landing/:slug" element={<BookPage />} />
           </Route>
-          <Route path="/landing/:slug" element={<BookPage />} />
         </Routes>
       </MemoryRouter>
     </I18nProvider>,
@@ -96,7 +96,7 @@ describe('objectstack#44738 — the docs portal states its refusals in the sessi
     open('/docs/empty', 'zh-Hans');
     expect(await screen.findByText('本手册还没有任何文档。')).toBeInTheDocument();
     cleanup();
-    open('/landing/nowhere', 'zh-Hans');
+    open('/docs/landing/nowhere', 'zh-Hans');
     expect(await screen.findByRole('heading', { name: '未找到手册' })).toBeInTheDocument();
     expect(screen.getByText('nowhere').tagName).toBe('CODE');
     expect(screen.getByText('nowhere').parentElement).toHaveTextContent('没有安装名为 nowhere 的手册。');
