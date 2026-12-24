@@ -26,7 +26,7 @@
 import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
-import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
+import { MetadataAuthoringSurfaceSchema, isPackageAddressedHistoryMetaType } from '@objectstack/spec/api';
 import { stampHtmlPageRequires } from './runtime-authoring-gate.js';
 import { SysMetadataRepository, actionCustomizationHoldersOf, actionHeldOnlyOnOtherObjects, actionRowsBindingObjectOf, isPackageBoundRow, packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
@@ -950,10 +950,10 @@ export class ProtocolSaveFacet {
                 if (resolved !== null) request = { ...request, packageId: resolved };
             }
             // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
-            // hides ({@link disabledSaveAddressRefusal}).
+            // hides ({@link disabledRowAddressRefusal}).
             if (!environmentOwnAction) {
-                const disabledRefusal = disabledSaveAddressRefusal(
-                    host, request.type, writeType, request.name, request.packageId ?? null, address,
+                const disabledRefusal = disabledRowAddressRefusal(
+                    host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
                 );
                 if (disabledRefusal) throw disabledRefusal;
             }
@@ -4209,9 +4209,17 @@ export function disabledDraftAddressRefusal(
  *    answered success.
  *
  * Neither names the disabled package.
+ *
+ * [#44182] The rollback naming no package asks it too, of the row it would
+ * restore into. That door takes `?package=` only for the types in
+ * `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and answers `400` for the rest
+ * (`object`, `view`, `position` and others), so for those the disabled
+ * package's own row has the enable as its remedy. FROM (`main` 3bcb7849): the
+ * rollback rewrote the hidden row and answered success.
  */
-function disabledSaveAddressRefusal(
+export function disabledRowAddressRefusal(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    verb: 'save' | 'rollback',
     shownType: string,
     type: string,
     name: string,
@@ -4224,14 +4232,18 @@ function disabledSaveAddressRefusal(
         return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
             && everyHolderDisabled(host, type, name, address.candidates)
             && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
-            ? disabledHoldersCustomizationRefusal('save', shownType, name)
+            ? disabledHoldersCustomizationRefusal(verb, shownType, name)
             : undefined;
     }
     if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
-    const err = new Error(
-        `Name the package this save is for, then send it again: on the REST door add ?package= with the package id, `
-        + `in process pass packageId. Nothing was written. The row of ${shownType} '${name}' that a save naming no package `
-        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`,
+    const outcome = `Nothing was written. The row of ${shownType} '${name}' that a ${verb} naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
+    const err = new Error(verb === 'rollback' && !isPackageAddressedHistoryMetaType(type)
+        ? `Enable the disabled package that holds ${shownType} '${name}' first, then send this rollback again `
+            + `(GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). `
+            + `${outcome} A rollback of this type cannot name a package.`
+        : `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+            + `in process pass packageId. ${outcome}`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

@@ -40,7 +40,6 @@
  */
 
 import { parseFilterAST } from '@objectstack/spec/data';
-import { resolveFilterTokens, filterTokenContextFrom } from '@objectstack/core';
 import { resolveThrownHttpError } from '@objectstack/types';
 
 import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
@@ -82,9 +81,28 @@ export interface CalendarFeedServedRead {
   getMetaItem(ref: { type: string; name: string }): Promise<{ item?: unknown } | undefined>;
 }
 
+/**
+ * What a calendar view is named from: its label as the read answered it, and
+ * the document the console's translation of that label is made on.
+ * `calendarViewName` (`calendar-feed-words.ts`) reads the name out of it.
+ */
+export interface CalendarViewNaming {
+  /** The label: a string, an inline locale map, or nothing. */
+  readonly label: unknown;
+  /** The name of a view that has no label. */
+  readonly fallback: string;
+  /** Where the label is translated; absent for a personal view, whose label is its owner's own words. */
+  readonly translatedOn?: {
+    readonly type: 'view' | 'object';
+    readonly document: Record<string, any>;
+    /** The view's label on the document, once translated. */
+    labelOf(document: Record<string, any>): unknown;
+  };
+}
+
 /** A calendar view, as the feed reads it. */
 export interface ResolvedCalendarView {
-  readonly label: string;
+  readonly naming: CalendarViewNaming;
   readonly objectName: string;
   readonly startDateField: string;
   readonly endDateField?: string;
@@ -130,7 +148,7 @@ function holdsAudience(required: unknown, context: Record<string, any>): boolean
 export function calendarViewOf(
   config: unknown,
   objectName: string,
-  fallbackLabel: string,
+  naming: CalendarViewNaming,
   context: Record<string, any>,
 ): ResolvedCalendarView | undefined {
   const body = asRecord(config);
@@ -143,7 +161,7 @@ export function calendarViewOf(
   if (!holdsAudience(body.requiredPermissions, context)) return undefined;
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   return {
-    label: labelText(body.label, fallbackLabel),
+    naming,
     objectName,
     startDateField,
     endDateField: str(calendar?.endDateField),
@@ -209,7 +227,7 @@ export async function resolveCalendarView(input: {
     if (typeof config === 'string') {
       try { config = JSON.parse(config); } catch { return undefined; }
     }
-    return calendarViewOf(config, objectName, labelText(row.label, viewName), ownerContext);
+    return calendarViewOf(config, objectName, { label: row.label, fallback: viewName }, ownerContext);
   }
   const reads = packageViewReads(served, metadata);
   if (!reads) return undefined;
@@ -228,7 +246,14 @@ export async function resolveCalendarView(input: {
     // in `calendarViewOf` on its body.
     if (!holdsAudience(item.requiredPermissions, ownerContext)) return undefined;
     const config = asRecord(item.config) ?? item;
-    return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
+    // The item's own label names it, then its body's, as the console draws it.
+    const labelOf = (document: Record<string, any>): unknown => document.label ?? config.label;
+    return calendarViewOf(config, objectName, {
+      label: labelOf(item),
+      fallback: viewName,
+      // Under the name it was read by: the metadata service may hold it with none.
+      translatedOn: { type: 'view', document: { ...item, name: itemName, object: objectName }, labelOf },
+    }, ownerContext);
   }
   let object: Record<string, any> | undefined;
   try {
@@ -238,7 +263,13 @@ export async function resolveCalendarView(input: {
     throw err;
   }
   const listView = asRecord(asRecord(object?.listViews)?.[viewName]);
-  return listView ? calendarViewOf(listView, objectName, viewName, ownerContext) : undefined;
+  if (!object || !listView) return undefined;
+  const labelOf = (document: Record<string, any>): unknown => asRecord(asRecord(document.listViews)?.[viewName])?.label;
+  return calendarViewOf(listView, objectName, {
+    label: listView.label,
+    fallback: viewName,
+    translatedOn: { type: 'object', document: { ...object, name: objectName }, labelOf },
+  }, ownerContext);
 }
 
 /**
@@ -361,7 +392,10 @@ export async function readCalendarFeedEvents(input: {
     if (!filterAst) return undefined;
     ast = ['and', filterAst, windowAst];
   }
-  const where = resolveFilterTokens(parseFilterAST(ast, `calendar feed (${view.objectName})`), filterTokenContextFrom(ownerContext as any, now));
+  // The engine names a `{today}` in the view's filter, in the owner's
+  // organization's zone, as it does for the list. ⛔ Not here: this context
+  // carries no zone, so the day would be named on the UTC calendar.
+  const where = parseFilterAST(ast, `calendar feed (${view.objectName})`);
 
   const rows = rowsOf(await engine.find(view.objectName, {
     where,

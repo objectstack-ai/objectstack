@@ -74,6 +74,7 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import { withEngineTimezone } from './engine-context-timezone.js';
 import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
@@ -300,6 +301,12 @@ async function explainForCallerSettledOnce(
     // their own find reads under `isolated`, and without a permission set
     // their organization authored.
     if (explainedTenantId !== undefined) explained.tenantId = explainedTenantId;
+    // [ADR-0053 D-D1 item 14] ...and that organization's zone, which the
+    // request already carries for the caller's: a bare day in a rule is
+    // explained at the instant enforcement bounds it. Resolved in no
+    // organization, the user is not in the zone of the caller's; their own
+    // requests run in the deployment's, which the engine's step gives below.
+    if (explainedTenantId === callerTenantId && callerContext?.timezone != null) explained.timezone = callerContext.timezone;
     // [ADR-0151 D5 · O4] ...and explained as the kind of principal they are.
     // The resolver stamps only an AI service account (`'agent'`); a person,
     // whose own requests every door stamps `'human'`, read no kind here, so
@@ -307,7 +314,7 @@ async function explainForCallerSettledOnce(
     // two different principals. The row exists (asked above), so a resolution
     // that names no kind is a person's.
     if (explained.principalKind === undefined) explained.principalKind = 'human';
-    targetContext = explained;
+    targetContext = await withEngineTimezone(this.ql, explained);
   } else if (
     callerContext?.principalKind === 'human'
     && callerContext.isSystem !== true

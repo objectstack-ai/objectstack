@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { admitsOrganizationRecord } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { actingAddresses } from './approver-address.js';
 
@@ -39,6 +40,9 @@ import { actingAddresses } from './approver-address.js';
  *   caller's active organization — an org-less caller reaches only org-less
  *   requests — and the platform admin's override, which crosses the wall to
  *   DECIDE, does not cross it to READ.
+ * - Only to a member: who reads what a request is about is a current member of
+ *   its organization (`admitsOrganizationRecord`, `@objectstack/core`), and a
+ *   person who is a member of no organization is granted nothing.
  *
  * ## Cost
  *
@@ -143,6 +147,7 @@ export class PendingApproverReadGrantSource {
     entry: MemoEntry | undefined,
   ): Promise<PendingApproverReadGrants> {
     const org = activeOrganization(context);
+    if (!admitsOrganizationRecord(context, org)) return NONE;
     let slate = entry?.slate;
     if (slate === undefined) {
       slate = await this.slateRequestIds(context, org);

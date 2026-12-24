@@ -2894,7 +2894,8 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
 const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   'Optional package ID (`?package=` on the REST door, the `/layers` spelling) — '
   + 'for a type these doors address by package (every type stored per (package, name), and '
-  + 'dashboard, report, app, page, hook, book, analytics_cube and doc), the holder whose versions to address: '
+  + 'dashboard, report, app, page, hook, book, analytics_cube, doc, view, form, datasource, seed, translation, '
+  + 'position and external_catalog), the holder whose versions to address: '
   + 'the slot of the row a read naming the package serves (its own row, its `.custom` '
   + 'pair\'s declared override, or the package-less row that read falls back to), '
   + 'else the package\'s own empty slot when it ships the name; a package that neither '
@@ -2906,9 +2907,19 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'in code, whose active rows a base package and one or more packages declaring it hold, '
   + 'with no package-unbound row beside them): there the base\'s slot is addressed, as '
   + 'naming the base addresses it. Two '
-  + 'packages neither of which declares the other are still refused. On dashboard, report, app, page, hook, '
+  + 'packages neither of which declares the other are still refused. And except, on doc, view, form and '
+  + 'translation, where a base package\'s own row, the package-less row, or both stand beside the row of the '
+  + 'base\'s `.custom` pair that declares an override of it, with no other row: those rows are one item, so the '
+  + 'row the read naming no package serves is addressed. Where the base alone ships the name that is the pair\'s '
+  + 'row, and naming the pair or the base addresses it too: the item\'s versions are then the pair\'s, the '
+  + 'base\'s, the environment\'s and those attributed to no package, and a version that declares no override is '
+  + 'not restored into the pair\'s row (403 `NOT_OVERRIDABLE`). Where that read serves another of the rows (two '
+  + 'packages ship the name, or none does), a request naming no package follows it: the versions are that row\'s '
+  + 'own and those attributed to no package or to the environment, and the pair\'s are addressed by naming the '
+  + 'pair. On dashboard, report, app, page, hook, '
   + 'book and analytics_cube a package holding the name only in code counts for the rollback alone, beside '
-  + 'another package\'s own stored item; the history and the diff count stored rows. On doc all three count '
+  + 'another package\'s own stored item; the history and the diff count stored rows. On doc, view, form, '
+  + 'datasource, seed, translation, position and external_catalog all three count '
   + 'stored rows alone. Refused with 400 `VALIDATION_ERROR` '
   + 'on any other type.';
 
@@ -3288,13 +3299,13 @@ export const DiffMetaItemRequestSchema = lazySchema(() => z.object({
   fromVersion: z.number().int().optional().describe(
     'The older side\'s history version, a whole number as the history lists it. Absent, the nearest '
     + 'earlier version whose body differs from the `to` side\'s. A version with no history row of the '
-    + 'item (or, with `packageId`, or with none where one row slot holds the name or the row-held '
-    + 'base\'s slot is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
+    + 'item (or, with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
   ),
   toVersion: z.number().int().optional().describe(
     'The newer side\'s history version, a whole number as the history lists it. Absent, the active '
-    + 'row (with `packageId`, or with none where one row slot holds the name or the row-held base\'s '
-    + 'slot is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
+    + 'row (with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
     + '`fromVersion` is.',
   ),
   packageId: z.string().optional().describe(HISTORY_PACKAGE_SELECTOR_DESCRIPTION),
