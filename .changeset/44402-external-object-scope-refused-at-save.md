@@ -18,7 +18,7 @@ Under the `isolated` and `group` tenancy postures the boot refuses, by name, an 
 
 Fix: declare one of three on the object: its own `organization_id` field, when the remote rows carry the organization (map a column of another name with `external.columnMap: { <remote column>: 'organization_id' }`); `tenancy: { enabled: false }`, when every organization shares it; or `systemFields: { tenant: false }`, the same opt-out. `tenancy.tenantField` naming another column is refused too, as the boot refuses it.
 
-An import over REST states the organization column with `rename: { <remote column>: 'organization_id' }`. For a table every organization shares, and from the MCP tool or Studio's import, save the object as metadata with the declaration instead.
+An import states it with `organizationScope`, over REST, with the MCP tool and in Studio's import dialogs.
 
 A draft is still saved without a declaration; its publish is what is refused. The `single` posture owes no declaration and is unchanged.
 

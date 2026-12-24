@@ -213,9 +213,8 @@ default, never removes a field the type default scans. Views may narrow it, neve
 
 ### ⛔ Searching by a related record's title — mirror the value, always
 
-`$search` scans **the queried object's own columns**: unlike `fields` / `sort` / `filters`,
-it resolves no dotted path, and `project_id.name` in `searchableFields` (or in a
-`$searchFields` override) is **refused** (`os validate`
+`$search` scans **the queried object's own columns**: `project_id.name` in
+`searchableFields` (or in a `$searchFields` override) is **refused** (`os validate`
 `searchable-field-unknown`; a request, `400 INVALID_FIELD`).
 
 **The one prescription** (`SKILL.md` trap 2), for a task list searched by project name:

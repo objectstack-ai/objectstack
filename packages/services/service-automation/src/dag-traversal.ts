@@ -1139,7 +1139,7 @@ export async function executeWithTimeout(
 export function celScope(
     variables: Map<string, unknown>,
     context?: AutomationContext,
-): { extra: Record<string, unknown> } {
+): { extra: Record<string, unknown>; timezone?: string } {
     // No variable key reaches a prototype (`./scope-key-segments.ts`):
     // prototype-free containers, and a key with a skipped segment binds
     // nothing. And no key writes into a value the run holds: a dotted tail
@@ -1171,7 +1171,10 @@ export function celScope(
     }
     // [#22642] No `record` slot: `record` is bound by the spread when the
     // run holds one, and unbound otherwise (see the docblock).
-    return { extra: { ...vars, vars, current_user: runUserOf(context) } };
+    return {
+        extra: { ...vars, vars, current_user: runUserOf(context) },
+        ...(context?.timezone ? { timezone: context.timezone } : {}),
+    };
 }
 
 /**

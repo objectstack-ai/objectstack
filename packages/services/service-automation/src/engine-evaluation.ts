@@ -63,9 +63,11 @@ import type {
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
     FlowTenantCurrencyResolver,
+    FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
+import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { RefusalI18nService, FlowTextSlotTranslation } from './engine-signals.js';
 import type { SuspendedRun } from './engine-resume.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
@@ -107,6 +109,43 @@ export class FlowEvaluation {
     /** `AutomationEngine#setTenantCurrencyResolver`; the method's docblock there is its contract. */
     setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
         this.collaborators.tenantCurrencyResolver = resolver;
+    }
+
+    /**
+     * `AutomationEngine#setTimezoneResolver`. Wire the host's reading of a
+     * run's time zone, which seeds {@link AutomationContext.timezone} at run
+     * setup and on each resumed segment: the calendar `today()` reads in the
+     * run's CEL. The automation plugin bridges it to the data engine's own
+     * step. `null` detaches it: a run then keeps the zone its caller handed,
+     * else UTC.
+     */
+    setTimezoneResolver(resolver: FlowTimezoneResolver | null): void {
+        this.collaborators.timezoneResolver = resolver;
+    }
+
+    /**
+     * Set {@link AutomationContext.timezone} on `context`, the run's own
+     * object, to the zone the wired resolver names. Written in place: a failed
+     * currency read is noted against the context OBJECT
+     * (`noteTenantCurrencyReadFault`), and a copy would lose the note. A read
+     * that throws is UTC, as it is for a filter, and the log says so.
+     */
+    private async seedTimezone(context: AutomationContext): Promise<AutomationContext> {
+        const resolver = this.collaborators.timezoneResolver;
+        if (!resolver) return context;
+        let timezone: string | undefined;
+        try {
+            timezone = await resolver({ tenantId: context.tenantId, userId: context.userId });
+        } catch (err) {
+            this.logger.warn(
+                `[automation] flow '${context.flowName}' could not read its organization's time zone — ` +
+                `today() names the UTC day in this run. The read's failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+        if (timezone) context.timezone = timezone;
+        else delete context.timezone;
+        return context;
     }
 
     /** `AutomationEngine#setOrganizationLocaleResolver`; the method's docblock there is its contract. */
@@ -157,9 +196,10 @@ export class FlowEvaluation {
      * default currency — through {@link setTenantCurrencyResolver} when the
      * context carries none, so a text slot's `{{ amount | currency }}` hole
      * with no argument formats in it; with none it stays unset and such a hole
-     * refuses by name.
+     * refuses by name. And {@link AutomationContext.timezone}, always, through
+     * {@link setTimezoneResolver}: the calendar `today()` reads.
      */
-    resolveRunContext(flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
+    async resolveRunContext(flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resolveRunContext> = {
             seedRunGrants: (...a) => this.seedRunGrants(...a),
@@ -167,7 +207,7 @@ export class FlowEvaluation {
             expandDeclaredLookups: (...a) => this.expandDeclaredLookups(...a),
             tenantCurrencyResolver: this.collaborators.tenantCurrencyResolver,
         };
-        return resolveRunContext.call(host, flow, context, runId);
+        return this.seedTimezone(await resolveRunContext.call(host, flow, context, runId));
     }
 
     /**
@@ -280,8 +320,12 @@ export class FlowEvaluation {
      * [ADR-0090 Addendum] Nor does a segment state the posts its permission
      * sets were held through when the run parked (`resumed-run-posts.ts`): on
      * a copy too, so the ones held now are read when a record depth needs them.
+     *
+     * {@link AutomationContext.timezone} is read again for every segment, on a
+     * copy where the segment would run on the persisted context itself: the
+     * data engine reads the setting as it stands, and `today()` with it.
      */
-    resolveDecisionSegmentContext(
+    async resolveDecisionSegmentContext(
         run: SuspendedRun,
         signal: ResumeSignal,
     ): Promise<AutomationContext> {
@@ -290,7 +334,9 @@ export class FlowEvaluation {
             seedRunGrants: (...a) => this.seedRunGrants(...a),
             tenantCurrencyResolver: this.collaborators.tenantCurrencyResolver,
         };
-        return resolveDecisionSegmentContext.call(host, run, signal);
+        const segment = await resolveDecisionSegmentContext.call(host, run, signal);
+        if (!this.collaborators.timezoneResolver) return segment;
+        return this.seedTimezone(segment === run.context ? { ...segment } : segment);
     }
 
     /**
@@ -432,6 +478,12 @@ export class FlowEvaluation {
      * write, and the value — a flow's default, the trigger's record, the
      * object `record` and `$record` share — keeps what it was.
      *
+     * ## `timezone` — the calendar `today()` reads
+     *
+     * {@link AutomationContext.timezone} goes beside `extra`, never into it, so
+     * a flow variable named `timezone` stays an ordinary variable. Without one
+     * `today()`, `daysFromNow()` and `daysAgo()` name the UTC day.
+     *
      * ## `current_user` — the run's user, or `null` (#19939)
      *
      * The scope also binds `current_user`, ADR-0068's canonical user root, from
@@ -481,7 +533,7 @@ export class FlowEvaluation {
     celScope(
         variables: Map<string, unknown>,
         context?: AutomationContext,
-    ): { extra: Record<string, unknown> } {
+    ): { extra: Record<string, unknown>; timezone?: string } {
         // The body lives in ./dag-traversal.ts (#25222).
         return celScope(variables, context);
     }
