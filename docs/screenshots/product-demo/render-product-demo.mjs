@@ -6,13 +6,15 @@
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film course --app <blank project> --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
 // app on a new database, photographs every screen of the story, speaks the narration offline, and
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
 // itself through the showcase app of this repository; `shorts` films four short Chinese films on HotCRM,
-// from one boot, with the spoken lines read from `--voice`. README.md has the prerequisites, the licences of
-// what is downloaded, and the exit codes.
+// from one boot, with the spoken lines read from `--voice`; `course` films the lessons of a Chinese course
+// that builds an app in Studio, starting from a blank project, and `course-en` the same lessons in English. `--only <id>`
+// composes one of a set. README.md has the prerequisites, the licences of what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
 //
@@ -32,6 +34,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { captureCourse } from './capture-course.mjs';
 import { capturePlatform } from './capture-platform.mjs';
 import { captureShorts } from './capture-shorts.mjs';
 import { captureStory } from './capture.mjs';
@@ -233,6 +236,24 @@ const hotcrmCheckout = () => {
   return root;
 };
 
+/** A set of films from one set of screens: they share the music, the colours and a recorded voice. */
+const RECORDED = {
+  stories({ prefix, films, bpm, theme, music }) {
+    return Object.entries(films)
+      .filter(([id]) => !opt('--only') || id === opt('--only'))
+      .map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `${prefix}-${id}-${this.lang}` }));
+  },
+  voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
+  preflight(storyboard) {
+    if (!opt('--voice')) throw new Refusal(2, 'these films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
+    for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
+    if (this.lang !== 'zh') return;
+    // The screens are drawn with this machine's fonts, unlike the titles.
+    const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
+    if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
+  },
+};
+
 /** The short HotCRM films, one storyboard for each language they are recorded in. */
 const shorts = (lang, storyboard) => ({
   lang,
@@ -240,17 +261,7 @@ const shorts = (lang, storyboard) => ({
   icon: null, // the ObjectOS mark, beside this script
   playwright: 'package.json',
   checkout: hotcrmCheckout,
-  /** Several films from one set of screens: they share the music and the colours, and each has its own scenes. */
-  stories: ({ films, bpm, theme, music }) => Object.entries(films).map(([id, film]) => ({ id, bpm, theme, music, ...film, file: `short-${id}-${lang}` })),
-  voice: (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`),
-  preflight(storyboard) {
-    if (!opt('--voice')) throw new Refusal(2, 'the short films take their voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
-    for (const story of this.stories(storyboard)) for (const i of story.scenes.keys()) if (!existsSync(this.voice(story, i))) throw new Refusal(2, `no recording at ${this.voice(story, i)}`);
-    if (lang !== 'zh') return;
-    // The screens are drawn with this machine's fonts, unlike the titles.
-    const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
-    if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
-  },
+  ...RECORDED,
   async record({ root, storyboard, ...run }) {
     const base = await bootHotcrm(root, lang === 'en' ? undefined : storyboard.languages[lang].browserLocale);
     return captureShorts({ ...run, base, storyboard });
@@ -291,7 +302,33 @@ const FILMS = {
   },
   shorts: shorts('zh', 'shorts.json'),
   'shorts-en': shorts('en', 'shorts-en.json'),
+  course: {
+    lang: 'zh',
+    storyboard: 'course.json',
+    icon: null,
+    playwright: join(REPO, 'package.json'),
+    checkout() {
+      const root = resolve(opt('--app') ?? '.');
+      if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} is no installed ObjectStack project: make one with "npx create-objectstack blank --template blank --locale ${this.lang === 'zh' ? 'zh-Hans' : this.lang}" and pass it with --app`);
+      return root;
+    },
+    ...RECORDED,
+    async record({ root, storyboard, ...run }) {
+      const port = await freePort();
+      const base = `http://localhost:${port}`;
+      await startServer({
+        what: 'the blank project', cwd: root, base, cmd: join(root, 'node_modules', '.bin', 'objectstack'),
+        argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'course.sqlite')}`],
+        env: { NODE_ENV: 'development', OS_HOME: join(work, 'home') },
+      });
+      log(`  the blank project is up on :${port}, on a new database`);
+      return captureCourse({ ...run, base, storyboard });
+    },
+  },
 };
+
+// The same lessons in English: the walk reads its words from the storyboard.
+FILMS['course-en'] = { ...FILMS.course, lang: 'en', storyboard: 'course.en.json' };
 
 // ── the film ─────────────────────────────────────────────────────────────────
 

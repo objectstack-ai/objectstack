@@ -26,6 +26,21 @@ sample data, storyboard and on-screen labels (`shorts.json`, `shorts-en.json`). 
 
 The films are not committed.
 
+The lessons of the Chinese course 从零搭一套采购管理 build an app from nothing, so they are recorded on a blank project
+instead of HotCRM:
+
+```bash
+# A blank project, once: npx create-objectstack blank --template blank --locale zh-Hans, then install it
+node docs/screenshots/product-demo/render-product-demo.mjs --film course --app ../blank --voice <recordings> --out /tmp/film
+```
+
+They are `build-tables`, `build-views`, `build-flow` and `build-approval`. Every lesson goes on from the database the
+one before it left, so `--only <film>` still walks all of them and composes only that one. `course.json` holds the
+scenes, the sample data and the people; `capture-course.mjs` does the walk. `--film course-en` films the same lessons
+in English, on a blank project made with `--locale en`: `course.en.json` holds its scenes and data, and under `words`
+the English for every Chinese word the walk looks for, so a label that changes in the product is corrected there. The
+people and their passwords exist only in the throwaway database.
+
 ## What the command does
 
 1. Boots the app on a new, throwaway database: a copy of the HotCRM checkout with its `demo-staff`

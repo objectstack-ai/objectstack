@@ -155,6 +155,7 @@
       "text": ["demo1234"]
     }
   ],
+  "prefix": "short",
   "films": {
     "access": {
       "title": "Same list, different view for each person",
