@@ -935,7 +935,7 @@ const es = {
     loadErrorRelatedUnsupportedTitle: "Esta lista no se puede filtrar por un campo de un registro relacionado",
     loadErrorRelatedUnsupportedMessage: "Quite la condición sobre un campo de «{{lookup}}» y filtre por un campo de esta lista.",
     loadErrorRelatedClosedTitle: "Esta lista no se puede filtrar por un campo de «{{lookup}}»",
-    loadErrorRelatedClosedMessage: "Los registros de «{{lookup}}» no están abiertos al filtrado. Es un ajuste, no un permiso. Quite la condición de «{{lookup}}» para ver esta lista. Si la define la propia vista, un administrador tiene que cambiar la vista.",
+    loadErrorRelatedClosedMessage: "Los registros de «{{lookup}}» no están abiertos al filtrado. Quite la condición de «{{lookup}}» para ver esta lista. Si la define la propia vista, un administrador tiene que cambiar la vista.",
     loadErrorApiDisabledTitle: "Este objeto no está disponible a través de la API",
     loadErrorApiDisabledMessage: "Esta página no puede cargar sus registros porque el objeto no está expuesto a través de la API. Es un ajuste del propio objeto, no un permiso: un administrador debe habilitar el acceso por API para que esta página funcione.",
     refreshFailed: 'No se pudieron actualizar estos registros. Es posible que no estén al día.',

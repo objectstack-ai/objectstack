@@ -976,7 +976,7 @@ const zh = {
     loadErrorRelatedUnsupportedTitle: '这个列表不能按关联记录的字段筛选',
     loadErrorRelatedUnsupportedMessage: '请移除按“{{lookup}}”的字段设置的条件，改用这个列表自己的字段来筛选。',
     loadErrorRelatedClosedTitle: '这个列表不能按“{{lookup}}”的字段筛选',
-    loadErrorRelatedClosedMessage: '“{{lookup}}”里的记录没有开放筛选。这是一项设置，不是您的权限问题。请移除“{{lookup}}”的条件，列表就能显示。如果条件是视图自带的，需要管理员修改这个视图。',
+    loadErrorRelatedClosedMessage: '“{{lookup}}”里的记录没有开放筛选。请移除“{{lookup}}”的条件，列表就能显示。如果条件是视图自带的，需要管理员修改这个视图。',
     loadErrorApiDisabledTitle: '该对象未开放 API 访问',
     loadErrorApiDisabledMessage: '此页面无法加载记录,因为该对象未通过 API 开放。这是对象自身的设置,而不是权限问题 —— 需要管理员为其启用 API 访问,此页面才能正常工作。',
     refreshFailed: '无法刷新这些记录，显示的内容可能不是最新的。',

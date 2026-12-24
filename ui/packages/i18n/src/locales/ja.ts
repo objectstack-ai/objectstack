@@ -916,7 +916,7 @@ const ja = {
     loadErrorRelatedUnsupportedTitle: "このリストは関連レコードのフィールドでフィルターできません",
     loadErrorRelatedUnsupportedMessage: "「{{lookup}}」のフィールドの条件を削除し、このリスト自身のフィールドでフィルターしてください。",
     loadErrorRelatedClosedTitle: "このリストは「{{lookup}}」のフィールドでフィルターできません",
-    loadErrorRelatedClosedMessage: "「{{lookup}}」のレコードはフィルターの対象として公開されていません。これは設定によるもので、権限の問題ではありません。「{{lookup}}」の条件を削除すると、このリストが表示されます。ビュー自体に設定された条件の場合は、管理者がビューを変更する必要があります。",
+    loadErrorRelatedClosedMessage: "「{{lookup}}」のレコードはフィルターの対象として公開されていません。「{{lookup}}」の条件を削除すると、このリストが表示されます。ビュー自体に設定された条件の場合は、管理者がビューを変更する必要があります。",
     loadErrorApiDisabledTitle: "このオブジェクトは API から利用できません",
     loadErrorApiDisabledMessage: "このオブジェクトが API に公開されていないため、このページはレコードを読み込めません。これは権限ではなくオブジェクト自体の設定です。管理者が API アクセスを有効にするまで、このページは動作しません。",
     refreshFailed: 'これらのレコードを更新できませんでした。最新の情報ではない可能性があります。',

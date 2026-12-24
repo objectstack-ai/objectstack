@@ -1641,7 +1641,7 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
   'list.loadErrorRelatedUnsupportedMessage': 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
   'list.loadErrorRelatedClosedTitle': 'This list cannot be filtered by a field of “{{lookup}}”',
-  'list.loadErrorRelatedClosedMessage': 'The records in “{{lookup}}” are not open to filtering. That is a setting, not a permission. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
+  'list.loadErrorRelatedClosedMessage': 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
   // Load DENIED BY THE OBJECT — the server answered 404 `OBJECT_API_DISABLED`
   // or 405 `OBJECT_API_METHOD_NOT_ALLOWED`. This is not "no records", not a
   // permission grant anyone can give, and not something a retry can change:
@@ -1981,25 +1981,27 @@ type RefusedRelatedCondition =
   | { reason: 'relation_filter_limit'; field: string; limit: number }
   | { reason: 'relation_filter_unsupported'; field: string }
   /** The data API does not list the records of `object`, which a condition of this list reaches. */
-  | { reason: 'object_not_listed'; object: string };
+  | { reason: 'object_not_listed'; object: string }
+  /** The server does not filter by the field of `object` that a condition of this list names, as a formula field. */
+  | { reason: 'field_not_filtered'; object: string };
 
 /**
  * Why the server refused a condition on a related record's field, or `null`
  * for any other failure (objectstack#43834). Read from the answer's structured
  * `details` only, never its sentence, as {@link refusedQueryField} does.
  *
- * An object whose `enable` closes its list answers under one pair of codes
- * whether it is the listed object or one a condition reaches. The answer's
- * `object` is the one that is closed, so another name than `objectName` says
- * that the listed object itself is served.
+ * An object whose `enable` closes its list, and a field that cannot be filtered
+ * by, answer under the same codes whether they are the listed object's or a
+ * related one's. The answer's `object` is the one it is about, so another name
+ * than `objectName` says that a condition on a related record was refused.
  */
 function refusedRelatedCondition(err: unknown, objectName: string | undefined): RefusedRelatedCondition | null {
   const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
-  if (isApiAccessDeniedError(err)) {
-    const closed = e?.details?.object;
-    return objectName && typeof closed === 'string' && closed !== '' && closed !== objectName
-      ? { reason: 'object_not_listed', object: closed }
-      : null;
+  const closed = isApiAccessDeniedError(err);
+  if (closed || e?.code === 'INVALID_FIELD') {
+    const object = e?.details?.object;
+    if (!objectName || typeof object !== 'string' || object === '' || object === objectName) return null;
+    return { reason: closed ? 'object_not_listed' : 'field_not_filtered', object };
   }
   if (e?.code !== 'INVALID_FILTER') return null;
   const { reason, field, limit } = e.details ?? {};
@@ -4556,11 +4558,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setLoadErrorKind(related?.reason === 'object_not_listed' ? 'rejected' : classifyLoadError(err));
     setLoadErrorAnswer(answeredLoadFailure(err));
     // `searchTerm` is what put `$search` on this request's params.
-    const isSearchRefusal = !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
+    const isSearchRefusal = !related && !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
     setLoadErrorIsSearchRefusal(isSearchRefusal);
     // The search path above keeps its own panel; this read is for every
     // other `INVALID_FIELD` (objectstack#31893).
-    setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
+    setLoadErrorRefusedField(isSearchRefusal || related ? null : refusedQueryField(err));
     setLoadErrorRelated(related);
   };
 
@@ -7726,16 +7728,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // that no condition of this list crosses (a deeper hop's), or one the reader
   // is not offered, is not named: the general panel stands.
   const relatedRefusalCopy = (() => {
-    if (loadErrorRelated?.reason === 'object_not_listed') {
+    if (loadErrorRelated && 'object' in loadErrorRelated) {
       // The answer names the object; the reader is told the reference fields
-      // whose conditions reach it. Two of them are closed alike.
+      // whose conditions reach it.
       const reached = ownFilterFields.filter((f) => relatedConditions.lookups.has(f.value) && f.referenceTo === loadErrorRelated.object);
       if (reached.length === 0) return null;
       const lookup = reached.map((f) => f.label).join(t('validation.formInvalidJoiner'));
-      return {
-        title: t('list.loadErrorRelatedClosedTitle', { lookup }),
-        message: t('list.loadErrorRelatedClosedMessage', { lookup }),
-      };
+      return loadErrorRelated.reason === 'object_not_listed'
+        ? { title: t('list.loadErrorRelatedClosedTitle', { lookup }), message: t('list.loadErrorRelatedClosedMessage', { lookup }) }
+        : { title: t('list.loadErrorRelatedUnsupportedTitle'), message: t('list.loadErrorRelatedUnsupportedMessage', { lookup }) };
     }
     if (!loadErrorRelated || !relatedConditions.lookups.has(loadErrorRelated.field)) return null;
     const lookup = ownFilterFields.find((f) => f.value === loadErrorRelated.field)?.label;
@@ -9369,7 +9370,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 {loadErrorAnswer.code}
               </code>
             ) : null}
-            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || relatedRefusalCopy || loadErrorRelated?.reason === 'object_not_listed' ? null : (
+            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || loadErrorRelated ? null : (
               // No Retry for an `enable`-block denial or a permission refusal
               // (403). Neither verdict is one a retry can change (the first is
               // a pure function of the object's metadata, the second a grant

@@ -916,7 +916,7 @@ const de = {
     loadErrorRelatedUnsupportedTitle: "Diese Liste kann nicht nach Feldern verknüpfter Datensätze gefiltert werden",
     loadErrorRelatedUnsupportedMessage: "Entfernen Sie die Bedingung für ein Feld von „{{lookup}}“ und filtern Sie stattdessen nach einem Feld dieser Liste.",
     loadErrorRelatedClosedTitle: "Diese Liste kann nicht nach einem Feld von „{{lookup}}“ gefiltert werden",
-    loadErrorRelatedClosedMessage: "Die Datensätze in „{{lookup}}“ sind nicht zum Filtern freigegeben. Das ist eine Einstellung, keine Berechtigung. Entfernen Sie die Bedingung für „{{lookup}}“, um diese Liste zu sehen. Gehört sie zur Ansicht selbst, muss ein Administrator die Ansicht ändern.",
+    loadErrorRelatedClosedMessage: "Die Datensätze in „{{lookup}}“ sind nicht zum Filtern freigegeben. Entfernen Sie die Bedingung für „{{lookup}}“, um diese Liste zu sehen. Gehört sie zur Ansicht selbst, muss ein Administrator die Ansicht ändern.",
     loadErrorApiDisabledTitle: "Dieses Objekt ist über die API nicht verfügbar",
     loadErrorApiDisabledMessage: "Diese Seite kann ihre Datensätze nicht laden, weil das Objekt nicht über die API bereitgestellt wird. Das ist eine Einstellung am Objekt selbst und keine Berechtigung – ein Administrator muss den API-Zugriff dafür aktivieren, damit diese Seite funktioniert.",
     refreshFailed: 'Diese Datensätze konnten nicht aktualisiert werden. Sie sind möglicherweise veraltet.',

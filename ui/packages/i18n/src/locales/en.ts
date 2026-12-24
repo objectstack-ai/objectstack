@@ -1284,7 +1284,7 @@ const en = {
     loadErrorRelatedUnsupportedTitle: 'This list cannot be filtered by a related record’s field',
     loadErrorRelatedUnsupportedMessage: 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
     loadErrorRelatedClosedTitle: 'This list cannot be filtered by a field of “{{lookup}}”',
-    loadErrorRelatedClosedMessage: 'The records in “{{lookup}}” are not open to filtering. That is a setting, not a permission. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
+    loadErrorRelatedClosedMessage: 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
     loadErrorApiDisabledTitle: 'This object isn’t available through the API',
     loadErrorApiDisabledMessage: 'This page can’t load its records because the object is not exposed through the API. That is a setting on the object itself, not a permission — an administrator has to enable API access for it before this page can work.',
     refreshFailed: 'Couldn\u2019t refresh these records. They may be out of date.',

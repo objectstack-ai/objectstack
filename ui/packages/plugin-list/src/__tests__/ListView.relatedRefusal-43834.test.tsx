@@ -96,6 +96,16 @@ describe('a refused related-record condition', () => {
     expect(await screen.findByText('Retail', { selector: '[data-testid$="-values-option-retail"] *' })).toBeInTheDocument();
   });
 
+  it('on a related field the server does not filter by: names the lookup, and never says the listed object lacks the field', async () => {
+    const refused = (object: string) => Object.assign(new Error('refused'), { code: 'INVALID_FIELD', httpStatus: 400, details: { code: 'INVALID_FIELD', field: 'industry', object } });
+    const panel = await mountFailing(refused('account'));
+    await waitFor(() => expect(panel).toHaveTextContent('Remove the condition on a field of “Account”'));
+    expect(panel).not.toHaveTextContent('does not have');
+    expect(screen.queryByTestId('list-error-retry')).toBeNull();
+    cleanup();
+    expect(await mountFailing(refused('deal'))).toHaveTextContent('names the field “industry”');
+  });
+
   it('names every lookup whose condition reaches the closed object', async () => {
     const panel = await mountFailing(closed('account'), ['account.industry', 'payer.industry']);
     await waitFor(() => expect(panel).toHaveTextContent('Remove the condition on “Account, Payer” to see this list'));

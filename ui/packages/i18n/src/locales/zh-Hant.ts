@@ -976,7 +976,7 @@ const zhHant = {
     loadErrorRelatedUnsupportedTitle: '這個列表不能按關聯記錄的欄位篩選',
     loadErrorRelatedUnsupportedMessage: '請移除按“{{lookup}}”的欄位設定的條件，改用這個列表自己的欄位來篩選。',
     loadErrorRelatedClosedTitle: '這個列表不能按“{{lookup}}”的欄位篩選',
-    loadErrorRelatedClosedMessage: '“{{lookup}}”裡的記錄沒有開放篩選。這是一項設定，不是您的權限問題。請移除“{{lookup}}”的條件，列表就能顯示。如果條件是檢視自帶的，需要管理員修改這個檢視。',
+    loadErrorRelatedClosedMessage: '“{{lookup}}”裡的記錄沒有開放篩選。請移除“{{lookup}}”的條件，列表就能顯示。如果條件是檢視自帶的，需要管理員修改這個檢視。',
     loadErrorApiDisabledTitle: '該物件未開放 API 訪問',
     loadErrorApiDisabledMessage: '此頁面無法載入記錄,因為該物件未通過 API 開放。這是物件自身的設定,而不是權限問題 —— 需要管理員為其啟用 API 訪問,此頁面才能正常工作。',
     refreshFailed: '無法重新整理這些記錄，顯示的內容可能不是最新的。',
