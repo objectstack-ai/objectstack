@@ -756,7 +756,9 @@ const opportunities = await engine.find('opportunity', {
 > are not asked. That is the default of a `lookup` too. It covers that one field and nothing
 > else: the same person cannot empty the link by an edit, and a write an app hook makes while
 > the link empties is an ordinary write of that person. A restore from the recycle bin re-links
-> on the same terms.
+> on the same terms, and a validation rule that reads a linked record is judged there with the
+> rights of the person who restores: if they may not read what the rule names, the restore is
+> refused.
 >
 > What judges the record itself still refuses the delete, and nothing moves: a `required`
 > link, a validation rule, an app hook, an approval that locks the record, the organization

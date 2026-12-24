@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
@@ -45,6 +46,25 @@ const HOLDER = object('rcr_holder', {
   targets: { name: 'targets', type: 'lookup', reference: 'rcr_target', multiple: true },
 });
 const VAULT = object('rcr_vault');
+/** A holder whose rule reads a linked record, once the link to the target is there. */
+const RULED = {
+  ...object('rcr_ruled', {
+    target: { name: 'target', type: 'lookup', reference: 'rcr_target' },
+    vault: { name: 'vault', type: 'lookup', reference: 'rcr_vault' },
+  }),
+  validations: [{
+    name: 'rcr_open_vault_only', type: 'script', severity: 'error', message: 'The vault is closed.',
+    condition: "record.target != null && record.vault.note == 'closed'",
+  }],
+};
+/** The bin, declared as `@objectstack/platform-objects` declares it. */
+const BIN = {
+  name: 'sys_recycle_bin', label: 'Recycle Bin Entry', managedBy: 'engine-owned',
+  fields: {
+    ...RECYCLE_BIN_ENTRY_FIELDS,
+    organization_id: { name: 'organization_id', type: 'lookup', reference: 'sys_organization', deleteBehavior: 'cascade' },
+  },
+};
 
 const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
 const READ = { allowRead: true, viewAllRecords: true };
@@ -54,14 +74,14 @@ const grants = (objects: Record<string, unknown>, name = 'rcr_person') => ({ nam
 const engines: ObjectQL[] = [];
 afterEach(async () => { await Promise.all(engines.splice(0).map((e) => e.destroy())); });
 
-async function boot(sets: PermissionSet[], before?: (engine: ObjectQL) => void) {
+async function boot(sets: PermissionSet[], before?: (engine: ObjectQL) => void, extraObjects: object[] = []) {
   const engine = new ObjectQL({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never });
   engines.push(engine);
   engine.registerDriver(
     new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as never, true,
   );
   await engine.init();
-  const objects = [SysOrganization, SysUser, SysMember, SysUserPosition, SysUserPermissionSet, TARGET, HOLDER, VAULT] as Array<{ name: string }>;
+  const objects = [SysOrganization, SysUser, SysMember, SysUserPosition, SysUserPermissionSet, TARGET, HOLDER, VAULT, ...extraObjects] as Array<{ name: string }>;
   for (const o of objects) engine.registry.registerObject(o as never, 'test');
   await engine.syncSchemas();
   const SYSTEM = { isSystem: true };
@@ -97,6 +117,7 @@ async function boot(sets: PermissionSet[], before?: (engine: ObjectQL) => void) 
     row: (name: string, id: string) => engine.findOne(name, { where: { id }, context: SYSTEM } as never) as Promise<any>,
     rows: (name: string) => engine.find(name, { context: SYSTEM } as never) as Promise<any[]>,
     update: (name: string, data: Record<string, unknown>, context: object) => attempt(engine.update(name, data, { context } as never)),
+    restore: (entryId: string, context: object) => attempt(engine.restore(entryId, { context } as never)),
     delete: (id: string, context: object) => attempt(engine.delete('rcr_target', { where: { id }, context } as never)),
     /** The holder's own `beforeUpdate` hook, on every update of a holder. */
     onHolder: (write: (ctx: any) => Promise<unknown> | void) =>
@@ -291,6 +312,56 @@ describe('a field that stands beside the link is the person\'s write', () => {
     const r = await widened(READ);
     expect(r.err).toMatchObject({ code: 'PERMISSION_DENIED', details: { object: 'rcr_holder', operation: 'update' } });
     expect(r.row).toMatchObject({ target: r.t.id, note: 'as it was' });
+  });
+});
+
+describe('a restore: a rule that reads a linked record is judged with the rights of the person who restores', () => {
+  const restored = async (set: object, note: string | null) => {
+    const h = await boot([set as PermissionSet], undefined, [BIN, RULED]);
+    const t = await h.seed('rcr_target', {});
+    const vault = await h.seed('rcr_vault', { note: 'open', owner_id: OTHER });
+    const holder = await h.seed('rcr_ruled', { target: t.id, vault: vault.id, owner_id: OTHER });
+    expect(await h.delete(t.id, person)).toBe(null);
+    expect((await h.row('rcr_ruled', holder.id)).target).toBe(null);
+    await h.engine.update('rcr_vault', { id: vault.id, note }, { context: { isSystem: true } } as never);
+    const [entry] = await h.rows('sys_recycle_bin');
+    const err = await h.restore(String(entry.id), person);
+    return { err, linked: (await h.row('rcr_ruled', holder.id)).target === t.id, back: !!(await h.row('rcr_target', t.id)) };
+  };
+  const EVERYTHING = grants({ rcr_target: FULL, rcr_ruled: FULL, rcr_vault: FULL });
+  const READS_VAULT = grants({ rcr_target: FULL, rcr_vault: READ });
+  const NEITHER = grants({ rcr_target: FULL });
+
+  it.each([
+    ['every right', EVERYTHING, 'open'],
+    ['every right, the field the rule reads is empty', EVERYTHING, null],
+    ['read on the linked record, nothing on the holder', READS_VAULT, 'open'],
+  ])('%s: the record and its link are back', async (_label, set, note) => {
+    expect(await restored(set, note)).toEqual({ err: null, linked: true, back: true });
+  });
+
+  it.each([
+    ['every right', EVERYTHING],
+    ['read on the linked record, nothing on the holder', READS_VAULT],
+  ])('%s: the rule refuses what it is written to refuse', async (_label, set) => {
+    expect(await restored(set, 'closed')).toMatchObject({
+      err: { code: 'VALIDATION_FAILED', message: 'The vault is closed.' }, linked: false, back: false,
+    });
+  });
+
+  it.each([
+    ['nothing on the linked record', NEITHER],
+    ['read on the linked record without the field', { ...READS_VAULT, fields: { 'rcr_vault.note': { readable: false, editable: false } } }],
+  ])('%s: the rule has no verdict, and the restore is refused with one answer', async (_label, set) => {
+    const answers = [];
+    for (const note of ['open', 'closed', null]) {
+      const { err, linked, back } = await restored(set, note);
+      expect(err).toMatchObject({ code: 'VALIDATION_FAILED' });
+      answers.push({ message: err.message, fields: err.fields, linked, back });
+    }
+    expect(answers[0]).toMatchObject({ linked: false, back: false });
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
   });
 });
 

@@ -2839,15 +2839,19 @@ export class ObjectQL implements IObjectQLEngine {
     schema: any,
     rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
     context: unknown,
+    callerReadsOnly?: boolean,
   ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
     // [#25522 cut 14] The body moved to `engine-master-detail-related.ts`, its docblock with it (see `MasterDetailRelatedHost`).
     const readRegistry = () => this._registry;
+    const readLogger = () => this.logger;
     const host: ThisParameterType<typeof resolvePredicateRelated> = {
       buildReferentialFieldClear: (...a) => this.buildReferentialFieldClear(...a),
       get _registry() { return readRegistry(); },
       resolveOneHopRelated: (...a) => this.resolveOneHopRelated(...a),
+      find: (...a) => this.find(...a),
+      get logger() { return readLogger(); },
     };
-    return resolvePredicateRelated.call(host, schema, rows, context);
+    return resolvePredicateRelated.call(host, schema, rows, context, callerReadsOnly);
   }
 
   private async resolveOneHopRelated(

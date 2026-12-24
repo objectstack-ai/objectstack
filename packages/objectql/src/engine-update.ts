@@ -1910,7 +1910,12 @@ export class UpdateFacet {
                // the PATCH or from the stored row, so the id is read off the
                // POST-strip merged view `evaluateValidationRules` evaluates.
                const updateView = { ...(priorRecord ?? {}), ...(hookContext.input.data as Record<string, unknown>) };
-               const relatedForUpdate = (await this.resolvePredicateRelated(updateSchema, [updateView], opCtx.context))(updateView);
+               // A restore's re-link asks for no right on this row, so a rule
+               // that reads a linked record is judged with the rights of the
+               // person who restores.
+               const relatedForUpdate = (await this.resolvePredicateRelated(
+                 updateSchema, [updateView], opCtx.context, opCtx.referentialClear?.kind === 'relink',
+               ))(updateView);
                // [#18783] The map an option gated on `current_user.can(…)` is
                // answered from — resolved only when the PATCH picks one, and a
                // resolution failure fails this write closed right here.
