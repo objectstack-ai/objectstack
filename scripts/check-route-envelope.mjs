@@ -1187,10 +1187,10 @@ const DISPATCHER_DOMAINS = {
   },
   // [#39576] The `PATCH /packages/:id` body-key check, a pure function that
   // returns the refusal sentence; `packages.ts` answers it through `deps.error`.
+  'package-patch-body-keys.ts': { handBuilt: 0 },
   // Not a domain: the move-in door's one announcement for `packages.ts`. It
   // answers nothing.
   'package-move-in-announce.ts': { handBuilt: 0 },
-  'package-patch-body-keys.ts': { handBuilt: 0 },
   // [#40333] Not a domain: the organization customization package's helpers
   // for `packages.ts` (ADR-0146 D3) — its `409` per refused act and its ensure
   // door's body refusal, both through `deps.error`.
