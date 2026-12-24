@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/core': patch
 '@objectstack/objectql': patch
 '@objectstack/service-analytics': patch
@@ -9,7 +9,7 @@
 feat(spec): a second fixed-read leaf, for grant rows that name a business unit (ADR-0170 D3)
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 Groundwork: nothing writes the leaf yet, so nobody's access changes, and there is nothing to migrate.
 
