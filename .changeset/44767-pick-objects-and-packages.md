@@ -5,7 +5,7 @@
 
 fix(ui): objects and packages are picked from a list you can search, and declaring a dependency comes filled in
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - **Declaring a dependency from the object picker.** The picker lists the objects outside the package under the package each belongs to, with "Declare a dependency" beside its name. It opens Edit package with that package and a range on its installed version already in a row, so Save is one click; the objects are pickable as soon as it saves. The range is a caret range (`^7.0.0` for 7.1.0). A pre-release version leaves the range empty, because the platform's own range check reads no pre-release.
