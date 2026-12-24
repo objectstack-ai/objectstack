@@ -7,7 +7,7 @@ also in Chinese, and a set of eight shorts in Chinese:
 # HotCRM, about 70 seconds, to /tmp/film/hotcrm-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out /tmp/film
 
-# ObjectStack itself, about 80 seconds, to /tmp/film/platform-overview-en.mp4
+# ObjectStack itself, about 100 seconds, to /tmp/film/platform-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out /tmp/film
 
 # The same film in Chinese, about 110 seconds, to /tmp/film/platform-overview-zh.mp4
@@ -34,7 +34,7 @@ The films are not committed.
    admin's key and with a read-only key, and stops if the second one is not refused.
 3. Speaks the narration on this machine, with no account and no API key. The Chinese films take theirs from recordings
    instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in `shorts.json`
-   and `platform.json`, and `narrate-qwen.py` speaks them (see below).
+   and `platform.json`, and `narrate-qwen.py` speaks them (see below). An English film takes recordings too, when `--voice` names them.
 4. Draws the titles, synthesises the score and the interface sounds, and composes the film.
 
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is

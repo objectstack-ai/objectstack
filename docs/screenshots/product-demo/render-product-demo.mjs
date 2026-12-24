@@ -97,7 +97,8 @@ async function preflight(film, storyboard, lang) {
   }
   const version = (await run('python3', ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { code: 2 })).trim();
   if (!['3.12', '3.13'].includes(version)) throw new Refusal(2, `python3 is ${version}; the speech packages need 3.12 or 3.13`);
-  if (lang === 'zh') preflightChinese(film.stories(storyboard, lang));
+  if (lang === 'zh') preflightChinese();
+  if (opt('--voice')) preflightVoice(film.stories(storyboard, lang));
   mkdirSync(out, { recursive: true });
   return { out: resolve(out), root, executablePath };
 }
@@ -233,12 +234,15 @@ const hotcrmCheckout = () => {
   return root;
 };
 
-/** A Chinese film takes its voice from recordings; an English one is spoken here. */
+/** A Chinese film takes its voice from recordings; an English one is spoken here unless `--voice` is given. */
 const recording = (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`);
 
-function preflightChinese(stories) {
-  if (!opt('--voice')) throw new Refusal(2, 'a Chinese film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
+function preflightVoice(stories) {
   for (const story of stories) for (const i of story.scenes.keys()) if (!existsSync(recording(story, i))) throw new Refusal(2, `no recording at ${recording(story, i)}`);
+}
+
+function preflightChinese() {
+  if (!opt('--voice')) throw new Refusal(2, 'a Chinese film takes its voice from recordings: --voice <dir>, with <film>-<line>.wav in it');
   // The screens are drawn with this machine's fonts, unlike the titles.
   const font = spawnSync('fc-match', [':lang=zh-cn', 'family'], { encoding: 'utf8' }).stdout ?? '';
   if (!/Noto Sans CJK|Source Han Sans/.test(font)) throw new Refusal(2, `Chinese text would be drawn in "${font.trim()}": install Noto Sans CJK (fonts-noto-cjk)`);
@@ -260,7 +264,7 @@ const FILMS = {
   platform: {
     langs: ['en', 'zh'],
     storyboard: 'platform.json',
-    stories: (storyboard, lang) => [{ ...storyboard, id: 'platform', file: `platform-overview-${lang}`, seconds: { min: 70, max: 120 } }],
+    stories: (storyboard, lang) => [{ ...storyboard, id: 'platform', file: `platform-overview-${lang}`, seconds: { min: 70, max: 125 } }],
     icon: 'apps/docs/public/logo.svg',
     playwright: 'examples/app-showcase/package.json',
     checkout() {
@@ -315,7 +319,7 @@ async function main() {
   const storyboard = JSON.parse(readFileSync(join(HERE, film.storyboard), 'utf8'));
   const { out, root, executablePath } = await preflight(film, storyboard, lang);
   log('→ tools');
-  const spoken = lang !== 'zh'; // the narration is synthesised here, not handed in
+  const spoken = lang !== 'zh' && !opt('--voice'); // the narration is synthesised here, not handed in
   const [inter, plex, cjk, model, voices] = await Promise.all([
     PACKAGES.font, PACKAGES.mono, lang === 'zh' && PACKAGES.cjk, spoken && PACKAGES.model, spoken && PACKAGES.voices,
   ].map((p) => p && fetchPackage(p)));
