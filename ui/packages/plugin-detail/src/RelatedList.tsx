@@ -102,7 +102,7 @@ import {
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, withFollowedParent } from '@object-ui/i18n';
+import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, withFollowedParent } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment';
 import {
@@ -753,9 +753,14 @@ const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal
  * it leaves out the fields this reader may not see, so nothing here can say
  * which key was picked (objectstack#44748). A child with two keys to the same
  * parent would then draw the other key's roll-up under this list. Only for a
- * named key may the parent's stored figure stand for the list; otherwise
+ * known key may the parent's stored figure stand for the list; otherwise
  * the column is still additive, and the server aggregates it over the list's
  * own condition.
+ *
+ * One unnamed roll-up has a known key: over a `record` amount that follows its
+ * parent's currency, the engine admits a roll-up only through the
+ * `master_detail` the amount follows (ADR-0144 D6,
+ * `record-currency-aggregate-door.ts`), and the amount's own definition names it.
  */
 interface RolledUpSum {
   readonly summaryField: string;
@@ -774,6 +779,7 @@ function rolledUpSums(
   parentFields: unknown,
   childObject: string | undefined,
   referenceField: string | undefined,
+  childFields: Record<string, any>,
 ): ReadonlyMap<string, RolledUpSum> {
   const out = new Map<string, RolledUpSum>();
   if (!childObject || !parentFields || typeof parentFields !== 'object') return out;
@@ -787,7 +793,8 @@ function rolledUpSums(
     if (ops?.function !== 'sum' || ops.object !== childObject || typeof ops.field !== 'string' || ops.field === '') continue;
     const sameRows =
       typeof name === 'string' && name !== ''
-      && referenceField !== undefined && ops.relationshipField === referenceField
+      && referenceField !== undefined
+      && (ops.relationshipField ?? recordCurrencyPath(childFields[ops.field])?.via) === referenceField
       && (ops.filter === undefined || ops.filter === null);
     const known = out.get(ops.field);
     if (!known || (!known.sameRows && sameRows)) out.set(ops.field, { summaryField: name ?? '', sameRows });
@@ -848,7 +855,9 @@ interface BodyTableTotalPlan {
  *    engine keeps it current inside the write that moved the rows;
  *  - otherwise one aggregate over the list's condition through the data
  *    source's spec-shape `aggregate` (`POST /data/:object/query` with
- *    `aggregations`, `engine.aggregate`). No new endpoint.
+ *    `aggregations`, `engine.aggregate`). No new endpoint. A `record` amount
+ *    is never asked for: the engine refuses that sum, so with no stored figure
+ *    its column draws no total.
  *
  * A data source with no `aggregate`, a read that fails, or a list not scoped
  * to a parent draws no totals at all rather than a client sum.
@@ -878,7 +887,7 @@ function useBodyTableTotals(opts: {
 
   const plans = React.useMemo<BodyTableTotalPlan[]>(() => {
     if (!enabled) return [];
-    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField);
+    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, fields);
     const out: BodyTableTotalPlan[] = [];
     for (const col of columns ?? []) {
       const key = col?.accessorKey || columnIdentity(col);
@@ -904,6 +913,10 @@ function useBodyTableTotals(opts: {
         const n = typeof stored === 'number' ? stored : typeof stored === 'string' && stored !== '' ? Number(stored) : NaN;
         if (Number.isFinite(n)) plan.stored = n;
       }
+      // The engine refuses an ungrouped sum of a `record` amount (ADR-0144 D6),
+      // and the refusal would cost the other columns their totals. Only the
+      // stored figure can be this column's.
+      if (plan.stored === undefined && recordCurrencyField(def) !== undefined) continue;
       out.push(plan);
     }
     return out;
