@@ -4728,13 +4728,18 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                       col.align === 'right' ? 'justify-end rtl:justify-start' : 'justify-between'
                     )}>
                       <div
-                        className="flex items-center gap-1"
+                        className="relative flex items-center gap-1"
                         // The header half of the drawn-size read the auto
                         // width is estimated from (objectui#11682).
                         data-auto-width-key={autoWidthKey(col)}
                       >
+                        {/* objectstack#45047 — the drag handle is out of the
+                            row's flow: it shows on hover over the head's own
+                            start padding (12px at the least), so the label
+                            starts where the column's values start and does not
+                            move. */}
                         {reorderEnabled && (
-                          <GripVertical className="h-4 w-4 opacity-0 group-hover:opacity-50 cursor-grab active:cursor-grabbing shrink-0" />
+                          <GripVertical className="absolute end-full top-1/2 h-4 w-3 -translate-y-1/2 opacity-0 group-hover:opacity-50 cursor-grab active:cursor-grabbing" />
                         )}
                         {col.headerIcon && (
                           <span className="text-muted-foreground shrink-0">{col.headerIcon}</span>
@@ -5816,6 +5821,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                         // After the align arms: `list-frame-geometry-35548.spec.ts`
                         // reads the base class and the right-aligned arm as adjacent lines.
                         spansLeading && "ps-4",
+                        // objectstack#45033 — a cell with nothing in it asks no
+                        // width of its column: the row actions overlay is a
+                        // column of no width, and the padding alone gave it 24px.
+                        figure == null && lead == null && 'px-0',
                         isFrozen && 'sticky z-20',
                         isFrozen && colIndex === frozenColumns - 1 && scrolledX && FROZEN_EDGE_SHADOW,
                         isPinnedRight && 'sticky end-0 z-20',
