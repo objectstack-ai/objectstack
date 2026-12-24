@@ -4,9 +4,9 @@
 // item's rows) share a read in flight, and one statement can fill the by-name
 // entries of many items ahead of their reads.
 //
-// The store double answers a read only when the test lets it, with the rows as
-// they stood when the read was sent, so a case can let a write land while an
-// older read is still under way.
+// With `held`, the store double answers a read only when the test lets it, with
+// the rows as they stood when the read was sent, so a case can let a write land
+// while an older read is still under way.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -38,11 +38,12 @@ function harness(rows: Row[], opts: { seam?: boolean; held?: boolean } = {}) {
     const ambient: { store?: { transaction?: unknown } } = {};
     const engine: Record<string, unknown> = {
         txStore: { getStore: () => ambient.store },
-        find: async (table: string, query: { where: Row }) => {
+        find: async (table: string, query: { where: Row; limit?: number }) => {
             if (table !== 'sys_metadata') return [];
             sent.push(query.where);
-            const found = structuredClone(rows.filter((stored) => matches(stored, query.where)));
-            if (opts.held === false) return found;
+            const selected = rows.filter((stored) => matches(stored, query.where));
+            const found = structuredClone(typeof query.limit === 'number' ? selected.slice(0, query.limit) : selected);
+            if (opts.held !== true) return found;
             return new Promise<Row[]>((resolve, reject) => {
                 pending.push({ where: query.where, answer: () => resolve(found), fail: reject });
             });
@@ -77,7 +78,7 @@ const READS = [
 
 describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) => {
     it('two identical reads at the same time send one query, and neither answer reaches the other', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const both = Promise.all([read(h), read(h)]);
         await settle();
         expect(h.sent).toHaveLength(1);
@@ -91,7 +92,7 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
     });
 
     it('a read that starts after a write sees the write, while an older read of the same key is still in flight', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const before = read(h);
         await settle();
         await h.write(() => { h.rows[0] = row('page', 'home', null, 'renamed'); });
@@ -108,7 +109,7 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
     });
 
     it('a failed read fails every caller that waited, and is not kept', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const both = Promise.allSettled([read(h), read(h)]);
         await settle();
         h.pending[0]!.fail(new Error('connection terminated'));
@@ -121,8 +122,8 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
     });
 
     it.each([
-        ['the cache is off', () => { vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0'); return harness([row('page', 'home')]); }],
-        ['the engine has no write epoch', () => harness([row('page', 'home')], { seam: false })],
+        ['the cache is off', () => { vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0'); return harness([row('page', 'home')], { held: true }); }],
+        ['the engine has no write epoch', () => harness([row('page', 'home')], { held: true, seam: false })],
     ])('%s: each caller sends its own query, as before', async (_why, boot) => {
         const h = boot();
         const both = Promise.all([read(h), read(h)]);
@@ -133,7 +134,7 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
     });
 
     it('a call inside a transaction reads for itself, and nobody waits for its read', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const outside = read(h);
         h.ambient.store = { transaction: {} };
         const inside = read(h);
@@ -149,7 +150,7 @@ describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) =
 
 describe('[#44842] an authoring read stays its own', () => {
     it('sends its query while a served read of the item is in flight, and after it', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const served = h.protocol.readItemActiveRows('page', 'home', true);
         const authoring = h.protocol.readItemActiveRows('page', 'home');
         await settle();
@@ -178,9 +179,9 @@ describe('[#44842] one statement for the rows of many items', () => {
     ];
 
     it('each item then reads what its own statement returns, a name with no row included', async () => {
-        const primed = harness(STORED, { held: false });
+        const primed = harness(STORED);
         await primed.protocol.primeItemRows({ items: ITEMS });
-        const alone = harness(STORED, { held: false });
+        const alone = harness(STORED);
         for (const { type, name } of ITEMS) {
             const own = await alone.protocol.readItemActiveRows(type, name, true);
             expect(await primed.protocol.readItemActiveRows(type, name, true)).toEqual(own);
@@ -195,7 +196,7 @@ describe('[#44842] one statement for the rows of many items', () => {
     });
 
     it('two callers at the same time send it once; a repeat sends nothing', async () => {
-        const h = harness(STORED);
+        const h = harness(STORED, { held: true });
         const both = Promise.all([h.protocol.primeItemRows({ items: ITEMS }), h.protocol.primeItemRows({ items: [...ITEMS].reverse() })]);
         await settle();
         expect(h.sent).toHaveLength(1);
@@ -206,7 +207,7 @@ describe('[#44842] one statement for the rows of many items', () => {
     });
 
     it('a write that lands during it leaves nothing behind: each item reads the new rows', async () => {
-        const h = harness([row('page', 'home')]);
+        const h = harness([row('page', 'home')], { held: true });
         const priming = h.protocol.primeItemRows({ items: ITEMS });
         await settle();
         await h.write(() => { h.rows[0] = row('page', 'home', null, 'renamed'); });
@@ -219,7 +220,7 @@ describe('[#44842] one statement for the rows of many items', () => {
     });
 
     it('a failure is the items\' own to report', async () => {
-        const h = harness(STORED);
+        const h = harness(STORED, { held: true });
         const priming = h.protocol.primeItemRows({ items: ITEMS });
         await settle();
         h.pending[0]!.fail(new Error('connection terminated'));
@@ -231,12 +232,12 @@ describe('[#44842] one statement for the rows of many items', () => {
     });
 
     it('sends nothing for a single item, with the cache off, or on an engine without the write epoch', async () => {
-        const one = harness(STORED, { held: false });
+        const one = harness(STORED);
         await one.protocol.primeItemRows({ items: ITEMS.slice(0, 1) });
-        const noSeam = harness(STORED, { held: false, seam: false });
+        const noSeam = harness(STORED, { seam: false });
         await noSeam.protocol.primeItemRows({ items: ITEMS });
         vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0');
-        const off = harness(STORED, { held: false });
+        const off = harness(STORED);
         await off.protocol.primeItemRows({ items: ITEMS });
         expect([one.sent, noSeam.sent, off.sent]).toEqual([[], [], []]);
     });

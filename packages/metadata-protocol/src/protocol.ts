@@ -3776,12 +3776,7 @@ export class ObjectStackProtocolImplementation implements
         request: { type: string; packageId?: string },
     ): Promise<any[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readActiveOverlayRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readActiveOverlayRows.call(host, request);
+        return readActiveOverlayRows.call(protocolHost(this), request);
     }
 
     /**
@@ -4039,29 +4034,15 @@ export class ObjectStackProtocolImplementation implements
      */
     private async readItemActiveRows(type: string, name: string, cached = false): Promise<StoredOverlayRow[]> {
         // [#25467 cut 16] The body moved to `protocol-stored-overlay-reads.ts` (see `StoredOverlayReadHost`).
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof readItemActiveRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return readItemActiveRows.call(host, type, name, cached);
+        return readItemActiveRows.call(protocolHost(this), type, name, cached);
     }
 
     /**
-     * [#44842] Read the stored rows of many items with ONE statement, before
-     * {@link getMetaItem} is asked for each of them: the app bundle reads every
-     * object, view, page and dashboard of an app at once. It fills the cache
-     * {@link readItemActiveRows} reads and answers nothing itself, so each item
-     * is served exactly as without it. Never throws: where it cannot help, each
-     * item reads for itself. `type` is the canonical (singular) spelling.
+     * [#44842] Read many items' stored rows with ONE statement into the cache {@link readItemActiveRows}
+     * reads, ahead of {@link getMetaItem} for each: no answer changes. See {@link primeItemActiveRows}.
      */
     async primeItemRows(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void> {
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof primeItemActiveRows> = {
-            get engine() { return readEngine(); },
-            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
-        };
-        return primeItemActiveRows.call(host, request);
+        return primeItemActiveRows.call(protocolHost(this), request);
     }
 
     /**
