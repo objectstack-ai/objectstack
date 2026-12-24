@@ -147,12 +147,30 @@ export function rowForEditor(row: Row, childSchema: CreateDefaultsSchema | null 
 }
 
 /**
+ * Which fields the line's full form answers for: those it draws and this
+ * person may change in it. It hands back no other field, by the payload filter
+ * every form writes through ({@link sanitizeFormData}), and it draws no field
+ * the object declares `hidden`.
+ */
+export function editorAnswersFor(
+  childSchema: CreateDefaultsSchema | null | undefined,
+  formFields: readonly unknown[] | undefined,
+  canEdit: ((fieldName: string) => boolean) | undefined,
+): (fieldName: string) => boolean {
+  const drawn = formFields?.length ? new Set(formFields) : null;
+  return (name) =>
+    (drawn?.has(name) ?? true) &&
+    childSchema?.fields?.[name]?.hidden !== true &&
+    name in sanitizeFormData({ [name]: null }, childSchema, { canEdit });
+}
+
+/**
  * A line after its full form was applied: `values` over the line. The form
  * leaves an emptied computed default out of `values`, so the line's own cells
  * of that kind go first; and a value that is the default is the form's, as it
- * was in the editor. `editorAnswers` says which fields the editor draws and
- * this person may change in it: for any other field, nothing in `values` means
- * nothing, and the line keeps its cell and whose it is.
+ * was in the editor. For a field `editorAnswers` refuses ({@link
+ * editorAnswersFor}), nothing in `values` means nothing, and the line keeps its
+ * cell and whose it is.
  */
 export function rowAfterEditor(
   row: Row,

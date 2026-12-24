@@ -69,10 +69,10 @@ const permitted = (children: React.ReactElement, fields: Record<string, { readab
   );
 };
 
-const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}) => {
+const mount = (detail: Record<string, unknown>, fields: Record<string, { readable: boolean; editable: boolean }> = {}, line: object = LINE) => {
   const batchTransaction = vi.fn(async (_ops: any[]) => ({ results: [{ id: 'q1' }, { id: 'l1' }] }));
   const ds: any = {
-    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? LINE : QUOTE)),
+    getObjectSchema: vi.fn(async (name: string) => (name === 'quote_line' ? line : QUOTE)),
     find: vi.fn(async () => ({ data: [] })),
     findOne: vi.fn(async () => null),
     create: vi.fn(async () => ({ id: 'q1' })),
@@ -152,7 +152,7 @@ describe('a computed default of a field the person may read but not set', () => 
 });
 
 describe('the line editor and a cell it does not draw', () => {
-  it('keeps the cell, and the cell goes on following', async () => {
+  it('keeps the cell', async () => {
     mount({ initialRows: 1, columns: [NAME, CODE, PRICE], formFields: ['name', 'days', 'price'] });
     await waitFor(() => expect(cell(0, 1)?.value).toBe('L-1'));
     fireEvent.click(document.querySelector('[data-testid^="line-items-expand"]')!);
@@ -161,6 +161,19 @@ describe('the line editor and a cell it does not draw', () => {
     fireEvent.submit(editor()!.querySelector('form')!);
     await waitFor(() => expect(editor()).toBeNull());
     expect(cell(0, 1)?.value).toBe('L-1');
+  });
+
+  it.each(['uiReadonly', 'readonly', 'hidden'])('keeps the cell of a field its object declares %s, and the total counts it', async (flag) => {
+    const locked = { ...LINE, fields: { ...LINE.fields, price: { ...LINE.fields.price, [flag]: true } } };
+    const { save } = mount({ inlineMode: 'form', columns: [NAME, PRICE], formFields: ['name', 'price'], amountField: 'price', totalField: 'total' }, {}, locked);
+    await addLine();
+    await waitFor(() => expect(edited('name')).not.toBeNull());
+    fireEvent.change(edited('name')!, { target: { value: 'Bolts' } });
+    fireEvent.submit(editor()!.querySelector('form')!);
+    await waitFor(() => expect(editor()).toBeNull());
+    const [quote, line] = await save();
+    expect(quote.data).toMatchObject({ total: 42 });
+    expect(line.data).toMatchObject({ name: 'Bolts' });
   });
 });
 

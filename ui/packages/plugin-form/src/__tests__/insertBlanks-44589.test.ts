@@ -29,7 +29,7 @@ describe('isStoredAsNull', () => {
         for (const indexes of [undefined, [{ fields: ['f'], unique: true }]]) {
           const schema = { fields: { f: { type, ...flag } }, indexes };
           const reach = blankAsNullColumns(schema as Parameters<typeof blankAsNullColumns>[0]).get('f');
-          for (const value of ['', '  ', [], 'x', 0, false, ['x'], null]) {
+          for (const value of ['', '  ', [], 'x', 0, false, ['x'], null, undefined]) {
             judged += 1;
             if (isStoredAsNull('f', value, schema) !== (blankStorageForm(value, reach) === null)) {
               differing.push(JSON.stringify({ type, flag, indexes, value }));
@@ -61,6 +61,18 @@ describe('a default that asks whether another field is empty', () => {
     expect(answers({ end_date: '2026-12-31' })).toMatchObject({ days: 0 });
     expect(answers({ end_date: '' })).toMatchObject({ days: 30 });
     expect(answers({ start_time: '' })).toMatchObject({ slot: 'at 09:00' });
+  });
+
+  it('reads a field nobody touched as the missing key the insert gets, not as null', () => {
+    const asking = (source: string) => ({
+      name: 'plan',
+      fields: { end_date: { type: 'date' }, days: { type: 'number', defaultValue: cel(source) } },
+    });
+    const has = asking('has(record.end_date) ? 0 : 30');
+    expect(resolveCreateDefaults(has, { end_date: undefined }, {})).toEqual({ days: 30 });
+    expect(resolveCreateDefaults(has, { end_date: null }, {})).toEqual({ days: 0 });
+    // A plain read of a missing key faults on the server, which then stores nothing.
+    expect(resolveCreateDefaults(asking('record.end_date == null ? 30 : 0'), { end_date: undefined }, {})).toEqual({});
   });
 
   it('keeps a cleared text as the empty text the insert stores', () => {

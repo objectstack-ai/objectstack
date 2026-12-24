@@ -37,6 +37,15 @@ const INPUT: RowDefaultsInput = {
 const settle = (row: Record<string, any>, input = INPUT) => settleRows([row], input)[0];
 const added = () => settle({ name: null, days: 7, start: null, due: null, ref: null, [UNTOUCHED_NEW_ROW]: true });
 
+describe('a line whose id has just arrived', () => {
+  it('counts for what it stores, also once its one typed cell is cleared', () => {
+    const line = settle({ name: 'Bolts', days: null, start: null });
+    const onlyFilled = { ...line, name: '' };
+    expect(isBlankRow(onlyFilled, 'quote')).toBe(true);
+    expect(isBlankRow({ ...onlyFilled, id: 'l1' }, 'quote')).toBe(false);
+  });
+});
+
 describe('settleRows', () => {
   it('fills the drawn cells, a chain included, and nothing the form cannot know', () => {
     expect(added()).toEqual(expect.objectContaining({ start: '2026-12-24', due: '2026-12-31', ref: null }));

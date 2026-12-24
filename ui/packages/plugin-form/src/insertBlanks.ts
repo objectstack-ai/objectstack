@@ -63,9 +63,13 @@ function hasUniqueConstraint(name: string, field: BlankableField, indexes: unkno
   );
 }
 
-/** Does an insert store `value`, a blank or not, as `null` in this field? */
+/**
+ * Does an insert store `value`, a blank or not, as `null` in this field? Not
+ * `undefined`: such a key never reaches the insert, which is another answer to
+ * `has()` than `null` is.
+ */
 export function isStoredAsNull(name: string, value: unknown, schema: BlankableSchema): boolean {
-  if (value === null || value === undefined) return true;
+  if (value === null) return true;
   const emptyList = Array.isArray(value) && value.length === 0;
   if (!emptyList && !(typeof value === 'string' && value.trim() === '')) return false;
   const field = schema.fields?.[name] as BlankableField | undefined;

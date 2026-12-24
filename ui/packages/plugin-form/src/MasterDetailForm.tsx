@@ -74,7 +74,7 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
-import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
+import { editorAnswersFor, rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
@@ -2309,11 +2309,11 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         columns: [],
         canCreate: fieldWriteGate(perms, config?.childObject ?? '', 'create'),
       };
-      // The editor's own question and layout: what it does not hand back for
-      // any other field says nothing about that field.
-      const editorMayWrite = fieldWriteGate(perms, config?.childObject ?? '', 'edit');
-      const editorFields = config?.formFields?.length ? new Set<unknown>(config.formFields) : null;
-      const editorAnswers = (name: string) => (editorFields?.has(name) ?? true) && (editorMayWrite?.(name) ?? true);
+      const editorAnswers = editorAnswersFor(
+        defaultsInput.childSchema,
+        config?.formFields,
+        fieldWriteGate(perms, config?.childObject ?? '', 'edit'),
+      );
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {

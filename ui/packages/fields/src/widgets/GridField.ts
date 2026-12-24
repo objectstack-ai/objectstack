@@ -486,12 +486,14 @@ const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
  * still on its defaults ({@link isUntouchedNewRow}), and for one whose every
  * cell is blank, once the ids, the parent reference (`relationshipField`), the
  * host-filled cells ({@link hostFilledCells}) and the noted computed columns
- * ({@link COMPUTED_CELLS}) are set aside.
+ * ({@link COMPUTED_CELLS}) are set aside. A stored line (one with an id) sets
+ * no cell aside: its values are the record's, whoever filled them first.
  */
 export function holdsNoInput(row: unknown, relationshipField?: string): boolean {
   if (row == null || typeof row !== 'object' || isUntouchedNewRow(row)) return true;
-  const hostFilled = hostFilledCells(row);
-  const computed = (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
+  const stored = Object.entries(row).some(([name, value]) => ROW_ID_KEYS.has(name) && value != null && value !== '');
+  const hostFilled = stored ? {} : hostFilledCells(row);
+  const computed = stored ? [] : (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
   return Object.entries(row).every(
     ([name, value]) =>
       name === relationshipField || ROW_ID_KEYS.has(name) || name in hostFilled || computed.includes(name) ||
