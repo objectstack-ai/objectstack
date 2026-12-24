@@ -5,7 +5,7 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { drillSplitSegment, type DatasetDrillAnswer } from './splitChartDrill';
+import { drillDatasetMark, type DatasetDrillAnswer } from './splitChartDrill';
 import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
@@ -575,9 +575,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
-  // The filter of a clicked segment of a split dataset chart, and the parts of
-  // the dataset answer it is written from (`splitChartDrill.ts`).
-  const [splitFilter, setSplitFilter] = useState<Record<string, unknown> | undefined>(undefined);
+  // The filter of a clicked mark of a dataset chart, and the parts of the
+  // dataset answer it is written from (`splitChartDrill.ts`).
+  const [datasetDrillFilter, setDatasetDrillFilter] = useState<Record<string, unknown> | undefined>(undefined);
   const [datasetDrill, setDatasetDrill] = useState<DatasetDrillAnswer | undefined>(undefined);
   // P3: semantic per-category colors. The category dimension is usually a
   // select field whose options carry colors (e.g. project health
@@ -904,7 +904,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
                   setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
-                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges });
+                  setDatasetDrill({ dimensionFields: res?.dimensionFields, drillRanges: res?.drillRanges, drillScopes: res?.drillScopes });
                   setDatasetFields(Array.isArray(res?.fields) ? res.fields : null);
                   setDatasetObject(typeof res?.object === 'string' && res.object ? res.object : undefined);
               }
@@ -1267,7 +1267,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
         ok: true,
         filter: composeDrillFilter(
           schema.filter,
-          splitFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
+          datasetDrillFilter ?? computeDrillFilter(drillDown, drillEvent, { groupByField }),
         ),
       };
     } catch (error) {
@@ -1275,7 +1275,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return { ok: false, refusal: error };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drillEvent, splitFilter, drillDown, groupByField, filterKey]);
+  }, [drillEvent, datasetDrillFilter, drillDown, groupByField, filterKey]);
   const drillFilter = drillComposition?.ok ? drillComposition.filter : undefined;
   const drillRefused = drillComposition?.ok === false;
   // Keyed on the MESSAGE, a primitive: one warning per refused declaration,
@@ -1712,8 +1712,10 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const internalChartClick = isDrillEnabled(drillDown)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
-        if (splitByDimension) {
-          drillSplitSegment(
+        // A chart with one grouping resolves its click only for the filter it
+        // derives; an authored `drillDown.filter` reads the event below.
+        if (splitByDimension || (datasetChart && !drillDown?.filter)) {
+          drillDatasetMark(
             ev,
             {
               rows: datasetRows,
@@ -1726,7 +1728,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
             { objectName: schema.objectName, authoredFilter: drillDown?.filter, dataSource },
           ).then((drill) => {
             if (!drill) return;
-            setSplitFilter(drill.filter);
+            setDatasetDrillFilter(drill.filter);
             setDrillEvent(drill.event);
           });
           return;
@@ -1736,7 +1738,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
           : labelCategory != null && rawByLabel.has(String(labelCategory))
             ? rawByLabel.get(String(labelCategory))
             : labelCategory;
-        setSplitFilter(undefined);
+        setDatasetDrillFilter(undefined);
         setDrillEvent({
           ...ev,
           // Use the raw value for filter matching; expose label separately for the title.
