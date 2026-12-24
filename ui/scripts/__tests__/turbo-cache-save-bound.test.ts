@@ -75,11 +75,14 @@ const CACHE_JOBS = [DEPS_JOB, ...Object.values(UI_JOBS)];
  *     was "does not rise" (#6577's ruled-out non-fix).
  *   - lint-ui, build-e2e-ui: #25869 row F13, the ceiling comment above lint-ui.
  *   - ui-deps: the derivation on that job.
- *   - live-e2e-ui-first, live-e2e-ui-second: the derivation on that lane, by
- *     the lint-ui rule over its first population, `main`'s push and schedule
- *     runs plus the merge-queue runs (objectstack#27228). They save no cache,
- *     so they are not among `CACHE_JOBS`; the last describe below holds the
- *     rest of that lane.
+ *   - live-e2e-ui-first: the derivation on that lane, by the lint-ui rule over
+ *     its first population, `main`'s push and schedule runs plus the
+ *     merge-queue runs (objectstack#27228).
+ *   - live-e2e-ui-second: lower, so that a stopped first attempt and a hung
+ *     second end inside the 60 minutes the merge queue waits; the arithmetic is
+ *     beside it (objectstack#44409).
+ *     Neither saves a cache, so they are not among `CACHE_JOBS`; the last
+ *     describe below holds the rest of that lane.
  */
 const CEILINGS: Record<string, number> = {
   [DEPS_JOB]: 25,
@@ -87,7 +90,7 @@ const CEILINGS: Record<string, number> = {
   [UI_JOBS.lint]: 40,
   [UI_JOBS.buildE2e]: 35,
   [UI_LIVE_E2E.first]: 45,
-  [UI_LIVE_E2E.second]: 45,
+  [UI_LIVE_E2E.second]: 30,
 };
 
 /** The pinned jobs whose ceiling in `wf` is not the pinned value, as `key: found ≠ pinned`. */
@@ -227,6 +230,11 @@ describe('root ci.yml — the ui jobs\' cache saves are bounded and non-fatal (o
     expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E.first}: 40 ≠ 45`]);
     delete moved.jobs[UI_LIVE_E2E.first]['timeout-minutes'];
     expect(movedCeilings(moved)).toEqual([`${UI_LIVE_E2E.first}: undefined ≠ 45`]);
+    // The second attempt's own ceiling: back at the first one's, which the
+    // merge queue's window does not hold twice.
+    const second = structuredClone(workflow);
+    second.jobs[UI_LIVE_E2E.second]['timeout-minutes'] = 45;
+    expect(movedCeilings(second)).toEqual([`${UI_LIVE_E2E.second}: 45 ≠ 30`]);
     expect(movedCeilings(workflow)).toEqual([]);
   });
 });
@@ -353,9 +361,8 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
   it('skips every later step once the limit ended the build, and retries no spec', () => {
     const later = first.steps.slice(first.steps.indexOf(build) + 1);
     expect(later.length).toBeGreaterThan(5);
-    // The artefact upload runs behind a failure alone, which a stopped first attempt has not.
-    const unguarded = later.filter((s) => !(s.if ?? '').includes(NOT_STOPPED)).map((s) => s.if);
-    expect(unguarded).toEqual(['${{ !cancelled() && failure() }}']);
+    const unguarded = later.filter((s) => !(s.if ?? '').includes(NOT_STOPPED)).map((s) => s.name);
+    expect(unguarded).toEqual([]);
     const specs = later.filter((s) => s.id === 'specs');
     expect(specs.map((s) => s.run)).toEqual([
       'pnpm --dir ui run test:e2e:live:ci --retries 0\necho "passed=true" >> "$GITHUB_OUTPUT"\n',

@@ -10,12 +10,13 @@
  *
  * ## The gap this closes
  *
- * Five of this repo's required contexts are aggregator jobs standing in for a
+ * Six of this repo's required contexts are aggregator jobs standing in for a
  * set of real jobs, each deciding its verdict from what it lists in `needs:`:
  * `test-gate` / `Test Core` and `dogfood-gate` / `Dogfood Regression Gate` in
  * ci.yml, and `typecheck` / `TypeScript Type Check` and, since #22991,
  * `lint` / `Lint & Repo Gates` in lint.yml, and, since #26460, ci.yml's
- * `test-ui-gate` / `Test UI`.
+ * `test-ui-gate` / `Test UI`, and, since #44409, its `live-e2e-ui` /
+ * `Live E2E UI`.
  *
  * Nothing held those rosters to anything. The failure mode is one forgotten
  * line:
@@ -69,7 +70,7 @@
  *
  * Discovery is by declaration, so a NEW aggregator that adds the two keys is
  * covered without editing this file. `REQUIRED_AGGREGATORS` is the floor
- * underneath that: the five jobs that carry a branch-protection-required
+ * underneath that: the six jobs that carry a branch-protection-required
  * context must each be found AND declared, so deleting the declaration to make
  * a red go away is itself red.
  *
@@ -113,6 +114,8 @@ export const REQUIRED_AGGREGATORS = [
   { workflow: 'lint.yml', job: 'lint', context: 'Lint & Repo Gates' },
   // #26460: the `Test UI` aggregate over the `test-ui` shards (16 slots, planned since #31914).
   { workflow: 'ci.yml', job: 'test-ui-gate', context: 'Test UI' },
+  // #44409: the lane's two attempts (a slow machine gets one replacement) under one required name.
+  { workflow: 'ci.yml', job: 'live-e2e-ui', context: 'Live E2E UI' },
 ];
 
 /** A legal GitHub Actions job id. A comma or a stray quote fails here. */
@@ -511,6 +514,13 @@ async function selfTest() {
       to: '    needs: [dogfood, filter, queue-verdict]\n',
     },
     { label: 'test-ui-gate loses its matrix from needs:', file: 'ci.yml', member: 'test-ui', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [filter, test-ui-plan]\n' },
+    {
+      label: 'live-e2e-ui loses its second attempt from needs:',
+      file: 'ci.yml',
+      member: 'live-e2e-ui-second',
+      from: '    needs: [live-e2e-ui-first, live-e2e-ui-second, filter, queue-verdict]\n',
+      to: '    needs: [live-e2e-ui-first, filter, queue-verdict]\n',
+    },
   ];
   for (const scenario of dropped) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));
@@ -541,6 +551,13 @@ async function selfTest() {
       ghost: 'dogfood-ghost',
     },
     { label: 'test-ui-gate needs a job that was deleted', file: 'ci.yml', from: '    needs: [test-ui, filter, test-ui-plan]\n', to: '    needs: [test-ui, filter, test-ui-plan, test-ui-ghost]\n', ghost: 'test-ui-ghost' },
+    {
+      label: 'live-e2e-ui needs a job that was deleted',
+      file: 'ci.yml',
+      from: '    needs: [live-e2e-ui-first, live-e2e-ui-second, filter, queue-verdict]\n',
+      to: '    needs: [live-e2e-ui-first, live-e2e-ui-second, filter, queue-verdict, live-e2e-ui-ghost]\n',
+      ghost: 'live-e2e-ui-ghost',
+    },
   ];
   for (const scenario of phantom) {
     const verdict = fixture(scenario.label, scenario.file, (s) => s.replace(scenario.from, scenario.to));
@@ -589,6 +606,16 @@ async function selfTest() {
       (p) => p.includes("job 'lint'") && p.includes("'Lint & Repo Gates'") && p.includes('declares no') && p.includes('refusing to report a pass'),
     ),
     `deleting the lint aggregate's declaration ⇒ REFUSAL naming the job and its required context -- got ${JSON.stringify(noLintDeclaration.problems)}`,
+  );
+
+  const noLiveDeclaration = fixture('live-e2e-ui loses its roster declaration', 'ci.yml', (s) =>
+    s.replace(new RegExp(`\\n    env:\\n      ${MEMBERS_KEY}: live-e2e-ui-first[^\\n]*\\n      ${NON_MEMBERS_KEY}:[^\\n]*\\n`), '\n'),
+  );
+  assert(
+    noLiveDeclaration.problems.some(
+      (p) => p.includes("job 'live-e2e-ui'") && p.includes("'Live E2E UI'") && p.includes('declares no') && p.includes('refusing to report a pass'),
+    ),
+    `deleting the live e2e aggregate's declaration ⇒ REFUSAL naming the job and its required context -- got ${JSON.stringify(noLiveDeclaration.problems)}`,
   );
 
   // 5b. The aggregator job itself is gone from the workflow.

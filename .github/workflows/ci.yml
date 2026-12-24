@@ -5800,8 +5800,9 @@ jobs:
   # On 2026-12-23 the closure build of a queue run took 38 min 47 s on one
   # machine (5 min 46 s is usual, same cache hits), the job died at its
   # ceiling, and a pull request nothing was wrong with left the queue after
-  # holding it for 45 minutes. GitHub replaces a machine it lost, not a slow
-  # one, and a job cannot move itself. So the lane is three jobs:
+  # holding it for 45 minutes. A job cannot move itself off a slow machine, and
+  # a re-run asked for from outside comes too late: GitHub re-runs a job only
+  # after its run has ended. So the lane is three jobs:
   #
   #   live-e2e-ui-first   the lane. Its build runs under a limit of 15 minutes.
   #                       When that limit, and only that limit, ended the build,
@@ -5890,7 +5891,8 @@ jobs:
   # measured max, not that estimate, is the slowest successful run.
   # The build limit (#44409) does not lower it: the rule reads the slowest
   # SUCCESSFUL run, and that one's 615 s build is inside the limit, so its
-  # 822 s, and 45, stand, for each attempt.
+  # 822 s, and 45, stand, for the first attempt. The second has a ceiling of
+  # its own, derived beside it from the merge queue's window.
   # Re-derive when the job's work changes; ui/scripts/__tests__/
   # turbo-cache-save-bound.test.ts holds the value, the limit and the verdict.
   live-e2e-ui-first:
@@ -6092,7 +6094,7 @@ jobs:
         run: bash ui/e2e/live/ci/stop-backend.sh
 
       - name: Upload failure artefacts
-        if: ${{ !cancelled() && failure() }}
+        if: ${{ !cancelled() && failure() && steps.build.outputs.over_limit != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: ui-live-e2e-failure-artifacts
@@ -6111,7 +6113,27 @@ jobs:
     # expected skip from, as on queue-verdict's two pr-event terms.
     if: ${{ !cancelled() && needs.filter.outputs.ui_tree != 'false' && needs.live-e2e-ui-first.result == 'success' && needs.live-e2e-ui-first.outputs.build_over_limit == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Lower than the first attempt's 45, so that a second attempt that hangs is
+    # a red check INSIDE the 60 minutes the merge queue waits (ruleset 12119582),
+    # not an entry that leaves with nothing to read. The pair on the slow machine
+    # of this card (job 159042993032), from the queue run's start, min:s:
+    #     1:12  until the first attempt starts
+    #     2:34  its steps before the build (3:57 at most in the 40 slowest jobs
+    #           of the population above)
+    #    15:30  the build limit and its --kill-after, 0:02 to end the job
+    #     0:44  the wait for the second machine (run 51484903166)
+    #    30:22  this ceiling, and the 0:22 a job takes to end once stopped there
+    #     0:32  the verdict job, its own wait included
+    #   = 50:56 of 60. 35 would leave 4 minutes, which one wait for a runner
+    #     takes: with the waits of 450 passed queue runs (2026-12-23 and -24)
+    #     put in, 35 fits 349 of them and 30 fits 396. In the hours when
+    #     runners are scarce no ceiling that lets a sound run pass fits.
+    # 30 cuts no sound run: 3:57 before the build, 15:30 of build and 3:07 after
+    # it, the slowest of each seen, are 22:34; the slowest whole run seen since
+    # took 971 s (job 158872512481), and 30 is 1.8 times that.
+    # A first attempt that is not stopped may use its 45 and still be read
+    # inside the window; then no second one starts.
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs: *live-e2e-ui-outputs
