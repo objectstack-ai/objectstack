@@ -1025,9 +1025,10 @@ async function publicAddressOf(
  *   the served-row order at that package's address ({@link servedFormHolding}),
  *   with a body the doors would not answer at the public address that form
  *   opens ({@link publicAddressOf}): no link, no switch on, a link to another
- *   address, an expiry that has passed. Asked at each shipping package's
- *   address. A row behind a declared override there, or bound to a package that
- *   does not ship the form, stands over nothing at it.
+ *   address, an expiry that has passed or is no date, no object, an object the
+ *   posture withholds. Asked at each shipping package's address. A row behind a
+ *   declared override there, or bound to a package that does not ship the form,
+ *   stands over nothing at it.
  *
  * A rule 11 row is held as the withdrawal it amounts to, and a withdrawal
  * closes the name in every package (rule 6's known limit, which fails closed).

@@ -26,4 +26,6 @@ Public form addresses follow one rule (ADR-0159 D6): a stored body of the name t
 
 Both `GET /api/v1/forms/SLUG` and the submission to it then answer `404 FORM_NOT_FOUND`. A withdrawal closes the name in every app: where two apps open one form name at two addresses, a stored form that opens only one of them closes both. A form under another name is a different form and closes nothing. To open the app's form, delete the stored one: `DELETE /api/v1/meta/form/NAME`, with `?package=PACKAGE` where it is bound to a package.
 
+After the upgrade, open each public form address you rely on once. An address that answers `404` is closed by a stored form of the same name: delete that stored form, and the app's form answers again.
+
 The rule is read by the two doors alone, through the protocol's `getMetaItemsPerPackage`: asked for `form` with no `packageId`, it also lists the stored forms that close a name. Asked with a `packageId`, it lists that package's items alone, as before.
