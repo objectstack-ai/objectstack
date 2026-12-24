@@ -1,5 +1,5 @@
 ---
-'@object-ui/app-shell': minor
+'@object-ui/app-shell': patch
 ---
 
 feat(app-shell): an app whose positions nobody holds says so to an administrator, who assigns them there
