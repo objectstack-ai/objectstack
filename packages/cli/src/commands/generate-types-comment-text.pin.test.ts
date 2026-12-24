@@ -3,8 +3,8 @@
 /**
  * `os generate types` writes an object's and a field's label as a block
  * comment. A label is free text, so none of it may end the comment: the
- * emitted file stays the one import and one interface per object, whatever the
- * labels hold.
+ * emitted file keeps its import, its three interfaces per object (the record,
+ * the row and the write) and the map of the objects, whatever the labels hold.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -34,12 +34,14 @@ describe('a label is comment text in the generated types', () => {
     ['comment ends run together', '**//*/*/'],
     ['a line break before a comment end', 'before\n*/ after'],
     ['a trailing asterisk', 'before *'],
-  ])('keeps the file one import and one interface, for a label holding %s', (_label, text) => {
-    expect(shapeOf(typesFor(text, text))).toEqual({
-      errors: [],
-      statements: ['ImportDeclaration', 'InterfaceDeclaration'],
-      members: ['id', 'title'],
-    });
+  ])('keeps every statement and member, for a label holding %s', (_label, text) => {
+    const shape = shapeOf(typesFor(text, text));
+    expect(shape).toEqual(shapeOf(typesFor('Account', 'Title')));
+    expect(shape.errors).toEqual([]);
+    expect(shape.statements).toEqual([
+      'ImportDeclaration', 'InterfaceDeclaration', 'InterfaceDeclaration', 'InterfaceDeclaration', 'ModuleDeclaration',
+    ]);
+    expect(shape.members.slice(0, 2)).toEqual(['id', 'title']);
   });
 
   it('writes an ordinary label as it is', () => {

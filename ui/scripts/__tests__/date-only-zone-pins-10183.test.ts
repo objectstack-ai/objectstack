@@ -152,6 +152,9 @@ const PINS = [
   // objectstack#43017: a date-time filter saved with no zone is shown as the
   // moment the server compares with, in a browser west and east of UTC.
   'packages/plugin-list/src/conditions/__tests__/conditionDates.displayZone-43017.test.ts',
+  // objectstack#44763: the Save conflict dialog names the other save's time in
+  // the display zone, and reads a version with no zone mark as UTC.
+  'packages/plugin-form/src/occSave.displayZone-44763.test.tsx',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */

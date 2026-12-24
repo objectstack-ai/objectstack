@@ -33,6 +33,7 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     'views/metadata-admin/QuickFind.tsx',
     'views/metadata-admin/SchemaForm.tsx',
     'views/metadata-admin/SharingRuleCloneDialog.tsx',
+    'views/metadata-admin/datasource/DatasourceResourcePage.tsx',
     'views/metadata-admin/inspectors/ConditionBuilder.tsx',
     'views/metadata-admin/inspectors/InspectorComboField.tsx',
     'views/metadata-admin/inspectors/ObjectFieldInspector.tsx',
@@ -48,6 +49,21 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     const src = code(file);
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
     expect(src.match(POSITION) ?? []).toEqual([]);
+  });
+
+  // Numbers under each other line up at their last digit in every language: digits run
+  // from left to right in an Arabic page too. Their head stands over them.
+  it('views/metadata-admin/previews/AgentBatchPanel.tsx: every side but the column of numbers', () => {
+    const src = code('views/metadata-admin/previews/AgentBatchPanel.tsx');
+    expect(src).toMatch(/const TH = '[^']*\btext-start\b/);
+    expect(src.match(MARGIN_PADDING_TEXT)).toEqual(['text-right', 'text-right']);
+    expect(src).toContain("cn(TD, wide, 'text-right tabular-nums')");
+  });
+
+  // The canvas places its cards by coordinates from the left. A card itself is a row:
+  // its name stands beside its icon.
+  it('views/metadata-admin/previews/flow-canvas-parts.tsx: the row of a node card', () => {
+    expect(code('views/metadata-admin/previews/flow-canvas-parts.tsx')).toMatch(/'group flex w-full items-center [^']* text-start /);
   });
 
   // The matrix's pinned columns name a side of the scroll pane: `data-scrolled-x`,

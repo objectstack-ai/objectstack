@@ -40,7 +40,7 @@ import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilter
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
 import { foldToolbarConditions, withoutUserFilterDefaults, type ListToolbarFilters } from './listToolbarFilterFold.js';
-import type { ListSortRule, ListUrlState } from './userFilterUrlState.js';
+import type { ListSortRule, ListUrlFieldGate, ListUrlState } from './userFilterUrlState.js';
 import { layKanbanDraft, type KanbanDraft, type ListViewPreference } from './listDraftStore.js';
 
 /** The object a personal view is a row of. */
@@ -143,7 +143,7 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  */
 export function personalViewPanelFilters(
   config: Record<string, unknown> | undefined,
-  acceptField: (field: string) => boolean,
+  acceptField: ListUrlFieldGate,
 ): FilterBuilderRowGroup | undefined {
   const stored = config?.filter;
   if (!Array.isArray(stored) || stored.length === 0) return undefined;
@@ -151,7 +151,7 @@ export function personalViewPanelFilters(
   if (!shown || shown.rules.length === 0) return undefined;
   const conditions: FilterBuilderRowGroup['conditions'] = [];
   for (const [i, rule] of shown.rules.entries()) {
-    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field || !acceptField(rule.field)) return undefined;
+    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field || !acceptField(rule.field, 'filter')) return undefined;
     conditions.push({
       id: `view-${i}`,
       field: rule.field,

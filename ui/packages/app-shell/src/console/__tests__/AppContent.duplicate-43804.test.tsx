@@ -35,7 +35,28 @@ registerAllFields();
 const probe = vi.hoisted(() => ({
   /** What the stand-in record view hands the host. */
   hand: null as null | [string, Record<string, unknown>, any],
+  /** The form's code, held until released: the console shows that it is coming. */
+  formCode: null as null | { held: Promise<void>; released: boolean },
 }));
+
+/** Suspends the record form, children included, while its code is held. */
+function FormCodeHeld() {
+  const code = probe.formCode;
+  if (code && !code.released) throw code.held;
+  return null;
+}
+vi.mock('../../views/lazyFormSurfaces', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../views/lazyFormSurfaces')>();
+  return {
+    ...actual,
+    LazyModalForm: (props: React.ComponentProps<typeof actual.LazyModalForm>) => (
+      <React.Suspense fallback={null}>
+        <FormCodeHeld />
+        <actual.LazyModalForm {...props} />
+      </React.Suspense>
+    ),
+  };
+});
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
@@ -170,16 +191,21 @@ async function duplicateFrom(path: string, objectName: string) {
 
 const RECORD_PATH = '/apps/ops/repair_order/record/r22';
 
-/** The open form, once its fields are drawn. */
+/**
+ * The open form, once its fields are drawn. Its dialog is the one that is not
+ * busy: a slow form first shows the console's loading dialog
+ * (`RecordFormOpening`, `aria-busy`), and the form opens in a dialog of its own.
+ */
 async function openForm() {
-  // Looked up from the page: a form slow to load is announced by a dialog of its own, which the form's replaces.
-  const subject = await screen.findByRole('textbox', { name: /^Subject/ }, { timeout: 5000 });
-  return { dialog: subject.closest('[role="dialog"]') as HTMLElement, subject: subject as HTMLInputElement };
+  const dialog = await screen.findByRole('dialog', { busy: false }, { timeout: 5000 });
+  const subject = await within(dialog).findByRole('textbox', { name: /^Subject/ }, { timeout: 5000 });
+  return { dialog, subject: subject as HTMLInputElement };
 }
 const save = (dialog: HTMLElement) => fireEvent.submit(dialog.querySelector('form') as HTMLFormElement);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  probe.formCode = null;
 });
 afterEach(cleanup);
 
@@ -244,5 +270,31 @@ describe('objectstack#43804: Duplicate opens the ordinary create form, filled', 
       recordFormCreateValues: { name: 'Light is stuck' },
       recordFormDuplicate: NOTICE,
     });
+  });
+});
+
+/**
+ * objectstack#44789 — a slow form first shows the console's loading dialog
+ * (`RecordFormOpening`: busy, named for the wait), and the form then opens in
+ * a dialog of its own. The copy is read from the form's dialog, never from the
+ * one that said it was coming.
+ */
+describe('objectstack#44789: a Duplicate whose form is slow opens the form after the sign that it is coming', () => {
+  it('the busy loading dialog shows first, then the form holds the copy', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    probe.formCode = { held, released: false };
+    await duplicateFrom(RECORD_PATH, 'repair_order');
+    const opening = await screen.findByTestId('record-form-opening', {}, { timeout: 5000 });
+    expect(opening).toHaveAttribute('aria-busy', 'true');
+    expect(within(opening).queryByRole('textbox')).toBeNull();
+    probe.formCode.released = true;
+    release();
+    const { dialog, subject } = await openForm();
+    expect(dialog).not.toBe(opening);
+    expect(within(dialog).getByRole('heading', { name: 'Duplicate Repair order' })).toBeInTheDocument();
+    expect(subject.value).toBe('Light is stuck');
+    await waitFor(() => expect(screen.queryByTestId('record-form-opening')).toBeNull());
+    expect(dataSourceStub.create).not.toHaveBeenCalled();
   });
 });
