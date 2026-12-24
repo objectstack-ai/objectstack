@@ -173,7 +173,8 @@ export function normalizeColumns(
  *     rule is unchanged and still decided this: the key is written because the
  *     consumer reads it, which is the same test that retired it when the
  *     consumer did not exist.
- *   - `options` — RETIRED (see the enrichment pass below).
+ *   - `options` — RETIRED from the draft (see the tombstone below); the emit pass
+ *     alone stamps it, for `data-table`'s sort.
  *   - `type` — not adjudicated here; its VALUE set was settled by `fc62bb490`,
  *     whose fold still stands. It is the one member whose vocabulary differs between
  *     the two types below.
@@ -282,10 +283,14 @@ export interface ObjectGridColumnHolds {
  * THIS seam reads a column-level `options` (`data-table.tsx` has no such
  * read; `renderCellEditor` rebuilds the field from the object schema) — only
  * the refusal's mechanism moves, from freshness to assignability. It is
- * intersected into BOTH the pre-fold draft and the post-fold column, because
- * the retirement belongs to the seam, not to one of its two types; the key
- * cannot land in the DERIVED band (`RetiredListColumnKey`) because `options`
- * is not a `ListColumn` member, which is why this one is hand-written.
+ * intersected into the pre-fold draft; the key cannot land in the DERIVED band
+ * (`RetiredListColumnKey`) because `options` is not a `ListColumn` member,
+ * which is why this one is hand-written.
+ *
+ * It covered the post-fold column too, until objectstack#43735 gave the key a
+ * reader: `data-table` sorts a single-choice column in the order of its
+ * options. The emit pass (`resolveObjectGridPersistedColumns`) is the one
+ * writer, from the object's field, so the draft still refuses the key.
  */
 type ObjectGridRetiredOptionsTombstone = { options?: never };
 
@@ -300,5 +305,4 @@ export type ObjectGridColumnDraft =
 export type ObjectGridColumn =
   TableColumn
   & ObjectGridColumnHolds
-  & ObjectGridRetiredOptionsTombstone
   & { [K in RetiredListColumnKey]?: never };
