@@ -215,4 +215,26 @@ describe('a declared sharing rule grants in an organization created after boot (
     expect(await readAs(ASSIGNEE_B, ORG_B, inB)).toMatchObject({ id: inB });
     expect(await readAs(WATCHER_A, ORG_A, inB)).toBeNull();
   });
+
+  let answered = 0;
+  // [#44539] The platform's own after-write handlers act on the stored row, whatever an app's hook answers.
+  it.each([
+    ['another `id`', 100], ['another `id`', -1_000_000], ['another `id`', 1_000_000],
+    ['`null`', 100], ['`null`', -1_000_000], ['`null`', 1_000_000],
+  ] as const)('grants on the stored record when an app\'s hook answers %s, at priority %s', async (answer, priority) => {
+    const packageId = 'app:answers';
+    ql.registerHook('afterInsert', (c: any) => {
+      c.result = answer === '`null`' ? null : { ...c.result, id: 'task_lateorg_answered' };
+      c.input.id = 'task_lateorg_answered';
+      Object.assign(c.input.data, { id: 'task_lateorg_answered' });
+    }, { object: TASK, priority, packageId });
+    try {
+      const id = `task_lateorg_h${(answered += 1)}`;
+      await createTask(id, ORG_A, CREATOR_A, ASSIGNEE_A);
+      expect(await grantsOn(id)).toEqual([expect.objectContaining({ recipient_id: ASSIGNEE_A, access_level: 'edit', source: 'rule', source_id: RULE })]);
+      expect(await grantsOn('task_lateorg_answered')).toEqual([]);
+    } finally {
+      ql.unregisterHooksByPackage(packageId);
+    }
+  });
 });

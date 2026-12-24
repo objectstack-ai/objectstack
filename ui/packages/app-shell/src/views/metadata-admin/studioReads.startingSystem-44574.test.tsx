@@ -159,8 +159,8 @@ const READS: Array<[string, Read, string, (got: any) => boolean]> = [
   ["an agent's runs", calling(() => fetchAgentRuns('helper')), `${AGENT}/runs`, (result) => !!result],
   ["an agent's background state", calling(() => fetchAgentBackground('helper')), `${AGENT}/background`, (result) => !!result],
   ["an agent's web search", calling(() => fetchAgentWebSearch('helper')), `${AGENT}/web-search`, (result) => !!result],
-  ["an agent's batches", calling(() => fetchAgentBatches('helper')), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
-  ['one batch', calling(() => fetchAgentBatch('helper', 'b1')), `${AGENT}/batches/b1`, (result) => result?.kind === 'ok'],
+  ["an agent's batches", calling(() => fetchAgentBatches({ agentName: 'helper' })), `${AGENT}/batches`, (result) => result?.kind === 'ok'],
+  ['one batch', calling(() => fetchAgentBatch({ agentName: 'helper' }, 'b1')), `${AGENT}/batches/b1`, (result) => result?.kind === 'ok'],
 ];
 
 describe('a read of Studio with a fetch of its own (objectstack#44574)', () => {
@@ -223,9 +223,9 @@ const WRITES: Array<[string, () => Promise<unknown>, string]> = [
   ['open suggested access again', () => reopenSuggestedBinding('s1'), 'POST'],
   ['run an agent', () => runAgent('helper', REQUEST), 'POST'],
   ["change an agent's background", () => updateAgentBackground('helper', {} as never), 'PUT'],
-  ['preview a batch', () => previewAgentBatch('helper', REQUEST), 'POST'],
-  ['start a batch', () => startAgentBatch('helper', REQUEST), 'POST'],
-  ['stop a batch', () => stopAgentBatch('helper', 'b1'), 'POST'],
+  ['preview a batch', () => previewAgentBatch({ agentName: 'helper' }, REQUEST), 'POST'],
+  ['start a batch', () => startAgentBatch({ agentName: 'helper' }, REQUEST), 'POST'],
+  ['stop a batch', () => stopAgentBatch({ agentName: 'helper' }, 'b1'), 'POST'],
   ['draft a remote table', () => generateObjectDraft('erp', 'orders'), 'POST'],
   ['read the remote catalog again', () => refreshCatalog('erp'), 'POST'],
   ['check a datasource', () => validateDatasource('erp'), 'POST'],
@@ -258,7 +258,7 @@ describe('a write beside them (objectstack#44574)', () => {
 
 it('the poll of a running batch: one read waits at a time, and leaving ends the wait', async () => {
   const one = `${AGENT}/batches/b1`;
-  const { result, unmount } = renderHook(() => useAgentBatches('helper'));
+  const { result, unmount } = renderHook(() => useAgentBatches({ agentName: 'helper' }));
   await pass(0);
   expect(result.current.state).toMatchObject({ status: 'ready', current: { id: 'b1' } });
 

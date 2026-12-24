@@ -84,6 +84,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   unregisterNamespace: 'write',
   getNamespaceOwner: 'read',
   getNamespaceOwners: 'read',
+  getNamespaceAddressOwners: 'read',
   defaultRecordPageHoldersOf: 'read',
   securityCatalogNamesHeldBy: 'read',
   callerlessPermissionSetUses: 'read',
