@@ -507,12 +507,16 @@ const AXIS_TICK_STYLE = { fill: 'hsl(var(--muted-foreground))' };
 
 /**
  * Line and gap colours for the marks whose Recharts default is a literal.
- * Undeclared, a grid is stroked `#ccc` and a pie or funnel segment `#fff`,
+ * Undeclared, a grid, a radar's radius line and the mark behind the hovered
+ * category are drawn `#ccc` and a pie or funnel segment is stroked `#fff`,
  * which are the brightest things on a dark theme's card. A segment's stroke
  * reads as the gap between segments, so it is the surface the chart sits on.
  */
 const GRID_STROKE = 'hsl(var(--border))';
 const SEGMENT_GAP_STROKE = 'hsl(var(--card))';
+/** The mark behind the hovered category: a filled band on a bar chart, a line on every other. */
+const HOVER_BAND = { fill: GRID_STROKE };
+const HOVER_LINE = { stroke: GRID_STROKE };
 
 /** The axis tick text's font size: `ChartContainer`'s `text-xs`. */
 const AXIS_TICK_FONT_PX = 12;
@@ -3567,8 +3571,8 @@ function AdvancedChartImplInner({
         <RadarChart key={seriesOrderKey} data={data}>
           <PolarGrid stroke={GRID_STROKE} />
           <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
-          <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
-          <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
+          <PolarRadiusAxis tick={AXIS_TICK_STYLE} axisLine={{ stroke: GRID_STROKE }} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
@@ -3728,7 +3732,7 @@ function AdvancedChartImplInner({
               prop sitting here. Variable-area marks remain possible — they need
               a `dataKey` and a schema key to feed it, which is a new capability
               and its own card, not a prop restored here (objectui#9681). */}
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent />} />
           {/* `nameKey` is REQUIRED here, for a reason unique to scatter
               (objectui#7248). `ChartLegendContent` resolves a label as
               `config[nameKey || item.dataKey || 'value']`, and a `<Scatter>`
@@ -3806,7 +3810,7 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
               itemSorter={LEGEND_IN_DRAWN_ORDER}
@@ -4035,7 +4039,7 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}
