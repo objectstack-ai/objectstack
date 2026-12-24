@@ -248,7 +248,7 @@ describe('#36425 — the New / Edit dialog reads no internal form view', () => {
   it('the real dialog lays out by the field groups, never by the form view\'s sections', async () => {
     probe.realModal = true;
     await openAt('/apps/crm/crm_case?form=new', 'crm_case');
-    const dialog = await screen.findByRole('dialog', undefined, { timeout: 5000 });
+    const dialog = await screen.findByRole('dialog', { busy: false }, { timeout: 5000 });
     await waitFor(() => expect(dialog.textContent).toContain('Basics'), { timeout: 5000 });
     expect(dialog.textContent).toContain('Tracking');
     expect(dialog.textContent).not.toContain('Form main section');
@@ -286,7 +286,7 @@ describe('#37246 — a related New pre-links the parent with its dependsOn value
   async function createFrom(url: string, child: string, relationship: string) {
     probe.realModal = true;
     const schema = await openAt(url, child);
-    const dialog = await screen.findByRole('dialog', undefined, { timeout: 5000 });
+    const dialog = await screen.findByRole('dialog', { busy: false }, { timeout: 5000 });
     await waitFor(() => expect(within(dialog).getByTestId(`lookup-trigger-${relationship}`)).toBeInTheDocument(), { timeout: 5000 });
     expect(within(dialog).queryByTestId('lookup-trigger-gated')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
