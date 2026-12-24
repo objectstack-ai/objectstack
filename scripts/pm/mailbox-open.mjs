@@ -148,8 +148,7 @@
  * query that enumerates open PRs for LANDING appends `LEDGER_EXCLUSION`
  * (exported below for the readers to import, never retyped). Measured
  * 2026-10-23: no script under `scripts/pm/` enumerates open PRs for landing
- * today; `board-snapshot.mjs` counts every open pull for its archive
- * arithmetic, where a mailbox MUST be counted, so it is deliberately not one.
+ * today.
  *
  * ## `--dry-run`
  *
