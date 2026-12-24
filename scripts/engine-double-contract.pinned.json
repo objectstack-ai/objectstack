@@ -622,6 +622,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-undo-saves.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.active-save-namespace-prefix.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5759,6 +5774,11 @@
     {
       "file": "packages/plugins/plugin-sharing/src/recipient-width.test.ts",
       "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/record-depth-legs.test.ts",
+      "verb": "findOne",
       "pinned": 1
     },
     {

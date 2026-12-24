@@ -148,6 +148,40 @@ export interface QuickJSScriptRunnerOptions {
   memoryMb?: number;
 }
 
+/**
+ * The host calls of one run: every deferred promise the VM was handed, kept so
+ * the teardown can free the ones still pending, and what the pump loop sleeps on
+ * while it waits for them.
+ */
+class HostCalls extends Set<QuickJSDeferredPromise> {
+  /** Ends the sleep in progress; `undefined` while the loop is not asleep. */
+  private endSleep: (() => void) | undefined;
+
+  override add(deferred: QuickJSDeferredPromise): this {
+    void deferred.settled.then(() => this.endSleep?.());
+    return super.add(deferred);
+  }
+
+  /**
+   * [#44391] Resolves when a host call settles, or after `ms`, whichever is first.
+   *
+   * A call that settled before the sleep began needs no memory here: settling
+   * queues its VM job, and the loop runs the queued jobs and goes to sleep in
+   * one synchronous stretch, so no call can settle between the two unseen.
+   */
+  sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const wake = (): void => {
+        clearTimeout(timer);
+        this.endSleep = undefined;
+        resolve();
+      };
+      const timer = setTimeout(wake, ms);
+      this.endSleep = wake;
+    });
+  }
+}
+
 export class QuickJSScriptRunner implements ScriptRunner {
   private opts: Required<QuickJSScriptRunnerOptions>;
 
@@ -352,7 +386,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // context is torn down while a deferred is still pending (a timed-out
     // never-settling host call). We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
-    const deferreds = new Set<QuickJSDeferredPromise>();
+    const deferreds = new HostCalls();
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
     // engine refusal leave unchanged ({@link relayedEngineRefusal}). Held, so
@@ -549,6 +583,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // continuation) resets the fast path, so sequential host calls and
       // multi-turn work keep their low latency; only a genuinely idle wait backs
       // off, and by at most IDLE_BACKOFF_CAP_MS.
+      //
+      // [#44391] The host call that settles ends the sleep ({@link HostCalls.sleep}),
+      // so its answer does not wait for the timer: a database call of 2 to 5 ms
+      // used to cost the body the rest of the current sleep as well. The timer
+      // stays: it is what brings a call that never settles back to `budgetError`.
       const FAST_PUMPS = 4;
       const IDLE_BACKOFF_CAP_MS = 8;
       let pumps = 0;
@@ -559,7 +598,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
           await new Promise<void>((resolve) => setImmediate(resolve));
         } else {
           const backoffMs = Math.min(IDLE_BACKOFF_CAP_MS, 1 << Math.min(idle - FAST_PUMPS, 3));
-          await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+          await deferreds.sleep(backoffMs);
         }
 
         sliceStart = Date.now();
@@ -753,7 +792,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     caps: Set<HookBodyCapability>,
     origin: ScriptOrigin,
     txState: TxState,
-    deferreds: Set<QuickJSDeferredPromise>,
+    deferreds: HostCalls,
     crossing: QueryArgumentCrossing,
   ): void {
     setGlobalJson(vm, '__input', ctx.input);
@@ -778,6 +817,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
       const idH = vm.newString(ctx.recordId);
       vm.setProp(ctxObj, 'recordId', idH);
       idH.dispose();
+    }
+    if (typeof ctx.timezone === 'string') {
+      const tzH = vm.newString(ctx.timezone);
+      vm.setProp(ctxObj, 'timezone', tzH);
+      tzH.dispose();
     }
     if (ctx.record !== undefined) {
       setObjectJson(vm, ctxObj, 'record', ctx.record);
@@ -1589,7 +1633,7 @@ function installApiMethod(
   required: HookBodyCapability,
   origin: ScriptOrigin,
   txState: TxState,
-  deferreds: Set<QuickJSDeferredPromise>,
+  deferreds: HostCalls,
   crossing: QueryArgumentCrossing,
 ): void {
   const queryAt = QUERY_ARGUMENT_INDEX.get(method);
@@ -1908,35 +1952,54 @@ function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): un
   return root;
 }
 
-/**
- * Serialise a host value for marshalling into the VM, tolerating shapes that
- * plain `JSON.stringify` chokes on. Only JSON-safe leaves cross the sandbox
- * boundary anyway, so anything unserialisable is dropped rather than fatal:
- *
- * - **Circular references** — a live `setTimeout`/`setInterval` handle (or any
- *   node host object) reachable from `ctx` links back on itself
- *   (`Timeout._idlePrev -> TimersList._idleNext -> …`). Naive `JSON.stringify`
- *   throws `TypeError: Converting circular structure to JSON` and takes the
- *   whole hook down (issue #2674). A `WeakSet` of ancestors on the current path
- *   drops the back-edge instead.
- * - **BigInt** — `JSON.stringify` throws outright; we coerce to a string.
- *
- * The replacer is deliberately conservative: it strips only what would crash
- * the serialiser, leaving legitimate data intact.
- */
 /** A host value already written as JSON on another thread: it enters the VM as that text. */
 export class EncodedJson {
   constructor(readonly json: string) {}
 }
 
+/** An array, or an object with no class of its own: what a record is on every driver this platform ships. */
+function isPlainData(value: object): boolean {
+  if (Array.isArray(value)) return true;
+  const proto = Object.getPrototypeOf(value);
+  // The second half is `Object.prototype`, of this realm or another.
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
+
+/**
+ * Serialise a host value for marshalling into the VM, tolerating shapes that
+ * plain `JSON.stringify` chokes on. Only JSON-safe leaves cross the sandbox
+ * boundary anyway, so anything unserialisable is dropped rather than fatal:
+ *
+ * - **An object that is its own ancestor**: `JSON.stringify` throws
+ *   `TypeError: Converting circular structure to JSON`, which took the whole
+ *   hook down (#2674). The link back is dropped; `path` holds the ancestors.
+ *   An object met twice WITHOUT a cycle is data, and is written in both places:
+ *   rows read with `expand` share one parent object, and each keeps it.
+ * - **A host object linked from other host objects** (a live `setTimeout`
+ *   handle, a socket) is written once, wherever they link to it. Following
+ *   every path instead grows with the square of the links: 80 open requests of
+ *   one HTTP agent came to 14.8 MB, against 0.2 MB. A host object that data
+ *   holds is still written at each place that holds it.
+ * - **BigInt**: `JSON.stringify` throws outright; we coerce to a string.
+ *
+ * Known limit: any class instance found under another class instance is written
+ * once, whether or not it is a live host object. No driver this platform ships
+ * reads a record as a class instance.
+ */
 export function safeJsonStringify(v: unknown): string {
-  const seen = new WeakSet<object>();
+  const path: object[] = [];
+  const hostObjects = new WeakSet<object>();
   const json = JSON.stringify(v ?? null, function (this: unknown, _key, value) {
     if (typeof value === 'bigint') return value.toString();
-    if (typeof value === 'object' && value !== null) {
-      if (seen.has(value)) return undefined; // drop circular back-edge
-      seen.add(value);
+    if (typeof value !== 'object' || value === null) return value;
+    // `this` holds the key being written, so whatever follows it on the path is finished.
+    while (path.length > 0 && path[path.length - 1] !== this) path.pop();
+    if (path.includes(value)) return undefined;
+    if (!isPlainData(value)) {
+      if (hostObjects.has(value) && !path.every(isPlainData)) return undefined;
+      hostObjects.add(value);
     }
+    path.push(value);
     return value;
   });
   // `JSON.stringify` returns `undefined` when the top-level value is itself

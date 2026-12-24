@@ -9,8 +9,8 @@
  * file pins that each door hands it such a context, so that "not judged" is
  * left to a context built in process:
  *
- *  - the doors are read off the two route ledgers, so a new approvals, inbox,
- *    resume or screen route is red here until it has a row;
+ *  - the doors are read off the two route ledgers, so a new approvals, inbox
+ *    or run route is red here until it has a row;
  *  - the approvals and inbox doors are read at the service: every person
  *    context they hand over carries the set;
  *  - the run doors and the MCP tools take the context themselves, so they are
@@ -87,6 +87,8 @@ const everyone = PermissionSetSchema.parse({
   objects: {
     [SHEET]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
     sys_approval_request: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+    // The grant the run reads ask first; who holds it is still judged by their memberships.
+    sys_automation_run: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
   },
 });
 
@@ -127,6 +129,21 @@ const RUN_DOORS: Record<string, (run: string) => string> = {
   'GET /automation/:ns/:name/runs/:runId/screen': (run) => `/automation/omd/${SCREEN}/runs/${run}/screen`,
   'POST /automation/:name/runs/:runId/resume': (run) => `/automation/${SCREEN}/runs/${run}/resume`,
   'POST /automation/:ns/:name/runs/:runId/resume': (run) => `/automation/omd/${SCREEN}/runs/${run}/resume`,
+};
+
+/** The doors that serve a flow's runs, asked for the run list or for one run. */
+const RUN_READ_DOORS: Record<string, (run: string) => string> = {
+  'GET /automation/:name/runs': () => `/automation/${SCREEN}/runs`,
+  'GET /automation/:ns/:name/runs': () => `/automation/omd/${SCREEN}/runs`,
+  'GET /automation/:name/runs/:runId': (run) => `/automation/${SCREEN}/runs/${run}`,
+  'GET /automation/:ns/:name/runs/:runId': (run) => `/automation/omd/${SCREEN}/runs/${run}`,
+};
+/** The doors that end or repair a run: the platform operator's alone, member or not. */
+const RUN_OPERATOR_DOORS: Record<string, (run: string) => string> = {
+  'POST /automation/:name/runs/:runId/cancel': (run) => `/automation/${SCREEN}/runs/${run}/cancel`,
+  'POST /automation/:ns/:name/runs/:runId/cancel': (run) => `/automation/omd/${SCREEN}/runs/${run}/cancel`,
+  'POST /automation/:name/runs/:runId/restore-suspension': (run) => `/automation/${SCREEN}/runs/${run}/restore-suspension`,
+  'POST /automation/:ns/:name/runs/:runId/restore-suspension': (run) => `/automation/omd/${SCREEN}/runs/${run}/restore-suspension`,
 };
 
 /** A caller: the headers of one credential of the one member. */
@@ -308,14 +325,15 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     else process.env.OS_SCIM_ENABLED = priorScim;
   });
 
-  it('the rows below are the ledgers\' own: every approvals, inbox, resume and screen route', () => {
+  it('the rows below are the ledgers\' own: every approvals and inbox route, and every route of a run', () => {
     const rest = REST_ROUTE_LEDGER.filter((row) => row.family === 'approvals' || row.route.endsWith('/:object/:id/page')).map((row) => row.route);
     expect(Object.keys(APPROVALS_DOORS).sort()).toEqual([...rest].sort());
     // A row the ledger records as unserved (`server-only`) answers no caller.
     const inbox = ROUTE_LEDGER.filter((row) => row.domain === '/notifications' && row.disposition === 'sdk' && !OWN_ROWS_DOORS.test(row.route));
     expect(inbox.map((row) => row.route)).toEqual(INBOX_DOORS);
-    const runs = ROUTE_LEDGER.filter((row) => row.domain === '/automation' && /\/runs\/:runId\/(resume|screen)$/.test(row.route));
-    expect(Object.keys(RUN_DOORS).sort()).toEqual(runs.map((row) => row.route).sort());
+    // Every route that names runs, in either ledger, is one of the three kinds.
+    const runs = [...ROUTE_LEDGER, ...REST_ROUTE_LEDGER].map((row) => row.route).filter((route) => /\/automation\/.*\/runs(\/|$)/.test(route));
+    expect(Object.keys({ ...RUN_DOORS, ...RUN_READ_DOORS, ...RUN_OPERATOR_DOORS }).sort()).toEqual(runs.sort());
   });
 
   /** Every approvals and inbox door, asked with `as`: `person` is who they hand over, with the one membership. */
@@ -364,6 +382,14 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
     }
   });
 
+  /** What a run read door serves `as` of `run`: its id where the answer carries it. */
+  const servedRun = async (as: Credential, route: string, run: string): Promise<{ status: number; id: string | null; text: string }> => {
+    const answer = await http(as, 'GET', RUN_READ_DOORS[route](run));
+    const data = answer.body?.data;
+    const own = Array.isArray(data?.runs) ? data.runs.find((row: Row) => row.id === run) : data;
+    return { status: answer.status, id: own?.id ?? null, text: answer.text };
+  };
+
   it('run doors and MCP tools, with every credential: served to a member, refused once the membership has ended', async () => {
     const credentials: Credential[] = [...HTTP_CREDENTIALS, 'agent'];
     const runs = {} as Record<Credential, string>;
@@ -380,6 +406,15 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
         expect((await tool(as, 'resume_run', { runId: await startRun(as), values: { comment: 'go' } })).served, as).toBe(true);
       }
       runs[as] = await startRun(as);
+      if (as === 'agent') continue;
+      for (const route of Object.keys(RUN_READ_DOORS)) {
+        const { status, id, text } = await servedRun(as, route, runs[as]);
+        expect([status, id], `${as} ${route}: ${text}`).toEqual([200, runs[as]]);
+      }
+      for (const [route, path] of Object.entries(RUN_OPERATOR_DOORS)) {
+        const answer = await http(as, 'POST', path(runs[as]));
+        expect([answer.status, answer.body?.error?.code], `${as} ${route}: ${answer.text}`).toEqual([403, 'PERMISSION_DENIED']);
+      }
     }
 
     // They join another organization, so their person and the key of no
@@ -402,6 +437,15 @@ describe('every HTTP and MCP door of approvals, runs and notices judges its call
           expect(answer.status, `${as} ${route}: ${answer.text}`).toBe(403);
           // The key of the organization ended with the membership; every other credential is judged by it.
           expect(answer.body?.error?.code, `${as} ${route}`).toBe(as === 'key of the organization' ? 'API_KEY_REVOKED' : 'PERMISSION_DENIED');
+        }
+        for (const route of Object.keys(RUN_READ_DOORS)) {
+          const { status, id, text } = await servedRun(as, route, runs[as]);
+          expect(id, `${as} ${route}: ${text}`).toBeNull();
+          if (as === 'key of the organization') { expect(status, route).toBe(403); continue; }
+          // The list is served and holds none of the organization's; a run is not found, as an unknown id.
+          expect(status, `${as} ${route}: ${text}`).toBe(route.endsWith('/runs') ? 200 : 404);
+          const unknown = await servedRun(as, route, 'run_unknown');
+          expect(text, `${as} ${route}`).toBe(unknown.text);
         }
       }
       const resumed = await tool(as, 'resume_run', { runId: runs[as], values: { comment: 'go' } });

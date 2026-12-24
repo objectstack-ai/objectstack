@@ -18,7 +18,10 @@
  *  - a permission set of the package is held through its direct grants that
  *    the resolver reads as this package's set (`storedGrantHolders`), and
  *    through every position, of any package, whose definition lists it and
- *    reaches this package's set (`positionsDistributing`);
+ *    reaches this package's set (`positionsDistributing`), and through every
+ *    position the organization adjusted to add it (`positionsAddingSet`,
+ *    objectstack#44017: the served `_adjustment.addedSets`, which the
+ *    position's own definition does not list);
  *  - a set the `everyone` anchor lists is held by every signed-in member: that
  *    is said, not counted;
  *  - a read longer than one page is said as a lower bound.
@@ -31,6 +34,7 @@ import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
 import { positionsDistributing } from './AssignedUsersSection.js';
 import { holderPackageOf, holdersOfName, storedGrantHolders, type PermissionSetHolding } from './permission-set-holder.js';
 import { isGrantActive } from '../managedEnvironmentUsers.js';
+import { adjustmentOf } from '../setup/positions/positionsModel.js';
 
 export interface PackageAccessContents {
   positions: Array<{ name: string; label: string }>;
@@ -115,6 +119,27 @@ async function readUserIds(
 }
 
 /**
+ * objectstack#44017 — the positions the organization adjusted to add
+ * `setName` (the served `_adjustment.addedSets`, ADR-0168 D3.2), read as this
+ * package's set: the added entry names this package, or names none (the
+ * environment's reference) while this package holds the name. Such a position
+ * hands the set to its holders although its own definition does not list it.
+ */
+export function positionsAddingSet(positions: readonly unknown[], setName: string, holding: PermissionSetHolding): string[] {
+  const out: string[] = [];
+  for (const raw of positions) {
+    const p = raw as { name?: unknown } | null;
+    if (typeof p?.name !== 'string' || !p.name) continue;
+    const adjustment = adjustmentOf(raw as Parameters<typeof adjustmentOf>[0]);
+    const added = adjustment?.addedSets.find((a) => a.name === setName);
+    if (!added) continue;
+    if (added.package ? added.package !== holding.packageId : !holding.holders.includes(holding.packageId)) continue;
+    out.push(p.name);
+  }
+  return out;
+}
+
+/**
  * How many people lose the access `packageId` grants when it is disabled
  * (module doc). Rejects when there is no data source or any read is refused.
  */
@@ -141,7 +166,7 @@ export async function readPackageAccessHolderCount(
       const holders = holdersOfName(served, name);
       const holding: PermissionSetHolding = { packageId, holders: holders.length > 0 ? holders : [packageId] };
       holdingOf.set(name, holding);
-      for (const position of positionsDistributing(definitions, name, holding)) {
+      for (const position of [...positionsDistributing(definitions, name, holding), ...positionsAddingSet(definitions, name, holding)]) {
         if (position === 'everyone') everyone = true;
         if (!ANCHOR_POSITIONS.has(position)) positions.add(position);
       }

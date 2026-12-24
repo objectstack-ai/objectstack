@@ -172,6 +172,7 @@ describe('os package export', () => {
       leftOut: [
         { type: 'datasource', count: 1, names: ['crm_dw'], reason: 'connection_details' },
         { type: 'external_catalog', count: 2, reason: 'database_snapshot' },
+        { type: 'dashboard', count: 1, reason: 'not_readable' },
         { type: 'later_type', count: 1, names: ['x'], reason: 'a_later_reason' },
       ],
     };
@@ -184,9 +185,10 @@ describe('os package export', () => {
     const at = (text: string) => lines.findIndex((l) => l.endsWith(text));
     const baseAt = at('Left out of com.acme.crm:');
     expect(baseAt, r.out).toBeGreaterThan(-1);
-    expect(lines.slice(baseAt + 1, baseAt + 5)).toEqual([
+    expect(lines.slice(baseAt + 1, baseAt + 6)).toEqual([
       "1 datasource ('crm_dw'): connection details stay in this environment. Set it up again in the target environment.",
       '2 external catalogs: a copy of what a connected database holds. Read the database again in the target environment.',
+      '1 dashboard: your account may not open this. Export again with an account that may.',
       "1 later type ('x'): reason given by the runtime: a_later_reason.",
       "`providerConfig.headers` of connector 'crm_erp': it may hold credentials. Enter it again in the target environment.",
     ]);

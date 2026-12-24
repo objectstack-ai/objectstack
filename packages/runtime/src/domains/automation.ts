@@ -77,9 +77,10 @@ import {
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and the declared endpoint share (the maintainer's ruling, letters B and A).
 import { flowStartRefusal, systemStartMark } from '../flow-start-admission.js';
-import { flowRunPrincipal } from '../flow-run-principal.js';
+import { flowRunPermissionSetAddresses, flowRunPrincipal } from '../flow-run-principal.js';
 import { DELEGATED_RESUME_DENY_CODE, DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
+import { grantReachesPausedRun, runReadsFor } from '../run-read-organization-scope.js';
 // ADR-0143 D5 · ruling A (record 6548764795) — which credential admitted the
 // caller, read the way the api-action forward table reads it.
 //
@@ -243,6 +244,7 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     if (userIdFromAuth) automationContext.userId = userIdFromAuth;
     if (Array.isArray(ec?.positions) && ec.positions.length) automationContext.positions = ec.positions;
     if (Array.isArray(ec?.permissions) && ec.permissions.length) automationContext.permissions = ec.permissions;
+    Object.assign(automationContext, flowRunPermissionSetAddresses(ec));
     if (ec?.tenantId) automationContext.tenantId = ec.tenantId;
     // [ADR-0093 D8.1, as amended] The caller's membership set, already
     // resolved for this request — forwarded, never re-derived, and forwarded
@@ -1746,6 +1748,7 @@ const RESTORE_REFUSAL_UNKNOWN_STATUS = 500;
  */
 const RUN_CANCEL_UNSUPPORTED_KEY = 'automation_run_cancel_unsupported';
 const RUNS_LIST_UNSUPPORTED_KEY = 'automation_runs_list_unsupported';
+const RUN_READS_WITHIN_UNSUPPORTED_KEY = 'automation_run_reads_within_unsupported';
 const RUN_RESTORE_UNSUPPORTED_KEY = 'automation_run_restore_unsupported';
 
 /**
@@ -1859,6 +1862,11 @@ function restoreRefusalStatus(refusal: unknown): number {
  * grant, is no membership. A caller who is not one gets each door's own refusal
  * and the pause stays parked.
  *
+ * The override half asks one thing more ({@link grantReachesPausedRun}): the
+ * grant is resolved for the active organization, so where the organization wall
+ * stands it reaches that organization's runs alone, as the object read does.
+ * The starter needs the membership and nothing else.
+ *
  * ## The non-denials
  *
  * Everything {@link mayReadRunState} decides: a system context passes, a
@@ -1898,7 +1906,8 @@ async function isRunStarterOrRunStateReader(
     }
 
     // ── Half 2: the operator override, asked as ONE question with #7900 ──────
-    return mayReadRunState(deps, context);
+    // The grant and the run speak of one organization (ADR-0093 D8.1).
+    return (await mayReadRunState(deps, context)) && grantReachesPausedRun(deps, context, automationService, runId);
 }
 
 /**
@@ -4033,9 +4042,12 @@ async function respondToRecordUpdateStarts(
  *                                  `listRunsPage` → 501, ⛔ never a 200. An
  *                                  unknown flow → 404 `RESOURCE_NOT_FOUND`,
  *                                  the trigger door's answer, ⛔ never `[]`
- *                                  ⚑ run-state read — `sys_automation_run` grant (#7900)
- *   GET    /:name/runs/:runId    → getRun
- *                                  ⚑ run-state read — `sys_automation_run` grant (#7900)
+ *                                  ⚑ run-state read — `sys_automation_run` grant (#7900),
+ *                                    then the runs of the caller's organizations
+ *                                    (ADR-0093 D8.1, `run-read-organization-scope.ts`)
+ *   GET    /:name/runs/:runId    → getRun; a run the caller is not served → 404
+ *                                  `RUN_NOT_FOUND`, the answer for an unknown id
+ *                                  ⚑ run-state read — the same two
  *   POST   /:name/runs/:runId/resume → resume a paused run (screen input / ADR-0019;
  *                                  a run that resumed and then failed → 400
  *                                  `FLOW_FAILED` whose details carry the engine's
@@ -4323,8 +4335,12 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
             // [#33386] Else a bare flow name and no slot entries: the bare
             // service, whose bare entries judge the served holders themselves.
         } else if (admission) {
+            const holders = admission.status === 409 ? admission.refusal.candidates.flatMap((c) => (c.kind === 'package' ? [c.packageId] : [])) : [];
+            // [ADR-0093 D8.1] The run read finds the slot by a run its caller
+            // is served, so any other run keeps the answer of an unknown one.
+            const reads = isRunStateRead(parts, m) ? (await runReadsFor(deps, context, automationService)) ?? {} : undefined;
             const byRun = !address.qualifier && admission.status === 409 && parts[1] === 'runs' && parts[2]
-                ? await runSlotView(automationService, parts[0], parts[2], admission.refusal.candidates.flatMap((c) => (c.kind === 'package' ? [c.packageId] : [])))
+                ? await runSlotView(automationService, parts[0], parts[2], holders, reads)
                 : undefined;
             if (!byRun) return { handled: true, response: automationAddressRefusalResponse(deps, admission) };
             automationService = byRun;
@@ -5343,7 +5359,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
         // GET /:name/runs/:runId → getRun
         if (parts[1] === 'runs' && parts[2] && !parts[3] && m === 'GET') {
             if (typeof automationService.getRun === 'function') {
-                const run = await automationService.getRun(parts[2]);
+                // [ADR-0093 D8.1] Who reads a run is a member of its
+                // organization; anyone else is answered as for an unknown id.
+                const run = await (await runReadsFor(deps, context, automationService))?.getRun?.(parts[2]);
                 // [#25820] A run of another flow is not found under this one —
                 // the same owner rule as `runIsOutsideFlow`, read off the run
                 // already in hand: a run naming no flow proves no mismatch.
@@ -5483,7 +5501,15 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                         status: parseEnumParam('status', query.status, ExecutionStatus.options),
                     }
                     : undefined;
-                const { runs, hasMore } = await automationService.listRunsPage(name, options);
+                // [ADR-0093 D8.1] Who reads a flow's runs is a member of their
+                // organization: the caller's own runs fill the window, and
+                // `hasMore` speaks of those. A service that cannot narrow its
+                // reads is told so, as one without `listRunsPage` is below.
+                const reads = await runReadsFor(deps, context, automationService);
+                if (typeof reads?.listRunsPage !== 'function') {
+                    return catalogNotImplemented(deps, context, RUN_READS_WITHIN_UNSUPPORTED_KEY);
+                }
+                const { runs, hasMore } = await reads.listRunsPage(name, options);
                 return { handled: true, response: deps.success({ runs, hasMore }) };
             }
             // [#19543] A service that does not implement `listRunsPage` is told

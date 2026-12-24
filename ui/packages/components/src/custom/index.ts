@@ -10,6 +10,7 @@ export * from './config-panel-renderer';
 export * from './date-picker';
 export * from './empty';
 export * from './field';
+export { FocusedDrawerContent } from './focused-drawer-content';
 export * from './currency-code-picker';
 export {
   normalizeFilterBuilderOperator,

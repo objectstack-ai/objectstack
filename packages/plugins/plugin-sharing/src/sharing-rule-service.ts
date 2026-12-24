@@ -48,6 +48,7 @@ import { isOneRowAt, rowsByGrant } from './share-grant-row.js';
 import {
   parseCriteria,
   isMatchAllCriteria,
+  criteriaReadsADay,
   MATCH_ALL_CRITERIA_MESSAGE,
   SharingRuleObjectNotEnforcedError,
 } from './rule-criteria.js';
@@ -1531,6 +1532,12 @@ export class SharingRuleService implements ISharingRuleService {
    * of rows, never with organizations, and one organization's failure kept
    * inside it. `null` when that pass does not apply, and the caller runs one
    * pass per projection.
+   *
+   * [ADR-0053 D-D1 items 11-18] A criteria that names a day runs the same pass
+   * once per organization, read inside that organization: a day is the day of
+   * the record's own organization, and one read has one zone. The write hooks
+   * judge a record the same way, so a save and a pass agree. One organization's
+   * failure still stays in it: the rest run, then the first error is rethrown.
    */
   private async reconcileAcrossOrganizations(
     projections: SharingRuleRow[],
@@ -1538,9 +1545,13 @@ export class SharingRuleService implements ISharingRuleService {
     half: DeclaredRuleReconcileHalf = 'both',
     onFailedLedgerRead?: FailedLedgerReadAnswer,
   ): Promise<DeclaredRulePassResult | null> {
+    if (projections.length > 1 && criteriaReadsADay(projections[0].criteria)) {
+      return this.reconcileEachOrganization(projections, shouldStop, half, onFailedLedgerRead);
+    }
+    const context = (criteriaReadsADay(projections[0].criteria) && this.criteriaContext(projections[0])) || SYSTEM_CTX;
     const pass = await reconcileDeclaredRuleAcrossOrganizations({
-      find: (object, options) => this.engine.find(object, { ...options, context: SYSTEM_CTX }),
-      count: this.keysetCount(SYSTEM_CTX),
+      find: (object, options) => this.engine.find(object, { ...options, context }),
+      count: this.keysetCount(context),
       getSchema: typeof this.engine.getSchema === 'function' ? (object) => this.engine.getSchema!(object) : undefined,
       isInert: (rule) => this.isInertMatchAll(rule),
       recipientsOnRow: (rule, row) => this.recipientsNamedOnRecord(rule, row),
@@ -1558,6 +1569,43 @@ export class SharingRuleService implements ISharingRuleService {
       ...this.withInternalHalfNote(projections[0], { ruleId: projections[0].id, ...counts }, skipped),
       changedDuringPass,
     };
+  }
+
+  /** {@link reconcileAcrossOrganizations}, one organization at a time, its counts summed. */
+  private async reconcileEachOrganization(
+    projections: SharingRuleRow[],
+    shouldStop: (() => boolean) | undefined,
+    half: DeclaredRuleReconcileHalf,
+    onFailedLedgerRead: FailedLedgerReadAnswer | undefined,
+  ): Promise<DeclaredRulePassResult | null> {
+    let total: DeclaredRulePassResult | null = null;
+    let failure: { error: unknown } | undefined;
+    for (const projection of projections) {
+      let pass: DeclaredRulePassResult | null;
+      try {
+        pass = await this.reconcileAcrossOrganizations([projection], shouldStop, half, onFailedLedgerRead);
+      } catch (error) {
+        if (error instanceof DeclaredRuleReconcileStopped) throw error;
+        failure ??= { error };
+        continue;
+      }
+      // Whether the pass applies is a fact of the rule's object, so the first answer is every answer.
+      if (!pass) return null;
+      if (!total) {
+        total = { ...pass };
+        continue;
+      }
+      total.matchedRecords += pass.matchedRecords;
+      total.expandedUsers += pass.expandedUsers;
+      total.grantsCreated += pass.grantsCreated;
+      total.grantsUpdated += pass.grantsUpdated;
+      total.grantsRevoked += pass.grantsRevoked;
+      total.grantsRefused += pass.grantsRefused;
+      total.changedDuringPass += pass.changedDuringPass;
+      if (pass.note) total.note = pass.note;
+    }
+    if (failure) throw failure.error;
+    return total;
   }
 
   /**
