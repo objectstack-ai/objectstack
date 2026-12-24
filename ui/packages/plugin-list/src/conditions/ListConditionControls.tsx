@@ -466,6 +466,16 @@ export function withRelatedConditionFields<T extends ConditionField>(
   ];
 }
 
+/**
+ * The fields the advanced panel lists, which has no mark for one that is only
+ * named: such a field stands there while a condition of `group` is on it, so
+ * its row reads and can be changed or removed.
+ */
+export function advancedFilterFields<T extends ConditionField>(fields: ReadonlyArray<T>, group: FilterBuilderRowGroup): T[] {
+  const held = new Set((group.conditions ?? []).map((c) => c.field));
+  return fields.filter((f) => !f.disabled || held.has(f.value));
+}
+
 /** Whether the filter panel's field list offers `name`, a related field's path included, for a new condition. */
 export function filterPanelOffers(fields: ReadonlyArray<ConditionField>, name: string): boolean {
   return fields.some((f) => f.value === name && !f.disabled && !f.related)

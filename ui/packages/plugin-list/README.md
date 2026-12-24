@@ -397,9 +397,12 @@ The filter panel offers the fields View settings → Add column offers for a
 lookup, by the same rule: one hop over a lookup that holds one record, and only
 fields the reader may read. It leaves out two kinds the server does not filter
 by: a formula field, and every field of an object whose `enable` closes its
-list. The row the panel edits, and `onFilterChange` hands
-over, names the field by its path: `{ field: 'account.industry', operator: 'in',
-value: ['technology'] }`. The query sends the nested form the server reads,
+list. A formula field of the list's own object is left out as well; a condition
+already held on one keeps its chip and can be removed.
+
+The row the panel edits, and `onFilterChange` hands over, names the field by its
+path: `{ field: 'account.industry', operator: 'in', value: ['technology'] }`.
+The query sends the nested form the server reads,
 `['account', '=', { industry: { $in: ['technology'] } }]`; a dotted name on the
 wire is refused. A view's own filter is read in either spelling and shown in the
 same words.

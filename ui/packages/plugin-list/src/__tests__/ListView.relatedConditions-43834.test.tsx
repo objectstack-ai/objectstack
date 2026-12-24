@@ -143,6 +143,54 @@ describe('filtering by a field of the related record', () => {
     expect(JSON.stringify(sent().at(-1))).toMatch(/score.*rating/);
   });
 
+  describe('a computed field of the list\'s own object', () => {
+    const deal = DEFS.deal as { fields: Record<string, unknown> };
+    const defOf = async (name: string) => (name === 'deal' ? { ...deal, fields: { margin: { type: 'formula', label: 'Margin' }, ...deal.fields, lines: { type: 'summary', label: 'Lines' } } } : DEFS[name]);
+    const COLUMNS = ['margin', 'name', 'account'];
+    /** The fields the open panel lists, the page's own chips and headers left out. */
+    const listed = async () => {
+      const panel = await screen.findByTestId('filter-panel-fields');
+      return ['Margin', 'Deal', 'Account', 'Lines'].filter((name) => within(panel).queryByRole('button', { name }));
+    };
+
+    it('is not offered, whichever column it is; one with a stored value is', async () => {
+      mount({ columns: COLUMNS, defOf });
+      await openFilterFields();
+      expect(await listed()).toEqual(['Deal', 'Account', 'Lines']);
+    });
+
+    it('keeps a condition held on it: a chip that opens and can be removed', async () => {
+      const { sent, stored } = mount({ columns: COLUMNS, defOf, rows: [row('margin', 'greater_than', 3)] });
+      const chip = await screen.findByTestId('filter-chip-margin');
+      expect(chip).toHaveTextContent('Margin');
+      await waitFor(() => expect(JSON.stringify(sent().at(-1))).toContain('margin'));
+      await openFilterFields();
+      expect(await listed()).toEqual(['Deal', 'Account', 'Lines']);
+      fireEvent.click(screen.getByTestId('filter-chip-open-margin'));
+      expect(await screen.findByTestId('condition-panel-r-margin-values')).toHaveTextContent('Margin');
+      fireEvent.click(screen.getByTestId('filter-chip-remove-margin'));
+      await waitFor(() => expect(stored.mock.calls.at(-1)![0].conditions).toEqual([]));
+      expect(screen.queryByTestId('filter-chip-margin')).toBeNull();
+    });
+
+    it('is named, by its label, in the view\'s own chip', async () => {
+      mount({ columns: COLUMNS, defOf, filter: [{ field: 'margin', operator: 'greater_than', value: 3 }] });
+      await waitFor(() => expect(screen.getByTestId('view-condition-chip')).toHaveTextContent('Margin'));
+    });
+
+    it('does not start a condition of the advanced panel, which shows one held on it', async () => {
+      const fieldsOf = () => within(screen.getByTestId('condition-panel-advanced-advanced')).getAllByRole('combobox')
+        .map((el) => el.textContent).filter((text) => text === 'Margin' || text === 'Deal');
+      mount({ columns: COLUMNS, defOf, logic: 'or', rows: [row('margin', 'greater_than', 3), row('name', 'contains', 'a')] });
+      await screen.findByText('Shelves');
+      fireEvent.click(screen.getByTestId('filter-chip-open-advanced'));
+      await screen.findByTestId('condition-panel-advanced-advanced');
+      expect(fieldsOf()).toEqual(['Margin', 'Deal']);
+      fireEvent.click(within(screen.getByTestId('condition-panel-advanced-advanced')).getByRole('button', { name: /add filter/i }));
+      await waitFor(() => expect(fieldsOf()).toEqual(['Margin', 'Deal', 'Deal']));
+    });
+  });
+
   it('does not offer a field that is only held by the view\'s own filter', async () => {
     mount({ filter: [{ field: 'account.id', operator: 'equals', value: 'a1' }] });
     expect(await openAccountFields()).toEqual(['Name', 'Industry', 'Tags', 'Rating']);
@@ -277,7 +325,7 @@ describe('a condition whose related field is gone', () => {
 });
 
 describe('「Filter by this column」 in the column menu', () => {
-  /** `vendor` is closed to the data API, `score` is computed on read, and no column reaches `plant`. */
+  /** `vendor` is closed to the data API, `score` and `margin` are computed on read, and no column reaches `plant`. */
   const deal = DEFS.deal as { fields: Record<string, unknown> };
   const account = DEFS.account as { fields: Record<string, unknown> };
   const defsWith = (dealFields: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -288,6 +336,7 @@ describe('「Filter by this column」 in the column menu', () => {
         vendor: { type: 'lookup', label: 'Vendor', reference: 'vendor' },
         plant: { type: 'lookup', label: 'Plant', reference: 'plant' },
         site: { type: 'address', label: 'Site' },
+        margin: { type: 'formula', label: 'Margin' },
         ...dealFields,
       },
     },
@@ -296,7 +345,7 @@ describe('「Filter by this column」 in the column menu', () => {
     plant: { ...account, name: 'plant' },
   });
   const perms = member({ objects: { deal: READ, account: READ, vendor: READ, plant: READ } });
-  const COLUMNS = ['name', 'account', 'site', 'account.industry', 'account.score', 'vendor.rating'];
+  const COLUMNS = ['name', 'account', 'site', 'account.industry', 'account.score', 'vendor.rating', 'margin'];
   const mountColumns = (over: Parameters<typeof mount>[0] = {}, dealFields?: Record<string, unknown>) =>
     mount({ perms, columns: COLUMNS, defOf: async (name) => defsWith(dealFields)[name], ...over });
 
@@ -361,6 +410,8 @@ describe('「Filter by this column」 in the column menu', () => {
   it.each([
     ['a formula field of the related record', 'account.score', {}],
     ['a formula field a condition is held on', 'account.score', { rows: [row('account.score', 'gt', 3)] }],
+    ['a formula field of the list\'s own object', 'margin', {}],
+    ['a formula field of its own a condition is held on', 'margin', { rows: [row('margin', 'greater_than', 3)] }],
     ['a field of an object the data API does not list', 'vendor.rating', {}],
     ['a list without a filter', 'account.industry', { view: { userActions: { filter: false } } }],
     ['a list without a filter, on a column of its own', 'name', { view: { userActions: { filter: false } } }],

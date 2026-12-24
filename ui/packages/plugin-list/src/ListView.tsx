@@ -47,6 +47,7 @@ import { useUserFilterCounts } from './userFilterCounts';
 import {
   ConditionChipRow,
   SortPanel,
+  advancedFilterFields,
   filterPanelOffers,
   useRelatedConditions,
   withRelatedConditionFields,
@@ -2389,8 +2390,12 @@ export function conditionCandidatesOf(
  * declared hidden and not draft-only unless a held condition names it; this
  * list's columns first in column order, then the other business fields, then
  * the system fields, then a hidden field kept by a held condition.
+ *
+ * A field computed on read closes the list, marked `disabled`: the server
+ * refuses a condition on it, so no new one is offered, and the mark still names
+ * a condition that is already held on it.
  */
-export function filterConditionFieldsOf<T extends { value: string }>(
+export function filterConditionFieldsOf<T extends { value: string; type: string; disabled?: boolean }>(
   candidates: ReadonlyArray<T>,
   opts: {
     defs: Record<string, { hidden?: unknown; system?: boolean } | undefined> | undefined;
@@ -2405,12 +2410,14 @@ export function filterConditionFieldsOf<T extends { value: string }>(
 ): T[] {
   const { defs, perms, objectName, held, columnOrder, draftOnly } = opts;
   const isHidden = (name: string) => isDeclaredHidden(defs, name);
+  const isComputed = (field: T) => UNMATERIALIZED_FIELD_TYPES.has(field.type);
   const columnRank = new Map<string, number>();
   for (const name of columnOrder) {
     if (name && !columnRank.has(name)) columnRank.set(name, columnRank.size);
   }
   // 0: a column of this view · 1: another business field · 2: a system
-  // field · 3: a hidden field kept only because a held condition names it.
+  // field · 3: a hidden field kept only because a held condition names it ·
+  // 4: a computed field, which no new condition may name.
   const tierOf = (name: string) =>
     isHidden(name) ? 3 : columnRank.has(name) ? 0 : isSystemManagedField(name, defs?.[name]) ? 2 : 1;
   return candidates
@@ -2420,12 +2427,12 @@ export function filterConditionFieldsOf<T extends { value: string }>(
     // data door refuses it), so it is not offered; a held condition naming
     // one keeps its row, so it can be removed.
     .filter((f) => !draftOnly.has(f.value) || held.has(f.value))
-    .map((field, index) => ({ field, index, tier: tierOf(field.value) }))
+    .map((field, index) => ({ field, index, tier: isComputed(field) ? 4 : tierOf(field.value) }))
     .sort((a, b) =>
       a.tier - b.tier ||
       (a.tier === 0 ? columnRank.get(a.field.value)! - columnRank.get(b.field.value)! : a.index - b.index),
     )
-    .map(({ field }) => field);
+    .map(({ field, tier }) => (tier === 4 ? { ...field, disabled: true } : field));
 }
 
 /** A related record's field as the Filter picker lists it: the mapping its own object's fields take. */
@@ -8012,7 +8019,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         <h4 className="font-medium text-sm">{t('list.filterRecords')}</h4>
       </div>
       <FilterBuilder
-        fields={filterFields}
+        fields={advancedFilterFields(filterFields, currentFilters)}
         value={currentFilters}
         extraOperators={LIST_VIEW_EXTRA_OPERATORS}
         onChange={applyPanelFilters}
