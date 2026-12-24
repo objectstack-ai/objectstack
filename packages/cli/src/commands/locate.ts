@@ -17,7 +17,8 @@ export default class Locate extends Command {
   ];
 
   static override args = {
-    log: Args.string({ description: 'Log file to read (standard input when left out)', required: false }),
+    // `ignoreStdin`: oclif would put a piped log itself in the place of the file name.
+    log: Args.string({ description: 'Log file to read (standard input when left out)', required: false, ignoreStdin: true }),
   };
 
   static override flags = {

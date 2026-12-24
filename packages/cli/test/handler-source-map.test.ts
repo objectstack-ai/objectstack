@@ -9,9 +9,10 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import Compile from '../src/commands/compile';
@@ -159,6 +160,23 @@ describe('the place of a failure in a bundled handler', () => {
       '',
     ]);
     expect(code).toBe(0);
+  });
+
+  it('`os locate` reads a piped log when no file is named', async () => {
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const read = fs.readFileSync;
+    // Both readers of standard input: the command, and oclif, which offers it as the missing argument.
+    Object.defineProperty(process, 'stdin', { configurable: true, value: Readable.from([failure]) });
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((file: never, options: never) =>
+      (file === 0 ? failure : read(file, options))) as never);
+    try {
+      const { code, printed } = await run(Locate, ['--artifact', artifact]);
+      expect(printed).toContain('  src/logic/price.ts:6:31\n');
+      expect(code).toBe(0);
+    } finally {
+      spy.mockRestore();
+      Object.defineProperty(process, 'stdin', stdin);
+    }
   });
 
   it('`os locate` says when the build is not the one that ran, and when the log names no body', async () => {
