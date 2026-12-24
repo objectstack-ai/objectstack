@@ -594,6 +594,42 @@ describe('a restored pause keeps the result that was handed to it', () => {
         expect(trail).toEqual(['sign', 'other:[{"signed":"no"},null]']);
     });
 
+    it.each([
+        ['with the last output kept', true],
+        ['with none kept', false],
+    ])('a batch goes on only past an item it could read, whichever read of the resume fails, alone or with all after it: %s', async (_name, kept) => {
+        const find = b.ql.find.bind(b.ql);
+        const codes = new Set<unknown>();
+        // A resume that makes fewer reads than `place` ends the round.
+        for (const onwards of [false, true]) for (let place = 1, reads = place; reads >= place; place++) {
+            const outer = await stranded('batch_signing');
+            if (!kept) {
+                const history = (await rows(a)).find((r) => r.id === `run_${outer}`)!;
+                const { $handedOver: _dropped, ...variables } = JSON.parse(history.variables_json);
+                await a.ql.update(TABLE, { id: history.id, variables_json: JSON.stringify(variables) }, { context: SYSTEM } as never);
+            }
+            expect(await b.engine.restoreConsumedSuspension(outer)).toMatchObject({ restored: true });
+            const parked = (await rows(b)).find((r) => r.id === outer)!;
+
+            reads = 0;
+            const outage = vi.spyOn(b.ql, 'find').mockImplementation(((object: string, ...rest: any[]) =>
+                object === TABLE && (++reads === place || (onwards && reads > place)) ? Promise.reject(new Error('connection lost')) : (find as any)(object, ...rest)) as never);
+            const first = await b.engine.resume(outer, other as never);
+            outage.mockRestore();
+            const at = `read ${place}${onwards ? ' and later' : ''} of ${reads} failed, answered ${first.code ?? first.status}`;
+            if (!first.success) {
+                codes.add(first.code);
+                expect(trail, at).toEqual([]);
+                expect((await rows(b)).find((r) => r.id === outer), at).toEqual(parked);
+            }
+            const last = first.success ? first : await b.engine.resume(outer, other as never);
+            expect(last.success, at).toBe(kept);
+            expect(trail, at).toEqual(kept ? ['after:[{"signed":"yes"},{"signed":"yes"}]'] : []);
+            if (!kept) expect(last.code, at).toBe('RESUME_CHILD_PENDING');
+        }
+        expect([...codes]).toContain('STORE_UNAVAILABLE');
+    });
+
     it.each(['judged', 'batch_signing'])('is no variable of the run, for a step or for a read of the run: %s', async (caller) => {
         const outer = await stranded(caller);
         const seen = async () => JSON.stringify([
