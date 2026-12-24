@@ -264,14 +264,15 @@ export interface AutomationContext {
     /**
      * The IANA time zone whose calendar the run's CEL names days on: `today()`,
      * `daysFromNow()` and `daysAgo()` in a start condition, an edge or decision
-     * condition and a value envelope (ADR-0053 D-D1 item 16). It is the zone the
-     * data engine reads the run's filters in: the setting of the run's
-     * organization, else the deployment's default. Absent is UTC.
+     * condition and a value envelope. It is the zone the data engine reads the
+     * run's filters in: the setting of the run's organization, else the
+     * deployment's default. Absent is UTC.
      *
      * Set by the engine alone, at run setup and again on each resumed segment,
      * so a run parked across a change of the setting reads the new one. The
      * automation plugin bridges the read, and whatever a caller put here is
-     * replaced. Only an engine with no bridge keeps the caller's.
+     * replaced. Only an engine with no bridge keeps the caller's (ADR-0053 D-D1
+     * item 16).
      *
      * Presentation, not authorization: no security middleware keys on it.
      */
