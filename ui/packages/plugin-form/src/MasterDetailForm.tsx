@@ -48,7 +48,7 @@ import { usePermissions } from '@object-ui/permissions';
 import { dataChangeMatches, extractFieldErrors, notifyDataChanged, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
 import { collectionHeading } from './collectionHeading';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
@@ -1255,12 +1255,13 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         relationshipField: entry.config.relationshipField,
         facts: defaultsFacts,
         columns,
+        canCreate: fieldWriteGate(perms, entry.config.childObject, 'create'),
         recompute: (row) =>
           computeRow(columns, row, tenantCurrency, followedColumnCurrencies(entry.parentCurrencyFields, parentRecord, tenantCurrency)),
       });
       if (settled !== rows) settleLines(entry.id, rows, settled);
     }
-  }, [entries, rowState, childSchemas, defaultsFacts, saving, settleLines, tenantCurrency, parentRecord]);
+  }, [entries, rowState, childSchemas, defaultsFacts, perms, saving, settleLines, tenantCurrency, parentRecord]);
 
   // Document totals: Subtotal (Σ line amounts) → Tax (header rate %) → Total.
   // Shown only when the header carries the tax-rate field AND a detail has an
@@ -1282,7 +1283,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // nothing, even when its child has a column named `amount`.
   const subtotal = entries.reduce(
     (acc, e) =>
-      e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField) : acc,
+      e.config.amountField ? acc + sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : acc,
     0,
   );
   const showTaxStack = taxRate !== null && entries.some((e) => !!e.config.amountField);
@@ -2306,18 +2307,24 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         relationshipField: config?.relationshipField,
         facts: defaultsFacts,
         columns: [],
+        canCreate: fieldWriteGate(perms, config?.childObject ?? '', 'create'),
       };
+      // The editor's own question and layout: what it does not hand back for
+      // any other field says nothing about that field.
+      const editorMayWrite = fieldWriteGate(perms, config?.childObject ?? '', 'edit');
+      const editorFields = config?.formFields?.length ? new Set<unknown>(config.formFields) : null;
+      const editorAnswers = (name: string) => (editorFields?.has(name) ?? true) && (editorMayWrite?.(name) ?? true);
       setRowState((prev) => {
         const cur = prev[entryId] ?? { rows: [], original: [] };
         return {
           ...prev,
           // An applied editor is input, so the line loses the untouched mark
           // an Add on its defaults gave it (objectstack#35940).
-          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput) : r)) },
+          [entryId]: { ...cur, rows: cur.rows.map((r, j) => (j === rowIdx ? rowAfterEditor(withoutUntouchedMark(r), values, defaultsInput, editorAnswers) : r)) },
         };
       });
     },
-    [nextEntryStarted, entries, childSchemas, defaultsFacts],
+    [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
   /** List/form mode "Add": append a blank row and open it in the full form. */
@@ -2462,7 +2469,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           );
           return;
         }
-        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField);
+        totals[d.totalField] = sumRows(rowStateRef.current[e.id]?.rows ?? [], d.amountField, d.relationshipField);
       });
       // ⚠️ Read by ENTRY ID. This was
       // `.filter(…).map((d, i) => stateRef.current[i])`, where `i` indexes

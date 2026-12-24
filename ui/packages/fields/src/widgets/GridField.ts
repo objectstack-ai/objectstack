@@ -398,15 +398,14 @@ export function computeRow(columns: GridColumn[], row: Row, tenantCurrency?: str
 /**
  * Sum a numeric column across rows (ignoring blanks/NaN).
  *
- * A line still marked {@link UNTOUCHED_NEW_ROW} (started on its defaults,
- * never edited) is skipped: every host that sets the mark skips that line at
- * save, so counting its default amount would make the footer total disagree
- * with what is written (objectstack#41424).
+ * A line {@link holdsNoInput} is skipped: every host skips that line at save,
+ * so counting an amount it holds by default would make the footer total
+ * disagree with what is written (objectstack#41424, objectstack#44589).
  */
 export function sumColumn(rows: Row[], field: string): number {
   if (!Array.isArray(rows)) return 0;
   return rows.reduce((acc, r) => {
-    if (isUntouchedNewRow(r)) return acc;
+    if (holdsNoInput(r)) return acc;
     const v = Number(r?.[field]);
     return acc + (Number.isFinite(v) ? v : 0);
   }, 0);
@@ -469,6 +468,35 @@ export function hostFilledCells(row: unknown): Record<string, unknown> {
   const cells = row != null && typeof row === 'object' ? (row as Record<symbol, unknown>)[HOST_FILLED_CELLS] : undefined;
   if (!cells || typeof cells !== 'object') return {};
   return Object.fromEntries(Object.entries(cells).filter(([name, value]) => sameValue((row as Row)[name], value)));
+}
+
+/**
+ * objectstack#44589 — the names of a line's computed columns, noted by a host
+ * that fills cells. Such a column is worked out from the others, so what it
+ * holds is never input: over form-filled cells alone it would make a line
+ * nobody wrote count as written. A symbol key, as {@link HOST_FILLED_CELLS} is.
+ */
+export const COMPUTED_CELLS: unique symbol = Symbol.for('@object-ui/fields.computedCells');
+
+const ROW_ID_KEYS: ReadonlySet<string> = new Set(['id', '_id', 'recordId']);
+
+/**
+ * Does this line hold nothing a person gave it? The ONE answer the save (which
+ * writes no such line) and every total over the lines read. True for a line
+ * still on its defaults ({@link isUntouchedNewRow}), and for one whose every
+ * cell is blank, once the ids, the parent reference (`relationshipField`), the
+ * host-filled cells ({@link hostFilledCells}) and the noted computed columns
+ * ({@link COMPUTED_CELLS}) are set aside.
+ */
+export function holdsNoInput(row: unknown, relationshipField?: string): boolean {
+  if (row == null || typeof row !== 'object' || isUntouchedNewRow(row)) return true;
+  const hostFilled = hostFilledCells(row);
+  const computed = (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
+  return Object.entries(row).every(
+    ([name, value]) =>
+      name === relationshipField || ROW_ID_KEYS.has(name) || name in hostFilled || computed.includes(name) ||
+      value === null || value === undefined || value === '',
+  );
 }
 
 type GridFieldWidgetModule = typeof import('./grid-field/GridFieldWidget.js');

@@ -23,7 +23,7 @@
  * stored line (one with an id) is never touched.
  */
 
-import { HOST_FILLED_CELLS, hostFilledCells } from '@object-ui/fields';
+import { COMPUTED_CELLS, HOST_FILLED_CELLS, hostFilledCells } from '@object-ui/fields';
 import {
   expressionDefaultFields,
   resolveCreateDefaults,
@@ -43,8 +43,14 @@ export interface RowDefaultsInput {
   /** The child's reference to the parent, unknown until the parent is saved. */
   readonly relationshipField?: string;
   readonly facts: CreateDefaultsFacts;
-  /** The cells the collection draws: only a drawn cell is filled. */
-  readonly columns: ReadonlyArray<{ readonly name: string }>;
+  /** The collection's columns, those behind the column chooser included: only their cells are filled. */
+  readonly columns: ReadonlyArray<{ readonly name: string; readonly computed?: boolean; readonly expr?: unknown }>;
+  /**
+   * May this person set the field on an insert? The server refuses the whole
+   * save for a key they may not set, whatever its value, so such a cell is left
+   * to the server's own default. Absent: nobody to ask, as on every form.
+   */
+  readonly canCreate?: (fieldName: string) => boolean;
   /** Re-work the line's computed columns after a fill. */
   readonly recompute?: (row: Row) => Row;
 }
@@ -80,23 +86,33 @@ function settleRow(row: Row, names: readonly string[], input: RowDefaultsInput):
   }
   const answers = answersFor(without(row, Object.keys(own)), input);
   const drawn = new Set(input.columns.map((column) => column.name));
+  const computed = input.columns.filter((column) => column.computed && column.expr).map((column) => column.name);
   const next: Row = { ...row };
   const filled: Record<string, unknown> = {};
   let moved = false;
   for (const name of names) {
     if (held.has(name) || !(name in own || drawn.has(name))) continue;
+    if (input.canCreate && !input.canCreate(name)) {
+      if (name in own) {
+        delete next[name];
+        moved = true;
+      }
+      continue;
+    }
     const answer = answers[name] ?? null;
     if (!isEmptyCell(answer)) filled[name] = answer;
     if (isSameStoredValue(row[name] ?? null, answer)) continue;
     next[name] = answer;
     moved = true;
   }
+  const noted = (row as { [COMPUTED_CELLS]?: readonly string[] })[COMPUTED_CELLS] ?? [];
   const sameNotes =
+    (Object.keys(filled).length === 0 || (noted.length === computed.length && computed.every((name) => noted.includes(name)))) &&
     held.size === heldCells(row).length &&
     Object.keys(filled).length === Object.keys(marked).length &&
     Object.keys(filled).every((name) => name in marked && isSameStoredValue(marked[name], filled[name]));
   if (!moved && sameNotes) return row;
-  Object.assign(next, { [HOST_FILLED_CELLS]: filled, [HELD_CELLS]: [...held] });
+  Object.assign(next, { [HOST_FILLED_CELLS]: filled, [HELD_CELLS]: [...held], [COMPUTED_CELLS]: computed });
   return moved && input.recompute ? input.recompute(next) : next;
 }
 
@@ -134,15 +150,25 @@ export function rowForEditor(row: Row, childSchema: CreateDefaultsSchema | null 
  * A line after its full form was applied: `values` over the line. The form
  * leaves an emptied computed default out of `values`, so the line's own cells
  * of that kind go first; and a value that is the default is the form's, as it
- * was in the editor.
+ * was in the editor. `editorAnswers` says which fields the editor draws and
+ * this person may change in it: for any other field, nothing in `values` means
+ * nothing, and the line keeps its cell and whose it is.
  */
-export function rowAfterEditor(row: Row, values: Row, input: RowDefaultsInput): Row {
-  const names = idOf(row) != null ? [] : expressionDefaultFields(input.childSchema);
+export function rowAfterEditor(
+  row: Row,
+  values: Row,
+  input: RowDefaultsInput,
+  editorAnswers: (fieldName: string) => boolean = () => true,
+): Row {
+  const all = idOf(row) != null ? [] : expressionDefaultFields(input.childSchema);
+  const names = all.filter((name) => editorAnswers(name) && (input.canCreate?.(name) ?? true));
   if (names.length === 0) return { ...row, ...values };
+  const kept = (name: string): boolean => !names.includes(name);
+  const own = hostFilledCells(row);
   const next: Row = { ...row, ...Object.fromEntries(names.filter((name) => name in row).map((name) => [name, null])), ...values };
-  const filled: Record<string, unknown> = {};
-  const held: string[] = [];
-  const given = without(next, names);
+  const filled: Record<string, unknown> = Object.fromEntries(Object.entries(own).filter(([name]) => kept(name)));
+  const held: string[] = heldCells(row).filter(kept);
+  const given = without(next, [...names, ...Object.keys(filled)]);
   for (const name of names) {
     const answer = answersFor(given, input)[name];
     if (answer !== undefined && isSameStoredValue(next[name] ?? null, answer)) filled[name] = answer;

@@ -167,17 +167,34 @@ export function useComputedDefaultLedger(): ComputedDefaultLedger {
   return (ref.current ??= new ComputedDefaultLedger());
 }
 
+/** The fields of the edited record that `lookupFilters` read, through `{ $record: 'path' }`. */
+function recordFieldsRead(filters: unknown, out: Set<string> = new Set()): Set<string> {
+  if (typeof filters !== 'object' || filters === null) return out;
+  for (const [key, value] of Object.entries(filters)) {
+    if (key === '$record' && typeof value === 'string') out.add(value.split('.')[0]);
+    else recordFieldsRead(value, out);
+  }
+  return out;
+}
+
 /**
- * The fields a lookup's declared `lookupAutofill` may fill, except one its own
- * `dependsOn` reads: that one scopes its candidates and must stay visible.
+ * The fields a lookup's declared `lookupAutofill` may fill, except one that its
+ * own `dependsOn` or `lookupFilters` read: that one scopes its candidates and
+ * must stay visible.
  */
-export function pickTargetsOf(field: { lookupAutofill?: unknown; dependsOn?: unknown } | null | undefined): string[] {
+export function pickTargetsOf(
+  field: { lookupAutofill?: unknown; dependsOn?: unknown; lookupFilters?: unknown } | null | undefined,
+): string[] {
   const pairs = field?.lookupAutofill;
   if (!Array.isArray(pairs)) return [];
   const parents = JSON.stringify(field?.dependsOn ?? null);
+  const filtersRead = recordFieldsRead(field?.lookupFilters);
   return pairs
     .map((pair) => (pair as { target?: unknown } | null)?.target)
-    .filter((target): target is string => typeof target === 'string' && !parents.includes(JSON.stringify(target)));
+    .filter(
+      (target): target is string =>
+        typeof target === 'string' && !parents.includes(JSON.stringify(target)) && !filtersRead.has(target),
+    );
 }
 
 export interface UseComputedDefaultsArgs {

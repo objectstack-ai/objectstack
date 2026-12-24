@@ -31,6 +31,7 @@
 
 import { evaluateExpressionDefault, isRuntimeDefault } from '@object-ui/core';
 import { isCurrentUserDefaultToken, isRuntimeDefaultToken } from '@objectstack/spec/browser-safe';
+import { isStoredAsNull } from './insertBlanks';
 import { SERVER_OWNED_FIELD_NAMES } from './sanitize';
 import { optionListDefault } from './schemaDefaults';
 
@@ -46,6 +47,8 @@ interface DefaultedField {
 export interface CreateDefaultsSchema {
   name?: string;
   fields?: Record<string, DefaultedField | undefined>;
+  /** Read for the unique constraints that decide a text field's blank. */
+  indexes?: unknown;
 }
 
 /** What the form knows about the insert it is about to ask for. */
@@ -101,6 +104,10 @@ export function resolveCreateDefaults(
     ...(facts.unknownFields ?? []),
   ]);
   for (const name of unknown) delete record[name];
+  // The insert settles its blanks before its defaults run.
+  for (const name of Object.keys(record)) {
+    if (isStoredAsNull(name, record[name], { fields, indexes: objectSchema?.indexes })) record[name] = null;
+  }
   const unknownField = (name: string): boolean =>
     unknown.has(name) || !Object.prototype.hasOwnProperty.call(fields, name);
   const now = facts.now ?? new Date();

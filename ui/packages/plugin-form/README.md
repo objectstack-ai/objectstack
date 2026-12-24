@@ -320,7 +320,9 @@ fields are declared, as they do on the server.
 - A value a lookup's `lookupAutofill` fills wins over the computed default.
 - Showing one does not make the form dirty.
 - The lines of a master-detail form and of a record page's line table follow the
-  same rules. A line that holds nothing but computed defaults is still blank.
+  same rules. A line that holds nothing but computed defaults is still
+  blank, for the save and for the totals, and a field the person may not set is left to
+  the server.
 - One the form cannot work out stays empty with the hint: the expression failed, it
   returns a moment in time (`now()`), or it reads something only the server knows.
 

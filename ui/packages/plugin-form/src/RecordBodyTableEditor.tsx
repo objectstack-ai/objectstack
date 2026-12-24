@@ -49,7 +49,7 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
 import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
@@ -372,10 +372,11 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       relationshipField,
       facts: defaultsFacts,
       columns,
+      canCreate: fieldWriteGate(perms, objectName, 'create'),
       recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
-  }, [rows, derived, childSchema, relationshipField, defaultsFacts, saving, homeCurrency, lineColumnCurrencies]);
+  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
 
   // objectstack#38521 — the record's whole-record hand lock (its object's
   // `uiReadonlyWhen`, from the record context's served definition) covers
