@@ -1309,7 +1309,8 @@ describe('import route — a declared part of a compound field (#20149)', () => 
       }
     }
     expect(await engine.find('contact', { where: {} })).toHaveLength(0);
-    // CONTROL: the same mapping, matched by a field of its own, or inserting.
+    // CONTROL: the same mapping, inserting, or matched by a field of its own.
+    expect((await importContact({ mappingName: 'contact_by_street', writeMode: 'insert', dryRun: true }))._json).toMatchObject({ created: 3, errors: 0 });
     expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ created: 3, errors: 0 });
     expect((await importContact({ mappingName: 'contact_by_street', matchFields: ['id'] }))._json).toMatchObject({ updated: 3, errors: 0 });
   });
