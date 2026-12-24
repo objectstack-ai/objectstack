@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#43598, #43631] What `duplicatePackage` changes in a copied item because the copy
+ * [#43598, #43631, #43947] What `duplicatePackage` changes in a copied item because the copy
  * stands beside its original, and how the answer says so.
  *
  *  - {@link withoutPublicLink} — a public form's address belongs to one form
@@ -14,16 +14,21 @@
  *  - {@link switchedOffWebhook} — a copied webhook names the original's
  *    receiver, so switched on it would send the copy's test records there from
  *    the first save. It arrives switched off, and its author switches it on.
+ *  - {@link switchedOffFlow} — a copied flow that starts by itself, on a record
+ *    or on a schedule, would run beside the original's: on every record of an
+ *    object the copy does not rename, and at every due time. It arrives
+ *    switched off, whatever its steps do, and its author switches it on.
  *  - {@link copiedAppNaming} — a package is named by its app (ADR-0084,
  *    amendment of 2026-11-26, item 2). The one app of a copy takes the name the
  *    caller gave the copy; a copied translation gives up its label for that
  *    app, or it would answer the original's name in that language.
  *
- * {@link besideOriginal} is the one door to the first two. Each answers new
+ * {@link besideOriginal} is the one door to the first three. Each answers new
  * bodies and leaves what it was handed as it was.
  */
 
 import type { DuplicatePackageResponse } from '@objectstack/spec/api';
+import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import { pluralToSingular } from '@objectstack/spec/shared';
 
 /** One entry of the duplicate answer's `notes[]`. */
@@ -42,7 +47,7 @@ interface ChangedCopy { body: Record<string, unknown>; note: DuplicatePackageNot
  * the note that says so; `undefined` when the item is copied as it is.
  */
 export function besideOriginal(item: CopiedItem): ChangedCopy | undefined {
-    return withoutPublicLink(item) ?? switchedOffWebhook(item);
+    return withoutPublicLink(item) ?? switchedOffWebhook(item) ?? switchedOffFlow(item);
 }
 
 /**
@@ -77,8 +82,9 @@ export function withoutPublicLink(item: CopiedItem): ChangedCopy | undefined {
  * Judged on the body alone, where an absent `isActive` is on (the schema's
  * default). A switch of the original in the activation ledger is not read: it
  * is kept under the original's package and switches no other package's webhook
- * (ADR-0150 D4), so the copy's own body decides whether it sends. The note
- * leaves the `url` out, which can carry a token.
+ * (ADR-0150 D4). The copy's own switch in that ledger decides where it holds a
+ * choice, and the copy's body otherwise. The note leaves the `url` out, which
+ * can carry a token.
  */
 export function switchedOffWebhook(item: CopiedItem): ChangedCopy | undefined {
     if (pluralToSingular(item.type) !== 'webhook' || !isRecord(item.body) || item.body.isActive === false) return undefined;
@@ -86,6 +92,33 @@ export function switchedOffWebhook(item: CopiedItem): ChangedCopy | undefined {
     return {
         body: { ...item.body, isActive: false },
         note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'webhook_switched_off' },
+    };
+}
+
+/**
+ * The body of a copied flow switched off, and the note that says so;
+ * `undefined` when the item is no flow, starts only when it is called, or
+ * already says it is off.
+ *
+ * Which flows start by themselves is {@link resolveFlowTriggerKind}'s answer,
+ * the one the engine binds a flow by, so every spelling the engine arms is
+ * covered and none is listed here. Of its kinds only `api` waits for a caller
+ * (an inbound post); a kind added later arrives off. Nothing here reads what
+ * the flow does (ruled on #43947).
+ *
+ * `obsolete` is the off that "New similar" gives its copy and Studio's switch
+ * writes. A `draft` flow is armed like an `active` one, so it is switched off
+ * and noted too; `obsolete` and `invalid` are off already.
+ */
+export function switchedOffFlow(item: CopiedItem): ChangedCopy | undefined {
+    if (pluralToSingular(item.type) !== 'flow' || !isRecord(item.body)) return undefined;
+    if (item.body.status === 'obsolete' || item.body.status === 'invalid') return undefined;
+    const kind = resolveFlowTriggerKind(item.body);
+    if (kind === undefined || kind === 'api') return undefined;
+    const label = item.body.label as DuplicatePackageNote['label'];
+    return {
+        body: { ...item.body, status: 'obsolete' },
+        note: { type: item.type, name: item.name, ...(label ? { label } : {}), code: 'flow_switched_off' },
     };
 }
 
