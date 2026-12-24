@@ -182,6 +182,9 @@ function mount(path: string, activeApp: Record<string, unknown> = CRM) {
 
 /** Sends one message through the pane, and returns the request body that left. */
 async function send(text: string): Promise<Record<string, unknown>> {
+  // On the page, not only rendered: React may drop a render it has not committed
+  // and start again, and a send through the dropped pane reaches nobody.
+  await waitFor(() => expect(document.querySelector('[data-testid="pane"]')).not.toBeNull(), { timeout: 4000 });
   await waitFor(() => expect(state.pane?.onSendMessage).toBeTypeOf('function'), { timeout: 4000 });
   const before = state.sent.length;
   await act(async () => {
