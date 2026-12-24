@@ -122,6 +122,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-hook-condition-stamped-column-null-guard-at-build': ['hooks', 'flows'],
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
+  '19:flow-variable-name-unreadable-refused': ['flows'],
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
   '19:form-required-hidden-by-identity-visible-when': ['forms'],
   '19:form-required-in-gated-section': ['forms'],
@@ -131,6 +132,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:hook-condition-reference-traversal-refused': ['hooks'],
   '19:hook-condition-unbound-root-and-insert-previous-refused': ['hooks'],
   '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
+  '19:hook-read-event-condition-optional-request-member-unguarded-refused': ['hooks'],
   '19:hook-read-event-condition-record-read-refused': ['hooks'],
   '19:incremental-source-delete-policy-stated': ['mappings'],
   '19:inline-grid-total-only-where-declared': ['objects', 'objectExtensions', 'pages'],
@@ -165,6 +167,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:publish-refuses-views-and-dashboards-that-save-and-do-not-work':
     ['views', 'viewItems', 'objects', 'dashboards', 'apps'],
   '19:pull-job-organization-required-under-walled-posture': ['jobs'],
+  '19:pull-writes-its-jobs-organization-only': ['mappings'],
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
@@ -207,6 +210,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:validation-condition-option-label-refused': ['objects', 'objectExtensions'],
   '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
   '19:validation-rule-nullable-reference-hop-refused': ['objects', 'objectExtensions'],
+  '19:validation-rule-nullable-related-field-operand-refused': ['objects', 'objectExtensions'],
   '19:validation-rule-required-when-injected-column-null-guard': ['objects', 'objectExtensions'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
   '19:view-conditional-formatting-option-label-refused': ['views', 'pages'],

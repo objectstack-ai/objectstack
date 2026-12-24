@@ -105,6 +105,10 @@ export const DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW = 100;
  *  seek walk. A page size, ⛔ not a cap: the walk reads every page. */
 const LIST_BY_FLOW_PAGE_SIZE = 500;
 
+/** [#43126] How many ids one statement of {@link ObjectStoreSuspendedRunStore.loadMany}
+ *  names. A chunk size, ⛔ not a cap: every id is asked for. */
+const LOAD_MANY_CHUNK_SIZE = 500;
+
 /** Max deletes one write-time overflow prune may issue — bounds the write
  *  amplification a single `recordTerminal` can incur on a legacy oversized
  *  table (the periodic age sweep handles bulk convergence). */
@@ -162,6 +166,14 @@ function jsonClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/**
+ * Only a paused row is a suspended run: the table's other rows (history, the
+ * marks of ./called-run-mark.ts) carry ids of their own.
+ */
+function isSuspendedRow(row: any): boolean {
+  return (row.status ?? 'paused') === 'paused';
+}
+
 /** Parse a JSON column that may already be an object (some drivers auto-parse). */
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (raw == null || raw === '') return fallback;
@@ -214,6 +226,10 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspen
   async load(runId: string): Promise<SuspendedRun | null> {
     const run = this.runs.get(runId);
     return run ? jsonClone(run) : null;
+  }
+
+  async loadMany(runIds: readonly string[]): Promise<SuspendedRun[]> {
+    return runIds.flatMap((runId) => this.runs.get(runId) ?? []).map(jsonClone);
   }
 
   async delete(runId: string): Promise<void> {
@@ -468,9 +484,19 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
       where: { id: runId }, limit: 1, context: SYSTEM_CTX,
     });
     const row = Array.isArray(rows) ? rows[0] : null;
-    // Only a paused row is a suspended run: the table's other rows (history,
-    // the marks of ./called-run-mark.ts) carry ids of their own.
-    return row && (row.status ?? 'paused') === 'paused' ? this.deserialize(row) : null;
+    return row && isSuspendedRow(row) ? this.deserialize(row) : null;
+  }
+
+  async loadMany(runIds: readonly string[]): Promise<SuspendedRun[]> {
+    const runs: SuspendedRun[] = [];
+    for (let at = 0; at < runIds.length; at += LOAD_MANY_CHUNK_SIZE) {
+      const ids = runIds.slice(at, at + LOAD_MANY_CHUNK_SIZE);
+      const rows = await this.engine.find(TABLE, {
+        where: { id: { $in: ids } }, limit: ids.length, context: SYSTEM_CTX,
+      });
+      for (const row of Array.isArray(rows) ? rows : []) if (isSuspendedRow(row)) runs.push(this.deserialize(row));
+    }
+    return runs;
   }
 
   async delete(runId: string): Promise<void> {
@@ -1124,8 +1150,8 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
     };
   }
 
-  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
-  private serialize(run: SuspendedRun): Record<string, unknown> {
+  /** The organization a paused run's row is stamped with; {@link serialize} writes this very answer. */
+  organizationOf(run: SuspendedRun): string | null {
     const ctx = (run.context ?? {}) as Record<string, unknown>;
     // [cloud#1395] `tenantId` is the ONLY spelling — it is the field
     // `AutomationContext` declares for the triggering identity's organization,
@@ -1162,7 +1188,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
     // subject — fabricating an acting organization stays vetoed, Option C),
     // and an engine double with no `getSchema` all resolve `null` here and
     // keep the acting context's answer.
-    const org = this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record) ?? ctx.tenantId ?? null;
+    return this.recordOrgResolver.organizationOf(String(ctx.object ?? ''), ctx.record)
+      ?? (ctx.tenantId as string | undefined) ?? null;
+  }
+
+  /** Flatten a run into a `sys_automation_run` row (state columns JSON-encoded). */
+  private serialize(run: SuspendedRun): Record<string, unknown> {
+    const ctx = (run.context ?? {}) as Record<string, unknown>;
     // #7533 — the same three trigger columns the terminal path writes. A paused
     // row is a `sys_automation_run` row too, and leaving them null here would
     // make "which runs did this record provoke?" answer for finished runs while
@@ -1172,7 +1204,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
     const rawRecordId = (ctx.record as Record<string, unknown> | undefined)?.id;
     return {
       id: run.runId,
-      organization_id: org,
+      organization_id: this.organizationOf(run),
       flow_name: run.flowName,
       // [ADR-0150 D8 row R8, #31696] The flow's package, beside its name.
       ...(run.flowPackage ? { flow_package: run.flowPackage } : {}),

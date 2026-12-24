@@ -281,6 +281,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-lifecycle.ts',
   'packages/drivers/driver-sql/src/sql-driver-lock-conflict.ts',
   'packages/drivers/driver-sql/src/sql-driver-managed-drift.ts',
+  'packages/drivers/driver-sql/src/sql-driver-option-order.ts',
   'packages/drivers/driver-sql/src/sql-driver-oracle-dialect.ts',
   'packages/drivers/driver-sql/src/sql-driver-oracle-introspection.ts',
   'packages/drivers/driver-sql/src/sql-driver-mssql-coarse-instant.ts',

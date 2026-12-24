@@ -1459,6 +1459,12 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. With an automation service that cannot say a run's organization
+(`suspendedRunOrganization`), only the system and a platform administrator are
+admitted.
+
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
 'sys_automation_run'." — and nothing reaches the engine, so the run stays
@@ -1602,7 +1608,7 @@ action with no `params` is untouched, unless it is a declarative
 - an **object-form** screen (`config.objectName`), whose flat `fields` list is
   empty by construction; the client persists the record through the normal write
   path, which enforces that object's own `required` fields;
-- a **message-only** screen (`waitForInput: true` with no fields);
+- a **message-only** screen (no fields);
 - `signal.output`, which is the node-*output* namespace of the approval-style
   resume envelope rather than the screen's collected-values channel.
 
@@ -1645,8 +1651,10 @@ loop through a screen, a parallel fan-out or a `subflow` drops both. The engine
 never guesses which branch the run will take.
 
 What counts as "another screen": a `screen` node that pauses (it declares
-fields, sets `waitForInput: true`, or names an `objectName`). A field-less
-screen that passes through does not count, and a screen the caller may already
+fields, sets `waitForInput: true`, names an `objectName`, or, on a run a person
+started, has a title or text and no fields; see
+[below](#a-screen-with-only-text-stops-for-the-user)). A field-less screen that
+passes through does not count, and a screen the caller may already
 have answered ([below](#a-screen-the-caller-already-answered-does-not-pause))
 counts as possible, never certain. A screen inside a `subflow` carries only
 `nextScreen`, and only when its own flow shows another screen after it: the
@@ -1654,6 +1662,61 @@ parent may continue with screens of its own.
 
 So a wizard that should read Next, Next, Submit and count "Step N of 3" keeps
 its screens on one straight path, and branches only after its last screen.
+
+### A screen with only text stops for the user
+
+A `screen` with no fields that has a `title` or a `description` stops and waits
+for the user, so a confirmation the author wrote is shown before the flow goes
+on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel saves nothing.
+
+```typescript
+{ id: 'confirm', type: 'screen', config: {
+  title: 'Please confirm',
+  description: '{{ hours }} hours. Save?',
+} }
+```
+
+- **Only on a run a person started.** A run started from the app, through the
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, a
+  call to a declared `type: 'flow'` endpoint (signed-in or guest; the run
+  carries the webhook's `api` event), and a run the system principal starts.
+  A `subflow` or `map` child answers as its parent's run does.
+- **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
+  it on every run, as before. Studio's **Stop for the user to confirm** switch
+  shows what the screen does in its flow: ticked in a flow a person starts,
+  unticked in one a record change, schedule or webhook starts (an endpoint call
+  is not visible there and passes through). Turning it off
+  writes `false`; turning it back on removes the key again. Ticking it where it
+  is unticked writes `true`, and unticking that removes the key again rather
+  than writing `false`. On a screen with fields the switch keeps its old
+  meaning: ticked writes `true`, which stops even when the caller already
+  answered the screen ([below](#a-screen-the-caller-already-answered-does-not-pause)).
+- **Screens with fields are unchanged**, and so is a field-less screen with
+  neither a title nor a text: it has nothing to show and passes through.
+- **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
+  before it says **Next**. On a run where it passes through it is not counted.
+- **A headless caller gets it back.** MCP `run_action` answers with the run
+  paused and the screen, whose `fields` is empty. `resume_run` with
+  `{ "runId": "…", "values": {} }` continues the run, under the same rules as
+  any paused screen (only the user who started it; see
+  [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
+  So an MCP caller is not left with a run it cannot continue. The params of the
+  call never answer such a screen: it has no field to answer.
+- **An endpoint call passes it.** A declared `type: 'flow'` endpoint is an
+  API, so for its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, a text-only screen with `waitForInput` unset passes through. A
+  screen set to stop (`waitForInput: true`, as a confirmation written before
+  this change usually is), a screen with fields the call did not answer, an
+  object form, an approval or a wait still parks the run there, and a guest
+  cannot continue a parked run (the resume door answers it `401`). Studio
+  cannot see which endpoints start a flow, so it draws the switch from the
+  flow's own start.
+
+Before this change, such a screen passed through unless its author set
+`waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
+on a screen that should keep passing through.
 
 ### A screen the caller already answered does not pause
 
@@ -2543,7 +2606,7 @@ variables: [
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Variable name |
+| `name` | `string` | Variable name: letters, digits and `_`, read as `{{ name }}` |
 | `type` | `string` | `'text'`, `'number'`, `'boolean'`, `'object'`, `'list'` |
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
@@ -2557,6 +2620,27 @@ under), a declared `name`, an `assignment` target, a node's `outputVariable` /
 nor have one as any dot-separated part (`cfg.prototype`), judged with
 surrounding whitespace trimmed. Registration refuses such a flow and names each
 key; a name that only contains one of the words (`constructor_name`) is fine.
+
+Name a variable so that a text can read it: letters `A` to `Z`, digits and `_`,
+with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金额`,
+`a b`, `a-b`) is refused by `objectstack validate` and `build`, and by the save
+and the publish, wherever the flow writes it: a declared `name`, an `assignment`
+target, one of the five `…Variable` keys above, or a `screen` field's `name`
+(rule `flow-variable-name-unreadable`). In Studio these boxes take only such
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
+
+A flow published with such a name before the rule keeps loading, running and
+resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
+publishes with a warning for each name the live flow already has; a new one is
+refused. To rename it, change the name where it is bound and every place that
+reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
+functions that read `variables`, the inputs a caller or a `subflow` passes, and
+the outputs they read. A run paused before the rename holds the old name, so let
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value

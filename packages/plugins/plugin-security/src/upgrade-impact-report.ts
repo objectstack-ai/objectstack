@@ -19,12 +19,15 @@
  *
  * **C, the switched types** (flow, action, webhook):
  *
- * 1. **Orphans** — ledger rows whose name no package ships at this boot.
- * 2. **Suspected re-enablements** — a switched-off orphan whose recorded
- *    `package_id` is P, and every name of the same type P now ships that no
- *    ledger row names: a rename makes the item active again by default.
- *    "Suspected", as in the access report: nothing records which name
- *    replaced which.
+ * 1. **Orphans** — ledger rows whose name no package ships at this boot. For a
+ *    flow or an action, one the environment wrote itself keeps the row in use:
+ *    the row switches it off, so the name is no orphan ({@link heldNames}).
+ * 2. **Suspected re-enablements** — a switched-off name that no package ships,
+ *    whose recorded `package_id` is P, and every name of the same type P now
+ *    ships that no ledger row names: a rename makes the item active again by
+ *    default. "Suspected", as in the access report: nothing records which name
+ *    replaced which. The row is listed with the orphans too, whoever else has
+ *    its name; the log and the notice say it once.
  * 3. **Switch-offs on a shared action name** — a switched-off action name in
  *    use in two or more places: on each served object that has an action of
  *    the name, and, as one more place, by an action that belongs to no object
@@ -197,7 +200,7 @@ export interface NavDiagnosticLike {
 /** The registry reads this report needs — ObjectQL's `SchemaRegistry` offers each as it stands. */
 export interface UpgradeImpactRegistry {
   getArtifactItem(type: string, name: string, packageId?: string, member?: string): unknown;
-  listItems(type: string, packageId?: string): unknown[];
+  listItems(type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }): unknown[];
   getAllObjects(): unknown[];
   getObjectContributors(name: string): readonly ObjectContributorLike[];
   getPackagedObjectOwner(name: string): { packageId?: string } | undefined;
@@ -251,7 +254,7 @@ export interface UpgradeImpactReportDeps {
   settings?: SettingsManifestReader;
 }
 
-/** A ledger row whose name no package ships. */
+/** A ledger row that covers nothing, or a {@link SuspectedSwitchReEnablement}'s own row. */
 export interface SwitchOrphan {
   type: UpgradeImpactLedgerType;
   name: string;
@@ -260,7 +263,7 @@ export interface SwitchOrphan {
   switchedOff: boolean;
 }
 
-/** A switched-off orphan whose package ships unswitched names of its type. */
+/** A switched-off name no package ships, whose package ships unswitched names of its type. */
 export interface SuspectedSwitchReEnablement {
   type: UpgradeImpactLedgerType;
   /** The switched-off name no package ships. */
@@ -612,6 +615,23 @@ function objectLessActionNames(registry: UpgradeImpactRegistry): Set<string> {
 }
 
 /**
+ * [#44069] The names of every flow, or every action, this registry holds,
+ * whoever wrote it: an action on no object is in no object's `actions`, and
+ * the artifact lookup reads only what a package ships in code. A disabled
+ * package's items count, as they do for a shipped name: they are withheld, not
+ * gone, and the row covers them again once the package is enabled. An
+ * uninstalled package's are gone.
+ */
+function heldNames(registry: UpgradeImpactRegistry, type: 'flow' | 'action'): Set<string> {
+  const names = new Set<string>();
+  for (const item of registry.listItems(type, undefined, { includeDisabledPackages: true })) {
+    const name = isRecord(item) ? nameOf(item.name) : undefined;
+    if (name !== undefined) names.add(name);
+  }
+  return names;
+}
+
+/**
  * Every action the served objects declare, by name. Attribution follows the
  * runtime's `shippingPackageOf` (`@objectstack/runtime`'s `/actions` domain):
  * a code artifact's own package, else the object's packaged owner for an
@@ -737,6 +757,7 @@ export async function collectUpgradeImpactFindings(
         type === 'webhook'
           ? webhookRowKeys.has(webhookKey(packageId, name)) || webhookRowKeys.has(webhookKey(null, name))
           : ledgerNames[type].has(name);
+      const held = { flow: heldNames(registry, 'flow'), action: heldNames(registry, 'action') };
       for (const row of ledger) {
         if (ships(row)) {
           if (row.type !== 'action' || !row.switchedOff) continue;
@@ -749,13 +770,19 @@ export async function collectUpgradeImpactFindings(
           }
           continue;
         }
-        report.orphans.push({ ...row });
-        if (!row.switchedOff || row.packageId === null) continue;
-        const packageId = row.packageId;
-        const candidates = shippedNames(row.type, packageId).filter((name) => !covered(row.type, name, packageId));
-        if (candidates.length > 0) {
-          report.reEnablements.push({ type: row.type, name: row.name, packageId: row.packageId, candidates });
+        const { packageId } = row;
+        const candidates = !row.switchedOff || packageId === null
+          ? []
+          : shippedNames(row.type, packageId).filter((name) => !covered(row.type, name, packageId));
+        if (packageId !== null && candidates.length > 0) {
+          report.reEnablements.push({ type: row.type, name: row.name, packageId, candidates });
+        } else if (row.type !== 'webhook' && held[row.type].has(row.name)) {
+          // [#44069] The environment has the name, so the row is no leftover.
+          // Beside a re-enablement the row stays listed: the notice does not
+          // show it, and without it the notice's key would change for the same text.
+          continue;
         }
+        report.orphans.push({ ...row });
       }
 
       // ── C: 4. shadowed stored flows; O: 6. overlay orphans; E: 8. refused object rows.

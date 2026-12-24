@@ -3,7 +3,7 @@
 /**
  * Dimension display-label resolution (ADR-0021).
  *
- * Analytics groups by the raw stored value of a dimension field. In two cases
+ * Analytics groups by the raw stored value of a dimension field. In three cases
  * that value is NOT human-readable:
  *
  *  - **a field that declares a non-empty `options` list** — grouped by the
@@ -21,6 +21,10 @@
  *    display field (its name/title). All four store an id and all four resolve
  *    the same way (#16390); a `user` dimension's target is `sys_user`, whether
  *    the field spells `reference` out or leaves it to the type.
+ *  - **a unit code field** (ADR-0158) — grouped by the stored unit code (e.g.
+ *    `H87`), but the user-facing text is the unit's label, by the one rule the
+ *    grid, the form and the record page show it by: see
+ *    {@link unitCodeLabels}.
  *
  * `resolveDimensionLabels` post-processes the result rows IN PLACE, replacing the
  * raw value at `row[dimension.name]` with its display label when one is found.
@@ -28,8 +32,9 @@
  * rather than blanking out. Date / number / plain-string dimensions are no-ops.
  *
  * The resolution LOGIC lives here (and is unit-tested); the low-level capabilities
- * — reading an object's field map, fetching id→label pairs, and translating a
- * select option's label (#16773) — are injected via {@link DimensionLabelDeps}
+ * — reading an object's field map, fetching id→label pairs, translating a
+ * select option's label (#16773), reading an organization's unit labels and
+ * translating a standard unit's name — are injected via {@link DimensionLabelDeps}
  * so this module stays free of any engine OR i18n dependency: a select option's
  * label is looked up in a translation bundle by the SAME translator the
  * object-metadata REST endpoint uses (`translateObject`, `@objectstack/spec/system`),
@@ -38,7 +43,12 @@
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { referenceTargetOf, resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/spec/data';
+import {
+  referenceTargetOf,
+  resolveDisplayField,
+  STANDARD_UNIT_NAMES,
+  type DisplayNameObjectMeta,
+} from '@objectstack/spec/data';
 import { bucketDateKey, bucketKeyToCalendarRange, isBucketGranularity } from '@objectstack/core';
 
 /** The minimal field shape this resolver needs. */
@@ -53,7 +63,12 @@ export interface FieldMetaLite {
   reference?: string;
   /** Select options — the value→label source. */
   options?: Array<{ value: unknown; label?: string }>;
+  /** The unit declaration (ADR-0158 U4) of a quantity or of a unit code field. */
+  unitConfig?: unknown;
 }
+
+/** The object an organization's own units of measure are rows of (ADR-0158 U3). */
+export const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
 
 /** Capabilities the resolver needs from the runtime (injected by the plugin). */
 export interface DimensionLabelDeps {
@@ -118,6 +133,27 @@ export interface DimensionLabelDeps {
     options: Array<{ value: unknown; label?: string }>,
     locale: string | undefined,
   ): Array<{ value: unknown; label?: string }> | undefined;
+  /**
+   * The platform's name of a standard unit code in `locale` (ADR-0158 L2), or
+   * `undefined` when no translation is served; the caller then names the unit
+   * in English from the standard unit table.
+   */
+  translateStandardUnit?(code: string, locale: string | undefined): string | undefined;
+  /**
+   * `code → label` of every unit of the organization's own
+   * ({@link ORGANIZATION_UNIT_OBJECT}) the caller may read: `scope` and
+   * `context` are {@link fetchRecordLabels}' two belts, on this object. All of
+   * them, not only the codes an answer holds, because whether a label names
+   * one unit is a fact about the units ({@link unitCodeLabels}). A code is
+   * left out when its unit is retired (ADR-0158 L1), and when the rows read
+   * for it do not agree on one label (a member of several organizations reads
+   * one row per organization, and a grouped row does not say whose code it
+   * holds).
+   */
+  fetchOrganizationUnitLabels?(
+    scope?: Record<string, unknown>,
+    context?: ExecutionContext,
+  ): Promise<Map<unknown, string>>;
 }
 
 /**
@@ -190,9 +226,101 @@ function dimensionFieldMeta(
   baseObject: string,
   dim: LabelDimension,
   deps: DimensionLabelDeps,
-): { object: string; column: string; meta: FieldMetaLite | undefined } {
+): { object: string; column: string; meta: FieldMetaLite | undefined; holdsUnitCode: boolean } {
   const { object, column } = dimensionColumn(baseObject, dim);
-  return { object, column, meta: deps.getObjectFields(object)?.[column] };
+  const fields = deps.getObjectFields(object);
+  return { object, column, meta: fields?.[column], holdsUnitCode: holdsUnitCode(fields, column) };
+}
+
+/**
+ * {@link DimensionLabelDeps.fetchOrganizationUnitLabels}'s answer from the
+ * units grouped by {@link ORGANIZATION_UNIT_GROUPS}.
+ */
+export function organizationUnitLabelsOf(rows: Record<string, unknown>[]): Map<unknown, string> {
+  const labels = new Map<unknown, string>();
+  const bare = new Set<unknown>();
+  for (const { code, label, retired } of rows) {
+    const text = label == null ? '' : String(label);
+    // A second group for a code is another organization's unit, one that shows
+    // something else.
+    if (retired === true || retired === 1 || text.trim() === '' || labels.has(code)) bare.add(code);
+    else labels.set(code, text);
+  }
+  for (const code of bare) labels.delete(code);
+  return labels;
+}
+
+/** The columns of {@link ORGANIZATION_UNIT_OBJECT} a unit's label is decided by. */
+export const ORGANIZATION_UNIT_GROUPS = ['code', 'label', 'retired'];
+
+/**
+ * Whether `column` holds unit codes (ADR-0158 U4): a `text` field that declares
+ * `unitMode: 'code'`, or one that declares no `unitConfig` and that a
+ * `record`-mode quantity of the same object names as its `unitField`, which is
+ * a unit code field by that pointer.
+ */
+function holdsUnitCode(fields: Record<string, FieldMetaLite> | undefined, column: string): boolean {
+  const meta = fields?.[column];
+  if (!fields || meta?.type !== 'text') return false;
+  type UnitConfig = { unitMode?: unknown; unitField?: unknown } | null | undefined;
+  if (meta.unitConfig != null) return (meta.unitConfig as UnitConfig)?.unitMode === 'code';
+  return Object.values(fields).some((field) => {
+    const config = field?.unitConfig as UnitConfig;
+    return field?.type === 'number' && config?.unitMode === 'record' && config.unitField === column;
+  });
+}
+
+/**
+ * The label of each unit code among `values` (ADR-0158), by the rule every
+ * other screen shows a unit by (`resolveQuantityUnit`,
+ * `ui/packages/core/src/utils/unit-display.ts`): a standard code takes the
+ * platform's name in the reader's locale, an organization's code takes the
+ * label of its {@link ORGANIZATION_UNIT_OBJECT} row, and anything else is left
+ * out, so the bare code renders.
+ *
+ * A label two units share names neither, and a renderer that groups by the
+ * shown text would merge them, so such a label carries its code: `Box (BOX_12)`.
+ * That is decided over every unit the caller can read and every standard one,
+ * never over the codes of one answer, so rows, totals and two reports agree.
+ *
+ * The organization's units are read inside that object's own read scope. A
+ * scope that cannot be resolved, or a read that is refused, leaves their codes
+ * bare and never fails the query: a reader without access to the units still
+ * reads the report.
+ */
+async function unitCodeLabels(
+  values: Iterable<unknown>,
+  deps: DimensionLabelDeps,
+  resolveScope?: LabelScopeResolver,
+  context?: ExecutionContext,
+): Promise<Map<unknown, string>> {
+  const codes = [...values].filter((v) => typeof v === 'string' && v.trim() !== '');
+  if (codes.length === 0) return new Map();
+
+  let units = new Map<unknown, string>();
+  if (deps.fetchOrganizationUnitLabels) {
+    try {
+      const scope = await resolveScope?.(ORGANIZATION_UNIT_OBJECT);
+      units = new Map(await deps.fetchOrganizationUnitLabels(scope ?? undefined, context));
+    } catch {
+      // Withheld, as a reference's label is when its scope cannot be resolved.
+    }
+  }
+  for (const [code, name] of Object.entries(STANDARD_UNIT_NAMES)) {
+    units.set(code, deps.translateStandardUnit?.(code, context?.locale) ?? name);
+  }
+
+  // Compared as a reader sees them: without case or outer spaces.
+  const shown = (label: string) => label.trim().toLowerCase();
+  const bearers = new Map<string, number>();
+  for (const label of units.values()) bearers.set(shown(label), (bearers.get(shown(label)) ?? 0) + 1);
+
+  const labels = new Map<unknown, string>();
+  for (const code of codes) {
+    const label = units.get(code);
+    if (label !== undefined) labels.set(code, bearers.get(shown(label))! > 1 ? `${label.trim()} (${code})` : label);
+  }
+  return labels;
 }
 
 /**
@@ -229,7 +357,8 @@ export interface OrderLabelResolver {
  * Build the executor's {@link OrderLabelResolver} from the dataset's dimension
  * list and the injected label capabilities. Mirrors the classification in
  * {@link resolveDimensionLabels}: a dimension is label-bearing when its field
- * carries select `options` or belongs to the reference class and names a target.
+ * carries select `options`, belongs to the reference class and names a target,
+ * or holds unit codes.
  *
  * - `select` resolves from field metadata — no query at all.
  * - a reference dimension costs ONE batched id→name read over the distinct
@@ -237,6 +366,7 @@ export interface OrderLabelResolver {
  *   closed: an unresolvable scope degrades to sorting by the stored id rather
  *   than fetching unscoped — consistent with the display pass, which renders
  *   the raw id in that case too.
+ * - a unit code dimension sorts by the unit's label ({@link unitCodeLabels}).
  */
 export function createOrderLabelResolver(
   baseObject: string,
@@ -255,10 +385,11 @@ export function createOrderLabelResolver(
   };
   return {
     isLabelBearing(dimension) {
-      const meta = columnFor(dimension)?.meta;
+      const col = columnFor(dimension);
+      const meta = col?.meta;
       if (!meta) return false;
       if (Array.isArray(meta.options) && meta.options.length > 0) return true;
-      return !!referenceLabelTarget(meta);
+      return !!referenceLabelTarget(meta) || col.holdsUnitCode;
     },
     async resolveLabels(dimension, values) {
       const col = columnFor(dimension);
@@ -291,6 +422,7 @@ export function createOrderLabelResolver(
         }
         return deps.fetchRecordLabels(target, values, scope ?? undefined, context);
       }
+      if (col.holdsUnitCode) return unitCodeLabels(values, deps, resolveScope, context);
       return undefined;
     },
   };
@@ -311,6 +443,8 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
   // Per target object: id → label, with `null` marking "fetched, no label"
   // (RLS-hidden or orphaned) so unresolvable ids are not re-fetched every call.
   const cache = new Map<string, Map<unknown, string | null>>();
+  // Every pass that labels unit codes asks for the same whole set, once.
+  let unitLabels: Promise<Map<unknown, string>> | undefined;
   return {
     getObjectFields: (objectName) => deps.getObjectFields(objectName),
     async fetchRecordLabels(targetObject, ids, scope, context) {
@@ -331,6 +465,12 @@ export function withLabelFetchCache(deps: DimensionLabelDeps): DimensionLabelDep
       }
       return out;
     },
+    fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
+      ? (scope, context) => (unitLabels ??= deps.fetchOrganizationUnitLabels!(scope, context))
+      : undefined,
+    translateStandardUnit: deps.translateStandardUnit
+      ? (code, locale) => deps.translateStandardUnit!(code, locale)
+      : undefined,
     // #16773 — passed straight through: nothing here is id-keyed request
     // state to cache, and dropping the capability at this wrapper (as an
     // earlier version of this fix did) silently disabled it for every real
@@ -369,6 +509,16 @@ export function withServedLabelTargets(
       if (!serves(targetObject)) return new Map();
       return deps.fetchRecordLabels(targetObject, ids, scope, context);
     },
+    // The organization's units are a second object too, so they ask the same
+    // decision; a standard unit's name reads no record.
+    fetchOrganizationUnitLabels: deps.fetchOrganizationUnitLabels
+      ? async (scope, context) => (serves(ORGANIZATION_UNIT_OBJECT)
+          ? deps.fetchOrganizationUnitLabels!(scope, context)
+          : new Map())
+      : undefined,
+    translateStandardUnit: deps.translateStandardUnit
+      ? (code, locale) => deps.translateStandardUnit!(code, locale)
+      : undefined,
     // A select option's label is the BASE object's own metadata, not a read of
     // a second object, so it passes straight through (and, as in
     // `withLabelFetchCache`, is never dropped by the wrapper).
@@ -481,7 +631,7 @@ export async function resolveDimensionLabels(
     // for a base field, the hop object (`columnObject`) for a relationship
     // path. Reading a path on the base object's field map found nothing, and
     // the stored FK id was served in place of the name.
-    const { object: columnObject, column, meta } = dimensionFieldMeta(baseObject, dim, deps);
+    const { object: columnObject, column, meta, holdsUnitCode: unitCodes } = dimensionFieldMeta(baseObject, dim, deps);
 
     // ── date: epoch / ISO → human bucket label ────────────────────────
     // A date dimension's grouped value is a raw timestamp (or a bucket start);
@@ -548,6 +698,16 @@ export async function resolveDimensionLabels(
       if (!labelById || labelById.size === 0) continue;
       for (const row of rows) {
         const label = labelById.get(row[dim.name]);
+        if (label != null) row[dim.name] = label;
+      }
+      continue;
+    }
+
+    // ── unit code: code → the unit's label ────────────────────────────
+    if (unitCodes) {
+      const labelByCode = await unitCodeLabels(new Set(rows.map((r) => r[dim.name])), deps, resolveScope, context);
+      for (const row of rows) {
+        const label = labelByCode.get(row[dim.name]);
         if (label != null) row[dim.name] = label;
       }
     }

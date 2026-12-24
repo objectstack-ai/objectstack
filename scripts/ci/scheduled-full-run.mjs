@@ -1046,8 +1046,8 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
 // ---------------------------------------------------------------------------
 //
 // A PR or queue build carries the FAST SET since #22998 (ci.yml's THE TWO
-// SPEEDS; a queue build adds the three dogfood shards since #30461 and runs
-// neither Test Core nor Test UI since #43502);
+// SPEEDS; a queue build adds the three dogfood shards since #30461 and, since
+// #43502, runs one package of Test Core and no Test UI);
 // `dogfood-verify` and the temporal leg run only on `main`'s push, 4-hourly
 // schedule and dispatch runs. "Tested before a release" is
 // therefore a statement about those runs, and this half makes it a gate:
@@ -1658,7 +1658,7 @@ export function borrowedRecordOf(jobs) {
 const PR_EVENT_TERMS = "github.event_name != 'pull_request' && github.event_name != 'merge_group'";
 export const QUEUE_VERDICT_IF = `${PR_EVENT_TERMS} && github.event_name == 'push'`;
 export const BORROWED_VERDICT_IF = `\${{ success() && ${PR_EVENT_TERMS} && needs.${QUEUE_VERDICT_JOB}.outputs.covered == 'true' }}`;
-// The jobs a push never borrows, because the queue does not run what they carry:
+// The jobs a push never borrows, because the queue does not run all of what they carry:
 // the three main-only jobs, and Test Core's and Test UI's plan, shards and
 // aggregate (#43502). The aggregates do report on the queue, over one package or
 // a skip; that green is no verdict on the suite, so a push may not borrow it.
@@ -1719,7 +1719,7 @@ export function borrowedVerdictWiring(ciYamlText) {
   for (const id of MAIN_ONLY_JOBS) {
     if (!blocks.has(id)) findings.push(`${where} has no main-only job \`${id}\``);
     else if (code(blocks.get(id)).some((line) => line.includes(QUEUE_VERDICT_JOB) || line.includes(BORROWED_VERDICT_JOB))) {
-      findings.push(`${where} main-only job \`${id}\` reads the queue verdict; the queue never runs it, so a push must`);
+      findings.push(`${where} main-only job \`${id}\` reads the queue verdict; the queue's green is no verdict on what it carries, so a push must run it`);
     }
   }
   for (const id of QUEUE_SKIPPED_JOBS) {

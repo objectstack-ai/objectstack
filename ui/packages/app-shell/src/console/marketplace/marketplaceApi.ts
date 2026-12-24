@@ -181,11 +181,11 @@ import type { ProtocolCheckSkipped } from './protocolCheckSkipped.js';
 
 /** One address an installed app opens to callers who are not signed in, as the install door lists it (objectstack#43415). */
 export interface OpenAddress {
-  /** What answers at the address. Endpoints are the one kind today. */
-  kind: 'endpoint';
+  /** What answers at the address: an endpoint, or a public form, whose `path` is the page it is filled in on. */
+  kind: 'endpoint' | 'form';
   method: string;
   path: string;
-  /** The endpoint's own name, and the package that ships it. */
+  /** The endpoint's or form's own name, and the package that ships it. */
   name: string;
   packageId: string;
   /** On the answer to an upgrade: the version it replaced had not opened this one. */

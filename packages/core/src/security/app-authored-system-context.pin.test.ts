@@ -170,10 +170,11 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/organization-ownership-boot-guard.ts': [2, 'boot reads of tenancy facts'],
   'packages/runtime/src/plugin-trusted-keys.ts': [1, "the trusted-key store's own rows"],
   'packages/runtime/src/sandbox/body-doors.ts': [2, "the mail and timeline doors' own reads: the record's existence, the mail log's count"],
-  'packages/runtime/src/sandbox/body-runner.ts': [2, "the timeline door's one read of the record it names, for an action with no envelope and for a job"],
+  'packages/runtime/src/sandbox/body-runner.ts': [4, "the timeline door's one read of the record it names, and the time zone the body reads, each for an action with no envelope and for a job"],
   'packages/runtime/src/security/actor-user.ts': [1, "a read of the actor's user row"],
   'packages/runtime/src/security/oauth-subject-ban.ts': [1, "a read of the subject's ban"],
   'packages/runtime/src/seed-locale.ts': [1, "a read of the organization's locale"],
+  'packages/runtime/src/stored-pull-jobs.ts': [1, 'reads of the stored jobs and of the organization one names; the pull itself runs under `jobExecutionContext`'],
   'packages/services/service-automation/src/runtime-identity.ts': [1, "a `runAs: 'system'` run's data context, which `flowRunId` identifies"],
 };
 

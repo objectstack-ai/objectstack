@@ -83,7 +83,7 @@ import {
  * nine (#31680), as the registry spells them, then `api` (#32069), child B's
  * `email_template` (#31699), the picklist (#32070), `mapping` (#32071),
  * `dataset` (#32072), `permission` (#32162) and child B's `flow` (#31696),
- * then `hook` (ADR-0150 D5). Each later child of epic #31527 appends its own.
+ * then `hook` (ADR-0150 D5) and `job` (ADR-0153 D11). Each later child of epic #31527 appends its own.
  */
 export const PACKAGE_SCOPED_READ_TYPES = Object.freeze([
   'app',
@@ -132,6 +132,10 @@ export const PACKAGE_SCOPED_READ_TYPES = Object.freeze([
   // dispatch never read a hook by name here: they list every hook and keep
   // each package's.
   'hook',
+  // [ADR-0153 D11] `/meta/job/NAME`: a pull job is stored per (package, name),
+  // and a job name two packages hold is refused naming both. The scheduler never
+  // reads a job by name here: it lists each package's own.
+  'job',
 ] as const);
 
 /** A type whose by-name readers consult `(package, name)` ({@link PACKAGE_SCOPED_READ_TYPES}). */

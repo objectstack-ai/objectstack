@@ -31,6 +31,7 @@ import {
   flowNodeConfigRefusals,
   flowNodeValueTemplateRefusals,
   isExpressionEnvelopeShaped,
+  resolveFlowTriggerKind,
 } from '@objectstack/spec/automation';
 import type {
   MockResults,
@@ -159,10 +160,18 @@ export class FlowSimulator {
    */
   private readonly locale?: string;
 
-  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string) {
+  /**
+   * The flow's own `type` (objectstack#43807): `resolveFlowTriggerKind` reads
+   * a `schedule` or `api` flow as unattended by its type when the start node
+   * names no trigger, so a text-only screen is skipped there, as at runtime.
+   */
+  private readonly flowType?: unknown;
+
+  constructor(nodes: SimNode[], edges: SimEdge[], locale?: string, flowType?: unknown) {
     for (const n of nodes) this.nodes.set(n.id, n);
     this.edges = edges;
     this.locale = locale;
+    this.flowType = flowType;
   }
 
   /** The `engine.flowSim.note.*` row `key` in the designer locale, formatted with `vars`. */
@@ -358,12 +367,19 @@ export class FlowSimulator {
     }
 
     if (type === 'screen') {
-      // Mirror the engine's `shouldPause`: a screen suspends only when it
-      // collects input (`fields`) or explicitly opts in (`waitForInput`).
-      // A field-less / `waitForInput:false` screen is a server pass-through.
+      // Mirror the engine's `screenWantsPause`: `waitForInput` decides when
+      // set; unset, a screen with fields suspends, and so does a field-less
+      // one with a title or text on a run a person started (objectstack#43807).
+      // The Debug run stands for the run the flow's start gives it: a flow
+      // that starts on a record change, a schedule, a time-relative sweep or a
+      // webhook has no person behind it, so such a screen passes through.
       const fields = Array.isArray(node.config?.fields) ? (node.config!.fields as unknown[]) : [];
       const waitForInput = node.config?.waitForInput;
-      const shouldPause = waitForInput === true || (fields.length > 0 && waitForInput !== false);
+      const hasText = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+      const personRun = resolveFlowTriggerKind({ type: this.flowType, nodes: [...this.nodes.values()] }) === undefined;
+      const shouldPause = waitForInput === true
+        || (waitForInput !== false && (fields.length > 0
+          || ((hasText(node.config?.title) || hasText(node.config?.description)) && personRun)));
       if (shouldPause) {
         this.state.status = 'paused';
         this.state.pausedReason = 'screen';

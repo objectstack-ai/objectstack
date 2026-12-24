@@ -53,6 +53,7 @@ import type { ISecurityService } from '@objectstack/spec/contracts';
 import { engineCanRollBack, recordNotFoundError } from '@objectstack/core';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { writeAtVersion } from './protocol-record-reads.js';
+import { StoredRows } from './stored-rows.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 import {
@@ -922,11 +923,11 @@ export async function insertManyData(
     // channel from the batch-level union below, which still names no row.
     // Passed through as the engine answers it; ⛔ nothing here derives a
     // row's drops from the union.
-    const outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> = await engineInsertMany.call(
-        this.engine,
-        request.object,
+    const outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> = await new StoredRows().insertMany(
         request.records,
         opts,
+        // [#44337] Rows stored before a later failure are outcomes too, so no caller inserts them again.
+        (asking) => engineInsertMany.call(this.engine, request.object, request.records, asking),
     );
     // [#7823] Per-outcome ingress strip — the partial-success face hands
     // each written row back as `outcomes[i].record`, so each is the same
