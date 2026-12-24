@@ -272,6 +272,10 @@ What that budget buys you, and what it does not:
   nothing more. Opening the door does not widen what is behind it. See
   [Authentication](/docs/permissions/authentication) and [Record-Level
   Security](/docs/permissions/rls).
+- **A person who is a member of no organization is a guest here.** An endpoint of
+  `type: 'flow'` runs the flow for them exactly as it does signed out, under the
+  anonymous principal; a member of any organization runs it as themselves. A flow
+  endpoint that requires a sign-in answers such a person `403` `PERMISSION_DENIED`.
 - **Payload authenticity is not covered.** The vocabulary has no signature keys — no HMAC,
   no timestamp, no replay window — and none is implied by `authRequired: false`. If your
   partner signs its webhooks, verify the signature inside the flow the endpoint triggers.
