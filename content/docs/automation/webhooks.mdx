@@ -265,10 +265,12 @@ What is not refused:
   managed package's own webhook is changed in the package, as before.
 - A **package duplicate** copies it, because every webhook of a copy arrives
   switched off. Saving that copy with `isActive: true` and no trigger is
-  refused. The activation switch does not ask for a trigger: a webhook switched
-  on there without one reads as on and still never fires.
+  refused. The activation switch asks for a trigger too: switching on a webhook
+  that names none answers `422 INVALID_METADATA` and changes nothing. Switching
+  one off always works.
 - A **managed** install of a package that ships one is not refused, and neither
-  is a restart. The webhook is listed and does not fire.
+  is a restart. The webhook is listed and does not fire; its trigger comes with
+  a new version of the app.
 
 A `sys_webhook` row created in Setup or over `/api/v1/data/sys_webhook` is a
 record, and its own validation rule refuses the same thing: saving an active
