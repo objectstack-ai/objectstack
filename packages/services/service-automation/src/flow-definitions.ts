@@ -167,6 +167,15 @@ export interface FlowCanonicalizeOptions {
  */
 export interface FlowRegistrationOptions {
     readonly posture?: ParsePosture;
+    /**
+     * Keep the registration the engine holds when this one would repeat it:
+     * no version history entry, and an armed trigger is left armed. The
+     * definition is judged first, exactly as without the option, so a refusal
+     * throws the same. For a host that re-reads every flow because SOMETHING
+     * changed (the automation plugin's `metadata:reloaded` re-sync). What makes
+     * two registrations the same is `FlowCatalogModule.heldUnchanged`'s.
+     */
+    readonly keepUnchanged?: boolean;
 }
 
 /**
