@@ -59,10 +59,10 @@ const earlier = (turnEnd?: Row): Row => ({ id: 'r2', role: 'assistant', content:
 /** The rows once the resumed answer is stored: the turn's end is on the new row alone. */
 const ANSWERED = [QUESTION, earlier(), { id: 'r3', role: 'assistant', content: STORED, turnId: TURN, turnEnd: end({ reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 1 }) }];
 
-/** The stub AI service: its rows, how the running stream ends, and whether it serves the stop route. */
+/** The stub AI service: its rows, how the running stream ends (`ends`: at once, with this turn end), and whether it serves the stop route. */
 let rows: Row[];
 let onChat: (turnId: string) => void;
-let stream: { breaks: () => void; words: string };
+let stream: { breaks: () => void; words: string; ends?: Row };
 let servesStop: boolean;
 let reads: number;
 
@@ -95,6 +95,11 @@ beforeEach(() => {
         start(controller) {
           for (const chunk of [{ type: 'start' }, { type: 'text-start', id: 'x' }, { type: 'text-delta', id: 'x', delta: stream.words }]) {
             controller.enqueue(sse(chunk));
+          }
+          if (stream.ends) {
+            for (const chunk of [{ type: TURN_END_PART_TYPE, data: stream.ends }, { type: 'finish' }]) controller.enqueue(sse(chunk));
+            controller.close();
+            return;
           }
           stream.breaks = () => controller.error(new Error('connection lost'));
           init?.signal?.addEventListener('abort', () => controller.error(new DOMException('stopped', 'AbortError')));
@@ -135,13 +140,18 @@ function Host() {
 const continueButton = () => screen.queryByRole('button', { name: /^Continue/ });
 const retryButton = () => screen.queryByRole('button', { name: /^Retry/ });
 
-async function open() {
+function ask(words: string) {
+  const box = screen.getByRole('textbox');
+  fireEvent.change(box, { target: { value: words } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+}
+async function open(shown = rows) {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <MemoryRouter><Host /></MemoryRouter>
     </I18nProvider>,
   );
-  await screen.findByText(String(QUESTION.content));
+  await (shown.length > 0 ? screen.findByText(String(QUESTION.content)) : screen.findByRole('textbox'));
 }
 /** Open the conversation, press Continue, and wait for its text; `taken` is what the store holds from then on. */
 async function pressContinue(taken: Row[] = [QUESTION, earlier(TAKEN)]) {
@@ -233,6 +243,32 @@ describe.each([
   });
 });
 
+it('an answer that streamed in this chat keeps its text the same way (objectstack#44342)', async () => {
+  rows = [];
+  await open([]);
+  onChat = (turnId) => {
+    stream.ends = end({}, turnId);
+    rows = [{ ...QUESTION, turnId }, { ...earlier(end({}, turnId)), turnId }];
+  };
+  stream.words = EARLIER;
+  ask(String(QUESTION.content));
+  const next = await screen.findByRole('button', { name: /^Continue/ });
+  let turn = '';
+  onChat = (turnId) => {
+    turn = turnId;
+    rows = [rows[0], { ...rows[1], turnEnd: { ...TAKEN, turnId } }];
+  };
+  stream = { breaks: () => {}, words: STREAMED };
+  fireEvent.click(next);
+  await screen.findByText(STREAMED, { exact: false });
+  await pressStop();
+  await looks(1);
+  expect(screen.getByText(STREAMED, { exact: false })).toBeInTheDocument();
+  rows = ANSWERED.map((row) => ({ ...row, turnId: turn, ...(row.turnEnd ? { turnEnd: { ...(row.turnEnd as Row), turnId: turn } } : {}) }));
+  await looks(1);
+  expectText(EARLIER, STORED);
+});
+
 it('a resumed stream that broke off offers Retry until its answer is there (objectstack#44342)', async () => {
   await pressContinue();
   await breakOff();
@@ -260,14 +296,12 @@ it('a Continue the person stopped is labelled Stopped, and offers no Continue (o
 
 describe('a first run answers as before (objectstack#44342)', () => {
   /** Ask a new question; `after` gives the store's rows from the moment the turn runs. */
-  async function ask(after: (turnId: string) => Row[]) {
+  async function askNext(after: (turnId: string) => Row[]) {
     await open();
     onChat = (turnId) => {
       rows = after(turnId);
     };
-    const box = screen.getByRole('textbox');
-    fireEvent.change(box, { target: { value: 'And next month?' } });
-    fireEvent.keyDown(box, { key: 'Enter' });
+    ask('And next month?');
     await screen.findByText(STREAMED);
   }
   const asked = (turnId: string): Row[] => [QUESTION, earlier(end({ resumable: false })), { id: 'r3', role: 'user', content: 'And next month?', turnId }];
@@ -277,7 +311,7 @@ describe('a first run answers as before (objectstack#44342)', () => {
     ['Stop', pressStop],
     ['a stream that breaks off', breakOff],
   ])('%s: the first look takes the stored answer', async (_what, leave) => {
-    await ask(answered);
+    await askNext(answered);
     await leave();
     await screen.findByText(STORED);
     expectText(EARLIER, STORED);
@@ -289,7 +323,7 @@ describe('a first run answers as before (objectstack#44342)', () => {
     ['Stop', pressStop, false],
     ['a stream that breaks off', breakOff, true],
   ])('%s with no answer stored: the text stays, for as many looks', async (_what, leave, offersRetry) => {
-    await ask(asked);
+    await askNext(asked);
     const before = reads;
     await leave();
     await everyLook();

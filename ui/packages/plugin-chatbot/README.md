@@ -640,7 +640,9 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   It is not offered while an earlier answer still holds an answered tool
   approval: the chat runtime would write the resume into that answer instead.
   Whether a turn may be resumed is the server's call; the chat never reads it
-  from `reason`.
+  from `reason`. An answer the person stopped is not offered one, and neither
+  is an answer whose resume broke off while the last read of the conversation
+  holds a newer turn end than the one on screen.
 - Pressing it calls `onResumeTurn` with the turn end's `turnId`.
   `useObjectChat().resumeTurn` sends a chat request with
   `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message,
@@ -733,6 +735,13 @@ export function useChatWithStop(
   the stopped turn's. The console's chat pane looks at once and then at about
   2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
   again.
+- After a Continue the turn keeps its `turnId` and its earlier answer, so the
+  `turnId` alone finds the answer the person had before. `onStopped` then also
+  gives `resumedAnswerIn(messages)`: whether the conversation as read from the
+  store holds the answer this Continue gave. Until it does, a host leaves the
+  streamed text on screen. `onError(error, turn)` names the turn the same way
+  for a stream that broke off. Both leave `resumedAnswerIn` out on a request
+  that was no Continue.
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
 
