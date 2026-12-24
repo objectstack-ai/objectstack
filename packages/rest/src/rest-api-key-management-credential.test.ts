@@ -15,6 +15,8 @@
 // + `code`) with the protocol never asked, and the served write's arguments.
 
 import { describe, it, expect, vi } from 'vitest';
+// Loads the engine at collection, not inside a case's timeout.
+import '@objectstack/objectql';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server';
 
@@ -33,14 +35,14 @@ function makeRes() {
   return res;
 }
 
-function setup(admittedBy: 'api_key' | 'session' | undefined, sysApiKeyMethods = ['get', 'list', 'update', 'bulk']) {
+function setup(admittedBy: 'api_key' | 'session' | undefined, sysApiKeyMethods: string[] | null = ['get', 'list', 'update', 'bulk']) {
   const updateData = vi.fn(async (req: any) => ({ object: req.object, id: req.id, record: { id: req.id, ...req.data } }));
   const updateManyData = vi.fn().mockResolvedValue({
     success: true, operation: 'update', total: 1, succeeded: 1, failed: 0, results: [],
   });
   const findData = vi.fn().mockResolvedValue({ object: 'sys_api_key', records: [], total: 0 });
   const items = [
-    { name: 'sys_api_key', enable: { apiMethods: sysApiKeyMethods } },
+    ...(sysApiKeyMethods ? [{ name: 'sys_api_key', enable: { apiMethods: sysApiKeyMethods } }] : []),
     { name: 'open' },
   ];
   const protocol: any = {
@@ -123,6 +125,18 @@ describe('RestServer data routes: changing an API key requires a signed-in sessi
     expect(res.statusCode).toBe(405);
     expect(res.body.code).toBe('OBJECT_API_METHOD_NOT_ALLOWED');
     expect(updateData).not.toHaveBeenCalled();
+  });
+
+  it('asks the credential rule of the object name in the address, and passes a session on', async () => {
+    const refused = setup('api_key', null);
+    const res = await refused.call('PATCH', BY_ID, { object: 'sys_api_key', id: 'k1' }, { revoked: false });
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toMatchObject({ code: 'PERMISSION_DENIED', object: 'sys_api_key' });
+    expect(refused.updateData).not.toHaveBeenCalled();
+
+    const served = setup('session', null);
+    expect((await served.call('PATCH', BY_ID, { object: 'sys_api_key', id: 'k1' }, { revoked: false })).statusCode).toBe(200);
+    expect(served.updateData.mock.calls[0][0]).toMatchObject({ object: 'sys_api_key', id: 'k1', data: { revoked: false } });
   });
 
   it('refuses the per-object bulk route the same way', async () => {

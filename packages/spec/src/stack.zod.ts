@@ -1384,18 +1384,19 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   phrases were never matched against the user's message, and the key is now
    *   a `retiredKey()` tombstone that rejects on parse. Natural-language intent
    *   belongs in `description` / `instructions`, where the LLM reads it.
-   * - **tools**: OPTIONAL refinement layer, never required (ADR-0109). The
-   *   default third-party path declares no tool records: a skill's `tools[]`
-   *   names a platform-registered tool (`PLATFORM_PROVIDED_TOOL_NAMES`) or a
-   *   tool the runtime materialises from the app's own declarative actions
-   *   (`action_<object>__<action>`, or `action_<action>` for a top-level
-   *   action) — the executable, its authz and its audit stay on the
-   *   action/flow the app already ships. A `stack.tools` record exists only
-   *   for AI-presentation refinement (Phase 2: LLM description, parameter
-   *   narrowing, flow exposure) and has no runtime reader until that lands.
+   * - **tools**: how an action or flow becomes a tool of the in-product AI
+   *   assistant; the recommended entry, never required (ADR-0109 amendment
+   *   A1). Each record binds one action or flow of its own package, and the
+   *   executable, its authz and its audit stay on that target. A server with
+   *   the AI service runs records; an open-source server without it runs
+   *   none, and none is served over MCP (A12). A skill's `tools[]` names a
+   *   record, a platform-registered tool (`PLATFORM_PROVIDED_TOOL_NAMES`), or
+   *   the shorthand: the tool the runtime materialises from an action that
+   *   declares `ai.exposed` (`action_<object>__<action>`, or
+   *   `action_<action>` for a top-level action).
    */
   agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record; the platform writes the answer to the writeBack fields when declared (a target with refusals of its own). Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', or names a 'build'-surface skill (at build, only one the stack declares); at publish and install where every skill is known, also when it names a skill that does not exist. The retired keys access and permissions are refused by the agent schema itself. The chat agents ask/build stay platform-owned and are extended via skills"),
-  tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
+  tools: z.array(ToolSchema).optional().describe('AI Tool metadata records: each makes one action or flow of the package a tool of the in-product AI assistant, and is the recommended way to do that; never required, and not served over MCP. A skill may also name platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
   skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — how a third party extends the ask/build chat agents, ADR-0063)'),
   /**
    * [ADR-0160 D1] Context packs: which of one record's fields, related lists
