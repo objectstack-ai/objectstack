@@ -3729,7 +3729,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "后台触发",
-        description: "记录新建或修改时，代理在后台自动运行。"
+        description: "回写对象的记录新建或修改时，智能体在后台自动运行。"
       },
       access: {
         label: "安全",
@@ -3737,13 +3737,13 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "名称",
-        helpText: "唯一标识符（snake_case）"
-      },
       label: {
         label: "显示名称",
         helpText: "显示名称（如：\"销售助手\"）"
+      },
+      name: {
+        label: "名称",
+        helpText: "唯一标识符（snake_case）"
       },
       role: {
         label: "人设角色",
@@ -3816,7 +3816,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "触发器",
-        helpText: "代理何时在后台运行：回写对象的记录新建（create）、修改（update）或两者之一（write）时，且可选的 CEL 条件（基于 record 和 previous）成立。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+        helpText: "智能体何时在后台运行。需要先设置回写目标。只改了回写字段的编辑不会触发运行。仅在部署提供后台运行服务时生效。"
+      },
+      "trigger.on": {
+        label: "运行时机",
+        helpText: "回写对象的记录发生哪种变化时开始运行。",
+        options: {
+          create: "新建记录时",
+          update: "修改记录时",
+          write: "新建或修改记录时"
+        }
+      },
+      "trigger.condition": {
+        label: "条件",
+        helpText: "可选。一个 CEL 表达式，成立时才开始运行：record 是保存后的记录，previous 是修改前的记录（如：record.status == 'open'）。留空表示每次这样的变化都运行。"
       },
       guardrails: {
         label: "护栏",

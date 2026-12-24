@@ -3728,8 +3728,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "Where a run writes its answer on the record it ran against."
       },
       trigger: {
-        label: "Background trigger",
-        description: "Run the agent by itself when a record of its write-back object is created or updated."
+        label: "背景觸發",
+        description: "回寫物件的記錄新增或修改時，智慧體在背景自動執行。"
       },
       access: {
         label: "安全",
@@ -3737,13 +3737,13 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       }
     },
     fields: {
-      name: {
-        label: "名稱",
-        helpText: "唯一識別碼（snake_case）"
-      },
       label: {
         label: "顯示名稱",
         helpText: "顯示名稱（如：「銷售助手」）"
+      },
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼（snake_case）"
       },
       role: {
         label: "人設角色",
@@ -3815,8 +3815,21 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
       },
       trigger: {
-        label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        label: "觸發器",
+        helpText: "智慧體何時在背景執行。需要先設定回寫目標。只改了回寫欄位的編輯不會觸發執行。僅在部署提供背景執行服務時生效。"
+      },
+      "trigger.on": {
+        label: "執行時機",
+        helpText: "回寫物件的記錄發生哪種變化時開始執行。",
+        options: {
+          create: "新增記錄時",
+          update: "修改記錄時",
+          write: "新增或修改記錄時"
+        }
+      },
+      "trigger.condition": {
+        label: "條件",
+        helpText: "可選。一個 CEL 運算式，成立時才開始執行：record 是儲存後的記錄，previous 是修改前的記錄（如：record.status == 'open'）。留空表示每次這樣的變化都執行。"
       },
       guardrails: {
         label: "護欄",

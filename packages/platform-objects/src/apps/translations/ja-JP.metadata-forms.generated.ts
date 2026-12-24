@@ -3737,13 +3737,13 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "名前",
-        helpText: "一意識別子（snake_case）"
-      },
       label: {
         label: "表示名",
         helpText: "表示名（例: \"Sales Assistant\"）"
+      },
+      name: {
+        label: "名前",
+        helpText: "一意識別子（snake_case）"
       },
       role: {
         label: "ペルソナロール",
@@ -3816,7 +3816,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "トリガー",
-        helpText: "エージェントがバックグラウンドで実行されるタイミング：書き戻し先オブジェクトのレコードの作成（create）、更新（update）、またはそのいずれか（write）のとき、任意の CEL 条件（record と previous が対象）が成り立つ場合。書き戻し先の設定が必要です。書き戻し項目だけを変更した編集では実行されません。デプロイメントがバックグラウンド実行環境を提供している場合にのみ動作します。"
+        helpText: "エージェントがバックグラウンドで実行されるタイミング。書き戻し先の設定が必要です。書き戻し項目だけを変更した編集では実行されません。デプロイメントがバックグラウンド実行環境を提供している場合にのみ動作します。"
+      },
+      "trigger.on": {
+        label: "実行のタイミング",
+        helpText: "書き戻し先オブジェクトのレコードにどの変更があったときに実行を開始するか。",
+        options: {
+          create: "レコードの作成時",
+          update: "レコードの更新時",
+          write: "レコードの作成時または更新時"
+        }
+      },
+      "trigger.condition": {
+        label: "条件",
+        helpText: "任意。実行を開始するために真でなければならない CEL 式です。record は保存後のレコード、previous は変更前のレコードです（例：record.status == 'open'）。空欄にすると、該当する変更のたびに実行します。"
       },
       guardrails: {
         label: "ガードレール",

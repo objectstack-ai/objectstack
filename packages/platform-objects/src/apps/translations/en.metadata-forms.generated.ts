@@ -3737,13 +3737,13 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       }
     },
     fields: {
-      name: {
-        label: "Name",
-        helpText: "Unique identifier (snake_case)"
-      },
       label: {
         label: "Label",
         helpText: "Display name (e.g., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier (snake_case)"
       },
       role: {
         label: "Role",
@@ -3816,7 +3816,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       trigger: {
         label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+        helpText: "When the agent runs in the background. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
+      },
+      "trigger.on": {
+        label: "Run when",
+        helpText: "The change to a record of the write-back object that starts a run.",
+        options: {
+          create: "A record is created",
+          update: "A record is updated",
+          write: "A record is created or updated"
+        }
+      },
+      "trigger.condition": {
+        label: "Condition",
+        helpText: "Optional. A CEL expression that must be true for a run to start: record is the record as saved, previous is the record before the change (e.g., record.status == 'open'). Leave empty to run on every such change."
       },
       guardrails: {
         label: "Guardrails",

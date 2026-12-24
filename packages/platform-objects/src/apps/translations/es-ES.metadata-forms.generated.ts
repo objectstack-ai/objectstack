@@ -3737,13 +3737,13 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       }
     },
     fields: {
-      name: {
-        label: "Nombre",
-        helpText: "Identificador único (snake_case)"
-      },
       label: {
         label: "Etiqueta",
         helpText: "Nombre mostrado (p. ej., \"Sales Assistant\")"
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único (snake_case)"
       },
       role: {
         label: "Rol del agente",
@@ -3816,7 +3816,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       trigger: {
         label: "Disparador",
-        helpText: "Cuándo se ejecuta el agente en segundo plano: al crear (create), actualizar (update) o cualquiera de los dos (write) un registro del objeto de escritura, si se cumple la condición CEL opcional sobre record y previous. Requiere un destino de escritura. Una edición que solo cambia el campo de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+        helpText: "Cuándo se ejecuta el agente en segundo plano. Requiere un destino de escritura. Una edición que solo cambia los campos de escritura nunca inicia una ejecución. Solo funciona donde la implantación ofrece un ejecutor en segundo plano."
+      },
+      "trigger.on": {
+        label: "Ejecutar cuando",
+        helpText: "El cambio en un registro del objeto de escritura que inicia una ejecución.",
+        options: {
+          create: "Se crea un registro",
+          update: "Se actualiza un registro",
+          write: "Se crea o actualiza un registro"
+        }
+      },
+      "trigger.condition": {
+        label: "Condición",
+        helpText: "Opcional. Una expresión CEL que debe ser verdadera para que se inicie una ejecución: record es el registro tal como se guardó, previous es el registro antes del cambio (p. ej., record.status == 'open'). Déjalo vacío para ejecutar en cada cambio de ese tipo."
       },
       guardrails: {
         label: "Reglas de protección",
