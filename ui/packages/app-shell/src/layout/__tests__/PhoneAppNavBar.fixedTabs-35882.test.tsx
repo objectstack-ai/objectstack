@@ -48,6 +48,8 @@ vi.mock('../../context/CommandPaletteProvider', () => ({
 }));
 
 import { PhoneAppNavBar, isPhoneTabRoute, phoneTabOf } from '../PhoneAppNavBar';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 function renderBar(path: string, basePath = '/apps/com.acme.sales', activeAppName = 'sales') {
   return render(

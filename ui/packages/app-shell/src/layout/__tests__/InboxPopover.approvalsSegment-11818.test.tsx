@@ -97,6 +97,8 @@ vi.mock('lucide-react', async (importOriginal) => ({
 }));
 
 import { InboxPopover } from '../InboxPopover';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 /** The showcase app as the metadata catalog serves it: a name AND a package id. */
 const SHOWCASE = { name: 'showcase_app', label: 'Showcase', _packageId: 'com.example.showcase' };

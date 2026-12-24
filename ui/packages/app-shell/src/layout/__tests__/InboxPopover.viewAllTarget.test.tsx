@@ -96,6 +96,8 @@ vi.mock('lucide-react', async (importOriginal) => ({
 }));
 
 import { InboxPopover, type InboxNotification } from '../InboxPopover';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const app = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: name, ...extra });
 

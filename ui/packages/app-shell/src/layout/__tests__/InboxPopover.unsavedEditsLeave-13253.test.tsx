@@ -64,6 +64,8 @@ vi.mock('@object-ui/components', async (importOriginal) => ({
 }));
 
 import { InboxPopover, type InboxNotification } from '../InboxPopover';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
 
 const QUESTION = 'Leave this page and drop your edit?';
