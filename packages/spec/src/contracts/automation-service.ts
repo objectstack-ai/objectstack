@@ -659,20 +659,36 @@ export interface AutomationResult {
      *    whether a suspension exists is UNKNOWN. Distinct from
      *    `'RUN_NOT_FOUND'` on purpose: a transient store outage must not be
      *    mistaken for a dead run. A transport maps it to **503**; the same
-     *    resume is expected to succeed once the store recovers.
-     *  - `'RESUME_IN_PROGRESS'` — a concurrent resume of this run is already
-     *    running; this duplicate was refused so side effects cannot run twice.
-     *    A transport maps it to **409**. The other resume is doing the work,
-     *    so callers should treat it as benign.
+     *    resume is expected to succeed once the store recovers. One case
+     *    differs: where the result of a run it called was not taken, a run can
+     *    answer `'RESUME_IN_PROGRESS'` instead (the second case below).
+     *  - `'RESUME_IN_PROGRESS'` — another resume stands before this one, which
+     *    did not continue the run. A transport maps it to **409**. `error`
+     *    tells the three cases apart:
+     *    1. A concurrent resume of this run, or of the called run its signal
+     *       was handed down to, is already running; this duplicate was refused
+     *       so side effects cannot run twice. The other resume is doing the
+     *       work, so callers should treat it as benign.
+     *    2. The run waits at a `subflow` node for a run it called, which has no
+     *       pause to read and is not known to have ended: it is being resumed,
+     *       or its history has no end for it. The caller sends the resume again
+     *       once the called run has paused again or ended. When the answer
+     *       stays (the process resuming the called run stopped, its result
+     *       could not be handed over, or the store keeps no history), retrying
+     *       does not help and an operator cancels this run.
+     *    3. The run is at another pause than the one this resume answers: the
+     *       one its signal names (`ResumeSignal.correlation`), or the one it
+     *       was at when the resume was asked for. The caller reads the run
+     *       again before resuming it.
      *  - `'RESUME_CHILD_PENDING'` — the run is parked on a `map` node (directly,
      *    or through the run a `subflow` node waits on) whose in-flight item's
      *    child run is still suspended, and the resume addressed the PARENT.
      *    Continuing it would advance the map past an item that never ran, so
      *    nothing moves and `error` names the child run id to resume instead; the
      *    map continues when that child completes (#27877). A transport maps it
-     *    to **409**. Distinct from `'RESUME_IN_PROGRESS'` on purpose: that one is
-     *    benign and needs nothing from the caller, this one is answered only by
-     *    resuming a different run id.
+     *    to **409**. Distinct from `'RESUME_IN_PROGRESS'` on purpose: that one
+     *    never asks for a different run id, this one is answered only by
+     *    resuming one.
      *    The same code answers the map's second refusal (#27971): the item's
      *    suspension is gone and its run history does not record it as
      *    `cancelled` (no entry, an unreadable store, or another status), so the
@@ -971,6 +987,9 @@ export interface ResumeSignal {
      * Output to merge into flow variables under the suspended node's id
      * (e.g. `{ decision: 'approved' }` → `<nodeId>.decision`). Downstream
      * edges branch on it exactly as for a normally-executed node.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run goes on with its own values.
      */
     output?: Record<string, unknown>;
     /**
@@ -983,6 +1002,9 @@ export interface ResumeSignal {
      * nothing is applied and the run stays suspended. `'default'` also names
      * the edge marked `isDefault`. A node whose out-edges carry no label, or
      * that has none, declares no branches, and the resume goes on.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run follows the way its own values lead.
      */
     branchLabel?: string;
     /**
@@ -990,6 +1012,9 @@ export interface ResumeSignal {
      * inputs: `{ new_assignee: 'ada@x' }` → variable `new_assignee`). Unlike
      * {@link output} these are set under their plain names, so downstream
      * `{var}` interpolation and conditions read them directly.
+     *
+     * Not taken where the run waits for a called run or a `map` item that
+     * ended without a result: the run goes on with its own values.
      */
     variables?: Record<string, unknown>;
     /**
@@ -2456,6 +2481,13 @@ export interface IAutomationService {
      * pull keeping the windows it read to their end. A pull whose rows the
      * import runner refused RESOLVES, and says so in `summary.errors`.
      *
+     * One run of a mapping goes on at a time in an organization ([ADR-0153 D2]).
+     * While another pull of it does, or a purge of its rows, this one rejects
+     * before it reads anything: `RESOURCE_CONFLICT`, 409, `reason`
+     * `'pull_running'` or `'sync_purge_running'`, with the `sys_sync_run` id of
+     * the run in the way as `runId` where its row is known. Nothing failed: a
+     * scheduled caller skips, and one a person waits on names that run.
+     *
      * Optional for the reason {@link getConnectorDescriptors} is: a connector
      * registry is a capability of the flow-engine implementation, not of every
      * automation slot. A caller that finds it absent reports that nothing can
@@ -2678,8 +2710,15 @@ export interface IAutomationService {
      * reason; a synchronous reading of this method can only ever answer for the
      * current process lifetime.
      *
-     * A run that does not exist, is no longer suspended, or paused at a
-     * non-screen node still resolves to `null`.
+     * A run that waits at a `subflow` node for a run it called answers the
+     * screen THAT run is paused at, and so on down the calls; `null` while the
+     * called run waits on anything else, such as an approval, though the
+     * calling run is still suspended. When the called run has no pause to read
+     * (it was cancelled, or is being resumed), the answer is the screen the
+     * call first paused at, if it was one.
+     *
+     * A run that does not exist, is no longer suspended, or is paused at any
+     * other non-screen node resolves to `null`.
      */
     getSuspendedScreen?(runId: string): Promise<ScreenSpec | null>;
 

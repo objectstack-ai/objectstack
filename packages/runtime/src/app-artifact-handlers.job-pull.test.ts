@@ -193,6 +193,17 @@ describe('#20281 stage ③ (Q1-B): a job pulls a mapping by declaration, through
         await expect(h.run('orders_pull_hourly')).rejects.toMatchObject({ code: 'EXTERNAL_SERVICE_ERROR', status: 502 });
     });
 
+    it.each(['pull_running', 'sync_purge_running'])('[ADR-0153 D2] a pull another run of the mapping keeps out (%s) skips the job run: degraded, saying which, and not retried', async (reason) => {
+        const h = harness();
+        h.defaultAutomation.pullConnectorSource.mockRejectedValueOnce(Object.assign(
+            new Error('Mapping "orders_pull": another run of it is running (sys_sync_run sync_1), so this pull was skipped. Nothing was read.'),
+            { code: 'RESOURCE_CONFLICT', status: 409, reason, runId: 'sync_1' },
+        ));
+        await h.schedule([PULL_JOB]);
+
+        expect(await h.run('orders_pull_hourly')).toEqual({ outcome: 'degraded', reason: expect.stringMatching(/^skipped: .*sync_1/) });
+    });
+
     it('a pull naming a mapping the artifact does not declare is NOT scheduled, and the warn names `pull.mapping`', async () => {
         const h = harness();
 

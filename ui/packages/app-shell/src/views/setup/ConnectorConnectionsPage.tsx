@@ -32,6 +32,11 @@
  * Replacing it shows the client fields again. Every other instance connects
  * with no form.
  *
+ * Who connected an instance is stored as a user id and shown as that user's
+ * name. While the name is being read, and when the directory answers none (the
+ * person was deleted, or this reader may not see them: the two look the same
+ * from here), the line says only when it was connected, never the id.
+ *
  * ⛔ It never displays a token, a code, a client secret or the authorization
  * URL: none of the door's status answers carries a token or a secret, and
  * the URL goes only to the window.
@@ -67,6 +72,7 @@ import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-p
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
 import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
+import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import {
   beginConnection,
   fetchConnection,
@@ -160,6 +166,11 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [revokeDraft, setRevokeDraft] = useState<RevokeDraft | null>(null);
   const [clientDraft, setClientDraft] = useState<ClientDraft | null>(null);
+  const connectedByNames = useHistoryActorNames(
+    listing?.kind === 'listed'
+      ? listing.rows.flatMap(({ connection }) => (connection.ok && connection.state.connectedBy ? [connection.state.connectedBy] : []))
+      : [],
+  );
   const clientIdInput = useId();
   const clientSecretInput = useId();
 
@@ -396,6 +407,7 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
             const state = connection.ok ? connection.state : undefined;
             const connectedAt = formatAt(state?.connectedAt);
             const expiresAt = formatAt(state?.expiresAt);
+            const connectedBy = state?.connectedBy ? connectedByNames.get(state.connectedBy) : undefined;
             const isWaiting = waiting?.name === name;
             return (
               <TableRow key={name} id={`connection-${name}`} data-testid={`connection-row-${name}`}>
@@ -434,8 +446,8 @@ function ConnectorConnectionsPageBody({ pollMs = 2000 }: ConnectorConnectionsPag
                 <TableCell className="align-top text-xs text-muted-foreground">
                   {connectedAt ? (
                     <p>
-                      {state?.connectedBy
-                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: state.connectedBy })
+                      {connectedBy?.kind === 'resolved'
+                        ? t('connectorConnections.connectedBy', { defaultValue: 'Connected {{at}} by {{user}}', at: connectedAt, user: connectedBy.name })
                         : t('connectorConnections.connectedAt', { defaultValue: 'Connected {{at}}', at: connectedAt })}
                     </p>
                   ) : null}

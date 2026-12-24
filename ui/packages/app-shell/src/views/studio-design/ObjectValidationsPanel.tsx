@@ -141,7 +141,6 @@ import { VALIDATION_PRESETS, type PresetPlan, type ValidationPreset } from './va
 import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { StudioEmptyState, StudioEmptyStateAction } from './StudioEmptyState.js';
 import { customerRuleSuffix } from './pairValidations.js';
-import { publishIssuePath } from './publishIssuePath.js';
 import { ruleTypeBadgeLabel } from './ruleTypeBadge.js';
 import { StartingStatesField } from './StartingStatesField.js';
 import { TransitionsField } from './TransitionsField.js';
@@ -534,17 +533,16 @@ function missingPart(rule: ValidationRuleDraft): MissingPart | null {
  * `otherwise.then.when`, `then.regex`), while `value` still reads there as the
  * server judged it. The terms are the condition inputs' own (`serverHoldAt`);
  * a judged object (a JSON schema, an expression's envelope) is compared by what
- * it holds, since that reader compares text. A draft read spells some rules by
- * name (`validations.outer.then.inner.condition`), so the path is read by
- * `publishIssuePath`. Shown only: the pillar holds a refused Save by rule.
+ * it holds, since that reader compares text. The host provides every rule at its
+ * position (`refusedPublishVerdict.ts`), however the server spelled it. Shown
+ * only: the pillar holds a refused Save by rule.
  */
 function useServerErrorsIn(path: string | undefined, value: unknown): readonly ServerDiagnosticEntry[] {
   const verdict = React.useContext(DraftVerdictContext);
   const judged = React.useContext(DraftVerdictBodyContext);
   if (!path || !judged || typeof judged !== 'object') return [];
   const reading = (v: unknown) => expressionSource(v) || JSON.stringify(v);
-  return (verdict?.errors ?? []).flatMap((served) => {
-    const error = { ...served, path: publishIssuePath(served.path, '', judged as Record<string, unknown>).join('.') };
+  return (verdict?.errors ?? []).flatMap((error) => {
     if (error.path !== path && !error.path.startsWith(`${path}.`)) return [];
     const now = error.path === path ? value : valueAtPath(value, error.path.slice(path.length + 1));
     const was = valueAtPath(judged, error.path);

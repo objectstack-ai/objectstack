@@ -1642,6 +1642,18 @@ export function pullRunOutcomeOf(result: ConnectorSourcePullResult): JobRunOutco
 }
 
 /**
+ * [ADR-0153 D2] The outcome of a pull that did not start because another run of
+ * the mapping, a pull or a purge of its rows, is still going on. The job is
+ * skipped: that run does the work or the next one will, so a retry would only
+ * meet it again. Any other rejection is the job's failure, thrown on.
+ */
+export function skippedPullOutcomeOf(err: unknown): JobRunOutcome {
+    const refusal = err as { reason?: unknown; message?: unknown } | null | undefined;
+    if (refusal?.reason !== 'pull_running' && refusal?.reason !== 'sync_purge_running') throw err;
+    return { outcome: 'degraded', reason: `skipped: ${String(refusal.message)}` };
+}
+
+/**
  * The sentence an `isolated` deployment's binder logs (at `error`) for a `body`
  * or `handler` job that declares no organization (a `pull` job has its own rule
  * and sentence, `./pull-job-organization.ts`) — the job's counterpart of the scheduled
@@ -2120,7 +2132,7 @@ export async function scheduleAppArtifactJobs(
                     + 'stamped with could not be resolved — the pull runs with none, and its match lookup reads by the key alone',
                     { appId, job: jobName, mapping, error: err instanceof Error ? err.message : String(err) },
                 ));
-                const result = await service.pullConnectorSource({
+                const pulled = service.pullConnectorSource({
                     mapping,
                     context: jobExecutionContext(runAs),
                     // A residual job names no package (above): the no-package read.
@@ -2131,7 +2143,7 @@ export async function scheduleAppArtifactJobs(
                     ...(typeof jobCtx?.runId === 'string' && jobCtx.runId !== '' ? { jobRunId: jobCtx.runId } : {}),
                     ...(jobCtx?.trigger === 'schedule' || jobCtx?.trigger === 'manual' ? { trigger: jobCtx.trigger } : {}),
                 });
-                return pullRunOutcomeOf(result);
+                return pulled.then(pullRunOutcomeOf, skippedPullOutcomeOf);
             };
             form = 'pull';
         } else if (job.body) {

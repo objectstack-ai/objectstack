@@ -30,7 +30,7 @@ function recording(answer: (where: Rec) => Rec[] = () => [], deletedField?: stri
     } as unknown as ConnectorPullProtocol;
     const marker = new SyncDeleteMarker({
         protocol, rows: new SyncSourceRows(syncSourceOf('m')), targetObject: 'copy', policy: { policy: 'mark', ...(deletedField ? { deletedField } : {}) },
-        readContext: { isSystem: true }, writeContext: { isSystem: true }, runStartedAt: '2026-01-01T00:00:00.000Z',
+        readContext: { isSystem: true }, writeContext: { isSystem: true }, runStartedAt: '2026-01-01T00:00:00.000Z', exclusively: (work) => work(),
     });
     return { marker, finds, updates };
 }

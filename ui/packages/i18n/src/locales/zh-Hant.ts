@@ -1673,6 +1673,8 @@ const zhHant = {
     impersonatedActor: '{{admin}}代{{user}}操作',
     agentActor: 'AI 員工 {{agent}}（以{{user}}身份）',
     agentRun: '執行 {{run}}',
+    connectedAppActor: '{{app}}（以{{user}}身份）',
+    connectedApp: '已連線的應用',
     unknownUser: '未知使用者',
     // Record meta footer (audit provenance)。createdBy/updatedBy 後面跟的是
     // 操作者("建立人 Dev Admin · 5 分鐘前");created/updated 是無操作者時的
@@ -2578,6 +2580,7 @@ const zhHant = {
       groups: {
         general: '通用',
         navigation: '導航',
+        record: '這條記錄',
         aiChat: 'AI 助手',
       },
       openCommandPalette: '開啟命令面板',
@@ -2588,6 +2591,9 @@ const zhHant = {
       toggleChatsList: '切換對話列表',
       goHome: '返回首頁',
       toggleRelated: '顯示 / 隱藏右欄',
+      editRecord: '編輯這條記錄',
+      newTask: '為這條記錄新建任務',
+      newNote: '為這條記錄新建備忘',
     },
     reportIndex: {
       title: '報表',
@@ -5823,6 +5829,9 @@ const zhHant = {
       hidden: '隱藏的欄位',
       empty: '沒有匹配的欄位',
       addable: '尚未加入檢視',
+      related: '關聯物件的欄位',
+      openRelated: '「{{label}}」的欄位',
+      relatedLoading: '正在載入欄位…',
       add: '新增{{label}}',
       show: '顯示{{label}}',
       hide: '隱藏{{label}}',

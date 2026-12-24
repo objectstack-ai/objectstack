@@ -14,6 +14,11 @@ import { keysetWalk } from '@objectstack/types';
 import { isTerminalRunStatus } from './engine.js';
 import { runOriginOf } from './runtime-identity.js';
 import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
+import {
+  parkRowIfAbsent,
+  type ParksSuspensionIfAbsent,
+  type SuspensionParkOutcome,
+} from './suspension-park-if-absent.js';
 import type {
   ConsumedSuspensionDropNotice,
   RunRecord,
@@ -176,7 +181,7 @@ function parseJson<T>(raw: unknown, fallback: T): T {
  * so a unit test can share one instance across two engine instances to simulate
  * a process restart (suspend on engine A, resume on engine B).
  */
-export class InMemorySuspendedRunStore implements SuspendedRunStore {
+export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent {
   private readonly runs = new Map<string, SuspendedRun>();
   private readonly history = new Map<string, RunRecord>();
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
@@ -232,6 +237,17 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore {
     if (parkedAt.correlation !== undefined && run.correlation !== parkedAt.correlation) return 'lost';
     this.runs.delete(runId);
     return 'claimed';
+  }
+
+  /**
+   * {@link ParksSuspensionIfAbsent}. The test and the write sit between the
+   * same two `await` points, as in {@link claimSuspension}, so two engines
+   * sharing this instance get one `'parked'` between them.
+   */
+  async parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
+    if (this.runs.has(run.runId)) return 'present';
+    this.runs.set(run.runId, jsonClone(run));
+    return 'parked';
   }
 
   async list(): Promise<SuspendedRun[]> {
@@ -321,7 +337,7 @@ export interface ObjectStoreSuspendedRunStoreOptions {
  * infrastructure rows, not tenant data subject to RLS (the tenant is captured
  * in `organization_id` for scoping/observability).
  */
-export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
+export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSuspensionIfAbsent {
   /** [#25235] The configured per-flow cap (`0` = disabled); public for {@link SuspendedRunStore.maxTerminalRunsPerFlow}. */
   readonly maxTerminalRunsPerFlow: number;
   /**
@@ -615,6 +631,11 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       );
     }
     return affected > 0 ? 'claimed' : 'lost';
+  }
+
+  /** {@link ParksSuspensionIfAbsent}: ./suspension-park-if-absent.ts is its contract and its body. */
+  parkIfAbsent(run: SuspendedRun): Promise<SuspensionParkOutcome> {
+    return parkRowIfAbsent(this.engine, run.runId, this.serialize(run));
   }
 
   /**

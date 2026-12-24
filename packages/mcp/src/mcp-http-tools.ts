@@ -788,9 +788,10 @@ export interface McpActionSummary {
    * it; `code` is the error code `run_action` answers with (`UNAUTHENTICATED`
    * for the credential, `ACTION_CONFIRMATION_REQUIRED` for the account,
    * `PERMISSION_DENIED` for the membership role and the edit permission,
-   * `RESOURCE_CONFLICT` for the deployment), `reason` the sentence that says
-   * why, including what would let the action run or where the change is made
-   * instead. Absent when the action can be run.
+   * `RESOURCE_CONFLICT` for the deployment, `ACTION_DISABLED` for an action an
+   * administrator turned off), `reason` the sentence that says why, including
+   * what would let the action run or where the change is made instead. Absent
+   * when the action can be run.
    */
   unavailable?: McpActionUnavailable;
 }

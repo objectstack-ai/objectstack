@@ -109,6 +109,11 @@ function emptyRegistry(overrides: Record<string, unknown> = {}) {
         applyNavContributions: (x: any) => x,
         isPackageDisabled: () => false,
         getObjectOwner: () => undefined,
+        // [#44060] The unscoped sweep reads the live type set
+        // (`listLiveMetadataTypes` → `registry.getRegisteredTypes`) and unions
+        // it with the static registry. This registry holds nothing, so the
+        // union is exactly the static `SWEPT_TYPES` the pins below assert on.
+        getRegisteredTypes: () => [],
         ...overrides,
     };
 }
