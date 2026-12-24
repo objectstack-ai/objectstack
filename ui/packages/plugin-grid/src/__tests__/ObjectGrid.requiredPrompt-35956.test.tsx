@@ -775,6 +775,22 @@ describe('ObjectGrid — a typed value that makes a field required asks for it t
       expect(g.at(1)).toHaveTextContent('latam');
     });
 
+    it('a value written while its cell is open again leaves what is being typed there to its own commit', async () => {
+      const g = setup();
+      await screen.findByText('beta');
+      const letThrough = g.holdReads();
+      await g.type(1, 'latam');
+      await g.commit();
+      await g.type(1, 'syd');
+      await letThrough(0);
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('latam'));
+      expect(g.editor()!.value).toBe('syd');
+      await g.commit();
+      await letThrough(1);
+      await waitFor(() => expect(g.ds.store.d1.region).toBe('syd'));
+      expect(g.ds.update.mock.calls.map((call: any[]) => call[2])).toEqual([{ region: 'latam' }, { region: 'syd' }]);
+    });
+
     it('typing back to the stored value takes the waiting one back: nothing is asked or written', async () => {
       const g = setup();
       await screen.findByText('beta');

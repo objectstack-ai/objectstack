@@ -3202,6 +3202,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       else next.delete(rowKey);
       return next;
     });
+    // A refused value comes back with its refusal, never as a plain value.
+    const { error } = snap;
+    if (snap.had && error !== undefined) setCellErrors((prev) => new Map(prev).set(rowKey, { ...prev.get(rowKey), [columnKey]: error }));
   };
 
   /**
@@ -3414,7 +3417,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       else Object.assign(kept, { had: false, value: undefined, error: undefined });
     };
     const editing = editingCellRef.current;
-    if (editing?.rowKey === rowKey) settle(editing.columnKey, editRevertRef.current);
+    if (editing && editing.rowKey === rowKey) settle(editing.columnKey, editRevertRef.current);
     for (const ask of asksRef.current) if (ask.rowKey === rowKey) settle(ask.columnKey, ask.kept);
   };
 
@@ -3565,11 +3568,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       const back: KeptEdit = kept.had && (isOnTheWire(rowKey, columnKey) || !written) ? kept : { had: false, value: undefined };
       if (back.had) revertEditSession({ rowKey, columnKey, row: ask.startedOn }, back);
       else discardCellChange(rowKey, columnKey);
-      const { error } = back;
-      if (error !== undefined) setCellErrors((prev) => new Map(prev).set(rowKey, { ...prev.get(rowKey), [columnKey]: error }));
       // The cell opened again meanwhile: on the value just taken back it closes.
       const editing = editingCellRef.current;
-      if (editing?.rowKey !== rowKey || editing.columnKey !== columnKey) continue;
+      if (!editing || editing.rowKey !== rowKey || editing.columnKey !== columnKey) continue;
       if (isUnchangedCellValue(editValueRef.current, ask.value)) exitEdit(false);
       else editRevertRef.current = back;
     }
