@@ -391,7 +391,7 @@ export function objectExtensionWriteFold(
  * [#33494] The OTHER packages' published extensions of an `object_extension`
  * write's target, as the registry holds them: each `extend` contribution
  * (`getObjectContributors`) of a package other than `writtenPackage`, with its
- * package, its merge priority and its fields, in the registry's own order
+ * package, its merge priority, its fields and patches, in the registry's order
  * (ascending priority, equal priorities in registration order). A disabled
  * package's is left out, as every served fold withholds it
  * (`isPackageDisabled`). The target as served carries their fields as plain
@@ -447,12 +447,15 @@ function publishedExtensionsOf(
             const packageId = typeof c.packageId === 'string' ? c.packageId : undefined;
             if (!keep(packageId) || disabled(packageId)) continue;
             const definition = c.definition !== null && typeof c.definition === 'object'
-                ? c.definition as { fields?: unknown }
+                ? c.definition as { fields?: unknown; fieldPatches?: unknown }
                 : {};
             out.push({
                 extend: target,
                 ...(typeof c.priority === 'number' ? { priority: c.priority } : {}),
                 fields: definition.fields,
+                // [#44107] …and its display patches: at which priority a label
+                // the target already serves was decided.
+                ...(definition.fieldPatches !== undefined ? { fieldPatches: definition.fieldPatches } : {}),
                 ...(packageId !== undefined ? { packageId } : {}),
             });
         }
