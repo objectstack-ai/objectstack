@@ -2626,3 +2626,58 @@ describe('[#44239] deferSummaryRecompute({ readsCurrent }): what reads a roll-up
     expect(storeFor('inv').get(inv).line_total).toBe(1);
   });
 });
+
+// [#44748] The registry gives every business object lookups of its own, such as
+// `created_by`, and puts them before the authored fields. A roll-up that names no
+// `relationshipField` follows the child's authored link to the parent, and one of
+// those columns only when the child has no authored link.
+describe('[#44748] a roll-up onto an object the platform\'s own columns point at', () => {
+  const lookup = (reference: string, extra: Record<string, unknown> = {}) => ({ type: 'lookup', reference, ...extra });
+  const system = { context: { isSystem: true } } as any;
+
+  /** The count on `ann` and on `admin` once one `badge` row is stored, and the child column the count is taken over. */
+  async function countOf(parent: string, childFields: Record<string, unknown>, row: Record<string, unknown>, relationshipField?: string) {
+    const engine = new ObjectQL();
+    const { driver, storeFor } = makeDriver();
+    engine.registerDriver(driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: parent,
+      managedBy: 'better-auth',
+      fields: {
+        name: { type: 'text' },
+        badge_count: { type: 'summary', summaryOperations: { object: 'badge', function: 'count', ...(relationshipField ? { relationshipField } : {}) } },
+      },
+    } as any);
+    engine.registry.registerObject({ name: 'badge', fields: childFields } as any);
+    await engine.insert(parent, { id: 'ann', name: 'Ann' }, system);
+    await engine.insert(parent, { id: 'admin', name: 'Admin' }, system);
+    await engine.insert('badge', { created_by: 'admin', ...row }, system);
+    const [descriptor] = (engine as any).getSummaryDescriptors('badge');
+    return { through: descriptor?.fkField, ann: storeFor(parent).get('ann').badge_count, admin: storeFor(parent).get('admin').badge_count };
+  }
+
+  it.each([
+    ['a lookup to Users', 'sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a master_detail to Users', 'sys_user', { person: { type: 'master_detail', reference: 'sys_user' } }, { person: 'ann' }, 'person'],
+    ['a user field', 'sys_user', { person: { type: 'user' } }, { person: 'ann' }, 'person'],
+    ['an authored owner_id', 'sys_user', { owner_id: lookup('sys_user', { label: 'Rep' }) }, { owner_id: 'ann' }, 'owner_id'],
+    ['a lookup beside a relabelled created_by', 'sys_user', { created_by: lookup('sys_user', { label: 'Author' }), person: lookup('sys_user') }, { person: 'ann' }, 'person'],
+    ['a lookup declared after a user field', 'sys_user', { reviewer: { type: 'user' }, person: lookup('sys_user') }, { reviewer: 'admin', person: 'ann' }, 'person'],
+    ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
+    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
+    ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
+  ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
+    expect(await countOf(parent, fields, row)).toEqual({ through, ann: 1, admin: 0 });
+  });
+
+  it('counts through the platform\'s column when relationshipField names it', async () => {
+    expect(await countOf('sys_user', { person: lookup('sys_user') }, { person: 'ann' }, 'created_by'))
+      .toEqual({ through: 'created_by', ann: 0, admin: 1 });
+  });
+
+  it('counts through the platform\'s column when the child has no authored link (the publish check warns)', async () => {
+    expect(await countOf('sys_user', { title: { type: 'text' } }, { title: 'Star' }))
+      .toEqual({ through: 'created_by', ann: 0, admin: 1 });
+  });
+});
