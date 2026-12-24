@@ -268,6 +268,9 @@ export function keysetPageSize(port: Pick<KeysetReadPort, 'pageSize'>): number {
  * dropped from it would be dropped from any re-read too. So no closing empty
  * read is issued for it.
  *
+ * `leading` orders the read by that column and then `id`, with the cursor on
+ * both. It must be in `fields` and never empty on a row `filter` matches.
+ *
  * A non-empty page whose last row carries no id, or whose last id is the
  * cursor it was read after, cannot be continued and is refused: answering the
  * rows read so far would be a silent cap.
@@ -278,20 +281,26 @@ export async function* keysetPages(
   filter: Record<string, unknown>,
   fields: string[],
   atMost?: number,
+  leading?: string,
 ): AsyncGenerator<Record<string, unknown>[]> {
   const pageSize = keysetPageSize(port);
   let after: unknown;
+  /** The last row's `leading` value, beside `after`. */
+  let afterLeading: unknown;
   /** The rows past `after` by the hook-free count, once an empty page made the pager ask; reset when the cursor moves. */
   let remaining: number | undefined;
   let limit = pageSize;
   const widest = pageSize * KEYSET_HIDDEN_RUN_MAX_PAGES;
   for (;;) {
     stopIfAsked(port);
-    const pageFilter = after === undefined ? filter : { $and: [filter, { id: { $gt: after } }] };
+    const past = leading === undefined
+      ? { id: { $gt: after } }
+      : { $or: [{ [leading]: { $gt: afterLeading } }, { [leading]: afterLeading, id: { $gt: after } }] };
+    const pageFilter = after === undefined ? filter : { $and: [filter, past] };
     const page = await port.find(object, {
       filter: pageFilter,
       fields,
-      orderBy: [{ field: 'id', order: 'asc' }],
+      orderBy: [...(leading === undefined ? [] : [{ field: leading, order: 'asc' }]), { field: 'id', order: 'asc' }],
       limit,
     });
     const rows = (Array.isArray(page) ? page : []) as Record<string, unknown>[];
@@ -339,6 +348,7 @@ export async function* keysetPages(
       );
     }
     after = last;
+    if (leading !== undefined) afterLeading = rows[rows.length - 1]![leading];
   }
 }
 
@@ -356,9 +366,10 @@ export async function readEveryKeysetPage(
   filter: Record<string, unknown>,
   fields: string[],
   atMost?: number,
+  leading?: string,
 ): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
-  for await (const rows of keysetPages(port, object, filter, fields, atMost)) out.push(...rows);
+  for await (const rows of keysetPages(port, object, filter, fields, atMost, leading)) out.push(...rows);
   return out;
 }
 
@@ -385,11 +396,11 @@ export function* pairGroups<T>(rows: readonly T[], pairsOf: (row: T) => number):
 
 /**
  * The grants under `scope` on the records `ids` of `object`: one group's
- * current side, `pairs` wide on the desired one. Read at the width of the group
- * rather than a page at a time, and with the object named: a database answers
- * that from its index on (object, record). Asked for a page of it in `id`
- * order, PostgreSQL walks the primary key of the whole table instead, once per
- * page of every group.
+ * current side, `pairs` wide on the desired one. It names the object, asks for
+ * the group's whole width at once and orders by record, so that a database
+ * answers it from its index on (object, record). In `id` order PostgreSQL walks
+ * the primary key of the whole table for each page of it, and MySQL every grant
+ * of the rule.
  */
 export function readGroupGrants(
   port: KeysetReadPort,
@@ -404,6 +415,8 @@ export function readGroupGrants(
     'sys_record_share',
     { ...scope, object_name: object, record_id: { $in: [...ids] } },
     fields,
+    undefined,
+    'record_id',
   );
 }
 

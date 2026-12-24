@@ -19,6 +19,7 @@ import {
   DECLARED_RULE_RECONCILE_PAGE,
   RECONCILE_GROUP_PAIRS,
   pairGroups,
+  readGroupGrants,
   reconcileDeclaredRuleAcrossOrganizations,
   type DeclaredRuleReconcileHalf,
 } from './declared-rule-reconcile.js';
@@ -38,10 +39,11 @@ const rule = (over: Partial<SharingRuleRow> = {}): SharingRuleRow => ({
   ...over,
 } as SharingRuleRow);
 
-/** The conditions the passes send: equality, `$in`, `$gt` and `$and`. */
+/** The conditions the passes send: equality, `$in`, `$gt`, `$and` and `$or`. */
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, want]) => {
     if (key === '$and') return (want as Row[]).every((arm) => matches(row, arm));
+    if (key === '$or') return (want as Row[]).some((arm) => matches(row, arm));
     if (want && typeof want === 'object') {
       if ('$in' in want) return (want.$in as unknown[]).includes(row[key]);
       return String(row[key]) > String(want.$gt);
@@ -67,9 +69,13 @@ function world(records: Row[], recipients: string[]) {
   const port = {
     find: async (object: string, options: Row) => {
       hooks.beforeFind?.(object, reads.filter((r) => r.object === object).length + 1);
-      const { filter, limit } = options as { filter: Row; limit: number };
+      const { filter, limit, orderBy } = options as { filter: Row; limit: number; orderBy: Array<{ field: string }> };
+      const inOrder = (a: Row, b: Row) => {
+        const by = orderBy.find(({ field }) => a[field] !== b[field]);
+        return by ? (a[by.field] < b[by.field] ? -1 : 1) : 0;
+      };
       const rows = table(object).filter((row) => matches(row, filter))
-        .sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, limit).map((row) => ({ ...row }));
+        .sort(inOrder).slice(0, limit).map((row) => ({ ...row }));
       reads.push({ object, filter, limit, rows: rows.length });
       return rows;
     },
@@ -85,7 +91,7 @@ function world(records: Row[], recipients: string[]) {
   };
   const revoke = async (id: string) => { grants.delete(id); };
   return {
-    grants, reads, hooks, store,
+    port, grants, reads, hooks, store,
     /** `record:user:level` of every stored row, sorted. */
     held: () => [...grants.values()].map((g) => `${g.record_id}:${g.recipient_id}:${g.access_level}`).sort(),
     grantRowsRead: () => reads.filter((r) => r.object !== OBJECT).reduce((sum, r) => sum + r.rows, 0),
@@ -134,6 +140,20 @@ describe('pairGroups', () => {
     expect(widths([half, half, 1])).toEqual([[half, half], [1]]);
     expect(widths([1, RECONCILE_GROUP_PAIRS + 1, 1])).toEqual([[1], [RECONCILE_GROUP_PAIRS + 1], [1]]);
     expect(widths([])).toEqual([]);
+  });
+});
+
+describe('readGroupGrants', () => {
+  it('reads every grant on the named records, and only those, across more than one read', async () => {
+    const w = standing(4, 3);
+    w.store(recordId(1), 'usr_elsewhere', { object_name: 'another_object' });
+    w.store(recordId(1), 'usr_other_rule', { source_id: 'rule_2' });
+    const rows = await readGroupGrants(
+      { ...w.port, pageSize: 2 }, SCOPE, OBJECT, [recordId(1), recordId(2)], 1, ['id', 'record_id', 'recipient_id'],
+    );
+    expect(rows.map((r) => `${r.record_id}:${r.recipient_id}`).sort())
+      .toEqual([1, 2].flatMap((i) => userIds(3).map((user) => `${recordId(i)}:${user}`)));
+    expect(w.reads.map((r) => r.rows)).toEqual([2, 2, 2, 0]);
   });
 });
 
