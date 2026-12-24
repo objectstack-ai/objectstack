@@ -919,12 +919,12 @@ const query: QueryAST = {
 const query: QueryAST = {
   object: 'opportunity',
   orderBy: [
-    { field: 'priority', order: 'desc' },
+    { field: 'amount', order: 'desc' },
     { field: 'created_at', order: 'asc' },
   ],
 };
 
-// SQL: ORDER BY priority DESC, created_at ASC
+// SQL: ORDER BY amount DESC, created_at ASC
 ```
 
 ### Option Fields
@@ -944,8 +944,9 @@ const query: QueryAST = {
 ```
 
 `desc` reverses the listed options only: codes no option lists, then empty values, are
-last in both directions, on every database. The database orders by a computed position, so an
-index on the field does not serve the sort.
+last in both directions, on every built-in driver. A datasource served by a plugin driver
+follows the same order with `schemaMode: 'external'`. The database orders by a computed
+position, so an index on the field does not serve the sort.
 
 `$gt`, `$lt` and `$between` still compare the stored code. Page such a sort by `limit` and
 `offset`, not by a [keyset](#keyset-pagination).

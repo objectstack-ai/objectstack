@@ -15,20 +15,23 @@ export const entry: SemanticMigration = {
   replacement:
     'Nothing to rewrite where the list should follow the dropdown: ascending is the order the options are declared in, '
     + 'and descending its reverse. To change the order, reorder the options. To page such a sort, use limit and '
-    + 'offset, not a where that seeks past the last value: $gt and $lt go on comparing the stored code. A plugin '
-    + 'OData datasource sorts by such a field with schemaMode external; with schemaMode managed the sort is refused',
+    + 'offset, not a where that seeks past the last value: $gt and $lt go on comparing the stored code. A datasource '
+    + 'served by a plugin driver, OData among them, follows the declared order with schemaMode external',
   reason:
     'The database stores an option\'s code, so a priority sorted high, low, normal: the alphabet of the codes, which '
-    + 'no reader sees. Every read now answers in one order. A value the options no longer list comes after every '
-    + 'listed one, and an empty value after those, in both directions and on every database. The database sorts by a '
+    + 'no reader sees. Every read on a built-in driver now answers in one order, and so does a plugin driver\'s '
+    + 'datasource with schemaMode external, whose rows the platform orders. A value the options no longer list comes '
+    + 'after every listed one, and an empty value after those, in both directions. The database sorts by a '
     + 'computed position, which an index on the field does not serve. A sort by a multi-value choice field, a '
-    + 'dashboard\'s sortBy, and the order of an aggregation are unchanged. An OData service can only sort by a stored '
-    + 'property, so a datasource on which the platform does not order the rows itself answers INVALID_SORT.',
+    + 'dashboard\'s sortBy, and the order of an aggregation are unchanged. With schemaMode managed, the '
+    + 'default, the platform does not order a plugin driver\'s rows: the OData driver answers INVALID_SORT, because the '
+    + 'service can only sort by a stored property, and a driver that does not know the declared order keeps the order '
+    + 'of the stored codes.',
   acceptanceCriteria:
     'Find the views, flows, hooks and API clients that sort by a select or radio field. Confirm that each field '
     + 'declares its options in the order people should read, and reorder them where it does not. Look first at a read '
     + 'that takes only the first rows of such a sort, which may now take other records, and at a descending priority '
     + 'or stage list, whose first page changes. Replace a client\'s "where the field is greater than the last value" '
-    + 'paging on such a field with limit and offset. For a plugin OData datasource, read its schemaMode: set external '
-    + 'where a sort by an option field answers INVALID_SORT.',
+    + 'paging on such a field with limit and offset. For a datasource served by a plugin driver, read its '
+    + 'schemaMode: set external where a sort by an option field answers INVALID_SORT or keeps the old order.',
 };

@@ -238,6 +238,8 @@ the dropdown, whether it lists its own `options` or uses a shared picklist:
 
 In both directions a value the options no longer list comes after every listed one,
 and an empty value comes last. To change the order of the list, reorder the options.
+The built-in drivers all sort this way. A datasource served by a plugin driver does with
+`schemaMode: 'external'`.
 
 This is the order of a sort only. `$gt` and `$lt` still compare the stored code, so
 page such a sort by `limit` and `offset`, not by a keyset. A field that holds several
