@@ -3996,9 +3996,10 @@ export class SchemaRegistry {
    *   (it is an overlay, never a package's declaration), and read by every
    *   overlay-slot reader ({@link bareSlotEntriesOf}) and by {@link getItem}'s
    *   overlay tier. Ignored with a `packageId`.
+   * @param options.run - The slots one run outside a package body wrote so far (`ItemsFacet.placePackageAction`).
    */
   registerItem<T>(type: string, item: T, keyField: keyof T = 'name' as keyof T, packageId?: string,
-    options?: { storedRowPackage?: string }) {
+    options?: { storedRowPackage?: string; run?: Set<string> }) {
     this.noteItemType(type);
     if (!this.metadata.has(type)) {
       this.metadata.set(type, new Map());
@@ -4209,7 +4210,7 @@ export class SchemaRegistry {
       ? options.storedRowPackage
       : undefined;
     const storageKey = packageId
-      ? type === 'action' ? ItemsFacet.placePackageAction.call(itemsHost.of(this), collection, `${packageId}:${baseName}`, packageId, item) : withDisc(`${packageId}:${baseName}`)
+      ? type === 'action' ? ItemsFacet.placePackageAction.call(itemsHost.of(this), collection, `${packageId}:${baseName}`, packageId, item, options?.run) : withDisc(`${packageId}:${baseName}`)
       : rowPackage !== undefined ? overlaySlotKey(rowPackage, bareKey) : bareKey;
 
     const unchanged = isUnchangedItemRegistration(collection, storageKey, item, { packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined, recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId });
@@ -4351,9 +4352,8 @@ export class SchemaRegistry {
     collection.set(storageKey, item);
     // [#33050] A slot the package's own body registration writes is one its
     // new version ships ({@link replacingPackageBody}).
-    if (packageId !== undefined && this.openPackageBody?.packageId === packageId) {
-      this.openPackageBody.written.add(packageBodySlot(type, storageKey));
-    }
+    const written = packageId !== undefined && this.openPackageBody?.packageId === packageId ? this.openPackageBody.written : options?.run;
+    written?.add(packageBodySlot(type, storageKey));
     if (unchanged) return markWriteUnchanged(this); // [ADR-0156 D2] An equal body changed no answer (registry-revision.ts): no move, no cache drop.
     if (type === 'picklist') this.invalidateAll();
     // [#24400] A bound action is attached to its target on read

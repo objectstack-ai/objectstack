@@ -41,8 +41,8 @@ import { declaredSecurityCatalogNames } from './security-catalog-namespace.js';
 import { GLOBAL_ACTION_OBJECT_KEY } from './action-governance.js';
 import { declaredBareNames, isBareNameRegistryType } from './bare-name-one-holder.js';
 import {
-  collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageActionSlotKey, packageActionsOf,
-  packageBodySlot, packagelessActionOwnerKey,
+  collectBundle, entriesOfMember, isStoredActionRow, overlaySlotEntriesOf, packageActionSlotEntriesOf,
+  packageActionSlotKey, packageActionsOf, packageBodySlot, packagelessActionOwnerKey,
   packagelessActionSlotEntriesOf, packagelessActionSlotKey, parseOverlaySlotKey, storedRowPackageOf,
 } from './registry-top-level.js';
 import type { ObjectContributor } from './registry-top-level.js';
@@ -141,20 +141,32 @@ export class ItemsFacet {
    *  - each other object's own slot ({@link packageActionSlotKey}). An action
    *    the primary slot gives up moves there.
    *
-   * Only within one body registration ({@link replacingPackageBody}) is an
-   * action of another object kept beside: a new body starts at the primary
-   * slot, and the slots it does not write leave with the previous body. A
-   * registration outside one replaces the slot its own object holds, else the
-   * primary slot, as it always did. So the primary slot is filled whenever
-   * another slot of the package's name is.
+   * Only within one run is an action of another object kept beside: one body
+   * registration ({@link replacingPackageBody}), or the items of a stack that
+   * no package body declares (`run`, the slots that run wrote so far). A new
+   * run starts at the primary slot. The slots a new body does not write leave
+   * with the previous body; outside a body the run's first action of the name
+   * takes away what an earlier run left beside. A registration in no run
+   * replaces the slot its own object holds, else the primary slot, as it
+   * always did. So the primary slot is filled whenever another slot of the
+   * package's name is.
    */
-  static placePackageAction(this: Pick<ItemsHost, 'log' | 'noteItem' | 'openPackageBody'>, collection: Map<string, any>, primary: string, packageId: string, incoming: unknown): string {
+  static placePackageAction(this: Pick<ItemsHost, 'invalidateAll' | 'log' | 'noteItem' | 'openPackageBody'>, collection: Map<string, any>, primary: string, packageId: string, incoming: unknown, run?: Set<string>): string {
     const ownerKey = packagelessActionOwnerKey(incoming);
     const own = packageActionSlotKey(primary, ownerKey);
-    const written = this.openPackageBody?.packageId === packageId ? this.openPackageBody.written : undefined;
+    const body = this.openPackageBody?.packageId === packageId ? this.openPackageBody.written : undefined;
+    const written = body ?? run;
     if (written === undefined) return collection.has(own) ? own : primary;
     const occupant = collection.get(primary);
-    if (occupant === undefined || !written.has(packageBodySlot('action', primary))) return primary;
+    if (occupant === undefined || !written.has(packageBodySlot('action', primary))) {
+      const left = body === undefined ? packageActionSlotEntriesOf(collection, primary) : [];
+      for (const { key } of left) {
+        this.noteItem('action', key);
+        collection.delete(key);
+      }
+      if (left.length > 0) this.invalidateAll();
+      return primary;
+    }
     const heldKey = packagelessActionOwnerKey(occupant);
     if (heldKey === ownerKey) return primary;
     if (heldKey === GLOBAL_ACTION_OBJECT_KEY) return own;

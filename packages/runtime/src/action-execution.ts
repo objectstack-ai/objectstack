@@ -7368,7 +7368,9 @@ function packageScopedRegistryOf(ql: any): PackageScopedRegistry | undefined {
  * A resolved package holder's item is read back through the protocol's
  * execution face with that package as the qualifier, so a disabled package's
  * item is withheld here exactly as the by-name read withholds it (#25308);
- * the environment's own item through the same read, unqualified.
+ * the environment's own item through the same read, unqualified. That address
+ * names no object, so of a package's several actions of the name the one on
+ * the route's key is taken ({@link packageActionOnRoute}).
  */
 async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
@@ -7399,7 +7401,8 @@ async function resolveRouteActionByPackage(deps: ActionExecutionDeps,
         if (refusal) return { action: undefined, obj, refusal };
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = resolution.holder.kind === 'package' ? packageActionOnRoute(ql, objectName, actionName, packageId, answered) : answered;
     const owner = item && typeof item === 'object' ? standaloneActionOwnerKey(item) : undefined;
     const declared = item !== null && typeof item === 'object' && item.name === actionName
         && (owner === objectName || isObjectLessActionKey(owner));
@@ -7619,7 +7622,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
                 // apart: the bare read refuses a name two packages hold on
                 // ANY object key, and this route is one object's.
                 return routeOwnerOfRefusedRead(refusal, {
-                    obj, actionName, ownsRoute, objectName,
+                    ql, obj, actionName, ownsRoute, objectName,
                     readAt: (packageId) => byName.call(protocol, { type: 'action', name: actionName, packageId }),
                     // [#32751] …and when no holder owns it, the environment's own.
                     readEnvironment: () => environmentOwnerOfUnheldRoute({ ql, objectName, actionName, obj }),
@@ -7642,17 +7645,18 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
         // one package's actions of the name too: the route's is the one on
         // its own key, bound first, then object-less.
         const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, item)
-            ?? packageActionOnRouteBeside(ql, objectName, actionName, item);
-        if (onRoute !== undefined) return { action: onRoute, obj };
+            ?? packageActionOnRoute(ql, objectName, actionName, undefined, item);
+        if (onRoute !== item) return { action: onRoute, obj };
         const declared = item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item);
         return { action: declared ? item : undefined, obj };
     }
 
     try {
         const fromRegistry: any = ql?.registry?.getItem?.('action', actionName);
-        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry)
-            ?? packageActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
+        const onRoute = packagelessActionOnRouteBeside(ql, objectName, actionName, fromRegistry);
         if (onRoute !== undefined) return { action: onRoute, obj };
+        const resolved = pairedActionOfRoute(ql, objectName, actionName);
+        if (resolved !== undefined) return { ...resolved, obj };
         if (fromRegistry && ownsRoute(fromRegistry)) return { action: fromRegistry, obj };
     } catch {
         /* registry without an item lookup → fall through to the metadata service */
@@ -7706,9 +7710,10 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
  * refuses a name two packages hold on any object key: A's `notify` on X beside
  * B's `notify` on Y. The route can see the object. Each package candidate is
  * read at its own address (`?package=`, which the disabled-package face
- * withholds as the bare read does) and the route takes the one declaration
- * that owns it, the object's own first and then an object-less one, the order
- * the router reaches a handler in. `bareRouteHolderRefusal` has already found
+ * withholds as the bare read does; of its several actions of the name the one
+ * on this route's key, {@link packageActionOnRoute}) and the route takes the
+ * one declaration that owns it, the object's own first and then an object-less
+ * one, the order the router reaches a handler in. `bareRouteHolderRefusal` has already found
  * fewer than two holders on this route's key, so the call is not ambiguous.
  *
  * The refusal stands when a candidate is not a package (the platform's or the
@@ -7727,6 +7732,7 @@ async function resolveRouteActionDeclarationOnRungs(deps: ActionExecutionDeps,
 async function routeOwnerOfRefusedRead(
     refusal: PackageScopedRefusal,
     args: {
+        ql: any;
         obj: any;
         actionName: string;
         objectName: string;
@@ -7736,7 +7742,7 @@ async function routeOwnerOfRefusedRead(
         readEnvironment: () => Promise<RouteActionDeclaration>;
     },
 ): Promise<RouteActionDeclaration> {
-    const { obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
+    const { ql, obj, actionName, objectName, ownsRoute, readAt, readEnvironment } = args;
     if (refusal.candidates.length < 2 || refusal.candidates.some((c) => c.kind !== 'package')) {
         return { action: undefined, obj, refusal };
     }
@@ -7765,8 +7771,8 @@ async function routeOwnerOfRefusedRead(
             }
             return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
         }
-        const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
-        if (item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
+        const item: any = packageActionOnRoute(ql, objectName, actionName, candidate.packageId, (envelope as { item?: unknown } | null | undefined)?.item);
+        if (item !== undefined && item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)) owners.push(item);
     }
     const bound = owners.filter((item) => !isObjectLessActionKey(standaloneActionOwnerKey(item)) && standaloneActionOwnerKey(item) === objectName);
     const rung = bound.length > 0 ? bound : owners.filter((item) => isObjectLessActionKey(standaloneActionOwnerKey(item)));
@@ -7871,27 +7877,56 @@ function packagelessActionOnRouteBeside(ql: any, objectName: string, actionName:
 }
 
 /**
- * [ADR-0150 D4] The action of `actionName` that answers the route of
- * `objectName`, when the read the route took (`answered`) is a package's and
- * that package ships the name on more than one owner key (on two objects, or
- * on an object and on none): the read names no object and answers one of them.
- * The route's is that package's on the route's own key, bound to the routed
- * object first, else object-less, resolved by the one rule over the registry
- * ({@link resolveActionByPackage}), so the declaration the route judges and
- * the handler it runs are one item's.
+ * [ADR-0150 D4] The action package `packageId` (omitted: the answered item's
+ * own) serves on the route of `objectName`, when a read that names no object
+ * answered `answered` for it. A package may ship the name on two objects, or
+ * on an object and on none, and such a read answers one of them. The route's
+ * is the one on its own key: bound to the routed object first, else
+ * object-less, the order the router reaches a handler in, so the declaration
+ * the route judges and the handler it runs are one item's.
  *
- * `undefined` (the read's answer stands) when the answer is no package's
- * action, its package ships the name on one key, or another holder owns the
- * route's key.
+ * `answered` stands when it is no package's action, when the package ships the
+ * name on one key, when it is the one on the route's key already, and when the
+ * package has none there (the arm that asked then finds that `answered` does
+ * not own the route). Otherwise the answer is the package's action on that key
+ * as the registry serves it, a customization over it included; `undefined`
+ * when that one cannot be told or is withheld: no declaration, never the
+ * other action's.
  */
-function packageActionOnRouteBeside(ql: any, objectName: string, actionName: string, answered: any): any | undefined {
-    if (answered === null || typeof answered !== 'object' || answered.name !== actionName || !packagedItem(answered)) return undefined;
+function packageActionOnRoute(ql: any, objectName: string, actionName: string, packageId: string | undefined, answered: any): any {
+    if (answered === null || typeof answered !== 'object' || answered.name !== actionName) return answered;
+    const holder = packageId ?? (packagedItem(answered) ? answered._packageId as string : undefined);
     const registry = packageScopedRegistryOf(ql);
-    if (!registry || ((registry as any).getPackageOwnActions?.(actionName, answered._packageId) ?? []).length < 2) return undefined;
-    const resolution = resolveActionByPackage<any>(registry, { objectName, actionName });
-    return resolution.status === 'resolved' && resolution.holder.kind === 'package' && resolution.holder.packageId === answered._packageId
-        ? resolution.item
-        : undefined;
+    const own: any[] = (holder !== undefined && (registry as any)?.getPackageOwnActions?.(actionName, holder)) || [];
+    if (own.length < 2) return answered;
+    const keyOf = (item: any): string => {
+        const key = standaloneActionOwnerKey(item);
+        return isObjectLessActionKey(key) ? GLOBAL_ACTION_OBJECT_KEY : key;
+    };
+    const routeKey = [objectName, GLOBAL_ACTION_OBJECT_KEY].find((key) => own.some((item) => keyOf(item) === key));
+    if (routeKey === undefined || routeKey === keyOf(answered)) return answered;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName: routeKey, actionName, callerPackageId: holder });
+    if (resolution.status !== 'resolved' || resolution.holder.kind !== 'package' || resolution.holder.packageId !== holder) return undefined;
+    return (registry as any).isActionWithheldByDisabledPackage?.(resolution.item) === true ? undefined : resolution.item;
+}
+
+/**
+ * [ADR-0150 D4] A host with no protocol reads the route's declaration from the
+ * registry, whose by-name read sees no object. When a package ships the name on
+ * more than one key, that read may answer another of its actions, or another
+ * holder's, so the route's is resolved on its own key by the one rule
+ * ({@link resolveActionByPackage}): the action it finds, or its refusal naming
+ * the holders. `undefined`, so the by-name read answers as before, when no
+ * package ships the name on two keys, and when nothing is on the route's key.
+ */
+function pairedActionOfRoute(ql: any, objectName: string, actionName: string): Pick<RouteActionDeclaration, 'action' | 'refusal'> | undefined {
+    const registry = packageScopedRegistryOf(ql);
+    const paired = registry !== undefined && registry.packageScopedHoldersOf('action', actionName)
+        .some((packageId) => ((registry as any).getPackageOwnActions?.(actionName, packageId) ?? []).length > 1);
+    if (!paired) return undefined;
+    const resolution = resolveActionByPackage<any>(registry!, { objectName, actionName });
+    if (resolution.status === 'not-found') return undefined;
+    return resolution.status === 'refused' ? { action: undefined, refusal: resolution } : { action: resolution.item };
 }
 
 async function readRouteHolders(
@@ -8018,7 +8053,9 @@ function platformItemOnBoundRung(reading: Extract<RouteHolderReading, { degraded
  *  3. exactly one served package on the route's first rung, and no platform
  *     item there: that package's own declaration, read at its exact address
  *     (`packageId`, the protocol's execution face, which the disabled-package
- *     face governs as the bare read's does) and served with no package, so the
+ *     face governs as the bare read's does; of its several actions of the name
+ *     the one on the route's key, {@link packageActionOnRoute}, else no
+ *     declaration) and served with no package, so the
  *     dispatch is unqualified, as the bare call's always was. A disabled
  *     co-holder, and the environment's or the platform's item on another
  *     object, do not change it. A refusal of that address leaves the bare
@@ -8036,7 +8073,7 @@ async function routeHolderCensus(
         readAt: (packageId: string) => Promise<unknown>;
     },
 ): Promise<RouteActionDeclaration | undefined> {
-    const { obj, actionName, ownsRoute, readAt } = args;
+    const { ql, objectName, obj, actionName, ownsRoute, readAt } = args;
     // [review 6879733874 M1] The composition is judged on the listing alone,
     // before the store is read: a name with no package holder, or with
     // nothing package-less and nothing disabled beside its packages — the
@@ -8054,14 +8091,17 @@ async function routeHolderCensus(
     const platform = platformItemOnBoundRung(reading);
     if (platform !== undefined) return { action: platform, obj };
     if (rung.served.length !== 1 || rung.platform.length > 0) return undefined;
+    const packageId: string = rung.served[0]._packageId;
     let envelope: unknown;
     try {
-        envelope = await readAt(rung.served[0]._packageId);
+        envelope = await readAt(packageId);
     } catch (err: any) {
         if (refusalOf(err) !== undefined) return undefined;
         return { action: undefined, obj, degraded: true, reason: err?.message ?? String(err) };
     }
-    const item: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const answered: any = (envelope as { item?: unknown } | null | undefined)?.item;
+    const item: any = packageActionOnRoute(ql, objectName, actionName, packageId, answered);
+    if (item === undefined && answered !== undefined) return { action: undefined, obj };
     return item !== null && typeof item === 'object' && item.name === actionName && ownsRoute(item)
         ? { action: item, obj }
         : undefined;

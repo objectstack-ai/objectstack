@@ -3866,7 +3866,9 @@ export class ObjectQLPlugin implements Plugin {
    *    `name` is filed under its slot, and one that is not container-shaped
    *    (`isViewContainerShaped`) is refused 422 `INVALID_METADATA` by the
    *    seam's own refusal (`viewsEntryNotContainerRefusal`, `engine.ts`).
-   *  - Every other item is one `registerItem` under its name.
+   *  - Every other item is one `registerItem` under its name, all in one run
+   *    (`options.run`), so two actions of one name on different objects both
+   *    stay, as two of a body's do (ADR-0150 D4).
    *
    * No body declares one of these names — that is what makes it residual — so
    * none of them shadows a body's entry. Each is stamped on a shallow copy,
@@ -3893,6 +3895,7 @@ export class ObjectQLPlugin implements Plugin {
       const refusal = collectionItemOwnerStampRefusal(item, type, name ?? '(unnamed)', ownerId);
       if (refusal) throw refusal;
     };
+    const run = new Set<string>();
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);
@@ -3924,7 +3927,7 @@ export class ObjectQLPlugin implements Plugin {
       if (type === 'view' && !isViewContainerShaped(toRegister)) {
         throw viewsEntryNotContainerRefusal(name, 'manifest', ownerId);
       }
-      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId);
+      ql.registry.registerItem(type, stamp(toRegister), 'name' as any, ownerId, { run });
     }
   }
 

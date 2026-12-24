@@ -33,8 +33,8 @@ import { HttpDispatcher } from './http-dispatcher.js';
 import { loadArtifactBundle } from './load-artifact-bundle.js';
 
 const CASE_MS = 60_000;
-const HOST = 'com.qa.host', BASE = 'com.qa.base', ONE = 'com.qa.one', RAW = 'com.qa.raw', TWO = 'com.qa.two', LEFT = 'com.qa.left', GONE = 'com.qa.gone', CUSTOM = `${HOST}.custom`;
-const NAMESPACE: Record<string, string> = { [ONE]: 'one', [RAW]: 'raw', [LEFT]: 'left' };
+const HOST = 'com.qa.host', BASE = 'com.qa.base', ONE = 'com.qa.one', RAW = 'com.qa.raw', TWO = 'com.qa.two', LEFT = 'com.qa.left', GONE = 'com.qa.gone', SIDE = 'com.qa.side', SAME = 'com.qa.same', CUSTOM = `${HOST}.custom`;
+const NAMESPACE: Record<string, string> = { [ONE]: 'one', [RAW]: 'raw', [LEFT]: 'left', [HOST]: 'host' };
 /** The object-less key, as the route and the tools spell it. */
 const NONE = 'global';
 const ASKED = 'qa_special';
@@ -59,6 +59,8 @@ const PAIRS = pairsOf([
 ]);
 /** LEFT binds these to GONE's objects and extends neither, so GONE can be uninstalled while LEFT stays. */
 const LEFT_PAIRS = pairsOf([['left_objects', LEFT, 'gone_x', 'gone_y'], ['left_and_none', LEFT, 'gone_x', NONE]]);
+/** The host stack lists these beside its packages, in no package's body, bound to BASE's objects. */
+const TOP_PAIRS = pairsOf([['top_objects', HOST, 'base_x', 'base_y'], ['top_and_none', HOST, 'base_x', NONE]]);
 /** A name ONE binds to an object and to none, and TWO to another object. */
 const SHARED = 'two_owners';
 
@@ -99,6 +101,14 @@ const LEFT_MANIFEST: any = {
     actions: LEFT_PAIRS.flatMap((pair) => pair.actions.map((action) => script(pair.name, action))),
 };
 
+/** Every name of LEFT's once more: SIDE binds it to an object of its own, SAME to the object of LEFT's first. */
+const second = (id: string, name: string, on: (pair: Pair) => string): any => ({
+    id, name, namespace: name, version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' }, objects: [objectOf(`${name}_a`)],
+    actions: LEFT_PAIRS.map((pair) => script(pair.name, { on: on(pair), asks: false }, name)),
+});
+const SIDE_MANIFEST = second(SIDE, 'side', () => 'side_a');
+const SAME_MANIFEST = second(SAME, 'same', ({ actions }) => actions.find(({ on }) => on !== NONE)!.on);
+
 /** How the packages reach the kernel: installed on it while it runs, registered by a plugin, or in the artifact it boots. */
 type Arrival = 'installed' | 'plugin' | 'booted';
 type ManifestService = { register(manifest: unknown, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> };
@@ -115,12 +125,13 @@ async function registerInstalled(engine: ObjectQL, ctx: PluginContext, manifest:
 }
 
 /** A kernel over `root`'s database file, holding `modules` as `arrival` brings them. */
-async function boot(root: string, environmentId: string | undefined, arrival: Arrival, modules: any[]): Promise<Rig> {
+async function boot(root: string, environmentId: string | undefined, arrival: Arrival, modules: any[], topLevel: readonly Pair[] = []): Promise<Rig> {
     const engine = new ObjectQL();
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(root, 'db.sqlite') }, useNullAsDefault: true }) as any, true);
     const artifact = join(root, 'objectstack.json');
     writeFileSync(artifact, JSON.stringify({
         manifest: HOST_MANIFEST, objects: [], views: [], apps: [], flows: [], requires: [],
+        actions: topLevel.flatMap(({ name, actions }) => actions.map((action) => script(name, action))),
         packages: [{ manifest: HOST_MANIFEST }, { manifest: BASE_MANIFEST }, ...(arrival === 'booted' ? modules.map((manifest) => ({ manifest })) : [])],
     }));
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
@@ -224,6 +235,27 @@ const bothListed = (pairs: readonly Pair[]) => Object.fromEntries(pairs.map(({ n
     const both = actions.map(({ on }) => on).sort();
     return [name, { registry: both, served: both, ofPackage: both, exported: both, mcp: both, attached: actions.filter(({ on }) => on !== NONE).map(({ on }) => [on]) }];
 }));
+/** How the route's declaration is asked for: a caller of LEFT's, or a host with no protocol, which reads the registry. */
+interface Asked { readonly callerPackageId?: string; readonly noProtocol?: true }
+const CALLED_BY_LEFT: Asked = { callerPackageId: LEFT }, NO_PROTOCOL: Asked = { noProtocol: true };
+async function declarationOf(rig: Rig, { callerPackageId, noProtocol }: Asked, objectName: string, actionName: string): Promise<any> {
+    const deps = noProtocol
+        ? { resolveService: async () => undefined, getObjectQL: async () => rig.engine } as unknown as ActionExecutionDeps
+        : rig.dispatcher.actionExecutionDeps;
+    return resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: rig.engine, objectName, actionName, ...(callerPackageId ? { callerPackageId } : {}) });
+}
+/** The declaration each action's own route takes: the object it is bound to and what it asks for. */
+async function declared(rig: Rig, asked: Asked = {}, pairs: readonly Pair[] = LEFT_PAIRS) {
+    const out: Record<string, unknown> = {};
+    for (const { name, actions } of pairs) for (const { on } of actions) {
+        const { action } = await declarationOf(rig, asked, on, name);
+        out[`${name} on ${on}`] = action ? [action.objectName ?? NONE, action.requiredPermissions] : 'none';
+    }
+    return out;
+}
+const ownDeclarations = (pairs: readonly Pair[]) => Object.fromEntries(pairs.flatMap(({ name, actions }) => actions.map(({ on, asks }) => [`${name} on ${on}`, [on, asks ? [ASKED] : undefined]])));
+const declaredOnItsOwn = ownDeclarations(LEFT_PAIRS);
+
 /** {@link lists} as they are served beside a customization: the registry holds its row and the shipped action, and a booted package's export leaves it out. */
 const servedLists = (all: Record<string, Record<string, unknown>>) => Object.fromEntries(Object.entries(all).map(([name, { registry: _registry, exported: _exported, ...rest }]) => [name, rest]));
 
@@ -369,12 +401,81 @@ describe('[#43762] a package ships two actions of one name on different objects'
             await uninstall(at, GONE);
             expect(at.engine.getSchema('gone_x')).toBeUndefined();
             expect(await runs(at, LEFT_PAIRS)).toEqual(eachItsOwn(LEFT_PAIRS));
-            // A host with no protocol reads the declaration from the registry: the same one.
-            const deps = { resolveService: async () => undefined, getObjectQL: async () => at.engine } as unknown as ActionExecutionDeps;
-            for (const { name, actions } of LEFT_PAIRS) for (const { on, asks } of actions) {
-                const { action } = await resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: at.engine, objectName: on, actionName: name });
-                expect([action?.objectName ?? NONE, action?.requiredPermissions], `${name} on ${on}`).toEqual([on, asks ? [ASKED] : undefined]);
+            expect(await declared(at, NO_PROTOCOL)).toEqual(declaredOnItsOwn);
+        }, CASE_MS);
+
+        // An action of the name that belongs to no package, on a third object.
+        it.each(['before', 'after'] as const)('beside an action of the name that no package owns, registered %s the package, each runs at its own object', async (when) => {
+            const at = await started(environmentId, 'installed');
+            const packageless = () => LEFT_PAIRS.forEach(({ name }) => {
+                at.engine.registry.registerItem('action', script(name, { on: 'base_y', asks: false }), 'name');
+                at.engine.registerAction('base_y', name, async () => ({ ran: 'packageless' }));
+            });
+            if (when === 'before') packageless();
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST]);
+            if (when === 'after') packageless();
+            const own = async () => {
+                expect(await runs(at, LEFT_PAIRS)).toEqual(eachItsOwn(LEFT_PAIRS));
+                for (const { name } of LEFT_PAIRS) expect(await call(at, MEMBER, `base_y/${name}`), name).toBe('packageless');
+                expect(await declared(at)).toEqual(declaredOnItsOwn);
+                expect(await declared(at, CALLED_BY_LEFT)).toEqual(declaredOnItsOwn);
+            };
+            await own();
+            await uninstall(at, GONE);
+            await own();
+        }, CASE_MS);
+
+        it('beside a second package that ships the name on another object, enabled or disabled, each runs at its own object', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, SIDE_MANIFEST, LEFT_MANIFEST]);
+            const own = async () => {
+                expect(await runs(at, LEFT_PAIRS)).toEqual(eachItsOwn(LEFT_PAIRS));
+                expect(await declared(at)).toEqual(declaredOnItsOwn);
+                expect(await declared(at, CALLED_BY_LEFT)).toEqual(declaredOnItsOwn);
+                expect(await declared(at, NO_PROTOCOL)).toEqual(declaredOnItsOwn);
+            };
+            const sides = async () => { for (const { name } of LEFT_PAIRS) expect(await call(at, MEMBER, `side_a/${name}`), name).toBe('side'); };
+            await own();
+            await sides();
+            await uninstall(at, GONE);
+            await own();
+            await sides();
+            expect((await http(at, 'PATCH', `/packages/${SIDE}/disable`)).status).toBe(200);
+            await own();
+        }, CASE_MS);
+
+        it('beside a second package that ships the name on the same object, that object refuses while both are enabled, and each runs once the second is disabled', async () => {
+            const at = await started(environmentId, 'installed');
+            await install(at, [GONE_MANIFEST, LEFT_MANIFEST, SAME_MANIFEST]);
+            const shared = ({ actions }: Pair) => actions.find(({ on }) => on !== NONE)!.on;
+            for (const pair of LEFT_PAIRS) for (const action of pair.actions) for (const caller of [MEMBER, HOLDER]) {
+                expect(await call(at, caller, `${action.on}/${pair.name}`), `${pair.name} on ${action.on}`).toBe(action.on === shared(pair) ? '409 RESOURCE_CONFLICT' : answerOf(action, caller));
             }
+            expect((await http(at, 'PATCH', `/packages/${SAME}/disable`)).status).toBe(200);
+            for (const objects of ['there', 'gone']) {
+                if (objects === 'gone') await uninstall(at, GONE);
+                expect(await runs(at, LEFT_PAIRS), objects).toEqual(eachItsOwn(LEFT_PAIRS));
+                expect(await declared(at), objects).toEqual(declaredOnItsOwn);
+                expect(await declared(at, CALLED_BY_LEFT), objects).toEqual(declaredOnItsOwn);
+                expect(await declared(at, NO_PROTOCOL), objects).toEqual(declaredOnItsOwn);
+            }
+        }, CASE_MS);
+
+        it('a pair the stack lists in no package\'s body is served as a package\'s is', async () => {
+            const at = rig = await boot(root, environmentId, 'booted', [], TOP_PAIRS);
+            const served = async () => {
+                expect(await runs(at, TOP_PAIRS)).toEqual(eachItsOwn(TOP_PAIRS));
+                expect(await declared(at, {}, TOP_PAIRS)).toEqual(ownDeclarations(TOP_PAIRS));
+                expect(await declared(at, NO_PROTOCOL, TOP_PAIRS)).toEqual(ownDeclarations(TOP_PAIRS));
+                for (const { name, actions } of TOP_PAIRS) {
+                    expect(objectsOf(at.engine.registry.listItems('action'), name), name).toEqual(actions.map(({ on }) => on).sort());
+                    for (const { on } of actions) if (on !== NONE) expect(objectsOf((at.engine.getSchema(on) as any)?.actions, name), `${name} on ${on}`).toEqual([on]);
+                }
+            };
+            await served();
+            await at.protocol.loadMetaFromDb();
+            await at.ctx.trigger('metadata:reloaded', { changed: [] });
+            await served();
         }, CASE_MS);
     });
 });

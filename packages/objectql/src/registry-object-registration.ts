@@ -69,7 +69,7 @@ import {
   OBJECT_FOLD_SCALAR_KEYS, QUEUE_FIELD, admittedFieldPatches, changedPackagedRuleKeys, computeFQN,
   displayKeyOverridesPackagedBase, fieldNamesOf, fieldPatchYieldKey, indexKeysOf, isLeftOutExtension,
   isPackagelessActionSlotKey, isPlainRecord, leavesExtensionsOut, mergeValidationsByName, optionByValue,
-  ownFieldNamesOf, ownFieldsTarget, packageActionSlotKey, packageActionsOf, packagelessActionOwnerKey, parseOverlaySlotKey, parsePackageObjectActions, picklistReferrerOf,
+  ownFieldNamesOf, ownFieldsTarget, packageActionSlotKey, packagelessActionOwnerKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageObjectActions, picklistReferrerOf,
   reconcileManagedApiMethods, recordFieldOf, ruleNamesOf, sortActionsByOrder, stableStringify, storedRowPackageOf,
   tenantRuleSettingsOf, validationRuleName, warnFunctionalCompleteness, warnStrippedLegacyApiMethods,
   withTenantRuleSettings, withoutWithheldMembers,
@@ -1308,9 +1308,10 @@ export class ObjectRegistrationFacet {
     // one package, the one its read serves ({@link rankedForPackage}). Where
     // the package ships the name on several objects, a row shadows the one on
     // its own object: the others are other actions.
+    const paired = pairedActionSlotsOf(collection);
     const groupOf = (holder: string, item: any): string => {
       const primary = `${holder}:${String(item?.name)}`;
-      return packageActionsOf(collection, String(item?.name), holder).length > 1
+      return paired.has(primary)
         ? packageActionSlotKey(primary, packagelessActionOwnerKey(item))
         : primary;
     };

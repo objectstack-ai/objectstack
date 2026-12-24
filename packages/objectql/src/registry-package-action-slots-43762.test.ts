@@ -84,6 +84,15 @@ describe('[#43762] the registry keeps a package\'s action on each object it bind
     expect(kept()).toEqual(['contact', 'lead']);
   });
 
+  it('the items one run registers outside a body keep each object\'s action, and a new run keeps only its own', () => {
+    const list = (objects: readonly Bound[]) => { const run = new Set<string>(); for (const o of objects) registry.registerItem('action', action(o), 'name' as never, PKG, { run }); };
+    for (const next of [['lead', 'deal'], ['lead', 'deal', undefined], ['deal', undefined], ['lead', 'lead', 'deal'], ['contact']] as Bound[][]) {
+      list(next);
+      expect(kept(), JSON.stringify(next)).toEqual([...new Set(next.map((o) => o ?? 'none'))].sort());
+      expect(listed(), JSON.stringify(next)).toEqual(kept());
+    }
+  });
+
   it('a removal by name takes the package\'s actions of the name on every object, and leaves another package\'s', () => {
     ship(['lead', 'deal', undefined]);
     ship(['contact'], OTHER);

@@ -2155,6 +2155,16 @@ function packageActionSlotEntriesOf(collection: Map<string, any>, primaryKey: st
   return out;
 }
 
+/** [ADR-0150 D4] The primary slots with another slot beside them ({@link packageActionSlotKey}), in one pass over the store. */
+function pairedActionSlotsOf(collection: Map<string, any>): Set<string> {
+  const out = new Set<string>();
+  for (const key of collection.keys()) {
+    const mark = key.indexOf(PACKAGELESS_ACTION_SLOT_MARK);
+    if (mark > 0) out.add(key.slice(0, mark));
+  }
+  return out;
+}
+
 /** [ADR-0150 D4] Every action package `packageId` holds under `name`, one per object it binds: its primary slot's first. */
 function packageActionsOf(collection: Map<string, any>, name: string, packageId: string): any[] {
   const primary = `${packageId}:${name}`;
@@ -2360,7 +2370,7 @@ export {
   indexKeysOf, isLeftOutExtension, isPackagelessActionSlotKey, isPlainRecord, isStoredActionRow, leavesExtensionsOut,
   mergeValidationsByName, optionByValue, overlaySlotEntriesOf, overlaySlotKey, ownFieldNamesOf, ownFieldsTarget,
   packageActionSlotEntriesOf, packageActionSlotKey, packageActionsOf, packageBodySlot, packagedAddedFields, packagelessActionOwnerKey, packagelessActionSlotEntriesOf,
-  packagelessActionSlotKey, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
+  packagelessActionSlotKey, pairedActionSlotsOf, parseOverlaySlotKey, parsePackageAction, parsePackageObjectActions, pickBundleMember,
   picklistReferrerOf, recordFieldOf, ruleNamesOf, sameActionDeclaration, sameHolder, sortActionsByOrder,
   stableStringify, storedRowPackageOf, storesObjectLessPackagelessRow, tenantRuleSettingsOf, toRecordManifest,
   validationRuleName, withArrivingMembers, withDeclaredFunctionEntries, withDiscriminator, withTenantRuleSettings,
