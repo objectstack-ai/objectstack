@@ -989,7 +989,8 @@ const dropdownMenuRowTouchTargetPatches = [
       'DropdownMenuCheckboxItem and DropdownMenuRadioItem share one 32 px row class ' +
       'upstream. Below `sm` both are at least 44 px tall (objectstack#29040); from ' +
       '`sm` up upstream classes apply unchanged.',
-    find: 'py-1.5 pl-8 pr-2 text-sm',
+    // Upstream's `pl-8 pr-2`, already made logical: `menuRowStartPatches` runs first.
+    find: 'py-1.5 ps-8 pe-2 text-sm',
     insertAfter: 'py-1.5',
     phoneClass: PHONE_ROW_TOUCH_HEIGHT,
     occurrences: 2,
@@ -1464,6 +1465,9 @@ function atLineEnd(classes) {
  * header's half, without which the title would sit under the moved button from
  * `sm` up. In a left-to-right page each class computes to the one it replaces.
  *
+ * A confirmation (`alert-dialog`) has no close button, but its title and text
+ * start at the start of the line for the same reader (objectstack#44066).
+ *
  * @param {string} name     Component name, e.g. `dialog`.
  * @param {string} upstream The header's class list in the registry bytes.
  * @returns {LocalPatch[]}
@@ -1476,7 +1480,8 @@ function titleLinePatches(name, upstream) {
       issue: 'objectstack#43896',
       reason:
         'Aligns the header to the start of its line instead of the left, so in a ' +
-        'right-to-left page the title keeps clear of the close button at the end.',
+        'right-to-left page the title starts where the reader starts and keeps ' +
+        'clear of a close button at the end.',
       find: `"${upstream}",`,
       replace: `"${patched}",`,
       marker: `"${patched}",`,
@@ -1526,6 +1531,61 @@ function menuRowEndPatches(name, arrow, shortcut) {
 }
 
 /**
+ * The mark of a menu or list row stands at the start of the row, in the space
+ * the row keeps free for it (objectstack#44164).
+ *
+ * Upstream keeps that space with `pl-8` and draws the tick or the dot at
+ * `left-2`. In a right-to-left page the text starts on the right, so the mark
+ * is drawn at the far end of the row and an inset label is not inset. Each class
+ * computes to the one it replaces in a left-to-right page.
+ *
+ * Declared before any patch that anchors on the same row's padding.
+ *
+ * @param {string} name Component name, e.g. `select`.
+ * @param {{ marks: number, insets?: number }} counts How many rows draw a mark,
+ *   and how many take `inset`, in the registry bytes. Every component's padding
+ *   anchor counts two.
+ * @returns {LocalPatch[]}
+ */
+function menuRowStartPatches(name, { marks, insets = 0 }) {
+  const issue = 'objectstack#44164';
+  const patches = [
+    {
+      id: `${name}-marked-row-start-padding`,
+      issue,
+      reason:
+        "Keeps the space for the mark at the row's start, where the text begins, " +
+        'in a right-to-left page too.',
+      find: 'pl-8 pr-2 text-sm',
+      replace: 'ps-8 pe-2 text-sm',
+      marker: 'ps-8 pe-2 text-sm',
+      occurrences: 2,
+    },
+    {
+      id: `${name}-mark-row-start`,
+      issue,
+      reason: "Draws the tick or the dot at the row's start in a right-to-left page too.",
+      find: '"absolute left-2 flex h-3.5 w-3.5',
+      replace: '"absolute start-2 flex h-3.5 w-3.5',
+      marker: '"absolute start-2 flex h-3.5 w-3.5',
+      occurrences: marks,
+    },
+  ];
+  if (insets > 0) {
+    patches.push({
+      id: `${name}-inset-row-start`,
+      issue,
+      reason: "Insets a row from its start, in line with the marked rows, in a right-to-left page too.",
+      find: 'inset && "pl-8"',
+      replace: 'inset && "ps-8"',
+      marker: 'inset && "ps-8"',
+      occurrences: insets,
+    });
+  }
+  return patches;
+}
+
+/**
  * Component name (as tracked in `shadcn-components.json`) → patches it needs.
  *
  * @type {Record<string, LocalPatch[]>}
@@ -1550,6 +1610,7 @@ export const LOCAL_PATCHES = {
       'import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"',
     ),
     ...alertDialogLongTokenPatches,
+    ...titleLinePatches('alert-dialog', 'flex flex-col space-y-2 text-center sm:text-left'),
   ],
   sidebar: [
     ...sidebarCookieNamePatches,
@@ -1562,6 +1623,7 @@ export const LOCAL_PATCHES = {
   slider: sliderThumbPassThroughPatches,
   calendar: calendarDisplayLocalePatches,
   'dropdown-menu': [
+    ...menuRowStartPatches('dropdown-menu', { marks: 2, insets: 3 }),
     ...dropdownMenuRowTouchTargetPatches,
     ...dropdownMenuLabelWeightPatches,
     ...dropdownMenuShadowPatches,
@@ -1573,8 +1635,9 @@ export const LOCAL_PATCHES = {
   drawer: drawerSurfacePatches,
   popover: popoverShadowPatches,
   'hover-card': hoverCardShadowPatches,
-  select: selectShadowPatches,
+  select: [...menuRowStartPatches('select', { marks: 1 }), ...selectShadowPatches],
   'context-menu': [
+    ...menuRowStartPatches('context-menu', { marks: 2, insets: 3 }),
     ...contextMenuShadowPatches,
     ...menuRowEndPatches(
       'context-menu',

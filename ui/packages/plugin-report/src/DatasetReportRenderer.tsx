@@ -123,6 +123,7 @@ import {
   pivotBucketId,
   pivotDimensionValue,
   pivotCellKey,
+  datasetBucketRows,
   // objectui#4906 — the report chart's per-category derivation, reusing the
   // exact chain `DatasetWidget` already runs (see the call site below): the
   // category dimension's own option COLOURS (`buildOptionColorMap`) and its
@@ -163,10 +164,12 @@ import {
 import {
   ReportCompareToggle,
   ReportDateRangeControl,
+  isOpenEndedPeriod,
   initialReportPeriod,
   readDateRangeDeclaration,
   reportChartComparable,
   reportCompareTo,
+  reportOpenEndedFilter,
   reportTimeWindow,
   useReportDateDimension,
   type ReportCompareTo,
@@ -199,6 +202,8 @@ interface DatasetCapableSource {
     object?: string;
     dimensionFields?: Record<string, string>;
     drillRawRows?: Row[];
+    /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
+    drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
     /** Per measure, the list filter that selects its records (see `measureDrillScope.ts`). */
     drillScopes?: Record<string, Record<string, unknown>>;
@@ -528,8 +533,10 @@ function declaredOptionPosition(value: unknown, rank: ReadonlyMap<string, number
  * groups and the dashboard's charts already follow it), so the items are put in
  * it here, one dimension level at a time, outermost first:
  *
- * - the items are bucketed by the level's value, the buckets kept in the order
- *   they first arrive (so each outer group's inner rows stay together);
+ * - the items are bucketed by the level's `bucketOf` value (the value read for
+ *   the position, unless the caller keys its groups by the stored one), the
+ *   buckets kept in the order they first arrive (so each outer group's inner
+ *   rows stay together);
  * - a dimension with declared options orders its buckets by
  *   {@link declaredOptionPosition} (a STABLE sort, so undeclared values keep the
  *   dataset's order among themselves); a dimension without keeps arrival order;
@@ -550,9 +557,10 @@ function arrangeByDeclaredOptions<T>(
   dims: readonly string[],
   valueOf: (item: T, dim: string) => unknown,
   ranks: DimensionRanks | null,
+  bucketOf: (item: T, dim: string) => unknown = valueOf,
 ): number[] | null {
   if (!ranks) return null;
-  return arrangeGroups(items, dims, valueOf, (dim) => {
+  return arrangeGroups(items, dims, bucketOf, (dim) => {
     const rank = ranks[dim];
     return rank
       ? (a, b) => declaredOptionPosition(valueOf(a, dim), rank) - declaredOptionPosition(valueOf(b, dim), rank)
@@ -581,13 +589,13 @@ function compareDateBucketKeys(a: unknown, b: unknown): number {
  * The level-by-level layout {@link arrangeByDeclaredOptions} describes, with
  * the ORDER of each level's buckets supplied per dimension: `compareFor(dim)`
  * compares two items' buckets at that level, or is `null` to keep the buckets in
- * arrival order. Items are bucketed by `valueOf`, the sort is STABLE, and the
+ * arrival order. Items are bucketed by `bucketOf`, the sort is STABLE, and the
  * answer is `null` — nothing moves — when no level has a comparator.
  */
 function arrangeGroups<T>(
   items: readonly T[],
   dims: readonly string[],
-  valueOf: (item: T, dim: string) => unknown,
+  bucketOf: (item: T, dim: string) => unknown,
   compareFor: (dim: string) => ((a: T, b: T) => number) | null,
 ): number[] | null {
   const comparators = dims.map((d) => compareFor(d));
@@ -597,7 +605,7 @@ function arrangeGroups<T>(
     const dim = dims[level];
     const buckets = new Map<string, number[]>();
     for (const i of indices) {
-      const id = pivotBucketId([pivotDimensionValue(valueOf(items[i], dim))]);
+      const id = pivotBucketId([pivotDimensionValue(bucketOf(items[i], dim))]);
       const bucket = buckets.get(id);
       if (bucket) bucket.push(i);
       else buckets.set(id, [i]);
@@ -637,14 +645,16 @@ type SummaryLine =
  * the innermost: each group is a header line, its nested lines, and a subtotal
  * line. Groups keep the order their first row arrives in `order`, so the
  * declared-option layout and an authored `order` both survive; rows of one
- * group that arrive apart are drawn together under it.
+ * group that arrive apart are drawn together under it. `bucketRows` are the
+ * rows to key groups by (`datasetBucketRows`), so two records of one name are
+ * two groups.
  */
-function nestSummaryLines(order: readonly number[], displayRows: readonly Row[], dims: readonly string[]): SummaryLine[] {
+function nestSummaryLines(order: readonly number[], bucketRows: readonly Row[], dims: readonly string[]): SummaryLine[] {
   const nest = (indices: readonly number[], level: number): SummaryLine[] => {
     if (level >= dims.length - 1) return indices.map((index) => ({ kind: 'detail' as const, index }));
     const groups = new Map<string, number[]>();
     for (const i of indices) {
-      const id = pivotBucketId([pivotDimensionValue(displayRows[i][dims[level]])]);
+      const id = pivotBucketId([pivotDimensionValue(bucketRows[i][dims[level]])]);
       const group = groups.get(id);
       if (group) group.push(i);
       else groups.set(id, [i]);
@@ -730,6 +740,8 @@ function useDatasetRows(
     object?: string;
     dimensionFields?: Record<string, string>;
     drillRawRows?: Row[];
+    /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
+    drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
     drillScopes?: unknown;
     totals?: DatasetResultTotals[];
@@ -842,6 +854,7 @@ function useDatasetRows(
             object: res?.object,
             dimensionFields: res?.dimensionFields,
             drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined,
+            drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined,
             drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined,
             drillScopes: res?.drillScopes,
             totals: Array.isArray(res?.totals) ? res.totals : undefined,
@@ -1287,6 +1300,16 @@ function DatasetReportTable({
   // keeps the drill payload below on the untranslated values. With no label
   // map this is `state.rows` ITSELF, the same array identity as before.
   const displayRows = relabelDimensions(state.rows, dimensionLabels);
+  const displayTotals = state.totals?.map((t) => ({ ...t, rows: relabelDimensions(t.rows, dimensionLabels) }));
+  // The rows every group, subtotal lookup and layout level below is keyed by:
+  // the stored values where the answer states them, never the drawn labels, so
+  // two records of one name stay two groups.
+  const buckets = datasetBucketRows({
+    rows: displayRows,
+    drillRawRows: state.drillRawRows,
+    totals: displayTotals,
+    drillRawTotals: state.drillRawTotals,
+  });
   // objectui#12243 — the order the rows are LAID OUT in: each select dimension
   // in its field's declared option order, outermost dimension first (see
   // `arrangeByDeclaredOptions`). A report that declares its own `order` for
@@ -1295,8 +1318,13 @@ function DatasetReportTable({
   // the row that was drawn.
   const authoredOrder = scopeOrder(order, rows, values);
   const layout =
-    arrangeByDeclaredOptions(displayRows, rows, (row, dim) => row[dim], authoredOrder ? null : dimensionRanks) ??
-    displayRows.map((_, i) => i);
+    arrangeByDeclaredOptions(
+      displayRows.map((_, i) => i),
+      rows,
+      (i, dim) => displayRows[i][dim],
+      authoredOrder ? null : dimensionRanks,
+      (i, dim) => buckets.rows[i][dim],
+    ) ?? displayRows.map((_, i) => i);
   // Server-supplied grand total (`dimensions: []`); absent → no totals row.
   const grandTotal = withTotals
     ? state.totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows?.[0]
@@ -1308,26 +1336,18 @@ function DatasetReportTable({
   const fmt = (measure: string, value: unknown, row?: Readonly<Record<string, unknown>>) =>
     formatMeasure(value, measureField(measure)?.format, measureCellCurrency(measureField(measure), row), measureField(measure)?.percentScale, displayLocale);
   // objectstack-ai/objectstack#27975 — the server's subtotals, one map per
-  // prefix grouping, keyed by the prefix's bucket id over RELABELED values: the
-  // display rows take the same relabel, so both sides of the lookup speak one
-  // vocabulary (the matrix's rule). `null` for a grouping the answer lacks.
-  const subtotalMaps = subtotalPrefixes.map((prefix) => {
-    const found = state.totals?.find(
-      (t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === prefix.join(','),
-    )?.rows;
-    if (!found) return null;
-    const byId = new Map<string, Row>();
-    for (const r of relabelDimensions(found, dimensionLabels)) byId.set(bucketId(prefix, r), r);
-    return byId;
-  });
+  // prefix grouping, keyed by the prefix's bucket id over the same bucket rows
+  // the groups are keyed by, so both sides of the lookup speak one vocabulary
+  // (the matrix's rule). `null` for a grouping the answer lacks.
+  const subtotalMaps = subtotalPrefixes.map((prefix) => totalsByBucket(displayTotals, buckets.totals, prefix));
   // The grouped face only when EVERY prefix grouping was answered; otherwise
   // (an older server) the plain table, the matrix's degrade rule.
   const grouped = subtotalPrefixes.length > 0 && subtotalMaps.every((m) => m !== null);
   const lines: SummaryLine[] = grouped
-    ? nestSummaryLines(layout, displayRows, rows)
+    ? nestSummaryLines(layout, buckets.rows, rows)
     : layout.map((index) => ({ kind: 'detail' as const, index }));
   const subtotalOf = (level: number, index: number): Row | undefined =>
-    subtotalMaps[level]?.get(bucketId(subtotalPrefixes[level], displayRows[index]));
+    subtotalMaps[level]?.get(bucketId(subtotalPrefixes[level], buckets.rows[index]));
   const subtotalText = tt('report.subtotal', 'Subtotal');
   // A grouped detail row leaves its outer dimensions blank: the group header
   // above it names them once.
@@ -2373,11 +2393,27 @@ function bucketId(dims: string[], row: Row): string {
 }
 
 /**
+ * The answer's totals for one grouping, keyed by bucket id, or `null` when the
+ * answer carries no such grouping (an older server). `bucketTotals` are the
+ * totals' `datasetBucketRows`, aligned to `totals`: the ids come from there and
+ * the values drawn from `totals`.
+ */
+function totalsByBucket(
+  totals: readonly DatasetResultTotals[] | undefined,
+  bucketTotals: ReadonlyArray<readonly Row[]>,
+  dims: string[],
+): Map<string, Row> | null {
+  const at = totals?.findIndex((t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dims.join(',')) ?? -1;
+  if (!totals || at < 0) return null;
+  return new Map(totals[at].rows.map((row, j) => [bucketId(dims, bucketTotals[at][j]), row]));
+}
+
+/**
  * `locale` is the display-locale tag the bucket's numeric values are formatted
  * in (objectui#4575) — this is a plain function, not a component, so it cannot
  * read `useDisplayLocale()` itself and the caller threads it. It affects the
  * human-readable LABEL only; the matching bucket `id` comes from
- * {@link bucketId}, which is built from the RAW values and is deliberately
+ * {@link bucketId} over the answer's bucket rows and is deliberately
  * untouched by the locale, so a locale change can never re-key a cell (which
  * would break the `cells` lookup and drill-through with it).
  *
@@ -2393,8 +2429,11 @@ function bucketLabel(
   return dims.map((d) => dimensionText(fields, d, row[d], locale)).join(' / ');
 }
 
-/** One matrix axis header: the RAW bucket (`key`) and how it reads (`display`). */
-type MatrixHeader = { id: string; label: string; key: Row; display: Row };
+/**
+ * One matrix axis header: the server's row values (`key`), how they read
+ * (`display`), and the values its `id` is built from (`bucket`).
+ */
+type MatrixHeader = { id: string; label: string; key: Row; display: Row; bucket: Row };
 
 /**
  * How a matrix lays out each header dimension (objectstack#34364), decided per
@@ -2511,29 +2550,38 @@ function DatasetMatrixTable({
     const seenRow = new Set<string>();
     const seenCol = new Set<string>();
     const cells = new Map<string, { row: Row; index: number }>();
-    // Bucket ids and header labels come from the DISPLAY rows so both axes read
-    // the localized label; the `key` a drill click carries comes from the RAW
-    // row beside it, because that one addresses records (objectui#4263/#4273).
-    // Index alignment across the two arrays is guaranteed by
-    // `relabelDimensions`, which preserves order and count.
+    // Header labels come from the DISPLAY rows so both axes read the localized
+    // label; bucket ids come from the stored values where the answer states
+    // them, so two records of one name keep a row or column each; the `key` a
+    // drill click carries comes from the RAW row beside them, because that one
+    // addresses records (objectui#4263/#4273). Index alignment across the three
+    // arrays is guaranteed: each step preserves order and count.
     const displayRows = relabelDimensions(state.rows, dimensionLabels);
+    const displayTotals = state.totals?.map((t) => ({ ...t, rows: relabelDimensions(t.rows, dimensionLabels) }));
+    const buckets = datasetBucketRows({
+      rows: displayRows,
+      drillRawRows: state.drillRawRows,
+      totals: displayTotals,
+      drillRawTotals: state.drillRawTotals,
+    });
     displayRows.forEach((r, index) => {
       const raw = state.rows[index];
-      const rid = bucketId(rows, r);
-      const cid = bucketId(columnsAcross, r);
+      const bucket = buckets.rows[index];
+      const rid = bucketId(rows, bucket);
+      const cid = bucketId(columnsAcross, bucket);
       if (!seenRow.has(rid)) {
         seenRow.add(rid);
         const key: Row = {};
         const display: Row = {};
         for (const d of rows) { key[d] = raw[d]; display[d] = r[d]; }
-        rowHeaders.push({ id: rid, label: bucketLabel(rows, r, state.fields, displayLocale), key, display });
+        rowHeaders.push({ id: rid, label: bucketLabel(rows, r, state.fields, displayLocale), key, display, bucket });
       }
       if (!seenCol.has(cid)) {
         seenCol.add(cid);
         const key: Row = {};
         const display: Row = {};
         for (const d of columnsAcross) { key[d] = raw[d]; display[d] = r[d]; }
-        colHeaders.push({ id: cid, label: bucketLabel(columnsAcross, r, state.fields, displayLocale), key, display });
+        colHeaders.push({ id: cid, label: bucketLabel(columnsAcross, r, state.fields, displayLocale), key, display, bucket });
       }
       // Keyed by pivotCellKey, not `${rid} ${cid}`: a plain space is a boundary
       // only while no dimension value contains one, and they do constantly
@@ -2556,12 +2604,17 @@ function DatasetMatrixTable({
       dimensionRanks,
       new Set<string>(JSON.parse(orderedDimensionsKey) as string[]),
     );
-    const rowLayout = arrangeGroups(rowHeaders, rows, (h, d) => h.display[d], comparatorsFor);
-    const colLayout = arrangeGroups(colHeaders, columnsAcross, (h, d) => h.display[d], comparatorsFor);
+    const rowLayout = arrangeGroups(rowHeaders, rows, (h, d) => h.bucket[d], comparatorsFor);
+    const colLayout = arrangeGroups(colHeaders, columnsAcross, (h, d) => h.bucket[d], comparatorsFor);
     return {
       rowHeaders: rowLayout ? rowLayout.map((i) => rowHeaders[i]) : rowHeaders,
       colHeaders: colLayout ? colLayout.map((i) => colHeaders[i]) : colHeaders,
       cells,
+      // The server's totals, keyed by the ids the headers above carry. Absent
+      // (an older server) → empty, and no totals UI renders.
+      rowTotalById: totalsByBucket(displayTotals, buckets.totals, rows) ?? new Map<string, Row>(),
+      colTotalById: totalsByBucket(displayTotals, buckets.totals, columnsAcross) ?? new Map<string, Row>(),
+      grandTotal: displayTotals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows[0],
     };
     // `displayLocale` is load-bearing here, not decorative: the header labels
     // above are built inside this memo (objectui#4575). Measured — with the
@@ -2629,26 +2682,7 @@ function DatasetMatrixTable({
     })),
   );
 
-  // Server-supplied totals: match each grouping by its `dimensions` array,
-  // then match its rows to the pivot headers via the same bucketId. Absent
-  // (older server) → every map stays empty and no totals UI renders.
-  //
-  // The totals carry dimension values too, so they take the SAME relabel the
-  // display rows took (objectui#4330 — the dashboard pivot does this for the
-  // same reason, #4263): both sides of the lookup must speak one vocabulary,
-  // or a zh-CN matrix would read 国内 down the side while the row-total lookup
-  // still asked for `Domestic` and every total cell fell back to blank.
-  const findTotals = (dims: string[]) => {
-    const totalRows = state.totals?.find(
-      (t) => Array.isArray(t.dimensions) && t.dimensions.join(',') === dims.join(','),
-    )?.rows;
-    return totalRows ? relabelDimensions(totalRows, dimensionLabels) : totalRows;
-  };
-  const rowTotalById = new Map<string, Row>();
-  for (const r of findTotals(rows) ?? []) rowTotalById.set(bucketId(rows, r), r);
-  const colTotalById = new Map<string, Row>();
-  for (const r of findTotals(columnsAcross) ?? []) colTotalById.set(bucketId(columnsAcross, r), r);
-  const grandTotal = findTotals([])?.[0];
+  const { rowTotalById, colTotalById, grandTotal } = pivot;
   const showTotalCol = rowTotalById.size > 0;
   const showTotalRow = colTotalById.size > 0;
   const fmt = (measure: string, value: unknown) =>
@@ -2824,9 +2858,19 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       : initialReportPeriod(dateRangeDecl)
     : undefined;
   const reportPackageId = React.useContext(ReportPackageContext);
-  const dateDimension = useReportDateDimension(String(report.dataset ?? ''), dateRangeDecl, reportPackageId);
+  const dateDimension = useReportDateDimension(
+    String(report.dataset ?? ''), dateRangeDecl, reportPackageId, isOpenEndedPeriod(period),
+  );
   const timeWindow =
     period && dateDimension.status === 'ready' ? reportTimeWindow(dateDimension.dimension, period) : undefined;
+  // A custom pick naming one end is a filter, not a window. It joins the
+  // report's own filter here, once, so every query (the rows, their totals, the
+  // chart) and every drill, which composes that same filter, stays inside it.
+  const periodFilter =
+    period && dateDimension.status === 'ready' && dateDimension.field
+      ? reportOpenEndedFilter(dateDimension.field, period)
+      : undefined;
+  const scopeFilter = mergeFilters(outerFilter, periodFilter);
   // 「Compare with previous period」 (objectstack#36645) — the viewer's, like
   // the period itself, and keyed on the same declaration.
   const [comparePicked, setComparePicked] = React.useState<{ key: string; on: boolean } | null>(null);
@@ -2927,13 +2971,13 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
   // back from.
   const compareOffered =
     !!dateRangeDecl &&
-    reportChartComparable(chartCfg, dateDimension.status === 'ready' ? dateDimension.dimension : undefined);
+    reportChartComparable(chartCfg, 'dimension' in dateDimension ? dateDimension.dimension : undefined);
   const compareTo = compareOffered ? reportCompareTo(compareOn, timeWindow) : undefined;
   const chart = chartCfg ? (
     <DatasetReportChart
       dataset={String(report.dataset ?? '')}
       chart={chartCfg}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       order={reportOrder}
       timeWindow={timeWindow}
@@ -2952,7 +2996,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       rows={readNames(report.rows)}
       columnsAcross={across}
       values={readNames(report.values)}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       onDrill={drillSink}
       order={reportOrder}
@@ -2963,7 +3007,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       dataset={String(report.dataset ?? '')}
       rows={readNames(report.rows)}
       values={readNames(report.values)}
-      runtimeFilter={outerFilter}
+      runtimeFilter={scopeFilter}
       dataSource={dataSource}
       onDrill={drillSink}
       order={reportOrder}

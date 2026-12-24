@@ -279,6 +279,7 @@ export { captureUninstallDeclared } from './protocol.js';
 // against the producer's contract instead of restating it locally.
 export type { DeletePackageRequest, DeletePackageResponse } from './protocol.js';
 export type { MetadataMutationEvent, MetadataMutationProjector, MutationProjectionOutcome } from './protocol.js';
+export type { MutationProjectionReport } from './protocol-mutation-events.js';
 // [#13331] The cross-node half of the mutation notification: the cluster
 // channel the protocol publishes post-persistence mutations on, and its
 // address-only payload. Exported for the bridge's tests and for any peer-side
@@ -500,6 +501,7 @@ export {
   seedLoadPartialWrites,
   type SeedLoadPartialWrites,
 } from './seed-loader.js';
+export type { SeedRowsWithoutOwner } from './seed-load-owner.js';
 export { publishedItemReader, runBuildProbes } from './build-probes.js';
 export type {
   RuntimeBuildIssue,

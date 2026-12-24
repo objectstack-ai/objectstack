@@ -22,12 +22,13 @@ import {
 } from '../../ui';
 import { renderChildren, renderTriggerSlot } from '../../lib/utils';
 import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
+import { triggerReturnFocus } from './trigger-return-focus';
 
 ComponentRegistry.register('alert-dialog', 
   ({ schema, className, ...props }: { schema: AlertDialogSchema; className?: string; [key: string]: unknown }) => (
     <AlertDialog defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(AlertDialogTrigger, schema.trigger)}
-      <AlertDialogContent className={className}>
+      <AlertDialogContent {...triggerReturnFocus} className={className}>
         <AlertDialogHeader>
           {schema.title && <AlertDialogTitle>{schema.title}</AlertDialogTitle>}
           {schema.description && <AlertDialogDescription>{schema.description}</AlertDialogDescription>}

@@ -47,26 +47,26 @@ export const salesUser = definePermissionSet({
 
 ## Assigning a permission set to a user
 
-Declaring a set grants nobody anything: an assignment is **data**, one row in
-**`sys_user_permission_set`**,
-carrying `user_id`, `permission_set` (the set's machine **`name`**) and an
-optional `organization_id` (`null` = every org context). Optional `valid_from` /
-`valid_until` bound a half-open window; `granted_by` is stamped by the gate on
-insert: never author it.
+Declaring a set grants nobody anything: an assignment is **data**, a
+**`sys_user_permission_set`** row with `user_id`, `permission_set` (the set's
+machine **`name`**), a future `valid_until`, a `reason`, optional `valid_from`
+(half-open window) and `organization_id` (`null` = every org context). The gate
+stamps `granted_by` on insert: never author it.
 
 ⚠️ **Never a record id**: a `permission_set` the security catalog does not hold
 is refused `400 VALIDATION_FAILED` (`reference_not_found`); none at all, `required`.
+So is a missing `valid_until` or `reason`, except in a seed or a new account's
+starting set.
 One grant per `(user_id, permission_set, permission_set_package, organization_id)`; a guard
-index (none on `driver-memory`) holds grants naming no package to one per user, set and
-organization. Name `permission_set_package` on insert when two packages hold the name, or
-the grant is refused `409 RESOURCE_CONFLICT`, naming each holder.
+index (none on `driver-memory`) holds grants with no package to one per user, set and
+organization. Name `permission_set_package` when two packages hold the name, or
+it is refused `409 RESOURCE_CONFLICT`, naming each holder.
 
-Only a tenant admin, or a delegated `adminScope` carrying `manageAssignments`
-for that set and user, may `POST /api/v1/data/sys_user_permission_set`; plain
-CRUD bits on the table do not.
+Only a tenant admin, or a delegated `adminScope` with `manageAssignments`
+for that set and user, may grant; CRUD bits on the table do not.
 
-**Grant looks inert?** Check in order: the set is switched off; the validity
-window has passed; `organization_id` mismatch; then explain (step 3 below).
+**Grant looks inert?** Check in order: the set is switched off; the window has
+passed; `organization_id` mismatch; then explain (step 3 below).
 
 ## Built from a description? Check every position's writes
 
@@ -107,11 +107,11 @@ record's queue and, on `public_read_write`, every internal member, with no
 `using` stand-in. On `delete`, and on `update` of a `private`/`public_read`
 object, `modifyAllRecords` adds no row beside the policy: its holder keeps rows
 they own or created, and on `update` an `edit` share or the queue admits them
-as any member (no stand-in; transferring a row only those give them needs
-`allowTransfer`). Their other updates still get the stand-in: the stored row
-must match a `using` or stay one they own or created, so transferring away a
-row they did not create needs a matching `using`. To restrict edit, tighten
-`sharingModel` or declare `check`.
+as any member, with no stand-in. Rows they own get none. Transferring a row
+they own, whoever created it, needs no `allowTransfer`; one only a share or the
+queue gives them does. Their other updates still get the stand-in: the stored
+row must match a `using` or be one they own or created. To restrict edit,
+tighten `sharingModel` or declare `check`.
 
 <!-- os:check -->
 ```ts
@@ -137,12 +137,12 @@ definePermissionSet({ name: 'crm_own_rows', objects: {}, rowLevelSecurity: [
 A `check` over a field the request never names refuses a plain create ("add a
 task" answers 403). Give the tying field a default the check admits:
 `defaultValue: 'current_user'` fills an omitted `user` field before `check` is
-judged, so `own_tasks` admits a create that names no assignee.
+judged, so `own_tasks` admits a create naming no assignee.
 
 Predicates are **canonical CEL** (ADR-0058): `field == current_user.<prop>`,
 `field == 'literal'`, `field in current_user.<array>`, comparisons (`>`/`<`/`>=`/`<=`),
 `&&`/`||`/`!`, and `== null` checks all lower to a pushdown filter. **No** cross-object
-traversal or subqueries: a compile error (ADR-0055), never silently dropped.
+traversal or subqueries: a compile error (ADR-0055), never dropped.
 
 | Placeholder | Resolves to |
 |:-|:-|
@@ -302,7 +302,7 @@ without them reads the partial value:
 Organization count is a **deployment posture** fact, never object metadata.
 `single` (default) = one logical tenant: the bootstrapped Default Organization
 only, a second refused (`403`); sub-units are business units. Tenants as
-`sys_organization` rows need a walled posture (`group`/`isolated`; open core,
+`sys_organization` rows need a walled posture (`isolated`; open core,
 ADR-0132): ⛔ never `single` + your own RLS. See ADR-0093,
 https://objectstack.ai/docs/deployment/tenancy-modes.
 

@@ -147,6 +147,12 @@ export function organizationAuthStructureSetNames(selfRegistrationSet: string | 
 export interface OrganizationOwnedRows {
   object: string;
   count: number;
+  /**
+   * [ADR-0153 D4] The object is a pull's: only a purge removes its rows. Which
+   * kinds of row it holds, one per form of the purge: rows naming their mapping
+   * and its package, a mapping but no package, or no mapping.
+   */
+  synced?: Array<'mapping' | 'withoutPackage' | 'withoutSource'>;
 }
 
 /** The engine reads this module needs; `organizationOwnedRowCounts` is ObjectQL's. */
@@ -239,10 +245,17 @@ export function organizationNotEmptyBody(owned: readonly OrganizationOwnedRows[]
   dependents: OrganizationOwnedRows[];
 } {
   const named = owned.map((o) => `${o.object} (${o.count})`).join(', ');
+  const purge = (kind: NonNullable<OrganizationOwnedRows['synced']>[number], rows: string, remedy: string): string => {
+    const objects = owned.filter((o) => o.synced?.includes(kind)).map((o) => o.object);
+    return objects.length === 0 ? '' : ` ${rows} (${objects.join(', ')}) cannot be deleted by hand: ${remedy} removes them.`;
+  };
   return {
     message:
       `This organization still owns records in ${named}. ` +
-      'Delete or move those records first, then delete the organization.',
+      'Delete or move those records first, then delete the organization.' +
+      purge('mapping', 'Rows synced from an external source', 'a purge of that sync') +
+      purge('withoutPackage', 'Synced rows that name a mapping but no package', "a purge of that mapping's rows with no package") +
+      purge('withoutSource', 'Synced rows that name no mapping', 'a purge of the rows with no source'),
     dependents: owned.map((o) => ({ object: o.object, count: o.count })),
   };
 }

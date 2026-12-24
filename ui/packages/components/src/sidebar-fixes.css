@@ -4,12 +4,13 @@
  * Plain CSS (no `@import 'tailwindcss'` / `@theme`), safely importable from
  * `src/index.ts` without re-injecting a second Tailwind stylesheet.
  *
- * The ONLY overrides retained here target the bespoke classes attached to
- * SidebarMenuButton in `sidebar.tsx`:
+ * Two groups of overrides live here. The first sets the desktop row height
+ * (last block of this file). The second targets the bespoke classes attached
+ * to SidebarMenuButton in `sidebar.tsx`:
  *   - `.sidebar-menu-button-icon-mode`
  *   - `.sidebar-menu-button-icon-mode-lg`
  *
- * They control collapsed-icon button sizing in a way that would conflict
+ * The second group controls collapsed-icon button sizing in a way that would conflict
  * with the per-item content sizing if expressed as a stacked group-data
  * variant. All other shadcn-sidebar v3 escape overrides have been removed:
  * the component source now uses `w-(--sidebar-width)` etc. (Tailwind v4
@@ -35,4 +36,34 @@
 
 .group[data-collapsible="icon"][data-state="expanded"] .sidebar-menu-button-icon-mode-lg {
   padding: 0.5rem;
+}
+
+/**
+ * From 768px up, every one-line menu row and group label of a sidebar is 28px
+ * high (objectstack#43785); `sidebar.tsx`, a no-touch upstream copy, draws 32.
+ * The two-line `lg` row, the phone's 44px rows and the collapsed icon rail keep
+ * their own sizes. In the rail a label is pulled up by its full 2rem height, so
+ * it must stay 2rem there.
+ *
+ * The selector outweighs the expanded icon-mode rule above, whose `height: auto`
+ * and 8px padding draw 36px. 4px above and below leave the 20px icon tile and
+ * the 20px text line whole. A row's action and badge are placed from the row's
+ * top: 4px centres their 20px box.
+ */
+@media (min-width: 768px) {
+  .group[data-side][data-collapsible]:not([data-collapsible="icon"][data-state="collapsed"])
+    :is([data-sidebar="menu-button"][data-size="default"], [data-sidebar="group-label"]) {
+    height: 1.75rem;
+  }
+
+  .group[data-side][data-collapsible]:not([data-collapsible="icon"][data-state="collapsed"])
+    [data-sidebar="menu-button"][data-size="default"] {
+    padding-block: 0.25rem;
+  }
+
+  .group[data-side][data-collapsible]:not([data-collapsible="icon"][data-state="collapsed"])
+    [data-sidebar="menu-button"][data-size="default"]
+    ~ :is([data-sidebar="menu-action"], [data-sidebar="menu-badge"]) {
+    top: 0.25rem;
+  }
 }

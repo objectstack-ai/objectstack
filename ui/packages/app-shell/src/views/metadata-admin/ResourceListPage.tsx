@@ -65,6 +65,7 @@ import { servedListColumns, valueAtPath, withExtraColumns, type ListColumns } fr
 import { useProjectPackages } from './package-scope.js';
 import { ENVIRONMENT_SCOPE_QUERY, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useMetadataAreaHost } from './metadataAreaHost.js';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 import { customizationPackageId, isCustomizationPackage } from '@objectstack/spec/browser-safe';
 import { CustomizationMark, usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import {
@@ -147,6 +148,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
+import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,
@@ -711,6 +713,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       cancelled = true;
     };
   }, [client, type, refreshKey, listInclude]);
+  // objectstack#44285 — a list whose read failed reads again on the
+  // metadata-refresh pulse (`ConnectionBanner`'s Retry sends it).
+  React.useEffect(
+    () => (error === null ? undefined : subscribeMetadataRefresh(() => setRefreshKey((k) => k + 1))),
+    [error],
+  );
   // objectstack#36898 — each item's change time and its pending-draft mark.
   const changedAt = useListChangedAt(client, type, listInclude ? { include: listInclude } : undefined, refreshKey);
   const draftMarkOf = useListDraftMarks(client, type, refreshKey);
@@ -912,8 +920,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // organization customization package) offers no create of another type:
   // its type gate would refuse the save.
   const typeAdmitted = !host?.admittedTypes || host.admittedTypes.includes(type);
-  const canCreateHere =
+  const writesHere =
     typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair) && typeAdmitted;
+  // objectstack#43585 — an extension is made on the page of the item it
+  // extends: whoever New would be offered to reads where, in its place.
+  const madeOnExtendedItem = isMadeOnExtendedItem(type);
+  const extensionDoor = writesHere && madeOnExtendedItem ? <ExtensionDoorHint type={type} locale={locale} /> : null;
+  const canCreateHere = writesHere && !madeOnExtendedItem;
   // objectstack#36907 — in the Studio area a dashboard's New opens an app's
   // design mode (its 「Add menu item」 picker, so the dashboard hangs in a
   // menu): offered only where an app opens, never on a phone, and with no app
@@ -1008,9 +1021,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // list whose New is withheld never falls through to the read-only hint: the
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
-  const emptyHint: string | null = planWithheld
+  const emptyHint: React.ReactNode = planWithheld
     ? agentPlanListSentence(locale)
-    : (config.emptyStateHint ??
+    : (extensionDoor ?? config.emptyStateHint ??
       (canCreate
         ? tFormat('engine.list.createHint', locale, { type: typeLabel })
         : dashboardNew === 'no-app'
@@ -1755,6 +1768,17 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           </div>
         )}
 
+        {/* objectstack#43585 — over a list with rows; an empty one says it in its empty state. */}
+        {extensionDoor && !loading && scopedItems.length > 0 && (
+          <div
+            role="note"
+            data-testid="metadata-list-extension-hint"
+            className="rounded-md border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
+          >
+            {extensionDoor}
+          </div>
+        )}
+
         {/* objectui#7611 — the environment scope says WHY a caller cannot
             define here, in the posture's own terms (#22621 → A): under
             `single` the platform administrator defines and an organization
@@ -1882,7 +1906,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                 ? tFormat('engine.list.emptyType', locale, { type: typeLabel })
                 : tFormat('engine.list.emptyQuery', locale, { query })}
             </EmptyTitle>
-            {emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
+            {/* The hint is about a list with nothing in it. A search that matches
+                nothing has items behind it, and its title says so (objectstack#42846). */}
+            {scopedItems.length === 0 && emptyHint !== null && <EmptyDescription data-testid="metadata-list-empty-hint">{emptyHint}</EmptyDescription>}
             {scopedItems.length === 0 && canCreate && (
               <div className="mt-4">
                 <Button onClick={() => void handleCreate()}>

@@ -37,7 +37,7 @@ import {
 // posture is the authoritative knob and `resolveTenancyPosture()` already folds
 // the legacy boolean in as its unset-fallback. serve's last direct reader of the
 // boolean was the banner, and that was exactly the drift #4801 fixed.
-import { readEnvWithDeprecation, resolveTenancyPosture, resolveAllowDegradedTenancy, isMcpServerEnabled, stampSearchPinyinEnabled, isModuleNotFoundError, DATASOURCE_SECRET_RESOLVER_SERVICE, CRYPTO_PROVIDER_SERVICE, type IDatasourceSecretResolver } from '@objectstack/types';
+import { readEnvWithDeprecation, isGroupPostureRequest, REQUESTABLE_TENANCY_POSTURES, resolveTenancyPosture, resolveAllowDegradedTenancy, isMcpServerEnabled, stampSearchPinyinEnabled, isModuleNotFoundError, DATASOURCE_SECRET_RESOLVER_SERVICE, CRYPTO_PROVIDER_SERVICE, type IDatasourceSecretResolver } from '@objectstack/types';
 import { PLATFORM_CAPABILITY_TOKENS, PLATFORM_ALWAYS_ON_CAPABILITIES, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from '@objectstack/spec/kernel';
 // [#22301] The `requires` token → provider table and its exact identity match,
 // shared with `@objectstack/verify`'s `bootStack` — see `Serve.CAPABILITY_PROVIDERS`
@@ -65,7 +65,7 @@ import {
 // The posture vocabulary, read from the package that DEFINES it (#5359) — the
 // boot gate's fix list enumerates the accepted values, and a second literal
 // list would be free to drift the day a posture is added.
-import { TENANCY_POSTURES, type TenancyPosture } from '@objectstack/spec/security';
+import type { TenancyPosture } from '@objectstack/spec/security';
 // #17329 — the PUBLISHED settlement contract, READ rather than re-derived, so
 // the `objectstack:seed-settled` announcement below asks the one component that
 // knows whether this boot's seeding has come to rest. The service is registered
@@ -4546,6 +4546,25 @@ export default class Serve extends Command {
         }
       }
 
+      // 5c-bis′. [ADR-0153 D11, #32063] What runs a pull job saved through the
+      // metadata API. Composed on every served kernel, one with no code app
+      // included: an environment authored only in Studio is where such a job
+      // lives. A failed composition is not silent either way — the metadata
+      // save door refuses every `job` while this plugin is absent.
+      const hasStoredPullJobsPlugin = plugins.some(
+        (p: any) => p?.name === 'com.objectstack.stored-pull-jobs'
+          || p?.constructor?.name === 'StoredPullJobsPlugin'
+      );
+      if (!hasStoredPullJobsPlugin) {
+        try {
+          const { StoredPullJobsPlugin } = await import('@objectstack/runtime');
+          await kernel.use(new StoredPullJobsPlugin());
+          trackPlugin('StoredPullJobs');
+        } catch (err: any) {
+          console.warn(chalk.yellow(`  ⚠ StoredPullJobsPlugin auto-inject failed: ${err?.message ?? err}`));
+        }
+      }
+
       // 5c-ter. [ADR-0131 D10 item 5] The v18 boot refusal, beside the
       // recovery scan: it refuses to start a database still in the v17
       // organization-ownership shape whose ceremony marker is not verified,
@@ -7579,14 +7598,19 @@ export function resolveTenancyPostureOrRefusal(): TenancyPostureGateVerdict {
     const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } })
       .process?.env?.OS_TENANCY_POSTURE;
     const cause = err instanceof Error ? err.message : String(err);
-    const fixes = TENANCY_POSTURES.map((posture) => {
+    // A deployment that asked for `group` holds several organizations: `single`,
+    // and an unset variable that derives to it, would draw no line between them.
+    const groupRequested = isGroupPostureRequest(raw);
+    const offered = groupRequested ? (['isolated'] as const) : REQUESTABLE_TENANCY_POSTURES;
+    const fixes = offered.map((posture) => {
       const hint = TENANCY_POSTURE_FIX_HINTS[posture];
       return `      • set OS_TENANCY_POSTURE=${posture}${hint ? ` — ${hint}` : ''}`;
     }).join('\n');
     return {
       ok: false,
       fatal: chalk.red(
-        `\n  ✖ FATAL: OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is not a recognized tenancy posture.\n`
+        `\n  ✖ FATAL: OS_TENANCY_POSTURE=${JSON.stringify(String(raw ?? ''))} is ${
+          groupRequested ? 'no longer available' : 'not a recognized tenancy posture'}.\n`
         + '    Refusing to boot. Falling back to a default would silently drop the organization wall a\n'
         + '    walled deployment asked for — a posture typo must never be the thing that removes it\n'
         + '    (ADR-0105 D1; same refusal contract as ADR-0093 D5).\n\n'
@@ -7597,10 +7621,12 @@ export function resolveTenancyPostureOrRefusal(): TenancyPostureGateVerdict {
         // ran and nothing ever served a request.
         + '    No config has been loaded, no plugin has been mounted, and the HTTP server was\n'
         + '    never started — this deployment has not served a single request.\n\n'
-        + '    Fix one of:\n'
+        + (groupRequested ? '    Fix:\n' : '    Fix one of:\n')
         + `${fixes}\n`
-        + '      • unset OS_TENANCY_POSTURE entirely — the posture then derives from OS_MULTI_ORG_ENABLED\n'
-        + '        (true ⇒ isolated, anything else ⇒ single).\n\n'
+        + (groupRequested
+          ? '\n'
+          : '      • unset OS_TENANCY_POSTURE entirely — the posture then derives from OS_MULTI_ORG_ENABLED\n'
+            + '        (true ⇒ isolated, anything else ⇒ single).\n\n')
         + '    Checked the process environment and every .env file dotenv-flow loaded for this mode,\n'
         + '    so a stale value in a committed `.env*` is as likely a source as the shell.\n\n'
         + `    cause: ${cause}\n`,

@@ -41,6 +41,7 @@ import {
   toUIMessages,
   type RawAiMessageRow,
 } from '@object-ui/app-shell';
+import { humanizeLabel } from '@object-ui/core';
 import { ChatbotEnhanced } from '@object-ui/plugin-chatbot';
 import { useObjectTranslation } from '@object-ui/i18n';
 
@@ -356,7 +357,9 @@ export default function SharedRecordPage() {
           <p className="mt-2 text-xs text-muted-foreground">
             {t('sharedRecord.redactedFields', {
               defaultValue: 'Some fields are hidden by the owner: {{fields}}',
-              fields: data.redactedFields.join(', '),
+              // The answer describes no redacted field, so its name is worded as
+              // `SharedRecordFields` words a field with no label.
+              fields: data.redactedFields.map(humanizeLabel).join(', '),
             })}
           </p>
         )}

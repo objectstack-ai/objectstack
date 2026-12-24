@@ -186,10 +186,12 @@ import {
   type ServerDiagnostics,
 } from './draftVerdict.js';
 import { describeIssuePath, issuePathDrawnBy, issueSlicePath, issueSliceFingerprint } from './issuePath.js';
+import { validationSummary } from './validationSummary.js';
 import { OPEN_ROW_LIST_REASON, brokenOpenRowLists } from './OpenRowListEditor.js';
 import { buildCreateModeBody, namedCreateBody, seedStructuralDefaults, unsetSeedPlaceholders } from './createBody.js';
 import { errorCodeIs, errorCodeIsAnyOf } from '@object-ui/types';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 import { environmentScopeSuffix, isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { PositionHoldersSection } from './PositionHoldersSection.js';
 import { PositionPermissionSetsSection } from './PositionPermissionSetsSection.js';
@@ -824,12 +826,22 @@ function MetadataResourceEditPageImpl({
   // making a transport failure look like a structurally broken item. Set
   // in the load catch block, reset at the start of each load.
   const [loadFailed, setLoadFailed] = React.useState(false);
+  // objectstack#44285 — the client whose LOAD of this item got no answer, `null`
+  // otherwise. ⛔ Set by the load effect alone: `loadFailed` also stands for a
+  // refused draft and for the re-read after a save or a publish, and neither is
+  // a load to run again on the metadata-refresh pulse (see `outsidePulse`).
+  const [unloadedBy, setUnloadedBy] = React.useState<typeof client | null>(null);
+  // The item the edit buffer below is for.
+  const bufferOfRef = React.useRef<string | null>(null);
   // objectstack#29148 — the pending draft's read was REFUSED (`403`), which is
   // not "no draft": a draft nobody here may read still exists. No buffer is
   // installed over it (the published body is not offered to edit), every write
   // this page offers is withheld, and the page shows why instead of the editor.
   const [draftRefused, setDraftRefused] = React.useState<StudioRefusal | null>(null);
   const [issues, setIssues] = React.useState<SchemaFormIssue[]>([]);
+  // objectstack#43585 — the last summary that names its problems, a line each:
+  // while it is the error on screen it is shown whole, never folded.
+  const [namedSummary, setNamedSummary] = React.useState<string | null>(null);
   // In create mode, hold back validation noise until the author has actually
   // edited a field. A blank new-item form firing 3 red "required" errors before
   // the user types anything reads as broken, not helpful (the save path still
@@ -1660,7 +1672,23 @@ function MetadataResourceEditPageImpl({
     setLoading(true);
     setError(null);
     setLoadFailed(false);
+    setUnloadedBy(null);
     setDraftRefused(null);
+    // objectstack#44285 — another item's content leaves the page before this
+    // one is read, as on a fresh page: if the read fails, what the page holds is
+    // no edit of this item. A re-read of the same item keeps what is on screen.
+    const bufferOf = JSON.stringify([type, name, bundleMember ?? null]);
+    if (bufferOfRef.current !== bufferOf) {
+      bufferOfRef.current = bufferOf;
+      setDraft({});
+      draftSnapshotRef.current = null;
+      setLayered(null);
+      setIssues([]);
+      setHasDraft(false);
+      setDraftChanges(null);
+      setDraftDiagnostics(undefined);
+      setOutsideDraftBehind(false);
+    }
     (async () => {
       try {
         const scope = {
@@ -1713,6 +1741,7 @@ function MetadataResourceEditPageImpl({
             }),
           });
           setLoadFailed(true);
+          setUnloadedBy(client);
           setLoading(false);
           return;
         }
@@ -1794,6 +1823,7 @@ function MetadataResourceEditPageImpl({
           // issues the empty-default form would otherwise produce, and make
           // the top error banner explicit about what actually went wrong.
           setLoadFailed(true);
+          setUnloadedBy(client);
           setError(
             tFormat('engine.edit.loadFailed', locale, {
               type,
@@ -1896,6 +1926,11 @@ function MetadataResourceEditPageImpl({
   // navigations since most users live in the form 99% of the time.
   const [inspectorTab, setInspectorTab] =
     React.useState<'properties' | 'source'>('properties');
+
+  // Below the phone breakpoint the preview stacks above the inspector. Only the
+  // group's orientation follows the width, never the tree: crossing the
+  // breakpoint must not remount the form.
+  const phone = usePhoneViewport();
 
   // Designer-style split-panel state. The inspector (right form panel)
   // can collapse to give the preview the full canvas. The collapsed
@@ -2760,7 +2795,14 @@ function MetadataResourceEditPageImpl({
         } else if (mapped.length === 1) {
           setError(`${labelForIssuePath(mapped[0].path)}: ${mapped[0].message}`);
         } else {
-          setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
+          const summary = validationSummary({
+            issues: mapped,
+            drawn: inlineIssueFieldsRef.current,
+            labelFor: labelForIssuePath,
+            locale,
+          });
+          if (summary.undrawn) setNamedSummary(summary.text);
+          setError(summary.text);
         }
       } else {
         // A host that refused the agent's save for its plan names the reason
@@ -3153,6 +3195,11 @@ function MetadataResourceEditPageImpl({
   //    `hasDraft`: the load clears it).
   // A pulse that arrives while the page loads, saves, publishes or discards is
   // checked after that settles; an unchanged answer changes nothing.
+  // objectstack#44285 — a page whose load got no answer runs that load again on
+  // the pulse instead: there is no loaded draft state to compare. Unsaved edits
+  // (a re-read of the same item failed under them) hold it the same way. A
+  // client that was never answered is replaced on the same pulse
+  // (`useMetadataClient`), and that alone starts the load.
   const [outsidePulse, setOutsidePulse] = React.useState(0);
   const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
   React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
@@ -3163,6 +3210,13 @@ function MetadataResourceEditPageImpl({
     if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
     let cancelled = false;
     const pulse = outsidePulse;
+    if (unloadedBy) {
+      if (unloadedBy !== client) return;
+      setOutsidePulseChecked(pulse);
+      setOutsideDraftBehind(isDirty);
+      if (!isDirty) setReloadKey((k) => k + 1);
+      return;
+    }
     void (async () => {
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
       if (cancelled) return;
@@ -3195,7 +3249,7 @@ function MetadataResourceEditPageImpl({
     return () => {
       cancelled = true;
     };
-  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty]);
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty, unloadedBy]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item
@@ -3788,7 +3842,7 @@ function MetadataResourceEditPageImpl({
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran
               // past the viewport at 1440 px; the whole text stays on screen.
               <div data-testid="resource-edit-error" className="text-sm text-destructive border border-destructive/30 rounded p-3 bg-destructive/5 min-w-0 [overflow-wrap:anywhere]">
-                <RefusalMessage text={error} />
+                <RefusalMessage text={error} marked={error === namedSummary} />
               </div>
             )}
             {isLocked && (
@@ -4178,11 +4232,14 @@ function MetadataResourceEditPageImpl({
                 className={
                   isFullscreen
                     ? 'fixed inset-0 z-50 bg-background flex flex-col p-3'
-                    : 'relative flex-1 min-h-0 flex'
+                    : phone
+                      ? // Stacked, two parts share the height: the page scrolls rather than starve them.
+                        'relative flex-1 min-h-144 flex'
+                      : 'relative flex-1 min-h-0 flex'
                 }
               >
                 <ResizablePanelGroup
-                  orientation="horizontal"
+                  orientation={phone ? 'vertical' : 'horizontal'}
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
@@ -4329,7 +4386,9 @@ function MetadataResourceEditPageImpl({
                     className={
                       inspectorCollapsed
                         ? 'hidden'
-                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors'
+                        : 'w-1.5 bg-border/40 hover:bg-primary/40 active:bg-primary/60 transition-colors' +
+                          // Stacked: as thick as the side-by-side one, its grip above the inspector's sticky header.
+                          (phone ? ' aria-[orientation=horizontal]:h-1.5 z-20' : '')
                     }
                   />
                   <ResizablePanel

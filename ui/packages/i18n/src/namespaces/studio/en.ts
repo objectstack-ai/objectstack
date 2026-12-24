@@ -742,6 +742,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowNode.cadenceEveryDays': 'Every {n} d',
   'engine.inspector.flowNode.cadenceOnce': 'Once, at {at}',
   'engine.inspector.flowNode.cadenceReadOnly': 'This flow runs on an interval or at a set time, not on a cron. The designer edits cron schedules only, so this schedule is shown as stored and kept unchanged.',
+  // objectstack#43807 — the screen's "Stop for the user to confirm" help where unset does not stop.
+  'engine.inspector.flowNode.screenStopOwnHelp': 'A screen with fields, or an object form, stops by itself. On a screen with fields, tick to stop even when the caller already supplied every answer, or untick to skip the screen; an object form always stops.',
+  'engine.inspector.flowNode.screenStopUnattendedHelp': 'Off by default here: this flow starts without a person (a record change, a schedule or a webhook), so a text-only page is skipped. Tick it and every run waits on this page until someone continues it.',
+  'engine.inspector.flowNode.screenStopEmptyHelp': 'This page has no fields, title or text, so it is skipped. Tick it to stop here anyway.',
   'engine.inspector.flowNode.noConfig': 'No configuration needed for this node type.',
   'engine.inspector.flowNode.nestedIdHint': 'A node inside a container region keeps its id here — rename it in the container’s Advanced JSON.',
   // objectui#10748 — the nested-node breadcrumb's accessible name, and the
@@ -861,6 +865,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',
   'engine.inspector.pageBlock.type': 'Type',
+  'engine.inspector.pageBlock.typeNearMiss': 'No block has this name. Did you mean {name}?',
   'engine.inspector.pageBlock.id': 'ID',
   'engine.inspector.pageBlock.className': 'Class names',
   'engine.inspector.pageBlock.visibleWhen': 'Visible when (CEL)',
@@ -878,6 +883,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.pageBlock.list.remove': 'Remove',
   'engine.inspector.pageBlock.list.removeItem': 'Remove item',
   'engine.inspector.pageBlock.objectPlaceholder': 'snake_case object',
+  'engine.inspector.pageBlock.fieldsCleared': 'The new object does not have these fields, so they were removed from this block: {fields}',
   'engine.inspector.pageBlock.fieldPlaceholder': 'field name',
   // Page block inspector — curated property labels (#3913) and the prose
   // placeholders (#3979).
@@ -2365,7 +2371,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.census.visibility': "{count} object(s) return to the app's default visibility:",
   'engine.packages.detail.census.widenings': '{count} widening(s) are taken back.',
   'engine.packages.detail.census.afterDisable': 'Enabling the package again restores them all.',
-  'engine.packages.detail.census.afterDelete': 'Deleted adjustments do not come back unless you exported the package first.',
+  'engine.packages.detail.census.afterDelete': 'Deleted adjustments cannot be restored.',
   'engine.packages.detail.census.references': '{count} other place(s) name a permission set of "{app}". Once "{app}" is uninstalled, they grant nothing:',
   'engine.packages.detail.census.acknowledgeDisable': 'I understand that these tightenings stop applying and access returns to the app defaults.',
   'engine.packages.detail.census.acknowledgeDelete': 'I understand that these tightenings are removed and access returns to the app defaults.',
@@ -4318,7 +4324,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicatePartial': '“{name}” was created, but these items were not copied ({count}):',
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
-  'engine.studio.packageMenu.duplicateFormSeparator': ', ',
+  'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
   'engine.studio.packageMenu.revertTitle': 'Revert “{name}” to its last publish?',
@@ -4941,6 +4949,11 @@ const STUDIO_EN: Record<string, string> = {
     'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
   'engine.list.dashboardNewWiderScreen':
     'A new dashboard is made in an app\'s design mode, on a wider screen.',
+  // objectstack#43585 — an extension is made on the page of the item it extends; its list says so where New would be.
+  'engine.list.extensionDoor.object': 'To extend an object from an installed package, open the object and use “{action}”, or change it there.',
+  'engine.list.extensionDoor.objectLink': 'View objects',
+  'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
+  'engine.list.extensionDoor.picklistLink': 'View picklists',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
@@ -5128,6 +5141,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowPreview.vars.defaultList': 'The default of a list variable must be a JSON list, such as ["a", "b"].',
   'engine.flowPreview.vars.typeHeld': 'The default value does not fit {type}. Clear or rewrite it first, then change the type.',
   'engine.flowPreview.vars.inputRecord': 'This input is a record of {object}, so it stays an input.',
+  'engine.flowVariableName.hint': 'Letters, digits and _ only, not starting with a digit. Example: total_amount',
+  'engine.flowVariableName.hintDotted': 'Letters, digits, _ and dots only, not starting with a digit. Example: total_amount or order.total',
+  'engine.flowVariableName.unreadable': 'A text cannot read the name “{name}”. Use letters, digits and _, for example {example}.',
   'engine.flowPreview.runsTitle': 'Run history from the automation engine',
   'engine.flowPreview.runs': 'Runs',
   'engine.flowPreview.problemsTitle': 'Validation problems',

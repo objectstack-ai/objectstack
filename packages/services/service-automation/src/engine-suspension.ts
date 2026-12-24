@@ -39,6 +39,7 @@
  */
 
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
+import { readSuspendedRunFlows, type SuspendedRunFlowRead } from './suspended-run-flows.js';
 import type { SuspendedRunDelegation } from './run-resume-delegation.js';
 import type {
     AutomationContext,
@@ -157,6 +158,7 @@ export class SuspensionModule {
             () => this.resuming,
             (...a) => this.parked.loadSuspendedRunStrict(...a),
             (...a) => this.parked.persistSuspendedRun(...a),
+            (...a) => this.parked.parkSuspendedRunIfAbsent(...a),
             getRun,
             recordLog,
         );
@@ -201,6 +203,23 @@ export class SuspensionModule {
         if (!run) return undefined;
         const target = await this.resolveResumeTarget(runId, run);
         return 'flow' in target ? target.flow : undefined;
+    }
+
+    /**
+     * [#43126] {@link SuspensionModule.suspendedRunFlow} for many runs, for a
+     * reader that shows a page of them: the runs in one store read, each stored
+     * flow version read once. One entry per run that waits; no entry for an id
+     * none waits under. An entry whose flow version could not be read carries
+     * the `error` the single read throws for that run, and the other entries
+     * stand. THROWS when the run store itself cannot be read.
+     */
+    suspendedRunFlows(runIds: readonly string[]): Promise<Map<string, SuspendedRunFlowRead>> {
+        // The body lives in ./suspended-run-flows.ts (#43126).
+        return readSuspendedRunFlows({
+            loadSuspendedRunsStrict: (...a) => this.parked.loadSuspendedRunsStrict(...a),
+            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
+            resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
+        }, runIds);
     }
 
     /** The body of `AutomationEngine#unresumableSuspensionCause`; the method's docblock there is its contract. */
@@ -316,16 +335,18 @@ export class SuspensionModule {
      * [#26477, #28405] The one classification the resume and its pre-flight
      * share — the body the run resumes on and its parked node, or the cause it
      * can never continue. The body lives in ./run-resume.ts; its docblock is
-     * the contract.
+     * the contract. `recoverStoredFlow` stands in for this module's own where a
+     * caller resolves many runs and reads each version once.
      */
     private resolveResumeTarget(
         runId: string,
         run: Pick<SuspendedRun, 'flowName' | 'nodeId' | 'flowChecksum'>,
+        recoverStoredFlow: SuspensionModule['recoverStoredFlow'] = (...a) => this.recoverStoredFlow(...a),
     ): ReturnType<typeof resolveResumeTarget> {
         const host: ThisParameterType<typeof resolveResumeTarget> = {
             flows: this.flows,
             flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
+            recoverStoredFlow,
             heldFlowVersion: (...a) => this.heldFlowVersion(...a),
         };
         return resolveResumeTarget.call(host, runId, run);
@@ -458,6 +479,11 @@ export class SuspensionModule {
     /** `SuspendedRunsModule#suspendedRunDelegation`; the method's docblock there is its contract. */
     suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
         return this.parked.suspendedRunDelegation(runId);
+    }
+
+    /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
+    suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
+        return this.parked.suspendedRunOrganization(runId);
     }
 
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */

@@ -9,6 +9,18 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAdapter } from '@object-ui/app-shell';
 import { isServiceUsable, type DiscoveryServiceStatus } from '@object-ui/react';
+import {
+  BOOLEAN_VALUE_TYPES,
+  CALENDAR_DATE_TYPES,
+  CLOCK_TIME_TYPES,
+  COMPUTED_VALUE_TYPES,
+  INSTANT_TYPES,
+  MULTI_OPTION_TYPES,
+  NUMERIC_VALUE_TYPES,
+  SINGLE_OPTION_TYPES,
+  isMultiValueField,
+  referenceTargetOf,
+} from '@objectstack/spec/browser-safe';
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
 
@@ -34,6 +46,91 @@ interface ServiceEndpointEntry {
 }
 
 const EXCLUDED_META_TYPES = ['plugin', 'plugins', 'kind', 'package'];
+
+type FieldDef = Readonly<Record<string, unknown>>;
+
+/** How many fields a create example shows when fewer than this many are required. */
+const EXAMPLE_FIELD_COUNT = 4;
+
+/** Text types a plain word is a valid value of. */
+const PLAIN_TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'textarea', 'markdown', 'html', 'richtext']);
+
+/** Text types whose written value the server checks for format. */
+const FORMATTED_TEXT_SAMPLE: ReadonlyMap<string, string> = new Map([
+  ['email', 'user@example.com'],
+  ['url', 'https://example.com'],
+  ['phone', '+1 555 0100'],
+]);
+
+/**
+ * A value the server accepts for this field as it stands, or `undefined` when
+ * there is none to give: a reference needs the id of a real record, a file the
+ * id of an upload, and a structured value has no short sample.
+ */
+function readySample(def: FieldDef, word: string): unknown {
+  const type = String(def.type);
+  if (PLAIN_TEXT_TYPES.has(type)) {
+    // A standard code list (time zone, currency, country) refuses a plain word.
+    if (def.valueDomain !== undefined) return undefined;
+    const min = typeof def.minLength === 'number' ? def.minLength : 0;
+    const max = typeof def.maxLength === 'number' ? def.maxLength : Infinity;
+    return word.padEnd(min, 'x').slice(0, max);
+  }
+  if (FORMATTED_TEXT_SAMPLE.has(type)) return FORMATTED_TEXT_SAMPLE.get(type);
+  if (NUMERIC_VALUE_TYPES.has(type)) {
+    const min = typeof def.min === 'number' ? def.min : -Infinity;
+    const max = typeof def.max === 'number' ? def.max : Infinity;
+    return Math.min(Math.max(1, min), max);
+  }
+  if (BOOLEAN_VALUE_TYPES.has(type)) return true;
+  if (CALENDAR_DATE_TYPES.has(type)) return '2024-01-01';
+  if (INSTANT_TYPES.has(type)) return '2024-01-01T00:00:00Z';
+  if (CLOCK_TIME_TYPES.has(type)) return '09:00';
+  if (SINGLE_OPTION_TYPES.has(type) || MULTI_OPTION_TYPES.has(type)) {
+    const first: unknown = Array.isArray(def.options) ? def.options[0] : undefined;
+    const code = first !== null && typeof first === 'object' ? (first as { value?: unknown }).value : first;
+    return code ?? undefined;
+  }
+  return undefined;
+}
+
+/** What a required field with no ready sample shows: a slot no reader takes for a value. */
+function placeholderFor(name: string, def: FieldDef): string {
+  const target = referenceTargetOf(def);
+  return target ? `<id of a ${target} record>` : `<${name}>`;
+}
+
+/**
+ * The example bodies of an object's create and update endpoints, from the
+ * fields the object itself declares (objectstack#42846). Both used to say
+ * `name`, a field most objects do not have, so the example was refused as it
+ * stood.
+ *
+ * Computed, read-only, hidden and system fields are never in either body. The
+ * create body holds every required field, then optional ones up to
+ * {@link EXAMPLE_FIELD_COUNT}; the update body changes one field. An object
+ * whose fields were not served gets two empty bodies.
+ */
+function exampleBodiesFor(fields: unknown): Record<'create' | 'update', Record<string, unknown>> {
+  if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return { create: {}, update: {} };
+  const writable = Object.entries(fields as Record<string, FieldDef | null>).filter(
+    (entry): entry is [string, FieldDef] => {
+      const def = entry[1];
+      return def !== null && typeof def === 'object' && !COMPUTED_VALUE_TYPES.has(String(def.type))
+        && def.readonly !== true && def.hidden !== true && def.system !== true;
+    },
+  );
+  const required = writable.filter(([, def]) => def.required === true);
+  const optional = writable.filter(([, def]) => def.required !== true && readySample(def, 'example') !== undefined);
+  const shown = [...required, ...optional.slice(0, Math.max(0, EXAMPLE_FIELD_COUNT - required.length))];
+  const changed = shown.find(([, def]) => readySample(def, 'updated') !== undefined);
+  const bodyOf = (entries: readonly [string, FieldDef][], word: string) =>
+    Object.fromEntries(entries.map(([name, def]) => {
+      const value = readySample(def, word) ?? placeholderFor(name, def);
+      return [name, isMultiValueField({ type: String(def.type), multiple: def.multiple === true }) ? [value] : value];
+    }));
+  return { create: bodyOf(shown, 'example'), update: bodyOf(changed ? [changed] : [], 'updated') };
+}
 
 function buildAuthEndpoints(authBase: string): EndpointDef[] {
   return [
@@ -298,7 +395,7 @@ export function useApiDiscovery() {
         // meta types may not be available
       }
 
-      let objectNames: string[] = [];
+      let objects: Array<{ name: string; fields: unknown }> = [];
       try {
         const objectType = metaTypes.includes('object') ? 'object' : null;
         if (objectType && client?.meta?.getItems) {
@@ -307,20 +404,23 @@ export function useApiDiscovery() {
           if (Array.isArray(objectResult)) items = objectResult;
           else if (objectResult && Array.isArray(objectResult.items)) items = objectResult.items;
           else if (objectResult && Array.isArray((objectResult as any).value)) items = (objectResult as any).value;
-          objectNames = items.map((item: any) => item.name || item.id).filter(Boolean);
+          objects = items
+            .map((item: any) => ({ name: item.name || item.id, fields: item.fields }))
+            .filter(({ name }) => Boolean(name));
         }
       } catch {
         // objects may not be available
       }
 
-      const dataEndpoints: EndpointDef[] = objectNames.flatMap(name => {
+      const dataEndpoints: EndpointDef[] = objects.flatMap(({ name, fields }) => {
+        const example = exampleBodiesFor(fields);
         const isSystem = name.startsWith('sys_');
         const group = isSystem ? 'Data: system tables' : `Data: ${name}`;
         return [
           { method: 'GET' as HttpMethod, path: `${scopePrefix}/data/${name}`, desc: `List ${name}`, group },
-          { method: 'POST' as HttpMethod, path: `${scopePrefix}/data/${name}`, desc: `Create ${name}`, group, bodyTemplate: { name: 'example' } },
+          { method: 'POST' as HttpMethod, path: `${scopePrefix}/data/${name}`, desc: `Create ${name}`, group, bodyTemplate: example.create },
           { method: 'GET' as HttpMethod, path: `${scopePrefix}/data/${name}/:id`, desc: `Get ${name} by ID`, group },
-          { method: 'PATCH' as HttpMethod, path: `${scopePrefix}/data/${name}/:id`, desc: `Update ${name}`, group, bodyTemplate: { name: 'updated' } },
+          { method: 'PATCH' as HttpMethod, path: `${scopePrefix}/data/${name}/:id`, desc: `Update ${name}`, group, bodyTemplate: example.update },
           { method: 'DELETE' as HttpMethod, path: `${scopePrefix}/data/${name}/:id`, desc: `Delete ${name}`, group },
         ];
       });
@@ -334,7 +434,7 @@ export function useApiDiscovery() {
           group: 'Metadata',
         }));
 
-      const schemaEndpoints: EndpointDef[] = objectNames.map(name => ({
+      const schemaEndpoints: EndpointDef[] = objects.map(({ name }) => ({
         method: 'GET' as HttpMethod,
         path: `${scopePrefix}/meta/object/${name}`,
         desc: `${name} schema`,

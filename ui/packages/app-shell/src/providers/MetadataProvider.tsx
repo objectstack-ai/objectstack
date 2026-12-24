@@ -41,7 +41,7 @@ import {
   useMetadataTypeItems,
 } from '@object-ui/react';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
-import { createConsoleMetadataClient } from '../views/metadata-admin/metadataClientFactory.js';
+import { createConsoleMetadataClient, sendMetadataThrough } from '../views/metadata-admin/metadataClientFactory.js';
 import { subscribeCanvasInvalidate, subscribeMetadataRefresh } from '../assistant/assistantBus.js';
 import {
   BUNDLE_MISS,
@@ -1277,6 +1277,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   const unscopedSeedTypesRef = useRef<Set<string>>(new Set<string>());
   const adapterRef = useRef(adapter);
   adapterRef.current = adapter;
+  // objectstack#44285 — a layout effect: it runs before any page below reads.
+  useLayoutEffect(() => sendMetadataThrough(adapter), [adapter]);
 
   // ADR-0037 Live Canvas: when the tree is in draft-preview mode, metadata
   // reads come from the REST `?preview=draft` overlay (pending ADR-0033

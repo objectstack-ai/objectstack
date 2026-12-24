@@ -128,6 +128,9 @@ export const FLOW_CREDENTIAL_UNAVAILABLE_STATUS = 503;
 /** System context — the channel is engine-owned; no caller's grants apply to it. */
 const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
+/** How many "which packages store this flow" reads a load of the index has in flight at once. */
+const STORING_READS_AT_ONCE = 4;
+
 /**
  * The slice of the data engine the channel uses — ObjectQL's, declared
  * structurally so this package keeps no build dependency on it.
@@ -486,15 +489,26 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         this.activeIndex.clear();
         for (const [name, rows] of byFlow) this.activeIndex.set(name, rows);
         for (const name of this.storing.keys()) if (!byFlow.has(name)) this.storing.delete(name);
-        await Promise.all([...byFlow].map(async ([name, rows]) => {
-            if (!this.needsStoring(name, rows)) return void this.storing.delete(name);
-            try {
-                await this.readStoring(name);
-            } catch {
-                // Not known: the rows are refused, not passed over, and `resolve` asks again and says why.
+        // One store read for each flow that needs one, at most STORING_READS_AT_ONCE in flight:
+        // an environment with many such flows does not send every read at once.
+        const flows = [...byFlow];
+        let next = 0;
+        const reader = async (): Promise<void> => {
+            while (next < flows.length) {
+                const [name, rows] = flows[next++]!;
+                if (!this.needsStoring(name, rows)) {
+                    this.storing.delete(name);
+                    continue;
+                }
+                try {
+                    await this.readStoring(name);
+                } catch {
+                    // Not known: the rows are refused, not passed over, and `resolve` asks again and says why.
+                }
+                this.sayPassedOver(name);
             }
-            this.sayPassedOver(name);
-        }));
+        };
+        await Promise.all(Array.from({ length: Math.min(STORING_READS_AT_ONCE, flows.length) }, reader));
         return true;
     }
 

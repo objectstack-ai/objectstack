@@ -495,6 +495,7 @@ export {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_MODIFY_ALL_DELETE_WITHHELD,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
@@ -857,6 +858,14 @@ export {
   type UnregisteredNotifyChannel,
   type NotifyChannelEntry,
 } from './validate-flow-notify-channels.js';
+export {
+  validateFlowVariableNames,
+  flowVariableNameSites,
+  unreadableFlowVariableNameSites,
+  FLOW_VARIABLE_NAME_UNREADABLE,
+  type FlowVariableNameFinding,
+  type FlowVariableNameSite,
+} from './validate-flow-variable-names.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,

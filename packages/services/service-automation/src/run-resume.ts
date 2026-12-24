@@ -38,6 +38,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runGuestOrganization, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
+import { withoutStoredPosts } from './resumed-run-posts.js';
 import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -453,7 +454,7 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, await deciderSegmentContext.call(this, run, signal));
+    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
 }
 
 /**
@@ -1124,14 +1125,15 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
 }
 
 /** The body of `SuspendedRunsModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
-export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
+export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string, answered?: SuspendedRun | null): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
     // (`heldSuspensionCopy`), so a resume — or any reader — that writes into
     // them changes neither the held pause nor a value it shares with the run
     // that parked (the trigger's record, the paused log entry).
     if (!this.store) return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
-    const stored = await this.store.load(runId);
+    // [#43126] A caller that asked the store about many runs at once hands in its answer for this one.
+    const stored = answered === undefined ? await this.store.load(runId) : answered;
     if (stored) {
         // The store holds a pause of this run, so the store answers for it from here on.
         this.cacheOnlySuspensions.delete(runId);
@@ -1478,7 +1480,22 @@ export async function failAncestors(
     }
 }
 
-/** The body of `SuspendedRunsModule#persistSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/**
+ * Seat `run` in the engine's map of parked runs, and answer the entry seated:
+ * the map half of {@link persistSuspendedRun}, which a restore parked
+ * only-if-absent (`SuspendedRunsModule#parkSuspendedRunIfAbsent`) does too.
+ *
+ * [#38988] The held entry keeps the log as it stood at the pause
+ * (`heldStepLog`): the store copies the run it is handed, the map does not,
+ * and other branches of a fan-out go on logging into `run.steps`.
+ */
+export function seatSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns'>, run: SuspendedRun): SuspendedRun {
+    const held = { ...run, steps: heldStepLog(run.steps) };
+    this.suspendedRuns.set(held.runId, held);
+    return held;
+}
+
+/** The body of `SuspendedRunsModule#persistSuspendedRun`; that method's docblock is its contract. */
 export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns' | 'store' | 'cacheOnlySuspensions' | 'logger'>, run: SuspendedRun): Promise<void> {
     // [#16129] THE MAP WRITE IS FIRST, and `cacheOnlySuspensions` is written
     // only after the save below settles => for the whole duration of that
@@ -1503,11 +1520,7 @@ export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRu
     // below, which re-seats this entry. The base window itself is
     // deliberately unchanged: while the save is still in flight a per-id
     // read still evicts, and bound 1 still carries it.
-    // [#38988] The held entry keeps the log as it stood at the pause
-    // (`heldStepLog`): the store below copies the run it is handed, the map
-    // does not, and other branches of a fan-out go on logging into `run.steps`.
-    run = { ...run, steps: heldStepLog(run.steps) };
-    this.suspendedRuns.set(run.runId, run);
+    run = seatSuspendedRun.call(this, run);
     if (this.store) {
         try {
             await this.store.save(run);
@@ -2351,7 +2364,9 @@ export async function resumeInternal(
             // just as readily after a committed delete as before one, so
             // "NOT consumed" would be a claim about a fact this seam does
             // not have. What it does know is that this resume did not
-            // continue the run, and that a retry settles the rest.
+            // continue the run, and what a retry answers in each case. A run
+            // that waits for a run it called may not be continued by one: the
+            // called run's result went to this resume, which did not take it.
             return {
                 success: false,
                 code: 'STORE_UNAVAILABLE',
@@ -2359,7 +2374,8 @@ export async function resumeInternal(
                     `Durable suspended-run store unreachable while claiming the advance for run '${runId}' — ` +
                     `this resume did NOT continue the run, and whether the store consumed the suspension is ` +
                     `UNKNOWN (a failure can arrive after a committed delete). Retry once the store is ` +
-                    `available: a retry that finds the run still parked continues it, and one that finds the ` +
+                    `available: a retry that finds the run still parked continues it, or answers ` +
+                    `RESUME_IN_PROGRESS where the result of a run it called was not taken, and one that finds the ` +
                     `suspension gone answers RUN_NOT_FOUND: ${claim.message}`,
             };
         }

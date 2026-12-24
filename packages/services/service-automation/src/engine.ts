@@ -6,7 +6,7 @@ import type {
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, SyncPurgeRequest, SyncPurgeStarted, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
 import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
@@ -201,7 +201,7 @@ import {
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
 import { FlowSlotsModule, bindFlowSlots } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
-import { ConnectorDoorsModule } from './engine-connector-doors.js';
+import { ConnectorDoorsModule, type ConnectorPullSource, type SyncPurgeSource } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
 import { DispatchModule } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
@@ -1890,30 +1890,30 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#20281 stage ③] Attach the connector sync executor this engine serves as
-     * {@link pullConnectorSource}. The automation plugin calls this at
-     * `init()`, before it registers the engine as the `automation` service:
-     * the executor resolves connectors against the instances the PLUGIN
-     * materialized, which the engine does not hold, so the plugin hands the
-     * engine the call rather than the map.
+     * [#20281 stage ③] Attach the connector sync executor served as {@link pullConnectorSource}. The
+     * automation plugin attaches it at `init()`, before it registers the engine as the `automation`
+     * service: the executor resolves connectors against the instances the PLUGIN materialized.
      */
-    setConnectorPullSource(
-        source: ((request: ConnectorSourcePullRequest) => Promise<ConnectorSourcePullResult>) | undefined,
-    ): void {
+    setConnectorPullSource(source: ConnectorPullSource | undefined): void {
         return this.connectorDoors.setConnectorPullSource(source);
     }
 
     /**
-     * [#20281 stage ③] `IAutomationService.pullConnectorSource` — pull one
-     * `mapping`'s `connectorSource` and write the records through the import
-     * runner, under `request.context`. The door a job's `pull` run form binds
-     * through. Rejects, naming the gap, on an engine no plugin attached an
-     * executor to: there is nothing that could pull, and answering as if a
-     * pull ran would be the silent no-op the contract's rejection rule exists
-     * to rule out.
+     * [#20281 stage ③] `IAutomationService.pullConnectorSource` — pull one `mapping`: the door a job's
+     * `pull` run form binds through. Rejects, naming the gap, on an engine no plugin attached an executor to.
      */
     pullConnectorSource(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult> {
         return this.connectorDoors.pullConnectorSource(request);
+    }
+
+    /** [ADR-0153 D4] Attach the purge served as {@link purgeSyncedRows}, as {@link setConnectorPullSource} does the pull. */
+    setSyncPurgeSource(source: SyncPurgeSource | undefined): void {
+        return this.connectorDoors.setSyncPurgeSource(source);
+    }
+
+    /** [ADR-0153 D4] `IAutomationService.purgeSyncedRows`. Rejects on an engine no plugin attached a purge to. */
+    purgeSyncedRows(request: SyncPurgeRequest): Promise<SyncPurgeStarted> {
+        return this.connectorDoors.purgeSyncedRows(request);
     }
 
     /**
@@ -2297,8 +2297,9 @@ export class AutomationEngine implements IAutomationService {
     hasSuspendedRun(runId: string): Promise<boolean> {
         return this.suspension.hasSuspendedRun(runId);
     }
-    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); }
     /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); }
+    /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
      * flow is no longer registered, or the node it parked on was edited away

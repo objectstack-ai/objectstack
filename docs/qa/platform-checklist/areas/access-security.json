@@ -2170,7 +2170,7 @@
       "title": "Suggested audience bindings reconcile; a manage_metadata holder's accept takes effect for every member and a revoke undoes it; bad states 404/409/400, tenant admins and non-admins are refused",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2187,7 +2187,7 @@
           "a boot with a VANILLA SecurityPlugin, so showcase_member_default is a package suggestion and not the configured baseline (packages/qa/dogfood/test/suggested-binding-acceptance.dogfood.test.ts boots it so)"
         ],
         "knownGaps": [
-          "on a stock CLI boot the served app's own isDefault set IS the baseline: the everyone definition names showcase_member_default from boot, so the list shows it 'confirmed' with no resolver (observed) and offers no pending row. The pending loop needs the vanilla-plugin boot above, or an installed package declaring an isDefault set: e.g. a one-object scratch package (com.qa.decl) with an isDefault set, built with objectstack build and installed into a SCRATCH COPY of the showcase only (QA run #33081), never the shared tree"
+          "on a stock CLI boot the served app's own isDefault set IS the baseline: the everyone definition names showcase_member_default from boot, so the list shows it 'confirmed' with no resolver (observed). The one pending row a stock boot offers is showcase_employee_number_lock, which only withholds the edit of one field (access-security.package-added-field-lock) and grants no read, so it cannot carry the member-read clauses here. They need the vanilla-plugin boot above, or an installed package declaring an isDefault set: e.g. a one-object scratch package (com.qa.decl) with an isDefault set, built with objectstack build and installed into a SCRATCH COPY of the showcase only (QA run #33081), never the shared tree"
         ]
       },
       "steps": [
@@ -2248,7 +2248,7 @@
       "negative": [
         "an accept of a set carrying a bit the everyone anchor forbids (ADR-0090 D7) must be refused 403 PERMISSION_DENIED and leave the row pending — never silently accepted. No package a run can build reaches it: os build refuses an isDefault set carrying such a bit (security-anchor-high-privilege, packages/lint/src/validate-security-posture.ts), so it is scored from the registry-seam pin packages/plugins/plugin-security/src/suggested-audience-bindings.test.ts ('refuses a set carrying anchor-forbidden bits — 403, nothing recorded (ADR-0090 D7)')",
         "a tenant administrator's accept must never widen everyone; under a walled posture only the platform operator may accept (that half needs a walled boot, provisioned per RUNNER.md's 'A walled boot is a fixture of its own'; without one record it blocked(fixture))",
-        "do not tick the pending loop on a stock CLI boot — the served app's set is the baseline there and no row is pending; use the vanilla-plugin boot, or record blocked"
+        "do not tick the member-read clauses on a stock CLI boot — the served app's set is the baseline there, and the one pending row, showcase_employee_number_lock, grants no read; use the vanilla-plugin boot, or record blocked"
       ],
       "traps": [
         "wrong-persona"
@@ -2286,6 +2286,12 @@
           "date": "2026-11-14",
           "change": "fixtures.knownGaps[0], negative[0] and negative[1] re-pointed (fixture text, card #33332; QA run #33081 comment 6850173588). knownGaps[0] names the scratch-package recipe the run used for a pending row (com.qa.decl with an isDefault set, installed into a scratch copy). negative[0] is unreachable from a buildable package, because os build refuses an isDefault set with an everyone-forbidden bit (validate-security-posture.ts security-anchor-high-privilege), so it is scored from suggested-audience-bindings.test.ts. negative[1]'s walled half names the walled-boot fixture. No clause changed. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-23",
+          "change": "fixtures.knownGaps[0] and the last negative: a stock showcase boot now offers one pending row, the lock on the employee number the showcase adds to Users. It grants no read, so the vanilla-plugin boot is still needed. No clause changed; not re-run",
+          "ref": "#42796"
         }
       ]
     },
@@ -6554,6 +6560,93 @@
           "date": "2026-12-21",
           "change": "new — disabling and deleting the customization pair, written from the #41807 walkthrough (S30, S46) with the admin page",
           "ref": "#41807"
+        }
+      ]
+    },
+    {
+      "id": "access-security.package-added-field-lock",
+      "title": "A package's lock on a field it adds to Users: open until an administrator accepts the suggested set, then closed to every member and to administrators, open again to whoever holds the position that keeps it, and never reaching external members",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "the seeded platform administrator (admin@objectos.ai): accepts, is locked out, then is given the position",
+        "a plain member of the Default Organization",
+        "an external member of the Default Organization"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a stock showcase boot: it ships showcase_employee_number on sys_user, the suggested set showcase_employee_number_lock and the position showcase_people_admin with its set",
+          "a member and an external member, both invited and accepted (an SMTP sink carries the verification mail, as in identity-auth.email-verification-loop)"
+        ]
+      },
+      "steps": [
+        "before anything is accepted, as the member PATCH their own sys_user row with showcase_employee_number; as the administrator PATCH the member's row",
+        "as the administrator open Setup → Positions → Everyone and accept Employee Number (Read Only)",
+        "as the member and as the administrator PATCH the field again, once alone and once beside name; open the member's record as the administrator and press Edit; as the external member PATCH their own row",
+        "in Setup → Positions → People Administrator → Members add the administrator; edit the member's number in the record form and save"
+      ],
+      "acceptance": [
+        {
+          "clause": "before the acceptance the lock is not in force",
+          "oracle": "api",
+          "verify": "both PATCHes answer 200 and the row carries the value; the Everyone page lists the set under the suggestions, saying nothing changes until it is accepted",
+          "evidence": "the answers and the page's text"
+        },
+        {
+          "clause": "once accepted, the member and the administrator are refused, and nothing beside the locked field is saved",
+          "oracle": "api",
+          "verify": "each PATCH answers 403 PERMISSION_DENIED whose message names showcase_employee_number; name keeps its earlier value (packages/plugins/plugin-security/src/permission-evaluator.ts#getFieldPermissions)",
+          "evidence": "the answers and the row read"
+        },
+        {
+          "clause": "the edit form shows the locked field and does not let it be changed",
+          "oracle": "dom",
+          "verify": "the Employee Number input is present and not editable, while Name is",
+          "evidence": "the input's editable state"
+        },
+        {
+          "clause": "the position gives the edit back to its holder only",
+          "oracle": "api",
+          "verify": "after the administrator holds the position the form saves the number; the member is still refused",
+          "evidence": "the PATCH and the refusal"
+        },
+        {
+          "clause": "the accepted lock does not reach an external member",
+          "oracle": "api",
+          "verify": "the external member's PATCH of their own row answers 200",
+          "evidence": "the answer"
+        }
+      ],
+      "negative": [
+        "a locked field changed by a member or by an administrator without the position is a privilege FAIL",
+        "a refused write that saves another field of the same request without saying so is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak"
+      ],
+      "automated": {
+        "kind": "integration",
+        "ref": "packages/qa/dogfood/test/showcase-user-organization-fields.dogfood.test.ts + packages/qa/dogfood/test/package-added-identity-fields.dogfood.test.ts (the external member's grant)"
+      },
+      "source": [
+        "examples/app-showcase/src/security/permission-sets.ts#EmployeeNumberLockPermissionSet",
+        "examples/app-showcase/src/security/permission-sets.ts#PeopleAdminPermissionSet",
+        "examples/app-showcase/src/security/positions.ts#PeopleAdminPosition",
+        "packages/plugins/plugin-security/src/suggested-audience-bindings.ts#confirmAudienceBindingSuggestion",
+        "content/docs/data-modeling/object-extensions.mdx, Fields on Users and Organizations",
+        "ADR-0092 D2 Amendment of 2026-12-22, points 4 and 5"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-23",
+          "change": "initial: the lock a package ships on a field it adds to Users, which no item covered. Run once on the showcase",
+          "ref": "#42796"
         }
       ]
     }

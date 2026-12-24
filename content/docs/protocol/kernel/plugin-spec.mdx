@@ -877,6 +877,22 @@ envelope (`code`, `status`, `details`), which `isVerifyRefusal(e)` recognises.
 
 `as` is always a bearer token from `signIn()` or `signUp()` on the same stack.
 
+### Several users at once
+
+The in-memory database runs writers one after another, so a test for overselling
+passes on it whether the app is right or wrong. Boot such a test on PostgreSQL:
+
+```typescript
+const stack = await bootStack(config, {
+  databaseDriver: 'postgres',
+  databaseUrl: 'postgres://postgres:test@localhost:5433/app_tests',
+});
+```
+
+`databaseUrl` must name an empty database: one that holds a table is refused. The
+stack creates a schema of its own there, and `stop()` drops it. The handle is the
+same one.
+
 ### A runtime plugin
 
 A plugin class (see [Runtime Contract](#runtime-contract)) boots with the stack

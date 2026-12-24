@@ -56,7 +56,7 @@ import {
 } from 'lucide-react';
 import { TOOLBAR_TEXT_TRIGGER } from '../listToolbarRow';
 import { ViewSwitcherFaceContext } from '../ViewSwitcher';
-import { FieldList, type FieldListItem } from '../conditions/FieldList';
+import { FieldList, type FieldListItem, type RelatedFieldGroup } from '../conditions/FieldList';
 
 /**
  * A bar or panel control's touch size below `sm`: 44 px on both sides (WCAG
@@ -106,6 +106,11 @@ export interface ViewSettingsField {
    */
   type?: string;
   multiple?: boolean;
+  /**
+   * `false` when a row cannot be coloured by the field: a column of the related
+   * record, whose value does not stand on the row. Absent means it can.
+   */
+  colorable?: boolean;
 }
 
 /**
@@ -317,6 +322,14 @@ export interface ViewSettingsPopoverProps {
    */
   addableFields?: ViewSettingsField[];
   onAddField?: (name: string) => void;
+  /**
+   * The fields of related records the reader may add, by lookup: the lookup's
+   * row on the Fields level opens to them, and `onAddField` gets the column
+   * (`account.industry`). The host reads them once `onFieldsOpen` says the level
+   * is open, so a list whose menu stays closed asks for no other object.
+   */
+  relatedFields?: readonly RelatedFieldGroup[];
+  onFieldsOpen?: () => void;
 
   /**
    * How many of the settings above differ from the view's own. Drawn as the
@@ -580,6 +593,8 @@ function FieldsPage({
   fieldOrder,
   onFieldOrderChange,
   fieldType,
+  relatedFields,
+  onOpen,
 }: {
   allFields: readonly ViewSettingsField[];
   hiddenFields: Set<string>;
@@ -589,7 +604,12 @@ function FieldsPage({
   fieldOrder?: readonly string[];
   onFieldOrderChange?: (order: string[]) => void;
   fieldType?: (name: string) => string | undefined;
+  relatedFields?: readonly RelatedFieldGroup[];
+  onOpen?: () => void;
 }) {
+  // Once per opening of the level: what the host does with it is its own.
+  const announceOpen = React.useRef(onOpen);
+  React.useEffect(() => announceOpen.current?.(), []);
   const addable = onAddField ? addableFields ?? [] : [];
   const columns = new Set(allFields.map((f) => f.name));
   const items: FieldListItem[] = [
@@ -607,6 +627,7 @@ function FieldsPage({
       onShow={(name) => updateHiddenFields(new Set([...hiddenFields].filter((n) => n !== name)))}
       addable={addable.map((f) => f.name)}
       onAdd={onAddField}
+      relatedFields={relatedFields}
       testId="options-fields"
       className="w-full"
     />
@@ -645,6 +666,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     updateHiddenFields,
     addableFields,
     onAddField,
+    relatedFields,
+    onFieldsOpen,
     changedCount = 0,
     onReset,
     resetDisabled,
@@ -1091,6 +1114,8 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
           fieldOrder={fieldOrder}
           fieldType={fieldType}
           onFieldOrderChange={onFieldOrderChange}
+          relatedFields={relatedFields}
+          onOpen={onFieldsOpen}
         />
       </SubPage>
     );
@@ -1139,7 +1164,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
             value={rowColorConfig?.field || ''}
             options={[
               { value: '', label: none },
-              ...allFields.map((field) => ({ value: field.name, label: field.label || field.name })),
+              ...allFields.filter((field) => field.colorable !== false).map((field) => ({ value: field.name, label: field.label || field.name })),
             ]}
             onPick={(field) => {
               if (!field) {

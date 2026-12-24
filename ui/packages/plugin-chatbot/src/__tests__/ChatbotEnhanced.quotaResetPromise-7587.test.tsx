@@ -248,51 +248,64 @@ describe('a spent credit balance: the server copy in the console language', () =
   });
 });
 
-// objectstack#41633 — a turn the server ended because the credits ran out
-// (turn end reason `credit_exhausted`, cloud#5048) gets a fixed notice above
-// the composer, with the one button the host's reading of the balance names.
-describe('an answer whose turn ended because the AI credits ran out', () => {
+// objectstack#41633 — a turn the server ended on the AI allowance (turn end
+// reason `credit_exhausted`, cloud#5048) gets, above the composer, the one button
+// the host's reading of the balance names. objectstack#44160 — and no words of
+// ours: the server's own sentence in the answer says what happened, and it may
+// say that something is left, so the row's text is exactly the button's label.
+describe('an answer whose turn ended on the AI allowance', () => {
+  const ANSWER = 'What is left does not cover this request. A shorter question may still go through.';
   const ended = (reason: string) => [
     { id: 'u1', role: 'user' as const, content: 'Summarize the pipeline' },
     {
       id: 'a1',
       role: 'assistant' as const,
-      content: 'Here is what I found before stopping.',
+      content: ANSWER,
       turnEnd: { turnId: 't1', reason, wrapUp: true, resumable: false, resumesLeft: 0, stopped: false },
     },
   ];
 
-  function renderEnded(props: Partial<React.ComponentProps<typeof ChatbotEnhanced>>, reason = 'credit_exhausted') {
-    render(
-      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+  function renderEnded(
+    props: Partial<React.ComponentProps<typeof ChatbotEnhanced>>,
+    { reason = 'credit_exhausted', language = 'en' } = {},
+  ) {
+    return render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
         <ChatbotEnhanced placeholder="Ask…" messages={ended(reason) as never} onSendMessage={vi.fn()} {...props} />
       </I18nProvider>,
     );
   }
 
-  it('a paid plan: the fixed sentence and the top-up button', () => {
+  it.each([
+    ['en', 'topUp', 'Top up credits'],
+    ['en', 'upgrade', 'Upgrade plan'],
+    ['zh', 'topUp', '充值积分'],
+    ['zh', 'upgrade', '升级方案'],
+  ] as const)('%s, %s: the button, and not a word beside it', (language, creditAction, label) => {
     const onUpgrade = vi.fn();
-    renderEnded({ onUpgrade, creditAction: 'topUp' });
-    const notice = screen.getByTestId('chat-credit-exhausted-turn');
-    expect(notice).toHaveTextContent('AI credits used up');
-    expect(notice).toHaveTextContent('The AI credits ran out during this answer, so it was cut short.');
-    screen.getByRole('button', { name: 'Top up credits' }).click();
+    renderEnded({ onUpgrade, creditAction }, { language });
+    expect(screen.getByTestId('chat-credit-exhausted-turn').textContent).toBe(label);
+    screen.getByRole('button', { name: label }).click();
     expect(onUpgrade).toHaveBeenCalledTimes(1);
   });
 
-  it('Free: the upgrade button, worded by the server where it words it', () => {
-    renderEnded({ onUpgrade: vi.fn(), creditAction: 'upgrade', creditActionLabel: 'Upgrade plan' });
-    expect(screen.getByRole('button', { name: 'Upgrade plan' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Top up credits' })).toBeNull();
+  it('the button is worded by the server where it words it', () => {
+    renderEnded({ onUpgrade: vi.fn(), creditAction: 'topUp', creditActionLabel: 'Add credits' });
+    expect(screen.getByTestId('chat-credit-exhausted-turn').textContent).toBe('Add credits');
   });
 
-  it('no next step known (no reading yet, a Developer Edition): the sentence and no button', () => {
-    renderEnded({ onUpgrade: vi.fn(), creditAction: null });
-    expect(screen.getByTestId('chat-credit-exhausted-turn').querySelectorAll('button')).toHaveLength(0);
+  it.each([
+    ['no next step known (no reading yet, a Developer Edition)', { creditAction: null, onUpgrade: vi.fn() }],
+    ['a host with no door to open', { creditAction: 'topUp' as const }],
+  ])('%s: the answer alone, no empty bar', (_case, props) => {
+    renderEnded(props);
+    expect(screen.getByText(ANSWER)).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-credit-exhausted-turn')).toBeNull();
+    expect(screen.queryByTestId('chat-credit-exhausted-cta')).toBeNull();
   });
 
   it('CONTROL: a turn that ended for another reason draws no notice', () => {
-    renderEnded({ onUpgrade: vi.fn(), creditAction: 'topUp' }, 'answered');
+    renderEnded({ onUpgrade: vi.fn(), creditAction: 'topUp' }, { reason: 'answered' });
     expect(screen.queryByTestId('chat-credit-exhausted-turn')).toBeNull();
   });
 });

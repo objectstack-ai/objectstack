@@ -828,8 +828,11 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
   const UPSTREAM_DROPDOWN_MENU = upstreamFor('dropdown-menu');
   const UPSTREAM_TABS = upstreamFor('tabs');
 
-  it('dropdown-menu declares the row, label weight, overlay shadow and row-end patches', () => {
+  it('dropdown-menu declares the row-start, row, label weight, overlay shadow and row-end patches', () => {
     expect(LOCAL_PATCHES['dropdown-menu'].map((p: { id: string }) => p.id)).toEqual([
+      'dropdown-menu-marked-row-start-padding',
+      'dropdown-menu-mark-row-start',
+      'dropdown-menu-inset-row-start',
       'dropdown-menu-sub-trigger-phone-touch-target',
       'dropdown-menu-item-phone-touch-target',
       'dropdown-menu-choice-item-phone-touch-target',
@@ -860,13 +863,16 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
       // The desktop classes a dropdown-menu patch changes are the menu label's
       // weight (`dropdown-menu-label-medium-weight`, pinned on its own below),
       // the two content surfaces' elevation (objectstack#40006, pinned in its
-      // own suite) and the row's end (objectstack#43897, pinned in its own suite).
+      // own suite) and the row's two ends (objectstack#43897, objectstack#44164,
+      // pinned in their own suite).
       const before = classStrings(
         upstream()
           .replace('"px-2 py-1.5 text-sm font-semibold",', '"px-2 py-1.5 text-sm font-medium",')
           .replace(/p-1 text-popover-foreground shadow-(md|lg) /g, 'p-1 text-popover-foreground shadow-overlay ')
           .replace('<ChevronRight className="ml-auto" />', '<ChevronRight className="ms-auto rtl:rotate-180" />')
-          .replace('"ml-auto text-xs tracking-widest', '"ms-auto text-xs tracking-widest'),
+          .replace('"ml-auto text-xs tracking-widest', '"ms-auto text-xs tracking-widest')
+          .replaceAll('pl-8 pr-2 text-sm', 'ps-8 pe-2 text-sm')
+          .replaceAll('"absolute left-2 flex', '"absolute start-2 flex'),
       );
       const after = classStrings(result.content);
       expect(after).toHaveLength(before.length);
@@ -943,9 +949,9 @@ describe('phone touch targets on menu rows and tabs (objectstack#29215)', () => 
     expect(result.failed.map((p: { id: string; found: number }) => `${p.id} (found ${p.found}x)`)).toEqual([
       'dropdown-menu-item-phone-touch-target (found 0x)',
     ]);
-    // The other two row patches, the label weight, the two overlay shadows and
-    // the two row-end patches.
-    expect(result.applied).toHaveLength(7);
+    // The three row-start patches, the other two row patches, the label weight,
+    // the two overlay shadows and the two row-end patches.
+    expect(result.applied).toHaveLength(10);
   });
 
   it('refuses when the checkbox and radio items stop sharing their class string', () => {
@@ -1316,7 +1322,7 @@ describe('shadcn local patches — the library carries the console look (objects
 });
 
 /**
- * objectstack#43896, objectstack#43897 — the shared dialog, side sheet and menus
+ * objectstack#43896, objectstack#43897, objectstack#44164 — the shared dialog, side sheet and menus
  * read right to left with the page. Every class here is logical or `rtl:`, so a
  * left-to-right page draws what it drew: the physical spelling must not return.
  */
@@ -1332,6 +1338,12 @@ describe('shadcn local patches — title lines and menu rows follow the page dir
     expect(src).not.toMatch(/sm:text-(left|right)\b/);
   });
 
+  it('alert-dialog: a confirmation\'s title starts at the start of its line (objectstack#44066)', () => {
+    const src = shipped('alert-dialog');
+    expect(src).toContain('text-center sm:text-start"');
+    expect(src).not.toMatch(/\btext-(left|right)\b/);
+  });
+
   // `menubar` has no registry fixture, so its edit is made by hand and recorded
   // in `shadcn-components.json`; this is what holds it.
   it.each(['dropdown-menu', 'context-menu', 'menubar'])(
@@ -1343,4 +1355,29 @@ describe('shadcn local patches — title lines and menu rows follow the page dir
       expect(src).not.toMatch(/\bml-auto\b/);
     },
   );
+
+  it.each([
+    ['select', { marks: 1, insets: 0 }],
+    ['dropdown-menu', { marks: 2, insets: 3 }],
+    ['context-menu', { marks: 2, insets: 3 }],
+    ['menubar', { marks: 2, insets: 3 }],
+  ] as const)(
+    '%s: a tick or a dot, and the space kept for it, sit at the start of the row (objectstack#44164)',
+    (name, { marks, insets }) => {
+      const src = shipped(name);
+      expect(src.split('"absolute start-2 flex h-3.5 w-3.5').length - 1).toBe(marks);
+      expect(src.split('ps-8 pe-2 text-sm').length - 1).toBe(2);
+      expect(src.split('inset && "ps-8"').length - 1).toBe(insets);
+      expect(src).not.toMatch(/(?<![\w-])(?:pl|pr|left|right)-\d/);
+    },
+  );
+
+  // `command` has no registry fixture either: edited by hand, recorded in
+  // `shadcn-components.json`, held here.
+  it('command: the magnifier keeps its space and the shortcut its end of the row (objectstack#44164)', () => {
+    const src = shipped('command');
+    expect(src).toContain('<Search className="me-2 ');
+    expect(src).toContain('"ms-auto text-xs tracking-widest');
+    expect(src).not.toMatch(/(?<![\w-])m[lr]-/);
+  });
 });

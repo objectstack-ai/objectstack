@@ -192,6 +192,10 @@ export * from './calendar-day';
 // `@objectstack/core` re-exports it. Beside it, the working calendar's codes,
 // column names and resolved-calendar types (the arithmetic is formula's).
 export * from './wall-clock';
+// [ADR-0053 D-D1 item 17] Where a calendar day starts in a reference timezone,
+// beside the filter lowering that anchors a bare day with it;
+// `@objectstack/core` re-exports it.
+export * from './day-start';
 export * from './work-calendar';
 // [ADR-0053 D-D1, amended 2026-09-30 — #5930] The shared `FilterCondition →
 // FilterCondition` lowering the seams run once, after the comparand doors and
@@ -470,6 +474,11 @@ export * from './injected-system-columns';
 // answer the server's Change Owner endpoint (#35402) and the console's action
 // (#35403) will read; neither exists yet.
 export * from './user-action-transfer';
+
+// [ADR-0117 D1] A private object needs an owner the platform can read: the one
+// test the author-time refusal (`@objectstack/lint`) and the load finding
+// (`@objectstack/plugin-sharing`) both ask.
+export * from './private-object-owner';
 
 // injected-system-column DEFINITIONS + the #7865 provenance marker (#8116) —
 // WHAT each injected column looks like, and whether storage actually backs it

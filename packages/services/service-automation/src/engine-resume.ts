@@ -655,7 +655,8 @@ export interface SubflowParentStrand {
  *  - `'RUN_SUSPENDED'` — a live suspension already exists. The run is already
  *    resumable, so there is nothing to restore; this is also what a second
  *    restore of an already-restored run answers, in this process or after a
- *    restart.
+ *    restart, or by a restore in another process at the same moment, over a
+ *    store that parks only-if-absent.
  *  - `'STORE_UNAVAILABLE'` — the durable store could not be read, so whether a
  *    suspension is live is UNKNOWN. Refused rather than guessed: reading an
  *    outage as "no suspension" is the one mistake that mints a second pause.
@@ -860,8 +861,28 @@ export interface SuspendedRunStore {
     save(run: SuspendedRun): Promise<void>;
     /** Load a suspended run by id, or `null` if not stored. */
     load(runId: string): Promise<SuspendedRun | null>;
+    /**
+     * [#43126] The suspended runs stored under these ids, in one read; an id
+     * with no stored run has no entry in the answer. An implementation MUST
+     * answer every such run or throw, as {@link listByFlow} does: a run left
+     * out reads as "not suspended", and the engine drops its own held copy of
+     * that run, as it does after a {@link load} that answers `null`.
+     *
+     * OPTIONAL: a store without it is asked through {@link load}, once per run.
+     */
+    loadMany?(runIds: readonly string[]): Promise<SuspendedRun[]>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
+    /**
+     * The organization this store files `run` under, `null` when it names
+     * none: the value of the row's own organization column, answered from the
+     * run without a read. The doors that continue a paused run check the
+     * caller's membership against it.
+     *
+     * OPTIONAL: a store that stamps no organization leaves it out, and the
+     * run's acting tenant (`context.tenantId`) answers instead.
+     */
+    organizationOf?(run: SuspendedRun): string | null;
     /** List all currently-stored suspended runs. */
     list(): Promise<SuspendedRun[]>;
     /**

@@ -262,6 +262,10 @@ export type {
 // authority); this entry already loads that module.
 export { metaItemPackageBinding } from './rest-server.js';
 
+// [#43670] The one resolution both anonymous form doors serve a slug through,
+// so an install names the forms an app opens by asking it, never a second rule.
+export { publicFormsOf } from './form-routes.js';
+
 // [#27745] The two capabilities the federation routes gate on, exported so the
 // MCP federation tools (`list_remote_tables` / `import_object`) refuse a caller
 // exactly where `GET …/external/tables` and `POST …/tables/:remote/import` do.

@@ -44,6 +44,7 @@ import {
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ConditionDiscardButton, type ListViewProps } from '@object-ui/plugin-list';
 import { ChevronDown, CopyPlus, RotateCcw, Save } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
  * One part of a list that can differ from its view: `ListView`'s vocabulary,
@@ -210,4 +211,116 @@ export function ListDraftActions({
       )}
     </span>
   );
+}
+
+/** The control the new toolbar gives focus to: its Filter, else its first button that is drawn. */
+function focusToolbarOf(place: Element | null) {
+  const row = place?.closest('[data-slot="list-condition-row"], [role="toolbar"]');
+  const list = row?.parentElement;
+  const candidates = [
+    ...(row?.querySelectorAll<HTMLElement>('[data-filter-add-stop]') ?? []),
+    ...(row?.querySelectorAll<HTMLElement>('button') ?? []),
+    // Neither sort nor filter offered: the row above, where the view's name is.
+    ...(list?.querySelectorAll<HTMLElement>('button') ?? []),
+  ];
+  for (const control of candidates) {
+    control.focus();
+    // One that is not drawn at this width refuses focus.
+    if (document.activeElement === control) return;
+  }
+}
+
+/** Nothing on the page has keyboard focus, so the next Tab would start at the top. A disabled control holds it in name only. */
+const focusIsNowhere = () => {
+  const active = document.activeElement;
+  return !active || active === document.body || active.matches(':disabled');
+};
+
+/** What the new toolbar is awaited for. */
+interface ToolbarWait {
+  /** The view that was open, where another one is about to open: its own toolbar is not the one awaited. */
+  leaving?: string;
+  /** The dialog the act was confirmed in. It holds focus until it is off the page. */
+  dialog?: Element | null;
+}
+
+function ToolbarFocusReturn({ dialog, onDone }: Pick<ToolbarWait, 'dialog'> & { onDone: () => void }) {
+  const place = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const settle = () => {
+      if (dialog?.isConnected) return;
+      if (focusIsNowhere()) focusToolbarOf(place.current);
+      onDone();
+    };
+    settle();
+    if (!dialog?.isConnected) return undefined;
+    const observer = new MutationObserver(settle);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [dialog, onDone]);
+  return <span ref={place} hidden />;
+}
+
+/**
+ * objectstack#44064 — keeps keyboard focus with the list when it is reset.
+ * A reset builds the whole list anew, the pressed control with it, and the
+ * browser then puts focus on the page. `handleResetView` resets, and
+ * `toolbarFocus`, drawn where {@link ListDraftActions} stood, moves focus to
+ * the new toolbar once that is on the page.
+ *
+ * Only focus the reset took is given back: with none before it, or with focus
+ * somewhere else by then (a dialog, an input), nothing moves. The wait ends at
+ * the reader's next key or press, so a toolbar drawn much later takes nothing.
+ *
+ * objectstack#44351 — `keepToolbarFocus` runs an act confirmed in a dialog
+ * that has no control to give focus back to: a view saved, created, renamed or
+ * deleted. Focus moves once the dialog is off the page AND the toolbar is on
+ * it, whichever comes last. With `opensView` the toolbar is that of the view
+ * that opens (`openViewId` moves on). An act that fails (it throws, or answers
+ * `false`) moves nothing.
+ */
+export function useToolbarFocusAfterReset(resetList: () => void, openViewId?: string): {
+  handleResetView: () => void;
+  keepToolbarFocus: <T>(act: () => Promise<T>, options?: { opensView?: boolean }) => Promise<T>;
+  toolbarFocus: ReactNode;
+} {
+  const [waiting, setWaiting] = useState<ToolbarWait | null>(null);
+  const done = useCallback(() => setWaiting(null), []);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const end = (event: Event) => {
+      // A key or press inside the act's own dialog is no move away from it.
+      if (!waiting.dialog?.contains(event.target as Node)) done();
+    };
+    window.addEventListener('keydown', end, true);
+    window.addEventListener('pointerdown', end, true);
+    return () => {
+      window.removeEventListener('keydown', end, true);
+      window.removeEventListener('pointerdown', end, true);
+    };
+  }, [waiting, done]);
+  const handleResetView = useCallback(() => {
+    setWaiting(focusIsNowhere() ? null : {});
+    resetList();
+  }, [resetList]);
+  const keepToolbarFocus = async <T,>(act: () => Promise<T>, { opensView = false }: { opensView?: boolean } = {}): Promise<T> => {
+    setWaiting({
+      dialog: document.activeElement?.closest('[role="dialog"], [role="alertdialog"]'),
+      ...(opensView ? { leaving: openViewId } : {}),
+    });
+    try {
+      const result = await act();
+      if (result === false) done();
+      return result;
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
+  const drawn = waiting && (waiting.leaving === undefined || (openViewId !== undefined && openViewId !== waiting.leaving));
+  return {
+    handleResetView,
+    keepToolbarFocus,
+    toolbarFocus: drawn ? <ToolbarFocusReturn dialog={waiting.dialog} onDone={done} /> : null,
+  };
 }
