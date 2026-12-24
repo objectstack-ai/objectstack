@@ -137,7 +137,7 @@ const label = { op: 'labels_add', issue: 1, labels: ['a'] };
 const COMMENT = 'POST /issues/1/comments';
 
 export const WRITER_BATTERIES = Object.freeze({
-  'the route: the service only while it says it is writing, the relay for everything else': 16,
+  'the route: the service only while it says it is writing, the relay for everything else': 17,
   'one stroke, from the seat to the answer': 8,
   'never twice, and never after "never started"': 23,
   'what the service refuses': 9,
@@ -182,6 +182,13 @@ export function writerBatteries(paceFile) {
     t('a service on trial: the relay for a seat that did not ask for it', (await sentType(trial, [comment('x')])).types, [RELAY_EVENT_TYPE]);
     const asked = await sentType(trial, [comment('x')], own);
     t('…the service for one that did, and its comment is written', [asked.types, asked.result.state, trial.github.count(COMMENT)], [[SERVICE_EVENT_TYPE], 'success', 1]);
+    const both = await live({ mode: 'trial' });
+    await both.deliver({ action: RELAY_EVENT_TYPE, client_payload: both.payload('fw-both', [comment('x')]) });
+    await both.pass(10_000);
+    const byRelayEvent = both.github.count(COMMENT);
+    await both.write('fw-both', [comment('x')]);
+    await both.pass(10_000);
+    t("⛔ one request sent on both routes: the service leaves the relay's event alone and writes its own once", [byRelayEvent, both.github.count(COMMENT)], [0, 1]);
     t('⛔ a trial never says the word an older checkout looks for', trial.github.checks.find(({ name }) => name === STATUS_NAME).external_id.split(':')[0], 'trial');
     const versionSays = async () => (await (await handle(new Request('https://service.test/version'), trial.env, { now: () => trial.clock.ms })).json()).mode;
     const during = await versionSays();
