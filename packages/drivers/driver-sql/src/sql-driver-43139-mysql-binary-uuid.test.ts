@@ -357,7 +357,15 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
 });
 
 /** A nullable key of each kind a dialect may hold. An empty id must end as a key, or be refused, never be stored. */
-interface EmptyKeyCell { config(): ConstructorParameters<typeof SqlDriver>[0]; keys: Record<string, string>; text: string }
+interface EmptyKeyCell {
+  config(): ConstructorParameters<typeof SqlDriver>[0];
+  keys: Record<string, string>;
+  text: string;
+  /** Whether the driver upserts on this dialect: not on SQL Server or Oracle. The key is then unique, as its conflict target must be. */
+  upserts?: boolean;
+  /** What a create on `number_key`, a number nothing fills in, answers. */
+  unfilled: unknown;
+}
 function declareEmptyKeys(label: string, cell: EmptyKeyCell): void {
   describe(`[#43139] no create stores an empty key (${label})`, { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
     let driver: SqlDriver;
@@ -373,6 +381,7 @@ function declareEmptyKeys(label: string, cell: EmptyKeyCell): void {
       await drop();
       for (const shape of shapes) {
         await knex.raw(`CREATE TABLE ?? (?? ${cell.keys[shape]}, ?? ${cell.text})`, [table(shape), 'KEY_COL', 'TITLE']);
+        if (cell.upserts) await knex.raw(`CREATE UNIQUE INDEX ?? ON ?? (??)`, [`UX_${table(shape)}`, table(shape), 'KEY_COL']);
         driver.registerExternalObject({ name: shape, external: { remoteName: table(shape), columnMap: { KEY_COL: 'id', TITLE: 'title' } }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
       }
     });
@@ -385,17 +394,19 @@ function declareEmptyKeys(label: string, cell: EmptyKeyCell): void {
     const doors: ReadonlyArray<readonly [string, (shape: string, row: Record<string, unknown>) => Promise<Record<string, unknown>>]> = [
       ['create', (shape, row) => driver.create(shape, row, BYPASS)],
       ['bulkCreate', async (shape, row) => (await driver.bulkCreate(shape, [row], BYPASS))[0]!],
+      ...(cell.upserts ? [['upsert', (shape: string, row: Record<string, unknown>) => driver.upsert(shape, row, undefined, BYPASS)] as const] : []),
     ];
     it.each(doors.flatMap(([door, write]) => shapes.map((shape) => [door, shape, write] as const)))('%s, %s', async (_door, shape, write) => {
       for (const empty of [null, '']) {
         for (const row of [{ id: empty, title: 'one' }, { _id: empty, title: 'one' }]) {
           const outcome = await write(shape, row).then((stored) => ({ stored }), (error) => ({ error }));
-          // Only a number nothing fills in has no key to give (part A's refusal).
-          if (shape === 'number_key') expect(outcome).toMatchObject({ error: { code: 'VALIDATION_FAILED', status: 400 } });
+          if (shape === 'number_key') expect(outcome).toMatchObject(cell.unfilled as object);
           else if ('error' in outcome) throw outcome.error;
           else expect(await driver.findOne(shape, { where: { id: outcome.stored.id } } as never, BYPASS)).toEqual(outcome.stored);
         }
       }
+      // `_id` names the row only where no `id` is sent, so an empty `id` beside one still asks for a key.
+      if (shape === 'text_key') expect((await write(shape, { _id: 'x', id: null, title: 'one' })).id).not.toBe('x');
       const keys = (await knex(table(shape)).select('KEY_COL')).map((row) => row.KEY_COL);
       expect(keys.filter((key) => key === null || key === '' || key === 0)).toEqual([]);
     });
@@ -403,17 +414,21 @@ function declareEmptyKeys(label: string, cell: EmptyKeyCell): void {
 }
 
 const EMPTY_KEYS: Record<string, Record<string, string>> = {
-  sqlite: { rowid: 'INTEGER PRIMARY KEY', text_key: 'text', uuid_key: 'uuid' },
-  pg: { serial_key: 'serial', text_key: 'varchar(100)', uuid_key: 'uuid' },
-  mysql: { auto_key: 'bigint AUTO_INCREMENT PRIMARY KEY', text_key: 'varchar(100)', uuid_key: 'binary(16)' },
+  sqlite: { rowid: 'INTEGER PRIMARY KEY', number_key: 'integer', text_key: 'text', uuid_key: 'uuid' },
+  pg: { serial_key: 'serial', number_key: 'integer', text_key: 'varchar(100)', uuid_key: 'uuid' },
+  mysql: { auto_key: 'bigint AUTO_INCREMENT PRIMARY KEY', number_key: 'bigint', text_key: 'varchar(100)', uuid_key: 'binary(16)' },
 };
+// Here the driver sends the platform's own id and the database answers: SQLite keeps it, the others refuse a text.
+const TEXT_IN_A_NUMBER: Record<string, unknown> = { sqlite: { stored: { title: 'one' } }, pg: { error: {} }, mysql: { error: {} } };
 for (const dialect of DIALECT_CELLS) {
-  declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)' }));
+  declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)', upserts: true, unfilled: TEXT_IN_A_NUMBER[c.id] }));
 }
 
+/** Part A's refusal: the catalog says nothing fills this number in. */
+const NO_KEY = { error: { code: 'VALIDATION_FAILED', status: 400 } };
 const mssqlKeys = { identity: 'int IDENTITY(1,1)', number_key: 'int NULL', text_key: 'nvarchar(100) NULL', uuid_key: 'uniqueidentifier NULL' };
 if (MSSQL_FEDERATION_CELL.available) {
-  declareEmptyKeys(MSSQL_FEDERATION_CELL.label, { config: () => MSSQL_FEDERATION_CELL.config() as never, keys: mssqlKeys, text: 'nvarchar(50)' });
+  declareEmptyKeys(MSSQL_FEDERATION_CELL.label, { config: () => MSSQL_FEDERATION_CELL.config() as never, keys: mssqlKeys, text: 'nvarchar(50)', unfilled: NO_KEY });
 } else {
   (EXPECT_MSSQL_FEDERATION ? it : it.skip)('[#43139] SQL Server: OS_TEST_MSSQL_URL names no server, the cell did not run', () => {
     expect.fail('OS_EXPECT_MSSQL_FEDERATION=1 but OS_TEST_MSSQL_URL is unset');
@@ -422,4 +437,4 @@ if (MSSQL_FEDERATION_CELL.available) {
 
 const oracleKeys = { identity: 'NUMBER GENERATED ALWAYS AS IDENTITY', number_key: 'NUMBER', text_key: 'VARCHAR2(100)', uuid_key: 'RAW(16)' };
 declareDialectCell(ORACLE_CELL, 'an empty key at create', (c) =>
-  declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)' }));
+  declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)', unfilled: NO_KEY }));

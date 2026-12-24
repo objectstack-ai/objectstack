@@ -125,7 +125,9 @@ or as a `lookup` for a related record's key. Any other value is refused with a `
 the statement is sent. `$contains` and the other pattern operators compare the stored bytes,
 so they do not match the UUID as it reads. A table filled with `UUID_TO_BIN(id, 1)` stores the
 parts of the UUID in another order and reads as a different UUID than its own application
-shows; each one still names its own row. `VARBINARY(16)` is left as it is.
+shows; each one still names its own row. The type is all the driver goes by, so a `BINARY(16)`
+column that holds something else, such as a digest or an address, reads and is written as a
+UUID too. `VARBINARY(16)` is left as it is.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
@@ -530,7 +532,7 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
-An `id` sent as `null` or as an empty text counts as none.
+An `id` sent as `null` or as an empty text counts as none, except on a remote Turso database.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**

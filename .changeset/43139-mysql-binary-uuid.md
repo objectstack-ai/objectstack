@@ -9,7 +9,7 @@ Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that compares a BINARY(16) column with, or writes to it, a value that is no uuid, and the caller sends the uuid instead -->
 
-**BREAKING** for a caller that filters or writes a `BINARY(16)` column of an external MySQL or MariaDB table with a value that is not a uuid, or that reads such a column as a `Buffer`.
+**BREAKING** for a caller that filters or writes a `BINARY(16)` column of an external MySQL or MariaDB table with a value that is not a uuid, or that reads such a column as a `Buffer`; and for a caller that creates a row of an external table of any SQL database with an empty `id`.
 
 MySQL has no uuid type, so many tables keep one as its 16 bytes. The driver answered those bytes as a `Buffer` and compared a uuid with them as text, so a list showed a record that no id could open, change or delete, and a create without an id stored 16 characters of a platform id as the key.
 
@@ -21,5 +21,6 @@ MySQL has no uuid type, so many tables keep one as its 16 bytes. The driver answ
 
 On an external table of any SQL database:
 
-- FROM a create that sends `id: null` or `id: ''` being stored without a key, under an empty text or as row 0, or failing with a 500, TO the same create without an `id`: the row gets a key, or a `400` where nothing can make one.
+- FROM a create, single or in a batch, or a driver `upsert` that sends `id: null` or `id: ''` being stored without a key, under an empty text or as row 0, or failing with a 500, TO the same call without an `id`: the row gets a key. An `upsert` with `id: ''` therefore no longer reaches a row stored under an empty text, but adds one. An `_id` sent beside the empty `id` is ignored, as before.
+- Where the key is a number nothing fills in, SQL Server and Oracle answer that create with a `400`. PostgreSQL and MySQL get the platform's text id and refuse it with their own error, and SQLite stores it, as for a create without an `id`.
 - FROM a create that sends a number as the id being refused with "id is required" on SQL Server and Oracle, where the key is a number column that may be empty, TO the row stored under that id.
