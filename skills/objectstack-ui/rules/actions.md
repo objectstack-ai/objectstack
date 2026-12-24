@@ -99,7 +99,7 @@ export const ConvertLeadAction = defineAction({
 export const AddToCampaignAction = defineAction({
   name: 'crm_create_campaign', label: 'Add to Campaign', objectName: 'lead',
   locations: ['selection'], type: 'script', execution: 'perRecord',
-  params: [{ field: 'campaign_id', objectOverride: 'campaign', required: true }],
+  params: [{ field: 'campaign_id', objectOverride: 'campaign_member', required: true }],
   refusals: { NOT_OWNER: { message: 'Not your campaign.', status: 403 } },
   body: {
     language: 'js',
@@ -125,7 +125,7 @@ Bodies execute **trusted** (`ctx.api` /
 (objectstack-automation → Elevation stops at identity assignment).
 `recordId`, `_selectedIds` and each id a reference param carries are read as the caller first:
 one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`), so the body adds only
-the app's stricter rule (its owner; an active catalogue row). `checkAsCaller: false` on that param
+the app's stricter rule (ownership). `checkAsCaller: false` on that param
 exempts it: the body then owns the check, as for an id in any other input (a `text` param, a
 handler's custom key). `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
@@ -189,7 +189,7 @@ own: they narrow this action's picker, never widen it. `{ $record: 'path' }`
 there reads the row the dialog opened on (record header or list row): a
 field of the action's object or an `attachedOnRead` `block.leaf` (a list under
 `notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
-entry out. The action still checks.
+entry out. The body still applies the filter's rule.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and the grid, and a stored `expression` reads only its own row, so a
@@ -214,7 +214,7 @@ export const AddInvoiceLineAction = defineAction({
     language: 'js',
     source: `
     const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
-    if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
+    if (!product.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
     await ctx.api.object('invoice_line').insert({
       invoice: ctx.recordId, product: input.product, quantity: input.quantity,
       unit_price: product.list_price,
