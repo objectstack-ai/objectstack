@@ -19,7 +19,7 @@
  *   plain surface. On a tint that grey is too weak, and on a dark fill it is
  *   gone. So a card with a surface of its own redefines the two text tokens
  *   its cells read (`--color-foreground`, `--color-muted-foreground`), and
- *   everything the card draws follows.
+ *   what the card draws follows. A status chip keeps its own colours.
  * - A rule may set a background and no text colour. The text then takes
  *   whichever of the two inks below reads better on that background, in both
  *   themes, instead of the theme's own.
@@ -36,6 +36,9 @@ const LIGHT_INK = '#ffffff';
 
 /** From this contrast on, the small text can be softened and still read. */
 const SOFTEN_FROM = 7;
+
+/** A fill this close to white is a pale one. */
+const PALE_UP_TO = 1.4;
 
 const soft = (ink: string): string => `color-mix(in oklab, ${ink} 75%, transparent)`;
 
@@ -54,6 +57,18 @@ function inkFor(fill: string): string | undefined {
   const light = contrastRatio(LIGHT_INK, fill);
   if (dark === null || light === null) return undefined;
   return dark >= light ? DARK_INK : LIGHT_INK;
+}
+
+/**
+ * A link's colour (the brand one, or the blue of an address) is chosen for the
+ * theme's surface. It is kept on a pale fill in the light theme; on any other
+ * fill the link takes the text's ink.
+ */
+function linkInkOn(fill: string): string {
+  const fromWhite = contrastRatio(LIGHT_INK, fill);
+  return fromWhite !== null && fromWhite <= PALE_UP_TO
+    ? 'dark:[&_:is(.text-primary,.text-blue-600)]:text-inherit'
+    : '[&_:is(.text-primary,.text-blue-600)]:text-inherit';
 }
 
 /** The style without what would paint over the ticked card's border and ring. */
@@ -79,24 +94,23 @@ export function phoneCardTint(
 ): PhoneCardTint {
   if (!rowClass && !ruleStyle) return {};
   const fill = fillOf(ruleStyle);
-  const base = ruleStyle && selected ? withoutOutline(ruleStyle) : ruleStyle;
-  // Only text or a border: the card keeps its plain surface and its own greys.
-  if (fill === undefined && !rowClass) return { style: base };
-
+  const style = ruleStyle && selected ? withoutOutline(ruleStyle) : ruleStyle;
   const ink = ruleStyle?.color ?? (fill === undefined ? undefined : inkFor(fill));
   if (ink === undefined) {
+    // Only a border or a weight: the card keeps its plain surface and greys.
+    if (fill === undefined && !rowClass) return { style };
     // A palette tint, or a translucent fill, lets the theme's surface through,
     // and the theme's foreground reads on it.
     return {
       className: rowClass,
-      style: { ...base, '--color-muted-foreground': soft('var(--color-foreground)') } as CSSProperties,
+      style: { ...style, '--color-muted-foreground': soft('var(--color-foreground)') } as CSSProperties,
     };
   }
   const contrast = fill === undefined ? null : contrastRatio(ink, fill);
   return {
-    className: rowClass,
+    className: [rowClass, fill === undefined ? undefined : linkInkOn(fill)].filter(Boolean).join(' ') || undefined,
     style: {
-      ...base,
+      ...style,
       color: ink,
       '--color-foreground': ink,
       '--color-muted-foreground': contrast !== null && contrast >= SOFTEN_FROM ? soft(ink) : ink,

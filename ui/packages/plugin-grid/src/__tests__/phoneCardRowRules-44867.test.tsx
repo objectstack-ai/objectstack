@@ -81,6 +81,9 @@ function expectRuleStyles() {
   // The small text follows the rule's text colour, not the theme's grey.
   expect(token(down, 'muted-foreground')).toContain('#ffffff');
 
+  // So does a link on it, whose brand colour is gone on a dark fill.
+  expect(down.classList).toContain('[&_:is(.text-primary,.text-blue-600)]:text-inherit');
+
   // A fill with no text colour of its own gets an ink that reads on it.
   const late = cardOf('Lathe 2 overdue');
   expect(late).toHaveStyle({ backgroundColor: '#fef3c7', color: '#020817' });
@@ -158,7 +161,7 @@ describe('row rules on a phone card (objectstack#44867)', () => {
     await renderJobs({ rowColor: ROW_COLOR, conditionalFormatting: [RULES[1]] }, {}, 1280);
     const row = (title: string) => screen.getByText(title).closest('tr')!;
     expect(row('Press 4 stands still').className).toContain('[--os-row-tint:var(--color-red-100)]');
-    expect(row('Lathe 2 overdue')).toHaveAttribute('style', 'background-color: rgb(254, 243, 199);');
+    expect(row('Lathe 2 overdue')).toHaveAttribute('style', 'background-color: #fef3c7;');
     expect(row('Saw 1 yearly check')).not.toHaveAttribute('style');
   });
 });
