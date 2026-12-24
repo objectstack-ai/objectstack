@@ -384,6 +384,18 @@ describe('an active save of a position notifies the host the way the per-item pu
         }
     });
 
+    it('the package move-in\'s save emits nothing: it runs inside the move\'s transaction, and its route announces after the commit', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const seen: MetaItemPublishedEvent[] = [];
+        protocol.onMetaItemPublished((evt) => { seen.push(evt); });
+
+        const res = await protocol.saveMetaItem({ type: 'position', name: 'sales_rep', item: position('sales_rep'), packageId: PKG, carriesDefinitionOver: true });
+
+        expect(res.success).toBe(true);
+        expect(seen).toEqual([]);
+    });
+
     it('CONTROL — an active save of another type emits nothing: position only', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);

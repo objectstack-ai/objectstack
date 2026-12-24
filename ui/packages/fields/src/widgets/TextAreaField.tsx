@@ -1,9 +1,10 @@
 import React, { useId } from 'react';
 import type { TextareaFieldMetadata } from '@object-ui/types';
-import { Textarea, EmptyValue, CharacterCount } from '@object-ui/components';
+import { cn, Textarea, EmptyValue, CharacterCount } from '@object-ui/components';
 import { FullscreenFieldEditor } from './FullscreenFieldEditor.js';
 import { FieldWidgetComponentProps } from './types.js';
 import type { LongTextCarrierHandoff } from './longTextCarrierHandoff.js';
+import { longTextEndRoom } from './longTextEndRoom.js';
 import { toDomProps } from './toDomProps.js';
 
 /**
@@ -138,7 +139,8 @@ export function TextAreaField({ value, onChange, field, readonly, error, ...prop
         aria-invalid={!!error}
         // After the spread so the composed value wins over the raw host one.
         aria-describedby={describedBy}
-        className={domProps.className}
+        // A full line stops before the full-screen button and the counter.
+        className={cn(showFullscreenButton && longTextEndRoom(maxLength), domProps.className)}
       />
       {maxLength && (
         /*

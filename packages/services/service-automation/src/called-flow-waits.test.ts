@@ -527,6 +527,8 @@ describe('a restored pause keeps the result that was handed to it', () => {
             laterFails = true;
             expect((await p.engine.resume(outer)).status).toBe('stranded');
             laterFails = false;
+            // The next process restores from the row, and a restore takes the pause off it: wait for this failure's own.
+            await vi.waitFor(async () => expect((await rows(b)).find((r) => r.id === `run_${outer}`)!.variables_json).not.toBeNull());
         }
         await b.engine.restoreConsumedSuspension(outer);
         expect((await b.engine.resume(outer)).success).toBe(true);

@@ -155,6 +155,10 @@ export {
   compareSortValues,
   type SortValue,
   type SortValueOptions,
+  type OptionRanks,
+  compareByOptionOrder,
+  optionRanksOf,
+  singleChoiceOptions,
 } from './utils/sort-values.js';
 // Named, not `export *`: the module's `reset*` helper is test-only and stays off
 // the public barrel (objectui#13453); in-repo tests import it from the module.
@@ -337,6 +341,8 @@ export * from './utils/date-bucket-label.js';
 // re-exports these names unchanged.
 export * from './utils/native-date-value.js';
 export * from './utils/dataset-format.js';
+// Optional decimals of a numeral pattern (`0,0.[00]`), shared with the chart axis.
+export * from './utils/pattern-decimals.js';
 // Pivot lookup-key encoders, shared by every cross-tab renderer so the
 // dashboard widget and the report renderer key their buckets identically
 // (objectstack#5473 / objectstack#5665).

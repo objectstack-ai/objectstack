@@ -351,6 +351,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.defaultPrevented || isImeKey(e) || e.shiftKey) return;
           if (multiLine && !(e.metaKey || e.ctrlKey)) return;
+          // On a picker's closed button Enter opens its list; once a pick changed
+          // the value, Enter saves it.
+          if (!changed && (e.target as HTMLElement).closest('button[role="combobox"]')) return;
           e.preventDefault();
           if (toggle) session?.cancel();
           else commit();
