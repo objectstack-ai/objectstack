@@ -184,12 +184,12 @@ export function AvatarField({ value, onChange, field, readonly, onUploadingChang
         >
           {uploading ? (
             <>
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              <Loader2 className="w-4 h-4 me-2 animate-spin" />
               {t('fields.image.uploading', { defaultValue: 'Uploading…' })}
             </>
           ) : (
             <>
-              <Upload className="w-4 h-4 mr-2" />
+              <Upload className="w-4 h-4 me-2" />
               {value
                 ? t('fields.image.replace', { defaultValue: 'Replace image' })
                 : t('fields.image.upload', { defaultValue: 'Upload image' })}

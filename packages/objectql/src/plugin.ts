@@ -11,6 +11,7 @@ import {
 } from './engine.js';
 import { OWNERSHIP_QUEUE_SOURCE_SLOT, describeMissingOwnershipQueueService } from './assignment-rules.js';
 import { CONTEXT_TIMEZONE_SLOT, completeContextTimezone } from './context-timezone.js';
+import { publishTrioHandleFor, type MiddlewareAndContextHost } from './engine-middleware-and-context.js';
 import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
 import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
@@ -992,6 +993,9 @@ export class ObjectQLPlugin implements Plugin {
     // [ADR-0053 D-D1 items 11-18] The step that gives a context built without a
     // zone its organization's. The settings service is asked for at use, so
     // plugin order cannot leave it out; a host without one stays on UTC.
+    // The read rides a transaction the context names only by its handle: a
+    // caller outside the middleware chain (the `security` service, a dry run)
+    // asks here, and a one-connection pool would wait for that transaction.
     (this.ql as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT] = (context: Parameters<typeof completeContextTimezone>[0]) => {
       let settings: unknown;
       try {
@@ -999,7 +1003,11 @@ export class ObjectQLPlugin implements Plugin {
       } catch {
         return context;
       }
-      return completeContextTimezone(context, { ql: this.ql, settings });
+      let completed = context;
+      const { txStore } = this.ql as unknown as Pick<MiddlewareAndContextHost, 'txStore'>;
+      return publishTrioHandleFor(txStore, context?.transaction, async () => {
+        completed = await completeContextTimezone(context, { ql: this.ql, settings });
+      }).then(() => completed);
     };
     // [ADR-0162 D8] Beside the source, a probe that answers whether a
     // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).

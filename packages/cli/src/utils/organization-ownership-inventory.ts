@@ -772,8 +772,8 @@ export const ORGANIZATION_OWNERSHIP_INVENTORY: readonly InventoryEntry[] = [
     census: PMAIN,
     fate: 'column-drop',
     citation:
-      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: the lifecycle sweeper's clock state, one row per ` +
-      'datastore, written by the sweep under the system context, never by organization',
+      `${CENSUS_MAIN}: systemFields.tenant: false; ${D7}: the periodic passes' clock state, one row per ` +
+      'clock and datastore, written by each pass under the system context, never by organization',
   },
   {
     object: 'sys_knowledge_sync_state',

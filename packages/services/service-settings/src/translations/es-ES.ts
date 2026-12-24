@@ -464,7 +464,6 @@ export const esES: PlatformTranslationData = {
         titles: { title: 'Títulos de conversación', description: 'Genera automáticamente un título de resumen breve para las conversaciones nuevas.' },
         defaults: { title: 'Valores predeterminados de generación',
           description: 'Se aplican cuando un agente o una solicitud de chat no especifica su propio valor.' },
-        observability: { title: 'Observabilidad' },
         embedder: { title: 'Embedder',
           description:
             'Proveedor de texto → vector usado por las fuentes de conocimiento y RAG. ' +
@@ -522,14 +521,11 @@ export const esES: PlatformTranslationData = {
         title_generation_enabled: { label: 'Resumir automáticamente los títulos de conversación', help: 'Activado, se pide al LLM un título breve tras la primera respuesta del asistente. Desactívelo para ahorrar tokens o deje el título en blanco para que los usuarios nombren las conversaciones a mano.' },
         title_max_length: { label: 'Longitud máx. del título (caracteres)', help: 'Tope estricto del título generado. Todo lo que exceda se trunca en el servidor.' },
         temperature: { label: 'Temperatura',
-          help: '0 = determinista, 2 = muy creativo.' },
+          help: '0 = determinista, 2 = muy creativo. El asistente integrado usa 0.2 hasta que se cambie este valor. Un agente o una solicitud con su propia temperatura la conserva. Algunos modelos ignoran este ajuste, sobre todo los que razonan antes de responder.' },
         max_tokens: { label: 'Máximo de tokens de salida',
-          help: 'Límite estricto de tokens generados por respuesta.' },
-        request_timeout_ms: { label: 'Tiempo de espera de la solicitud (ms)' },
-        trace_enabled: { label: 'Registrar trazas',
-          help: 'Guarda un registro de cada solicitud a la IA y de su respuesta, para poder revisar y reproducir una conversación cuando algo falla.' },
-        log_prompts: { label: 'Registrar prompts completos',
-          help: 'Incluye los prompts renderizados (no solo metadatos) en las filas de traza.' },
+          help: 'Máximo de tokens que el modelo puede escribir en una llamada, incluido su razonamiento. Un valor bajo corta las respuestas. Déjalo en blanco para usar el límite propio del modelo. Un agente o una solicitud con su propio límite lo conserva.' },
+        request_timeout_ms: { label: 'Tiempo de espera de la solicitud (ms)',
+          help: 'Tiempo máximo que puede durar una llamada al modelo antes de detenerse. Una respuesta puede necesitar varias llamadas. Déjalo en blanco para usar el límite propio del servicio de IA.' },
         default_model: { label: 'Modelo predeterminado', help: 'Uno de los modelos del proveedor predeterminado. Déjalo en blanco para usar su primer modelo.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -591,10 +587,6 @@ export const esES: PlatformTranslationData = {
         test_openrouter: { label: 'Probar conexión' },
         test_embedder: { label: 'Probar embedder' },
         reset: { label: 'Restablecer a los valores predeterminados del entorno' },
-      },
-      banners: {
-        log_prompts_warning: { title: 'Los prompts pueden contener PII',
-          text: 'Puede filtrar PII: desactívalo en entornos regulados.' },
       },
     },
 

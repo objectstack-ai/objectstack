@@ -184,7 +184,9 @@ import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatch
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
 import { announceMovedPositions, type MoveInAnswer } from './package-move-in-announce.js';
 import { answerPackageSummaries } from './package-summary-read.js';
-import { declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections } from '../package-export-content.js';
+import {
+    declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
+} from '../package-export-content.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#19328] The install door's DECLARED body contract, asked whole at
@@ -5036,7 +5038,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
  * [#43792] Every metadata type a package may hold is exported or named in
  * the answer's `leftOut` with a reason; the decision per type is
  * `packageExportRouteOf` (`../package-export-content.ts`), which also holds the
- * seeds (`data`) and translations (`translations`).
+ * seeds (`data`) and translations (`translations`). [#43950] Every manifest key
+ * that is no collection of items is carried or named the same way
+ * (`packageExportKeyRouteOf`, the same module).
  *
  * @returns the manifest object, or `null` if the package id is unknown
  *          AND has no overlay-authored metadata.
@@ -5621,6 +5625,12 @@ context: HttpProtocolContext,
     if (namespace !== undefined && namespace !== null) manifest.namespace = namespace;
     const dependencies = pkg?.manifest?.dependencies;
     if (dependencies !== undefined && dependencies !== null) manifest.dependencies = { ...dependencies };
+    // [#43950] Every other manifest key an install reads (the menu entries the
+    // package adds to other apps, its type, install modes, engine ranges,
+    // languages, …), copied as the row declares it; the rest join `leftOut`.
+    const declared = readDeclaredManifestKeys(packageId, pkg?.manifest, clean);
+    Object.assign(manifest, declared.carried);
+    leftOut.push(...declared.leftOut);
     // [#28640 ruling ③A] Every connector map the served read withheld whole,
     // named so an import can tell an incomplete map from one never written.
     // Omitted, not emptied, when nothing was withheld.

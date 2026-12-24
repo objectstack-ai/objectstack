@@ -17,7 +17,10 @@ import type { IDataEngine, WriteObservabilityOptions } from '@objectstack/spec/c
 // data path", and the engine's read path OMITS it. The ledger is a second exit
 // for the same value, so it honours the same declaration the same way — the
 // producer's declaration consumed, not a masking rule of this package's own.
-import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi } from '@objectstack/objectql/core';
+import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platformSystemApi, storedHookRow } from '@objectstack/objectql/core';
+import { runCallerOf } from '@objectstack/core';
+// [#44245] The rows of one unit of work, held and written together.
+import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
@@ -383,7 +386,7 @@ const SKIP_OBJECTS = new Set<string>([
   // next sweep archives or reaps: cleanup re-feeding the tables it drains.
   // Not an act anyone performed; the ruling that created the object forbids
   // an audit row per sweep.
-  'sys_lifecycle_state',         // sweep watermark (1 write per sweep)
+  'sys_lifecycle_state',         // periodic passes' watermarks (1 write per pass)
   // [ADR-0161] Each knowledge source's sync state (one row per source,
   // `managedBy: 'engine-owned'`, `apiMethods: ['get','list']`), written ONLY
   // by `@objectstack/service-knowledge` under the system context: its row at
@@ -1608,12 +1611,6 @@ export function auditFailureCauseSummary(err: unknown, detail: string): string {
 }
 
 /**
- * The two tables `persistAuditTrailRow` writes, in the order it writes them:
- * the ledger row that records who did it, then its `sys_activity` mirror.
- */
-type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
-
-/**
  * [#21262] Which insert `persistAuditTrailRow` had in flight. It starts on the
  * ledger row and the writer advances it before the activity row, so after a
  * throw it names the table whose insert was REFUSED. The WRITER is the
@@ -1726,13 +1723,29 @@ export function installAuditWriters(
    * that arm ships, which would lose the audit trail of every such write). An
    * api the engine did not build has no context to derive from and keeps its
    * own `sudo()`.
+   *
+   * [#44245] Inside a unit of work the rows are HELD, and written with those of
+   * the unit's other writes just before it commits (`audit-unit-rows.ts`). A
+   * row lost there is reported from there, by the same reporter: this call has
+   * returned by then. With no unit to hold them, they are written here.
    */
   const persistAuditTrailRow = async (
-    api: any,
+    ctx: HookContext,
+    action: string,
     auditRow: Record<string, any>,
     activityRow: Record<string, any> | undefined,
     progress: AuditTrailWriteProgress,
   ): Promise<void> => {
+    const api: any = ctx.api;
+    const unit = auditUnitOf(engine, ctx.transaction);
+    const later = unit && platformSystemApi(api);
+    if (unit && later) {
+      // Whose rows may share an insert: every row is written elevated, so a
+      // roll-up's own system write shares the insert of the line that caused it.
+      const { session, provenance } = ctx;
+      const caller = JSON.stringify({ session: { ...session, isSystem: undefined }, provenance, runCaller: runCallerOf(session) });
+      return unitRows.hold(unit, caller, later, { object: ctx.object, action, auditRow, activityRow });
+    }
     const sys = platformSystemApi(api) ?? api.sudo();
     await sys.object('sys_audit_log').create(auditRow);
     if (activityRow) {
@@ -1844,6 +1857,9 @@ export function installAuditWriters(
       /* logging must never break the audited write */
     }
   };
+
+  // [#44245] The rows of the writes inside one unit of work.
+  const unitRows = createAuditUnitRows((entry, err, refusal) => reportAuditWriteFailure(entry.object, entry.action, err, refusal));
 
   // [#24235] The write locale, held per principal scope. Asking for it costs
   // the settings cascade (one `sys_platform_setting` and one `sys_setting`
@@ -2506,6 +2522,11 @@ export function installAuditWriters(
     const api: any = (ctx as any).api;
     if (!api?.sudo) return;
 
+    // [#44439] An entry records the stored values, whatever an app's hook puts
+    // into the answer: both sides are the engine's own, as they were before any
+    // hook of this write ran, never `ctx.result` / `ctx.previous`, which a hook
+    // may assign or edit in place.
+    //
     // [#6656] Both sides, RAW — the engine's write result and the engine's
     // bound pre-image, now one pipeline. These two are what CHANGE DETECTION
     // reads (`diff`, `matchMilestone`); what the ledger RECORDS is their
@@ -2518,8 +2539,9 @@ export function installAuditWriters(
     // it on `ctx.input.options.multi` or otherwise re-derive the engine's
     // dispatch ladder here (`asScalarId` is unexported for exactly this
     // reason — #4434 / #4550, restated in the #6656 ruling).
-    const after: any = ctx.result;
-    const before: any = (ctx as any).previous ?? null;
+    const stored = storedHookRow(ctx);
+    const after: any = stored.result;
+    const before: any = stored.previous ?? null;
 
     // [#21120] The metadata TYPE off the full row, read once from whichever
     // side the action carries (create/update: `after`; delete: `before`). An
@@ -2535,10 +2557,11 @@ export function installAuditWriters(
             : undefined) as string | undefined)
       : undefined;
 
-    // Resolve record id from after (insert/update) or before (delete) or input.
+    // Resolve record id from the pre-image (update/delete), the stored row
+    // (create) or the input.
     let recordId: string | undefined =
-      (typeof after === 'object' && after?.id) ||
       (typeof before === 'object' && before?.id) ||
+      (typeof after === 'object' && after?.id) ||
       ((ctx.input as any)?.id);
     if (recordId !== undefined) recordId = String(recordId);
 
@@ -2660,7 +2683,7 @@ export function installAuditWriters(
     // `shared`, and on system/sudo paths that write another org's row while
     // carrying a session.
     const recordOrgId: string | undefined =
-      recordOrgResolver.organizationOf(ctx.object, ctx.result, before) ?? undefined;
+      recordOrgResolver.organizationOf(ctx.object, after, before) ?? undefined;
     //
     // [#9516] The fallback arm reads `organizationId` — the ONLY name the
     // engine emits. `ObjectQL.buildSession` builds the hook session as a fixed
@@ -3073,7 +3096,7 @@ export function installAuditWriters(
       // (Comment @mention notifications remain a platform behavior — they are
       //  handled by the dedicated sys_comment hook below, which judges each
       //  mentioned reader; this writer records the comment write itself.)
-      await persistAuditTrailRow(api, auditRow, activityRowToWrite, progress);
+      await persistAuditTrailRow(ctx, action, auditRow, activityRowToWrite, progress);
     } catch (err) {
       // #5226 — DURABILITY degradation, not a functional one, so it is reported
       // at `error` (AGENTS.md "Degradation log levels"): the audited write
@@ -3100,6 +3123,8 @@ export function installAuditWriters(
   // Every `sys_audit_log` insert, whoever writes it, fits the column that stores
   // it (`audit-entry-bound.ts`): an audited write leaves its row whatever its size.
   installAuditEntryBound(engine as any, packageId);
+  // [#44245] What the engine owes the rows a unit of work holds.
+  installAuditUnitHooks(engine, packageId, unitRows);
   engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
   engine.registerHook('afterDelete', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
 
@@ -3247,7 +3272,7 @@ export function installAuditWriters(
    * comment write itself is mirrored by `writeAudit` like any other.
    *
    * [#27703] An update judges only the mentions it ADDED — the entries of the
-   * written row's list that the bound pre-image (`ctx.previous`) did not carry
+   * stored row's list that its pre-image did not carry
    * — so a mention added by editing notifies its reader, and an edit that keeps
    * a mention never notifies that user a second time. The users the gate
    * withholds are handed to the write's own `onMentionsWithheld` listener (on
@@ -3262,12 +3287,14 @@ export function installAuditWriters(
     if (ctx.event !== 'afterInsert' && ctx.event !== 'afterUpdate') return named;
     const messaging = getMessaging();
     if (!messaging) return named; // no pipeline installed → no mention notifications
-    const row: any = ctx.result;
+    // [#44439] Whom this comment names is decided on the comment as stored.
+    const stored = storedHookRow(ctx);
+    const row: any = stored.result;
     if (!row || typeof row !== 'object') return named;
 
     let mentioned = parseCommentMentions(row.mentions);
     if (ctx.event === 'afterUpdate') {
-      const before = new Set(parseCommentMentions((ctx as any).previous?.mentions));
+      const before = new Set(parseCommentMentions((stored.previous as any)?.mentions));
       mentioned = mentioned.filter((m) => !before.has(m));
     }
     for (const m of mentioned) named.add(m);
@@ -3443,7 +3470,7 @@ export function installAuditWriters(
    */
   const writeCommentReplyNotices = async (ctx: HookContext, mentioned: ReadonlySet<string>): Promise<void> => {
     if (ctx.object !== 'sys_comment' || ctx.event !== 'afterInsert') return;
-    const row: any = ctx.result;
+    const row: any = storedHookRow(ctx).result;
     if (!row || typeof row !== 'object') return;
     const parentId = row.parent_id != null && String(row.parent_id) ? String(row.parent_id) : null;
     if (!parentId) return;

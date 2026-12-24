@@ -232,7 +232,7 @@ export function DashboardWithConfig({
             onClick={handleToggleConfig}
             data-testid="dashboard-config-toggle"
           >
-            <Settings className="h-3.5 w-3.5 mr-1" />
+            <Settings className="h-3.5 w-3.5 me-1" />
             Settings
           </Button>
         </div>

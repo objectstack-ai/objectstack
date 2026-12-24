@@ -971,6 +971,18 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
         }
     });
 
+    // The save door accepts these keys and refuses the last one: `sourcedMappingFindings` (`@objectstack/spec/data`).
+    it('[#32062] an upsertKey on a column the pull fills itself writes the row; one on _sync_external_id is blank, so none is written', async () => {
+        for (const column of ['_sync_source', '_sync_source_package', '_sync_pulled_at']) {
+            const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', column] }), result: { status: 200, ok: true, body } });
+            const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+            expect({ column, written: h.writes.length, errors: pulled.summary.errors }).toEqual({ column, written: 2, errors: 0 });
+        }
+        const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', '_sync_external_id'] }), result: { status: 200, ok: true, body } });
+        const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+        expect({ written: h.writes.length, errors: pulled.summary.errors }).toEqual({ written: 0, errors: 2 });
+    });
+
     it('a pull with no context writes as the system, so the read-only stamps are kept', async () => {
         const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
@@ -988,6 +1000,15 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
             expect(h.handler).not.toHaveBeenCalled();
             expect(h.writes).toEqual([]);
         });
+
+    it('[#32062] a target that is an external object is refused mapping_target_refused (400): the action is not called and nothing is written', async () => {
+        const h = harness({ object: { ...contactObject, external: { remoteName: 'contacts', writable: true } } });
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'mapping_target_refused' });
+        for (const part of ['"crm_contacts"', "'contact'", 'is an external object']) expect(err.message).toContain(part);
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
+    });
 
     it('a mapping that writes a _sync_ column itself is refused mapping_target_refused (400) before the action is called', async () => {
         const h = harness({
@@ -1084,14 +1105,14 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
     const rec = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id.toUpperCase(), updated_at: '2026-01-01', ...extra });
 
     /** The pull over a real SQLite engine; each call of the action answers the next of `answers`. */
-    async function onEngine(source: Record<string, unknown>, answers: Array<Array<Record<string, unknown>>>) {
+    async function onEngine(source: Record<string, unknown>, answers: Array<Array<Record<string, unknown>>>, more: Record<string, unknown> = {}) {
         const ql = new ObjectQL();
         ql.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
         await ql.init();
         ql.registry.registerObject(SYNCED_CONTACT as never);
         await ql.syncSchemas();
         await installDefaultOrganization(ql);
-        const mapping = baseMapping({ connectorSource: { connector: 'crm_api', action: 'request', ...source } });
+        const mapping = baseMapping({ connectorSource: { connector: 'crm_api', action: 'request', ...source }, ...more });
         let call = 0;
         const handler = vi.fn(async () => ({ status: 200, ok: true, body: answers[Math.min(call++, answers.length - 1)] }));
         const h = harness({ mapping });
@@ -1126,6 +1147,17 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         const third = await e.pull();
         expect(third.source === 'connector' && third.deletes).toEqual({ note: 'judged', marked: 0, cleared: 1 });
         expect(await e.marks()).toEqual({ c1: false, c2: false, c3: false });
+    });
+
+    it('[#32062] a key that names a _sync_ column writes and updates its rows, leaves _sync_external_id empty, and marks no deletion', async () => {
+        const e = await onEngine({ paging: { style: 'none' } }, [[rec('c1'), rec('c2')], [rec('c1')]], { upsertKey: ['external_id', '_sync_source'] });
+        const first = await e.pull();
+        const second = await e.pull();
+        expect([first.summary, second.summary]).toMatchObject([{ created: 2, errors: 0 }, { created: 0, updated: 1, errors: 0 }]);
+        expect(second.source === 'connector' && second.deletes).toEqual({ note: 'unjudged, rows refused', marked: 0, cleared: 0 });
+        expect(await e.marks()).toEqual({ c1: false, c2: false });
+        const rows = await e.ql.find('contact', { context: SYS } as never) as Array<Record<string, unknown>>;
+        expect(rows.map((r) => r._sync_external_id ?? null)).toEqual([null, null]);
     });
 
     it.each([

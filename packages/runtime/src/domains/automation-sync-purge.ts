@@ -4,14 +4,8 @@
  * [ADR-0153 D4] `POST /automation/_sync-purge`: remove the rows one mapping
  * wrote into a `synced` object, in the caller's current organization.
  *
- * Who may: a person who holds `setup.write`, signed in. Never a member's
- * right, and never a caller acting for someone (an agent, an OAuth token, an
- * API key): the rows are gone for good, so a person asks for it. A session is
- * asked for positively, as the `/keys` door does: a request whose credential
- * was not recorded is refused too. The gate runs
- * ahead of the service probe and of any body check, so a caller without the
- * grant learns nothing about either. A system context is not exempt: an
- * in-process caller has the service itself.
+ * Who may: `./automation-sync-gate.ts`. The rows are gone for good, so a person
+ * asks for it.
  *
  * Whose rows: the organization is the execution context's `tenantId`. The body
  * is closed and carries no organization member, so an administrator of one
@@ -27,54 +21,28 @@ import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import type { HttpDispatcherResult, HttpProtocolContext } from '../http-dispatcher.js';
 import { VALIDATION_FAILED_STATUS, fieldsFromZodIssues, validationFailure } from '../validation-failure.js';
+import { refuseUngrantedSyncAct, syncRefusalResponse } from './automation-sync-gate.js';
 import { capabilityUnavailable } from './unavailable.js';
 
 /** The door's literal segment (`NAMESPACE_POSITION_LITERALS.automation`). */
 const SYNC_PURGE_SEGMENT = '_sync-purge';
-
-/** The capability a purge needs, judged in the caller's current organization. */
-const SYNC_PURGE_CAPABILITY = 'setup.write';
-
-const DENIED = { code: 'PERMISSION_DENIED' } as const;
 
 /** Whether the request addresses the purge door. */
 export function isSyncPurgeDoor(parts: readonly string[], method: string): boolean {
     return parts.length === 1 && parts[0] === SYNC_PURGE_SEGMENT && method === 'POST';
 }
 
-/**
- * The gate: `403 PERMISSION_DENIED` for a caller acting for someone
- * (`delegated`, the kind `connectorConnectionDelegatedCaller` read), for one no
- * session admitted, for one without the capability, and for one with no
- * current organization. The first two are both asked: an OAuth token's
- * admission reads `session`, and an absent admission is no named kind.
- */
+/** The synced-data gate (`./automation-sync-gate.ts`), in this door's words. */
 export function refuseUngrantedSyncPurge(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
     delegated: string | undefined,
 ): HttpDispatcherResult | undefined {
-    const ec = context?.executionContext;
-    const refuse = (message: string): HttpDispatcherResult => ({ handled: true, response: deps.error(message, 403, DENIED) });
-    if (delegated) {
-        return refuse(
-            'Purging synced rows removes them for good, so an administrator does it from a signed-in session. '
-            + 'An agent, an AI service account, an OAuth token or an API key cannot, whatever it holds.',
-        );
-    }
-    if (context?.admission?.credential !== 'session') {
-        return refuse(
-            'Purging synced rows removes them for good, so an administrator does it from a signed-in session, and this request carries none. '
-            + 'Sign in and take this step yourself.',
-        );
-    }
-    if (!(ec?.systemPermissions ?? []).includes(SYNC_PURGE_CAPABILITY)) {
-        return refuse(`Purging synced rows needs the \`${SYNC_PURGE_CAPABILITY}\` capability in your current organization.`);
-    }
-    if (!ec?.tenantId) {
-        return refuse('A purge removes the rows of your current organization, and this request has none. Switch to the organization whose rows you mean.');
-    }
-    return undefined;
+    return refuseUngrantedSyncAct(deps, context, delegated, {
+        because: 'Purging synced rows removes them for good, so',
+        act: 'Purging synced rows',
+        noOrganization: 'A purge removes the rows of your current organization, and this request has none. Switch to the organization whose rows you mean.',
+    });
 }
 
 /** What the answer says in words: that it cannot be undone, what stays, and what fills the object again. */
@@ -166,7 +134,7 @@ export async function respondToSyncPurge(
             ...(context.executionContext?.userId ? { userId: context.executionContext.userId } : {}),
         });
     } catch (error) {
-        return { handled: true, response: deps.errorFromThrown(error, 500) };
+        return { handled: true, response: syncRefusalResponse(deps, error) };
     }
     await recordSyncPurge(deps, context, started);
     const answer = deps.success({ ...started, message: startedMessage(started) });

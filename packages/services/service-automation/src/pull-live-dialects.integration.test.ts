@@ -196,7 +196,7 @@ function declareCell(cell: Cell): void {
             await h.pull();
             expect((await h.copies()).A).toEqual({ amount: 5, at: at(4), marked: false });
             const run = await h.lastRun();
-            expect([run.status, run.drift, run.marked_deleted_count]).toEqual(['completed', 'judged', 0]);
+            expect([run.status, run.drift, run.marked_deleted_count, run.cleared_deleted_count]).toEqual(['completed', 'judged', 0, 1]);
         });
 
         it('datasource: a row finer than a millisecond is read once, kept at its millisecond, and not lost to the position', async () => {
@@ -234,16 +234,16 @@ function declareCell(cell: Cell): void {
             expect(await h.copies()).toMatchObject({ A: { marked: true }, B: { marked: false } });
         });
 
-        it('datasource: a mapped column is dropped: refused before any write; empty on every row, it is there', async () => {
+        it.each(['AMOUNT', 'GONE'])('datasource: the column %s is dropped: refused before any write; empty on every row, it is there', async (column) => {
             const h = await rig(cell, DATASOURCE());
             await h.put('A', 1, 1, 1);
             await h.pull();
-            await h.remote('update ERP_ORDERS set AMOUNT = null, UPDATED_AT = ?', [at(2)]);
+            await h.remote(`update ERP_ORDERS set ${column} = null, UPDATED_AT = ?`, [at(2)]);
             expect((await h.pull()).source).toBe('datasource');
             expect((await h.lastRun()).drift).toBe('judged');
             await h.remote('update ERP_ORDERS set UPDATED_AT = ?', [at(3)]);
             const before = await h.copies();
-            await h.remote('alter table ERP_ORDERS drop column AMOUNT');
+            await h.remote(`alter table ERP_ORDERS drop column ${column}`);
             await expect(h.pull()).rejects.toMatchObject({ code: 'INTEGRATION_ERROR', status: 502, reason: 'source_column_missing' });
             expect(await h.copies()).toEqual(before);
             expect(await h.lastRun()).toMatchObject({ status: 'failed', failure_reason: 'source_column_missing' });

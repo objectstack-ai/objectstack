@@ -46,7 +46,7 @@ export function UpgradePlanButton({ locale, className }: { locale: string; class
     <Button asChild size="sm" className={className} data-testid="agent-plan-upgrade">
       <a href={url} target="_blank" rel="noopener noreferrer">
         {t('engine.agentPlan.upgrade', locale)}
-        <ArrowUpRight className="ml-1 h-4 w-4" aria-hidden="true" />
+        <ArrowUpRight className="ms-1 h-4 w-4" aria-hidden="true" />
       </a>
     </Button>
   );

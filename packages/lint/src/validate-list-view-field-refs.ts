@@ -146,6 +146,12 @@
  * grid reads as a flat key of the row, so it colours nothing. Refusing them
  * would narrow what a stored list may hold: #43970.
  *
+ * [#44556] The positions only a board, a gallery, a tree, a calendar, a
+ * timeline or a map draws hear the same `warning`: each reads the name as a
+ * flat key of the row, so it shows nothing. So does a `columns` entry of a list
+ * view no reader can open as a grid. The positions, what each renderer does and
+ * the layout test are `list-view-flat-names.ts`.
+ *
  * ## [#14282] The SECOND finding class — a dotted reference the doors REFUSE
  *
  * #14107 left one half unreported: a dotted path whose head DOES resolve
@@ -193,9 +199,9 @@
  *    pinned.
  *  - **`gantt.tooltipFields[]`** — the same measurement: read client-side
  *    through `resolvePath(record, fieldName)`, which walks dots. Excluded.
- *  - **Every renderer binding** (`kanban` / `calendar` / `timeline` /
- *    `gallery` / `map` / `tree` scalars, `hiddenFields`,
- *    `fieldOrder`, `columns[].summary.field`, `kanban.summary.field`,
+ *  - **Every other renderer binding** (the date, colour, grouping and summing
+ *    scalars of `kanban` / `calendar` / `timeline` / `map` / `tree`,
+ *    `hiddenFields`, `fieldOrder`, `columns[].summary.field`, `kanban.summary.field`,
  *    `columns[].prefix.field`, and `grouping.fields` on every kind but a
  *    grid). These reach no door this card measured. A
  *    dotted name at one of them is very likely still wrong — the gantt
@@ -205,7 +211,8 @@
  *    a follow-up rather than guessed at here. [#38654] A grid's
  *    `grouping.fields[].field` was measured since: it reaches the aggregate
  *    door, and is judged in its own section below. [#43828] `rowColor.field`
- *    was measured since too, and warns.
+ *    was measured since too, and warns. [#44556] So were the bindings that
+ *    show a field: `list-view-flat-names.ts`.
  *
  * `sort[]` keeps its owner, `validate-sortable-fields.ts`, for every verdict
  * but one: it judges a dotted name's head and adds no dotted verdict of its
@@ -623,6 +630,7 @@ import {
   refusedAggregateRemedy,
 } from './aggregate-pair-verdict.js';
 import { walkFilterFieldKeys } from './filter-walk.js';
+import { flatNameAdvisories } from './list-view-flat-names.js';
 import { retiredKeyRemedy } from './validate-retired-permission-residue.js';
 import {
   closureDependencyRemedy,
@@ -1347,9 +1355,10 @@ const USER_OBJECT = 'sys_user';
 /**
  * [#43828] Why a dotted column is not a RELATED COLUMN, or `undefined` when it
  * is one, or when this stack cannot tell. See the section "A related column"
- * on this module. `meta` is the head's own definition.
+ * on this module. `meta` is the head's own definition. Also asked by
+ * `validate-field-consumers.ts`: a column refused here reads nothing.
  */
-function relatedColumnRefusal(
+export function relatedColumnRefusal(
   graph: ObjectGraph,
   object: string,
   written: string,
@@ -2019,6 +2028,32 @@ export function validateListViewFieldRefs(
   };
 
   /**
+   * [#44556] A dotted name a layout other than a grid reads as a flat key of
+   * the row: warned, not refused. Judged where the head resolves, and never at
+   * a column that already has a dotted finding of its own.
+   */
+  const checkFlatNames = (listView: AnyRec, object: string, where: string, path: string): void => {
+    const readsFlat = (written: string): boolean =>
+      !graph.get(object)?.names.has(written) &&
+      resolveFieldPath(graph, object, written.split('.')[0]!)?.kind === 'ok';
+    for (const { block, at, message, hint } of flatNameAdvisories(listView, object, readsFlat)) {
+      const entry = `${path}.${at.replace(/\.field$/, '')}`;
+      const told = findings.some(
+        (f) => f.rule === LIST_VIEW_FIELD_DOTTED && (f.path === entry || f.path.startsWith(`${entry}.`)),
+      );
+      if (told) continue;
+      findings.push({
+        severity: 'warning',
+        rule: LIST_VIEW_FIELD_DOTTED,
+        where: block === '' ? where : `${where} › ${block}`,
+        path: `${path}.${at}`,
+        message,
+        hint,
+      });
+    }
+  };
+
+  /**
    * Every position on ONE list view record. `bindingPath` is the key the
    * binding `object` was read from, where an unresolvable binding is reported.
    */
@@ -2142,6 +2177,7 @@ export function validateListViewFieldRefs(
     }
 
     checkDottedAdvisories(listView, bound, where, path);
+    checkFlatNames(listView, bound, where, path);
     checkKanbanLanes(listView, bound, where, path);
     checkKanbanGroupField(listView, bound, where, path);
 

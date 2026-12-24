@@ -11,6 +11,7 @@
 import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
 import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
+import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
 import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
 import type { ErrorCode, MetadataProtocol } from '@objectstack/spec/api';
 import type { ISecurityService } from '@objectstack/spec/contracts';
@@ -49,6 +50,7 @@ import { actionInvocationFailure, recordActionInvocation, withActionSurface } fr
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import type { ActionDispatchAnswer, ActionResumeRequest, PlaceRequestInEnvironment } from '../action-dispatch.js';
+import { refuseUnreadableScreenInput } from '../screen-input-caller-reads.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#34766] The open MCP draft door: its registry, behind `metadata:write` and the user's own `manage_metadata`.
 import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
@@ -2672,6 +2674,14 @@ function notResumableRunMessage(runId: string): string {
  *     `screenNodeId` at the host door, the screen an elicited person was
  *     asked about): a run now paused on another screen is refused 409
  *     `RESOURCE_CONFLICT` and left alone.
+ *     [#43185] The record ids the values answer that screen with (a `lookup`
+ *     field, an object form's saved record) are then read as the caller, as
+ *     `run_action` reads a param's: one the caller cannot read is refused
+ *     `RECORD_NOT_FOUND` / 404 (`refuseUnreadableScreenInput`). A store that
+ *     cannot be read is `STORE_UNAVAILABLE` / 503, thrown by the strict read,
+ *     to a caller step 2 admitted. Step 2 reads that store as well (the run,
+ *     when this process holds no log of it, and its organization), so in an
+ *     outage most callers already have its 404.
  *  6. **Resume.** The signal is built one field at a time and the input is
  *     never spread, as the REST door does (#3801). The engine's answer goes
  *     through {@link classifyResumeResult}, the table both doors share.
@@ -2767,7 +2777,7 @@ export async function resumeActionRun(
     }
     // [ADR-0093 D8.1] Who continues a run of an organization is a member of it:
     // the same one answer, so nothing about the run is told apart.
-    if (!(await admitsPausedRunOrganization(automation, runId, ec))) {
+    if (!(await admitsPausedRunOrganization(automation, runId, ec, deps.logger))) {
         throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0090 D10] A delegated agent resumes only a run that carries its
@@ -2855,7 +2865,7 @@ export async function resumeActionRun(
     // about (below). Step 5 refuses a run no longer paused on it.
     let boundScreenNodeId = hostDoor?.screenNodeId;
     if (handOff && elicitConfirmation) {
-        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData });
+        const { subject, screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
         const elicited = await actionExec.elicitActionConfirmation(
             elicitConfirmation,
             actionExec.actionConfirmationElicitSubject(
@@ -2881,7 +2891,7 @@ export async function resumeActionRun(
     } else if (handOff) {
         // [#34515] The hand-off names the screen the values were given for,
         // so the host can bind its approval to it (`dispatchActionResume`).
-        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData });
+        const { screen } = await refuseUnresumableAdmittedRun(deps, automation, runId, { objectName, recordId, driver, envId, ec, callData, values });
         const screenNodeId = screenNodeIdOf(screen);
         const answer = await actionExec.handOffActionConfirmation(deps, context, envId, {
             actionName: typeof action?.name === 'string' && action.name ? action.name : String(flowName),
@@ -3054,7 +3064,7 @@ async function continueAdmittedRun(
     },
 ): Promise<any> {
     const { action, objectName, recordId } = admitted;
-    await refuseUnresumableAdmittedRun(deps, automation, runId, admitted);
+    await refuseUnresumableAdmittedRun(deps, automation, runId, { ...admitted, values });
 
     // ── 6. resume, answered through the table the REST door uses ─────────────
     const signal: { variables?: Record<string, unknown> } = {};
@@ -3067,8 +3077,8 @@ async function continueAdmittedRun(
 
 /**
  * `resume_run` steps 4–5 for an admitted run: the subject record read again
- * as the caller, and the screen-pause check. Throws the refusal; reads
- * nothing else. Asked before a resume and before a hand-off (#33690) alike.
+ * as the caller, the screen-pause check, and the records the screen's answer
+ * names. Throws the refusal; reads nothing else. Asked before a resume and before a hand-off (#33690) alike.
  *
  * [#34515] Step 5 also binds an approval to its screen: given
  * `boundScreenNodeId`, a run paused on another screen is refused 409 and left
@@ -3077,6 +3087,10 @@ async function continueAdmittedRun(
  * for one screen (a second approval of the same hand-off, or one that lands
  * after the person advanced the wizard in the app) submit its values to the
  * next screen, as the approver.
+ *
+ * [#43185] And it reads the record ids `values` answers that screen with, in
+ * the caller's own scope, so nobody is asked to confirm a resume that names a
+ * record they cannot read.
  */
 async function refuseUnresumableAdmittedRun(
     deps: DomainHandlerDeps,
@@ -3090,9 +3104,11 @@ async function refuseUnresumableAdmittedRun(
         ec: any;
         callData: (action: string, params: any, dataDriver?: any, scopeId?: string, ec?: any) => Promise<any>;
         boundScreenNodeId?: string;
+        /** [#43185] The screen's answer, as the resume carries it. */
+        values: Record<string, unknown> | undefined;
     },
 ): Promise<{ subject: actionExec.ActionSubjectRecordLoad; screen: ScreenSpec }> {
-    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId } = admitted;
+    const { objectName, recordId, driver, envId, ec, callData, boundScreenNodeId, values } = admitted;
 
     // ── 4. the subject record, read again in the caller's own scope ──────────
     const subject = await actionExec.loadActionSubjectRecord(objectName, recordId, () =>
@@ -3100,7 +3116,9 @@ async function refuseUnresumableAdmittedRun(
     actionExec.refuseDeniedSubjectLoad(objectName, recordId, subject);
 
     // ── 5. a screen pause, and nothing else ──────────────────────────────────
-    const screen = await automation.getSuspendedScreen(runId);
+    // [#43185] `strict`: a store that cannot say which screen it is throws the
+    // engine's `503 STORE_UNAVAILABLE`; an unread pause is not one with no screen.
+    const screen = await automation.getSuspendedScreen(runId, { strict: true });
     if (!screen) {
         throw resumeDoorError(
             deps,
@@ -3118,6 +3136,17 @@ async function refuseUnresumableAdmittedRun(
                 + 'Nothing was resumed and the run stays where it is; ask again on the screen it is on now.',
             409,
         );
+    }
+    // [#43185] The records the answer names, read in the caller's own scope.
+    try {
+        await refuseUnreadableScreenInput(screen, values, ec, (object, id) =>
+            callData('get', { object, id }, driver, envId, ec));
+    } catch (err) {
+        // A value that is no id carries no status of its own; the REST door's
+        // error exit gives it the 400, and this door states it here.
+        const failure = validationFailureDetails(err);
+        if (!failure) throw err;
+        throw resumeDoorError(deps, (err as Error).message, VALIDATION_FAILED_STATUS, failure as unknown as Record<string, unknown>);
     }
     // [#33712] The subject as read, so an elicitation can name the record by its title.
     return { subject, screen };

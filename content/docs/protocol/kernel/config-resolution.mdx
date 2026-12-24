@@ -267,12 +267,13 @@ derived mechanically from `(namespace, key)` by `envKeyOf`: uppercase, `.` and
 # namespace 'crm', key 'api_key'
 OS_CRM_API_KEY=sk_live_...
 
-# namespace 'ai', key 'log-prompts'
-OS_AI_LOG_PROMPTS=true
+# namespace 'ai', key 'title-max-length'
+OS_AI_TITLE_MAX_LENGTH=24
 ```
 
 The raw string is coerced by the **type of the key's default** — the bottom
-rung above (`coerceEnvValue`):
+rung above (`coerceEnvValue`). A `number` or `slider` key that declares no
+default is read as a number all the same:
 
 ```bash
 OS_HTTP_TIMEOUT=30000              # default is a number  → 30000
