@@ -3816,8 +3816,8 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#37958 — the header's Export on a package with customizations,
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': '导出 {name} 的定制',
-  'engine.studio.overview.history.note': '这个软件包的每一次整包发布，最新的在前。保存后立即生效的改动不列在这里。要撤回这类改动，请打开对应的项，在「历史」里恢复之前的版本。',
-  'engine.studio.overview.history.noteCustomizations': '对 {name} 的全部定制的每一次发布，最新的在前。保存后立即生效的改动不列在这里。要撤回这类改动，请打开对应的项，在「历史」里恢复之前的版本。',
+  'engine.studio.overview.history.note': '这个软件包的每一次整包发布，最新的在前。保存后立即生效的改动不列在这里。要撤回这类改动，请打开改过的那一项，在它的「历史」页签里恢复到之前的版本。在应用里打开的仪表盘和报表没有这个页签。',
+  'engine.studio.overview.history.noteCustomizations': '对 {name} 的全部定制的每一次发布，最新的在前。保存后立即生效的改动不列在这里。要撤回这类改动，请打开改过的那一项，在它的「历史」页签里恢复到之前的版本。在应用里打开的仪表盘和报表没有这个页签。',
   'engine.studio.overview.history.empty': '还没有发布过。',
   'engine.studio.overview.history.loading': '正在读取发布历史…',
   'engine.studio.overview.history.loadFailed': '无法读取发布历史：{error}',

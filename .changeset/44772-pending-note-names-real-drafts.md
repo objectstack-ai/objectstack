@@ -7,4 +7,4 @@ Studio's package Overview says which changes wait for a publish
 Clause-②: no
 Metadata-protocol: none
 
-The Pending tab's note no longer says that saved permission sets always wait: one saved from All types is in force at once. The note names what the AI assistant drafted and what you saved as a draft, and says that every other save takes effect at once. The Publish history tab says where a change that was saved live is undone: in the item's own History.
+The Pending tab says what waits there: what the AI assistant drafted and what you saved as a draft. Every other save takes effect at once. The Publish history tab says where to undo a change that took effect on save: on the History tab of the item you changed. A dashboard or report opened in its app has no such tab.

@@ -4287,8 +4287,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#37958 — the header's Export on a package with customizations,
   // and the Publish history tab: the package's publishes, newest first.
   'engine.studio.overview.exportCustomizations': 'Export customizations of {name}',
-  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first. Changes saved live are not listed. To undo one, open the item and restore an earlier version under History.',
-  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first. Changes saved live are not listed. To undo one, open the item and restore an earlier version under History.',
+  'engine.studio.overview.history.note': 'Every publish of the whole package, newest first. Changes saved live are not listed. To undo one, open the item you changed and restore an earlier version on its History tab. A dashboard or report opened in its app has no such tab.',
+  'engine.studio.overview.history.noteCustomizations': 'Every publish of all the customizations of {name}, newest first. Changes saved live are not listed. To undo one, open the item you changed and restore an earlier version on its History tab. A dashboard or report opened in its app has no such tab.',
   'engine.studio.overview.history.empty': 'Nothing has been published yet.',
   'engine.studio.overview.history.loading': 'Reading the publish history…',
   'engine.studio.overview.history.loadFailed': 'Could not read the publish history: {error}',
