@@ -1,0 +1,596 @@
+file	line	kind	text
+ui/packages/app-shell/src/chrome/toast-helpers.ts	79	toast	Action undone
+ui/packages/app-shell/src/chrome/toast-helpers.ts	81	toast	Could not undo
+ui/packages/app-shell/src/console/ai/AppAskPage.tsx	569	attr:label	Model
+ui/packages/app-shell/src/console/connect/NewApiKey.tsx	119	attr:text	Authorization: Bearer ${}
+ui/packages/app-shell/src/hooks/useNavActionDispatch.ts	102	toast	This menu item is not configured to run an action.
+ui/packages/app-shell/src/hooks/useNavActionDispatch.ts	113	toast	Could not load action "${}".
+ui/packages/app-shell/src/hooks/useNavActionDispatch.ts	119	toast	Action "${}" is not defined.
+ui/packages/app-shell/src/hooks/useNavActionDispatch.ts	146	toast	Action "${}" failed to run.
+ui/packages/app-shell/src/layout/AccountMenu.tsx	245	attr:alt	User
+ui/packages/app-shell/src/layout/AccountMenu.tsx	275	jsxexpr	User
+ui/packages/app-shell/src/layout/AccountMenu.tsx	303	attr:alt	User
+ui/packages/app-shell/src/layout/AccountMenu.tsx	309	jsxexpr	User
+ui/packages/app-shell/src/services/lazyPage.tsx	29	jsx	Loading
+ui/packages/app-shell/src/views/ActionResultDialog.tsx	146	jsxexpr	Save this value now
+ui/packages/app-shell/src/views/ActionResultDialog.tsx	166	jsxexpr	I have saved this
+ui/packages/app-shell/src/views/CalendarSubscribeDialog.tsx	193	jsx	Apple Calendar
+ui/packages/app-shell/src/views/CalendarSubscribeDialog.tsx	198	jsx	Google Calendar
+ui/packages/app-shell/src/views/CalendarSubscribeDialog.tsx	203	jsx	Outlook
+ui/packages/app-shell/src/views/ComponentNavView.tsx	41	jsx	Component not registered
+ui/packages/app-shell/src/views/ComponentNavView.tsx	43	jsx	No component is registered for
+ui/packages/app-shell/src/views/ScreenView.tsx	482	jsxexpr	This step renders an object form but no data source is available.
+ui/packages/app-shell/src/views/item-tools/JsonSourceEditor.tsx	239	attr:aria-label	JSON source
+ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx	131	jsx	Back to item
+ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx	299	jsx	Loading history…
+ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx	379	attr:title	Rollback to this version
+ui/packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx	445	jsxexpr	Rollback to this version
+ui/packages/app-shell/src/views/metadata-admin/MetadataDetailDrawer.tsx	106	attr:title	Open in full page
+ui/packages/app-shell/src/views/metadata-admin/MetadataDetailDrawer.tsx	109	jsx	Open full page
+ui/packages/app-shell/src/views/metadata-admin/MetadataDetailDrawer.tsx	116	jsxexpr	Embedded in
+ui/packages/app-shell/src/views/metadata-admin/MetadataDetailDrawer.tsx	116	jsxexpr	Related to
+ui/packages/app-shell/src/views/metadata-admin/MetadataTypeActions.tsx	182	toast	Action “${}”: type "${}" is not supported here yet.
+ui/packages/app-shell/src/views/metadata-admin/MetadataTypeActions.tsx	202	toast	Action “${}” has no target.
+ui/packages/app-shell/src/views/metadata-admin/PageShell.tsx	201	attr:title	Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships
+ui/packages/app-shell/src/views/metadata-admin/PageShell.tsx	202	attr:title	Writable per ADR-0005 overlay opt-in
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	173	jsx	No related metadata
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	175	jsx	No metadata types are configured to anchor at
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	193	attr:placeholder	Search related…
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	201	jsxexpr	Scanning…
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	264	attr:title	Edit in Form tab
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	265	attr:title	New ${}
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	277	jsx	Loading
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	282	jsx	Failed:
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	287	jsxexpr	No matches.
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	287	jsxexpr	Nothing here yet.
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	295	jsx	Name
+ui/packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx	298	jsx	Label
+ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx	3462	jsx	Loading
+ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx	3885	jsxexpr	View docs
+ui/packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx	61	jsx	Missing metadata type
+ui/packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx	63	jsx	This page expects a
+ui/packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx	122	jsx	Unknown sub-path
+ui/packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx	124	jsx	The path
+ui/packages/app-shell/src/views/metadata-admin/previews/JobPreview.tsx	407	attr:label	Cron
+ui/packages/app-shell/src/views/metadata-admin/previews/OutlineStrip.tsx	69	attr:aria-label	Add
+ui/packages/app-shell/src/views/metadata-admin/previews/OutlineStrip.tsx	70	attr:title	Add
+ui/packages/app-shell/src/views/metadata-admin/previews/OutlineStrip.tsx	73	jsxexpr	Add
+ui/packages/app-shell/src/views/metadata-admin/previews/ValidationPreview.tsx	448	attr:title	JSON Schema
+ui/packages/app-shell/src/views/metadata-admin/previews/ViewColumnPanes.tsx	127	attr:aria-label	Remove ${}
+ui/packages/app-shell/src/views/metadata-admin/widgets.tsx	3282	jsx	Add tab
+ui/packages/app-shell/src/views/metadata-admin/widgets.tsx	3293	jsx	Show “All records” tab
+ui/packages/auth/src/TurnstileWidget.tsx	167	jsxexpr	The security check did not complete. Please try it again.
+ui/packages/auth/src/TurnstileWidget.tsx	173	jsxexpr	Retry
+ui/packages/auth/src/UserMenu.tsx	71	attr:aria-label	Profile
+ui/packages/auth/src/UserMenu.tsx	83	attr:aria-label	Settings
+ui/packages/auth/src/UserMenu.tsx	97	attr:aria-label	Sign out
+ui/packages/components/src/dev/DebugPanel.tsx	50	jsx	No schema available
+ui/packages/components/src/dev/DebugPanel.tsx	61	jsx	No data context available
+ui/packages/components/src/dev/DebugPanel.tsx	80	jsx	No registered components
+ui/packages/components/src/dev/DebugPanel.tsx	102	jsx	No debug flags
+ui/packages/components/src/dev/DebugPanel.tsx	136	jsx	No performance data collected yet
+ui/packages/components/src/dev/DebugPanel.tsx	164	jsx	No expression evaluations tracked yet
+ui/packages/components/src/dev/DebugPanel.tsx	189	jsx	No events captured yet
+ui/packages/components/src/dev/DebugPanel.tsx	272	attr:aria-label	Developer Debug Panel
+ui/packages/components/src/dev/DebugPanel.tsx	282	attr:aria-label	Close debug panel
+ui/packages/components/src/notifications/NotificationBanners.tsx	94	attr:aria-label	Dismiss ${}
+ui/packages/components/src/notifications/NotificationInline.tsx	103	attr:aria-label	Dismiss ${}
+ui/packages/components/src/notifications/NotificationSnackbar.tsx	120	attr:aria-label	Dismiss ${}
+ui/packages/components/src/renderers/action/action-group.tsx	516	jsxexpr	Actions
+ui/packages/components/src/renderers/basic/icon.tsx	201	attr:aria-label	Unresolved icon: ${}
+ui/packages/components/src/renderers/basic/icon.tsx	203	attr:aria-label	Unresolved icon: `name` is no longer the icon key, rename it to `icon` (${})
+ui/packages/components/src/renderers/basic/icon.tsx	204	attr:aria-label	Unresolved icon
+ui/packages/components/src/renderers/complex/data-table.tsx	4724	attr:title	Edit field
+ui/packages/components/src/renderers/complex/data-table.tsx	4725	attr:aria-label	Edit field
+ui/packages/components/src/renderers/complex/data-table.tsx	4784	attr:title	Add field
+ui/packages/components/src/renderers/complex/data-table.tsx	4785	attr:aria-label	Add field
+ui/packages/components/src/renderers/feedback/empty.tsx	72	attr:title	No data
+ui/packages/components/src/renderers/feedback/sonner.tsx	42	jsxexpr	Show Toast
+ui/packages/components/src/renderers/feedback/toast.tsx	31	jsxexpr	Show Toast
+ui/packages/components/src/renderers/form/command.tsx	41	attr:placeholder	Type a command or search...
+ui/packages/components/src/renderers/form/command.tsx	43	jsxexpr	No results found.
+ui/packages/components/src/renderers/form/date-picker.tsx	92	jsxexpr	Pick a date
+ui/packages/components/src/renderers/form/file-upload.tsx	141	jsxexpr	INITIATING LAUNCH SEQUENCE...
+ui/packages/components/src/renderers/form/form.tsx	5313	jsxexpr	A secret is never rendered in a plain text box.
+ui/packages/components/src/renderers/layout/page.tsx	373	attr:title	Not drawn: the '${}' template does not place ${}
+ui/packages/components/src/renderers/layout/page.tsx	387	attr:title	Not drawn: this page's template is not registered
+ui/packages/components/src/renderers/layout/page.tsx	887	jsx	HTML page failed to compile (
+ui/packages/components/src/renderers/layout/react-page.tsx	243	jsx	OS_PAGE_REACT_ENABLED=true
+ui/packages/components/src/renderers/placeholders.tsx	43	jsx	Component Placeholder
+ui/packages/components/src/renderers/placeholders.tsx	48	jsx	Properties:
+ui/packages/components/src/ui/breadcrumb.tsx	110	jsx	More
+ui/packages/components/src/ui/carousel.tsx	228	jsx	Previous slide
+ui/packages/components/src/ui/carousel.tsx	257	jsx	Next slide
+ui/packages/components/src/ui/pagination.tsx	75	attr:aria-label	Go to previous page
+ui/packages/components/src/ui/pagination.tsx	81	jsx	Previous
+ui/packages/components/src/ui/pagination.tsx	91	attr:aria-label	Go to next page
+ui/packages/components/src/ui/pagination.tsx	96	jsx	Next
+ui/packages/components/src/ui/pagination.tsx	112	jsx	More pages
+ui/packages/components/src/ui/sidebar.tsx	307	jsx	Toggle Sidebar
+ui/packages/components/src/ui/sidebar.tsx	323	attr:aria-label	Toggle Sidebar
+ui/packages/components/src/ui/sidebar.tsx	326	attr:title	Toggle Sidebar
+ui/packages/fields/src/widgets/CapabilityMultiSelectField.tsx	380	jsx	Loading capabilities…
+ui/packages/fields/src/widgets/GeolocationField.tsx	241	jsx	View on map
+ui/packages/fields/src/widgets/GeolocationField.tsx	267	jsxexpr	Getting location...
+ui/packages/fields/src/widgets/GeolocationField.tsx	267	jsxexpr	Use Current Location
+ui/packages/fields/src/widgets/GeolocationField.tsx	277	jsx	View on map
+ui/packages/fields/src/widgets/GeolocationField.tsx	284	jsx	Latitude
+ui/packages/fields/src/widgets/GeolocationField.tsx	307	jsx	Longitude
+ui/packages/fields/src/widgets/GeolocationField.tsx	329	jsx	Accuracy: ±
+ui/packages/fields/src/widgets/MasterDetailField.tsx	69	jsx	No related records
+ui/packages/fields/src/widgets/MasterDetailField.tsx	133	jsx	No related records
+ui/packages/fields/src/widgets/MasterDetailField.tsx	146	jsx	Add
+ui/packages/fields/src/widgets/MasterDetailField.tsx	146	jsxexpr	Record
+ui/packages/fields/src/widgets/QRCodeField.tsx	93	jsxexpr	Hide
+ui/packages/fields/src/widgets/QRCodeField.tsx	93	jsxexpr	Show
+ui/packages/fields/src/widgets/QRCodeField.tsx	111	attr:placeholder	Enter text for QR code
+ui/packages/fields/src/widgets/QRCodeField.tsx	147	jsx	QR code contains:
+ui/packages/fields/src/widgets/SelectionTray.tsx	82	jsxexpr	Clear all
+ui/packages/fields/src/widgets/SelectionTray.tsx	110	attr:aria-label	Remove ${}
+ui/packages/fields/src/widgets/SignatureField.tsx	135	attr:alt	Signature
+ui/packages/fields/src/widgets/SignatureField.tsx	143	jsx	No signature
+ui/packages/fields/src/widgets/SignatureField.tsx	167	jsxexpr	Sign above
+ui/packages/fields/src/widgets/SignatureField.tsx	167	jsxexpr	Signature captured
+ui/packages/fields/src/widgets/SignatureField.tsx	177	jsx	Clear
+ui/packages/fields/src/widgets/TagsField.tsx	158	attr:aria-label	Remove ${}
+ui/packages/layout/src/AppSchemaRenderer.tsx	258	jsx	Area
+ui/packages/layout/src/AppSchemaRenderer.tsx	336	attr:aria-label	Mobile navigation
+ui/packages/layout/src/AppSchemaRenderer.tsx	466	jsxexpr	App
+ui/packages/layout/src/AppSchemaRenderer.tsx	481	attr:placeholder	Search navigation…
+ui/packages/layout/src/AppSchemaRenderer.tsx	484	attr:aria-label	Search navigation
+ui/packages/layout/src/PageHeader.tsx	226	attr:aria-label	Back to list
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	1118	jsx	It is drawn
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	1186	jsx	When the chart declares neither
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	1711	jsx	This chart has nothing to size: no row&apos;s
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	1950	jsx	This chart has nothing to place: no row carries a number for both
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	2107	jsx	This chart has no scale to draw on:
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	3052	jsx	Chart type &ldquo;
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	3064	jsx	Chart type &ldquo;
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	3066	jsx	This chart names no chart type — nothing was drawn.
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	3353	jsx	This chart has no flow to draw: no row&apos;s
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	3448	jsx	This chart has no flow to draw: no row&apos;s
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	4369	jsx	This chart cannot plot its series: no row has a
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	4500	jsx	This chart cannot plot its category axis: no row has a
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	4509	jsx	This chart cannot plot any series: none was declared to draw against its
+ui/packages/plugin-charts/src/AdvancedChartImpl.tsx	4518	jsx	This chart cannot plot any series: no measure or group reached its
+ui/packages/plugin-charts/src/ObjectChart.tsx	1613	jsx	Loading chart data…
+ui/packages/plugin-charts/src/ObjectChart.tsx	1631	jsx	No data source available for &ldquo;
+ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx	1529	jsx	Shift+
+ui/packages/plugin-chatbot/src/FloatingChatbotPanel.tsx	143	attr:aria-label	Exit fullscreen
+ui/packages/plugin-chatbot/src/FloatingChatbotPanel.tsx	143	attr:aria-label	Fullscreen
+ui/packages/plugin-chatbot/src/FloatingChatbotPanel.tsx	157	attr:aria-label	Close chat
+ui/packages/plugin-chatbot/src/chat/liveness.tsx	100	jsx	Assistant is responding
+ui/packages/plugin-chatbot/src/chat/liveness.tsx	264	attr:title	Receiving from server · ${} elapsed
+ui/packages/plugin-chatbot/src/chat/toolSummary.tsx	568	jsx	Result
+ui/packages/plugin-chatbot/src/elements/loader.tsx	22	jsx	Loader
+ui/packages/plugin-chatbot/src/elements/message.tsx	269	attr:aria-label	Previous branch
+ui/packages/plugin-chatbot/src/elements/message.tsx	293	attr:aria-label	Next branch
+ui/packages/plugin-chatbot/src/elements/message.tsx	619	attr:aria-label	Remove attachment
+ui/packages/plugin-chatbot/src/elements/message.tsx	629	jsx	Remove
+ui/packages/plugin-chatbot/src/elements/message.tsx	647	attr:aria-label	Remove attachment
+ui/packages/plugin-chatbot/src/elements/message.tsx	657	jsx	Remove
+ui/packages/plugin-chatbot/src/elements/prompt-input.tsx	365	jsx	Remove
+ui/packages/plugin-chatbot/src/elements/prompt-input.tsx	1127	attr:aria-label	Submit
+ui/packages/plugin-chatbot/src/elements/reasoning.tsx	127	jsx	Thinking...
+ui/packages/plugin-chatbot/src/elements/reasoning.tsx	130	jsx	Thought for a few seconds
+ui/packages/plugin-chatbot/src/elements/reasoning.tsx	132	jsx	Thought for
+ui/packages/plugin-chatbot/src/elements/sources.tsx	43	jsx	Used
+ui/packages/plugin-chatbot/src/elements/tool.tsx	137	jsx	Parameters
+ui/packages/plugin-chatbot/src/elements/tool.tsx	173	jsxexpr	Error
+ui/packages/plugin-chatbot/src/elements/tool.tsx	173	jsxexpr	Result
+ui/packages/plugin-chatbot/src/index.tsx	98	jsx	No messages yet. Start a conversation!
+ui/packages/plugin-dashboard/demo/starvation-7696.tsx	219	jsx	Dashboard chart — 职责登记 / duly_duty_register
+ui/packages/plugin-dashboard/demo/starvation-7696.tsx	227	jsx	Neighbouring list view — the `form` cell of a `recurring` row
+ui/packages/plugin-dashboard/src/DashboardGridLayout.tsx	556	jsxexpr	Dashboard
+ui/packages/plugin-dashboard/src/DashboardGridLayout.tsx	563	jsx	Save Layout
+ui/packages/plugin-dashboard/src/DashboardGridLayout.tsx	567	jsx	Reset
+ui/packages/plugin-dashboard/src/DashboardGridLayout.tsx	570	jsx	Cancel
+ui/packages/plugin-dashboard/src/DashboardGridLayout.tsx	589	jsx	Edit Layout
+ui/packages/plugin-dashboard/src/DashboardWithConfig.tsx	236	jsx	Settings
+ui/packages/plugin-dashboard/src/MetricCard.tsx	117	jsx	Loading…
+ui/packages/plugin-dashboard/src/MetricWidget.tsx	451	jsx	Loading…
+ui/packages/plugin-dashboard/src/MetricWidget.tsx	514	jsx	Loading…
+ui/packages/plugin-dashboard/src/ObjectPivotTable.tsx	382	jsx	No data source available for &ldquo;
+ui/packages/plugin-dashboard/src/PivotTable.tsx	323	jsx	Unsupported aggregation &ldquo;
+ui/packages/plugin-dashboard/src/PivotTable.tsx	371	attr:aria-label	Drill into ${}: ${}
+ui/packages/plugin-dashboard/src/PivotTable.tsx	395	attr:aria-label	Drill into ${}: ${}
+ui/packages/plugin-dashboard/src/PivotTable.tsx	414	attr:aria-label	Drill into ${}=${}, ${}=${}
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	402	attr:placeholder	My Application
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	692	attr:aria-label	Move up
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	701	attr:aria-label	Move down
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	710	attr:aria-label	Remove
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	806	attr:alt	App logo
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	811	jsx	Logo
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	829	attr:alt	Favicon
+ui/packages/plugin-designer/src/AppCreationWizard.tsx	832	jsx	Favicon
+ui/packages/plugin-designer/src/BrandingEditor.tsx	539	attr:alt	Logo
+ui/packages/plugin-designer/src/BrandingEditor.tsx	544	jsx	Logo
+ui/packages/plugin-designer/src/BrandingEditor.tsx	585	attr:alt	Favicon
+ui/packages/plugin-designer/src/BrandingEditor.tsx	588	jsx	Favicon
+ui/packages/plugin-designer/src/BrandingEditor.tsx	623	attr:alt	Logo
+ui/packages/plugin-designer/src/DashboardEditor.tsx	345	jsxexpr	Widget ${}
+ui/packages/plugin-designer/src/DashboardEditor.tsx	356	attr:aria-label	Move up
+ui/packages/plugin-designer/src/DashboardEditor.tsx	365	attr:aria-label	Move down
+ui/packages/plugin-designer/src/DashboardEditor.tsx	373	attr:aria-label	Remove widget
+ui/packages/plugin-designer/src/DashboardEditor.tsx	544	attr:aria-label	Close
+ui/packages/plugin-designer/src/DashboardEditor.tsx	565	jsx	Title
+ui/packages/plugin-designer/src/DashboardEditor.tsx	583	jsx	Type
+ui/packages/plugin-designer/src/DashboardEditor.tsx	624	jsx	Color Variant
+ui/packages/plugin-designer/src/DashboardEditor.tsx	720	jsxexpr	Untitled
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	692	attr:aria-label	Designer toolbar
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	694	jsx	Data Model Designer
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	701	attr:aria-label	Undo
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	702	attr:title	Undo (Ctrl+Z)
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	710	attr:aria-label	Redo
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	711	attr:title	Redo (Ctrl+Y)
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	722	attr:aria-label	Zoom Out
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	723	attr:title	Zoom Out
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	731	attr:aria-label	Zoom In
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	732	attr:title	Zoom In
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	739	attr:aria-label	Reset Zoom
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	740	attr:title	Reset Zoom
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	753	attr:aria-label	Copy
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	754	attr:title	Copy (Ctrl+C)
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	762	attr:aria-label	Paste
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	763	attr:title	Paste (Ctrl+V)
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	775	attr:aria-label	Auto Layout
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	776	attr:title	Auto Layout
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	779	jsx	Auto Layout
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	795	attr:aria-label	Add Entity
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	798	jsx	Add Entity
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	801	attr:aria-label	Add Relationship
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	802	attr:title	Add Relationship (coming soon)
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	805	jsx	Add Relationship
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	814	attr:aria-label	Canvas
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	886	jsx	No entities in the model. Click &apos;Add Entity&apos; to create your first entity.
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	936	attr:title	Double-click to edit label
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	948	attr:aria-label	Delete ${}
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	990	attr:title	Click to edit field name
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	998	attr:title	Unique
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	1044	attr:aria-label	Add field to ${}
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	1047	jsx	Add Field
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	1079	jsx	Properties
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	1084	attr:title	Properties
+ui/packages/plugin-designer/src/DataModelDesigner.tsx	1100	jsx	Minimap
+ui/packages/plugin-designer/src/EditorModeToggle.tsx	65	attr:aria-label	Editor mode
+ui/packages/plugin-designer/src/MetadataFieldsPage.tsx	1001	jsx	Loading fields…
+ui/packages/plugin-designer/src/MetadataFieldsPage.tsx	1030	jsxexpr	Carried through unchanged (${})
+ui/packages/plugin-designer/src/MetadataFieldsPage.tsx	1033	jsx	These fields are stored with a type this designer cannot author, so it shows them rather than editing them. They are saved back ex
+ui/packages/plugin-designer/src/MetadataObjectsPage.tsx	344	jsx	Loading objects…
+ui/packages/plugin-designer/src/PageDesigner.tsx	468	attr:aria-label	Hidden
+ui/packages/plugin-designer/src/PageDesigner.tsx	469	attr:aria-label	Locked
+ui/packages/plugin-designer/src/PageDesigner.tsx	477	attr:aria-label	Delete ${}
+ui/packages/plugin-designer/src/PageDesigner.tsx	508	attr:aria-label	Component palette
+ui/packages/plugin-designer/src/PageDesigner.tsx	512	jsx	Components
+ui/packages/plugin-designer/src/PageDesigner.tsx	564	attr:aria-label	Designer toolbar
+ui/packages/plugin-designer/src/PageDesigner.tsx	570	attr:title	Collapse palette
+ui/packages/plugin-designer/src/PageDesigner.tsx	570	attr:title	Expand palette
+ui/packages/plugin-designer/src/PageDesigner.tsx	571	attr:aria-label	Collapse palette
+ui/packages/plugin-designer/src/PageDesigner.tsx	571	attr:aria-label	Expand palette
+ui/packages/plugin-designer/src/PageDesigner.tsx	584	attr:title	Undo (Ctrl+Z)
+ui/packages/plugin-designer/src/PageDesigner.tsx	585	attr:aria-label	Undo
+ui/packages/plugin-designer/src/PageDesigner.tsx	593	attr:title	Redo (Ctrl+Shift+Z)
+ui/packages/plugin-designer/src/PageDesigner.tsx	594	attr:aria-label	Redo
+ui/packages/plugin-designer/src/PageDesigner.tsx	609	attr:title	Copy (Ctrl+C)
+ui/packages/plugin-designer/src/PageDesigner.tsx	610	attr:aria-label	Copy
+ui/packages/plugin-designer/src/PageDesigner.tsx	618	attr:title	Paste (Ctrl+V)
+ui/packages/plugin-designer/src/PageDesigner.tsx	619	attr:aria-label	Paste
+ui/packages/plugin-designer/src/PageDesigner.tsx	633	attr:title	Delete selected
+ui/packages/plugin-designer/src/PageDesigner.tsx	634	attr:aria-label	Delete selected
+ui/packages/plugin-designer/src/PageDesigner.tsx	642	attr:title	Preview
+ui/packages/plugin-designer/src/PageDesigner.tsx	642	attr:aria-label	Preview
+ui/packages/plugin-designer/src/PageDesigner.tsx	649	attr:title	Toggle minimap
+ui/packages/plugin-designer/src/PageDesigner.tsx	650	attr:aria-label	Toggle minimap
+ui/packages/plugin-designer/src/PageDesigner.tsx	662	attr:aria-label	Zoom out
+ui/packages/plugin-designer/src/PageDesigner.tsx	672	attr:aria-label	Zoom in
+ui/packages/plugin-designer/src/PageDesigner.tsx	679	attr:aria-label	Reset zoom
+ui/packages/plugin-designer/src/PageDesigner.tsx	690	attr:title	Collapse panel
+ui/packages/plugin-designer/src/PageDesigner.tsx	690	attr:title	Expand panel
+ui/packages/plugin-designer/src/PageDesigner.tsx	691	attr:aria-label	Collapse panel
+ui/packages/plugin-designer/src/PageDesigner.tsx	691	attr:aria-label	Expand panel
+ui/packages/plugin-designer/src/PageDesigner.tsx	703	attr:aria-label	Design canvas
+ui/packages/plugin-designer/src/PageDesigner.tsx	751	attr:aria-label	Component tree
+ui/packages/plugin-designer/src/PageDesigner.tsx	757	jsx	Component Tree
+ui/packages/plugin-designer/src/PageDesigner.tsx	762	jsx	No components added yet. Click a component in the palette to add it to the canvas.
+ui/packages/plugin-designer/src/PageDesigner.tsx	780	attr:aria-label	Hidden
+ui/packages/plugin-designer/src/PageDesigner.tsx	782	attr:aria-label	Locked
+ui/packages/plugin-designer/src/PageDesigner.tsx	793	attr:title	Properties – ${}
+ui/packages/plugin-designer/src/PageDesigner.tsx	801	jsx	Properties
+ui/packages/plugin-designer/src/PageDesigner.tsx	803	jsx	Type:
+ui/packages/plugin-designer/src/PageDesigner.tsx	806	jsx	Position:
+ui/packages/plugin-designer/src/PageDesigner.tsx	810	jsx	Size:
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	652	attr:aria-label	Process toolbar
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	654	attr:aria-label	Process name
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	658	attr:aria-label	Process version
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	674	attr:title	Undo (Ctrl+Z)
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	675	attr:aria-label	Undo
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	683	attr:title	Redo (Ctrl+Y)
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	684	attr:aria-label	Redo
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	696	attr:title	Copy (Ctrl+C)
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	697	attr:aria-label	Copy
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	705	attr:title	Paste (Ctrl+V)
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	706	attr:aria-label	Paste
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	720	attr:title	Connect nodes
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	721	attr:aria-label	Connect nodes
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	724	jsx	Connect
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	731	attr:title	Auto layout
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	732	attr:aria-label	Auto layout
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	734	jsx	Layout
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	743	attr:title	Zoom in
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	744	attr:aria-label	Zoom in
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	748	attr:aria-label	Zoom level
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	754	attr:title	Zoom out
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	755	attr:aria-label	Zoom out
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	762	attr:title	Reset zoom
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	763	attr:aria-label	Reset zoom
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	774	attr:title	Add Start Event
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	775	attr:aria-label	Add Start Event
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	777	jsx	Start
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	782	attr:title	Add User Task
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	783	attr:aria-label	Add User Task
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	785	jsx	Task
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	790	attr:title	Add Gateway
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	791	attr:aria-label	Add Gateway
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	793	jsx	Gateway
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	798	attr:title	Add End Event
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	799	attr:aria-label	Add End Event
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	801	jsx	End
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	810	attr:title	Hide properties
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	810	attr:title	Show properties
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	811	attr:aria-label	Hide property panel
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	811	attr:aria-label	Show property panel
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	827	attr:aria-label	Process canvas
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	967	jsx	No nodes in the process. Use the toolbar buttons to add start events, tasks, gateways, and end events.
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1029	attr:title	Input port
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1039	attr:title	Output port
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1054	attr:title	Port
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1064	attr:title	Port
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1081	attr:aria-label	Delete node
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1104	attr:aria-label	Property panel
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1106	attr:title	Properties: ${}
+ui/packages/plugin-designer/src/ProcessDesigner.tsx	1106	attr:title	Properties
+ui/packages/plugin-designer/src/components/PropertyEditor.tsx	172	jsx	Select an element to edit its properties
+ui/packages/plugin-designer/src/components/PropertyEditor.tsx	212	jsxexpr	Yes
+ui/packages/plugin-designer/src/pages/CreateAppPage.tsx	90	toast	Application "${}" created successfully
+ui/packages/plugin-designer/src/pages/CreateAppPage.tsx	113	toast	Draft saved
+ui/packages/plugin-designer/src/pages/DashboardDesignPage.tsx	94	toast	Dashboard saved
+ui/packages/plugin-designer/src/pages/DashboardDesignPage.tsx	111	toast	Dashboard schema exported
+ui/packages/plugin-designer/src/pages/DashboardDesignPage.tsx	118	toast	Dashboard schema imported
+ui/packages/plugin-designer/src/pages/DashboardDesignPage.tsx	127	jsx	Dashboard &quot;
+ui/packages/plugin-designer/src/pages/DashboardDesignPage.tsx	155	jsx	Edit Dashboard:
+ui/packages/plugin-designer/src/pages/EditAppPage.tsx	174	toast	Application "${}" updated successfully
+ui/packages/plugin-designer/src/pages/EditAppPage.tsx	195	toast	Draft saved
+ui/packages/plugin-designer/src/pages/EditAppPage.tsx	209	jsx	Application &quot;
+ui/packages/plugin-designer/src/pages/EditAppPage.tsx	218	jsx	Application &quot;
+ui/packages/plugin-detail/src/HistoryTimeline.tsx	248	jsxexpr	No history yet
+ui/packages/plugin-detail/src/ThreadedReplies.tsx	203	attr:aria-label	Send reply
+ui/packages/plugin-detail/src/renderers/record-details.tsx	479	jsx	Insufficient permissions to view details.
+ui/packages/plugin-detail/src/renderers/record-highlights.tsx	176	jsx	Insufficient permissions to view highlights.
+ui/packages/plugin-detail/src/renderers/record-quick-actions.tsx	329	jsx	Insufficient permissions to view quick actions.
+ui/packages/plugin-detail/src/renderers/record-quick-actions.tsx	417	attr:label	Action ${}
+ui/packages/plugin-detail/src/renderers/record-related-list.tsx	531	jsx	Insufficient permissions to view related list.
+ui/packages/plugin-form/src/EmbeddableForm.tsx	483	jsxexpr	Thank You!
+ui/packages/plugin-form/src/EmbeddableForm.tsx	486	jsxexpr	Your submission has been received successfully.
+ui/packages/plugin-form/src/EmbeddableForm.tsx	490	jsxexpr	Submit Another Response
+ui/packages/plugin-form/src/EmbeddableForm.tsx	586	jsx	Do not fill this field
+ui/packages/plugin-form/src/EmbeddableForm.tsx	617	jsxexpr	I agree to the privacy policy.
+ui/packages/plugin-form/src/EmbeddableForm.tsx	630	jsxexpr	Privacy policy
+ui/packages/plugin-form/src/EmbeddableForm.tsx	651	jsxexpr	Submitting…
+ui/packages/plugin-form/src/EmbeddableForm.tsx	662	jsxexpr	Your information is transmitted securely and only used to respond to your request.
+ui/packages/plugin-form/src/EmbeddableForm.tsx	674	jsxexpr	Privacy policy
+ui/packages/plugin-form/src/EmbeddableForm.tsx	677	jsxexpr	Powered by ObjectStack
+ui/packages/plugin-form/src/FormAnalytics.tsx	95	jsxexpr	Form Analytics
+ui/packages/plugin-form/src/FormAnalytics.tsx	98	jsx	Form ID:
+ui/packages/plugin-form/src/FormAnalytics.tsx	107	jsx	Total Submissions
+ui/packages/plugin-form/src/FormAnalytics.tsx	117	jsx	Fill Rate
+ui/packages/plugin-form/src/FormAnalytics.tsx	135	jsx	Avg. Completion Time
+ui/packages/plugin-form/src/FormAnalytics.tsx	150	jsx	Daily Submissions
+ui/packages/plugin-form/src/FormAnalytics.tsx	177	jsx	Field Completion Rates
+ui/packages/plugin-form/src/FormAnalytics.tsx	180	jsx	Percentage of users who completed each field
+ui/packages/plugin-gantt/demo/main.tsx	393	jsx	Gantt demo · 快速筛选
+ui/packages/plugin-gantt/demo/main.tsx	544	jsx	Gantt demo
+ui/packages/plugin-gantt/demo/main.tsx	571	jsx	English
+ui/packages/plugin-gantt/src/ObjectGantt.tsx	2412	jsx	Loading Gantt chart...
+ui/packages/plugin-gantt/src/ObjectGantt.tsx	2444	jsx	Error:
+ui/packages/plugin-gantt/src/ObjectGantt.tsx	2457	jsx	Invalid gantt configuration — the `gantt` block does not match the spec, so the chart is not drawn. Fix:
+ui/packages/plugin-gantt/src/ObjectGantt.tsx	2470	jsx	Gantt configuration required. Please specify startDateField, endDateField, and titleField in the view's gantt block.
+ui/packages/plugin-grid/demo/bulk-actions.tsx	287	jsx	Object-declared bulk actions — objectui#3002
+ui/packages/plugin-grid/demo/bulk-actions.tsx	290	jsx	Select rows → the bar shows
+ui/packages/plugin-grid/demo/bulk-actions.tsx	290	jsx	Mark Done
+ui/packages/plugin-grid/demo/bulk-actions.tsx	290	jsx	Recalculate Estimate
+ui/packages/plugin-grid/demo/bulk-actions.tsx	292	jsx	Export Zip
+ui/packages/plugin-grid/demo/bulk-actions.tsx	314	jsx	Action requests:
+ui/packages/plugin-grid/demo/main.tsx	79	jsx	Import Wizard — demo
+ui/packages/plugin-grid/demo/main.tsx	81	jsx	Excel parsing · column type inference · paste-to-import
+ui/packages/plugin-grid/demo/main.tsx	85	jsx	Click
+ui/packages/plugin-grid/demo/main.tsx	85	jsx	Open import
+ui/packages/plugin-grid/demo/main.tsx	86	jsx	Drag in
+ui/packages/plugin-grid/demo/main.tsx	87	jsx	Ctrl/⌘+V
+ui/packages/plugin-grid/demo/main.tsx	88	jsx	On the
+ui/packages/plugin-grid/demo/main.tsx	88	jsx	Mapping
+ui/packages/plugin-grid/demo/main.tsx	117	jsx	Open import
+ui/packages/plugin-grid/demo/main.tsx	129	jsx	Done.
+ui/packages/plugin-grid/demo/main.tsx	129	jsx	Imported
+ui/packages/plugin-grid/src/FormulaBar.tsx	135	attr:aria-label	Confirm
+ui/packages/plugin-grid/src/FormulaBar.tsx	143	attr:aria-label	Cancel
+ui/packages/plugin-grid/src/InlineEditing.tsx	177	attr:aria-label	Edit value: ${}
+ui/packages/plugin-grid/src/InlineEditing.tsx	181	jsxexpr	Click to edit
+ui/packages/plugin-grid/src/InlineEditing.tsx	242	attr:aria-label	Save
+ui/packages/plugin-grid/src/InlineEditing.tsx	255	attr:aria-label	Cancel
+ui/packages/plugin-grid/src/ObjectGrid.tsx	5244	attr:title	Row height: ${}
+ui/packages/plugin-grid/src/VirtualGrid.tsx	186	jsx	Showing
+ui/packages/plugin-kanban/src/CardTemplates.tsx	69	attr:aria-label	Add card to ${}
+ui/packages/plugin-kanban/src/CardTemplates.tsx	72	jsx	Add Card
+ui/packages/plugin-kanban/src/CardTemplates.tsx	80	attr:aria-label	Card templates
+ui/packages/plugin-kanban/src/CardTemplates.tsx	94	jsx	Custom
+ui/packages/plugin-kanban/src/InlineQuickAdd.tsx	89	attr:aria-label	Quick add card
+ui/packages/plugin-kanban/src/InlineQuickAdd.tsx	110	jsx	Save
+ui/packages/plugin-kanban/src/InlineQuickAdd.tsx	120	jsx	Cancel
+ui/packages/plugin-kanban/src/InlineQuickAdd.tsx	232	attr:placeholder	Enter ${}...
+ui/packages/plugin-kanban/src/InlineQuickAdd.tsx	246	attr:placeholder	Enter ${}...
+ui/packages/plugin-kanban/src/KanbanImpl.tsx	1358	jsx	Full
+ui/packages/plugin-kanban/src/KanbanImpl.tsx	2176	attr:aria-label	Kanban board with swimlanes
+ui/packages/plugin-kanban/src/KanbanImpl.tsx	2393	attr:aria-label	Kanban board
+ui/packages/plugin-kanban/src/ObjectKanban.tsx	2787	jsx	Error loading kanban data:
+ui/packages/plugin-list/src/ListView.tsx	9527	attr:aria-label	Bulk actions
+ui/packages/plugin-list/src/ListView.tsx	9595	jsx	Clear
+ui/packages/plugin-list/src/ListViewBlock.tsx	392	jsx	Insufficient permissions to view list.
+ui/packages/plugin-list/src/ObjectGallery.tsx	782	jsx	Loading Gallery...
+ui/packages/plugin-list/src/ObjectGallery.tsx	1042	attr:title	Gallery Item
+ui/packages/plugin-list/src/UserFilters.tsx	1104	jsx	No filter fields
+ui/packages/plugin-list/src/UserFilters.tsx	1350	attr:title	Remove tab
+ui/packages/plugin-list/src/UserFilters.tsx	1351	attr:aria-label	Remove tab ${}
+ui/packages/plugin-list/src/UserFilters.tsx	1376	attr:title	Add filter tab
+ui/packages/plugin-list/src/UserFilters.tsx	1383	jsx	Name this tab. It keeps the filters applied right now, and lives in this session only.
+ui/packages/plugin-list/src/UserFilters.tsx	1395	attr:placeholder	Tab name
+ui/packages/plugin-list/src/UserFilters.tsx	1407	jsx	Add tab
+ui/packages/plugin-map/src/ObjectMap.tsx	1397	jsx	Map configuration required — declare
+ui/packages/plugin-map/src/ObjectMap.tsx	1410	jsx	Loading map...
+ui/packages/plugin-map/src/ObjectMap.tsx	1448	jsx	Error:
+ui/packages/plugin-map/src/ObjectMap.tsx	1502	attr:placeholder	Search locations…
+ui/packages/plugin-map/src/ObjectMap.tsx	1584	attr:aria-label	Show my location
+ui/packages/plugin-map/src/ObjectMap.tsx	1594	attr:aria-label	Your location
+ui/packages/plugin-map/src/ObjectMap.tsx	1665	jsx	Edit
+ui/packages/plugin-map/src/ObjectMap.tsx	1668	jsx	Delete
+ui/packages/plugin-map/src/ObjectMap.tsx	1682	attr:aria-label	Location details
+ui/packages/plugin-map/src/ObjectMap.tsx	1697	attr:aria-label	Close details
+ui/packages/plugin-map/src/ObjectMap.tsx	1708	jsx	Edit
+ui/packages/plugin-map/src/ObjectMap.tsx	1714	jsx	Delete
+ui/packages/plugin-map/src/ObjectMap.tsx	1731	attr:title	Location Details
+ui/packages/plugin-report/src/DatasetReportRenderer.tsx	1111	jsx	This report binds the “
+ui/packages/plugin-report/src/DatasetReportRenderer.tsx	1158	jsx	Running report…
+ui/packages/plugin-report/src/DatasetReportRenderer.tsx	1166	jsx	The dataset returned no rows for this report’s scope.
+ui/packages/plugin-report/src/DatasetReportRenderer.tsx	1925	jsx	Chart type &ldquo;
+ui/packages/plugin-report/src/DatasetReportRenderer.tsx	1936	jsx	Loading chart…
+ui/packages/plugin-report/src/LegacyReportRenderer.tsx	51	jsx	Unknown component type:
+ui/packages/plugin-report/src/ReportViewer.tsx	222	jsx	No report to display
+ui/packages/plugin-report/src/ReportViewer.tsx	247	jsx	Refresh
+ui/packages/plugin-report/src/ReportViewer.tsx	255	attr:aria-label	Print: ${}
+ui/packages/plugin-report/src/ReportViewer.tsx	259	jsx	Print
+ui/packages/plugin-report/src/ReportViewer.tsx	278	jsx	Excel
+ui/packages/plugin-timeline/src/ObjectTimeline.tsx	1065	jsx	Error loading timeline:
+ui/packages/plugin-timeline/src/ObjectTimeline.tsx	1079	jsx	Loading timeline…
+ui/packages/plugin-timeline/src/ObjectTimeline.tsx	1108	jsxexpr	Refreshing…
+ui/packages/plugin-timeline/src/ObjectTimeline.tsx	1108	jsxexpr	Pull to refresh
+ui/packages/plugin-timeline/src/ObjectTimeline.tsx	1114	attr:title	Timeline Item
+ui/packages/plugin-tree/src/ObjectTree.tsx	1431	attr:aria-label	Collapse
+ui/packages/plugin-tree/src/ObjectTree.tsx	1431	attr:aria-label	Expand
+ui/packages/plugin-view/src/FilterUI.tsx	315	jsx	Enabled
+ui/packages/plugin-view/src/FilterUI.tsx	345	jsx	Clear
+ui/packages/plugin-view/src/FilterUI.tsx	350	jsx	Apply
+ui/packages/plugin-view/src/FilterUI.tsx	367	jsx	Filters
+ui/packages/plugin-view/src/FilterUI.tsx	388	jsx	Filters
+ui/packages/plugin-view/src/FilterUI.tsx	398	jsx	Filters
+ui/packages/plugin-view/src/FilterUI.tsx	399	jsx	Refine the data with advanced filters.
+ui/packages/plugin-view/src/FilterUI.tsx	414	jsx	Clear filters
+ui/packages/plugin-view/src/ObjectView.tsx	3334	jsx	SchemaRenderer not available. Install @object-ui/react to render
+ui/packages/plugin-view/src/SharedViewLink.tsx	146	jsx	Share
+ui/packages/plugin-view/src/SharedViewLink.tsx	152	jsx	Share View
+ui/packages/plugin-view/src/SharedViewLink.tsx	154	jsx	Read-only
+ui/packages/plugin-view/src/SharedViewLink.tsx	158	jsx	Generate a public link to share this view. Recipients can view data without logging in.
+ui/packages/plugin-view/src/SharedViewLink.tsx	168	jsx	Password protection (optional)
+ui/packages/plugin-view/src/SharedViewLink.tsx	174	attr:placeholder	Enter password...
+ui/packages/plugin-view/src/SharedViewLink.tsx	183	jsx	Expires after (optional)
+ui/packages/plugin-view/src/SharedViewLink.tsx	190	jsx	Generate Link
+ui/packages/plugin-view/src/SharedViewLink.tsx	221	jsx	Password protected
+ui/packages/plugin-view/src/SharedViewLink.tsx	227	jsx	Expires in
+ui/packages/plugin-view/src/SortUI.tsx	188	attr:placeholder	Select field
+ui/packages/plugin-view/src/SortUI.tsx	210	jsx	Ascending
+ui/packages/plugin-view/src/SortUI.tsx	211	jsx	Descending
+ui/packages/plugin-view/src/ViewSwitcher.tsx	336	attr:placeholder	Select view
+ui/packages/plugin-view/src/ViewTabBar.tsx	1131	jsx	Unsaved changes
+ui/packages/plugin-view/src/ViewTabBar.tsx	1140	jsx	Save as View
+ui/packages/plugin-view/src/ViewTabBar.tsx	1151	jsx	Reset
+ui/packages/react/src/SchemaRenderer.tsx	1011	jsx	Component
+ui/packages/react/src/SchemaRenderer.tsx	1016	jsx	Error code:
+ui/packages/react/src/SchemaRenderer.tsx	1030	jsx	Refresh
+ui/packages/react/src/SchemaRenderer.tsx	1037	jsx	Retry
+ui/packages/react/src/SchemaRenderer.tsx	2397	jsx	Loading
+ui/packages/react/src/UnknownComponentPanel.tsx	79	jsx	Unknown component type:
+ui/packages/react/src/UnknownComponentPanel.tsx	89	jsx	Failed to load plugin:
+ui/packages/runner/src/App.tsx	162	jsx	Loading App...
+ui/packages/runner/src/App.tsx	175	jsx	Loading Page...
+ui/packages/runner/src/App.tsx	183	jsxexpr	Page not found
+ui/packages/runner/src/App.tsx	185	jsx	Go Home
+ui/packages/runner/src/LayoutRenderer.tsx	178	jsxexpr	Object UI
+ui/packages/runner/src/LayoutRenderer.tsx	213	attr:placeholder	Search...
+ui/packages/runner/src/LayoutRenderer.tsx	223	attr:title	Switch to ${} mode
+ui/packages/runner/src/lib/mockDataSource.ts	37	toast	Success! Created record in "${}": ${}
+ui/apps/console/src/components/MetadataHmrReloader.tsx	88	toast	Metadata changed (${}) — reloading…
+ui/apps/console/src/dev/DevLists.tsx	43	jsx	Dev · element:definition-list
+ui/apps/console/src/dev/DevLists.tsx	49	jsx	Dev · element:repeater (showcase_category)
+ui/apps/console/src/dev/DevLookup.tsx	21	jsx	Dev · Line-item grid with a lookup cell
+ui/apps/console/src/dev/DevLookup.tsx	23	jsx	The
+ui/apps/console/src/dev/DevLookup.tsx	23	jsx	Account
+ui/apps/console/src/dev/DevMasterDetail.tsx	52	jsx	Dev · Master-Detail Form (ADR-0001)
+ui/apps/console/src/dev/DevModal.tsx	27	jsx	Dev · Action modal transport
+ui/apps/console/src/dev/DevModal.tsx	29	jsx	One
+ui/apps/console/src/dev/DevModal.tsx	33	jsx	Center
+ui/apps/console/src/dev/DevModal.tsx	36	jsx	Side drawer
+ui/apps/console/src/dev/DevModal.tsx	39	jsx	Bottom sheet
+ui/apps/console/src/dev/DevModal.tsx	42	jsx	Fullscreen
+ui/apps/console/src/dev/DevRowActions.tsx	67	jsx	Dev · Row-action overflow (default)
+ui/apps/console/src/dev/DevRowActions.tsx	69	jsx	Two
+ui/apps/console/src/dev/DevRowActions.tsx	69	jsx	Open
+ui/apps/console/src/dev/DevRowActions.tsx	70	jsx	Upgrade Plan
+ui/apps/console/src/dev/DevRowActions.tsx	78	jsx	Dev · Row-action overflow (maxInlineRowActions: 2)
+ui/apps/console/src/dev/DevRowActions.tsx	80	jsx	Same data, author opts into two inline primaries — both
+ui/apps/console/src/dev/DevRowActions.tsx	80	jsx	Open
+ui/apps/console/src/dev/DevRowActions.tsx	81	jsx	Upgrade Plan
+ui/apps/console/src/dev/DevRowActions.tsx	88	jsx	Dev · Row-action sticky-right (narrow / horizontal scroll)
+ui/apps/console/src/dev/DevRowActions.tsx	90	jsx	A deliberately narrow container so the table scrolls horizontally. The
+ui/apps/console/src/dev/PerformanceDashboard.tsx	53	jsx	Memory
+ui/apps/console/src/dev/PerformanceDashboard.tsx	54	jsx	Not available
+ui/apps/console/src/dev/PerformanceDashboard.tsx	64	jsx	Memory
+ui/apps/console/src/dev/PerformanceDashboard.tsx	85	jsx	Budget Violations
+ui/apps/console/src/dev/PerformanceDashboard.tsx	135	attr:title	Performance Dashboard (Ctrl+Shift+P)
+ui/apps/console/src/dev/PerformanceDashboard.tsx	158	jsx	Performance Dashboard
+ui/apps/console/src/dev/PerformanceDashboard.tsx	169	attr:title	Expand
+ui/apps/console/src/dev/PerformanceDashboard.tsx	169	attr:title	Collapse
+ui/apps/console/src/dev/PerformanceDashboard.tsx	176	attr:title	Close (Ctrl+Shift+P)
+ui/apps/console/src/dev/PerformanceDashboard.tsx	194	attr:label	Renders
+ui/apps/console/src/dev/PerformanceDashboard.tsx	196	attr:label	Last Render
+ui/apps/console/src/inbox-arrival-preview.tsx	171	jsx	Inbox arrival fixture (objectui#7011)
+ui/apps/console/src/inbox-arrival-preview.tsx	173	jsx	Drives the real arrival notifier with a scripted feed. The transport is deliberately absent — this page is about what the presenta
+ui/apps/console/src/inbox-arrival-preview.tsx	185	jsx	First read: 3 historical unread
+ui/apps/console/src/inbox-arrival-preview.tsx	193	jsx	One new message
+ui/apps/console/src/inbox-arrival-preview.tsx	206	jsx	Three new messages in one cycle
+ui/apps/console/src/inbox-arrival-preview.tsx	214	jsx	Reset session
+ui/apps/console/src/inbox-arrival-preview.tsx	220	jsx	Preferences (as they appear in the account menu)
+ui/apps/console/src/inbox-arrival-preview.tsx	226	jsx	Feed status
+ui/apps/console/src/inbox-arrival-preview.tsx	228	jsx	Rows
+ui/apps/console/src/inbox-arrival-preview.tsx	230	jsx	Activity log
+ui/apps/console/src/pages/AppDocsIndex.tsx	58	jsx	This app does not ship any documentation yet.
+ui/apps/console/src/pages/AppDocsIndex.tsx	60	jsx	Browse all documentation
+ui/apps/console/src/pages/BookPage.tsx	31	jsx	You do not have access to this documentation
+ui/apps/console/src/pages/BookPage.tsx	77	jsx	This book has no documents yet.
+ui/apps/console/src/pages/BookPage.tsx	82	jsx	Book not found
+ui/apps/console/src/pages/BookPage.tsx	84	jsx	No book named
+ui/apps/console/src/pages/DocPage.tsx	345	jsx	Documentation not found
+ui/apps/console/src/pages/DocPage.tsx	347	jsx	No document named
+ui/apps/console/src/pages/DocPage.tsx	412	jsx	Failed to load documentation
+ui/apps/console/src/pages/DocsSlug.tsx	162	jsx	Documentation not found
+ui/apps/console/src/pages/DocsSlug.tsx	164	jsx	No book or document named
+ui/apps/console/src/pages/SharedRecordPage.tsx	306	jsx	Read-only · Shared via ObjectStack
+ui/apps/console/src/pages/SharedRecordPage.tsx	335	jsx	Powered by ObjectStack
+ui/apps/console/src/pages/developer/AgentConnectSection.tsx	252	jsx	OS_MCP_SERVER_ENABLED=true
+ui/apps/console/src/pages/developer/AgentConnectSection.tsx	365	jsx	SKILL.md
+ui/apps/console/src/pages/developer/FlowRunsPage.tsx	475	attr:placeholder	JSON ${}
+ui/apps/console/src/pages/system/ProfilePage.tsx	199	attr:alt	User
+ui/apps/console/src/pages/system/ProfilePage.tsx	205	jsxexpr	User
+ui/apps/console/src/preview-gallery.tsx	161	jsx	Design
+ui/apps/console/src/preview-gallery.tsx	296	jsx	RecordPickerDialog · multiple · 3 columns
+ui/apps/console/src/preview-gallery.tsx	301	jsx	Assign user
+ui/apps/console/src/preview-gallery.tsx	309	attr:title	Assign user
+ui/apps/console/src/preview-gallery.tsx	648	jsx	Callout text on the
+ui/apps/console/src/preview-gallery.tsx	658	jsx	Info
+ui/apps/console/src/preview-gallery.tsx	659	jsx	Success
+ui/apps/console/src/preview-gallery.tsx	660	jsx	Warning
+ui/apps/console/src/preview-gallery.tsx	661	jsx	Destructive
+ui/apps/console/src/preview-gallery.tsx	745	jsx	Name
+ui/apps/console/src/preview-gallery.tsx	746	jsx	Owner
+ui/apps/console/src/preview-gallery.tsx	747	jsx	Status
+ui/apps/console/src/preview-gallery.tsx	789	jsx	Metadata Designer Gallery
+ui/apps/console/src/preview-gallery.tsx	857	jsx	Loading the built-in designers…
+ui/apps/console/src/registerDeveloperComponents.tsx	54	jsx	Loading
+ui/apps/console/src/registerDeveloperComponents.tsx	62	attr:label	API console
