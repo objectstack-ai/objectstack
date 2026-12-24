@@ -13,7 +13,7 @@
  * export's (#20896 ruling A).
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -21,9 +21,11 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server';
 import { parseXlsxToRows } from './import-prepare.js';
-import { isTemplateRequired, templateInsertDefault } from './import-template.js';
+import { SysUnit } from '@objectstack/platform-objects/system';
+import { STANDARD_UNITS } from '@objectstack/spec/data';
+import { TEMPLATE_READER_CLAIMS, isTemplateRequired, templateInsertDefault } from './import-template.js';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 function makeSqliteDriver() {
   return new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -850,5 +852,107 @@ describe('without ?template=true the export is byte-identical to the pre-change 
     expect(body.toString('utf8')).toBe(PRE_CHANGE.csvDefault.text);
     expect(createHash('sha256').update(body).digest('hex')).toBe(PRE_CHANGE.csvDefault.sha256);
     expect(explain).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [#44370] Unit, currency and address columns: what the sheet says imports
+// ---------------------------------------------------------------------------
+
+const SPARE_PART = {
+  name: 'spare_part', label: 'Spare part',
+  fields: {
+    title: { name: 'title', type: 'text', label: 'Title', required: true },
+    base_unit: { name: 'base_unit', type: 'text', label: 'Base unit', unitConfig: { unitMode: 'code' } },
+    weight: {
+      name: 'weight', type: 'number', label: 'Weight',
+      unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' },
+    },
+    weight_unit: { name: 'weight_unit', type: 'text', label: 'Weight unit' },
+    price: {
+      name: 'price', type: 'currency', label: 'Price',
+      currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' },
+    },
+    currency_code: { name: 'currency_code', type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+    made_at: { name: 'made_at', type: 'address', label: 'Made at' },
+  },
+};
+
+describe('?template=true — unit, currency and address columns (#44370)', () => {
+  // A deployment whose value shapes are verified refuses a malformed address.
+  beforeEach(() => { vi.stubEnv('OS_DATA_VALUE_SHAPE_STRICT_ENABLED', '1'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  async function bootParts() {
+    const ctx = await boot();
+    ctx.engine.registry.registerObject(SPARE_PART as any);
+    ctx.engine.registry.registerObject(SysUnit as any);
+    await ctx.engine.syncSchemas();
+    await installDefaultOrganization(ctx.engine);
+    const rows = (body: Array<Record<string, unknown>>) => importRows(ctx.importRoute, 'spare_part', { format: 'json', rows: body });
+    return { ...ctx, rows };
+  }
+
+  it.each(['en', 'zh-CN'])('the example row imports with no refused row, in %s', async (locale) => {
+    const { get, importRoute, engine } = await bootParts();
+    const bytes = (await get({ template: 'true', locale }, 'spare_part')).body();
+    const wb = await readWorkbook(bytes);
+    const headers = (wb.worksheets[0].getRow(1).values as unknown[]).slice(1) as string[];
+    const fields = (wb.worksheets[1].getColumn(2).values as unknown[]).slice(5, 5 + headers.length) as string[];
+    expect(fields).toEqual(Object.keys(SPARE_PART.fields));
+    const report = await importRows(importRoute, 'spare_part', {
+      format: 'xlsx', xlsxBase64: bytes.toString('base64'), mapping: Object.fromEntries(headers.map((h, i) => [h, fields[i]])),
+    });
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    const [stored] = await engine.find('spare_part', {});
+    expect(stored).toMatchObject({ base_unit: 'H87', weight: 1, weight_unit: 'KGM', price: 1, currency_code: 'USD' });
+    expect(stored.made_at ?? null).toBeNull();
+  });
+
+  it('every code the sheet lists is stored as written; every spelling it refuses is refused', async () => {
+    const { rows } = await bootParts();
+    const mass = Object.keys(STANDARD_UNITS).filter((code) => STANDARD_UNITS[code].dimension === 'mass');
+    const { accepted, refused } = TEMPLATE_READER_CLAIMS.currency;
+    const good = await rows([
+      ...mass.map((weight_unit) => ({ title: 't', weight: 1, weight_unit })),
+      ...accepted.map((currency_code) => ({ title: 't', price: 1, currency_code })),
+    ]);
+    expect(good, JSON.stringify(good)).toMatchObject({ ok: mass.length + accepted.length, errors: 0 });
+
+    const bad = await rows([
+      { title: 'a name', base_unit: 'piece' },
+      { title: 'lower case', base_unit: 'kgm' },
+      { title: 'another dimension', weight: 1, weight_unit: 'MTR' },
+      { title: 'no unit', weight: 1 },
+      { title: 'no currency', price: 1 },
+      { title: 'one-cell address', made_at: '1 Main Street, Springfield' },
+      ...refused.map((currency_code) => ({ title: currency_code, currency_code })),
+    ]);
+    expect(bad.results.map((r: any) => [r.ok, r.field]), JSON.stringify(bad)).toEqual([
+      'base_unit', 'base_unit', 'weight_unit', 'weight_unit', 'currency_code', 'made_at', ...refused.map(() => 'currency_code'),
+    ].map((field) => [false, field]));
+  });
+
+  it('the code of an organization\'s own unit is accepted, as the sheet says', async () => {
+    const { rows, engine } = await bootParts();
+    await engine.getDriverForObject('sys_unit')!.create('sys_unit', {
+      id: 'u1', organization_id: DEFAULT_ORGANIZATION_ID, code: 'SACK_50', label: 'Sack', dimension: 'mass', ratio: 50, retired: false,
+    });
+    expect(await rows([{ title: 't', weight: 1, weight_unit: 'SACK_50' }])).toMatchObject({ ok: 1, errors: 0 });
+  });
+
+  it('an address imports in parts, through a saved mapping whose targets the sheet names', async () => {
+    const { engine, importRoute } = await bootParts();
+    const { parts } = TEMPLATE_READER_CLAIMS.address;
+    engine.registry.registerItem('mapping', {
+      name: 'spare_part_feed', targetObject: 'spare_part', sourceFormat: 'json',
+      fieldMapping: [{ source: 'Title', target: 'title' }, ...parts.map(([part]) => ({ source: part, target: `made_at.${part}` }))],
+    } as any, 'name');
+    const report = await importRows(importRoute, 'spare_part', {
+      format: 'json', mappingName: 'spare_part_feed', rows: [{ Title: 't', ...Object.fromEntries(parts) }],
+    });
+    expect(report, JSON.stringify(report)).toMatchObject({ ok: 1, errors: 0 });
+    const [stored] = await engine.find('spare_part', {});
+    expect(stored.made_at).toEqual(Object.fromEntries(parts));
   });
 });

@@ -13,8 +13,9 @@
  *   「Waking up your system」. A shorter wait draws nothing.
  * - Once the adapter gives up, that the environment cannot be reached, with
  *   Retry and the server's error code behind Details. Retry waits again and
- *   then has every view read its data again; the page is not reloaded, so
- *   what a form holds stays.
+ *   then has every view read its data again, and every reader of metadata its
+ *   metadata (objectstack#44285); the page is not reloaded, so what a form
+ *   holds stays.
  * @module
  */
 
@@ -24,6 +25,7 @@ import { Loader2, WifiOff } from 'lucide-react';
 import { notifyDataChanged, useAdapter, useOffline } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectionState, EnvironmentStartFailure } from '@object-ui/data-objectstack';
+import { emitMetadataRefresh } from '../assistant/assistantBus.js';
 import { ROUTE_SLOW_LOAD_MS } from '../skeletons/RouteSlowLoadLine.js';
 
 /** What the banner asks of the data adapter; another data source has neither member. */
@@ -51,9 +53,11 @@ export interface ConnectionBannerProps {
   state?: ConnectionState;
   /** Draw the starting environment only: the host names a lost connection elsewhere (a phone's app bar). */
   startingOnly?: boolean;
+  /** The host's bar already draws an Offline chip (Home's); a lost connection is still named here. */
+  offlineInBar?: boolean;
 }
 
-export function ConnectionBanner({ state, startingOnly = false }: ConnectionBannerProps) {
+export function ConnectionBanner({ state, startingOnly = false, offlineInBar = false }: ConnectionBannerProps) {
   const { t } = useObjectTranslation();
   const { isOnline } = useOffline();
   const adapter = useAdapter() as StartingEnvironmentSource | null;
@@ -63,7 +67,10 @@ export function ConnectionBanner({ state, startingOnly = false }: ConnectionBann
   const retry = useCallback(async () => {
     setRetrying(true);
     try {
-      if (await adapter?.retryEnvironment?.()) notifyDataChanged({ objectName: '*' });
+      if (await adapter?.retryEnvironment?.()) {
+        emitMetadataRefresh();
+        notifyDataChanged({ objectName: '*' });
+      }
     } finally {
       setRetrying(false);
     }
@@ -74,7 +81,7 @@ export function ConnectionBanner({ state, startingOnly = false }: ConnectionBann
   let tone: 'warn' | 'error' = 'warn';
   let busy = false;
   if (!isOnline) {
-    label = startingOnly ? undefined : t('topbar.offline', { defaultValue: 'Offline' });
+    label = startingOnly || offlineInBar ? undefined : t('topbar.offline', { defaultValue: 'Offline' });
   } else if (state === 'waking') {
     if (slowWaking || retrying) {
       label = t('console.wakingEnvironment', {

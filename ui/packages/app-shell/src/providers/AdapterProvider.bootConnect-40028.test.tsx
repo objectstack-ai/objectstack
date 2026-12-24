@@ -208,7 +208,7 @@ describe('the boot while the environment wakes (objectstack#42717)', () => {
       expect(errorBlock()).toBeNull();
       await advance(500);
       expect(errorBlock()).toBeTruthy();
-      expect(screen.getByText('Waited 65 seconds, and the environment is still not answering.')).toBeTruthy();
+      expect(screen.getByText('Waited 65 seconds, and the system is still not answering.')).toBeTruthy();
       expect(server.readsAt).toEqual([0, 11_000, 23_000, 37_000, 55_000]);
 
       await act(async () => { screen.getByRole('button', { name: 'Retry' }).click(); });
@@ -268,7 +268,7 @@ describe('the boot while the environment wakes (objectstack#42717)', () => {
     expect(errorBlock()).toBeNull();
     await advance(500);
     expect(
-      screen.getByText(`Waited 55 seconds, and the environment is still not answering (HTTP ${status}).`),
+      screen.getByText(`Waited 55 seconds, and the system is still not answering (HTTP ${status}).`),
     ).toBeTruthy();
   });
 
