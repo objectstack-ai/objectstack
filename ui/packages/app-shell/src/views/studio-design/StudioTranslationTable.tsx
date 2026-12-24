@@ -19,7 +19,7 @@ import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ExpectedEntry } from '@objectstack/lint';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { fetchListedPackageManifests } from './packages-io.js';
-import { t, tFormat } from '../metadata-admin/i18n.js';
+import { t, tFormat, translateMetadataType } from '../metadata-admin/i18n.js';
 import {
   buildTranslationRows,
   countUntranslated,
@@ -66,6 +66,9 @@ const KIND_KEYS = new Set([
 const KIND_LABEL_KEYS: Readonly<Record<string, string>> = {
   package: 'engine.translationPreview.category.packages',
 };
+
+/** Kinds labelled by the name of the metadata type they are: a queue's own rows read 队列 / Queue. */
+const KIND_TYPES: ReadonlySet<string> = new Set(['queue']);
 
 export interface StudioTranslationTableProps {
   /** The package whose declarations are listed. */
@@ -351,7 +354,7 @@ function TranslationRowView({
       <td className="w-1/2 px-3 py-1.5 align-top">
         <div className="flex items-baseline gap-2">
           <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-            {kindKey ? t(kindKey, locale) : row.kind}
+            {kindKey ? t(kindKey, locale) : KIND_TYPES.has(row.kind) ? translateMetadataType(row.kind, locale) : row.kind}
           </span>
           <span className="min-w-0 break-words">{row.sourceText}</span>
         </div>

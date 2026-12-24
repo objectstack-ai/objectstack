@@ -90,3 +90,29 @@ describe('i18n extract — the `positions` and `permissions` groups', () => {
     expect(zhIssues.find((i) => i.key === 'permissions.srm_contract_reviewer.label')?.source).toBe('permission');
   });
 });
+
+describe('i18n extract and check — the `queues` group', () => {
+  const stack = () => ({
+    queues: [
+      { name: 'srm_legal_intake', label: 'Legal Intake', description: 'Contracts waiting', members: [] },
+      { name: 'srm_returns', label: 'Returns', members: [] },
+    ],
+  });
+
+  it('extract writes the slot, and the schema accepts what it writes', () => {
+    const zh = extractTranslations(stack(), { locales: ['zh-CN'] }).bundles['zh-CN'] as any;
+    expect(Object.keys(zh?.queues ?? {}).sort()).toEqual(['srm_legal_intake', 'srm_returns']);
+    expect(TranslationDataSchema.safeParse({ queues: zh.queues }).success).toBe(true);
+  });
+
+  it('check reports a declared queue without a translation, and nothing nobody wrote', () => {
+    const report = computeI18nCoverage({
+      ...stack(),
+      i18n: { supportedLocales: ['en', 'zh-CN'] },
+      translations: [{ 'zh-CN': { queues: { srm_legal_intake: { label: '法务受理', description: '待审合同' } } } }],
+    });
+    const zhIssues = report.issues.filter((i) => i.locale === 'zh-CN');
+    expect(zhIssues.map((i) => i.key)).toEqual(['queues.srm_returns.label']);
+    expect(zhIssues[0]).toMatchObject({ source: 'queue', rule: 'i18n/missing-queue' });
+  });
+});

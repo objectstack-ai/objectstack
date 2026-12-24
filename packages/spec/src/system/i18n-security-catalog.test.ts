@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// `positions.<name>.…` and `permissions.<name>.…` — the security catalog's two
-// translation groups, and the translators that overlay them on the served
-// `position` / `permission` documents.
+// `positions.<name>.…`, `permissions.<name>.…` and `queues.<name>.…` — the
+// security catalog's translation groups, and the translators that overlay them
+// on the served `position` / `permission` / `queue` documents.
 //
 // Before these groups existed, an app authored in one language shipped its
 // positions and permission sets in that language to every workspace: the
@@ -20,12 +20,14 @@ import {
   translateMetadataDocument,
   translatePosition,
   translatePermissionSet,
+  translateQueue,
   TRANSLATABLE_METADATA_TYPES,
 } from './i18n-resolver';
 // The fixtures are PARSED by the authoring schemas rather than hand-shaped, so
 // a translator reading a member the schema does not carry cannot pass here.
 import { PositionSchema } from '../identity/position.zod';
 import { PermissionSetSchema } from '../security/permission.zod';
+import { QueueSchema } from '../security/queue.zod';
 
 const position = () => PositionSchema.parse({
   name: 'srm_legal_counsel',
@@ -40,6 +42,17 @@ const permissionSet = () => PermissionSetSchema.parse({
   description: '读取并审批供应商合同',
   objects: {},
 }) as any;
+
+const queue = () => QueueSchema.parse({
+  name: 'srm_legal_intake',
+  label: 'Legal Intake',
+  description: 'Contracts waiting for a reviewer',
+  members: [{ type: 'position', value: 'srm_legal_counsel' }],
+}) as any;
+
+const queueBundle: TranslationBundle = {
+  'zh-CN': { queues: { srm_legal_intake: { label: '法务受理队列', description: '等待审核人的合同' } } },
+};
 
 const bundle: TranslationBundle = {
   en: {
@@ -126,5 +139,46 @@ describe('translatePosition / translatePermissionSet', () => {
     expect(translatePosition(doc, undefined, { locale: 'en' })).toBe(doc);
     const anonymous = { label: 'x' } as any;
     expect(translatePosition(anonymous, bundle, { locale: 'en' })).toBe(anonymous);
+  });
+});
+
+describe('queues', () => {
+  it('opens at all three doors — bundle entry, platform bundle and registered item', () => {
+    const data = queueBundle['zh-CN'];
+    expect(TranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(PlatformTranslationDataSchema.safeParse(data).success).toBe(true);
+    expect(TranslationItemSchema.safeParse({ locale: 'zh-CN', ...data }).success).toBe(true);
+  });
+
+  it('closes the face at `label` and `description`', () => {
+    const result = TranslationDataSchema.safeParse({ queues: { x: { members: 'nope' } } });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((i) => i.code)).toContain('unrecognized_keys');
+  });
+
+  it('renames the singular group and the `title` spelling', () => {
+    expect(() => TranslationDataSchema.parse({ queue: { q: { label: 'x' } } })).toThrow(/queues/);
+    expect(() => TranslationDataSchema.parse({ queues: { q: { title: 'x' } } })).toThrow(/label/);
+  });
+
+  it('is registered in the dispatch table, so `GET /meta/queue` follows', () => {
+    expect(TRANSLATABLE_METADATA_TYPES.has('queue')).toBe(true);
+  });
+
+  it('overlays label and description, and leaves the name and members alone', () => {
+    const out = translateMetadataDocument('queue', queue(), queueBundle, { locale: 'zh-Hans' }) as any;
+    expect(out).toEqual({ ...queue(), label: '法务受理队列', description: '等待审核人的合同' });
+  });
+
+  it('reads its own group only', () => {
+    const shared: TranslationBundle = { en: { positions: { srm_legal_intake: { label: 'A position' } } } };
+    const doc = queue();
+    expect(translateQueue(doc, shared, { locale: 'en' })).toBe(doc);
+  });
+
+  it('returns the same document when nothing matched', () => {
+    const doc = queue();
+    expect(translateQueue(doc, bundle, { locale: 'zh-CN' })).toBe(doc);
+    expect(translateQueue(doc, undefined, { locale: 'zh-CN' })).toBe(doc);
   });
 });
