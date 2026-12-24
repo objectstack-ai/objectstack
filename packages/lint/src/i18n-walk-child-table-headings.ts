@@ -15,10 +15,14 @@
  *  - The record page heads the table with the LIST's title
  *    (`_relatedLists.<list>.label`, else the child's plural label), not with
  *    the group's. The one exception is a field tab (`fieldTabs`) the group
- *    leads: the tab takes the group's label.
+ *    leads: the tab takes the group's label, read at the tab's OWN lead group
+ *    ({@link fieldTabHeadings}) — NOT the group the form heads the table with
+ *    where two groups place it (`fieldTabTitleGroup` in `@object-ui/plugin-detail`).
  *  - [#43696] An `object-master-detail-form` block on a page is the same form,
  *    drawn whatever the object offers. It draws the children its own `details`
- *    list ({@link groupsAMasterDetailBlockNames}), so only those count.
+ *    list ({@link groupsAMasterDetailBlockNames}), heading each with the group
+ *    that places it FIRST in the page order, as `MasterDetailForm` does
+ *    (`collectionHeading.ts`), so only those count.
  *
  * ## So a group gets no key when
  *
@@ -42,15 +46,23 @@
  * child's `enable` says.
  *
  * [#43696] Which of two groups placing one child table comes first is the
- * group the page heads the table with, so it is the key to ask for. The served
- * order lists the owner's groups first and an extension's placed groups after,
- * whatever their `after` / `before` anchors say; {@link fieldGroupPlacement}
- * re-derives the page order with the pure splice the registry itself uses
- * (`inPlacementOrder` / `placeInRounds` / `placementAnchorOf`, moved to
- * `@objectstack/metadata-core` by #44306 so lint reuses the rule instead of a
- * runtime). The one position lint does not model is the registry's package-id
+ * group the FORM — and a master-detail block, the same form — heads the table
+ * with, so it is the key to ask for there. The served order lists the owner's
+ * groups first and an extension's placed groups after, whatever their
+ * `after` / `before` anchors say; {@link fieldGroupPlacement} re-derives the
+ * page order with the pure splice the registry itself uses (`inPlacementOrder`
+ * / `placeInRounds` / `placementAnchorOf`, moved to `@objectstack/metadata-core`
+ * by #44306 so lint reuses the rule instead of a runtime). A field tab does NOT
+ * follow this collision: it is titled by the group its OWN `groups` list leads
+ * with ({@link fieldTabHeadings}), even where the form heads the table with
+ * another. The one position lint does not model is the registry's package-id
  * tie-break between two equal-priority extensions: it keeps the fold's
  * registration order, as every other placement read here does.
+ *
+ * Where the stack only EXTENDS an object (no owner `fieldGroups` to seed from),
+ * or declares it at top-level `objects` in a `packages[]` stack, the placement
+ * cannot be re-derived from an owner baseline, so the served order stands
+ * ({@link fieldGroupPlacement}).
  *
  * A page authored as source (`kind: 'html' | 'react'`) is not read for blocks,
  * as in every walk over {@link walkPageComponents}.
@@ -162,32 +174,85 @@ export function childTableHeadings(config: any): ChildTableHeadings {
     return (crud.create && canServeApiOperation(def.enable, 'create')) || (crud.edit && canServeApiOperation(def.enable, 'update'));
   };
 
+  // The lead child table (`child.field`) a placing group draws on the record
+  // page, or `undefined`: the first table its `relatedList` names whose child
+  // the record page still lists (its API is not closed, `deriveRelatedLists`).
+  const leadTableOnRecordPage = (parentName: string, group: AnyRec | undefined): string | undefined => {
+    const list = placedList(group);
+    if (list === undefined) return undefined;
+    return (tablesOf(parentName, list) ?? [list]).find((table) => !apiClosed.has(childOf(table)));
+  };
+
+  /**
+   * [#43696] The child-table heading each field tab draws on the record page,
+   * as `fieldTabPlacement` / `fieldTabTitleGroup` read it
+   * (`buildDefaultPageSchema.ts`, `recordPageColumns.ts` in
+   * `@object-ui/plugin-detail`): a tab is titled by the FIRST group its own
+   * `groups` list leads with (tab order) that draws — a group that draws a
+   * section of fields, or a group placing a table the record page has — read at
+   * that leading group's `_sections` key. A tab a field group leads is titled
+   * by a section heading the field-group walk already asks for, not a
+   * child-table heading, so it yields none here. The FORM's first-placed
+   * collision ({@link drawnOn}) plays NO part: a tab asks for whichever group it
+   * lists, even where the form heads the table with another.
+   */
+  const fieldTabHeadings = (parent: ChildTableParent, servedGroups: AnyRec[]): Map<string, string> => {
+    const byKey = new Map<string, AnyRec>();
+    for (const group of servedGroups) if (typeof group?.key === 'string' && !byKey.has(group.key)) byKey.set(group.key, group);
+    const headings = new Map<string, string>();
+    const taken = new Set<string>();
+    for (const tab of Array.isArray(parent.definition?.fieldTabs) ? parent.definition!.fieldTabs : []) {
+      const keys: string[] = (Array.isArray(tab?.groups) ? tab.groups : []).filter((k: unknown): k is string => typeof k === 'string');
+      let lead: string | undefined;
+      let leadTable: string | undefined;
+      for (const key of keys) {
+        if (taken.has(key)) continue;
+        const table = parent.fieldSections.has(key) ? undefined : leadTableOnRecordPage(parent.name, byKey.get(key));
+        if (!parent.fieldSections.has(key) && table === undefined) continue;
+        taken.add(key);
+        if (lead === undefined) [lead, leadTable] = [key, table];
+      }
+      // A tab led by a table reads the key of the first group naming that table;
+      // a tab led by a section yields no child-table heading.
+      if (leadTable === undefined) continue;
+      const titleKey = keys.find((key) => {
+        const list = placedList(byKey.get(key));
+        return list !== undefined && relatedListNameCovers(list, leadTable!);
+      }) ?? lead!;
+      const label = byKey.get(titleKey)?.label;
+      if (typeof label === 'string' && label.trim() !== '') headings.set(titleKey, label);
+    }
+    return headings;
+  };
+
   return {
     drawnOn(parent) {
-      const labels = new Map<string, string | undefined>();
+      // The page's placement order of the served groups: of two groups placing
+      // one child table, the one placed first heads it on the FORM and in a
+      // master-detail block ([#43696]).
+      const ordered = placement.order(parent.name, parent.fieldGroups as AnyRec[]);
+      const labels = new Map<string, string>();
       const headed: string[] = [];
-      // The groups whose table the record page draws too.
-      const onRecordPage = new Set<string>();
-      // Read the groups in the page's placement order: of two groups placing
-      // one child table, the one placed first heads it ([#43696]).
-      for (const group of placement.order(parent.name, parent.fieldGroups as AnyRec[])) {
+      for (const group of ordered) {
         const list = placedList(group);
         if (list === undefined || typeof group.key !== 'string' || labels.has(group.key)) continue;
         const free = (tablesOf(parent.name, list) ?? [list])
           .filter((table) => !headed.some((earlier) => relatedListNameCovers(earlier, table)));
         if (free.length === 0) continue;
         headed.push(...free);
-        if (!apiClosed.has(childOf(list))) onRecordPage.add(group.key);
-        labels.set(group.key, typeof group.label === 'string' && group.label.trim() !== '' ? group.label : undefined);
+        const label = typeof group.label === 'string' && group.label.trim() !== '' ? group.label : undefined;
+        if (label !== undefined) labels.set(group.key, label);
       }
-      const drawn = offersForm(parent)
-        ? new Set(labels.keys())
-        : canServeApiOperation(parent.definition?.enable, 'get')
-          ? groupsLeadingAFieldTab(parent.definition?.fieldTabs, (key) => parent.fieldSections.has(key) || onRecordPage.has(key))
-          : new Set<string>();
-      const headings = new Map([...labels].filter((e): e is [string, string] => e[1] !== undefined && drawn.has(e[0])));
+      const headings = new Map<string, string>();
+      // The create / edit form heads each placed child table with its label.
+      if (offersForm(parent)) for (const [key, label] of labels) headings.set(key, label);
+      // The record page draws the group's label only inside a field tab it
+      // leads, by the tab's OWN rule ([#43696] M1) — not the form's collision.
+      if (canServeApiOperation(parent.definition?.enable, 'get')) {
+        for (const [key, label] of fieldTabHeadings(parent, ordered)) headings.set(key, label);
+      }
       for (const block of blocksOf.get(parent.name) ?? []) {
-        for (const group of groupsAMasterDetailBlockNames(block, parent, (child) => fieldsOf.get(child))) {
+        for (const group of groupsAMasterDetailBlockNames(block, parent, ordered, (child) => fieldsOf.get(child))) {
           if (typeof group.key !== 'string' || headings.has(group.key)) continue;
           if (typeof group.label === 'string' && group.label.trim() !== '') headings.set(group.key, group.label);
         }
@@ -235,11 +300,12 @@ function fieldGroupPlacement(config: any): FieldGroupPlacement {
         .filter((key: unknown): key is string => key !== undefined));
     }
   };
-  if (Array.isArray(config?.packages)) {
-    for (const entry of config.packages) readOwnGroups((entry as AnyRec)?.manifest?.objects);
-  } else {
-    readOwnGroups(config?.objects);
-  }
+  // [#43696] S2(b): read the owner's declared groups from the SAME source the
+  // served groups come from — `stack.objects` (`objectsAsServed`, which never
+  // reads `packages[].manifest.objects`). A `packages[]` stack declares an
+  // object at top-level `objects` too, and reading the manifest alone left that
+  // object with no owner baseline.
+  readOwnGroups(config?.objects);
 
   // Per target: the groups its extensions place, in placement order with their
   // anchors; and whether a `.custom` arrangement replaces the groups whole.
@@ -275,6 +341,12 @@ function fieldGroupPlacement(config: any): FieldGroupPlacement {
       // Seed the slots with the owner's served groups in declared order; splice
       // each served placed group at its anchor, in placement order.
       const owner = (ownKeys.get(objectName) ?? []).filter((key) => servedKeys.has(key));
+      // [#43696] S2(a): with no owner groups to seed from (an object the stack
+      // only extends), the splice has no baseline and the served order is the
+      // honest answer — placing by anchors into empty slots would rank an
+      // unanchored placed group ahead of the served groups it never anchored
+      // against, which is WORSE than the served order it replaces.
+      if (owner.length === 0) return [...servedGroups];
       const slots: PlacementSlot<true>[] = owner.map((name) => ({ name, value: true }));
       const queued = new Set<string>(owner);
       const jobs: PlacementJob<true>[] = [];
@@ -299,23 +371,6 @@ function fieldGroupPlacement(config: any): FieldGroupPlacement {
         .map(({ group }) => group);
     },
   };
-}
-
-/**
- * The group each field tab is titled by (`fieldTabPlacement` in
- * `@object-ui/plugin-detail`): the first of its `groups` that draws anything
- * and that no earlier tab took.
- */
-function groupsLeadingAFieldTab(fieldTabs: unknown, draws: (group: string) => boolean): Set<string> {
-  const leading = new Set<string>();
-  const taken = new Set<string>();
-  for (const tab of Array.isArray(fieldTabs) ? fieldTabs : []) {
-    const groups: string[] = (Array.isArray(tab?.groups) ? tab.groups : [])
-      .filter((key: unknown) => typeof key === 'string' && !taken.has(key) && draws(key));
-    for (const key of groups) taken.add(key);
-    if (groups[0] !== undefined) leading.add(groups[0]);
-  }
-  return leading;
 }
 
 /** The objects whose create or edit form a flow's `screen` node opens (`config.objectName`), at any depth of the flow. */
@@ -372,9 +427,13 @@ function masterDetailBlocks(pages: unknown): Map<string, AnyRec[]> {
 function groupsAMasterDetailBlockNames(
   block: AnyRec,
   parent: ChildTableParent,
+  // [#43696] S1: the served groups IN PAGE PLACEMENT ORDER — the block is the
+  // same `MasterDetailForm`, which heads a collection with the group that places
+  // it FIRST in that order (`collectionHeading.ts` → `formSlotGroup`), not the
+  // group served first.
+  groups: AnyRec[],
   fieldsOf: (child: string) => ReadonlyMap<string, AnyRec> | undefined,
 ): AnyRec[] {
-  const groups = parent.fieldGroups as AnyRec[];
   const firstPlacing = (child: string, field: string): AnyRec | undefined =>
     groups.find((group) => fieldGroupsPlaceRelationship([group], child, field));
 
