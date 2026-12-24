@@ -289,7 +289,7 @@ export function CompareWithAppDefaultDialog({
             <table className="w-full text-sm" data-testid="position-compare-table">
               <thead className="bg-muted/50 text-xs text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-2 text-left font-medium">{c('compare.colSet')}</th>
+                  <th className="px-3 py-2 text-start font-medium">{c('compare.colSet')}</th>
                   <th className="px-3 py-2 text-center font-medium">{c('compare.colNow')}</th>
                   <th className="px-3 py-2 text-center font-medium">{c('compare.colDefault')}</th>
                 </tr>

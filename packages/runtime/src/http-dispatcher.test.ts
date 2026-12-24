@@ -1142,7 +1142,7 @@ describe('HttpDispatcher', () => {
                 const result = await d.handleNotification('/read', 'POST', { ids: ['n1', 'n2'] }, {}, ctx('u1'));
                 expect(result.handled).toBe(true);
                 expect(result.response?.body?.data?.readCount).toBe(2);
-                expect(service.markRead).toHaveBeenCalledWith('u1', ['n1', 'n2']);
+                expect(service.markRead).toHaveBeenCalledWith('u1', ['n1', 'n2'], {});
             });
 
             it('POST /read/all marks all read for the user', async () => {
@@ -1154,7 +1154,7 @@ describe('HttpDispatcher', () => {
                 const result = await d.handleNotification('/read/all', 'POST', undefined, {}, ctx('u1'));
                 expect(result.handled).toBe(true);
                 expect(result.response?.body?.data?.readCount).toBe(5);
-                expect(service.markAllRead).toHaveBeenCalledWith('u1');
+                expect(service.markAllRead).toHaveBeenCalledWith('u1', {});
             });
 
             it('returns 401 for an anonymous request and never touches the service', async () => {

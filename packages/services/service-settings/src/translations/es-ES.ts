@@ -522,7 +522,7 @@ export const esES: PlatformTranslationData = {
         title_generation_enabled: { label: 'Resumir automáticamente los títulos de conversación', help: 'Activado, se pide al LLM un título breve tras la primera respuesta del asistente. Desactívelo para ahorrar tokens o deje el título en blanco para que los usuarios nombren las conversaciones a mano.' },
         title_max_length: { label: 'Longitud máx. del título (caracteres)', help: 'Tope estricto del título generado. Todo lo que exceda se trunca en el servidor.' },
         temperature: { label: 'Temperatura',
-          help: '0 = determinista, 2 = muy creativo.' },
+          help: '0 = determinista, 2 = muy creativo. El asistente integrado usa 0.2 hasta que se cambie este valor. Un agente o una solicitud con su propia temperatura la conserva. Algunos modelos ignoran este ajuste, sobre todo los que razonan antes de responder.' },
         max_tokens: { label: 'Máximo de tokens de salida',
           help: 'Límite estricto de tokens generados por respuesta.' },
         request_timeout_ms: { label: 'Tiempo de espera de la solicitud (ms)' },

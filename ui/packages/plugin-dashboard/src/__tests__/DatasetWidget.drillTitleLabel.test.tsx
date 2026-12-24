@@ -175,7 +175,7 @@ describe('DatasetWidget — the drill title reads the series LABEL (objectui#468
     // The precondition, stated rather than assumed: neither group's label can
     // name it, so both key by identity and the key is NOT a readable string.
     expect(chartSeries()).toEqual([
-      { dataKey: '["(None)"]', label: NULL_CATEGORY_LABEL },
+      { dataKey: '["pri-literal"]', label: NULL_CATEGORY_LABEL },
       { dataKey: '[null]', label: NULL_CATEGORY_LABEL },
     ]);
 

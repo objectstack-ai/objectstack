@@ -53,6 +53,7 @@ import {
   SharingRuleObjectNotEnforcedError,
 } from './rule-criteria.js';
 import { optionLabelCriteriaRefusal, sameCriteria } from './rule-criteria-option-label.js';
+import { ruleReferenceRefusal, storedRuleReferences } from './rule-reference-refusal.js';
 import { TeamGraphService, readMembershipToCompletion, readTeamMembersAmong, teamHasMember } from './team-graph.js';
 import { PositionGraphService, readPositionHoldings } from './position-graph.js';
 import { BusinessUnitGraphService } from './business-unit-graph.js';
@@ -144,7 +145,7 @@ function usersNamedBy(raw: unknown): string[] {
  * `master_detail` whose `reference` is `sys_user` (the same pair
  * `defaultValue: 'current_user'` is accepted on, `data/field.zod.ts`).
  */
-function fieldHoldsUsers(def: unknown): boolean {
+export function fieldHoldsUsers(def: unknown): boolean {
   if (!def || typeof def !== 'object') return false;
   const d = def as { type?: unknown; reference?: unknown };
   if (d.type === 'user') return true;
@@ -655,6 +656,15 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
   /**
+   * Are the organizations declared rules are served in known? `false` after
+   * {@link setDeclaredRuleScopesUnknown}: {@link listEveryRule} then leaves out
+   * every declared rule, so a pass that must cover them all is not done.
+   */
+  get declaredRuleScopesKnown(): boolean {
+    return this.declaredScopes !== null;
+  }
+
+  /**
    * [ADR-0131 D2] An organization created after boot is served from its
    * creation on. Under unknown scopes it stays unknown: one organization known
    * is not the set.
@@ -955,6 +965,20 @@ export class SharingRuleService implements ISharingRuleService {
         const unresolved = await this.sharing.userRecipientRefusal(String(input.recipientId), ruleOrgId, 'rule');
         if (unresolved) throw new Error(`VALIDATION_FAILED: ${unresolved}`);
       }
+      // [#42847] Every other reference that names nothing (an unknown object,
+      // recipient or criteria field), with the `/data` door's own verdict.
+      const unknown = await ruleReferenceRefusal(
+        { engine: this.engine, walled: this.sharing.organizationScopeRequired() },
+        {
+          object: input.object,
+          recipientType: input.recipientType,
+          recipientId: input.recipientId,
+          criteria: criteriaJson,
+          organizationId: orgId ?? (stored?.organization_id || null),
+        },
+        stored && storedRuleReferences(stored),
+      );
+      if (unknown) throw new Error(`VALIDATION_FAILED: ${unknown.message}`);
     }
 
     if (Array.isArray(existing) && existing[0]) {
@@ -2223,8 +2247,11 @@ export class SharingRuleService implements ISharingRuleService {
    * (`PositionGraphService.holdsPosition`, `teamHasMember`), which read the
    * same rows the expansion reads, narrowed to one user. A `position` passes
    * the same activation gate first ({@link positionConfersAccess}): a
-   * switched-off position reaches nobody. Every other kind is answered from the
-   * rule-wide expansion itself.
+   * switched-off position reaches nobody. The two business-unit kinds are
+   * answered from the person's own memberships upwards
+   * (`BusinessUnitGraphService.reachesUser`), and a queue by the queue
+   * service's holder check. A `user` rule is answered by its expansion, the
+   * literal id.
    */
   private async ruleReachesUser(rule: SharingRuleRow, userId: string, pass: RuleEvaluationPass): Promise<boolean> {
     if (!rule.active) return false;
@@ -2251,6 +2278,10 @@ export class SharingRuleService implements ISharingRuleService {
         onFailedRead: 'refuse',
         ...(callerPackageId ? { callerPackageId } : {}),
       });
+    }
+    if (rule.recipient_type === 'business_unit' || rule.recipient_type === 'unit_and_subordinates') {
+      const units = new BusinessUnitGraphService({ engine: this.engine, organizationId: rule.organization_id ?? null });
+      return units.reachesUser(rule.recipient_id, userId, rule.recipient_type === 'business_unit' ? 'unit' : 'subtree');
     }
     return (await this.expandRecipient(rule, pass)).includes(userId);
   }
@@ -2824,7 +2855,7 @@ export class SharingRuleService implements ISharingRuleService {
    * #15072), not a misconfiguration.
    *
    * Named completely: the rule, the object, the recipient kind, the unit, the
-   * organization, and the two causes worth checking first. Once per rule per
+   * organization, and the causes worth checking first. Once per rule per
    * process ({@link emptyUnitExpansionSeen}).
    */
   private warnOnEmptyUnitExpansion(rule: SharingRuleRow, users: readonly string[]): void {
@@ -2836,7 +2867,8 @@ export class SharingRuleService implements ISharingRuleService {
     this.logger?.warn?.(
       '[sharing-rule] active business-unit rule expands to NO recipients — it grants nobody and ' +
         'will materialise no shares (logged once per rule per process). Check that the business ' +
-        'unit exists and is active, and that its `sys_business_unit_member` rows carry the same ' +
+        'unit exists and is active, that its `sys_business_unit_member` rows are within their ' +
+        '`effective_from` / `effective_to` dates, and that they carry the same ' +
         'organization_id as the rule — membership rows written by seed replay or by an elevated ' +
         'system write are not organization-stamped, and are not members of an org-scoped rule',
       {
