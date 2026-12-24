@@ -391,7 +391,8 @@ export interface UpdatePreconditionOptions {
  * - **The new number is judged like any written value.** Hooks see it in
  *   `ctx.input.data`, and field rules, validation rules, stored expressions
  *   and field permissions apply to it: a declared `min` it breaks is the
- *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it.
+ *   ordinary `VALIDATION_FAILED`. A `beforeUpdate` hook may not change it: that
+ *   is the code `ERR_HOOK_MOVED_INCREMENT`, a fault of the hook.
  * - **A read-only field is refused**, never dropped: a caller must not believe
  *   the stock was taken.
  * - **An empty (null) field is refused**, never read as 0. Declare
@@ -412,9 +413,10 @@ export interface UpdatePreconditionOptions {
  *   `transaction` option carries the lock and the write, but not the roll-ups:
  *   as for every update with that option, they run on another connection.
  * - **Where no lock can be held** (a remote Turso database, the default one
- *   included; an object outside the default datasource with no transaction
- *   open; a system log object inside a transaction of ANOTHER datasource, which
- *   is written outside that transaction as every write of it there is) the
+ *   included; the in-memory driver; an object outside the default datasource
+ *   with no transaction open; a system log object inside a transaction of ANOTHER datasource, which
+ *   is written outside that transaction as every write of it there is, so the
+ *   amount stays taken when that transaction is undone) the
  *   statement compares the number with the one that was judged. If another
  *   writer moved it, nothing is written and the answer is
  *   `409 CONCURRENT_UPDATE`; repeating the call helps.

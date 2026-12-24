@@ -996,6 +996,11 @@ export const ERROR_CODE_LEDGER = {
     // `hook-target-rebind-errors.ts`), during a write the dispatcher is
     // serving. Same #8087-gate family.
     'ERR_HOOK_TARGET_REBIND',
+    // [#44246] A `beforeUpdate` hook changed the number a by-id update's
+    // `increment` is adding to, or moved the write out of the transaction that
+    // holds the row (`hookBrokeIncrement`, `update-increment.ts`). Nothing is
+    // written. The hook needs the fix, not the caller.
+    'ERR_HOOK_MOVED_INCREMENT',
     // [#44246] A by-id update's `increment` would take a number past the bound
     // the caller gave ("take 3 if there are 3" found 2): 409, nothing written
     // (`IncrementOutOfBoundsError`). Not CONCURRENT_UPDATE: repeating that call
