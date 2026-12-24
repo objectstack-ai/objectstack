@@ -69,6 +69,7 @@ export interface BareNamesHost {
   bareNameRenameFor: SchemaRegistry['bareNameRenameFor'];
   declaredBundleHolding: SchemaRegistry['declaredBundleHolding'];
   getAllPackages: SchemaRegistry['getAllPackages'];
+  getNamespaceOwners: SchemaRegistry['getNamespaceOwners'];
   getPackage: SchemaRegistry['getPackage'];
   readonly metadata: SchemaRegistry['metadata'];
   noteBareNameClaim: SchemaRegistry['noteBareNameClaim'];
@@ -190,6 +191,16 @@ export class BareNamesFacet {
       return () => put(before);
     });
     put(namespace);
+  }
+
+  /** The body of `SchemaRegistry#getNamespaceAddressOwners`; the method's docblock there is its contract. */
+  static getNamespaceAddressOwners(this: Pick<BareNamesHost, 'getNamespaceOwners' | 'getPackage'>, namespace: string): string[] {
+    const owners = [...this.getNamespaceOwners(namespace)];
+    for (const [ownerId, declared] of residualOwnerNamespaces.get(this) ?? []) {
+      // A record answers for its id, also one of another namespace or of none.
+      if (declared === namespace && this.getPackage(ownerId) === undefined) owners.push(ownerId);
+    }
+    return owners;
   }
 
   /**

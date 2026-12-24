@@ -2399,6 +2399,21 @@ export class SchemaRegistry {
     return NamespacesAndClaimsFacet.getNamespaceOwners.call(namespacesAndClaimsHost.of(this), namespace);
   }
 
+  /**
+   * [ADR-0150 D5, ADR-0130 D4] The ids a namespace address reaches: the owners
+   * {@link getNamespaceOwners} answers, then each `packages[]` stack that
+   * declares `namespace` for the items it holds itself, under the id those
+   * items register with. Such an id has no package record; one that has a
+   * record (a stack whose id names one of its packages) is answered by that
+   * record alone.
+   *
+   * For a door that resolves an address. ⛔ Not for an install rule, which
+   * reads who owns a namespace from {@link getNamespaceOwners}.
+   */
+  getNamespaceAddressOwners(namespace: string): string[] {
+    return BareNamesFacet.getNamespaceAddressOwners.call(bareNamesHost.of(this), namespace);
+  }
+
   // ==========================================
   // One default record page per object per deployment
   // ==========================================
@@ -6088,6 +6103,7 @@ export class SchemaRegistry {
       bareNameRenameFor: (...a) => registry.bareNameRenameFor(...a),
       declaredBundleHolding: (...a) => registry.declaredBundleHolding(...a),
       getAllPackages: (...a) => registry.getAllPackages(...a),
+      getNamespaceOwners: (...a) => registry.getNamespaceOwners(...a),
       getPackage: (...a) => registry.getPackage(...a),
       get metadata() { return registry.metadata; },
       noteBareNameClaim: (...a) => registry.noteBareNameClaim(...a),

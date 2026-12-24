@@ -113,7 +113,7 @@ class FixturePlugin implements Plugin {
         }
         if (this.options.namespaces) {
             const namespaces = this.options.namespaces;
-            ctx.registerService('objectql', { registry: { getNamespaceOwners: (ns: string) => namespaces[ns] ?? [] } });
+            ctx.registerService('objectql', { registry: { getNamespaceAddressOwners: (ns: string) => namespaces[ns] ?? [] } });
         }
         const queueMode = this.options.queue ?? 'ok';
         if (queueMode !== 'absent') {

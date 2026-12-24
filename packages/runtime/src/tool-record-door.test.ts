@@ -133,6 +133,7 @@ function harness(opts: {
         getPackage: (id: string) => (MANIFESTS[id] ? { manifest: MANIFESTS[id] } : undefined),
         ...(opts.registryHolders === false ? {} : { packageScopedHoldersOf: (_type: string, name: string) => holdersOf(name) }),
         getNamespaceOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
+        getNamespaceAddressOwners: (ns: string) => Object.values(MANIFESTS).filter((m) => m.namespace === ns).map((m) => m.id),
     };
     const engine = opts.engine;
     const executeAction = vi.fn(async (object: string, action: string, ctx: any, options?: { packageId?: string }) =>

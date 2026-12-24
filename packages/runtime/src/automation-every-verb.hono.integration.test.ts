@@ -90,7 +90,7 @@ function fakeAuthPlugin(): Plugin {
             const holdersOf = (type: string, name: string) => HOLDERS[`${type}:${name}`] ?? [];
             ctx.registerService('objectql', {
                 registry: {
-                    getNamespaceOwners: (ns: string) => Object.keys(NAMESPACES).filter((id) => NAMESPACES[id] === ns),
+                    getNamespaceAddressOwners: (ns: string) => Object.keys(NAMESPACES).filter((id) => NAMESPACES[id] === ns),
                     packageScopedHoldersOf: holdersOf,
                     getPackageScopedItem: (type: string, name: string, packageId: string) =>
                         (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),
