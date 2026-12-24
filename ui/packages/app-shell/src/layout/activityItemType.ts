@@ -269,22 +269,18 @@ export function activityRowTimestamp(row: {
  */
 const OWN_PREFERENCE_FIELDS: ReadonlySet<string> = new Set(['image', 'locale']);
 
-/** A row's `metadata` as a record: the stored JSON string or the value itself; empty when it cannot be read. */
-function activityMetadataOf(metadata: unknown): Record<string, unknown> {
+/** The keys a row's recorded change names: `metadata.old` and `metadata.new`, as plugin-audit stamps `changed_fields`. */
+function recordedChangeKeys(metadata: unknown): string[] {
   let parsed: unknown = metadata;
   if (typeof metadata === 'string') {
     try {
       parsed = JSON.parse(metadata);
     } catch {
-      return {};
+      return [];
     }
   }
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-}
-
-/** The keys a row's recorded change names: `metadata.old` and `metadata.new`, as plugin-audit stamps `changed_fields`. */
-function recordedChangeKeys(metadata: unknown): string[] {
-  const { old: before, new: after } = activityMetadataOf(metadata);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+  const { old: before, new: after } = parsed as { old?: unknown; new?: unknown };
   const keysOf = (side: unknown) => (side && typeof side === 'object' && !Array.isArray(side) ? Object.keys(side) : []);
   return [...new Set([...keysOf(before), ...keysOf(after)])];
 }
@@ -313,30 +309,20 @@ export function isOwnPreferenceEditRow(row: Record<string, unknown>): boolean {
   return changed.length > 0 && changed.every((key) => OWN_PREFERENCE_FIELDS.has(key));
 }
 
-/** plugin-audit's summary codes whose sentence names the record by its title. */
-const RECORD_NAMING_SUMMARIES: ReadonlySet<unknown> = new Set([
-  'activityCreated',
-  'activityUpdated',
-  'activityUpdatedFields',
-  'activityDeleted',
-]);
-
 /**
  * The title a surface adds to the row's line ({@link ActivityItem.recordTitle}),
  * or `undefined` when there is none to add: the row carries none, it is the
  * record's id (what plugin-audit stores for a record with no title), or the
- * row's sentence already names the record, by its code or by its words.
+ * row's sentence already names the record. A field change's sentence is not
+ * asked: it holds values, and a value may equal the title by chance, so
+ * `useActivityLineParts` answers that row from the changed fields.
  */
-function recordTitleToAdd(row: Record<string, unknown>, sentence: string): string | undefined {
+function recordTitleToAdd(row: Record<string, unknown>, sentence: string, isFieldChange: boolean): string | undefined {
   if (typeof row.record_label !== 'string') return undefined;
-  const title = row.record_label.replace(/\s+/g, ' ').trim();
+  const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const title = oneLine(row.record_label);
   if (title === '' || title === String(row.record_id ?? '')) return undefined;
-  const code = activityMetadataOf(row.metadata).summary_message as { key?: unknown } | null | undefined;
-  if (RECORD_NAMING_SUMMARIES.has(code?.key)) return undefined;
-  // A field change's sentence holds values, and a value may equal the title by
-  // chance; `useActivityLineText` answers that row from the changed fields.
-  if (code?.key !== 'fieldChanges' && sentence.replace(/\s+/g, ' ').includes(title)) return undefined;
-  return title;
+  return !isFieldChange && oneLine(sentence).includes(title) ? undefined : title;
 }
 
 /**
@@ -367,7 +353,7 @@ export function activityRowToActivityItem(row: unknown): ActivityItem | null {
   const detailsWithheld = activityRowDetailsWithheld(r);
   if (description.length === 0 && !detailsWithheld) return null;
   const fieldChanges = activityFieldChangesOf(r);
-  const recordTitle = detailsWithheld ? undefined : recordTitleToAdd(r, description);
+  const recordTitle = detailsWithheld ? undefined : recordTitleToAdd(r, description, fieldChanges !== undefined);
   return {
     id: String(r.id),
     type: activityItemTypeOf(r.type),

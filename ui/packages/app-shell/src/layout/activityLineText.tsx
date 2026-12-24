@@ -67,13 +67,17 @@ export function glanceSide(text: string): string {
 export const RECORD_TITLE_SEPARATOR = ' · ';
 
 /**
- * How much of the record's title a one-line row shows, in Latin letter widths
- * (a CJK character is two), so a long title cannot push the change out of it.
+ * How much of the record's title a row of two lines or more shows, in Latin
+ * letter widths (a CJK character is two), so a long title cannot push the
+ * change out of it.
  */
 export const GLANCE_TITLE_WIDTH = 28;
 
+/** The same for a row of ONE line: on a phone the actor, this much title and a short change fit. */
+export const ONE_LINE_TITLE_WIDTH = 16;
+
 /** `title` cut to `width` Latin letter widths, `…` where more follows. */
-export function glanceTitle(title: string, width: number = GLANCE_TITLE_WIDTH): string {
+export function glanceTitle(title: string, width: number): string {
   let used = 0;
   let fits = '';
   for (const char of title) {
@@ -117,10 +121,10 @@ export function useActivityLineParts(item: ActivityItem): ActivityLineParts {
   return renamed ? { what } : { title: recordTitle, what };
 }
 
-/** {@link useActivityLineParts} as one text, the title cut to {@link GLANCE_TITLE_WIDTH}. */
-export function useActivityLineText(item: ActivityItem): string {
+/** {@link useActivityLineParts} as one text, the title cut to `titleWidth`: a one-line row's unless the caller has more room. */
+export function useActivityLineText(item: ActivityItem, titleWidth: number = ONE_LINE_TITLE_WIDTH): string {
   const { title, what } = useActivityLineParts(item);
-  return title ? `${glanceTitle(title)}${RECORD_TITLE_SEPARATOR}${what}` : what;
+  return title ? `${glanceTitle(title, titleWidth)}${RECORD_TITLE_SEPARATOR}${what}` : what;
 }
 
 /**
@@ -129,5 +133,5 @@ export function useActivityLineText(item: ActivityItem): string {
  * the caller keeps its own markup, clamp and truncation.
  */
 export function ActivityLineText({ item }: { item: ActivityItem }) {
-  return <>{useActivityLineText(item)}</>;
+  return <>{useActivityLineText(item, GLANCE_TITLE_WIDTH)}</>;
 }
