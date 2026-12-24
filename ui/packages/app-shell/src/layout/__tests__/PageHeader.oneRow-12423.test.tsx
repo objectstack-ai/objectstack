@@ -112,6 +112,20 @@ describe('the description on a phone (objectstack#44686)', () => {
     expect(description()).not.toContainElement(toggle());
   });
 
+  it('folded again after it was scrolled, it shows its first line', () => {
+    // The same element scrolls and folds, and a browser keeps its position.
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1100);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(88);
+    render(<PageHeader title="Stock" subtitle={LONG} />);
+    act(() => toggle()!.click());
+    description().scrollTop = 388;
+    expect(description().scrollTop).toBe(388);
+
+    act(() => toggle()!.click());
+    expect(description()).toHaveClass('line-clamp-4');
+    expect(description().scrollTop).toBe(0);
+  });
+
   it('on paper it is whole, folded or opened, and the button is not printed', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1100);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(88);

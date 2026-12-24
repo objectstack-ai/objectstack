@@ -30,6 +30,8 @@ export function PageHeaderPhoneDescription({ children }: { children: React.React
   React.useLayoutEffect(() => {
     const text = textRef.current;
     if (!text || open) return;
+    // It folds to its first lines: the browser keeps where the open text was scrolled to.
+    text.scrollTop = 0;
     const read = () => setCut(text.scrollHeight > text.clientHeight + 1);
     read();
     if (typeof ResizeObserver === 'undefined') return;
