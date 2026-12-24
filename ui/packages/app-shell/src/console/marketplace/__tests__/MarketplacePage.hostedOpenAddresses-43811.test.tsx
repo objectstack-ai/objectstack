@@ -6,6 +6,8 @@
  * does on a self-hosted runtime (objectstack#43415): from the control plane's
  * install answer, in the install's own status, and from its installation read
  * once the environment serves an install whose addresses were not read yet.
+ * Until that read answers, the status says that they are not known yet
+ * (objectstack#44070), not that they could not be read.
  *
  * The install answers before the environment serves the app, so the wait is a
  * gate the test opens. `installPackage`, `installLocal` and the installation
@@ -61,7 +63,10 @@ import '@objectstack/formula/eval-permissions';
 
 const INTAKE = { kind: 'endpoint', method: 'POST', path: '/api/v1/apps/psa/intake', name: 'psa_intake', packageId: PKG };
 const STATUS = { kind: 'endpoint', method: 'GET', path: '/api/v1/apps/psa/status', name: 'psa_status', packageId: PKG };
-const UNREAD = /^The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\./;
+const UNREAD = /^The app is installed, but which of its addresses anyone can call without signing in could not be read\. It may open some\..* and the server log gives the reason\.$/;
+/** An install answered before the app runs (objectstack#44070): the whole sentence, so a word about a log or a failure is red. */
+const PENDING = /^The app is installed, but which of its addresses anyone can call without signing in is not known yet\. It may open some\. The app’s marketplace page lists them once the app is running\.$/;
+const PENDING_ZH = /^应用已安装，但现在还不知道它开放了哪些不用登录就能访问的地址，它可能开放了一些。应用启动后，它的市场页面会列出这些地址。$/;
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -69,6 +74,9 @@ const answer = (status: number, body: unknown) =>
 /** What the control plane's installation read answers, and the `package_id` of every read. */
 let installation: Record<string, unknown> = {};
 let installationReads: Array<string | null> = [];
+/** What the installation read waits for before it answers, and the status it answers with. */
+let readHeld: Promise<void> = Promise.resolve();
+let readStatus = 200;
 
 async function boot(installAnswer: Record<string, unknown>, installLocal = false) {
   resetRuntimeConfigForTesting();
@@ -91,6 +99,8 @@ async function boot(installAnswer: Record<string, unknown>, installLocal = false
     }
     if (url.pathname === '/api/v1/cloud-connection/installation') {
       installationReads.push(url.searchParams.get('package_id'));
+      await readHeld;
+      if (readStatus !== 200) return answer(readStatus, { success: false, error: { code: 'INTERNAL_ERROR', message: 'no' } });
       return answer(200, { success: true, data: { installed: true, installationId: 'inst_1', version: '1.0.0', withSampleData: true, ...installation } });
     }
     if (url.pathname === '/api/v1/marketplace/install-local' && method === 'POST') {
@@ -121,6 +131,8 @@ beforeEach(() => {
   gate.opened = new Promise<void>((resolve) => { gate.open = resolve; });
   installation = {};
   installationReads = [];
+  readHeld = Promise.resolve();
+  readStatus = 200;
 });
 
 afterEach(() => {
@@ -160,7 +172,7 @@ describe('an org install into a hosted environment lists the addresses the app o
     await installFromOrgCard();
 
     const status = await screen.findByTestId('org-deploy-status');
-    expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD);
+    await waitFor(() => expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
     expect(installationReads).toEqual([]);
 
     await serveNow();
@@ -169,15 +181,31 @@ describe('an org install into a hosted environment lists the addresses the app o
     expect(installationReads).toEqual(['pkg_psa']);
   });
 
-  it('still not read once served: the caution stays, and is not asked for again', async () => {
+  it('still not read once served: "not known yet" holds until that read answers, then the list could not be read', async () => {
     installation = { openAddresses: null };
+    let answerRead = () => {};
+    readHeld = new Promise<void>((resolve) => { answerRead = resolve; });
     await boot({ openAddresses: null });
     await installFromOrgCard();
     const status = await screen.findByTestId('org-deploy-status');
     await serveNow();
+    await waitFor(() => expect(status).toHaveTextContent('The app is deployed and ready.'));
     await waitFor(() => expect(installationReads).toHaveLength(1));
-    await act(async () => {});
-    expect(within(status).getByTestId('open-addresses-unread')).toBeInTheDocument();
+    expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING);
+
+    await act(async () => { answerRead(); });
+    await waitFor(() => expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
+    expect(installationReads).toHaveLength(1);
+  });
+
+  it('a read once served that fails: the list could not be read, and is not asked for again', async () => {
+    readStatus = 500;
+    await boot({ openAddresses: null });
+    await installFromOrgCard();
+    const status = await screen.findByTestId('org-deploy-status');
+    await waitFor(() => expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(PENDING));
+    await serveNow();
+    await waitFor(() => expect(within(status).getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(installationReads).toHaveLength(1);
   });
 
@@ -207,6 +235,12 @@ describe('an org install into a hosted environment lists the addresses the app o
     await installFromOrgCard('zh', '安装');
     await waitFor(() => expect(screen.getByTestId('open-addresses')).toHaveTextContent('此应用开放了 1 个地址，任何人不用登录就能访问：'));
   });
+
+  it('not read yet, in Chinese, from the real pack', async () => {
+    await boot({ openAddresses: null });
+    await installFromOrgCard('zh', '安装');
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(PENDING_ZH));
+  });
 });
 
 describe('a self-hosted runtime\'s org install is unchanged (objectstack#43415)', () => {
@@ -215,6 +249,14 @@ describe('a self-hosted runtime\'s org install is unchanged (objectstack#43415)'
     await installFromOrgCard();
     await waitFor(() => expect(screen.getByTestId('open-addresses')).toHaveTextContent('POST /api/v1/apps/psa/intake'));
     expect(screen.queryByTestId('org-deploy-status')).toBeNull();
+    expect(notes()).toHaveLength(1);
+    expect(installationReads).toEqual([]);
+  });
+
+  it('a list its own answer could not read: could not be read, with the server log', async () => {
+    await boot({ openAddresses: null }, true);
+    await installFromOrgCard();
+    await waitFor(() => expect(screen.getByTestId('open-addresses-unread')).toHaveTextContent(UNREAD));
     expect(notes()).toHaveLength(1);
     expect(installationReads).toEqual([]);
   });

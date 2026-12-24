@@ -265,6 +265,7 @@ const zhHant = {
           form: '對外表單',
           new: '新增',
           unread: '應用已安裝，但沒能讀取它開放了哪些不用登入就能訪問的地址，它可能開放了一些。能讀取後，應用的市場頁面會列出這些地址；原因見伺服器日誌。',
+          pending: '應用已安裝，但現在還不知道它開放了哪些不用登入就能訪問的地址，它可能開放了一些。應用啟動後，它的市場頁面會列出這些地址。',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy
