@@ -9,7 +9,7 @@ feat(objectql)!: a list sorted by a select or radio field follows the order its 
 
 Clause-②: yes (narrowing)
 Metadata-protocol: semantic
-Skills-docs: follow-up owed — skills/objectstack-query, skills/objectstack-ui/rules/list-views.md
+Skills-docs: follow-up #44474
 
 <!-- adr-0087: registered option-field-sorts-in-declared-order -->
 
