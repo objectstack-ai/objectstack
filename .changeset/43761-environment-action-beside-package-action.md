@@ -18,9 +18,9 @@ An action is identified by the object it is on and its name, and an action on no
 
 - The switch, `POST /api/v1/actions/_activation/<object>/<name>`, stores one row per name. FROM `200`, which switched both actions, TO `409 RESOURCE_CONFLICT` naming both objects, with nothing written. It already refused on a self-hosted server when the environment's action was on another object and no metadata re-read had happened yet. To switch both at once as before, disable the package, switch the name, and enable the package again. To stop the package's action alone, disable the package. A name that is already off can still be switched on.
 - The MCP tool `run_action` with no `objectName`. FROM running the package's action TO a refusal that lists the objects. Pass `objectName` (`global` for an action on no object).
-- `GET /api/v1/meta/action/<name>` with no package. FROM the package's action, or `404` while it is disabled, TO the environment's. To read the package's, name the package: `?package=<package id>`.
+- `GET /api/v1/meta/action/<name>` with no package, and its `/layers` and `/published` reads. FROM the package's action, or `404` while it is disabled, TO the environment's. To read the package's, name the package: `?package=<package id>`.
 
-**On the same object, or both on no object**, the package's action is the one that is served and runs, and the stored one is not. This holds for an action the package ships inside its object's `actions` too. An install did this in part, and a restart gave the call back to the stored action on a self-hosted server. A restart now gives what the install gives. Every door judges the declaration of the action whose body runs. What narrows:
+**On the same object, or both on no object**, the package's action is the one that is served and runs, and the stored one is not. This holds for an action the package ships inside its object's `actions` too. An install did this in part, and a restart gave the call back to the stored action on a self-hosted server. A restart now gives what the install gives. For such a pair every door judges the declaration of the action whose body runs. What narrows:
 
 - A call to the package's action, at any door. FROM the answer the stored action's declaration gave, where that one was read, TO the answer the package's own gives. Meet what the package's action declares.
 - `POST /api/v1/actions/<object>/<name>` after a restart or a metadata re-read. FROM the stored action, where that one ran, TO the package's.
@@ -30,4 +30,4 @@ An action is identified by the object it is on and its name, and an action on no
 
 **A read that names a package which is no longer installed**, `GET /api/v1/meta/action/<name>?package=<package id>`. FROM `200` with the environment's action, after a metadata re-read, TO `409 RESOURCE_CONFLICT`, as before the re-read. Leave `package` out.
 
-The permissions an action requires are checked as before. Nothing stored changes and there is nothing to migrate.
+How a call is checked has not changed; for these pairs, the declaration it is checked against is the one of the action that runs. Nothing stored changes and there is nothing to migrate.
