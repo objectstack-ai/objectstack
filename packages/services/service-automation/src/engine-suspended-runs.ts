@@ -35,6 +35,7 @@ import {
     evictConsumedSuspension,
 } from './run-resume.js';
 import { listSuspendedRuns, readSuspendedRuns } from './run-history.js';
+import { readRunOrganization, runOrganizationOf } from './run-organization-scope.js';
 import { parkedRunsOf } from './subflow-guards.js';
 import { flowRunPackage } from './flow-slots.js';
 import { parksSuspensionIfAbsent, type SuspensionParkOutcome } from './suspension-park-if-absent.js';
@@ -216,9 +217,12 @@ export class SuspendedRunsModule {
      * strictly: an outage throws. See ./run-resume-delegation.ts.
      */
     async suspendedRunOrganization(runId: string): Promise<SuspendedRunOrganization | null> {
-        const store = this.store;
-        const stamp = typeof store?.organizationOf === 'function' ? (run: SuspendedRun) => store.organizationOf!(run) : undefined;
-        return suspendedRunOrganization((id) => this.loadSuspendedRunStrict(id), stamp, runId);
+        return suspendedRunOrganization((id) => this.loadSuspendedRunStrict(id), (run) => runOrganizationOf(this.store, run), runId);
+    }
+
+    /** The organization `run`'s row is stamped with, `undefined` where it cannot be told: `readRunOrganization`. */
+    readRunOrganization(run: SuspendedRun): string | null | undefined {
+        return readRunOrganization(this.store, run);
     }
 
     /** The body of `AutomationEngine#suspendedMapParentOf`; the method's docblock there is its contract. */

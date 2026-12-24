@@ -99,7 +99,7 @@ const BASE = {
   badge: grab(`${UI}/badge.tsx`, /cva\(\s*(?:\/\/[^\n]*\n\s*)*"([^"]+)"/, ['whitespace-nowrap']),
   tableBox: grab(`${UI}/table.tsx`, /<div className=\{cn\("(relative w-full overflow-auto)"/, ['overflow-auto']),
   table: grab(`${UI}/table.tsx`, /cn\("(w-full caption-bottom text-sm)"/, ['w-full']),
-  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-left align-middle[^"]+)"/, ['px-4']),
+  th: grab(`${UI}/table.tsx`, /"(h-12 px-4 text-start align-middle[^"]+)"/, ['px-4']),
   td: grab(`${UI}/table.tsx`, /cn\("(p-4 align-middle[^"]+)"/, ['p-4']),
   compactCell: grab(COMPACT_FILE, /OBJECT_GRID_COMPACT_CELL_CLASS = '([^']+)'/, ['h-9']),
   compactHead: grab(COMPACT_FILE, /OBJECT_GRID_COMPACT_HEAD_CLASS = '([^']+)'/, ['h-9']),

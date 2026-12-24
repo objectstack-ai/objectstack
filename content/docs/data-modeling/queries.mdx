@@ -234,6 +234,27 @@ is `400 INVALID_SORT` there rather than a dropped sort. Internal callers
 reaching `engine.find()` directly are unaffected.
 </Callout>
 
+### Sorting by an option field
+
+A `select` or `radio` field sorts in the order its options are declared, the order of
+the dropdown, whether it lists its own `options` or uses a shared picklist:
+
+```typescript
+// priority: Low, Normal, High
+{ orderBy: [{ field: 'priority', order: 'asc' }] }  // Low, Normal, High
+{ orderBy: [{ field: 'priority', order: 'desc' }] } // High, Normal, Low
+```
+
+In both directions a value the options no longer list comes after every listed one,
+and an empty value comes last. To change the order of the list, reorder the options.
+The built-in drivers all sort this way. A datasource served by a plugin driver does with
+`schemaMode: 'external'`.
+
+This is the order of a sort only. `$gt` and `$lt` still compare the stored code, so
+page such a sort by `limit` and `offset`, not by a keyset. A field that holds several
+choices sorts by what it stores. An index on the field does not serve the sort, so on a
+large object combine it with a filter.
+
 ---
 
 ## Pagination
@@ -277,6 +298,9 @@ directly — seek past the last row instead of offsetting:
   limit: 20
 }
 ```
+
+The sort key must be a field whose stored values sort as the list does. A `select` or
+`radio` field [does not](#sorting-by-an-option-field): page it by offset.
 
 (A first-class cursor, if ever designed, will be a response-minted opaque token — the
 pattern the metadata-revision / flow-run / notification list endpoints already use.)

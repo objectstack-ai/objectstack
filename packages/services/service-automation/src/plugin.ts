@@ -121,6 +121,7 @@ import {
     type PendingAuthorizationStore,
 } from './oauth2-grant/index.js';
 import { CONNECTOR_CREDENTIALS_UI_BUNDLE } from './connector-credentials-ui.js';
+import { contributeObjectTranslations } from './translations/contribute.js';
 import {
     FlowCredentialChannel,
     SAVE_FLOW_CREDENTIAL_AGAIN,
@@ -138,6 +139,7 @@ import {
     DEFAULT_MAX_TERMINAL_RUNS_PER_FLOW,
     type SuspendedRunStoreEngine,
 } from './suspended-run-store.js';
+import { bindRunRowOrganizationGate, type MiddlewareEngine } from './run-row-organization-gate.js';
 import { ObjectStoreFlowDispatchStore } from './flow-dispatch-store.js';
 import {
     backfillStoredReferencePackagesAtBoot,
@@ -2548,6 +2550,13 @@ export class AutomationServicePlugin implements Plugin {
         // credential back into a definition either. Registering it arms nothing.
         this.registerCredentialChannelOnProtocol(ctx);
 
+        // [ADR-0093 D8.1] Who reads a run's row is a member of its organization:
+        // the generic data door's half of the rule, bound whichever run store
+        // is chosen, since rows written earlier are read there all the same.
+        let gated: Partial<MiddlewareEngine> | undefined;
+        try { gated = ctx.getService<Partial<MiddlewareEngine>>('objectql'); } catch { /* no data engine, so no rows to read */ }
+        if (typeof gated?.registerMiddleware === 'function') bindRunRowOrganizationGate(gated as MiddlewareEngine);
+
         // ── Inert mode (#4454) — an engine, and nothing armed ─────────────────
         // A one-shot tool (`os migrate meta --stored`) needs this engine for one
         // read-only thing: `canonicalizeStoredFlow`, whose registration preview
@@ -2578,6 +2587,8 @@ export class AutomationServicePlugin implements Plugin {
             );
             return;
         }
+        // Past the inert return: a process that arms nothing serves no console.
+        contributeObjectTranslations(ctx);
 
         // Upgrade to durable suspended-run persistence when an ObjectQL engine is
         // present (ADR-0019). The engine was constructed in init() before

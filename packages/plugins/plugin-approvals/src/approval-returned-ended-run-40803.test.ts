@@ -17,7 +17,7 @@
  *
  *  - the ended-run close: the engine releases the revise window's pause as
  *    `cancelled` or `failed`, and the node's release hook closes the run's
- *    latest request when it is still `returned`;
+ *    `returned` request that no later one supersedes;
  *  - the dead-run sweep, the recovery where no release is told: a `returned`
  *    request whose run reads terminal, when it still stands in its revise
  *    window.
@@ -27,14 +27,19 @@
  * continuation was its resubmit, one whose stranded continuation is journaled
  * for repair, and a recall from the window, which ends the request itself.
  *
+ * [#42869] Which request stood in the window is the rule the doors ask
+ * (`approval-service/superseded.ts`), never the run's newest request: a second
+ * branch of the flow may have opened a newer one, which supersedes nothing.
+ *
  * Driven through the real automation engine and the real approval and
  * revise-window nodes, over the in-memory engine double of
  * `approval-revise.test.ts`.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
+import { closeReturnedRequestForEndedRun } from './approval-ended-run-close.js';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import {
@@ -91,6 +96,23 @@ function makeFakeEngine() {
   };
 }
 
+describe('the ended-run close, where more than one request stands in the revise window', () => {
+  it.each([
+    ['closed-now', [true, true]],
+    ['closed-now', [false, true]],
+    ['closed-now', [true, false]],
+    ['moved', [false, false]],
+    ['none', []],
+  ] as const)('answers %s where the closes answer %j, and asks each of them', async (answer, closes) => {
+    const asked: string[] = [];
+    expect(await closeReturnedRequestForEndedRun({
+      readRequestsInReviseWindow: async () => closes.map((_, i) => ({ id: `r${i}` })),
+      abandonForDeadRun: async (raw) => { asked.push(raw.id); return closes[asked.length - 1]!; },
+    }, { runId: 'run_1', runStatus: 'failed' })).toBe(answer);
+    expect(asked).toEqual(closes.map((_, i) => `r${i}`));
+  });
+});
+
 describe('a request left returned when its run ends is closed (#40803)', () => {
   let automation: AutomationEngine;
   let service: ApprovalService;
@@ -139,6 +161,87 @@ describe('a request left returned when its run ends is closed (#40803)', () => {
     return { runId: paused.runId!, requestId: String(req.id) };
   }
 
+  /**
+   * A stored flow whose second, slower branch leads to an approval step too:
+   * `other`, or `review` itself. `review`'s request is sent back first; the
+   * slower branch then opens its own on the same run, and the engine closes it.
+   */
+  async function sentBackBesideBranch(step: 'other' | 'review') {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    automation.registerNodeExecutor({ type: 'gate', async execute() { await gate; return { success: true }; } });
+    const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
+    automation.registerFlow('stored_fan_out', {
+      name: 'stored_fan_out', label: 'Stored fan-out', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' }, approval('review'), ...(step === 'other' ? [approval('other')] : []),
+        { id: 'slow', type: 'gate', label: 'Slow' },
+        { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting Revision' },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'review' },
+        { id: 'e2', source: 'start', target: 'slow' },
+        { id: 'e3', source: 'slow', target: step },
+        { id: 'e4', source: 'review', target: 'end', label: 'approve' },
+        { id: 'e5', source: 'review', target: 'end', label: 'reject' },
+        { id: 'e6', source: 'review', target: 'wait_revision', label: 'revise' },
+        { id: 'e7', source: 'wait_revision', target: 'review', label: 'resubmit', type: 'back' },
+        ...(step === 'other' ? [
+          { id: 'e8', source: 'other', target: 'end', label: 'approve' },
+          { id: 'e9', source: 'other', target: 'end', label: 'reject' },
+        ] : []),
+      ],
+    }, undefined, { posture: 'at-rest' });
+    const paused = await automation.execute('stored_fan_out', {
+      object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+    });
+    const [req] = await fake.find('sys_approval_request', { where: { status: 'pending' } });
+    await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+    open();
+    await vi.waitFor(async () => {
+      expect(await fake.find('sys_approval_request', { where: { id: { $ne: req.id } } })).toMatchObject([{ flow_node_id: step, status: 'recalled' }]);
+    });
+    expect(automation.listSuspendedRuns()).toMatchObject([{ runId: paused.runId, nodeId: 'wait_revision' }]);
+    return { runId: paused.runId!, requestId: String(req.id) };
+  }
+
+  /** Two steps in a row: `first`'s round one resubmitted, round two approved, then `second` sent back. */
+  async function sentBackAtALaterStep() {
+    const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
+    automation.registerFlow('two_steps', {
+      name: 'two_steps', label: 'Two steps', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' }, approval('first'), approval('second'),
+        { id: 'first_window', type: APPROVAL_REVISE_NODE_TYPE, label: 'First window' },
+        { id: 'second_window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Second window' },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'first' },
+        { id: 'e2', source: 'first', target: 'second', label: 'approve' },
+        { id: 'e3', source: 'first', target: 'end', label: 'reject' },
+        { id: 'e4', source: 'first', target: 'first_window', label: 'revise' },
+        { id: 'e5', source: 'first_window', target: 'first', label: 'resubmit', type: 'back' },
+        { id: 'e6', source: 'second', target: 'end', label: 'approve' },
+        { id: 'e7', source: 'second', target: 'end', label: 'reject' },
+        { id: 'e8', source: 'second', target: 'second_window', label: 'revise' },
+        { id: 'e9', source: 'second_window', target: 'second', label: 'resubmit', type: 'back' },
+      ],
+    });
+    const pending = async () => (await fake.find('sys_approval_request', { where: { status: 'pending' } }))[0];
+    const paused = await automation.execute('two_steps', {
+      object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+    });
+    const first = await pending();
+    await service.sendBack(first.id, { actorId: 'u1' }, asUser('u1'));
+    await service.resubmit(first.id, { actorId: 'submitter' }, asUser('submitter'));
+    await service.decide((await pending()).id, { decision: 'approve', actorId: 'u1' }, asUser('u1'));
+    const second = await pending();
+    await service.sendBack(second.id, { actorId: 'u1' }, asUser('u1'));
+    return { runId: paused.runId!, first: String(first.id), second: String(second.id) };
+  }
+
   const request = async (id: string) => (await fake.find('sys_approval_request', { where: { id } }))[0];
   const actions = async (id: string) => fake.find('sys_approval_action', { where: { request_id: id } });
 
@@ -184,6 +287,41 @@ describe('a request left returned when its run ends is closed (#40803)', () => {
       expect((await request(String(round2.id))).status).toBe('recalled');
       expect((await request(requestId)).status).toBe('returned');
       expect((await actions(requestId)).some((a: any) => a.action === 'recall')).toBe(false);
+    });
+  });
+
+  describe.each(['other', 'review'] as const)('[#42869] a second branch opened a newer request, on the step `%s`', (step) => {
+    it('the ended-run close closes the returned request', async () => {
+      const { runId, requestId } = await sentBackBesideBranch(step);
+
+      await automation.cancelRun(runId, 'operator cancelled the run');
+
+      expect((await request(requestId)).status).toBe('recalled');
+      expect((await actions(requestId)).filter((a: any) => a.action === 'recall')).toMatchObject([{ actor_id: null }]);
+    });
+
+    it('the dead-run sweep closes the returned request', async () => {
+      const { requestId } = await sentBackBesideBranch(step);
+      runReads('cancelled');
+
+      expect(await service.releaseDeadRunRequests()).toEqual({ scanned: 1, released: 1 });
+      expect((await request(requestId)).status).toBe('recalled');
+      expect((await actions(requestId)).filter((a: any) => a.action === 'recall')).toMatchObject([{ actor_id: null }]);
+    });
+  });
+
+  describe('[#42869] a later step supersedes: only the request in the window is closed', () => {
+    it('by the ended-run close', async () => {
+      const { runId, first, second } = await sentBackAtALaterStep();
+      await automation.cancelRun(runId, 'operator cancelled the run');
+      expect([(await request(first)).status, (await request(second)).status]).toEqual(['returned', 'recalled']);
+    });
+
+    it('by the dead-run sweep', async () => {
+      const { first, second } = await sentBackAtALaterStep();
+      runReads('failed');
+      expect(await service.releaseDeadRunRequests()).toEqual({ scanned: 2, released: 1 });
+      expect([(await request(first)).status, (await request(second)).status]).toEqual(['returned', 'recalled']);
     });
   });
 

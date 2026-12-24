@@ -77,6 +77,7 @@ import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
+import { writeMatchedRows } from './predicate-write-rows.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
@@ -2526,9 +2527,18 @@ export class UpdateFacet {
                try {
                    // [#34746] A no-op writes no row: zero, the count this
                    // branch answers.
-                   result = noOpUpdate
-                     ? 0
-                     : await driver.updateMany!(object, ast, hookContext.input.data as Record<string, unknown>, driverOptions);
+                   // [#44389] Hooks run for the rows written, not for every row read.
+                   if (noOpUpdate) {
+                     result = 0;
+                   } else {
+                     const outcome = await writeMatchedRows({
+                       driver, object, schema: updateSchema, ast, driverOptions,
+                       matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                       write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
+                     });
+                     result = outcome.result;
+                     bulkPerRowRows = outcome.written;
+                   }
                } catch (driverError) {
                    throw envelopeDriverWriteRefusal(driverError, object, this.getSchema(object), 'update', updateMsgCtx);
                }
