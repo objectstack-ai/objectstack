@@ -79,7 +79,7 @@
  *    install doors refuse a second. A database that stores two is told here,
  *    naming every holder, the permission sets each one grants and the one in
  *    force, until one definition is left
- *    (`position-double-definitions.ts`). What is in force is not changed.
+ *    (`position-double-definitions.ts`). It changes nothing.
  *
  * It reads no `sys_position` row: positions are read from the catalog. The catalog row objects are retired (C3
  * stage 8), so no composition provisions that table, and a Setup-authored

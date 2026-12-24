@@ -63,7 +63,8 @@ import { resolveItemLock, withItemLockFamily } from './item-lock.js';
 import type { ItemAddress } from './item-lock.js';
 import { describeCallerlessPermissionSetUses, isFederatedObject, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
 import type { CallerlessPermissionSetUse } from '@objectstack/core';
-import { itemDiscriminator } from '@objectstack/metadata-core';
+import { isPairOf, itemDiscriminator } from '@objectstack/metadata-core';
+import { installedManifestsOfEngine } from './installed-manifests.js';
 import { externalBindingDatasourceRefusal, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
 import { METADATA_ITEM_NAME_PATTERN } from '@objectstack/spec/shared';
 import { PLATFORM_CAPABILITY_NAMES } from '@objectstack/spec/security';
@@ -450,12 +451,19 @@ export async function permissionSetNameCollisionRefusal(
     const position = singularType === 'position';
     // One name per deployment, whatever the namespaces (ADR-0150 D7 for a position).
     const oneName = capability || position;
-    // A position a package ships in code is sealed: the store refuses every
-    // publish and restore onto it (`NOT_OVERRIDABLE` or `ITEM_LOCKED`, 403),
-    // and that refusal answers, as the save door's own seal does before this.
+    // A position a package ships in code is sealed, and where the store itself
+    // refuses the write (`NOT_OVERRIDABLE` or `ITEM_LOCKED`, 403) that refusal
+    // answers, as the save door's own seal does before this: at every publish,
+    // and at every restore but one into a paired `.custom` package's row, which
+    // the store is told is no edit of the shipped item (`restoreWriteFor`,
+    // `protocol-class-head.ts`) and which is therefore judged below.
     if (position && verb !== 'save') {
         const registry = this.engine?.registry as { getArtifactItem?: (type: string, name: string) => unknown } | undefined;
-        if (typeof registry?.getArtifactItem === 'function' && registry.getArtifactItem('position', name) !== undefined) return undefined;
+        const shipped = typeof registry?.getArtifactItem === 'function' ? registry.getArtifactItem('position', name) : undefined;
+        const installed = installedManifestsOfEngine(this.engine);
+        const intoPair = () => [(shipped as { _packageId?: unknown })._packageId, ...registryPackageHoldersOf(registry, name, 'position')]
+            .some((shipper) => isPairOf(owner, shipper, installed));
+        if (shipped !== undefined && (verb === 'publish' || !intoPair())) return undefined;
     }
     // [#35157] A capability is ONE name per deployment: a grant and a
     // requirement match it by string, whichever package declared it, so no

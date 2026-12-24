@@ -47,7 +47,10 @@ import '@objectstack/lint';
 /** The owners these cases publish into, installed (a save naming an uninstalled package is refused first). */
 const OWNER_A = 'app.owner_a';
 const OWNER_B = 'app.owner_b';
-const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([OWNER_A, OWNER_B]);
+/** An app and its paired customization package (a pair's id takes no underscore). */
+const BASE = 'com.acme.crm';
+const PAIR = `${BASE}.custom`;
+const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([OWNER_A, OWNER_B, BASE, PAIR]);
 const installedPackage = (id: string) => (INSTALLED_PACKAGES.has(id) ? { manifest: { id } } : undefined);
 
 interface Row {
@@ -763,6 +766,54 @@ describe('a position\'s name has one definition', () => {
             expect([error?.code, error?.status], error?.message).toEqual(['NOT_OVERRIDABLE', 403]);
         }
         expect(storedPositions(h).map(({ state }) => state)).toEqual(['draft']);
+    });
+
+    describe('a restore into the paired .custom package of the package that ships the name', () => {
+        /** The pair's own position, published twice while the name was free; the base ships the name since. */
+        async function shippedSince(h: Harness): Promise<number[]> {
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('One'), packageId: PAIR });
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('Two'), packageId: PAIR });
+            h.claim(POSITION, BASE, 'position');
+            h.engine.registry.getArtifactItem = (type: string, name: string) =>
+                (type === 'position' && name === POSITION ? { ...position('Shipped'), _packageId: BASE } : undefined);
+            return h.historyRows.filter((row) => row.name === POSITION).map((row) => row.version);
+        }
+
+        it('a rollback of the pair\'s row is refused, naming the package that ships it', async () => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h);
+
+            const { error } = await attempt(() => h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first }));
+
+            expectConflict(error);
+            expect(error.message).toContain(`package "${PAIR}" cannot restore the position "${POSITION}"`);
+            expect(error.message).toContain(`held by package "${BASE}"`);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'Two' }]);
+        });
+
+        it.each([['stored', true], ['deleted', false]] as const)('a revert of the pair\'s commit is refused with its row %s', async (_row, kept) => {
+            const h = makeProtocol();
+            const [first] = await shippedSince(h);
+            if (!kept) await h.protocol.deleteMetaItem({ type: 'position', name: POSITION, packageId: PAIR });
+            h.serveCommit({
+                id: 'c_pair', package_id: PAIR, operation: 'apply', organization_id: null, item_count: 1,
+                items: JSON.stringify([{ type: 'position', name: POSITION, existedBefore: true, prevVersion: first }]),
+            });
+
+            const reverted = await h.protocol.revertCommit({ commitId: 'c_pair' });
+
+            expect(reverted.failed).toEqual([expect.objectContaining({ type: 'position', name: POSITION, code: 'NAMESPACE_CONFLICT' })]);
+            expect(storedPositions(h)).toEqual(kept ? [{ state: 'active', binding: PAIR, label: 'Two' }] : []);
+        });
+
+        it('CONTROL: while no other package ships the name, the pair\'s rollback restores its version', async () => {
+            const h = makeProtocol();
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('One'), packageId: PAIR });
+            await h.protocol.saveMetaItem({ type: 'position', name: POSITION, item: position('Two'), packageId: PAIR });
+            const [first] = h.historyRows.map((row) => row.version);
+            expect((await h.protocol.rollbackMetaItem({ type: 'position', name: POSITION, toVersion: first })).success).toBe(true);
+            expect(storedPositions(h)).toEqual([{ state: 'active', binding: PAIR, label: 'One' }]);
+        });
     });
 
     it('CONTROL: the holder edits its own position, naming its package or none, and a free name saves', async () => {

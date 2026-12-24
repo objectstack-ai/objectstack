@@ -9,13 +9,18 @@
  * metadata and install doors refuse a second. A database that stores two is
  * reported here at every boot, naming each holder and the permission sets its
  * definition grants, until an administrator keeps one. Reading changes
- * nothing: which definition is in force stays as it is.
+ * nothing: the definition in force is the one the catalog answers at this boot.
  *
- * Two readings of who holds a name, as at the save door
- * (`permissionSetNameCollisionRefusal`, `@objectstack/metadata-protocol`):
+ * Two readings of who holds a name:
  *
- *  - the environment's stored, active `position` rows, by package;
+ *  - the environment's stored, active rows, by package;
  *  - the packages the registry holds the name under.
+ *
+ * The first is wider than the save door's
+ * (`permissionSetNameCollisionRefusal`, `@objectstack/metadata-protocol`): it
+ * always reads the legacy plural `positions` rows too, which the door reads
+ * only when the store holds no `position` row. So a name can be reported here
+ * whose edit the door admits.
  *
  * Every read failure propagates: an unread store is never "one definition".
  */

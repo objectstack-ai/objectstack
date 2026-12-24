@@ -997,9 +997,8 @@ describe('[ADR-0150 D7] the report names each position with more than one defini
       type: 'position', name, state: 'active', package_id: packageId, version: 1,
       metadata: JSON.stringify({ name, label: name, ...(permissionSets ? { permissionSets } : {}) }),
     });
-  const stored = (b: Booted) => b.engine.find('sys_metadata', {
-    where: { type: 'position' }, orderBy: [{ field: 'id', order: 'asc' }], context: SYS,
-  } as any);
+  const storedQuery: EngineQueryOptions = { where: { type: 'position' }, orderBy: [{ field: 'id', order: 'asc' }], context: SYS };
+  const stored = (b: Booted) => b.engine.find('sys_metadata', storedQuery);
   const lines = (b: Booted) => b.logger.error.mock.calls
     .filter(([, , meta]: any[]) => Array.isArray(meta?.positions?.items) && meta.positions.items.some((p: any) => p.holders));
 
@@ -1070,7 +1069,7 @@ describe('[ADR-0150 D7] the report names each position with more than one defini
     const find = b.engine.find.bind(b.engine);
     const engine = new Proxy(b.engine as any, {
       get: (target, key) => (key === 'find'
-        ? async (object: string, options: any) => {
+        ? async (object: string, options: EngineQueryOptions) => {
           if (object === 'sys_metadata') throw new Error('no such table: sys_metadata');
           return find(object, options);
         }

@@ -4,10 +4,11 @@
 // booted showcase, its own HTTP doors and a restart, in both organization
 // postures. A second package, or a package beside the environment, is refused
 // `422 NAMESPACE_CONFLICT` naming the holder at the save, the draft save, the
-// per-item publish, the package publish and the commit revert, and a package
-// duplicate refuses the position it cannot rename. A database that stores two
-// definitions keeps the one in force, says so in the boot report, takes no edit
-// of either, and is repaired by deleting one.
+// per-item publish, the package publish, the version rollback and the commit
+// revert (into an app's paired `.custom` package too), and a package duplicate
+// refuses the position it cannot rename. A database that stores two definitions
+// has one of them in force, which the boot report names; it takes no edit of
+// either, and is repaired by deleting one.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,11 +16,13 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { afterBootSettled, resolveUserAuthzGrants, type Plugin, type PluginContext } from '@objectstack/core';
 import type { VerifyStack } from '@objectstack/verify';
+import { ensurePair } from './customization-pair.js';
 import { bootShowcase } from './showcase-boot.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
 const FIRST = 'app.poslead';
 const SECOND = 'app.posdesk';
+const SHOWCASE = 'com.example.showcase';
 const FIRST_SET = 'poslead_reader';
 const SECOND_SET = 'posdesk_reader';
 const HOLDER_EMAIL = 'position.one.definition@example.com';
@@ -28,6 +31,7 @@ interface Engine {
   find(object: string, options?: unknown): Promise<Array<Record<string, unknown>>>;
   insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
   delete(object: string, options?: unknown): Promise<unknown>;
+  registry: { registerItem(type: string, item: unknown, keyField: string, packageId: string): void };
 }
 
 /** Every console line written while `run` is in flight. */
@@ -110,10 +114,10 @@ describe.each(['single', 'isolated'] as const)('a position\'s name has one defin
     expect(answer.text).toContain(holderNamed);
   };
   /** A definition written to the store itself, as a database that holds two of a name has it. */
-  const store = async (name: string, pkg: string | null, set: string) => {
+  const store = async (name: string, pkg: string | null, set: string, version = 1) => {
     const now = new Date().toISOString();
     await ql.insert('sys_metadata', {
-      type: 'position', name, package_id: pkg, scope: 'platform', state: 'active', version: 1, checksum: null,
+      type: 'position', name, package_id: pkg, scope: 'platform', state: 'active', version, checksum: null,
       created_at: now, updated_at: now, metadata: JSON.stringify(body(name, set)),
     }, { context: SYSTEM_CTX });
   };
@@ -189,6 +193,41 @@ describe.each(['single', 'isolated'] as const)('a position\'s name has one defin
     expect(await granted(name)).toEqual([FIRST_SET]);
   });
 
+  it('neither a commit revert nor a rollback brings a version back into the paired package of the app that ships the name', async () => {
+    const name = 'region_paired';
+    const pair = await ensurePair(stack, admin, SHOWCASE);
+    for (const label of ['One', 'Two']) {
+      const drafted = await call('PUT', at(name, pair, '&mode=draft'), body(name, SECOND_SET, label));
+      expect(drafted.status, drafted.text).toBe(200);
+      const published = await call('POST', `/packages/${pair}/publish-drafts`, {});
+      expect(published.json?.data?.publishedCount, published.text).toBe(1);
+    }
+    const [latest] = (await call('GET', `/packages/${pair}/commits`)).json.data.commits;
+    const expectRevertRefused = async () => {
+      const reverted = await call('POST', `/packages/${pair}/commits/${latest.id}/revert`, {});
+      expect(reverted.json?.data?.failed, reverted.text).toEqual([expect.objectContaining({ type: 'position', name, code: 'NAMESPACE_CONFLICT' })]);
+    };
+    // The pair gives the name up, and the app's next version ships it.
+    expect((await call('DELETE', at(name, pair))).status).toBe(200);
+    ql.registry.registerItem('position', { name, label: 'Shipped' }, 'name', SHOWCASE);
+
+    // The save keeps the 403 of a position an app ships; the restores answer the rule's 422.
+    const saved = await call('PUT', at(name, pair), body(name, SECOND_SET));
+    expect([saved.status, saved.json?.error?.code ?? saved.json?.code], saved.text).toEqual([403, 'NOT_OVERRIDABLE']);
+    await expectRevertRefused();
+    expect(await holdersOf(name)).toEqual([]);
+    expect(await granted(name)).toEqual([]);
+
+    // A database that holds the pair's definition beside the shipped one takes no older version of it either.
+    await store(name, pair, SECOND_SET, 4);
+    expectRefusal(await call('POST', `/meta/position/${name}/rollback`, { toVersion: 1 }), SHOWCASE);
+    await expectRevertRefused();
+    const stored = await ql.find('sys_metadata', { where: { type: 'position', name, state: 'active' }, context: SYSTEM_CTX });
+    expect(stored.map((row) => [row.package_id, row.version])).toEqual([[pair, 4]]);
+    expect(await granted(name)).toEqual([]);
+    expect((await call('DELETE', at(name, pair))).status).toBe(200);
+  });
+
   it('a package duplicate copies a prefixed position under its own name and refuses one it cannot rename', async () => {
     const source = 'app.possource';
     const created = await call('POST', '/packages', { manifest: { id: source, name: 'possource', version: '0.1.0', type: 'app', namespace: 'possource' } });
@@ -205,7 +244,7 @@ describe.each(['single', 'isolated'] as const)('a position\'s name has one defin
     expect(await holdersOf('poscopy_lead')).toEqual(['app.poscopy']);
   });
 
-  it('a stored pair of definitions keeps the one in force over a restart, is reported at boot, and is repaired by a delete', async () => {
+  it('a stored pair of definitions is reported at boot with the one in force, and is repaired by a delete', async () => {
     const pair = 'region_pair';
     const beside = 'region_beside_environment';
     await store(pair, FIRST, FIRST_SET);
@@ -220,6 +259,7 @@ describe.each(['single', 'isolated'] as const)('a position\'s name has one defin
     const reported = bootOutput.split('\n').filter((line) => line.includes(`"${pair}" is defined by`));
     expect(reported.length).toBeGreaterThan(0);
     for (const named of [FIRST, SECOND, FIRST_SET, SECOND_SET, `"${beside}" is defined by`]) expect(reported[0]).toContain(named);
+    expect(reported[0]).toMatch(new RegExp(`"${pair}" is defined by [^;]*; in force: package "${inForce[0] === FIRST_SET ? FIRST : SECOND}"`));
 
     expectRefusal(await save(pair, FIRST), SECOND);
     expectRefusal(await save(pair, SECOND), FIRST);
