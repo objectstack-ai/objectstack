@@ -88,13 +88,14 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
-**The organization customization package takes positions and permission sets only**
+**The organization customization package takes positions, permission sets and views only**
 ([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
 D3). `com.objectstack.organization-customization` is the deployment's one package for the
-positions and permission sets an administrator creates (its ensure door,
+positions and permission sets an administrator creates, and for shared views of the
+platform's own objects (its ensure door,
 `POST /packages/ensure-organization-customization`, is under Package Management below). A
 save, draft save or publish of any other type into it is refused
-`422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the two types it takes; nothing is
+`422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the types it takes; nothing is
 written. The same refusal answers a move-in of another type
 (`POST /packages/:id/move-in`, which then moves nothing) and an item rollback
 (`POST /meta/:type/:name/rollback`) into it. A commit revert
@@ -102,7 +103,14 @@ written. The same refusal answers a move-in of another type
 reverts through it) lists such an item under `failed[]` with that code, leaves it as it is
 and still restores the commit's other items. An item of another type already in the package
 can still be deleted. When a create naming no package is refused, the sentence names this
-package only for a position or a permission set, and there it names it first.
+package only for a type it takes: first for a position or a permission set, in its
+ordinary place for a view.
+
+A view in this package follows the rules of a view in any package. At publish its object
+must be in the package's dependency closure, and this package declares no dependency: a view
+of a platform object (`sys_user`, `sys_team`) publishes, and a view of an app's object is
+refused `422` (`list-view-object-outside-closure`). A view never overrides one the platform
+ships: only the paired `.custom` package of a view's own package may declare that.
 
 Creates are gated per type: `MetadataTypeRegistryEntry.allowRuntimeCreate` decides
 whether a **brand-new** name may be minted under that type at all, separately from
@@ -196,7 +204,7 @@ a `group` or `isolated` tenancy posture only the platform operator may call it.
 Ensure the deployment's organization customization package (ADR-0146 D3; SDK:
 `client.packages.ensureOrganizationCustomization()`): the one package per deployment,
 never one per organization, that holds the positions and permission sets an administrator
-creates. Its id is `com.objectstack.organization-customization`, its namespace
+creates, and shared views of the platform's own objects. Its id is `com.objectstack.organization-customization`, its namespace
 `org_customization` and its name `Organization customization`, all fixed by the platform.
 The call answers the package, creating it when absent: `201` with `created: true` when this
 call created it, `200` with `created: false` when it was already installed, returned
@@ -210,7 +218,7 @@ may call it.
 **Response**: `{ packageId: "com.objectstack.organization-customization", namespace: "org_customization", created: true, writable: true }`
 
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
-`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission"]`,
+`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission", "view"]`,
 the types it takes; no other row carries `admittedTypes`. Read those verdicts from the row,
 never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
 uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,

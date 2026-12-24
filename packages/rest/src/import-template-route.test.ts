@@ -522,6 +522,78 @@ describe('?template=true — a required field the engine fills from its option d
   });
 });
 
+describe('?template=true — the filled template imports through a saved mapping (#44464)', () => {
+  const ITEM = {
+    name: 'item', label: 'Item',
+    fields: {
+      code: { name: 'code', type: 'text', label: 'Code', required: true },
+      title: { name: 'title', type: 'text', label: 'Name', required: true },
+      brand: { name: 'brand', type: 'text', label: 'Brand' },
+    },
+  };
+  const ZH_LABELS = { objects: { item: { label: '物料', fields: { code: { label: '编码' }, title: { label: '名称' }, brand: { label: '品牌' } } } } };
+  /** The three source names a mapping reads the item's fields from. */
+  const mappingOf = (name: string, [code, title, brand]: readonly [string, string, string]) => ({
+    name, label: name, targetObject: 'item', mode: 'upsert', upsertKey: ['code'],
+    fieldMapping: [
+      { source: code, target: 'code' },
+      { source: title, target: 'title' },
+      { source: brand, target: 'brand', transform: 'uppercase' },
+    ],
+  });
+
+  /** Download the template in `locale`, fill one row, import it by `mappingName`. */
+  async function importFilled(locale: string, sources?: readonly [string, string, string]) {
+    const { engine, get, importRoute, rest } = await boot();
+    engine.registry.registerObject(ITEM as any);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    (rest as any).resolveI18nService = async () => ({
+      getLocales: () => ['en', 'zh-CN'], getDefaultLocale: () => 'en', t: (key: string) => key,
+      getTranslations: (l: string) => (l === 'zh-CN' ? ZH_LABELS : {}),
+    });
+    if (sources) engine.registry.registerItem('mapping', mappingOf('item_feed', sources) as any, 'name');
+
+    const wb = await loadXlsxWorkbook((await get({ template: 'true', locale }, 'item')).body());
+    const sheet = wb.worksheets[0];
+    const header = (sheet.getRow(1).values as unknown[]).slice(1) as string[];
+    ['a-1', 'Bracket', 'Acme'].forEach((value, i) => { sheet.getCell(2, i + 1).value = value; });
+    const report = await importRows(importRoute, 'item', {
+      format: 'xlsx', xlsxBase64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64'),
+      ...(sources ? { mappingName: 'item_feed' } : { mapping: { [header[0]]: 'code', [header[1]]: 'title', [header[2]]: 'brand' } }),
+    });
+    return { header, report, stored: await engine.find('item', {}) };
+  }
+
+  it.each([
+    ['en', ['Code', 'Name', 'Brand'], ['Code *', 'Name *', 'Brand']],
+    ['zh-CN', ['编码', '名称', '品牌'], ['编码 *', '名称 *', '品牌']],
+  ] as const)('%s: a mapping whose sources are the column labels creates the row, transforms applied', async (locale, sources, written) => {
+    const { header, report, stored } = await importFilled(locale, sources);
+    expect(header).toEqual(written);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'ACME' })]);
+  });
+
+  it.each(['en', 'zh-CN'])('%s: without a saved mapping the row is created as before', async (locale) => {
+    const { report, stored } = await importFilled(locale);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'Acme' })]);
+  });
+
+  it('a mapping whose own sources end in the mark still reads them', async () => {
+    const { report, stored } = await importFilled('en', ['Code *', 'Name *', 'Brand']);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'ACME' })]);
+  });
+
+  it('CONTROL: a mapping that names other columns is still refused, for the fields it could not fill', async () => {
+    const { report, stored } = await importFilled('en', ['Item No', 'Description', 'Maker']);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 0, errors: 1, created: 0 });
+    expect(stored).toEqual([]);
+  });
+});
+
 /**
  * `isTemplateRequired` mirrors the engine's insert-time default
  * (`ObjectQL.applyFieldDefaults` + `resolveOptionDefault`, both private, so

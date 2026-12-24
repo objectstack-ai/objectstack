@@ -55,7 +55,7 @@ function scripted() {
     const actions = Object.values(NAMES).map((target) => ({ name: `run_${target}`, label: 'Run', objectName: 'fsm_item', type: 'flow', target }));
     const object = { name: 'fsm_item', label: 'Item', fields: {}, actions };
     const ql: any = {
-        registry: { getObject: () => object, getItem: () => undefined, getPackage: () => undefined, getNamespaceOwners: () => ['com.fsm'] },
+        registry: { getObject: () => object, getItem: () => undefined, getPackage: () => undefined, getNamespaceAddressOwners: () => ['com.fsm'] },
         getSchema: () => object, find: vi.fn(async () => []), executeAction: vi.fn(), listRegisteredActions: () => [],
     };
     const metadata: any = {

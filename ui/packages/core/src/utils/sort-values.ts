@@ -33,6 +33,8 @@
  * Pure (no React / i18n), so every renderer package can share it.
  */
 
+import { SINGLE_OPTION_TYPES, isMultiValueField } from '@objectstack/spec/browser-safe';
+
 import { getRecordDisplayName } from './record-title.js';
 
 /** A cell value reduced to something two rows can be ordered by. */
@@ -143,4 +145,59 @@ export function compareCellValues(
   options?: SortValueOptions,
 ): number {
   return compareSortValues(getSortValue(a, options), getSortValue(b, options));
+}
+
+/** The place of each stored option code in a field's options, as declared. */
+export type OptionRanks = ReadonlyMap<string, number>;
+
+/**
+ * The options a sort by this field follows (objectstack#43735), or `undefined`
+ * for a field sorted by its value: one that is not a single choice (`select`,
+ * `radio`), holds several values, or declares no options. The server's reads
+ * ask the same question (`packages/objectql/src/option-order.ts`).
+ */
+export function singleChoiceOptions(field: unknown): unknown[] | undefined {
+  const def = field as { type?: unknown; multiple?: unknown; options?: unknown } | null | undefined;
+  const type = def?.type;
+  if (typeof type !== 'string' || !SINGLE_OPTION_TYPES.has(type)) return undefined;
+  if (isMultiValueField({ type, multiple: def?.multiple === true })) return undefined;
+  return Array.isArray(def?.options) && def.options.length > 0 ? def.options : undefined;
+}
+
+/**
+ * Rank a field's option CODES in declared order. Labels are left out, unlike
+ * `buildCategoryRank`'s: a row holds the code, and one option's label may be
+ * another option's code.
+ */
+export function optionRanksOf(options: unknown): OptionRanks | undefined {
+  if (!Array.isArray(options)) return undefined;
+  const ranks = new Map<string, number>();
+  for (const option of options as Array<{ value?: unknown } | null | undefined>) {
+    const code = option?.value;
+    if (code === undefined || code === null || ranks.has(String(code))) continue;
+    ranks.set(String(code), ranks.size);
+  }
+  return ranks.size > 0 ? ranks : undefined;
+}
+
+/**
+ * Compare two values of a single-choice field the way the server sorts them
+ * (objectstack#43735): declared codes in the order of the options, reversed for
+ * `desc`, then codes the options do not list, then blanks. Unlisted codes and
+ * blanks come last in BOTH directions, so `order` is taken here and the caller
+ * does not negate the result.
+ */
+export function compareByOptionOrder(
+  a: SortValue,
+  b: SortValue,
+  ranks: OptionRanks,
+  order: 'asc' | 'desc',
+): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  const aRank = ranks.get(String(a));
+  const bRank = ranks.get(String(b));
+  if (aRank === undefined && bRank !== undefined) return 1;
+  if (aRank !== undefined && bRank === undefined) return -1;
+  const cmp = aRank !== undefined && bRank !== undefined ? aRank - bRank : compareSortValues(a, b);
+  return order === 'desc' ? -cmp : cmp;
 }

@@ -845,6 +845,17 @@ describe('install-local — the organization customization package is installed 
         expectNoOrgCodeInstall(h);
     });
 
+    it('[#42766] writes a shared view after the permission sets and the positions, whatever the body lists first', async () => {
+        const h = await mount(dir);
+        const view = { name: 'sys_user.active_people', object: 'sys_user', viewKind: 'list', label: 'Active people', config: { type: 'grid', columns: ['name'] } };
+        const { id, name, version, namespace, ...items } = exportedOrg();
+        const res = await h.install({ viewItems: [view], ...items, id, name, version, namespace });
+        expect(res.status).toBe(200);
+        expect(h.saveMetaItem.mock.calls.map(([request]: any[]) => `${request.type}/${request.name}`))
+            .toEqual(['permission/sales_read', 'position/sales_rep', 'view/sys_user.active_people']);
+        expectNoOrgCodeInstall(h);
+    });
+
     it('into a package that already exists: created false, and nothing it holds is deleted', async () => {
         const h = await mount(dir, { ensureOrg: async () => ({ packageId: ORG, namespace: ORG_NS, created: false, writable: true }) });
         const res = await h.install(exportedOrg({ positions: [] }));
@@ -857,12 +868,12 @@ describe('install-local — the organization customization package is installed 
     it('a body carrying any other type is refused whole, every such item named; nothing ensured or written', async () => {
         const h = await mount(dir);
         const res = await h.install(exportedOrg({
-            views: [{ name: 'all_reps', label: 'All reps', object: 'account', type: 'grid' }],
+            reports: [{ name: 'rep_report', label: 'Reps by region' }],
             dashboards: [{ name: 'rep_board', label: 'Reps', widgets: [] }],
         }));
         expect(res.status).toBe(422);
         expect(res.payload.error.code).toBe('VALIDATION_ERROR');
-        expect(res.payload.error.message).toMatch(/takes positions and permission sets only/);
+        expect(res.payload.error.message).toMatch(/takes positions, permission sets and views only/);
         expect(res.payload.error.message).toContain("dashboard 'rep_board'");
         expect(res.payload.error.details.problems).toHaveLength(2);
         expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
@@ -1046,7 +1057,7 @@ describe('install-local — the organization customization package is installed 
             const h = await mount(dir, { judge: refuseGrants });
             const res = await h.install(threeSets());
             expect(res.status).toBe(422);
-            expect(res.payload.error.message).toContain('No position and no permission set was written.');
+            expect(res.payload.error.message).toContain('No position, permission set or view was written.');
             expect(res.payload.error.message).toContain('it was created and is empty');
             expect(res.payload.error.message).not.toContain('Nothing was installed or written');
             expect(h.deletePackage).not.toHaveBeenCalled();

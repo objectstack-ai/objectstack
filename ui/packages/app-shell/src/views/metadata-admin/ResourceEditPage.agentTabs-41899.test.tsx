@@ -293,6 +293,13 @@ describe('#42611 the run tabs read the agent at the package the page addresses',
     expect(runsReads().map((u) => u.searchParams.get('package'))).toEqual(runsReads().map(() => 'com.acme.alpha'));
   });
 
+  it("sends it on the batch list the Background tab reads (#43769)", async () => {
+    const batchReads = () => server.ai.filter((u) => u.pathname.endsWith(`/ai/agents/${CUSTOMER.name}/batches`));
+    openAgent(CUSTOMER.name, '?package=com.acme.alpha&tab=background');
+    await waitFor(() => expect(batchReads().length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(batchReads().map((u) => u.searchParams.get('package'))).toEqual(batchReads().map(() => 'com.acme.alpha'));
+  });
+
   it('an address naming no package sends none (CONTROL)', async () => {
     openAgent(CUSTOMER.name, '?tab=runs');
     await screen.findByTestId('item-tab-panel-type-runs', {}, { timeout: 8000 });
