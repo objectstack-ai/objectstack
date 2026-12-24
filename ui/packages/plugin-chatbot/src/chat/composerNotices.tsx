@@ -280,7 +280,7 @@ export function ErrorBanner({
                 onClick={onReload}
                 className="inline-flex h-7 items-center rounded-md border border-destructive/30 bg-background px-2 text-xs font-medium text-destructive hover:bg-destructive/10"
               >
-                <RefreshCw className="mr-1 h-3 w-3" />
+                <RefreshCw className="me-1 h-3 w-3" />
                 {tt('chatbotError.retry', 'Retry')}
               </button>
             ) : null}

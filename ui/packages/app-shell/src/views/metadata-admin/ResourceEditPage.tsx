@@ -3653,7 +3653,7 @@ function MetadataResourceEditPageImpl({
           - Truly read-only types (no allowEnvironmentOverlay): no buttons. */}
       {canWrite && !createMode && !editing && !PreviewComponent && !designerType && (
         <Button size="sm" onClick={() => setEditing(true)} className="h-7">
-          <Pencil className="h-3.5 w-3.5 mr-1" />
+          <Pencil className="h-3.5 w-3.5 me-1" />
           {t('engine.edit.edit', locale)}
         </Button>
       )}
@@ -4087,7 +4087,7 @@ function MetadataResourceEditPageImpl({
                   ))}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5 mr-1" />
+                  <Pencil className="h-3.5 w-3.5 me-1" />
                   {t('engine.edit.edit', locale)}
                 </Button>
               </div>
@@ -4468,7 +4468,7 @@ function MetadataResourceEditPageImpl({
                         </div>
                         {isDirty && (
                           <Badge variant="outline" className="text-[10px] border-amber-400/60 text-amber-600 dark:text-amber-300">
-                            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                            <span className="me-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
                             {t('engine.edit.unsaved', locale)}
                           </Badge>
                         )}

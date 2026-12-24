@@ -363,7 +363,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
             <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {label(item)}
             </div>
-            <ul className="ml-2 grid gap-0.5 border-l pl-2">{children}</ul>
+            <ul className="ms-2 grid gap-0.5 border-s ps-2">{children}</ul>
           </li>
         );
       }
@@ -374,7 +374,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
       const text = label(item);
       const badge =
         item.badge !== undefined && item.badge !== null && item.badge !== '' ? (
-          <Badge variant={(item.badgeVariant as any) ?? 'secondary'} className="ml-auto shrink-0">
+          <Badge variant={(item.badgeVariant as any) ?? 'secondary'} className="ms-auto shrink-0">
             {item.badge}
           </Badge>
         ) : null;
