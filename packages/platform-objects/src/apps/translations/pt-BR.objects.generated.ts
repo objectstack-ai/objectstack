@@ -1323,7 +1323,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Ativa",
-        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela."
+        help: "Desative para aposentar a unidade: o compartilhamento e outros acessos dados a esta unidade, ou a uma unidade acima dela, deixam de alcançar seus membros e as unidades abaixo dela. As pessoas das unidades acima que têm acesso a registros por unidade continuam vendo os dos membros dela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1401,10 +1401,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Quando o usuário está em várias unidades de negócios, isto marca a unidade canônica para relatórios."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Quando esta participação começa a contar. Antes dessa data ela não dá nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou etapas de aprovação da unidade. Deixe em branco se ela já conta."
       },
       effective_to: {
-        label: "Vigente até"
+        label: "Vigente até",
+        help: "Quando esta participação deixa de contar. A partir daí ela não dá mais nada: nem acesso a registros por unidade, nem registros compartilhados com a unidade, nem lugar nas filas ou em novas solicitações de aprovação da unidade. Os registros compartilhados por uma regra acompanham em alguns minutos, e uma solicitação já aberta continua com o aprovador dela. Transfira antes os registros da pessoa: eles deixam de ser da unidade."
       },
       created_at: {
         label: "Criado em"
@@ -4891,15 +4893,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Estado do ciclo de vida",
     pluralLabel: "Estados do ciclo de vida",
-    description: "Estado do relógio da limpeza do ciclo de vida: quando a limpeza de retenção agendada foi concluída pela última vez neste armazenamento de dados. Uma linha por relógio.",
+    description: "Estado do relógio dos processos periódicos: até que momento cada um fez seu trabalho neste armazenamento de dados. Uma linha por relógio.",
     fields: {
       id: {
         label: "ID do relógio",
-        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL. Uma linha por relógio."
+        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL e `sharing_passed_dates`, o processo que aplica as datas das participações em unidades e das atribuições de cargo quando elas passam. Uma linha por relógio."
       },
       last_swept_at: {
         label: "Última limpeza",
-        help: "Quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados. Em um armazenamento que o processo criou vazio, é o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga."
+        help: "`lifecycle`: quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados; em um armazenamento que o processo criou vazio, o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga. `sharing_passed_dates`: o instante até o qual toda data passada foi aplicada."
       },
       created_at: {
         label: "Criado em"

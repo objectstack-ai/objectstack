@@ -88,6 +88,7 @@
 
 import type { HookContext } from '@objectstack/spec/data';
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { storedHookRow } from '@objectstack/objectql/core';
 import { isMissingTableError } from '@objectstack/types';
 // DERIVED, never re-typed — the same rule `audit-writers.ts` states for its own
 // two faces. An object excluded from write auditing (recursion, auth/session
@@ -695,11 +696,14 @@ export function installReadAuditWriter(
     // one query this capability exists to serve.
     if (!userId && !actor) return;
 
-    const recordId = extractDetailReadId((ctx as any).input?.ast?.where, ctx.result);
+    // [#44439] The record as the engine read it, whatever a hook made of the
+    // answer. A list has none kept and answers itself, which is no detail view.
+    const record = storedHookRow(ctx).result;
+    const recordId = extractDetailReadId((ctx as any).input?.ast?.where, record);
     if (recordId === null) return;
 
     const organizationId =
-      readRecordOrganization(ctx.result) ??
+      readRecordOrganization(record) ??
       (typeof session.organizationId === 'string' && session.organizationId
         ? session.organizationId
         : undefined);

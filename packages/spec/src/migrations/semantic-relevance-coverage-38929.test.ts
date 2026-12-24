@@ -217,6 +217,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'its check covers every permission set the deployment stores, which no conversion rewrites',
   },
+  '19:position-second-definition-refused': {
+    class: 'deployment',
+    why: 'a save judged against installed packages and stored positions',
+  },
   '19:protocol-18-range-refused': {
     class: 'every-stack',
     why: 'the manifest\'s protocol range — every stack has a manifest — and every installed package\'s',
@@ -238,9 +242,17 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'the deployment\'s sign-up posture and its pending invitations',
   },
+  '19:share-link-email-allowlist-object-refused': {
+    class: 'deployment',
+    why: 'a share link created at run time',
+  },
   '19:share-user-recipient-unresolved-refused': {
     class: 'deployment',
     why: 'a share or a sharing rule written at run time',
+  },
+  '19:sharing-rule-unknown-reference-refused': {
+    class: 'deployment',
+    why: 'a sharing rule an organization saves at run time',
   },
   '19:stored-row-of-an-unrelated-package-is-its-own-item': {
     class: 'deployment',
@@ -445,7 +457,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
     stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
-    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused'],
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused', 'injected-lookup-hop-judged', 'master-detail-total-field-requires-amount-field', 'private-object-unit-owned-refused', 'private-object-without-owner-refused', 'external-member-record-without-owner-needs-row-rule'],
   },
   {
     site: 'objects[].validations',
@@ -457,6 +469,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', fields: { extra: { type: 'text' } } }] },
     entries: [
       ...FIELD, ...ARRANGEMENT, 'object-extension-field-rules-judged', 'injected-lookup-hop-judged',
+      'object-extension-patched-label-clash-judged',
       'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
       'object-extension-stops-sign-up-refused',
     ],
@@ -532,7 +545,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     ],
   },
   { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused'] },
-  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'external-member-record-without-owner-needs-row-rule'] },
   { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: SEED },
   {
     site: 'manifest.data (a seed dataset the stack\'s own manifest declares)',

@@ -221,6 +221,8 @@ const OTHER_NODE_SLOTS: Readonly<Record<string, Disposition>> = {
   },
   // [#19939] A rendered text slot that is not copy: the link a person follows.
   'notify.actionUrl': noReader('the link the notification points at — an app path with `{{ }}` holes, not copy'),
+  // Translated, one notification would have a key per language and be sent once for each.
+  'notify.dedupKey': noReader('the key a repeated send is recognised by — text with `{{ }}` holes, not copy'),
   'http.body': noReader('the request body sent to the endpoint'),
   // [#19939] Rendered text slots that are not copy: the request an endpoint receives.
   'http.url': noReader('the endpoint the request is sent to — a url with `{{ }}` holes, not copy'),
