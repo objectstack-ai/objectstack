@@ -16,9 +16,10 @@
 
 import { describe, it, expect } from 'vitest';
 import { authoringRulesFor } from '@objectstack/lint';
-import { normalizeStackInput } from '@objectstack/spec';
+import { normalizeStackInput, ObjectStackDefinitionSchema } from '@objectstack/spec';
+import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
-import { judgeItemAlone, resolveItemType, itemLintTypes, siblingsOf } from './item-lint.js';
+import { judgeItemAlone, resolveItemType, itemLintTypes, siblingsOf, stackFormOf } from './item-lint.js';
 
 /** An object carrying a retired `titleFormat` and a formula that does not parse. */
 const OBJECT = {
@@ -171,6 +172,84 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
     });
   });
 
+  // The two `view` bodies the metadata door takes and a stack's `views` does not.
+  const LIST = { type: 'grid', columns: ['title'], data: { provider: 'object', object: 'task' } };
+  const STANDALONE: Array<[string, Record<string, unknown>, (list: object) => Record<string, unknown>]> = [
+    ['a ViewItem record', { name: 'task.all', object: 'task', viewKind: 'list', label: 'All', config: LIST }, (list) => ({ name: 'task.all', object: 'task', viewKind: 'list', label: 'All', config: list })],
+    ['a flattened overlay', { name: 'task.mine', object: 'task', viewKind: 'list', ...LIST }, (list) => ({ name: 'task.mine', object: 'task', viewKind: 'list', ...list })],
+    // The body `commands/meta/register-draft.test.ts` registers from a `view.json`.
+    ['the overlay `os meta register` is tested with', { name: 'task_list', label: 'Tasks', object: 'task', viewKind: 'list', columns: [{ field: 'name', label: 'Name' }] }, (list) => ({ name: 'task_list', object: 'task', viewKind: 'list', ...list })],
+  ];
+  it.each(STANDALONE)('a view: %s the metadata door takes gets no finding for standing outside a container', (_, body, around) => {
+    expect(getMetadataTypeSchema('view')!.safeParse(body).success).toBe(true);
+    const result = judgeItemAlone(structuredClone(body), 'view', 'views');
+    expect(idsOf(wholeRun(result.stack))).toContain('view-container-shape');
+    expect(result.findings).toEqual([]);
+    expect(result.notJudged.find((n) => n.rule === 'validateViewContainers')).toEqual({
+      rule: 'validateViewContainers', reads: ['views'], placement: true,
+    });
+    expect(result.conventionsApply).toBe(false);
+    expect(result.familiesNotRun.map((f) => f.family)).toContain('per-entry conventions');
+    // Its own faults are found, at their own path.
+    const faulty = judgeItemAlone(around({ ...LIST, filter: { owner: '{bogus_token}' } }), 'view', 'views');
+    expect(idsOf(faulty.findings)).toEqual(['filter-token-unknown']);
+  });
+
+  it('a view container is a stack entry: it is judged where it stands', () => {
+    const result = judgeItemAlone({ name: 'task_views', list: LIST }, 'view', 'views');
+    expect(result.judged).toContain('validateViewContainers');
+    expect(result.conventionsApply).toBe(true);
+    expect(idsOf(judgeItemAlone({ name: 'task_views', listViews: {} }, 'view', 'views').findings)).toContain('view-container-shape');
+  });
+
+  // `stackFormOf` knows `view` alone. A second type whose door takes what its
+  // collection refuses needs a stack form there.
+  it('`view` is the one type whose metadata door is wider than its stack collection', () => {
+    const inner = (schema: any): any => {
+      let at = schema;
+      for (let i = 0; i < 20; i++) {
+        const def = at?._zod?.def;
+        if (def?.innerType) at = def.innerType;
+        else if (def?.type === 'pipe') at = def.in._zod.def.type === 'transform' ? def.out : def.in;
+        else if (def?.type === 'lazy') at = def.getter();
+        else break;
+      }
+      return at;
+    };
+    const keysOf = (schema: any): string => Object.keys(inner(schema)?.shape ?? {}).sort().join();
+    const entryOf = (collection: any): any => {
+      const def = inner(collection)?._zod?.def;
+      return def?.element ?? def?.options?.map(inner).find((o: any) => o?._zod?.def?.element)?._zod.def.element;
+    };
+    const stackShape = inner(ObjectStackDefinitionSchema).shape;
+    const wider: string[] = [];
+    let compared = 0;
+    for (const [type, stackKey] of Object.entries(SINGULAR_TO_PLURAL)) {
+      const door = getMetadataTypeSchema(type);
+      if (!door) continue;
+      compared++;
+      const entry = keysOf(entryOf(stackShape[stackKey]));
+      if (entry === '' || entry !== keysOf(door)) wider.push(type);
+    }
+    expect(compared).toBeGreaterThan(30);
+    expect(wider).toEqual(['view']);
+  });
+
+  it('an action judged without its twin gets the verdict its own body has', () => {
+    const copy = (capabilities: string[]) => ({
+      name: 'sync', label: 'Sync', type: 'script',
+      body: { language: 'js', source: "await ctx.api.object('task').insert({ title: 'x' });", capabilities },
+    });
+    const object = (capabilities: string[]) => ({ name: 'task', label: 'Task', fields: { title: { type: 'text', label: 'T' } }, actions: [copy(capabilities)] });
+    const capability = (findings: ReturnType<typeof wholeRun>) => findings.filter((f) => /capabilit/.test(f.rule));
+    const ungranted = capability(judgeItemAlone(object([]), 'object', 'objects').findings);
+    expect(ungranted.map((f) => f.path)).toEqual(['objects[0].actions[0].body.capabilities']);
+    // The merged copy `defineStack` makes is the same action: the app reports it once.
+    const merged = capability(wholeRun(judgeableStack({ objects: [object([])], actions: [{ ...copy([]), objectName: 'task' }] })));
+    expect(merged.map((f) => [f.rule, f.message])).toEqual(ungranted.map((f) => [f.rule, f.message]));
+    expect(capability(judgeItemAlone(object(['api.write']), 'object', 'objects').findings)).toEqual([]);
+  });
+
   it('siblingsOf: one other item per name the item mentions, which refers back to it', () => {
     const [sibling, ...rest] = siblingsOf({ name: 'line', label: 'A line', fields: { inv: { reference: 'invoice' } } });
     expect(rest).toEqual([]);
@@ -203,8 +282,18 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
       dashboards: [{ name: 'board', label: 'Board', widgets: [{ id: 'w', type: 'metric', title: 'W', dataset: 'invoices', values: ['n'], filter: { status: 'open' } }] }],
       apps: [{ name: 'sales', label: 'Sales', navigation: [{ id: 'n', type: 'object', label: 'Invoices', objectName: 'invoice', visible: 'true' }, { id: 'b', type: 'dashboard', label: 'Board', dashboardName: 'board' }] }],
       permissions: [{ name: 'clerk', label: 'Clerk', objects: { invoice: { allowRead: true } } }],
+      pages: [{
+        name: 'desk', label: 'Desk', type: 'home', variables: [{ name: 'picked', type: 'string' }],
+        regions: [{ name: 'main', components: [
+          { type: 'element:text', visibleWhen: "page.picked != ''", properties: { content: 'Hello' } },
+          { type: 'element:button', label: 'Go', properties: { label: 'Go' } },
+        ] }],
+      }],
       flows: [{ name: 'f', label: 'F', type: 'autolaunched', nodes: [{ id: 's', type: 'start', label: 'S' }, { id: 'e', type: 'end', label: 'E' }], edges: [{ id: 'a', source: 's', target: 'e', condition: 'true' }] }],
     };
+    // View bodies no stack holds: the app they are compared with holds the same
+    // list view in a container.
+    const STANDALONE_VIEWS = STANDALONE.map(([, body]) => body);
     const FAULTS = ['{bogus_token}', 'role_x', '1 +', '[', { $or: [] }, undefined];
     const leaves = (node: unknown, at: string[] = []): string[][] =>
       node && typeof node === 'object'
@@ -217,7 +306,7 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
     for (const [stackKey, items] of Object.entries(APP)) {
       if (stackKey === 'objectExtensions') continue;
       const type = Object.keys(SINGULAR_TO_PLURAL).find((t) => SINGULAR_TO_PLURAL[t] === stackKey)!;
-      items.forEach((item: any, i: number) => {
+      [...items, ...(stackKey === 'views' ? STANDALONE_VIEWS : [])].forEach((item: any, i: number) => {
         for (const path of leaves(item)) {
           if (path.length === 1 && path[0] === 'name') continue;
           for (const fault of FAULTS) {
@@ -232,7 +321,8 @@ describe('[#44108] judgeItemAlone — no finding is made up from an item alone',
             else owner[path.at(-1)!] = structuredClone(fault);
             const result = judgeItemAlone(faulty, type, stackKey);
             if (result.findings.length === 0) continue;
-            const app = judgeableStack({ ...APP, [stackKey]: items.map((other: any, j: number) => (j === i ? faulty : other)) });
+            const entry = stackFormOf(faulty, stackKey) ?? faulty;
+            const app = judgeableStack({ ...APP, [stackKey]: i < items.length ? items.map((other: any, j: number) => (j === i ? entry : other)) : [...items, entry] });
             const said = new Set(wholeRun(app).map(saidOf));
             for (const f of result.findings) {
               reported.add(f.rule);

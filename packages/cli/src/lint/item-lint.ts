@@ -37,6 +37,17 @@
  *    moves depends on them, and it is NOT JUDGED;
  *  - otherwise ⇒ JUDGED: its findings are reported as `os lint` would.
  *
+ * ## A body no stack holds in that place
+ *
+ * The metadata door takes a `view` in more shapes than a stack's `views` does: a
+ * standalone ViewItem record and a flattened list overlay are items there, and
+ * a stack holds the same list view inside a container. The item is judged under
+ * `views` all the same, the place the publish gate puts a written view, and once
+ * more in the container a stack would hold it in ({@link stackFormOf}). An entry
+ * that does not say the same of both is speaking of the place, or cannot read
+ * the shape, and it is NOT JUDGED, with `placement: true`. The same goes for
+ * what it reads: a lookup it makes for either form counts.
+ *
  * ## Part by part
  *
  * An entry that is itself a registry (`AuthoringRule.members`: the
@@ -61,14 +72,14 @@
  * The hand-written checks `lintConfig` runs beside the table are not entries
  * of it, so they are classified here from their code: the per-entry naming,
  * label and structure checks (`entryConventionIssues`) read each entry alone
- * and run; the families below read the package or the whole stack and are
+ * and run on an item that is a stack entry; the families below read the package or the whole stack and are
  * named as not run. The package-manifest checks (the `engines` range, the
  * dependency ranges), the hook-lowering check (it reads inline functions, which
  * a JSON body cannot carry) and the package docs (files beside a config) have
  * nothing to judge on one item and are neither run nor named.
  */
 
-import { normalizeStackInput, type ConversionNotice } from '@objectstack/spec';
+import { isViewContainerShaped, normalizeStackInput, type ConversionNotice } from '@objectstack/spec';
 import { SINGULAR_TO_PLURAL, pluralToSingular, singularToPlural } from '@objectstack/spec/shared';
 import {
   authoringRulesFor,
@@ -95,6 +106,11 @@ export interface ItemNeeds {
   reads: string[];
   /** Set where the verdict on the item moves with the other items of its type. */
   otherItems?: true;
+  /**
+   * Set where the verdict on the item is not the one its stack form gets
+   * ({@link stackFormOf}): the entry judges where the item stands.
+   */
+  placement?: true;
 }
 
 /** One rule-table entry this run could not judge the item with, and what it needs. */
@@ -130,6 +146,12 @@ export interface ItemLintResult {
   judgedParts: ItemRulePartJudged[];
   /** The rule-table entries whose verdict needs more than the item, in table order. */
   notJudged: ItemRuleNotJudged[];
+  /**
+   * Whether `os lint`'s per-entry conventions apply to the item. They read a
+   * stack entry (a snake_case name, the label at a container's list), so not to
+   * a body a stack holds in another form; they are in `familiesNotRun` then.
+   */
+  conventionsApply: boolean;
   /** `os lint`'s own rubric families this mode does not run. */
   familiesNotRun: ItemFamilyNotRun[];
   /** The one-item stack as normalized (ADR-0087 D2 conversions applied). */
@@ -184,19 +206,28 @@ const NAME_SHAPED = /^[A-Za-z_][\w.:-]*$/;
 export function siblingsOf(item: AnyRec): AnyRec[] {
   const own = item.name;
   if (typeof own !== 'string') return siblingsOf({ ...item, name: 'unnamed_item' });
-  const names = new Set<string>();
-  const collect = (value: unknown): void => {
+  // The names under each node, so that a sibling copies only the way to the two
+  // names it swaps and shares the rest with the item.
+  const under = new Map<object, Set<string>>();
+  const collect = (value: unknown, into: Set<string>): void => {
     if (typeof value === 'string') {
-      if (value !== own && NAME_SHAPED.test(value)) names.add(value);
+      if (value === own || NAME_SHAPED.test(value)) into.add(value);
     } else if (value && typeof value === 'object') {
-      for (const member of Object.values(value)) collect(member);
+      const here = new Set<string>();
+      for (const member of Object.values(value)) collect(member, here);
+      under.set(value, here);
+      for (const name of here) into.add(name);
     }
   };
-  collect(item);
+  const names = new Set<string>();
+  collect(item, names);
+  names.delete(own);
   return [...names].map((name) => {
     const swap = (value: unknown): unknown => {
       if (value === own) return name;
       if (value === name) return own;
+      const here = value && typeof value === 'object' ? under.get(value) : undefined;
+      if (here && !here.has(own) && !here.has(name)) return value;
       if (Array.isArray(value)) return value.map(swap);
       if (value && typeof value === 'object') {
         return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, swap(member)]));
@@ -205,6 +236,37 @@ export function siblingsOf(item: AnyRec): AnyRec[] {
     };
     return swap(item) as AnyRec;
   });
+}
+
+/**
+ * The entry a stack would hold in place of an item whose shape only the
+ * metadata door takes, or undefined where the item is a stack entry itself.
+ *
+ * `view` is the one type whose door is wider than its stack collection
+ * (`ViewMetadataSchema` over `ViewSchema`; `item-lint.test.ts` holds every other
+ * type to one schema for both). `isViewContainerShaped` is the classifier the
+ * package assembler and the registration loop route views by.
+ */
+export function stackFormOf(item: AnyRec, stackKey: string): AnyRec | undefined {
+  if (stackKey !== 'views' || isViewContainerShaped(item)) return undefined;
+  // The binding is the container's; the name is the stored item's id, which no
+  // container slot carries.
+  const { name: _name, object, viewKind: _viewKind, ...body } = item;
+  const { config, label } = item;
+  const list = config && typeof config === 'object' && !Array.isArray(config)
+    ? { ...(label === undefined ? {} : { label }), ...config }
+    : body;
+  return { ...(object === undefined ? {} : { object }), list };
+}
+
+/** What a finding says, without where: the two forms of one item differ in that. */
+const saying = (f: AuthoringFinding): string => JSON.stringify([f.severity, f.rule, f.message, f.hint]);
+
+/** Both runs say the same things, in whatever order. */
+function sameSayings(a: readonly AuthoringFinding[], b: readonly AuthoringFinding[]): boolean {
+  const said = new Set(a.map(saying));
+  const other = new Set(b.map(saying));
+  return said.size === other.size && [...said].every((key) => other.has(key));
 }
 
 const findingKey = (f: AuthoringFinding): string =>
@@ -233,7 +295,7 @@ type UnitVerdict =
   | { kind: 'not-judged'; needs: ItemNeeds };
 
 /** The `os lint` rubric families this mode does not run for `type` (see the header). */
-function familiesNotRunFor(type: string): ItemFamilyNotRun[] {
+function familiesNotRunFor(type: string, conventionsApply: boolean): ItemFamilyNotRun[] {
   const families: ItemFamilyNotRun[] = [
     {
       family: 'naming/namespace-prefix',
@@ -244,6 +306,12 @@ function familiesNotRunFor(type: string): ItemFamilyNotRun[] {
       reason: 'judges labels against the stack\'s locales and translation bundles',
     },
   ];
+  if (!conventionsApply) {
+    families.unshift({
+      family: 'per-entry conventions',
+      reason: `judge the name and label of a ${type} as a stack holds it, in a container`,
+    });
+  }
   if (type === 'object') {
     families.push({
       family: 'data-model best practices',
@@ -281,7 +349,7 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
     return beside;
   };
 
-  const judgeUnit = (run: AuthoringRulePart['run'], tier: AnyRec): UnitVerdict => {
+  const recorded = (run: AuthoringRulePart['run'], tier: AnyRec) => {
     const reads = recordStackReads(tier);
     const ctx: AuthoringRuleContext = {
       loweredHookRefs,
@@ -290,13 +358,22 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
         return judge(...args);
       }) as AuthoringRuleContext['judgeFilter'],
     };
-    const unitFindings = run(reads.stack, ctx);
-    const everyKey = reads.resolved.has(EVERY_KEY);
-    if (!reads.resolved.has(stackKey) && !reads.walked.has(stackKey) && !everyKey) return { kind: 'other-type' };
-    if ([...reads.resolved].some((key) => key !== stackKey)) {
-      return { kind: 'not-judged', needs: { reads: [...new Set([stackKey, ...reads.resolved])].sort() } };
+    return { findings: run(reads.stack, ctx), resolved: reads.resolved, walked: reads.walked };
+  };
+
+  const judgeUnit = (run: AuthoringRulePart['run'], tier: AnyRec): UnitVerdict => {
+    const { findings: unitFindings, resolved, walked } = recorded(run, tier);
+    if (!resolved.has(stackKey) && !walked.has(stackKey) && !resolved.has(EVERY_KEY)) return { kind: 'other-type' };
+    const stackForm = stackFormOf((tier[stackKey] as AnyRec[])[0], stackKey);
+    const inStack = stackForm && recorded(run, { ...tier, [stackKey]: [stackForm] });
+    const lookups = new Set([...resolved, ...(inStack?.resolved ?? [])]);
+    if ([...lookups].some((key) => key !== stackKey)) {
+      return { kind: 'not-judged', needs: { reads: [...new Set([stackKey, ...lookups])].sort() } };
     }
-    if (reads.resolved.has(stackKey)) {
+    if (inStack && !sameSayings(unitFindings, inStack.findings)) {
+      return { kind: 'not-judged', needs: { reads: [stackKey], placement: true } };
+    }
+    if (resolved.has(stackKey)) {
       const beside = besideOf(tier);
       const besideFindings = run(beside, { loweredHookRefs, judgeFilter: stackFilterJudge(beside) });
       const item = (tier[stackKey] as AnyRec[])[0];
@@ -353,6 +430,7 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
       findings.push(...passVerdict.findings);
     }
   }
+  const conventionsApply = stackFormOf((stack[stackKey] as AnyRec[])[0], stackKey) === undefined;
   return {
     type,
     stackKey,
@@ -360,7 +438,8 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
     judged,
     judgedParts,
     notJudged,
-    familiesNotRun: familiesNotRunFor(type),
+    conventionsApply,
+    familiesNotRun: familiesNotRunFor(type, conventionsApply),
     stack,
     conversions,
   };

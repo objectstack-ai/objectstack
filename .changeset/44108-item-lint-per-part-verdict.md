@@ -10,6 +10,8 @@ Metadata-protocol: none
 
 A rule that needs the rest of the app is still named and its findings are still not reported. That includes a rule that reads only the item's own type but needs another item of it, such as the object that this object's tree view shows; it is listed with `otherItems: true`.
 
-`--json` gains `judgedParts` (`rule`, `part`), and an entry of `notJudged` may carry `parts` (each part that could not judge the item, with what it read) and `otherItems: true`. `judged`, `notJudged[].rule` and `notJudged[].reads` keep their meaning; `reads` no longer lists a collection the rule only went through.
+A view body that only the metadata door takes (a standalone view item or a flattened list overlay) is judged as that. A rule that would say something else of the same list view inside a container, where an app holds it, is listed with `placement: true`, and the naming and label conventions of a container are listed as not run. Before, those conventions failed such a body for its dotted name and for the missing `list.label`.
 
-`@objectstack/lint` exports `recordStackReads` and `EVERY_STACK_KEY`, and an `AuthoringRule` may name its `members` or `passes` (`AuthoringRulePart`). What `os lint`, `os validate`, `os build` and the save door report on a whole app does not change.
+`--json` gains `judgedParts` (`rule`, `part`), and an entry of `notJudged` may carry `parts` (each part that could not judge the item, with what it read), `otherItems: true` and `placement: true`. `judged`, `notJudged[].rule` and `notJudged[].reads` keep their meaning; `reads` no longer lists a collection the rule only went through.
+
+`@objectstack/lint` exports `recordStackReads` (it returns a `RecordingStack`) and `EVERY_STACK_KEY`, and an `AuthoringRule` may name its `members` or `passes` (`AuthoringRulePart`). What `os lint`, `os validate`, `os build` and the save door report on a whole app does not change.

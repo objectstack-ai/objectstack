@@ -263,6 +263,12 @@ function actionObjectBinding(action: AnyRec, parentObject?: string): string | un
  * the key). Two on the SAME binding with byte-identical bodies collapse to one
  * — they would emit the same sentence twice, so the second is noise.
  *
+ * What collapses is a repeated report, never a verdict: every site is judged
+ * from its own source and grant, so an action judged without its twin gets the
+ * verdict its own body has. A hand-written twin that differs in `capabilities`
+ * alone is reported at the top-level copy only, although the runtime registers
+ * both.
+ *
  * The top-level entry is walked first, so a merged action reports at
  * `actions[i]` — the authored location, not the derived copy.
  *

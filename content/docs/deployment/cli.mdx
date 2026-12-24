@@ -3301,7 +3301,9 @@ top-level stack keys the rule resolves against while judging the item. A rule
 that needed anything beside the item has its findings dropped and is listed with
 the keys it read (`notJudged` on the `--json` face), and with `otherItems: true`
 where it needs the other items of the same type, such as the object that this
-object's list view shows. A rule that goes through every collection and judges
+object's list view shows. A `view` file may also hold a standalone view item or
+a flattened list overlay, which an app holds inside a container; a rule that
+judges the container is then listed with `placement: true`. A rule that goes through every collection and judges
 each entry by itself is run. A rule made of parts is measured part by part: the
 parts that judged the item are listed in `judgedParts`, and the entry in
 `notJudged` names the rest (`parts`, for the reference-integrity suite).
