@@ -275,8 +275,9 @@ describe('import and REST writes convert through the same engine path', () => {
       });
     }
 
-    it.each([['a member of both', CALLER], ['a system write', { isSystem: true }]])('is judged by the organization the row names, for %s', async (_who, context) => {
-      objectql.setTenancyPostureProvider(() => 'group');
+    it('is judged by the organization the row names, for a system write', async () => {
+      const context = { isSystem: true };
+      objectql.setTenancyPostureProvider(() => 'isolated');
       homeOf = { org_b: 'EUR' };
       await create({ currency: 'CNY', organization_id: 'org_b' }, context);
       await expect(create({ currency: 'EUR', organization_id: 'org_b' }, context)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
@@ -293,7 +294,7 @@ describe('import and REST writes convert through the same engine path', () => {
       await expect(create({ currency: 'CNY', effective_date: '2026-03-01' }, bare)).rejects.toMatchObject(refusal);
     });
 
-    it.each([['group'], ['isolated'], ['single']])('the preview answers a row that names no organization as the write does, under %s', async (posture) => {
+    it.each([['isolated'], ['single']])('the preview answers a row that names no organization as the write does, under %s', async (posture) => {
       objectql.setTenancyPostureProvider(() => posture);
       const row = { currency: 'CNY', effective_date: '2026-03-01', rate: 1 };
       const preview = JSON.stringify(await objectql.validate(RATE, row, { context: { userId: 'u1' } } as any));

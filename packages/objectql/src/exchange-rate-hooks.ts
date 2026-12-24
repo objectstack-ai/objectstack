@@ -12,9 +12,8 @@
  * under: that of the row's organization.
  *
  * Every writer is judged, system writes included, by the organization the row
- * names, else by the caller's. A caller may name another organization of
- * theirs (the `group` posture). Under `group` and `isolated` the security layer
- * refuses one that is not theirs before a hook runs.
+ * names, else by the caller's. Under `isolated` the security layer
+ * refuses a caller's row that names another organization before a hook runs.
  * One write is not judged: a system create that names no organization, outside
  * the `single` posture. The deployment's own setting may not be that
  * organization's.
