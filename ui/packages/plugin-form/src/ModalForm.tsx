@@ -35,6 +35,7 @@ import {
   AlertDialogCancel,
   RecordTopBarButton,
   toast,
+  ComputedDefaultsContext,
   FormSectionNavContext,
   Switch,
   resolveIcon,
@@ -79,6 +80,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -461,6 +463,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // field opens on in create mode.
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The ONE field-gate step every layout draws through (`gateFormFields`,
   // objectui#10612): FLS drops non-readable fields and disables non-editable
@@ -1648,7 +1652,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             <Suspense fallback={<ModalFormBodyPending />}>
               {/* A new key after a 「Create more」 save draws the form again
                   from its opening values (objectstack-ai/objectstack#35980). */}
-              <React.Fragment key={formResetKey}>{renderContent()}</React.Fragment>
+              <ComputedDefaultsContext.Provider key={formResetKey} value={computedDefaults}>
+                {renderContent()}
+              </ComputedDefaultsContext.Provider>
             </Suspense>
           </UploadGateProvider>
         </div>
