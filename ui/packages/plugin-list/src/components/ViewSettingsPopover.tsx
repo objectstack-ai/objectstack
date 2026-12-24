@@ -763,7 +763,7 @@ export function ViewSettingsContent(props: ViewSettingsPopoverProps & { closeMen
     >
       <span className="shrink-0 text-foreground">{label}</span>
       <Switch
-        className="ms-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4"
+        className="ms-auto h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span[data-state=checked]]:translate-x-4 rtl:[&>span[data-state=checked]]:-translate-x-4"
         checked={toggle.value}
         onCheckedChange={(next) => toggle.onChange(next === true)}
         aria-label={label}
