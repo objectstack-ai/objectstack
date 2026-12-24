@@ -179,6 +179,11 @@ describe.each(DOORS)('an update %s', (_door, write) => {
     expect(t.ord('o1').goods).toBe(999);
     await write(t.engine, { kind: 'goods' });
     expect(t.ord('o1').goods).toBe(10);
+    // An input of the computed amount counts as well, though the amount it
+    // computes is the stored one and is not written.
+    t.storeFor('ord').set('o1', { ...t.ord('o1'), total: 999 });
+    await write(t.engine, { price: 5 });
+    expect(t.ord('o1').total).toBe(20);
   });
 });
 
@@ -199,11 +204,11 @@ describe('a parent the recompute could not write', () => {
     const t = await boot({ total: sumOf('amount') });
     await seed(t);
     t.fail.update = 'ord';
-    await expect(t.engine.update('line', { id: 'a', amount: 1, qty: 4 }, SYS)).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE' });
+    await expect(t.engine.update('line', { id: 'a', qty: 4 }, SYS)).rejects.toMatchObject({ code: 'ERR_SUMMARY_RECOMPUTE' });
     expect(t.storeFor('line').get('a')).toMatchObject({ qty: 4, amount: 20 });
     expect(t.ord('o1').total).toBe(20);
     t.fail.update = undefined;
-    await t.engine.update('line', { id: 'a', amount: 1, qty: 4 }, SYS);
+    await t.engine.update('line', { id: 'a', qty: 4 }, SYS);
     expect(t.ord('o1').total).toBe(30);
   });
 });
@@ -271,6 +276,9 @@ describe('a total over home amounts', () => {
     await write(t.engine, { currency_code: 'USD' });
     await write(t.engine, { invoice_date: '2026-04-02' });
     expect(t.ord('o1').total_home).toBe(107);
+    t.storeFor('ord').set('o1', { ...t.ord('o1'), total_home: 999 });
+    await write(t.engine, { invoice_date: '2026-04-02' });
+    expect(t.ord('o1').total_home).toBe(107);
   });
 });
 
@@ -286,6 +294,22 @@ describe('summaryKeysMoved', () => {
     expect(summaryKeysMoved(both, { qty: 1, amount: 1 }, child)).toEqual(['ord', 'product']);
     expect(summaryKeysMoved(both, { delivered: 1 }, child)).toEqual([]);
     expect(summaryKeysMoved([], { amount: 1 }, child)).toEqual([]);
+  });
+
+  it('counts a column calculated from a named field, at any distance, as named', () => {
+    const cel = (source: string) => ({ type: 'number', expression: { dialect: 'cel', source } });
+    const chain = { fields: {
+      ord: { type: 'master_detail', reference: 'ord' }, product: { type: 'lookup', reference: 'product' }, note: { type: 'text' },
+      qty: { type: 'number' }, day: { type: 'date' }, code: { type: 'text' },
+      // Declared before what it reads, and past a home amount of a computed one.
+      amount: cel('record.gross_home * 2'),
+      gross: { ...cel('record.qty * record.product.price'), type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'gross_home', rateDate: 'day', rateField: 'gross_rate' } } },
+      gross_home: { type: 'currency' }, gross_rate: { type: 'number' },
+    } };
+    for (const field of ['qty', 'product', 'code', 'day']) expect(moved({}, { [field]: 1 }, chain), field).toEqual(['ord']);
+    expect(moved({}, { note: 'x' }, chain)).toEqual([]);
+    // Reads that cannot be named count as reading every field.
+    expect(moved({}, { note: 'x' }, { fields: { ...chain.fields, amount: cel('record.qty *') } })).toEqual(['ord']);
   });
 
   it('keeps the key when the roll-up reads what no payload names', () => {

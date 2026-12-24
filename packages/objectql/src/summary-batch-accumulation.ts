@@ -71,6 +71,8 @@ import { isNoOperatorObject } from './no-operator-object-door.js';
 import { FILTER_TOKEN_WRAPPED_RE } from '@objectstack/spec/data';
 import { selectedStoredColumns } from './declared-read-columns.js';
 import { isFederatedObject } from './federated-object.js';
+import { planStoredExpressions, storedExpressionsReading } from './engine-top-level.js';
+import { homeAmountsTouched, planHomeAmounts } from './home-amount-projection.js';
 
 /** One parent's delta from the batch's admitted rows, for one descriptor. */
 interface ParentDelta {
@@ -462,8 +464,8 @@ export function summaryPatchCanMove(desc: SummaryDescriptor, patch: Readonly<Rec
   return false;
 }
 
-/** Columns an update may store without its payload naming them: the driver itself stamps `updated_at`. */
-const STAMPED_OUTSIDE_PAYLOAD: readonly string[] = ['updated_at', 'updated_by'];
+/** The one column an update stores without its payload naming it: the driver stamps it. */
+const DRIVER_STAMPED_COLUMN = 'updated_at';
 
 /** Does a filter value resolve against something other than the row: a `{today}` or `{current_user_id}` placeholder, or a `$now` anchor? */
 function namesPlaceholder(cond: unknown): boolean {
@@ -481,29 +483,51 @@ function namesPlaceholder(cond: unknown): boolean {
  * - its filter reads through a reference, or holds a placeholder (the clock,
  *   the caller), so its answer moves without this row being written;
  * - it reads a column nothing in the payload vouches for: a `formula`, a name
- *   the object does not declare, or a stamp the driver writes by itself.
+ *   the object does not declare, or the time stamp the driver writes itself.
  */
 function readsPayloadColumnsOnly(desc: SummaryDescriptor, stored: ReadonlySet<string>): boolean {
   if (filterReadsThroughReference(desc.filter) || namesPlaceholder(desc.filter)) return false;
   const read = filterFieldNames(desc.filter, new Set());
   if (!read) return false;
   if (desc.fn !== 'count' && desc.sourceField !== undefined) read.add(desc.sourceField);
-  for (const field of read) if (!stored.has(field) || STAMPED_OUTSIDE_PAYLOAD.includes(field)) return false;
+  for (const field of read) if (!stored.has(field) || field === DRIVER_STAMPED_COLUMN) return false;
   return true;
+}
+
+/**
+ * [#44309] `payload` naming, besides its own fields, every column the engine
+ * calculates from one of them: a stored computed field whose expression reads
+ * it, a home amount and its rate, and what is calculated from those in turn.
+ * The write adds such a column only when its value differs from the row it read,
+ * so its absence does not say that the total is right. The added values are
+ * placeholders: only the names are judged.
+ */
+function withCalculatedNames(payload: Readonly<Record<string, unknown>>, childSchema: unknown): Record<string, unknown> {
+  const named: Record<string, unknown> = { ...payload };
+  const add = (field: string) => { if (!(field in named)) named[field] = undefined; };
+  const expressions = planStoredExpressions(childSchema);
+  const homeAmounts = planHomeAmounts(childSchema);
+  if (expressions.length === 0 && homeAmounts.length === 0) return named;
+  for (let size = -1; size !== Object.keys(named).length;) {
+    size = Object.keys(named).length;
+    for (const entry of storedExpressionsReading(expressions, new Set(Object.keys(named)))) add(entry.name);
+    for (const entry of homeAmountsTouched(homeAmounts, named)) { add(entry.homeField); add(entry.rateField); }
+  }
+  return named;
 }
 
 /**
  * [#44309] The foreign keys of the roll-ups over a child that an update storing
  * `payload` can move: what it hands the recompute, so a parent no figure of
  * which can move is neither aggregated nor written. `payload` is the FINAL one,
- * after the hooks, the strips, the stored computed fields and the home amounts,
- * so a summed field computed or converted from a patched one is in it.
+ * after the hooks, the strips, the stored computed fields and the home amounts.
  *
- * Judged on the fields the payload NAMES, never on whether their value differs
- * from the row read before the write. That row is read without a lock, so
- * another write may have moved it since; and a request sent again after
- * `ERR_SUMMARY_RECOMPUTE` stores the value the row already holds, and must
- * still recompute the parent the first one left stale.
+ * Judged on the fields the payload NAMES and the columns calculated from them
+ * ({@link withCalculatedNames}), never on whether a value differs from the row
+ * read before the write. That row is read without a lock, so another write may
+ * have moved it since; and a request sent again after `ERR_SUMMARY_RECOMPUTE`
+ * stores the value the row already holds, and must still recompute the parent
+ * the first one left stale.
  *
  * Every key for an external object, whose database may compute a column the
  * engine never sees written, and for a schema with no field map to judge by.
@@ -515,7 +539,8 @@ export function summaryKeysMoved(
 ): string[] {
   if (descriptors.length === 0) return [];
   const stored = isFederatedObject(childSchema) ? undefined : selectedStoredColumns(childSchema, undefined);
-  const moved = descriptors.filter((desc) => !stored || !readsPayloadColumnsOnly(desc, stored) || summaryPatchCanMove(desc, payload));
+  const named = withCalculatedNames(payload, childSchema);
+  const moved = descriptors.filter((desc) => !stored || !readsPayloadColumnsOnly(desc, stored) || summaryPatchCanMove(desc, named));
   return [...new Set(moved.map((desc) => desc.fkField))];
 }
 

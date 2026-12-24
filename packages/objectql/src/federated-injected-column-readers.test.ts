@@ -421,6 +421,12 @@ const READERS: Record<string, Row> = {
     disposition: 'caller-predicate',
     why: "names the object a computed field's own one-hop expression reaches, to judge whether a rule reads a summary through it; it reads no row",
   },
+  // [#44309] Which roll-ups an update can move, judged on the payload's names.
+  'summary-batch-accumulation.ts#summaryKeysMoved :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'an update of a federated object recomputes every roll-up over it: its database may compute a column no payload names',
+  },
+  'summary-batch-accumulation.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
     disposition: 'author-declared',
     why:
