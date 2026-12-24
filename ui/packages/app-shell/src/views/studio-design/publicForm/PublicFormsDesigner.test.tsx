@@ -767,7 +767,7 @@ describe('Studio form editor (objectstack#36444, objectstack#37087)', () => {
     expect(leaveHeld()).toBe(true);
     // Its own Cancel asks too, and keep editing keeps what was typed.
     await user.click(screen.getByTestId('public-form-create-cancel'));
-    expect(await screen.findByTestId('discard-question-lost')).toHaveTextContent(UNSAVED);
+    await waitFor(() => expect(screen.getByTestId('discard-question-lost')).toHaveTextContent(UNSAVED));
     await user.click(screen.getByTestId('discard-question-keep'));
     expect(title).toHaveValue('E');
     expect(onDeleted).not.toHaveBeenCalled();

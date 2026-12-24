@@ -219,7 +219,7 @@ describe('the New page of a flow creates what the Flows list creates', () => {
       const cfg = resolveResourceConfig('flow');
       const draft = { ...cfg.createDefaults, name: 'conf_flow', label: 'Conformance Flow' };
       const body = {
-        ...buildCreateModeBody(cfg, draft, getMetadataCreateSeed('flow')),
+        ...buildCreateModeBody(cfg, draft, getMetadataCreateSeed('flow') as Record<string, unknown>),
         ...(await cfg.createSeed!(draft, { client: null })),
       };
       expect(body).toEqual({ ...buildFlowSkeleton('conf_flow', 'Conformance Flow', start, end), status: 'obsolete' });
