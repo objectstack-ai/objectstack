@@ -56,6 +56,7 @@ import type { BulkOperationsHost } from './sql-driver-bulk-operations.js';
 import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { quoteSqliteIdentifier } from './sql-driver-schema-sync.js';
 import { orValueRefusal } from './sql-driver-value-refusal.js';
 
 /** The refusal of a backend this statement was never measured on: NOT_IMPLEMENTED / 501. */
@@ -129,8 +130,11 @@ async function refuseSingleFloats(
 
 const hasOwn = (bag: object, key: string): boolean => Object.prototype.hasOwnProperty.call(bag, key);
 
-/** A change the caller spelled wrong is refused before any statement: a plain error, for the developer. */
-function assertChange(object: string, change: DriverIncrementChange, columns: Pick<AggregationHost, 'aggregandColumnClassOf'>): void {
+/**
+ * A change the caller spelled wrong is refused before any statement: a plain
+ * error, for the developer. `storesWholeNumbers` answers for a column of the object.
+ */
+export function assertIncrementChange(object: string, change: DriverIncrementChange, storesWholeNumbers: (field: string) => boolean): void {
   const wrong = (says: string): never => {
     throw new TypeError(`incrementById('${object}'): ${says}`);
   };
@@ -146,7 +150,7 @@ function assertChange(object: string, change: DriverIncrementChange, columns: Pi
     if (min !== undefined && max !== undefined && min > max) wrong(`\`min\` of '${field}' is above its \`max\`.`);
     if (hasOwn(set, field)) wrong(`'${field}' is in both \`increment\` and \`set\`.`);
     // PostgreSQL and MySQL round a decimal assigned to an integer column, silently.
-    if (columns.aggregandColumnClassOf(object, field) === 'integral' && !Number.isInteger(by)) wrong(`\`by\` of '${field}' must be a whole number: its column stores whole numbers.`);
+    if (storesWholeNumbers(field) && !Number.isInteger(by)) wrong(`\`by\` of '${field}' must be a whole number: its column stores whole numbers.`);
   }
 }
 
@@ -181,6 +185,24 @@ function sumSql(dialect: 'pg' | 'mysql' | 'sqlite', column: string, by: number):
 }
 
 /**
+ * SQLite's `column + by` as text, for a face that sends its own statements
+ * (the libSQL remote transport): the same expression, the column quoted, the
+ * numbers left as `?` with their values in order.
+ */
+export function sqliteIncrementSumSql(column: string, by: number): { sql: string; args: number[] } {
+  const { sql, bindings } = sumSql('sqlite', column, by);
+  const args: number[] = [];
+  let at = 0;
+  const text = sql.replace(/\?\??/g, (mark) => {
+    const binding = bindings[at++];
+    if (mark === '??') return quoteSqliteIdentifier(String(binding));
+    args.push(binding as number);
+    return '?';
+  });
+  return { sql: text, args };
+}
+
+/**
  * The body of `SqlDriver#incrementById`; `IDataDriver.incrementById` is its
  * contract. `this` is what the by-id `update` reads of the driver, `filter` what
  * the predicate `updateMany` reads, `columns` the declared class of a column.
@@ -196,7 +218,7 @@ export async function incrementById(
 ): Promise<Record<string, unknown> | null> {
   const dialect = this.isPostgres ? 'pg' : this.isMysql ? 'mysql' : this.isSqlite ? 'sqlite' : undefined;
   if (dialect === undefined) throw incrementNotImplementedError();
-  assertChange(object, change, columns);
+  assertIncrementChange(object, change, (field) => columns.aggregandColumnClassOf(object, field) === 'integral');
 
   // MySQL reads the row back, and only a transaction keeps other writers off it until then.
   if (dialect === 'mysql' && !options?.transaction) {

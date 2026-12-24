@@ -16,9 +16,11 @@
  * ## The remedy pinned here
  *
  * The re-arm is a write that parks the pause only if none is stored for the run
- * (`parkIfAbsent`, ./suspension-park-if-absent.ts): the table's primary key
- * decides between the two, and the loser answers `RUN_SUSPENDED`, the refusal
- * this verb already gives for a run that is resumable, and writes nothing.
+ * (./suspension-park-if-absent.ts): the table's primary key decides between the
+ * two, and the loser answers `RUN_SUSPENDED`, the refusal this verb already
+ * gives for a run that is resumable, and leaves nothing written. That the pause
+ * is taken off the run's history row in the same decision is pinned in
+ * consumed-suspension-put-back-once.integration.test.ts.
  *
  * ## Two engines, one database file
  *
@@ -39,7 +41,7 @@ import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 
-import { AutomationEngine, type SuspendedRun, type SuspendedRunStore } from './engine.js';
+import { AutomationEngine, type RunRecord, type SuspendedRun, type SuspendedRunStore } from './engine.js';
 import { AutomationServicePlugin } from './plugin.js';
 import { InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, type SuspendedRunStoreEngine } from './suspended-run-store.js';
 
@@ -148,6 +150,9 @@ describe('restore once: two engines over one database file', () => {
         const ql = kernel.getService<ObjectQL>('objectql');
         const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
         await driver.connect();
+        // better-sqlite3 waits for a lock on the thread it was called on, and here
+        // the engine that holds the lock runs on that same thread.
+        await driver.execute('PRAGMA busy_timeout = 20');
         ql.registerDriver(driver, true);
         await ql.syncSchemas();
         const store = new ObjectStoreSuspendedRunStore(ql as unknown as SuspendedRunStoreEngine, traceLogger([]));
@@ -309,18 +314,18 @@ describe('restore once: two engines over one database file', () => {
 });
 
 describe('restore once: two engines over one shared in-memory store', () => {
-    /** `inner`, with `parkIfAbsent` held until `gate` opens; `reached` resolves once this engine is at the write. */
+    /** `inner`, with `takeConsumed` held until `gate` opens; `reached` resolves once this engine is at the write. */
     function heldAtPark(inner: InMemorySuspendedRunStore, gate: Promise<void>, reached: () => void): SuspendedRunStore {
         return new Proxy(inner, {
             get(target, prop, receiver) {
                 const value = Reflect.get(target, prop, receiver);
-                if (prop !== 'parkIfAbsent') return typeof value === 'function' ? value.bind(target) : value;
-                return async (run: SuspendedRun) => { reached(); await gate; return target.parkIfAbsent(run); };
+                if (prop !== 'takeConsumed') return typeof value === 'function' ? value.bind(target) : value;
+                return async (run: SuspendedRun, from: RunRecord) => { reached(); await gate; return target.takeConsumed(run, from); };
             },
         });
     }
 
-    it('the loser reached the write after the winner parked: it refuses and keeps its own journal', async () => {
+    it('the loser reached the write after the winner parked: it refuses, and its own journal copy is spent', async () => {
         const shared = new InMemorySuspendedRunStore();
         let open!: () => void;
         const gate = new Promise<void>((r) => { open = r; });
@@ -344,19 +349,20 @@ describe('restore once: two engines over one shared in-memory store', () => {
         expect(a.restores).toHaveLength(0);
         expect((await shared.list()).filter((r) => r.runId === runId)).toHaveLength(1);
 
-        // Changes nothing: the stranding engine still holds its copy of the
-        // strand: with the winner's pause gone again, it reads the run off that
-        // journal rather than off the durable row.
+        // The winner took the snapshot off the run's row, so the copy the
+        // stranding engine kept of it is used up as well: with the winner's
+        // pause gone, there is nothing left to put back.
         await shared.delete(runId);
-        expect(await a.engine.inspectConsumedSuspension(runId)).toMatchObject({ repairable: true, witness: 'journal' });
+        expect(await a.engine.inspectConsumedSuspension(runId)).toMatchObject({ repairable: false });
+        expect((await a.engine.restoreConsumedSuspension(runId)).refusal).toBe('NO_CONSUMED_SUSPENSION');
     });
 
     it('a store that cannot park only-if-absent re-arms through the plain write, as before', async () => {
         const inner = new InMemorySuspendedRunStore();
-        // Every member but `parkIfAbsent`: a third-party store written before it existed.
+        // Every member but the two a restore parks through: a third-party store written before they existed.
         const plain = new Proxy(inner, {
             get(target, prop, receiver) {
-                if (prop === 'parkIfAbsent') return undefined;
+                if (prop === 'parkIfAbsent' || prop === 'takeConsumed') return undefined;
                 const value = Reflect.get(target, prop, receiver);
                 return typeof value === 'function' ? value.bind(target) : value;
             },

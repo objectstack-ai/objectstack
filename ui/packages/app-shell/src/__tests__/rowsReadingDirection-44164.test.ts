@@ -31,6 +31,7 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
     'chrome/CommandPalette.tsx',
     'chrome/PaletteNavActions.tsx',
     'console/ai/AiChatPage.tsx',
+    'console/marketplace/MarketplacePackagePage.tsx',
     'console/organizations/CreateWorkspaceDialog.tsx',
     'console/organizations/manage/InviteMemberDialog.tsx',
     'console/organizations/manage/MembersPage.tsx',
@@ -45,7 +46,10 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
     'views/ListDraftActions.tsx',
     'views/RecordAttachmentsPanel.tsx',
     'views/SearchResultsPage.tsx',
+    'views/setup/accessOverview/AccessOverviewPage.tsx',
+    'views/setup/permission-sets/PermissionSetPage.tsx',
     'views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx',
+    'views/setup/permission-sets/permissionSetAdjustmentUi.tsx',
     'views/setup/positions/PositionPage.tsx',
     'views/setup/positions/positionsUi.tsx',
   ])('%s', (file) => {
@@ -71,8 +75,27 @@ describe('the rows of the console read with the page (objectstack#44164)', () =>
   // gap stands between the two.
   it.each([
     ['layout/InboxPopover.tsx', 1],
+    ['views/setup/accessOverview/AccessOverviewPage.tsx', 4],
+    ['views/setup/permission-sets/PermissionSetPage.tsx', 1],
     ['views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx', 1],
+    ['views/setup/permission-sets/permissionSetAdjustmentUi.tsx', 4],
   ])('%s: %i notes in a line of text are runs of their own', (file, count) => {
     expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
+  });
+
+  // The one note with more text behind it in its line, the next change: with English copy
+  // in an Arabic page the two texts would take the note between them, and its gap to the far side.
+  it('views/setup/permission-sets/permissionSetAdjustmentUi.tsx: each change of a log entry is a run of its own', () => {
+    expect(code('views/setup/permission-sets/permissionSetAdjustmentUi.tsx')).toContain(
+      "<span className={cn('[unicode-bidi:isolate]', change.widened && 'font-semibold')} data-widened",
+    );
+  });
+
+  // A browser centres a `th` whose row says `text-start`: that is the default value,
+  // so nothing is inherited. The heads say it themselves.
+  it('views/setup/accessOverview/AccessOverviewPage.tsx: the heads carry their own side', () => {
+    const src = code('views/setup/accessOverview/AccessOverviewPage.tsx');
+    expect(src).not.toMatch(/<(?:thead|tr) className="[^"]*text-start/);
+    expect(src.match(/<th className="[^"]*text-start/g)).toHaveLength(3);
   });
 });
