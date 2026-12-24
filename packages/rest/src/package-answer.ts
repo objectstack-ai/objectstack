@@ -18,8 +18,11 @@
  *  3. **The per-caller item gate** (`createMetaItemReadGate`) — an item the
  *     caller may not open is left out, one served in part is served in part.
  *     Under the policy of the doors that serve STORED versions: a package holds
- *     what was stored, so nothing is withheld for a service this deployment
- *     lacks, and whoever may write packages reads an app whole.
+ *     what was stored, so no item and no app entry is withheld because it
+ *     requires a service this deployment lacks, and whoever may write packages
+ *     reads an app whole. For anyone else the dataset arm of the app gate
+ *     (`./meta-app-nav-dataset-admission.ts`) still asks this deployment's
+ *     services which parts of a dashboard or a report count.
  *
  * ⛔ No rule about one type stands here: a type's rule is added to its own
  * gate or its own redactor and reaches every package answer from there.
@@ -90,7 +93,12 @@ function redactPackage(body: Dict, form: PackageAnswerForm): Dict {
     return { ...redactor(rest).item, ...own };
 }
 
-/** One request's sources, each list and each service read once however many packages are answered. */
+/**
+ * One request's sources: the caller, the security service and each list are
+ * read once however many packages are answered. The dataset arm's own reads
+ * (`navDatasetReads`) are not memoized here: it asks them once per package
+ * that holds an app with a dashboard or a report entry.
+ */
 function memoizedSources(sources: MetaItemReadGateSources): MetaItemReadGateSources {
     const lists = new Map<string, ReturnType<MetaItemReadGateSources['listMetaItems']>>();
     let security: ReturnType<MetaItemReadGateSources['resolveSecurityService']> | undefined;
@@ -168,7 +176,10 @@ export function packageAnswerOf(
         return Array.isArray(items) ? kept.map(([, item]) => item) : Object.fromEntries(kept);
     };
 
-    /** An export's starting data: a seed its own type's door refuses this caller keeps its address, without its records. */
+    /**
+     * An export's starting data: a seed its own type's door refuses this caller keeps its address, without its records.
+     * A seed whose `records` is not a list is passed on unasked: an export's seeds are assembled with a list there.
+     */
     const narrowSeeds = async (seeds: unknown, caller: MetaReadGateCaller | undefined, leave: Leave): Promise<unknown> => {
         if (!Array.isArray(seeds)) return seeds;
         const refusedType = rules.typeReadRefusal('GET', 'seed', caller) !== undefined;
@@ -182,7 +193,10 @@ export function packageAnswerOf(
         }));
     };
 
-    /** A contribution's entries, pruned as the same entries of an app of this package are. */
+    /**
+     * A contribution's entries, pruned as an app's entries are. They are judged with no package beside them, so the
+     * dataset arm finds the dashboard or report by its bare name, and keeps the entry where several packages hold it.
+     */
     const narrowContributions = async (contributions: unknown): Promise<unknown> => {
         if (!Array.isArray(contributions)) return contributions;
         const apps = contributions.map((entry) => (isDict(entry) && Array.isArray(entry.items) ? { navigation: entry.items } : null));

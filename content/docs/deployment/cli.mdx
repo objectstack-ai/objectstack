@@ -4793,8 +4793,11 @@ the command prints that order too, and never re-sorts what the read answered.
   and writes nothing. It refuses an `--out` directory that already holds files.
 - **Who can export.** The same callers who can read a single package's export:
   `studio.access` or `setup.access`. Each item comes as its own read serves it to
-  that caller, so export with `studio.access`: without it a skill leaves without
-  its `instructions`. An item the caller may not open is not in the file; the
+  that caller, so export with an account that also holds `manage_metadata`: it
+  gets every skill and every app whole. Without `manage_metadata`, an app leaves
+  with the menu that caller is served, and nothing in the file marks an entry
+  that menu lacks; without `studio.access` as well, a skill leaves without its
+  `instructions`. An item the caller may not open is not in the file; the
   `leftOut` list counts it under the reason `not_readable`.
 
 **Options:**

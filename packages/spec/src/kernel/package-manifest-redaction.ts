@@ -282,9 +282,10 @@ function lineUpInOrder(
  *
  * Entries shown unchanged are asked for first: where one entry holds every
  * field of another, the one shown whole is the one that was served. Only when
- * some entry was narrowed does the first one it can be part of stand for it, so
- * there an entry left out and one narrowed can still be taken for each other
- * when nothing names them. One pass over the list each, whatever its length.
+ * some entry was narrowed does the first one it can be part of stand for it, and
+ * then for EVERY shown entry, the ones shown whole too: there an entry left out
+ * and one shown can be taken for each other when nothing names them. One pass
+ * over the list each, whatever its length.
  */
 function lineUp(full: readonly unknown[], shown: readonly unknown[]): Place[] {
   if (full.length === shown.length) return full.map((_entry, index) => index);
@@ -429,7 +430,8 @@ function withinAnswer(stored: unknown, masked: unknown, served: unknown, sent: u
   if (Array.isArray(stored) && Array.isArray(masked) && Array.isArray(served) && Array.isArray(sent)) {
     const maskedAt = lineUp(stored, masked);
     const servedAt = lineUp(masked, served);
-    // An entry is sent under its identity, or spelled as its own door serves it.
+    // An entry is sent under its identity, or spelled as its own door serves it. The identity is read from the masked
+    // form, which holds the stored one only while no redactor withholds the key an entry is named by; none does.
     const keyOf = (entry: unknown): string => identityOf(entry) ?? `=${spelled(entry)}`;
     const sentBy = new Map(sent.map((entry) => [keyOf(entry), entry]));
     return stored.map((entry, index) => {
@@ -594,7 +596,11 @@ function restoreItem(type: string, redactor: MetadataTypeRedactor, retirement: M
  * Two limits, both on the side of giving nothing back: an entry with no
  * identity of its own is followed only while it is sent exactly as served
  * ({@link restoreList}), and a part this caller was not served is stored as
- * they send it ({@link withinAnswer}).
+ * they send it ({@link withinAnswer}). A third is not on that side: in a list
+ * where one entry was left out and another narrowed, unnamed entries can be
+ * taken for each other ({@link lineUp}). No list reaches it while whoever may
+ * save an item reads it whole or not at all, and no redactor drops an element
+ * of a list; a rule that departs from either needs a test here first.
  *
  * Reads three JSON-shaped values and changes none of them. The two lookups
  * come in as parameters, for the reason the module note gives.
