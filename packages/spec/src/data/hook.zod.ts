@@ -180,10 +180,10 @@ function refuseBodyOnStoredMetadataTarget(
  *    states;
  *  - carrying a sandboxed JS (L2) `body` — an expression (L1) body performs no
  *    IO, and a code `handler` is not metadata a parse can read;
- *  - whose `source` names a write (`insert`, `update`, `updateById`, `delete`,
- *    `updateMany`, `deleteMany`, `upsert`) on `ctx.api.object('<one of the four>')`, called
- *    on the handle or on a name the body bound it to. One issue per object, at
- *    `body.source`.
+ *  - whose `source` names a write (`insert`, `update`, `updateById`,
+ *    `updateEach`, `delete`, `updateMany`, `deleteMany`, `upsert`) on
+ *    `ctx.api.object('<one of the four>')`, called on the handle or on a name
+ *    the body bound it to. One issue per object, at `body.source`.
  *
  * Reads of the four objects stay legal, as they do at run time. The run-time
  * refusal stays the enforcement for every elevated write; this is its

@@ -552,7 +552,7 @@ describe('extractHookBody', () => {
       message = (err as Error).message;
     }
     expect(message).toMatch(/`\.insert\(\{ \.\.\. \}\)`/);
-    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `delete`/);
+    expect(message).toMatch(/`insert` \/ `update` \/ `updateById` \/ `updateEach` \/ `delete`/);
     // Installed names no body can run are not offered as a way to write.
     expect(message).not.toMatch(/updateMany|deleteMany|upsert/);
     expect(message).toMatch(/no `create` leaf/);

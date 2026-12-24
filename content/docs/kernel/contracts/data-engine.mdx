@@ -773,10 +773,12 @@ const { changed, unchanged } = await engine.updateEach('stock', [
 ```
 
 Each entry runs as `update(data, { where, multi: true })` on its one row. `unchanged`
-holds the positions of the entries whose row no longer met its conditions. A
-refused entry fails the whole call. With no transaction open, the call opens one, where
-the object is on the default datasource and its driver has transactions, and undoes it on
-a refusal. In a transaction you opened, rolling back is yours.
+holds the positions of the entries that changed nothing: the row is gone, the caller may
+not change it, it does not meet the entry's conditions, or every field of `data` was
+dropped as read-only. A refused entry fails the whole call. With no transaction open, the
+call opens one, where the object is on the default datasource and its driver has
+transactions, and undoes it on a refusal; elsewhere the entries before the refused one stay
+written. In a transaction you opened, rolling back is yours.
 The member is optional: an engine that is not the platform's may not have it.
 
 ### execute (Raw Command)

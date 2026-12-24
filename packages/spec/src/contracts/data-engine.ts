@@ -451,8 +451,9 @@ export interface EngineUpdateEachResult {
   changed: number;
   /**
    * The positions in the list, from 0 and ascending, of the entries that
-   * changed nothing: the row is gone, the caller may not change it, or it no
-   * longer meets the entry's conditions.
+   * changed nothing: the row is gone, the caller may not change it, it does not
+   * meet the entry's conditions, or every field of `data` was dropped as
+   * read-only.
    */
   unchanged: number[];
 }
@@ -645,20 +646,24 @@ export interface IDataEngine {
    *   row, so no other writer can come between.
    * - **A refused entry** (a permission, a validation, a hook that throws) fails
    *   the whole call with the error the single update gives.
-   * - **All or nothing.** With no transaction open, the call opens one, where
-   *   the object is on the default datasource and its driver has transactions.
-   *   In an open transaction, that transaction decides.
-   * - **The order.** The permissions of all entries, the read of all rows, the
-   *   before hooks and validation of all entries, the write, then the after
-   *   hooks of all changed entries, each in list order. So a before hook does
-   *   not see the new values of an earlier entry, as in a `multi` update. Two
-   *   entries for one row are the exception: the second sees what the first
-   *   wrote, its after hooks included.
+   * - **All or nothing** needs a transaction. With none open, the call opens
+   *   one, where the object is on the default datasource and its driver has
+   *   transactions; elsewhere, the entries before a refused one stay written.
+   *   In an open transaction, that transaction decides: a caller that catches
+   *   the refusal and commits keeps what was written before it.
+   * - **The order**, where the rows are read together: the permissions of all
+   *   entries, the read of all rows, the before hooks and validation of all
+   *   entries, the write, then the after hooks of all changed entries, each in
+   *   list order. So a before hook does not see the new values of an earlier
+   *   entry, as in a `multi` update. Two entries for one row are the exception:
+   *   the second sees what the first wrote, its after hooks included.
    * - **Refused before anything runs** (400): an entry whose `where` has no plain
    *   `id` or whose `data` has one, and more than 10,000 entries. An empty list does nothing.
    *
-   * The rows are read and written together where the driver declares
-   * `supports.lockRows`, and one by one elsewhere: slower, with the same answer.
+   * The rows are read together in a transaction on a driver that declares
+   * `supports.lockRows`. Elsewhere, and for entries that spell one id in two
+   * ways, the entries run one by one, hooks and write of one before those of the
+   * next: slower, and a before hook sees what earlier entries wrote.
    *
    * In-process only: no route takes it from a wire body. Optional, because an
    * `IDataEngine` that is not the platform's engine may not have it.

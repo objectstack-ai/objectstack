@@ -37,6 +37,16 @@ const post = (readAsB: number, tail = '') => `
     return answer;
   });`;
 
+/** The entries a body's `updateEach` hands to the host. */
+async function seen(source: string): Promise<unknown> {
+  let entries: unknown;
+  const api = { object: () => ({ updateEach: async (list: unknown) => { entries = list; return { changed: 0, unchanged: [] }; } }) };
+  await actionBodyRunnerFactory(new QuickJSScriptRunner(), { ql: {} as any, appId: 'bue' })({
+    name: 'bue_seen', objectName: STOCK, type: 'script', body: { language: 'js', source, capabilities: ['api.write'] },
+  })!({ recordId: 'a', record: {}, executionContext: { isSystem: true }, api } as any);
+  return entries;
+}
+
 for (const cell of CELLS) {
   describe.skipIf(cell.env !== null && !process.env[cell.env])(
     `[#44290] an action body changes many rows in one call — ${cell.label}${cell.env ? ` (needs ${cell.env})` : ''}`,
@@ -79,6 +89,14 @@ for (const cell of CELLS) {
       it('a body that then refuses the document takes every row back', async () => {
         const { run, stock } = await boot();
         await expect(run(post(9, "if (answer.unchanged.length > 0) throw new Error('Changed: ' + rows[answer.unchanged[0]].id);"))).rejects.toThrow(/Changed: b/);
+        expect(await stock()).toEqual({ a: 5, b: 5, c: 5 });
+      }, 30_000);
+
+      it('an unset key in `where` is refused, and in `data` it is left out, under any field name', async () => {
+        const { run, stock } = await boot();
+        await expect(run(`return await ctx.api.object('${STOCK}').updateEach([{ where: { id: 'a', qty: undefined }, data: { qty: 1 } }]);`)).rejects.toThrow(/qty/);
+        const sent = await seen(`return await ctx.api.object('${STOCK}').updateEach([{ where: { id: 'a' }, data: { qty: 1, name: undefined, where: { lot: undefined, bin: 'b1' }, having: [undefined] } }]);`);
+        expect(sent).toStrictEqual([{ where: { id: 'a' }, data: { qty: 1, where: { bin: 'b1' }, having: [null] } }]);
         expect(await stock()).toEqual({ a: 5, b: 5, c: 5 });
       }, 30_000);
 

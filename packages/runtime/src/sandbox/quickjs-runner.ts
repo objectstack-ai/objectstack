@@ -1925,8 +1925,23 @@ function dumpQueryArgument(
   if (text === undefined) return vm.dump(h);
   const value: unknown = JSON.parse(text);
   if (!text.includes(crossing.markText)) return value;
+  if (method === 'updateEach' && Array.isArray(value)) settleEntryData(value, crossing.markText);
   return settleUndefinedMarks(value, crossing.markText, namesNoCondition(method, value, crossing.markText));
 }
+
+/**
+ * The `data` of each `updateEach` entry is a record's values and holds no
+ * filter, so it crosses as the payload of `update` does: a field of it named
+ * `where` is a field. Settled before the entries' own filters are.
+ */
+function settleEntryData(entries: readonly unknown[], mark: string): void {
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    settleUndefinedMarks((entry as { data?: unknown }).data, mark, false, NO_FILTER_KEYS);
+  }
+}
+
+const NO_FILTER_KEYS: ReadonlySet<string> = new Set();
 
 /**
  * Do these options belong to a write and give it no condition? Then an unset
@@ -1941,13 +1956,13 @@ function namesNoCondition(method: string, options: unknown, mark: string): boole
 }
 
 /**
- * Settle each `mark` in a parsed query argument: under a {@link FILTER_KEYS}
- * key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
+ * Settle each `mark` in a parsed query argument: under a `filterKeys`
+ * ({@link FILTER_KEYS}) key, at any depth, it becomes the `undefined` the body wrote; elsewhere it
  * becomes what `vm.dump` would have answered there. `keepTop` also keeps the
  * root's own keys, not what is nested under them. Iterative, so nesting depth
  * costs no host stack.
  */
-function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): unknown {
+function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean, filterKeys: ReadonlySet<string> = FILTER_KEYS): unknown {
   if (root === null || typeof root !== 'object') return root;
   const pending: Array<{ node: Record<string, unknown> | unknown[]; keep: boolean }> = [
     { node: root as Record<string, unknown> | unknown[], keep: false },
@@ -1964,7 +1979,7 @@ function settleUndefinedMarks(root: unknown, mark: string, keepTop: boolean): un
     }
     for (const key of Object.keys(node)) {
       const v = node[key];
-      const keepHere = keep || FILTER_KEYS.has(key);
+      const keepHere = keep || filterKeys.has(key);
       if (v === mark) {
         // An own key of a `JSON.parse` result, so these touch that key only.
         if (keepHere || (keepTop && node === root)) node[key] = undefined;

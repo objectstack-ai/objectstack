@@ -391,7 +391,7 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
     rx: /(?<!\bObject\s*)\.\s*create\s*\(/,
     reason:
       '`create()` is not reachable from a sandboxed body — on the VM\'s `ctx.api.object()` a body writes with '
-      + '`insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, so '
+      + '`insert` / `update` / `updateById` / `updateEach` / `delete`, and there is no `create` leaf, so '
       + 'the call is a TypeError at run time (and under a hook\'s default `onError: \'abort\'` that aborts '
       + 'the triggering write). Spell the same payload `.insert({ ... })`, which is the member the sandbox '
       + 'actually has and the only insert verb the spec contract declares; `Object.create()` is unaffected. '

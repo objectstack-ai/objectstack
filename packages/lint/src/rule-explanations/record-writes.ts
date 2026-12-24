@@ -228,7 +228,7 @@ export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanatio
   paragraphs: [
     'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
       'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
-      '`updateById`, `delete`) behind `api.write`, and a call the ' +
+      '`updateById`, `updateEach`, `delete`) behind `api.write`, and a call the ' +
       'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
       'every time it reaches the call, and nothing is written.',
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
@@ -350,8 +350,8 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   rule: 'body-unrunnable-write',
   covers: 'which write methods a script can run',
   paragraphs: [
-    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById` and `delete`. It cannot run ' +
-      '`upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
+    'On `ctx.api.object(NAME)` a script writes with `insert`, `update`, `updateById`, `updateEach` and `delete`. It ' +
+      'cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: a call throws and does nothing, whatever it is ' +
       'given. An action fails on every use, and a hook, under its default `onError: \'abort\'`, fails the write that ' +
       'ran it. Granting `api.write` changes nothing.',
     'The method alone decides it, which is why the finding is an error. A body is reported once for each of the four ' +

@@ -34,9 +34,12 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const BIN = 'rest_each_bin_44290';
 const LOT = 'rest_each_lot_44290';
+/** Its table is made here, with a number for an id: `7` and `07` are one row of it. */
+const COUNTER = 'rest_each_counter_44290';
 const PACKAGE = 'com.objectstack.qa.update-each';
 
 const OBJECTS = [
+  { name: COUNTER, label: 'Counter', fields: { qty: { name: 'qty', type: 'number' as const } } },
   {
     name: BIN, label: 'Bin',
     fields: {
@@ -284,7 +287,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -337,6 +340,7 @@ for (const cell of CELLS) {
         engine.registerDriver(driver as never, true);
         await engine.init();
         for (const object of OBJECTS) engine.registry.registerObject(object as any);
+        await driver.execute(`create table ${COUNTER} (id integer primary key)`);
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
         engine.setRealtimeService({
@@ -495,6 +499,21 @@ for (const cell of CELLS) {
         expect(calls.filter((c) => c.phase === 'after')).toHaveLength(1200 - left.length);
       }, 60_000);
 
+      it('two spellings of one id: each entry is judged on its own condition, in list order', async () => {
+        await engine.delete(COUNTER, { where: { id: { $ne: 0 } }, multi: true, context: system } as never);
+        await engine.insert(COUNTER, [6, 7, 8].map((id) => ({ id, qty: 10 })) as never, { context: system } as never);
+        const run = (entries: unknown[]) => engine.updateEach(COUNTER, entries as never, { context: system } as never);
+        const stored = async () => ((await all(COUNTER)) as Array<Record<string, unknown>>).map((r) => Number(r.qty));
+        // Only the entry spelled unlike the stored id holds. The other must not get its row.
+        expect(await run([{ where: { id: '7', qty: 1 }, data: { qty: 99 } }, { where: { id: '6', qty: 10 }, data: { qty: 16 } }, { where: { id: '07', qty: 10 }, data: { qty: 17 } }]))
+          .toEqual({ changed: 2, unchanged: [0] });
+        expect(await stored()).toEqual([16, 17, 10]);
+        // Both hold, one after the other. The list was cut before them.
+        expect(await run([{ where: { id: '8' }, data: { qty: 1 } }, { where: { id: '8', qty: 1 }, data: { qty: 2 } }, { where: { id: '07', qty: 17 }, data: { qty: 18 } }, { where: { id: '7', qty: 18 }, data: { qty: 19 } }, { where: { id: '6', qty: 0 }, data: { qty: 0 } }]))
+          .toEqual({ changed: 4, unchanged: [4] });
+        expect(await stored()).toEqual([16, 19, 2]);
+      });
+
       it('an empty list does nothing', async () => {
         expect(await together([], system)).toEqual({ changed: 0, unchanged: [] });
         expect(sent).toEqual([]);
@@ -517,6 +536,14 @@ for (const cell of CELLS) {
           expect([sent, calls]).toEqual([[], []]);
         });
       }
+
+      it.skipIf(cell.id === 'sqlite')('two calls that take the same 1,200 rows in opposite order both end: a list longer than one read locks in one order too', async () => {
+        const many = Array.from({ length: 1200 }, (_, i) => ({ id: `${i % 2 ? 'n' : 'N'}${String(i).padStart(4, '0')}`, name: `N${i}`, bin: 'b1', qty: 5 }));
+        await engine.insert(LOT, many as never, { context: system } as never);
+        const list = many.map(({ id }) => ({ where: { id, qty: 5 }, data: { qty: 4 } }));
+        const answers = await Promise.all([together(list, system), together([...list].reverse(), system)]);
+        expect(answers.map((answer) => answer.changed).sort((a, b) => a - b)).toEqual([0, 1200]);
+      }, 60_000);
 
       it.skipIf(cell.id === 'sqlite')('two calls that take the same rows in opposite order both end, and no change is lost', async () => {
         await engine.update(LOT, { reserve: null }, { where: { id: 'l5' }, multi: true, context: system } as never);

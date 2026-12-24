@@ -13,7 +13,7 @@
  * by-id update, which answers a missing row with 404; {@link predicateOf} keeps
  * it a condition.) What differs is when two of its statements reach the
  * database. Each entry gets a stand-in for the
- * driver ({@link entryDriver}) that holds the entry's run
+ * driver ({@link Part.entryHost}) that holds the entry's run
  *
  *  1. at the read of the rows its `where` matches, until every entry has come
  *     as far, and then answers all of them from ONE locked read; and
@@ -24,14 +24,17 @@
  * beside each other, so a hook sees no other hook half done.
  *
  * The condition is judged by the database on the locked row, inside that read,
- * and never compared here. The rows are locked in id order, so two calls that
- * take the same rows in opposite order wait for each other instead of ending
- * in a deadlock.
+ * and never compared here. The rows are locked in id order, in a list too long
+ * for one read as well, so two calls that take the same rows in opposite order
+ * wait for each other instead of ending in a deadlock.
  *
  * ## Two entries for one row
  *
  * The second must see what the first wrote. The list is cut there: the entries
  * before it run to their end, after hooks included, and the rest starts over.
+ * Two spellings of one id (`7` and `07`, or two letter cases under a collation
+ * that ignores case) show only in what the read answers ({@link Part.readRows});
+ * those entries then run one by one, before any hook of theirs has run.
  *
  * ## A hook that writes a row of the list
  *
@@ -53,8 +56,9 @@
  * ## Where the statements cannot be joined
  *
  * A locked read needs `supports.lockRows` and an open transaction. Without
- * them the entries run one by one as ordinary conditional updates: slower, and
- * the same answer.
+ * them the entries run one by one as ordinary conditional updates, hooks and
+ * write of one before those of the next. That is slower, and a before hook then
+ * sees what earlier entries wrote.
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
@@ -79,6 +83,8 @@ const ENTRIES_PER_READ = 500;
 
 /** Values one locked read binds, at most; PostgreSQL counts them in 16 bits. */
 const VALUES_PER_READ = 30_000;
+
+const BY_ID = [{ field: 'id', order: 'asc' }];
 
 const SILENT: UpdateHost['logger'] = Object.freeze({
   debug() {}, info() {}, warn() {}, error() {}, fatal() {},
@@ -194,13 +200,14 @@ export async function updateEach(
   return answer;
 }
 
-/** Every entry as the ordinary conditional update it stands for. */
+/** Every entry as the ordinary conditional update it stands for. `first` is the position of `entries[0]` in the call. */
 async function runOneByOne(
   host: UpdateHost,
   object: string,
   entries: readonly EngineUpdateEachEntry[],
   context: ExecutionContext | undefined,
   { unchanged, stale }: Outcome,
+  first = 0,
 ): Promise<void> {
   // A driver without `updateMany` (an external datasource's plugin driver) is
   // left as it is: `update` refuses a conditional write on it in its own words,
@@ -222,7 +229,7 @@ async function runOneByOne(
     } catch (error) {
       keepStaleSummary(error, stale);
     }
-    if (!wrote) unchanged.push(i);
+    if (!wrote) unchanged.push(first + i);
   }
 }
 
@@ -244,7 +251,10 @@ async function runJoined(
       if (ids.has(id)) break;
       ids.add(id);
     }
-    await new Part(host, driver, object, context).run(entries.slice(from, to), from, outcome);
+    const part = entries.slice(from, to);
+    if (!(await new Part(host, driver, object, context).run(part, from, outcome))) {
+      await runOneByOne(host, object, part, context, outcome, from);
+    }
     from = to;
   }
 }
@@ -290,12 +300,15 @@ class Part {
     private readonly context: ExecutionContext | undefined,
   ) {}
 
-  /** `first` is the position of `entries[0]` in the call. */
-  async run(entries: readonly EngineUpdateEachEntry[], first: number, { unchanged, stale }: Outcome): Promise<void> {
+  /** `first` is the position of `entries[0]` in the call. False when the entries must run one by one: then none has run a hook. */
+  async run(entries: readonly EngineUpdateEachEntry[], first: number, { unchanged, stale }: Outcome): Promise<boolean> {
     try {
       // Permissions, in list order. An entry whose rules need no row goes on to its write.
       for (const [i, entry] of entries.entries()) await this.start(entry, first + i);
-      await this.readRows(this.runs.filter((run) => run.held));
+      if (!(await this.readRows(this.runs.filter((run) => run.held)))) {
+        for (const run of this.runs) await this.end(run);
+        return false;
+      }
       // Before hooks and validation, in list order.
       for (const run of this.runs) {
         if (run.held?.at !== 'read') continue;
@@ -313,6 +326,7 @@ class Part {
       throw error;
     }
     unchanged.push(...this.runs.filter((run) => !run.written).map((run) => run.position));
+    return true;
   }
 
   /** Set one entry's `update` going, until it is held or done. */
@@ -384,31 +398,58 @@ class Part {
     });
   }
 
-  /** One locked read for `runs`, in id order; each run gets its row. */
-  private async readRows(runs: readonly EntryRun[]): Promise<void> {
+  /**
+   * The locked reads for `runs`; each run gets its row. False when a row was
+   * matched by an entry that spells its id unlike the row does, a number written
+   * `07` for one: two entries may then name one row, which their ids do not say.
+   */
+  private async readRows(runs: readonly EntryRun[]): Promise<boolean> {
     if (runs.length > 0) this.transaction = optionsOf(runs[0]!)?.transaction;
     this.seenWrites = writesInTransaction(this.transaction);
-    for (let from = 0; from < runs.length;) {
+    const oneRead = runs.length <= ENTRIES_PER_READ && valuesIn(runs.map((run) => run.op?.ast?.where)) <= VALUES_PER_READ;
+    const ordered = oneRead ? runs : await this.inIdOrder(runs);
+    for (let from = 0; from < ordered.length;) {
       let to = from;
       let values = 0;
-      while (to < runs.length && to - from < ENTRIES_PER_READ) {
-        values += valuesIn(runs[to]!.op?.ast?.where);
+      while (to < ordered.length && to - from < ENTRIES_PER_READ) {
+        values += valuesIn(ordered[to]!.op?.ast?.where);
         if (to > from && values > VALUES_PER_READ) break;
         to += 1;
       }
-      const some = runs.slice(from, to);
-      const rows = await this.find({ $or: some.map((run) => run.op!.ast!.where) }, some[0]!);
-      const byId = new Map(rows.map((row) => [String(row.id), row]));
-      const answered = new Set<string>();
-      for (const run of some) {
-        run.row = byId.get(run.id);
-        if (run.row) answered.add(run.id);
-      }
-      // A stored id spelled unlike the entry's (a number written `01`): each
-      // entry without a row then asks for its own.
-      if (answered.size < byId.size) for (const run of some) if (!run.row) await this.readOwn(run);
+      const some = ordered.slice(from, to);
+      const byId = new Map((await this.findAny(some)).map((row) => [String(row.id), row]));
+      for (const run of some) run.row = byId.get(run.id);
+      const without = some.filter((run) => !run.row);
+      // An entry gets the row that is spelled like its id, whichever entry's
+      // conditions matched it. So the others must match nothing when asked alone.
+      if (byId.size > some.length - without.length) return false;
+      if (byId.size > 0 && without.length > 0 && (await this.findAny(without)).length > 0) return false;
       from = to;
     }
+    return true;
+  }
+
+  /**
+   * `runs` as the database sorts their ids: with more than one read, the rows
+   * are locked in one order in every call only if the reads follow each other in
+   * the order each of them has inside. That order is the collation's, so it is asked.
+   */
+  private async inIdOrder(runs: readonly EntryRun[]): Promise<EntryRun[]> {
+    const byId = new Map(runs.map((run) => [run.id, run]));
+    const query = { object: this.object, where: { id: { $in: [...byId.keys()] } }, fields: ['id'], orderBy: BY_ID };
+    const ordered: EntryRun[] = [];
+    for (const { id } of ((await this.driver.find(this.object, query as never, optionsOf(runs[0]!))) ?? []) as Row[]) {
+      const run = byId.get(String(id));
+      if (run) ordered.push(run);
+      byId.delete(String(id));
+    }
+    // The rest have no row, or name it in another spelling.
+    return [...ordered, ...byId.values()];
+  }
+
+  /** The rows any of `runs` matches, locked. */
+  private findAny(runs: readonly EntryRun[]): Promise<Row[]> {
+    return this.find({ $or: runs.map((run) => run.op!.ast!.where) }, runs[0]!);
   }
 
   private async readOwn(run: EntryRun): Promise<void> {
@@ -416,7 +457,7 @@ class Part {
   }
 
   private async find(where: unknown, run: EntryRun): Promise<Row[]> {
-    const query = { object: this.object, where, orderBy: [{ field: 'id', order: 'asc' }] };
+    const query = { object: this.object, where, orderBy: BY_ID };
     const options = { ...optionsOf(run), ...(this.transaction === undefined ? {} : { lockRows: true }) } as DriverOptions;
     return ((await this.driver.find(this.object, query as never, options)) ?? []) as Row[];
   }

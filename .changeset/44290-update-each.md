@@ -1,16 +1,29 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
+'@objectstack/lint': minor
 '@objectstack/objectql': patch
 '@objectstack/runtime': patch
-'@objectstack/lint': patch
 '@objectstack/cli': patch
 ---
 
-feat(objectql): change many rows of one object in one call, each with its own values and its own condition
+feat(objectql,runtime,lint,spec)!: change many rows of one object in one call, each with its own values and its own condition
 
-Clause-②: yes (widening)
-Metadata-protocol: none
+Clause-②: no (narrowing)
+Metadata-protocol: narrowed
 Skills-docs: follow-up #44628
+
+<!-- adr-0087: registered body-update-each-write-refused -->
+
+**BREAKING** for two authoring doors, which now refuse at save and in `os validate` a body that calls `updateEach` where they already refused the same write spelled any other way:
+
+| FROM | TO |
+|:--|:--|
+| a `type: 'script'` action whose body calls `ctx.api.object(X).updateEach(…)` without `api.write` in `body.capabilities`: saved, then threw at every run | refused as `action-body-write-capability-undeclared`; declare `api.write` in the action's `body.capabilities` |
+| a `runAs: 'system'` hook, or a `type: 'script'` action, whose body calls `ctx.api.object('sys_user_position' \| 'sys_user_permission_set' \| 'sys_invitation' \| 'sys_member').updateEach(…)`: saved, then threw at every run | refused at `body.source` with the existing prescription (a `runAs: 'user'` hook or flow, or the organization endpoints) |
+
+Neither body ever worked: before this change both threw `TypeError: not a function`, because the sandbox had no `updateEach`. Stored metadata is not rewritten or refused at boot; the next save of such a body is refused with the fix named.
+
+**BREAKING** for code that implements `IScopedObjectRepository` or `HookObjectApi` itself, a test double for example: both have a new required member, `updateEach(entries)`. FROM an object without it TO the same object with `updateEach`, which may throw where the double does not need it. Code that only calls these interfaces changes nothing.
 
 A document that posts many lines updated its rows one call at a time, and each call is several round trips to the database. `updateEach` takes the whole list:
 
@@ -22,11 +35,11 @@ const { changed, unchanged } = await engine.updateEach('stock', [
 ```
 
 - Each entry names one row by `id` and may add conditions beside it. It is the conditional update `update(data, { where, multi: true })` of that row: the same permissions, hooks, validation, audit entries and events, and the same refusals.
-- An entry whose condition no longer holds, or whose row is gone, is named by its position in `unchanged`. A refused entry fails the call.
-- All or nothing: with no transaction open, the call opens one, where the object is on the default datasource and its driver has transactions.
-- All before hooks run first, then the write, then all after hooks, in list order. Two entries for one row run one after the other.
-- Where the driver can lock the rows it reads, the rows of a list are read by one statement and written together. On other drivers the entries run one by one, with the same answer.
+- `unchanged` holds the positions of the entries that changed nothing: the row is gone, the caller may not change it, it does not meet the entry's conditions, or every field of `data` was dropped as read-only. A refused entry fails the call.
+- All or nothing needs a transaction. With none open, the call opens one, where the object is on the default datasource and its driver has transactions; elsewhere the entries before a refused one stay written. In an open transaction, a caller that catches the refusal and commits keeps what was written before it.
+- In a transaction on a database that can lock the rows it reads (PostgreSQL, MySQL), the rows of a list are read together: all before hooks run first, then the write, then all after hooks, in list order. Two entries for one row run one after the other. On PostgreSQL the rows are also written together, unless a hook or an audit entry wrote in between.
+- On other drivers the entries run one by one, hooks and write of one before those of the next, so a before hook sees what earlier entries wrote.
 
 A hook, action or job body calls it as `ctx.api.object('stock').updateEach([...])` and needs `api.write`. No REST route, flow node or AI tool takes it.
 
-New in `@objectstack/spec`: `IDataEngine.updateEach` (optional), `IScopedObjectRepository.updateEach`, `HookObjectApi.updateEach`, and the types `EngineUpdateEachEntry` and `EngineUpdateEachResult`. Code that implements `IScopedObjectRepository` or `HookObjectApi` itself, a test double for example, has to add the method.
+New in `@objectstack/spec`: `IDataEngine.updateEach` (optional), `IScopedObjectRepository.updateEach`, `HookObjectApi.updateEach`, and the types `EngineUpdateEachEntry` and `EngineUpdateEachResult`.

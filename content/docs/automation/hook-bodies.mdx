@@ -163,12 +163,12 @@ const { changed, unchanged } = await ctx.api.object('stock').updateEach([
 ```
 
 - Each entry runs the permissions, hooks, validation, audit and events of an update of its own.
-- An entry whose record is gone, or no longer meets its conditions, changes nothing and is no error: its position in the list is in `unchanged`. To refuse the whole document then, throw inside `ctx.api.transaction`.
-- An entry that is refused, by a validation rule for example, fails the whole call and nothing of it is kept.
-- All `before` hooks run first, then the write, then all `after` hooks, each in list order. Two entries for one record run one after the other: the second sees what the first wrote.
+- An entry changes nothing, and is no error, when the record is gone, the caller may not change it, it does not meet the entry's conditions, or every field of `data` was dropped as read-only. Its position in the list is in `unchanged`. To refuse the whole document then, throw inside `ctx.api.transaction`.
+- An entry that is refused, by a validation rule for example, fails the whole call. To be sure that nothing of the call is kept, make it inside `ctx.api.transaction` and let the refusal out: a body that catches it there and goes on keeps the entries written before it. With no transaction open, the call opens its own where the object is on the default datasource and its driver has transactions; elsewhere the entries before the refused one stay written.
+- Where the database can lock the records it reads (PostgreSQL, MySQL), all `before` hooks run first, then the write, then all `after` hooks, each in list order. Two entries for one record run one after the other: the second sees what the first wrote. On other databases the entries run one by one, hooks and write of one before those of the next, so a `before` hook sees what earlier entries wrote.
 - A list holds at most 10,000 entries.
 
-Use it in place of a loop of `update` calls. A loop sends several database statements for every record; `updateEach` reads and writes the records of a list together.
+Use it in place of a loop of `update` calls. A loop sends several database statements for every record; where the database can lock the records it reads, `updateEach` reads the records of a list together, and on PostgreSQL it writes them together too.
 
 ### Write provenance — `ctx.provenance`
 
@@ -308,6 +308,7 @@ Four literal write shapes are recognized, and only these:
 - `ctx.input` writes in a wildcard (`object: '*'`) hook — there is no single target to resolve against;
 - multi-target hooks where the field exists on *some* target: a body may legitimately branch per object, so only a field missing on **every** named target is flagged;
 - objects declared by another package;
+- the entries of an `updateEach` list: neither this check nor the [read-only checks](#writing-a-readonly-field) (`hook-api-update-readonly-field` and its action twin) read them, so a wrong or read-only field there is found at run time;
 - aliased input (`const doc = ctx.input; doc.x = 1`) — v1 does no data-flow analysis;
 - `ctx.record` writes in a body that hands `ctx.record` to anything — an argument, an assignment RHS, a spread, a return. Mutating the snapshot and then persisting it (`ctx.record.stage = 'won'; await ctx.api.object('crm_deal').update(ctx.record)`) is a **live** payload, so the whole body's record writes are skipped rather than guessed at. Truthiness and type guards (`ctx.record && ctx.record.id`, `if (!ctx.record) …`) are not escapes — they cannot persist anything.
 
