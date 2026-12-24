@@ -586,7 +586,7 @@ The `type` field is a union of the standard `PageComponentType` enum and any cus
 
 Components may also carry `dataSource` (a per-element data binding — see below), `responsiveStyles` (per-breakpoint scoped CSS, ADR-0065), and `aria` configuration. Custom string types are also accepted for project-specific widgets. (The former `responsive` layout block was retired in v17.x — no renderer ever applied it; see the upgrade guide.)
 
-What a click does is written on the block that takes it, never on the component itself: `drillDown` on a chart, an object's action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, or the inline `action` of an `element:button`. The former `events` map was retired in 19.1.0: nothing ever read it, and `os validate`, `os build` and a save refuse it.
+What a click does is written on the block that takes it, never on the component itself: `drillDown` on a chart, an object's action named in `actionNames` of a `record:quick_actions` block, a link in an `element:text`, or the inline `action` of an `element:button`. The former `events` map was retired in 19.1.0: nothing ever read it, and `os validate`, `os build` and a save refuse it on a region's or a slot's component.
 
 ### Opening a page button from the address [#page-action-address]
 
