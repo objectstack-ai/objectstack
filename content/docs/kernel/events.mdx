@@ -77,7 +77,7 @@ Every data hook is a single-argument handler `(ctx: HookContext) => void | Promi
 | `ctx.object` | Target object name (immutable). |
 | `ctx.event` | Current lifecycle event, e.g. `'beforeInsert'` (immutable). |
 | `ctx.input` | **Mutable** input. Shapes: find `{ ast, options }`, insert `{ data, options }`, update `{ id, data, options }`, delete `{ id, options }`. Modify this to change the operation. |
-| `ctx.result` | Operation result, available in `after*` events. **Mutable**: each later hook on the event, the platform's own included, reads what a hook left on it, and the caller gets what the last one left, from a handler and from a [sandboxed body](/docs/automation/hook-bodies#changing-ctxresult) alike. An `async` hook's change is not used. |
+| `ctx.result` | Operation result, available in `after*` events. **Mutable**: each later hook on the event reads what a hook left on it, and the caller gets what the last one left, from a handler and from a [sandboxed body](/docs/automation/hook-bodies#changing-ctxresult) alike. The audit log and the activity timeline record the stored values, whatever a hook left. An `async` hook's change is not used. |
 | `ctx.previous` | Record state before the operation (update/delete). |
 | `ctx.session` | Auth/tenancy info (`userId`, `organizationId`, `positions`, `accessToken`, …). Absent entirely when the call carried no identity envelope. |
 | `ctx.api` | Scoped cross-object data access. |
