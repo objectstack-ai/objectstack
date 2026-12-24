@@ -42,7 +42,9 @@ const CHILD_OBJECTS = [
       name: Field.text({ label: 'Name' }),
       ...Object.fromEntries(CHILDREN.map(({ name }) => [`${name}_total`, Field.summary({ label: 'Total', summaryOperations: { object: name, field: 'points', function: 'sum' } } as any)])),
     },
-    actions: [{ name: 'hrw_add', label: 'Add', type: 'script', locations: ['record'], body: { language: 'js', capabilities: ['api.write'], source: `await ctx.api.object('hrw_task').insert({ id: 'by_action', name: 'after', points: 1, team: ctx.record.id });` } }],
+    actions: [{ name: 'hrw_add', label: 'Add', type: 'script', locations: ['record'], body: { language: 'js', capabilities: ['api.write'], source: `await ctx.api.object('hrw_task').insert({ id: 'by_action', name: 'after', points: 1, team: ctx.record.id });` } },
+      // Its handler is code, registered below: a body may not delete for good.
+      { name: 'hrw_erase', label: 'Erase', type: 'script', locations: ['record'], target: 'hrw_erase' }],
   } as any),
   ...CHILDREN.map(({ name }) => ObjectSchema.create({
     name, label: 'Ticket', pluralLabel: 'Tickets', sharingModel: 'public_read_write',
@@ -135,6 +137,7 @@ describe('a change to ctx.result that cannot be carried back, at the REST doors'
         ql.registerHook(event, async (ctx: any) => { ran.push(`${event} ${(ctx.result ?? ctx.previous)?.id ?? ctx.input.id}`); }, { object: name });
       }
       ql.setRealtimeService({ publish: async (e: Row) => { if (e.object === name) ran.push(`${e.type} ${e.payload.recordId}`); } });
+      ql.registerAction('hrw_team', 'hrw_erase', async (actx: any) => { await actx.api.object(actx.record.id).delete({ where: { id: 'd' }, permanent: true }); });
       await ql.getDriverForObject('hrw_team').create('hrw_team', { id: name, name: 'team', organization_id: DEFAULT_ORGANIZATION_ID });
     }, 60_000);
 
@@ -144,14 +147,20 @@ describe('a change to ctx.result that cannot be carried back, at the REST doors'
     const steps: Array<{ what: string; write: () => Promise<{ status: number; body: Row }>; verb: 'saved' | 'deleted'; ran: string[]; rows: Row; total: number }> = [
       { what: 'create', write: () => refused('POST', `/data/${name}`, row('a', 1)), verb: 'saved',
         ran: ['afterInsert a', 'data.record.created a'], rows: { a: 1 }, total: 1 },
-      { what: 'batch create', write: () => refused('POST', `/data/${name}/createMany`, [row('b', 2), row('c', 4)]), verb: 'saved',
-        ran: ['afterInsert b', 'afterInsert c', 'data.record.created b', 'data.record.created c'], rows: { a: 1, b: 2, c: 4 }, total: 7 },
+      { what: 'batch create', write: () => refused('POST', `/data/${name}/createMany`, [row('b', 2), row('c', 4), row('d', 8)]), verb: 'saved',
+        ran: ['afterInsert b', 'afterInsert c', 'afterInsert d', 'data.record.created b', 'data.record.created c', 'data.record.created d'], rows: { a: 1, b: 2, c: 4, d: 8 }, total: 15 },
       { what: 'update', write: () => refused('PATCH', `/data/${name}/a`, { points: 10 }), verb: 'saved',
-        ran: ['afterUpdate a', 'data.record.updated a'], rows: { a: 10, b: 2, c: 4 }, total: 16 },
+        ran: ['afterUpdate a', 'data.record.updated a'], rows: { a: 10, b: 2, c: 4, d: 8 }, total: 24 },
       { what: 'bulk update', write: () => refused('POST', `/data/${name}/updateMany`, { ...MORE, records: ['b', 'c'].map((id) => ({ id, data: { points: 20 } })) }), verb: 'saved',
-        ran: ['afterUpdate b', 'data.record.updated b', 'afterUpdate c', 'data.record.updated c'], rows: { a: 10, b: 20, c: 20 }, total: 50 },
+        ran: ['afterUpdate b', 'data.record.updated b', 'afterUpdate c', 'data.record.updated c'], rows: { a: 10, b: 20, c: 20, d: 8 }, total: 58 },
       { what: 'delete', write: () => refused('DELETE', `/data/${name}/a`), verb: 'deleted',
-        ran: ['afterDelete a', 'data.record.deleted a'], rows: { b: 20, c: 20 }, total: 40 },
+        ran: ['afterDelete a', 'data.record.deleted a'], rows: { b: 20, c: 20, d: 8 }, total: 48 },
+      // No data route takes `permanent`, so it is asked at the action door.
+      { what: 'permanent delete', write: async () => {
+        const { status, body } = await refused('POST', '/actions/hrw_team/hrw_erase', { recordId: name });
+        return { status, body: body.error };
+      }, verb: 'deleted',
+        ran: ['afterDelete d', 'data.record.deleted d'], rows: { b: 20, c: 20 }, total: 40 },
       { what: 'bulk delete', write: () => refused('POST', `/data/${name}/deleteMany`, { ...MORE, ids: ['b', 'c'] }), verb: 'deleted',
         ran: ['afterDelete b', 'data.record.deleted b', 'afterDelete c', 'data.record.deleted c'], rows: {}, total: 0 },
     ];

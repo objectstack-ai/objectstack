@@ -198,7 +198,7 @@ describe('a stored write is finished before its refusal leaves', () => {
         await later?.(ctx);
       }, { object: TASK.name, priority: 100 });
     }
-    ql.registerMiddleware(async (ctx: any, next) => { await next(); if (ctx.object === TASK.name && EVENT[ctx.operation as Verb]) ran.push('middleware'); });
+    ql.registerMiddleware(async (ctx: any, next) => { await next(); if (ctx.object === TASK.name && ['insert', 'update', 'delete', 'purge'].includes(ctx.operation)) ran.push('middleware'); });
     ql.setRealtimeService({ publish: async (e: Row) => { if (e.object === TASK.name) ran.push(`event ${e.type}`); } } as any);
     const release = (ql as any).releaseSecretHandles.bind(ql);
     vi.spyOn(ql as any, 'releaseSecretHandles').mockImplementation(async (...a: any[]) => { if (a[0] === TASK.name) ran.push(`handles, ${a[3]}`); return release(...a); });
@@ -216,6 +216,9 @@ describe('a stored write is finished before its refusal leaves', () => {
     { what: 'update', run: (ql) => ql.update(TASK.name, { id: 'a', name: 'after', points: 5 }, SYS), says: 'update of "hrs_task" is stored',
       names: { a: 'after', b: 'before' }, total: 7, ran: ['later hook, after', 'event data.record.updated', 'handles, retired', 'middleware'] },
     { what: 'delete', run: (ql) => ql.delete(TASK.name, { where: { id: 'a' }, ...SYS }), says: 'delete of "hrs_task" is done',
+      names: { b: 'before' }, total: 2, ran: ['later hook, true', 'handles, retired', 'event data.record.deleted', 'middleware'] },
+    // `permanent: true` runs as the operation `purge`, and dispatches what a delete does.
+    { what: 'delete, permanent', run: (ql) => ql.delete(TASK.name, { where: { id: 'a' }, permanent: true, ...SYS }), says: 'delete of "hrs_task" is done',
       names: { b: 'before' }, total: 2, ran: ['later hook, true', 'handles, retired', 'event data.record.deleted', 'middleware'] },
     { what: 'create, two rows', run: (ql) => ql.insert(TASK.name, [{ id: 'c', name: 'c', points: 4, team: 't' }, { id: 'd', name: 'd', points: 8, team: 't' }], SYS), says: 'insert of "hrs_task" is stored',
       names: { a: 'before', b: 'before', c: 'c', d: 'd' }, total: 15, ran: ['later hook, c', 'later hook, d', 'event data.record.created', 'event data.record.created', 'middleware'] },

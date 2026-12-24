@@ -12,7 +12,7 @@
  * refusal down ({@link putDownStoredWriteRefusal}) and goes on, and the error
  * leaves at the outermost exit of the operation, when all of that has run
  * ({@link settlingStoredWrite}, around the middleware chain). That is one place
- * for insert, update and delete, by id, in a batch and by predicate.
+ * for insert, update and delete, by id, for good, in a batch and by predicate.
  * `SummaryRecomputeError` is thrown late for the same reason.
  *
  * ## Which refusal
@@ -44,6 +44,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { HookContext } from '@objectstack/spec/data';
 import type { Logger } from '@objectstack/spec/contracts';
+import type { OperationContext } from './engine-top-level.js';
 
 /**
  * The mark on such a refusal, holding the hook context it was raised on. Set by
@@ -53,8 +54,24 @@ import type { Logger } from '@objectstack/spec/contracts';
  */
 const STORED_WRITE_REFUSAL = Symbol.for('objectstack.storedWriteRefusal');
 
-/** The event a refusal of each write arrives on. No other operation stores a row an `after*` hook answers for. */
-const AFTER_EVENT: Readonly<Record<string, string>> = { insert: 'afterInsert', update: 'afterUpdate', delete: 'afterDelete' };
+/**
+ * The write event each operation dispatches once its rows are stored, if any.
+ * Every operation the engine runs is named, so a new one does not compile until
+ * it is. A permanent delete by id runs as `purge` (`recycle-bin/purge.ts`) and
+ * dispatches what any delete does; purging or emptying the recycle bin, the
+ * other two acts of that name, and `restore` dispatch no hook of their own.
+ */
+const AFTER_EVENT: Readonly<Record<OperationContext['operation'], string | undefined>> = {
+  insert: 'afterInsert',
+  update: 'afterUpdate',
+  delete: 'afterDelete',
+  purge: 'afterDelete',
+  restore: undefined,
+  find: undefined,
+  findOne: undefined,
+  count: undefined,
+  aggregate: undefined,
+};
 
 interface StoredWrite {
   readonly object: string;
@@ -80,11 +97,11 @@ export function putDownStoredWriteRefusal(err: unknown, event: string, context: 
 
 /** Run `operation` to its end, then throw what a hook of it had put down. */
 export async function settlingStoredWrite(
-  operation: { readonly object: string; readonly operation: string },
+  operation: Pick<OperationContext, 'object' | 'operation'>,
   run: () => Promise<void>,
   logger: Pick<Logger, 'warn'>,
 ): Promise<void> {
-  const event = Object.prototype.hasOwnProperty.call(AFTER_EVENT, operation.operation) ? AFTER_EVENT[operation.operation] : undefined;
+  const event = AFTER_EVENT[operation.operation];
   const write: StoredWrite | undefined = event ? { object: operation.object, event } : undefined;
   try {
     await (write ? inFlight.run(write, run) : run());
