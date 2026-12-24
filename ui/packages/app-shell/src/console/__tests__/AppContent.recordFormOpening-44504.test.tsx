@@ -41,7 +41,8 @@ const formCode = vi.hoisted(() => {
   let release = () => {};
   return { arrived: new Promise<void>((resolve) => { release = resolve; }), release: () => release() };
 });
-vi.mock('@object-ui/plugin-form', async () => (await formCode.arrived, {
+vi.mock('@object-ui/plugin-form', async (importOriginal) => (await formCode.arrived, {
+  ...(await importOriginal<Record<string, unknown>>()),
   ModalForm: ({ schema }: { schema: { open?: boolean; objectName?: string; mode?: string } }) =>
     schema.open ? (
       <div data-testid="record-form" data-form={`${schema.mode} ${schema.objectName}`} />
@@ -81,6 +82,8 @@ import '@objectstack/lint';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
+// The real form module too: only `formCode` may decide when the form's code arrives.
+await vi.importActual('@object-ui/plugin-form');
 // An edit dialog reads the approvals of the record it edits; none runs here.
 vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), {
   status: 200,
