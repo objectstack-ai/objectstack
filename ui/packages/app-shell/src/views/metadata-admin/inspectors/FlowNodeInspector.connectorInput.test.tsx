@@ -18,6 +18,10 @@
 
 // The source loads this lazily; pay that load at collection, not inside a
 // case's clocked window.
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
