@@ -1,0 +1,65 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44861] A caller that stores the undo log while the import runs: it hands in
+ * the log to fill, and hears the ids of a batch of creates before the batch is
+ * written.
+ */
+
+import { describe, it, expect } from 'vitest';
+import type { ExportFieldMeta } from './import-field-meta.js';
+import { runImport, type ImportProtocolLike, type ImportUndoLog } from './import-runner';
+
+type CreateManyArgs = Parameters<NonNullable<ImportProtocolLike['createManyData']>>[0];
+
+const metaMap = new Map<string, ExportFieldMeta>([['name', { name: 'name', type: 'text' }]]);
+
+async function run(captureUndo: boolean) {
+  const events: string[] = [];
+  const undoLog: ImportUndoLog = { created: [], updated: [] };
+  const protocol: ImportProtocolLike = {
+    findData: async () => [],
+    createData: async () => { throw new Error('the batch path is the one under test'); },
+    updateData: async () => ({}),
+    createManyData: async (args: CreateManyArgs) => {
+      events.push(`write ${args.records.map((r) => r.id).join()}`);
+      return { records: args.records };
+    },
+  };
+  const summary = await runImport({
+    p: protocol,
+    objectName: 'task',
+    metaMap,
+    writeMode: 'insert',
+    matchFields: [],
+    dryRun: false,
+    runAutomations: false,
+    trimWhitespace: true,
+    createMissingOptions: false,
+    skipBlankMatchKey: false,
+    rows: ['a', 'b', 'c'].map((id) => ({ id, name: id })),
+    progressEvery: 2,
+    captureUndo,
+    undoLog,
+    onBeforeCreate: async (ids) => {
+      await Promise.resolve();
+      events.push(`announce ${ids.join()} after ${undoLog.created.length}`);
+    },
+  });
+  return { events, undoLog, summary };
+}
+
+describe('runImport undo log handed in by the caller', () => {
+  it('names each batch before writing it, and fills the log as the batches are answered', async () => {
+    const { events, undoLog, summary } = await run(true);
+    expect(events).toEqual(['announce a,b after 0', 'write a,b', 'announce c after 2', 'write c']);
+    expect(undoLog.created).toEqual(['a', 'b', 'c']);
+    expect(summary.undoLog).toBe(undoLog);
+  });
+
+  it('announces nothing when no undo log is kept', async () => {
+    const { events, undoLog } = await run(false);
+    expect(events).toEqual(['write a,b', 'write c']);
+    expect(undoLog.created).toEqual([]);
+  });
+});
