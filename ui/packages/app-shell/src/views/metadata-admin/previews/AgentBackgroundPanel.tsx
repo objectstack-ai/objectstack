@@ -33,7 +33,8 @@
  * packages hold it, whatever is changed here changes both agents
  * (objectstack#43422). The panel then says so above everything it is about,
  * the strip's Bind and Resume included, and the bind dialog, which covers that
- * notice, repeats it (objectstack#43845).
+ * notice, repeats it (objectstack#43845). The read and the write name the
+ * package holding this agent (objectstack#44632).
  *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
@@ -139,6 +140,8 @@ export function revealFormField(name: string): boolean {
 
 export interface AgentBackgroundPanelProps {
   agentName: string;
+  /** The package holding the agent, sent on the write; absent for an agent no package holds. */
+  packageId?: string;
   agentLabel: string;
   /** The published definition's write-back target (the draft's while nothing is published). */
   writeBack?: AgentWriteBack;
@@ -305,6 +308,7 @@ function writeRefusalText(status: number, error: AiAgentBackgroundError, locale?
 
 export function AgentBackgroundPanel({
   agentName,
+  packageId,
   agentLabel,
   writeBack,
   publishedTrigger,
@@ -327,7 +331,7 @@ export function AgentBackgroundPanel({
   const write = async (body: AiAgentBackgroundUpdateRequest): Promise<boolean> => {
     setSaving(true);
     setWriteError(null);
-    const result = await updateAgentBackground(agentName, body);
+    const result = await updateAgentBackground(agentName, body, packageId);
     setSaving(false);
     if (result.kind === 'ok') {
       onChanged(result.data);

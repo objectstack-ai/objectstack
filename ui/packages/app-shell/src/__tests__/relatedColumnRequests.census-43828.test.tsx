@@ -12,10 +12,12 @@
  *
  * The server serves no dotted `$select`: one such name fails the whole list.
  * So a related column must reach the wire as its lookup, selected and
- * expanded, on every surface. Three parts:
+ * expanded, on every surface. The export door is the one exception: it writes
+ * a related column under its own name (#43831). Three parts:
  *
  *  1. DRIVEN: each surface is mounted over a data source that records what it
- *     is asked, and no dotted name may appear in any of it.
+ *     is asked. No dotted name may appear in a read, and the export door is
+ *     handed the column as the list writes it.
  *  2. UNCHANGED: the same surfaces over lists with no related column send
  *     exactly the requests written out here, taken before related columns
  *     existed.
@@ -56,6 +58,9 @@ const FIELDS = {
   site: { type: 'lookup', reference: 'crm_site', label: 'Site' },
 };
 
+/** What every related object declares. */
+const RELATED_FIELDS = { industry: { type: 'text', label: 'Industry' }, total: { type: 'number', label: 'Total' } };
+
 const ROWS = Array.from({ length: 60 }, (_, i) => ({
   id: `c${i}`,
   name: `Case ${i}`,
@@ -87,7 +92,7 @@ function recorder() {
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
-    getObjectSchema: vi.fn(async (name: string) => ({ name, label: name, fields: name === OBJECT ? FIELDS : {} })),
+    getObjectSchema: vi.fn(async (name: string) => ({ name, label: name, fields: name === OBJECT ? FIELDS : RELATED_FIELDS })),
   };
   return { calls, dataSource: dataSource as any };
 }
@@ -314,8 +319,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('a column of the related record never reaches a request by its dotted name', () => {
+describe('a column of the related record never reaches a read by its dotted name', () => {
   for (const [site, { door, run }] of Object.entries(SITES)) {
+    if (door === 'exportDownload') continue;
     it.each([
       ['alone', ['name', 'customer.industry']],
       ['beside its lookup', [{ field: 'name' }, { field: 'customer.industry', label: 'Industry' }, { field: 'customer' }]],
@@ -326,12 +332,21 @@ describe('a column of the related record never reaches a request by its dotted n
       expect(sent.length).toBeGreaterThan(0);
       for (const call of sent) {
         // The dashboard table sends no projection, only the expansion.
-        const names = 'select' in call ? call.select : 'fields' in call ? call.fields : call.expand;
+        const names = 'select' in call ? call.select : call.expand;
         expect((names as string[]).filter((name) => name === 'customer')).toEqual(['customer']);
-        if (door === 'find') expect(call.expand).toContain('customer');
+        expect(call.expand).toContain('customer');
       }
     });
   }
+});
+
+describe('the export door is handed a related column as the list writes it', () => {
+  it.each(Object.entries(SITES).filter(([, { door }]) => door === 'exportDownload'))('%s', async (_site, { run }) => {
+    const { calls } = await run([{ field: 'name' }, { field: 'customer.industry', label: 'Industry' }, { field: 'customer.site.name' }, { field: 'customer' }]);
+    const sent = calls.filter((call) => call.door === 'exportDownload');
+    expect(sent.map((call) => call.query.fields)).toEqual([['name', 'customer.industry', 'customer']]);
+    expect(dottedNames(calls.filter((call) => call.door !== 'exportDownload'))).toEqual([]);
+  });
 });
 
 describe('what a related column cannot carry', () => {
@@ -424,6 +439,8 @@ describe('a dotted column no request can carry', () => {
 /**
  * Lists with no related column: the object's own, and one with a column a host
  * joined on its own, whose dotted name starts at nothing the object declares.
+ * The export door refuses a file that names such a column, so the export goes
+ * without it and says so (#43831).
  */
 const PLAIN: Column[] = [{ field: 'name' }, { field: 'customer', width: 200 }, { field: 'amount' }];
 const HOST_JOINED: Column[] = ['name', 'customer', 'joined.total'];
@@ -483,7 +500,7 @@ const UNCHANGED: Record<string, unknown> = {
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total', 'updated_at'], expand: ['customer'] },
-      { door: 'exportDownload', fields: ['name', 'customer', 'joined.total'] },
+      { door: 'exportDownload', fields: ['name', 'customer'] },
     ],
   },
   "grid's own load": {
@@ -511,7 +528,7 @@ const UNCHANGED: Record<string, unknown> = {
     ],
     joined: [
       { door: 'find', select: ['id', 'name', 'customer', 'joined.total'], expand: ['customer'] },
-      { door: 'exportDownload', fields: ['name', 'customer', 'joined.total'] },
+      { door: 'exportDownload', fields: ['name', 'customer'] },
     ],
   },
   'related list': {
@@ -539,7 +556,7 @@ const UNCHANGED: Record<string, unknown> = {
 const UI_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
 /** The shared readers of a column list. A file naming none of them reads no related column. */
-const READERS = /\b(columnRequestFields?|buildExpandFields)\(/;
+const READERS = /\b(columnRequestFields?|columnExportFields|buildExpandFields)\(/;
 
 /** A line that writes a projection or an expansion, or hands the export door its columns. */
 const WRITES = /\$(?:select|expand)(?:['"]\])?\s*[:=](?!=|>)|\.set\(['"]\$(?:select|expand)['"]|\bexportDownload!?(?:\?\.)?\(/;
@@ -552,8 +569,8 @@ const SPELLED_OUT = /\$(?:select|expand)\s*:\s*\[(?:\s*'[a-z_]+'\s*,?)*\s*\]/;
  *
  * `reader` files feed those lines from the shared readers. When a count here
  * goes up, the new line's names must come from them too: send a column list
- * through `columnRequestFields` for `$select` (or export `fields`) and through
- * `buildExpandFields` for `$expand`, add the surface to `SITES` above, then
+ * through `columnRequestFields` for `$select`, `columnExportFields` for the
+ * export door's `fields` and `buildExpandFields` for `$expand`, add the surface to `SITES` above, then
  * raise the count. For any other file say in `why` what the names are.
  */
 const ROSTER: Record<string, { writes: number; why: string }> = {

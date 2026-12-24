@@ -3994,6 +3994,7 @@ async function respondToRecordUpdateStarts(
         record: { ...stored, ...changes },
         ...(typeof ec?.userId === 'string' ? { userId: ec.userId } : {}),
         ...(typeof ec?.tenantId === 'string' ? { tenantId: ec.tenantId } : {}),
+        ...(typeof ec?.timezone === 'string' ? { timezone: ec.timezone } : {}),
     });
     return { handled: true, response: deps.success({ flows }) };
 }

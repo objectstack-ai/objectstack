@@ -112,6 +112,40 @@ export function holdsConsumedSuspension(record: RunRecord): boolean {
 }
 
 /**
+ * Whether the `failed` record `row` says that a run has ended although this
+ * process still holds it, in memory only, at the pause `held`: the pause the
+ * failure consumed is the held one, or a later one.
+ *
+ * `failed` alone does not say so. A run that was put back after a failure waits
+ * beside the record of that failure, and where the put-back did not take the
+ * snapshot off it ({@link TakesConsumedSuspension}), the record goes on holding
+ * one. That snapshot stands at an earlier pause than the one held now, so what
+ * is asked is where it stands. A run's step log only grows, so the snapshot
+ * stands at the held pause or later when its log starts with the held one, step
+ * by step, by node and status. At an equal length the pause has to be the same
+ * one, by node and correlation. ⛔ No clock is compared: the two were read in
+ * different processes. Whatever is missing or stands earlier says nothing.
+ *
+ * The length alone would not do. `ObjectStoreSuspendedRunStore` keeps one step
+ * log per record, the whole run's, so a snapshot read from it also counts the
+ * steps of the attempt that failed. A run that was put back and went on along
+ * another branch can be held with fewer steps than that attempt had.
+ *
+ * ⚠️ One pause it cannot tell apart: a run that was put back at the pause its
+ * record still holds, and is held at that same pause, reads as ended. It is not
+ * lost, because the record offers that very pause to a restore. A log the store
+ * cut to its byte limit no longer starts with the held one, and says nothing.
+ */
+export function failedAtOrAfter(held: SuspendedRun | undefined, row: RunRecord): boolean {
+    const consumed = row.consumedSuspension;
+    if (!held || !consumed || !Array.isArray(held.steps) || !Array.isArray(consumed.steps)) return false;
+    const passed = consumed.steps;
+    if (!held.steps.every((step, i) => step.nodeId === passed[i]?.nodeId && step.status === passed[i]?.status)) return false;
+    if (passed.length !== held.steps.length) return true;
+    return consumed.nodeId === held.nodeId && (consumed.correlation ?? undefined) === (held.correlation ?? undefined);
+}
+
+/**
  * Whether two readings of a run's history row are the same terminal record. A
  * run can strand twice, at one node and with one error, so the snapshot being
  * there again does not make it the same one: when the record ended does. ⛔ The

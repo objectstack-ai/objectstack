@@ -25,7 +25,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { DbJobAdapter } from '@objectstack/service-job';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
@@ -35,12 +35,12 @@ import { scheduleAppArtifactJobs } from './app-artifact-handlers.js';
 import '@objectstack/metadata';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
-/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
-const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 withScheduledWorkOn();
 
 const APP_ID = 'com.example.syncapp';
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = appAuthoredSystemContext('job', undefined, shippedByPackage(APP_ID));
 const TICK = 60_000;
 const MAPPING = {
     name: 'orders_pull',

@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
+import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, FilterBuilder, SortBuilder, NavigationOverlay, GroupingEditor, RefreshIndicator, DataErrorState, resolveIcon, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, toast } from '@object-ui/components';
 import type { SortItem } from '@object-ui/components';
 import { ListLoadingState, useListFirstLoad } from './ListLoadingState';
 import { ListRefreshFailedNotice } from './ListRefreshFailedNotice';
@@ -44,7 +44,14 @@ import {
 import { lowerMultiValueMembership, multiValueFieldNames } from './multiValueMembership';
 import { UserFilters, countedFilterFields, defaultUserFilterConditions, type UserFiltersHandle } from './UserFilters';
 import { useUserFilterCounts } from './userFilterCounts';
-import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
+import {
+  ConditionChipRow,
+  SortPanel,
+  useRelatedConditions,
+  withRelatedConditionFields,
+  type RelatedConditionScope,
+  type RelatedConditionSource,
+} from './conditions/ListConditionControls';
 import { useFocusAfterRemoval } from './conditions/useFocusAfterRemoval';
 import {
   TOOLBAR_ROW,
@@ -73,7 +80,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1243,6 +1250,10 @@ export function normalizeFilters(filters: any[]): any[] {
  *
  * `multiValued` (objectstack#43856): the fields that hold several values, on
  * which "is any of" is asked as membership (`multiValueMembership.ts`).
+ *
+ * `related` (objectstack#43834): a condition on a field of a related record,
+ * `<lookup>.<field>`, is sent in the nested-relation form, whichever source
+ * carried it; one no field answers for (`related.gone`) is left out.
  */
 export function buildEffectiveFilter(
   baseFilter: unknown,
@@ -1251,8 +1262,9 @@ export function buildEffectiveFilter(
   queueSittingConditions: ReadonlyArray<QueueSittingCondition> = NO_QUEUE_SITTING_CONDITIONS,
   draftOnly: ReadonlySet<string> = NO_DRAFT_ONLY_FIELDS,
   multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
+  related?: RelatedConditionScope,
 ): any[] | Record<string, any> | undefined {
-  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions, multiValued);
+  const merged = mergeEffectiveFilterSources(baseFilter, currentFilters, userFilterConditions, queueSittingConditions, multiValued, related);
   if (draftOnly.size === 0) return merged;
   return omitFilterFieldsNamed(merged, draftOnly, new Set()) as any[] | Record<string, any> | undefined;
 }
@@ -1262,11 +1274,13 @@ function mergeEffectiveFilterSources(
   currentFilters: FilterBuilderRowGroup,
   userFilterConditions: any[],
   queueSittingConditions: ReadonlyArray<QueueSittingCondition>,
-  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
+  held: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
+  related?: RelatedConditionScope,
 ): any[] | Record<string, any> | undefined {
-  const userFilter = convertFilterGroupToAST(currentFilters, multiValued);
-  return mergeFilterNodes(
-    lowerMultiValueMembership(toFilterNode(baseFilter), multiValued),
+  const multiValued = related?.multiValued.size ? new Set([...held, ...related.multiValued]) : held;
+  const userFilter = convertFilterGroupToAST(currentFilters, multiValued, related?.fields);
+  const merged = mergeFilterNodes(
+    lowerRelatedConditions(lowerMultiValueMembership(toFilterNode(baseFilter), multiValued), related?.fields),
     userFilter.length > 0 ? userFilter : undefined,
     // Normalize the per-field conditions (expands `in` into an `or` of `=`),
     // each of which is already its own node.
@@ -1274,6 +1288,7 @@ function mergeEffectiveFilterSources(
     // The "In a queue" toggle (objectstack ADR-0142 D3), AND-ed like the rest.
     ...queueSittingConditions.map((c) => [...c]),
   );
+  return related ? omitRelatedConditions(merged, related.gone) : merged;
 }
 
 /** No chip draws a count, so none is asked. */
@@ -1448,7 +1463,12 @@ export function appliedFilterGroup(group: FilterBuilderRowGroup): FilterBuilderR
   return kept.length === rows.length ? group : { ...group, conditions: kept };
 }
 
-export function convertFilterGroupToAST(group: FilterBuilderRowGroup, multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS): any[] {
+export function convertFilterGroupToAST(
+  group: FilterBuilderRowGroup,
+  multiValued: ReadonlySet<string> = NO_MULTI_VALUE_FIELDS,
+  /** The listed object's fields: a row on `<lookup>.<field>` is written in the form the server reads. */
+  fields?: RelatedConditionScope['fields'],
+): any[] {
   if (!group || !group.conditions || group.conditions.length === 0) return [];
 
   const conditions = group.conditions
@@ -1518,8 +1538,9 @@ export function convertFilterGroupToAST(group: FilterBuilderRowGroup, multiValue
       return [c.field, mapOperator(c.operator), c.value];
     });
 
-  // Normalize in/not-in conditions for backend compatibility
-  const normalized = normalizeFilters(lowerMultiValueMembership(conditions, multiValued));
+  // Normalize in/not-in conditions for backend compatibility. A related
+  // field's goes out whole, as one condition on its record.
+  const normalized = normalizeFilters(lowerRelatedConditions(lowerMultiValueMembership(conditions, multiValued), fields));
   if (normalized.length === 0) return [];
   if (normalized.length === 1) return normalized[0];
   
@@ -1615,6 +1636,12 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // objectstack#31893 — a 400 `INVALID_FIELD` that names the refused field.
   'list.loadErrorUnknownColumnMessage': 'The column “{{column}}” shows the field “{{field}}”, which {{object}} does not have. An administrator needs to correct or remove the column in this view.',
   'list.loadErrorUnknownFieldMessage': 'This view’s query names the field “{{field}}”, which {{object}} does not have. Clearing the filters usually fixes it; if the view is saved this way, an administrator needs to correct it.',
+  'list.loadErrorRelatedLimitTitle': 'Too many related records match',
+  'list.loadErrorRelatedLimitMessage': 'More than {{limit}} records in “{{lookup}}” match this filter. Narrow the condition on “{{lookup}}” to see this list.',
+  'list.loadErrorRelatedUnsupportedTitle': 'This list cannot be filtered by a related record’s field',
+  'list.loadErrorRelatedUnsupportedMessage': 'Remove the condition on a field of “{{lookup}}” and filter by a field of this list instead.',
+  'list.loadErrorRelatedClosedTitle': 'This list cannot be filtered by a field of “{{lookup}}”',
+  'list.loadErrorRelatedClosedMessage': 'The records in “{{lookup}}” are not open to filtering. Remove the condition on “{{lookup}}” to see this list. If the view itself sets it, an administrator has to change the view.',
   // Load DENIED BY THE OBJECT — the server answered 404 `OBJECT_API_DISABLED`
   // or 405 `OBJECT_API_METHOD_NOT_ALLOWED`. This is not "no records", not a
   // permission grant anyone can give, and not something a retry can change:
@@ -1688,6 +1715,14 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   // The export doors' refusal sentence, shared with `ObjectGrid` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsLeftOut': 'The exported file leaves out {{columns}}. You don’t have permission to export the records these columns come from. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsNotPermitted': 'You don’t have permission to export the records these columns come from: {{columns}}. Contact your administrator if you think you should be able to.',
+  'view.exportColumnsSwitchedOff': 'These columns can’t be exported: {{columns}}. The records they come from are not open to export.',
+  'view.exportColumnsNotServed': 'The exported file leaves out {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove these columns to stop seeing this message.',
+  'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
+  'view.exportNoFile': 'No file was exported. {{reasons}}',
+  // Between the column names of the sentences above.
+  'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
   'list.rowColor': 'Row Color',
   'list.colorByField': 'Color by field',
@@ -1729,6 +1764,8 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'list.resetToViewDefault': 'Reset to view default',
   // The draft preview's note on a sort or filter it left out (objectstack#34807).
   'list.draftOnlyQueryDropped': 'Not filtered or sorted by {{fields}}: it exists only in the draft until you publish.',
+  // The note on a condition whose related field is gone or hidden (objectstack#43834).
+  'list.relatedConditionLeftOut': 'A field in this filter is not available. The list is shown without that condition.',
   // The note on view fields a disabled package withholds (objectstack#34901).
   'list.withheldFieldsLeftOut': 'Not shown, filtered, sorted or grouped by {{fields}}: the package that adds it is disabled. It comes back when the package is enabled.',
   // Heading of the record-detail overlay this view opens when a child view's
@@ -1937,6 +1974,40 @@ function refusedQueryField(err: unknown): string | null {
   if (e?.code !== 'INVALID_FIELD') return null;
   const field = e.details?.field;
   return typeof field === 'string' && field.trim() !== '' ? field : null;
+}
+
+/** What the server states about a related-record condition it refused (objectstack#43834). */
+type RefusedRelatedCondition =
+  | { reason: 'relation_filter_limit'; field: string; limit: number }
+  | { reason: 'relation_filter_unsupported'; field: string }
+  /** The data API does not list the records of `object`, which a condition of this list reaches. */
+  | { reason: 'object_not_listed'; object: string }
+  /** The server does not filter by the field of `object` that a condition of this list names, as a formula field. */
+  | { reason: 'field_not_filtered'; object: string };
+
+/**
+ * Why the server refused a condition on a related record's field, or `null`
+ * for any other failure (objectstack#43834). Read from the answer's structured
+ * `details` only, never its sentence, as {@link refusedQueryField} does.
+ *
+ * An object whose `enable` closes its list, and a field that cannot be filtered
+ * by, answer under the same codes whether they are the listed object's or a
+ * related one's. The answer's `object` is the one it is about, so another name
+ * than `objectName` says that a condition on a related record was refused.
+ */
+function refusedRelatedCondition(err: unknown, objectName: string | undefined): RefusedRelatedCondition | null {
+  const e = err as { code?: unknown; details?: { reason?: unknown; field?: unknown; limit?: unknown; object?: unknown } } | null | undefined;
+  const closed = isApiAccessDeniedError(err);
+  if (closed || e?.code === 'INVALID_FIELD') {
+    const object = e?.details?.object;
+    if (!objectName || typeof object !== 'string' || object === '' || object === objectName) return null;
+    return { reason: closed ? 'object_not_listed' : 'field_not_filtered', object };
+  }
+  if (e?.code !== 'INVALID_FILTER') return null;
+  const { reason, field, limit } = e.details ?? {};
+  if (typeof field !== 'string') return null;
+  if (reason === 'relation_filter_unsupported') return { reason, field };
+  return reason === 'relation_filter_limit' && typeof limit === 'number' ? { reason, field, limit } : null;
 }
 
 /**
@@ -2335,6 +2406,11 @@ export function filterConditionFieldsOf<T extends { value: string }>(
     .map(({ field }) => field);
 }
 
+/** A related record's field as the Filter picker lists it: the mapping its own object's fields take. */
+export function relatedConditionFieldOf({ path, label, def }: Pick<RelatedConditionSource, 'path' | 'label' | 'def'>): ConditionCandidateField {
+  return conditionCandidatesOf({ [path]: def }, () => label, (_field, raw) => conditionOptionsOf(raw))[0];
+}
+
 /**
  * The SORT picker's fields (see `sortFields` in `ListView` for why each rule
  * is there): readable, not declared hidden, not relational and one the
@@ -2475,7 +2551,8 @@ export interface ListToolbarLeadingState {
 }
 
 /**
- * The list's export door, handed to a host that draws it (objectstack#36113):
+ * The list's export door, handed to a host that draws it in a menu
+ * (objectstack#36113):
  * the formats this reader may export the list as, and the act that exports
  * the list as one of them — the same `handleExport` the 视图设置 footer runs,
  * behind the same permission and format verdicts (`run` does nothing for a
@@ -2486,7 +2563,7 @@ export interface ListExportDoor {
   run: (format: string) => void;
   /** A server-streamed export is in flight. */
   busy: boolean;
-  /** The last export's failure, said in the list's words; `null` ⇒ none. */
+  /** The last export's failure, said in the list's words; `null` ⇒ none. A toast says it too, the menu having closed. */
   error: string | null;
 }
 
@@ -2955,6 +3032,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
   // Data State
   const dataSource = props.dataSource;
+  // objectstack#43834: the related records' fields the filter reaches, those
+  // its conditions name and, once the reader opens a filter panel, those it offers.
+  const [filterFieldsAskedOf, setFilterFieldsAskedOf] = React.useState<string | undefined>(undefined);
+  const relatedConditions = useRelatedConditions({
+    dataSource,
+    objectName: schema.objectName,
+    fields: objectDef?.fields,
+    filters: currentFilters,
+    viewFilter: authoredFilter,
+    leftOut: queryDropFields,
+    asked: !!schema.objectName && (filterFieldsAskedOf === schema.objectName || phonePanel === 'filter'),
+  });
+  const relatedScope = relatedConditions.scope;
   const [data, setData] = React.useState<any[]>([]);
   // Load failure (network / server error) is distinct from "empty": we must
   // not tell a user to "create your first record" when the fetch actually
@@ -2980,6 +3070,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // panel names it, and the column that asked for it when it is one of this
   // view's columns. `null` = not such a refusal.
   const [loadErrorRefusedField, setLoadErrorRefusedField] = React.useState<string | null>(null);
+  // objectstack#43834 — the related-record condition the server refused.
+  const [loadErrorRelated, setLoadErrorRelated] = React.useState<RefusedRelatedCondition | null>(null);
   // Start in loading state when we will fetch from a dataSource so the empty
   // state doesn't flash before the first effect runs. Inline data (schema.data
   // as an array or a `value` provider) starts as not-loading.
@@ -3401,8 +3493,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`listEffectiveFilter.ts`): the node the fetch sends, on every layout.
   useListEffectiveFilterReport(
     onEffectiveFilterChange,
-    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields),
-    objectDefLoaded,
+    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields, relatedScope),
+    objectDefLoaded && !relatedScope.pending,
   );
 
   /**
@@ -4461,14 +4553,17 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // component's own fetch, or the grouped grid's (objectstack#42687).
   const showLoadFailure = (err: unknown) => {
     setLoadError((err as any)?.message ? String((err as any).message) : String(err ?? 'Unknown error'));
-    setLoadErrorKind(classifyLoadError(err));
+    const related = refusedRelatedCondition(err, schema.objectName);
+    // Not this list's object: its filter reaches a closed one, so the filter is what was refused.
+    setLoadErrorKind(related?.reason === 'object_not_listed' ? 'rejected' : classifyLoadError(err));
     setLoadErrorAnswer(answeredLoadFailure(err));
     // `searchTerm` is what put `$search` on this request's params.
-    const isSearchRefusal = !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
+    const isSearchRefusal = !related && !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
     setLoadErrorIsSearchRefusal(isSearchRefusal);
     // The search path above keeps its own panel; this read is for every
     // other `INVALID_FIELD` (objectstack#31893).
-    setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
+    setLoadErrorRefusedField(isSearchRefusal || related ? null : refusedQueryField(err));
+    setLoadErrorRelated(related);
   };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
@@ -4511,8 +4606,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       return;
     }
 
-    // Wait for objectDef to load before fetching data so that $expand is computed
-    if (!objectDefLoaded) return;
+    // Wait for objectDef to load before fetching data so that $expand is computed,
+    // and for the objects a related condition reaches, so one whose field is gone
+    // is left out of the first query already.
+    if (!objectDefLoaded || relatedScope.pending) return;
     
     const fetchData = async () => {
       if (!dataSource || !schema.objectName) {
@@ -4537,7 +4634,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       try {
         // Construct filter — shared with the export path so the file a user
         // downloads is built from the same three sources as the rows on screen.
-        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
+        const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields, relatedScope);
 
         // Convert sort to query format
         // Use array format to ensure order is preserved (Object keys are not guaranteed ordered)
@@ -5370,7 +5467,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // silently un-suppresses nothing, because the finding it was suppressing
     // simply moves elsewhere. Add prose ABOVE this point, never below it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, gridOwnsGroupedFetch, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
+  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, gridOwnsGroupedFetch, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields, relatedScope]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
 
   // Any change to the result-defining inputs (object, filters, sort, search,
   // grouping, page size) invalidates the current page number — snap back to
@@ -5812,7 +5909,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   let selfQueryFilter: unknown = authoredFilter;
   if (currentView === 'gantt' || currentView === 'tree' || currentView === 'chart' || currentView === 'timesheet' || gridOwnsGroupedFetch || kanbanLanesPaged || kanbanLaneStatisticHosted) {
     try {
-      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
+      const value = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields, relatedScope);
       const key = JSON.stringify(value ?? null);
       const cached = selfQueryFilterRef.current;
       if (cached && cached.key === key) {
@@ -5826,6 +5923,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       selfQueryFilter = selfQueryFilterRef.current ? selfQueryFilterRef.current.value : authoredFilter;
     }
   }
+
+  // objectstack#43834: a child that asks for rows of its own (a board's lane, a
+  // calendar's window, a map) sends the view's filter as its node holds it, so
+  // a condition on a related field stands there in the form the server reads.
+  const childFilter = React.useMemo(() => {
+    const read = toFilterNodeSafely(authoredFilter);
+    if (!read.ok) return authoredFilter;
+    const sent = omitRelatedConditions(lowerRelatedConditions(read.node, relatedScope.fields), relatedScope.gone);
+    return sent === read.node ? authoredFilter : sent;
+  }, [authoredFilter, relatedScope]);
 
   /**
    * The toolbar Search term the GANTT CHART queries with (objectui#10250).
@@ -5874,7 +5981,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       // surface speaking `filters`, so a child that fetches its own rows (the
       // chart branch below, and any of these rendered standalone) never saw the
       // view's base filter at all.
-      filter: authoredFilter,
+      filter: childFilter,
       // `serverSort`: the kanban, calendar, timeline and gantt fetch their own
       // rows from this `sort`, so it carries no entry the platform refuses
       // (objectstack#30024).
@@ -6527,7 +6634,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // asynchronously (`/me/permissions`) and `objectDef` loads into state, so a
   // grid schema built before either resolved must be rebuilt when they do —
   // otherwise `editable` keeps the pre-verdict answer for the session.
-  }, [currentView, schema, authoredFilter, serverSort, searchFieldsSent, effectiveFields, hasAuthoredColumns, groupingConfig, rowColorConfig, navigation.handleClick, hostRoutesRowClicks, density.mode, galleryCardSize, inlineEditOffered, objectDef, selfQueryFilter, ganttSearchTerm, gridOwnsGroupedFetch, calendarWindowed, handleCalendarVisibleRange, kanbanLanesPaged, kanbanLaneStatisticHosted, compact, cappedWindow, onColumnSummaryPick, columnSummaryPickKey, recordCountLead]);
+  }, [currentView, schema, childFilter, serverSort, searchFieldsSent, effectiveFields, hasAuthoredColumns, groupingConfig, rowColorConfig, navigation.handleClick, hostRoutesRowClicks, density.mode, galleryCardSize, inlineEditOffered, objectDef, selfQueryFilter, ganttSearchTerm, gridOwnsGroupedFetch, calendarWindowed, handleCalendarVisibleRange, kanbanLanesPaged, kanbanLaneStatisticHosted, compact, cappedWindow, onColumnSummaryPick, columnSummaryPickKey, recordCountLead]);
 
   // The count the toolbar shows: a record-mode amount's code condition is
   // part of its amount row (objectstack#27188), not a filter of its own, and a
@@ -6633,7 +6740,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * The predicate is `canReadField`, which the Sort picker shares
    * (objectui#11943).
    */
-  const filterFields = React.useMemo(() => filterConditionFieldsOf(candidateFields, {
+  const ownFilterFields = React.useMemo(() => filterConditionFieldsOf(candidateFields, {
     defs: objectDef?.fields,
     perms,
     objectName: schema.objectName,
@@ -6641,6 +6748,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     columnOrder: effectiveFields.map((column) => columnIdentity(column)).filter((name): name is string => !!name),
     draftOnly: draftOnlyFields,
   }), [candidateFields, currentFilters.conditions, effectiveFields, objectDef, schema.objectName, perms, draftOnlyFields]);
+  // objectstack#43834: and the fields of related records, last.
+  const { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel } = relatedConditions;
+  const filterFields = React.useMemo(
+    () => withRelatedConditionFields(
+      ownFilterFields, candidateFields,
+      { sources: relatedSources, loading: relatedLoading, goneLabel: relatedGoneLabel },
+      relatedConditionFieldOf,
+    ),
+    [ownFilterFields, candidateFields, relatedSources, relatedLoading, relatedGoneLabel],
+  );
 
   // Sort candidates: ALL fields the view can name, minus the ones the sort
   // cannot honestly reach (objectui#4243 — previously ⊂ filter candidates).
@@ -6850,7 +6967,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   }, [viewDefaultSortKey, emitSortChange, onRestoreViewDefaults]);
 
   // Export handler
-  const handleExport = React.useCallback((format: 'csv' | 'xlsx' | 'json' | 'pdf') => {
+  // `columnLabel` names a column as the list draws it. `menuCloses`: the menu
+  // that runs the export closes with the pick, so a failure drawn in it alone
+  // would not be seen.
+  const handleExport = React.useCallback((
+    format: 'csv' | 'xlsx' | 'json' | 'pdf',
+    columnLabel: (name: string) => string,
+    menuCloses: boolean,
+  ) => {
     // Object-level export permission gate. Default-allow.
     if (!exportPermitted) return;
     const exportConfig = resolvedExportOptions;
@@ -6909,12 +7033,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
     // Surface a failure instead of swallowing it (e.g. permission denied or a
     // server error): the toolbar shows the message. A refusal says the
-    // Console's sentence, never the server's text.
+    // Console's sentence, never the server's text, and names the related
+    // column it is about when there is one.
+    const sayExportFailure = (text: string) => {
+      setExportError(text);
+      if (menuCloses) toast.error(text, { duration: EXPORT_NOTICE_MS });
+    };
+    const labelsOf = (names: readonly string[]) => names.map(columnLabel).join(t('validation.formInvalidJoiner'));
     const showExportFailure = (err: unknown) => {
       console.error('ListView export failed:', err);
-      setExportError(isPermissionError(err)
-        ? t('view.exportNotPermitted')
-        : err instanceof Error ? err.message : String(err));
+      const refused = relatedColumnRefused(err);
+      sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+        : isPermissionError(err) ? t('view.exportNotPermitted')
+          : err instanceof Error ? err.message : String(err));
     };
 
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
@@ -6932,10 +7063,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       && exportConfig?.streaming !== false;
     if (serverEligible) {
       // A draft-only column (objectstack#34807) is drawn empty, never asked for.
-      // The export door serves no field of a related record, and one such
-      // name fails the whole file, so the file carries the lookup in its place.
-      const fields = columnRequestFields(effectiveFields, objectDef?.fields)
-        .filter((f) => !refersToDraftOnlyField(f, queryDropFields));
+      const { fields, leftOut } = columnExportFields(
+        effectiveFields.filter((f) => !refersToDraftOnlyField(columnIdentity(f), queryDropFields)),
+        objectDef?.fields, relatedColumn, affordancePerms,
+      );
+      const nothingToExport = fields.length === 0 && columnsLeftOutText(leftOut, false, t, labelsOf);
+      if (nothingToExport) {
+        sayExportFailure(nothingToExport);
+        return;
+      }
 
       // The rows on screen were asked for with `serverSort`, so the file is too:
       // a refused entry would fail the export the way it failed the list.
@@ -6956,7 +7092,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // file, no message. Here it lands in the catch below, which names it
           // in the toolbar the way the data fetch's own `try` names it in the
           // load-error panel — and nothing is exported unfiltered.
-          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields);
+          const finalFilter = buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields, multiValuedFields, relatedScope);
           const blob = await dataSource!.exportDownload!(schema.objectName!, {
             format: format as 'csv' | 'xlsx' | 'json',
             fields: fields.length ? fields : undefined,
@@ -6985,6 +7121,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           showExportFailure(err);
         } finally {
@@ -7065,7 +7204,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields]);
+  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields, affordancePerms, relatedColumn, relatedScope]);
 
   // All available fields for hide/show (with i18n)
   //
@@ -7126,6 +7265,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       return [{ name, label: tFieldLabel(name, f.label || definitionLabel(name) || name), ...groupability(name) }];
     });
   }, [schema.columns, tFieldLabel, perms, schema.objectName, objectDef, relatedColumn, displayLocale]);
+  const exportAs = (format: string, menuCloses = false) => handleExport(
+    format as 'csv' | 'xlsx' | 'json' | 'pdf',
+    (name) => allFields.find((field) => field.name === name)?.label ?? name,
+    menuCloses,
+  );
 
   // The order the reader's grid columns are drawn in (the column state the
   // header drag keeps), handed to the View settings menu's Fields level and,
@@ -7579,6 +7723,34 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
     return t('list.loadErrorUnknownFieldMessage', { field: loadErrorRefusedField, object: objectName });
   })();
+  // objectstack#43834 — a refused related-record condition says which reference
+  // field to narrow, by its label. The filter bar above stays usable. A field
+  // that no condition of this list crosses (a deeper hop's), or one the reader
+  // is not offered, is not named: the general panel stands.
+  const relatedRefusalCopy = (() => {
+    if (loadErrorRelated && 'object' in loadErrorRelated) {
+      // The answer names the object; the reader is told the reference fields
+      // whose conditions reach it.
+      const reached = ownFilterFields.filter((f) => relatedConditions.lookups.has(f.value) && f.referenceTo === loadErrorRelated.object);
+      if (reached.length === 0) return null;
+      const lookup = reached.map((f) => f.label).join(t('validation.formInvalidJoiner'));
+      return loadErrorRelated.reason === 'object_not_listed'
+        ? { title: t('list.loadErrorRelatedClosedTitle', { lookup }), message: t('list.loadErrorRelatedClosedMessage', { lookup }) }
+        : { title: t('list.loadErrorRelatedUnsupportedTitle'), message: t('list.loadErrorRelatedUnsupportedMessage', { lookup }) };
+    }
+    if (!loadErrorRelated || !relatedConditions.lookups.has(loadErrorRelated.field)) return null;
+    const lookup = ownFilterFields.find((f) => f.value === loadErrorRelated.field)?.label;
+    if (!lookup) return null;
+    return loadErrorRelated.reason === 'relation_filter_limit'
+      ? {
+          title: t('list.loadErrorRelatedLimitTitle'),
+          message: t('list.loadErrorRelatedLimitMessage', { lookup, limit: loadErrorRelated.limit.toLocaleString(displayLocale) }),
+        }
+      : {
+          title: t('list.loadErrorRelatedUnsupportedTitle'),
+          message: t('list.loadErrorRelatedUnsupportedMessage', { lookup }),
+        };
+  })();
   const compactPosture = compact && paginate && surfaceDrawsFetchedRows;
   const compactTitle = compactPosture
     ? (resolveInlineI18nLabel(schema.label, displayLocale)
@@ -7619,6 +7791,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       appliedQueueSittingConditions,
       queryDropFields,
       multiValuedFields,
+      relatedScope,
     ),
     search: searchTerm,
     searchFields: searchFieldsSent,
@@ -8215,7 +8388,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
       exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
-      onExport={(format) => handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf')}
+      onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
       exportError={exportError}
     />
@@ -8228,7 +8401,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         // A format outside `formats` (one the server cannot stream, say) is
         // refused here, as the footer never offers it.
         run: (format) => {
-          if (exportableFormats.includes(format)) handleExport(format as 'csv' | 'xlsx' | 'json' | 'pdf');
+          if (exportableFormats.includes(format)) exportAs(format, true);
         },
         busy: exportBusy,
         error: exportError,
@@ -8787,7 +8960,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                       size="sm"
                       className="w-full justify-start h-8 text-xs"
                       disabled={exportBusy}
-                      onClick={() => handleExport(format)}
+                      onClick={() => exportAs(format)}
                     >
                       {exportBusy
                         ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
@@ -8988,6 +9161,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             dataSource={dataSource}
             shownFields={shownFieldNames}
             renderAdvanced={advancedFilterBuilder}
+            onFilterOpen={() => setFilterFieldsAskedOf(schema.objectName)}
             renderSortLevels={() => sortPanelBody}
             onReset={conditionsDifferFromView ? handleResetConditions : undefined}
             end={conditionRowEnd}
@@ -9079,6 +9253,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         </div>
       )}
 
+      {/* objectstack#43834: a condition on a related record's field that is no
+          longer there, or that this reader may not read, is left out of every
+          query (`relatedScope.gone`); its chip is marked, and this line says
+          the rows are not filtered by it. */}
+      {relatedScope.gone.size > 0 && (
+        <div
+          role="status"
+          data-testid="list-related-condition-notice"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+        >
+          <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">{t('list.relatedConditionLeftOut')}</span>
+        </div>
+      )}
+
       {refreshFailed && (
         <ListRefreshFailedNotice
           message={t('list.refreshFailed')}
@@ -9142,7 +9331,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               ? <AlertTriangle className="h-12 w-12 text-destructive/60" />
               : <ShieldAlert className="h-12 w-12 text-destructive/60" />}
             iconWrapperClassName="mb-3"
-            title={t(
+            title={relatedRefusalCopy ? relatedRefusalCopy.title : t(
               loadErrorKind === 'api-disabled' ? 'list.loadErrorApiDisabledTitle'
                 : loadErrorKind === 'forbidden' ? 'list.loadErrorForbiddenTitle'
                   : loadErrorKind === 'unauthorized' ? 'list.loadErrorUnauthorizedTitle'
@@ -9156,6 +9345,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             // verdict) is quoted, with its code below — the network sentence is
             // only for a request that got no answer (objectstack#29704).
             message={loadErrorIsSearchRefusal ? loadError
+              : relatedRefusalCopy ? relatedRefusalCopy.message
               : loadErrorKind === 'rejected' && refusedFieldCopy ? refusedFieldCopy
               : loadErrorKind === 'network' && loadErrorAnswer ? loadErrorAnswer.message
               : t(
@@ -9180,12 +9370,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 {loadErrorAnswer.code}
               </code>
             ) : null}
-            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' ? null : (
+            {loadErrorKind === 'api-disabled' || loadErrorKind === 'forbidden' || loadErrorRelated ? null : (
               // No Retry for an `enable`-block denial or a permission refusal
               // (403). Neither verdict is one a retry can change (the first is
               // a pure function of the object's metadata, the second a grant
               // only an administrator can give), so every retry re-fetches the
-              // identical refusal — offering the button is the same wrong
+              // identical refusal (as it does for a refused related-record
+              // condition, objectstack#43834) — offering the button is the same wrong
               // advice as "check your connection", just spelled as a control.
               // A transient failure (network, 5xx) keeps it.
               <Button

@@ -46,7 +46,8 @@
  * left out of both runs above. It is read once, on its own
  * ({@link readDoorAdjustments}): every adjustment row of the pairs of the
  * packages the upgrade carries (every member of a multi-package artifact, as
- * the plan reads them), each cell judged against its base's INCOMING body, with
+ * the plan reads them), each cell judged against its base's INCOMING body and
+ * the fields its objects carry beside it (`fieldsBesideApp`), with
  * that base's previous body as the installed version — the classification the
  * upgrade plan reads
  * (`classifyAccessUpgradeAdjustments`, `@objectstack/core`), so the door lists what
@@ -117,11 +118,13 @@ import {
   appAccessSideOf,
   classifyAccessUpgradeAdjustments,
   createSecurityCatalogReader,
+  fieldsBesideApp,
   readAccessAdjustmentRows,
   stackPackageBodies,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
   type AppAccessSide,
+  type FieldsBesideApp,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -414,22 +417,24 @@ function readDoorAdjustments(
   incoming: unknown,
   previous: unknown,
 ): DoorAdjustments | null {
-  const registry = engine.registry as Partial<AccessAdjustmentRegistry> | undefined;
+  const registry = engine.registry as AccessAdjustmentRegistry | undefined;
   if (typeof registry?.listItems !== 'function') return null;
   const after = packageBodiesById(incoming, packageId);
   const before = packageBodiesById(previous, packageId);
   const bases = new Set([packageId, ...after.keys(), ...before.keys()]);
+  // The upgrade replaces every package of the artifact at once: the incoming side reads them all from it.
+  const incomingBodies = new Map([...bases].map((id) => [id, after.get(id)] as const));
   const sides = new Map<string, AppAccessSide | undefined>();
-  const sideOf = (key: string, body: () => unknown): AppAccessSide | undefined => {
+  const sideOf = (key: string, body: () => unknown, beside: () => FieldsBesideApp): AppAccessSide | undefined => {
     if (!sides.has(key)) {
       const read = body();
-      sides.set(key, read === undefined ? undefined : appAccessSideOf(read));
+      sides.set(key, read === undefined ? undefined : appAccessSideOf(read, beside()));
     }
     return sides.get(key);
   };
-  const currentOf = (base: string) => sideOf(`after\u0000${base}`, () => after.get(base));
-  const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => before.get(base) ?? registeredManifest(engine, base));
-  const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, bases);
+  const currentOf = (base: string) => sideOf(`after\u0000${base}`, () => after.get(base), () => fieldsBesideApp(registry, base, incomingBodies));
+  const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => before.get(base) ?? registeredManifest(engine, base), () => fieldsBesideApp(registry, base));
+  const rows = readAccessAdjustmentRows(registry, bases);
   // [ruling 7882563871] Each finding the installed version of its base already
   // gave is marked `unchanged`; with no installed version, none is.
   const findings = classifyAccessUpgradeAdjustments(rows, { current: currentOf, previous: previousOf });
