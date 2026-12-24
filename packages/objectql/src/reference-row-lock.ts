@@ -1,0 +1,295 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44795] A delete and a save that names the deleted record do not pass each
+ * other.
+ *
+ * A delete looks for the records that refer to it (`deleteBehavior`), and then
+ * removes the record. A save checks that the records its links name exist, and
+ * then writes. Each looked first and wrote later, so a save that landed
+ * between the look and the delete was seen by nobody: a `restrict` let the
+ * delete through, a `cascade` left the new line behind, a `set_null` left the
+ * link, and the stored link named a record that was gone.
+ *
+ * Now each holds what it looked at until its transaction ends:
+ *
+ * 1. **The delete** locks the record before it looks
+ *    ({@link readBeforeDelete}). A save that holds it has committed by then, so
+ *    the delete sees its row. A save that comes later waits.
+ * 2. **The save** locks the records its links name, in the transaction of the
+ *    write ({@link writeHoldingReferences}). A record that is gone by then gets
+ *    the refusal a link to a missing record gets anyway: `reference_not_found`,
+ *    the answer the same save gets a moment later.
+ *
+ * ## What it costs, and what it does not stop
+ *
+ * One short statement per kind of record the links name, and a transaction
+ * around it and the write where none is open: the hooks and the roll-up of a
+ * parent run outside it, as before. The lock of a save (`keep`) asks only that
+ * the record stays. Any number of saves hold it on one record, and an update of
+ * that record goes on beside them.
+ *
+ * ## Where it holds nothing, and everything stays as it was
+ *
+ * - A driver that does not promise the hold (`IDataDriver.rowHoldFor`): MySQL,
+ *   SQL Server, Oracle, memory, MongoDB, remote libSQL.
+ * - A link to an object on another datasource, and a federated object: its
+ *   remote role may hold no privilege to lock.
+ * - A delete whose cascade reaches another datasource. It runs in no
+ *   transaction (`planCascadeAtomicity`), so there is nothing to hold a lock to.
+ * - A save whose links the reference check does not judge
+ *   (`assertReferencesResolve`): a system write other than a flow run's, and a
+ *   link the caller did not name. Such a save may store a link to a missing
+ *   record without any delete beside it.
+ */
+
+import { driverSupportsTransactions, referenceTargetOf } from '@objectstack/spec/data';
+import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { IDataDriver } from '@objectstack/core';
+import { keepsFlowWriteReferenceCheck } from '@objectstack/core';
+import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js';
+import { isFederatedObject } from './federated-object.js';
+import { ValidationError, buildFieldError } from './validation/record-validator.js';
+import type { ValidationMessageContext } from './validation/record-validator.js';
+import { ObjectQLStatics } from './engine.js';
+import type { ObjectQL } from './engine.js';
+
+type Row = Record<string, unknown>;
+type HeldRead = NonNullable<ReturnType<NonNullable<IDataDriver['rowHoldFor']>>>;
+
+const isOpen = (options: DriverOptions | undefined): options is DriverOptions & { transaction: unknown } =>
+  options?.transaction !== undefined && options.transaction !== null;
+
+// ── The delete ───────────────────────────────────────────────────────────────
+
+/**
+ * Read the rows a delete is about to remove, and hold them, before it looks for
+ * what refers to them. `undefined` when nothing can be held and `needed` is
+ * false: the caller has no use for the rows themselves.
+ */
+export async function readBeforeDelete(
+  driver: IDataDriver,
+  schema: unknown,
+  ast: QueryAST,
+  options: DriverOptions | undefined,
+  needed: boolean,
+): Promise<Row[] | undefined> {
+  if (isOpen(options) && !isFederatedObject(schema)) {
+    const held = driver.rowHoldFor?.(ast.object, 'remove');
+    // In id order where the caller asked for no other, the order a save takes them in.
+    if (held) return (await held(ast.orderBy || ast.limit !== undefined ? ast : { ...ast, orderBy: [{ field: 'id', order: 'asc' }] }, options)) ?? [];
+  }
+  if (!needed) return undefined;
+  const locked = isOpen(options) && driver.supports?.lockRows === true ? { ...options, lockRows: true } : options;
+  return ((await driver.find(ast.object, ast, locked)) ?? []) as Row[];
+}
+
+// ── The save ─────────────────────────────────────────────────────────────────
+
+export interface ReferencingWrite {
+  engine: ObjectQL;
+  driver: IDataDriver;
+  /** The object's registered schema. */
+  schema: unknown;
+  context: ExecutionContext | undefined;
+  /** The statement's own options; their `transaction`, when set, is the open one the write rides. */
+  driverOptions: DriverOptions | undefined;
+  /** What is written, and what the caller sent: one entry per row, or the one payload of an update. */
+  rows: ReadonlyArray<{ data: unknown; supplied: unknown }>;
+  /** The rows an update writes to. Absent on an insert. */
+  target?: QueryAST;
+  /**
+   * The links the updated row stores already, to records whose roll-up this
+   * write moves. Inside an open transaction the roll-up locks the parent while
+   * the row is locked too, and a delete takes the two the other way round, so
+   * the parent is held first here. Outside one the roll-up runs after the
+   * commit, and nothing is held for it.
+   */
+  rollsUpInto?: Row;
+  messages?: ValidationMessageContext;
+}
+
+/** One link of the write. */
+interface NamedReference {
+  row: number;
+  field: string;
+  def: { label?: string };
+  value: string | number;
+}
+
+/** The links of the write that name records of one object, and the read that holds those. */
+interface Named {
+  object: string;
+  /** `keep`: links of the write itself, refused when their record is gone. `change`: parents, only held. */
+  hold: 'keep' | 'change';
+  read: HeldRead;
+  options: DriverOptions | undefined;
+  references: NamedReference[];
+}
+
+/**
+ * Run `write` while the records its links name are held, so none of them is
+ * deleted before the write is committed. `write` gets the driver options its
+ * statement must use.
+ */
+export async function writeHoldingReferences<T>(
+  w: ReferencingWrite,
+  write: (driverOptions: DriverOptions | undefined) => Promise<T>,
+): Promise<T> {
+  let named = namedReferences(w);
+  if (named.length === 0 || (!isOpen(w.driverOptions) && !driverSupportsTransactions(w.driver))) return write(w.driverOptions);
+  for (;;) {
+    const answer = await inTransaction(w, async (options) => {
+      const gone = await holdAll(named, options);
+      return gone.length > 0 ? { gone } : { result: await write(options) };
+    });
+    if (answer.gone === undefined) return answer.result;
+    // Not in the transaction above: on a pool of one connection this read would wait for it.
+    const refused = await notStoredYet(w, answer.gone);
+    if (refused.length > 0) throw missingReferences(refused, w.messages);
+    // A link the row already stores to a record long gone is not this write's to answer for.
+    const settled = new Set(answer.gone);
+    named = named.map((one) => ({ ...one, references: one.references.filter((r) => !settled.has(r)) })).filter((one) => one.references.length > 0);
+  }
+}
+
+/** `driver`'s creating members, holding what the rows' links name; `driver` itself when there is nothing to hold. */
+export function creatingWithReferencesHeld(w: ReferencingWrite): IDataDriver {
+  if (namedReferences(w).length === 0) return w.driver;
+  const { driver } = w;
+  const holding: Pick<IDataDriver, 'create' | 'bulkCreate' | 'issueAutonumbers'> = {
+    create: (object, data, options) => writeHoldingReferences({ ...w, driverOptions: options }, (held) => driver.create(object, data, held)),
+    ...(driver.bulkCreate && { bulkCreate: (object, data, options) => writeHoldingReferences({ ...w, driverOptions: options }, (held) => driver.bulkCreate!(object, data, held)) }),
+    ...(driver.issueAutonumbers && { issueAutonumbers: (...a) => driver.issueAutonumbers!(...a) }),
+  };
+  return holding as IDataDriver;
+}
+
+/**
+ * The links of the write that a delete of the named record would follow, and
+ * that `assertReferencesResolve` judged before it: the same writes, the same
+ * fields, the same values.
+ */
+function namedReferences(w: ReferencingWrite): Named[] {
+  const judged = !w.context?.isSystem || keepsFlowWriteReferenceCheck(w.context);
+  const parents = isOpen(w.driverOptions) ? w.rollsUpInto : undefined;
+  if (!judged && !parents) return [];
+  const fields = (w.schema as { fields?: Record<string, { type?: unknown; readonly?: unknown; label?: string } | undefined> } | undefined)?.fields;
+  if (!fields || isFederatedObject(w.schema)) return [];
+  const named = new Map<string, Named | null>();
+  const add = (hold: Named['hold'], row: number, field: string, def: object, values: unknown) => {
+    const ids = valuesOf(values).filter((value) => typeof value === 'string' || typeof value === 'number');
+    const object = ids.length === 0 ? undefined : targetObject(w.engine, def);
+    if (object === undefined) return;
+    // The parents first, then the records that only have to stay; objects by name.
+    const key = `${hold} ${object}`;
+    if (!named.has(key)) named.set(key, holdOf(w, object, hold));
+    named.get(key)?.references.push(...ids.map((value) => ({ row, field, def, value })));
+  };
+  for (const [field, def] of Object.entries(fields)) {
+    if (!def || !statesDeleteSemantics(def)) continue;
+    add('change', 0, field, def, parents?.[field]);
+    if (!judged || def.readonly === true) continue;
+    w.rows.forEach(({ data, supplied }, row) => {
+      if (valuesOf((supplied as Row | null | undefined)?.[field]).length > 0) add('keep', row, field, def, (data as Row | null | undefined)?.[field]);
+    });
+  }
+  return [...named].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([, one]) => one ?? []);
+}
+
+function valuesOf(value: unknown): unknown[] {
+  return (Array.isArray(value) ? value : [value]).filter((one) => one !== null && one !== undefined && one !== '');
+}
+
+/** The registered object a link names; `undefined` where the reference check cannot judge it either. */
+function targetObject(engine: ObjectQL, def: object): string | undefined {
+  try {
+    const declared = deleteWalkTargetOf(def, 'writeHoldingReferences');
+    return declared === undefined ? undefined : engine['resolveObjectName'](declared);
+  } catch {
+    return undefined;
+  }
+}
+
+function holdOf(w: ReferencingWrite, object: string, hold: Named['hold']): Named | null {
+  const schema = w.engine['_registry'].getObject(object);
+  if (!schema || isFederatedObject(schema) || engineDriverOf(w.engine, object) !== w.driver) return null;
+  const read = w.driver.rowHoldFor?.(object, hold);
+  if (!read) return null;
+  // The scope of the existence probe: the caller's organization, above its row access.
+  const options = w.engine['buildDriverOptions'](object, ObjectQLStatics.referenceCheckContext(w.context)) as DriverOptions | undefined;
+  return { object, hold, read, options, references: [] };
+}
+
+function engineDriverOf(engine: ObjectQL, object: string): unknown {
+  try {
+    return engine['getDriver'](object);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Hold every named record, in the order of `named` and by id; answers the links of the write whose record is gone. */
+async function holdAll(named: readonly Named[], options: DriverOptions & { transaction: unknown }): Promise<NamedReference[]> {
+  const gone: NamedReference[] = [];
+  for (const { object, hold, read, options: scope, references } of named) {
+    const within = { ...scope, transaction: options.transaction } as DriverOptions;
+    const ids = [...new Map(references.map((r) => [String(r.value), r.value])).entries()]
+      .sort(([a], [b]) => (a < b ? -1 : 1)).map(([, id]) => id);
+    const found = new Set<string>();
+    for (let i = 0; i < ids.length; i += ObjectQLStatics.REFERENCE_PROBE_BATCH) {
+      const chunk = ids.slice(i, i + ObjectQLStatics.REFERENCE_PROBE_BATCH);
+      const rows = await read({ object, where: { id: { $in: chunk } }, fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST, within);
+      for (const row of rows ?? []) found.add(String(row.id));
+    }
+    // A parent that is gone rolls nothing up, which is the roll-up's to say.
+    if (hold === 'change') continue;
+    for (const id of ids) {
+      if (found.has(String(id))) continue;
+      // The database may spell a key another way than the caller did (a UUID in
+      // capitals), so one that did not come back is asked for by itself.
+      const [row] = (await read({ object, where: { id }, fields: ['id'], limit: 1 } as QueryAST, within)) ?? [];
+      if (!row) gone.push(...references.filter((r) => String(r.value) === String(id)));
+    }
+  }
+  return gone;
+}
+
+/** Those of `gone` that some row of the write does not hold right now; a row that is gone itself stores nothing. */
+async function notStoredYet(w: ReferencingWrite, gone: readonly NamedReference[]): Promise<NamedReference[]> {
+  if (!w.target) return [...gone];
+  const fields = [...new Set(gone.map((r) => r.field))];
+  const rows = (await w.driver.find(w.target.object, { object: w.target.object, where: w.target.where, fields: ['id', ...fields] } as QueryAST, w.driverOptions)) ?? [];
+  return gone.filter(({ field, value }) => !rows.every((row) => valuesOf((row as Row)[field]).some((one) => String(one) === String(value))));
+}
+
+/** The refusal of `assertReferencesResolve`, for the first row that has one. */
+function missingReferences(gone: readonly NamedReference[], messages: ReferencingWrite['messages']): ValidationError {
+  const row = Math.min(...gone.map((r) => r.row));
+  return new ValidationError(gone.filter((r) => r.row === row).map(({ field, def, value }) => buildFieldError(
+    { field, code: 'reference_not_found', def, value: String(value), constraint: { target: referenceTargetOf(def) } },
+    messages,
+  )));
+}
+
+/** Run `work` in the open transaction, or in one of its own on the object's driver. */
+async function inTransaction<T>(
+  { driver, driverOptions }: ReferencingWrite,
+  work: (options: DriverOptions & { transaction: unknown }) => Promise<T>,
+): Promise<T> {
+  if (isOpen(driverOptions)) return work(driverOptions);
+  // As in `predicate-write-rows.ts`: only the driver's own statements run in
+  // it, so there is no engine work to enrol.
+  const transaction = await driver.beginTransaction();
+  let answer: T;
+  try {
+    answer = await work({ ...driverOptions, transaction } as DriverOptions & { transaction: unknown });
+    await driver.commit(transaction);
+  } catch (error) {
+    // The write's own error is the answer; a failed rollback adds nothing to it.
+    await driver.rollback(transaction).catch(() => undefined);
+    throw error;
+  }
+  return answer;
+}

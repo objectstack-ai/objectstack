@@ -16,16 +16,18 @@
  */
 
 import type { DriverOptions } from '@objectstack/spec/data';
-import type { DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import type { SqlDriver } from './sql-driver.js';
 import type { CrudHost } from './sql-driver-crud.js';
 import { orderAtPresentedInstant, presentedInstantColumns, type InstantOrderKey } from './sql-driver-instant-order.js';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { optionOrderDirectiveOf, orderByDeclaredOption } from './sql-driver-option-order.js';
+import type { SequenceSemanticsHost } from './sql-driver-sequence-semantics.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -67,7 +69,42 @@ function lockRowsIfAsked(builder: Knex.QueryBuilder, object: string, options?: D
     throw err;
   }
   const dialect = (builder as { client?: { dialect?: string } }).client?.dialect;
-  return dialect === 'postgresql' ? builder.forNoKeyUpdate() : builder.forUpdate();
+  if (dialect !== 'postgresql') return builder.forUpdate();
+  const hold = (options as { [ROW_HOLD]?: DriverRowHold })[ROW_HOLD];
+  if (hold === 'keep') return builder.forKeyShare();
+  return hold === 'remove' ? builder.forUpdate() : builder.forNoKeyUpdate();
+}
+
+/**
+ * [#44795] Which hold a `find()` was asked for ({@link DriverRowHold}, the
+ * contract of `rowHoldFor`). Module-private: a hold is no driver option.
+ *
+ * On PostgreSQL `keep` is `FOR KEY SHARE`, the lock a foreign key check takes,
+ * and `remove` is `FOR UPDATE`, the one lock that waits for its holders and
+ * keeps new ones out. `change` is the lock of `lockRows`, which lets them in.
+ */
+const ROW_HOLD = Symbol('objectstack.rowHold');
+
+/** What {@link rowHoldFor} reads of the driver, beside its public members. */
+type RowHoldHost = Pick<SequenceSemanticsHost, 'isPostgres' | 'isSqlite' | 'rotationWriteTarget'>;
+
+/**
+ * [#44795] The held read of `object`, or `undefined` where this driver does not
+ * promise one and the caller goes on as if the member did not exist:
+ *
+ * - MySQL, SQL Server and Oracle. They have no lock like `FOR KEY SHARE`. The
+ *   shared lock that MySQL has stops the update of the row, and two saves under
+ *   one record that then both update it deadlock every time (measured on the
+ *   card). SQL Server and Oracle are not measured at all.
+ * - A transport without row locks (`supports.lockRows` off).
+ * - A rotated object, whose base name is a view over its shards.
+ *
+ * On SQLite the read takes no lock and needs none: the pool has one
+ * connection, and the open transaction has it.
+ */
+export function rowHoldFor(this: RowHoldHost, driver: Pick<SqlDriver, 'find' | 'supports'>, object: string, hold: DriverRowHold): ReturnType<SqlDriver['rowHoldFor']> {
+  if (!(this.isPostgres || this.isSqlite) || driver.supports.lockRows !== true || this.rotationWriteTarget(object) !== undefined) return undefined;
+  return (query, options) => driver.find(object, query, { ...options, lockRows: true, [ROW_HOLD]: hold } as DriverOptions);
 }
 
 /** What {@link readStatement} reads of the driver. */

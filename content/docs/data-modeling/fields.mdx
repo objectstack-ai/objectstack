@@ -352,6 +352,25 @@ record is deleted; the integrity check above governs what may be **written**
 here in the first place. They are two halves of the same relationship contract.
 </Callout>
 
+#### A delete and a save at the same moment
+
+On PostgreSQL and SQLite the two halves hold together: a delete and a save that
+names the deleted record end as if one had come after the other. When the save is
+first, the delete finds the new record and `restrict`, `cascade` or `set_null`
+applies to it. When the delete is first, the save is refused with
+`reference_not_found`, as any link to a missing record is. The later of the two
+waits until the other is done.
+
+A link to a deleted record can still be stored in these cases:
+
+- The data is on MySQL, SQL Server, Oracle, MongoDB, in memory, or on a remote
+  libSQL server.
+- The two objects are on different datasources, one of them is an external object,
+  or the delete cascades into another datasource.
+- The save is a system write, or the link was filled in by a hook or a default value
+  and not sent by the caller. Neither is checked for missing records at all. A flow
+  that runs as the system is checked.
+
 A `user` field takes part only when it declares a `deleteBehavior`. Declared, it
 works as it does on a `lookup` when the user is deleted: `cascade` deletes the
 records holding that user, `set_null` clears the field (a `multiple: true` field

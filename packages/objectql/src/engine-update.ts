@@ -82,6 +82,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
+import { writeHoldingReferences } from './reference-row-lock.js';
 import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
@@ -1975,15 +1976,19 @@ export class UpdateFacet {
                    // [#34746] A no-op answers the current record: the prior
                    // row read above under the not-found gate, never a second
                    // fetch. Nothing reaches the driver, so no stamp lands.
-                   result = noOpUpdate
-                     ? { ...priorRecord }
-                     : increment
+                   // [#44795] The records its links name stay until it is
+                   // committed; one deleted meanwhile is refused as a missing one.
+                   result = noOpUpdate ? { ...priorRecord } : await writeHoldingReferences({
+                     engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
+                     rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
+                     rollsUpInto: priorRecord ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
+                   }, async (driverOptions) => increment
                      ? await (guard!.by === 'compare'
                        ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
                        : writeIncrement(driver, object, hookContext.input.id as string, increment, columns, precondition, driverOptions))
                      : precondition && Object.keys(precondition).length > 0
                      ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
-                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions);
+                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions));
                } catch (driverError) {
                    // A caller's `expect` that matched no row: the record changed
                    // since the caller read it, said in those words (one code).
@@ -2636,11 +2641,15 @@ export class UpdateFacet {
                    if (noOpUpdate) {
                      result = 0;
                    } else {
-                     const outcome = await writeMatchedRows({
+                     // [#44795] As on the by-id branch: the records its links name stay.
+                     const outcome = await writeHoldingReferences({
+                       engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
+                       rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
+                     }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
                        matched: bulkPerRowRows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
                        write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
-                     });
+                     }));
                      result = outcome.result;
                      bulkPerRowRows = outcome.written;
                    }

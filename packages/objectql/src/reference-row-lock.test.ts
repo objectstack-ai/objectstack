@@ -1,0 +1,169 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44795] What `reference-row-lock.ts` asks a driver for, and where it asks
+ * for nothing. That the locks do what they are for is measured on real drivers:
+ * `packages/runtime/src/delete-against-save-real-driver.integration.test.ts`.
+ *
+ * The driver here is a store that writes down every held read, transaction and
+ * write in the order they come.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { ObjectQL } from './engine.js';
+
+type Row = Record<string, any>;
+
+const quiet: any = { info() {}, warn() {}, error() {}, debug() {}, child: () => quiet };
+const plain = { tenancy: { enabled: false } };
+const text = { type: 'text' };
+const OBJECTS: Row[] = [
+  { name: 'customer', label: 'Customer', ...plain, fields: { name: text } },
+  { name: 'agent', label: 'Agent', ...plain, fields: { name: text } },
+  { name: 'far_thing', label: 'Far', ...plain, datasource: 'far', fields: { name: text } },
+  {
+    name: 'order', label: 'Order', ...plain,
+    fields: {
+      name: text,
+      customer: { type: 'lookup', reference: 'customer', label: 'Customer', deleteBehavior: 'restrict' },
+      agents: { type: 'lookup', reference: 'agent', multiple: true },
+      far: { type: 'lookup', reference: 'far_thing' },
+      stamped: { type: 'lookup', reference: 'agent', readonly: true },
+    },
+  },
+  { name: 'note', label: 'Note', ...plain, fields: { name: text } },
+];
+
+function store(name: string, holds: boolean) {
+  const rows = new Map<string, Map<string, Row>>();
+  const of = (object: string) => { if (!rows.has(object)) rows.set(object, new Map()); return rows.get(object)!; };
+  const calls: string[] = [];
+  const meets = (row: Row, where: Row = {}) => Object.entries(where).every(([key, want]) => (want && typeof want === 'object' ? want.$in.includes(row[key]) : row[key] === want));
+  let next = 0;
+  const within = (options: Row | undefined) => (options?.transaction ? 'in' : 'outside');
+  const driver: any = {
+    name, version: '0.0.0', supports: { lockRows: true }, calls, of,
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; }, async syncSchema() {},
+    async find(object: string, query: Row) { return [...of(object).values()].filter((row) => meets(row, query?.where)).map((row) => ({ ...row })); },
+    async findOne(object: string, query: Row) { return (await driver.find(object, query))[0] ?? null; },
+    async count(object: string, query: Row) { return (await driver.find(object, query)).length; },
+    async create(object: string, data: Row, options?: Row) {
+      const row = { ...data, id: data.id ?? `n${++next}` };
+      calls.push(`create ${object} ${within(options)}`);
+      of(object).set(row.id, row);
+      return row;
+    },
+    async bulkCreate(object: string, data: Row[], options?: Row) {
+      calls.push(`bulkCreate ${object} x${data.length} ${within(options)}`);
+      return data.map((one) => { const row = { ...one, id: one.id ?? `n${++next}` }; of(object).set(row.id, row); return row; });
+    },
+    async update(object: string, id: string, data: Row, options?: Row) {
+      calls.push(`update ${object} ${within(options)}`);
+      const row = { ...of(object).get(id), ...data };
+      of(object).set(id, row);
+      return row;
+    },
+    async delete(object: string, id: string, options?: Row) { calls.push(`delete ${object} ${within(options)}`); return of(object).delete(id); },
+    async deleteMany(object: string, query: Row, options?: Row) {
+      calls.push(`deleteMany ${object} ${within(options)}`);
+      const gone = (await driver.find(object, query)) as Row[];
+      gone.forEach((row) => of(object).delete(row.id));
+      return gone.length;
+    },
+    async beginTransaction() { calls.push('begin'); return { open: name }; },
+    async commit() { calls.push('commit'); },
+    async rollback() { calls.push('rollback'); },
+  };
+  if (holds) {
+    driver.rowHoldFor = (object: string, hold: string) => async (query: Row, options: Row) => {
+      const { id } = query.where;
+      calls.push(`${hold} ${object} ${JSON.stringify(id?.$in ?? id)} ${within(options)}`);
+      // As a database that keeps its keys in small letters.
+      return driver.find(object, { where: { id: typeof id === 'string' ? id.toLowerCase() : id } });
+    };
+  }
+  return driver;
+}
+
+async function rig(holds = true) {
+  const driver = store('near', holds);
+  const far = store('far', true);
+  const engine = new ObjectQL({ logger: quiet });
+  engine.registerDriver(driver, true);
+  engine.registerDriver(far);
+  await engine.init();
+  for (const object of OBJECTS) engine.registry.registerObject(object as any, 'test.reference-row-lock');
+  for (const id of ['c1', 'c2']) driver.of('customer').set(id, { id, name: id });
+  for (const id of ['a1', 'a2', 'a3']) driver.of('agent').set(id, { id, name: id });
+  far.of('far_thing').set('f1', { id: 'f1', name: 'f1' });
+  return { engine, driver, far };
+}
+
+const USER = { context: { userId: 'u1' } } as any;
+const SYSTEM = { context: { isSystem: true } } as any;
+
+describe('[#44795] a save holds the records its links name', () => {
+  it('one statement per object, objects by name and records by id, in one transaction with the write', async () => {
+    const { engine, driver } = await rig();
+    await engine.insert('order', [{ name: 'a', customer: 'c2', agents: ['a3', 'a1'] }, { name: 'b', customer: 'c1', agents: ['a1'] }], USER);
+    expect(driver.calls).toEqual(['begin', 'keep agent ["a1","a3"] in', 'keep customer ["c1","c2"] in', 'bulkCreate order x2 in', 'commit']);
+  });
+
+  it('joins the transaction that is open, and does not end it', async () => {
+    const { engine, driver } = await rig();
+    await engine.transaction((context: any) => engine.insert('order', { name: 'a', customer: 'c1' }, { context: { ...context, userId: 'u1' } } as any));
+    expect(driver.calls).toEqual(['begin', 'keep customer ["c1"] in', 'create order in', 'commit']);
+  });
+
+  it('an update holds the links it sends, and one that sends none opens no transaction', async () => {
+    const { engine, driver } = await rig();
+    driver.of('order').set('o1', { id: 'o1', name: 'o', customer: 'c1' });
+    await engine.update('order', { id: 'o1', customer: 'c2' }, USER);
+    expect(driver.calls.splice(0)).toEqual(['begin', 'keep customer ["c2"] in', 'update order in', 'commit']);
+    await engine.update('order', { id: 'o1', name: 'renamed' }, USER);
+    await engine.insert('note', { name: 'no links' }, USER);
+    expect(driver.calls).toEqual(['update order outside', 'create note outside']);
+  });
+
+  it('holds nothing for a system write, a readonly link, or a link to another datasource', async () => {
+    const { engine, driver, far } = await rig();
+    await engine.insert('order', { name: 'a', customer: 'c1', stamped: 'a1' }, SYSTEM);
+    await engine.insert('order', { name: 'b', far: 'f1' }, USER);
+    expect(driver.calls).toEqual(['create order outside', 'create order outside']);
+    expect(far.calls).toEqual([]);
+  });
+
+  it('a driver that promises no hold gets the statements it always got', async () => {
+    const { engine, driver } = await rig(false);
+    await engine.insert('order', { name: 'a', customer: 'c1' }, USER);
+    await engine.delete('customer', { where: { id: 'c2' }, ...USER });
+    expect(driver.calls).toEqual(['create order outside', 'begin', 'delete customer in', 'commit']);
+  });
+
+  it('a record the database spells another way than the caller did is not a missing one', async () => {
+    const { engine, driver } = await rig();
+    // The check reads it under both spellings; the held read answers the stored one.
+    driver.of('customer').set('C1', { id: 'C1', name: 'as sent' });
+    const find = driver.find;
+    driver.find = async (object: string, query: Row) => (await find(object, query)).filter((row: Row) => row.id !== 'C1' || query.where.id === 'C1');
+    await engine.insert('order', { name: 'a', customer: 'C1' }, USER);
+    expect(driver.calls).toEqual(['begin', 'keep customer ["C1"] in', 'keep customer "C1" in', 'create order in', 'commit']);
+  });
+});
+
+describe('[#44795] a delete holds the record before it looks for what refers to it', () => {
+  it('by id and by a condition', async () => {
+    const { engine, driver } = await rig();
+    await engine.delete('customer', { where: { id: 'c1' }, ...USER });
+    expect(driver.calls.splice(0)).toEqual(['begin', 'remove customer "c1" in', 'delete customer in', 'commit']);
+    await engine.delete('customer', { where: { id: { $in: ['c2'] } }, multi: true, ...USER });
+    expect(driver.calls).toEqual(['begin', 'remove customer ["c2"] in', 'deleteMany customer in', 'commit']);
+  });
+
+  it('holds nothing for an object no link names', async () => {
+    const { engine, driver } = await rig();
+    driver.of('note').set('x', { id: 'x' });
+    await engine.delete('note', { where: { id: 'x' }, ...USER });
+    expect(driver.calls).toEqual(['delete note outside']);
+  });
+});

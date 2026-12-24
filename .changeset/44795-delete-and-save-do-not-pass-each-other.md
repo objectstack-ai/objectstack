@@ -1,0 +1,19 @@
+---
+"@objectstack/spec": patch
+"@objectstack/driver-sql": patch
+"@objectstack/objectql": patch
+---
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+fix(objectql): a delete and a save that names the deleted record no longer pass each other
+
+On PostgreSQL and SQLite, a record that was saved at the moment the record it names was deleted could keep a link to nothing: `restrict` let the delete through, `cascade` left the new line behind, and `set_null` left the link. A delete now locks its record before it looks for what refers to it, and a save locks the records its links name in the transaction of its write. The two then end as if one had come after the other: the delete finds the new record, or the save is refused with `reference_not_found`, the answer a link to a missing record always gets.
+
+- The lock of a save asks only that the record stays. Any number of saves share it, and an update of that record goes on beside them.
+- A save that sends no link locks nothing and opens no transaction. An update that sends an unchanged link back does lock it, because a delete may have cleared that link since the form was read.
+- An update of a line inside an open transaction locks the header first when it moves one of the header's totals, so it no longer deadlocks with a delete of the header.
+- MySQL, SQL Server, Oracle, MongoDB, the memory driver and remote libSQL behave as before. So do links between datasources, external objects, and system writes other than a flow's.
+
+`IDataDriver` gains one optional member, `rowHoldFor(object, hold)`, and `@objectstack/spec/contracts` the type `DriverRowHold` (`keep`, `change`, `remove`). A driver that leaves it out keeps today's behaviour, so an existing driver needs no change.

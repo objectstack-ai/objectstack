@@ -582,6 +582,22 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
   },
+  'reference-row-lock.ts#readBeforeDelete :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table before a delete looks for dependants; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#namedReferences :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'holds nothing for a write to a remote table; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#holdOf :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the lock off a remote table that a link names; it reads and names no injected column',
+  },
+  'reference-row-lock.ts#missingReferences :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'names the target in the refusal of a link whose record is gone; it reads no row',
+  },
   'stored-expression-fresh-row.ts#onFreshRow :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',

@@ -64,6 +64,7 @@ import { projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { stripSearchCompanion } from './search-companion.js';
 import type { EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels } from './formula-option-labels.js';
+import { creatingWithReferencesHeld } from './reference-row-lock.js';
 import { coerceBooleanFields, normalizeBlankTypedValues, normalizeMultiValueFields, normalizeNumericStringValues, validateRecordInScope } from './validation/record-validator.js';
 import { emitValidationAdvisories, evaluateValidationRules, hasParentScopedRequiredWhen, preserveAuditIgnoredOnInsertWarning, stripReadonlyFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import type { staticReadonlyInsertSubject } from './validation/rule-validator.js';
@@ -1571,6 +1572,12 @@ export class InsertFacet {
         // culled row never reaches `sys_secret`. A statement that then fails
         // takes them back in the `catch` below.
         await this.persistSecretRows(liveIndexes.flatMap((i) => sealedSecrets[i]), writtenSecrets);
+        // [#44795] The records the rows' links name stay until the rows are
+        // committed; one deleted meanwhile is refused as a missing one.
+        const writer = creatingWithReferencesHeld({
+          engine: this.facade, driver, schema: schemaForValidation, context: opCtx.context, driverOptions, messages: msgCtx,
+          rows: liveIndexes.map((i) => ({ data: rows[i], supplied: suppliedPerRow[i] })),
+        });
         if (isBatch) {
           if (liveRows.length === 0) {
                result = [];
@@ -1604,11 +1611,11 @@ export class InsertFacet {
             // walking into the same collision, so a retry by the caller
             // converges. Pinned in engine-autonumber-resync.test.ts.
             try {
-              if (driver.bulkCreate) {
-                result = await driver.bulkCreate(object, liveRows, driverOptions);
+              if (writer.bulkCreate) {
+                result = await writer.bulkCreate(object, liveRows, driverOptions);
               } else {
                 // Fallback loop
-                result = await Promise.all(liveRows.map((item) => driver.create(object, item, driverOptions)));
+                result = await Promise.all(liveRows.map((item) => writer.create(object, item, driverOptions)));
               }
             } catch (error) {
               const batchIssued = liveIndexes.flatMap((i) => issuedPerRow[i]);
@@ -1634,7 +1641,7 @@ export class InsertFacet {
           }
         } else {
           result = await this.createWithAutonumberResync(
-            driver, object, liveRows[0], driverOptions, issuedPerRow[liveIndexes[0]],
+            writer, object, liveRows[0], driverOptions, issuedPerRow[liveIndexes[0]],
             opCtx.context, driverOwnsAutonumber, driverIssuedPerRow[liveIndexes[0]], autonumberReaders,
           );
         }
