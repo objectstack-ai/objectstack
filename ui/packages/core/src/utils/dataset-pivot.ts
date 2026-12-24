@@ -134,12 +134,12 @@ export function datasetBucketRows(source: DatasetBucketSource): {
     pairs.every(
       (p) =>
         !p.groupsBy(dim) ||
-        p.rows.every((row, i) => row[dim] == null || Object.hasOwn(p.raw?.[i] ?? {}, dim)),
+        p.rows.every((row, i) => row[dim] == null || dim in (p.raw?.[i] ?? {})),
     ),
   );
   const [first, ...rest] = pairs.map((p) =>
     p.rows.map((row, i) => {
-      const own = stored.filter((dim) => Object.hasOwn(p.raw?.[i] ?? {}, dim));
+      const own = stored.filter((dim) => dim in (p.raw?.[i] ?? {}));
       return own.length === 0
         ? row
         : { ...row, ...Object.fromEntries(own.map((dim) => [dim, p.raw![i][dim]])) };
