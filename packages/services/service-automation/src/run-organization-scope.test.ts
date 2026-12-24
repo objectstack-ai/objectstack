@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 // [ADR-0093 D8.1] Who reads a flow's runs is a member of their organization:
-// `runReadsWithin(organizations)`, the run history's two reads for a member of
-// exactly those organizations.
+// `runReadsWithin(organizations)`, the run history's two reads for a reader who
+// is served exactly those organizations; `null` stands for the runs of none.
 //
 // Every source a run is read from is asked: the ring of this process, the
 // paused rows, the terminal rows, the run this process advances and the mark
@@ -52,8 +52,8 @@ function engineOn(store?: SuspendedRunStore, tail: () => Promise<{ success: bool
     return engine;
 }
 
-/** What a member of exactly `organizations` is served of a run, on both reads. */
-async function reader(engine: AutomationEngine, organizations: string[], flowName: string, runId: string) {
+/** What a reader of exactly `organizations` is served of a run, on both reads. */
+async function reader(engine: AutomationEngine, organizations: Array<string | null>, flowName: string, runId: string) {
     const reads = engine.runReadsWithin(organizations);
     const { runs } = await reads.listRunsPage(flowName, { limit: 50 });
     return { listed: runs.find((r) => r.id === runId)?.status ?? null, byId: (await reads.getRun(runId))?.status ?? null };
@@ -214,14 +214,37 @@ describe('runReadsWithin — which entry answers', () => {
 });
 
 describe('runReadsWithin — a run that names no organization', () => {
-    it('is served to a member of any organization, and to a member of none it is not', async () => {
+    it('is served where the list holds `null`, and to no other reader', async () => {
         const store = new InMemorySuspendedRunStore();
         const engine = engineOn(store);
         const { runId } = await engine.execute('held', of(null));
         for (const e of [engine, engineOn(store)]) {
-            expect(await reader(e, ['org_b'], 'held', runId!)).toEqual(SERVED('paused'));
-            expect(await reader(e, [], 'held', runId!)).toEqual(NOT_SERVED);
+            for (const served of [['org_b', null], [null]]) expect(await reader(e, served, 'held', runId!)).toEqual(SERVED('paused'));
+            for (const other of [['org_b'], []]) expect(await reader(e, other, 'held', runId!)).toEqual(NOT_SERVED);
         }
+    });
+
+    it('an ended run whose own row names none is asked of the store once; one without a row yet, each time', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const engine = engineOn(store);
+        const landed = vi.spyOn(store, 'recordTerminal').mockResolvedValue();
+        await engine.execute('done', of(null));
+        const id = (await engine.listRuns('done'))[0].id;
+        const loadTerminal = vi.spyOn(store, 'loadTerminal');
+        expect(await reader(engine, [null], 'done', id)).toEqual(SERVED('completed'));
+        expect(loadTerminal).toHaveBeenCalledTimes(2);
+        // Its row lands late, filed under an organization: that is the answer from then on.
+        landed.mockRestore();
+        await store.recordTerminal(ended(id, 'org_a', at(1)));
+        expect(await reader(engine, [null], 'done', id)).toEqual(NOT_SERVED);
+        expect(await reader(engine, ['org_a'], 'done', id)).toEqual(SERVED('completed'));
+
+        await engine.execute('done', of(null));
+        await flush();
+        const none = (await engine.listRuns('done')).find((run) => run.id !== id)!.id;
+        loadTerminal.mockClear();
+        for (let i = 0; i < 3; i++) expect(await reader(engine, [null], 'done', none)).toEqual(SERVED('completed'));
+        expect(loadTerminal.mock.calls.filter(([asked]) => asked === none)).toHaveLength(1);
     });
 
     it('a record that does not say its organization is not one that names none', async () => {
@@ -229,7 +252,7 @@ describe('runReadsWithin — a run that names no organization', () => {
         await store.recordTerminal(ended('quiet', undefined, at(1)));
         const engine = engineOn(store);
         expect((await engine.getRun('quiet'))?.status).toBe('completed');
-        expect(await reader(engine, ['org_a'], 'done', 'quiet')).toEqual(NOT_SERVED);
+        expect(await reader(engine, ['org_a', null], 'done', 'quiet')).toEqual(NOT_SERVED);
     });
 });
 
@@ -243,7 +266,7 @@ describe('runReadsWithin — a store that cannot be read, or cannot narrow', () 
         for (const read of ['load', 'loadTerminal', 'list', 'listHistory', 'listPausedWithin'] as const) {
             vi.spyOn(store, read).mockRejectedValue(new Error('store down'));
         }
-        const reads = engine.runReadsWithin(['org_a']);
+        const reads = engine.runReadsWithin(['org_a', null]);
         expect((await reads.listRunsPage('held')).runs.map((r) => r.id)).toEqual([own]);
         expect((await reads.getRun(own!))?.status).toBe('paused');
         expect(await reads.getRun(foreign!)).toBeNull();

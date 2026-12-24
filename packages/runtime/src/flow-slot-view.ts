@@ -172,9 +172,8 @@ function boundView<T extends object>(service: T, slots: FlowSlotEntries, slot: {
         listRuns: (flowName: string, options?: unknown) => runsOf(target, 'listRuns', flowName, options),
         listRunsPage: (flowName: string, options?: unknown) => runsOf(target, 'listRunsPage', flowName, options),
         getRun: async (runId: string) => asNamed(await target.getRun(runId)),
-        // [ADR-0093 D8.1] The run reads for the members of `organizations`
-        // stay the service's narrowed ones, bound to this slot as the two above.
-        runReadsWithin: (organizations: readonly string[]) => {
+        // [ADR-0093 D8.1] The run reads within `organizations` stay the service's narrowed ones, bound to this slot as the two above.
+        runReadsWithin: (organizations: ReadonlyArray<string | null>) => {
             const reads = target.runReadsWithin(organizations);
             return {
                 listRunsPage: (flowName: string, options?: unknown) => runsOf(reads, 'listRunsPage', flowName, options),

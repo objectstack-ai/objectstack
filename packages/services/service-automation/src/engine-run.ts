@@ -42,6 +42,7 @@
  * from this module.
  */
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -146,6 +147,8 @@ export class RunModule {
      * an entry without one here is served to no bounded read.
      */
     private readonly entryOrganizations = new WeakMap<ExecutionLogEntry, string | null>();
+    /** The entries whose ended run's own row names no organization, so the row is not asked again. */
+    private readonly unownedEntries = new WeakSet<ExecutionLogEntry>();
 
     /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
     private readonly advancingRuns: EngineCollaborators['advancingRuns'];
@@ -1295,7 +1298,7 @@ export class RunModule {
     }
 
     /** The body of `IAutomationService.runReadsWithin`, whose docblock is its contract; the rule is ./run-organization-scope.ts. */
-    runReadsWithin(organizations: readonly string[]): ReturnType<NonNullable<IAutomationService['runReadsWithin']>> {
+    runReadsWithin(organizations: ServedOrganizations): ReturnType<NonNullable<IAutomationService['runReadsWithin']>> {
         const within = { organizations: [...organizations] };
         return {
             listRunsPage: (flowName, options) => this.listRunsPage(flowName, { ...options, ...within }),
@@ -1315,10 +1318,11 @@ export class RunModule {
      */
     async organizationOfEntry(entry: ExecutionLogEntry): Promise<string | null | undefined> {
         const recorded = this.entryOrganizations.get(entry);
-        if (recorded !== null || !this.store) return recorded;
-        const stored = await storedRunOrganization(this.store, entry.id);
-        if (typeof stored === 'string') this.entryOrganizations.set(entry, stored);
-        return stored;
+        if (recorded !== null || !this.store || this.unownedEntries.has(entry)) return recorded;
+        const { organization, settled } = await storedRunOrganization(this.store, entry.id);
+        if (typeof organization === 'string') this.entryOrganizations.set(entry, organization);
+        else if (settled) this.unownedEntries.add(entry);
+        return organization;
     }
 
     /** Rehydrate a durable {@link RunRecord} into an {@link ExecutionLogEntry}

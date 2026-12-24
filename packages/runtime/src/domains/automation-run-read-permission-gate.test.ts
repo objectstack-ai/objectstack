@@ -43,6 +43,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import '@objectstack/metadata';
+import { isAuthzStoreUnavailableError } from '@objectstack/core';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
@@ -93,6 +94,7 @@ interface Harness {
 function makeDispatcher(
     security: 'granting' | 'refusing' | 'throwing' | 'partial' | 'absent',
     automation: Record<string, unknown> = {},
+    more: Record<string, unknown> = {},
 ): Harness {
     const explainCalls: ExplainCall[] = [];
     const getRun = vi.fn(async () => PAUSED_RUN as unknown);
@@ -127,6 +129,7 @@ function makeDispatcher(
             getActionDescriptors: () => [{ type: 'notify', source: 'builtin' }],
             ...automation,
         },
+        ...more,
     };
     if (security === 'partial') {
         // A security service that predates / omits `explain` — resolvable, but
@@ -136,7 +139,11 @@ function makeDispatcher(
         services.security = { explain };
     }
 
-    const resolve = (name: string): unknown => services[name];
+    const resolve = (name: string): unknown => {
+        const service = services[name];
+        if (service instanceof Error) throw service;
+        return service;
+    };
     const kernel = {
         getService: resolve,
         getServiceAsync: async (name: string) => resolve(name),
@@ -409,10 +416,10 @@ describe('[ADR-0093 D8.1] who reads a flow\'s runs is a member of their organiza
         return response as any;
     };
     /** The narrowed reads of a service whose one run is `org_a`'s, and what they were asked. */
-    function narrowing() {
-        const asked: string[][] = [];
+    function narrowing(more: Record<string, unknown> = {}) {
+        const asked: Array<Array<string | null>> = [];
         const listed: unknown[][] = [];
-        const runReadsWithin = vi.fn((organizations: readonly string[]) => {
+        const runReadsWithin = vi.fn((organizations: ReadonlyArray<string | null>) => {
             asked.push([...organizations]);
             const own = organizations.includes('org_a');
             return {
@@ -420,14 +427,14 @@ describe('[ADR-0093 D8.1] who reads a flow\'s runs is a member of their organiza
                 getRun: async (runId: string) => (own && runId === 'run_7' ? PAUSED_RUN : null),
             };
         });
-        return { h: makeDispatcher('granting', { runReadsWithin }), asked, listed };
+        return { h: makeDispatcher('granting', { runReadsWithin }, more), asked, listed };
     }
 
     it('hands the caller\'s organizations over, and serves what the narrowed reads answer', async () => {
         const { h, asked, listed } = narrowing();
         expect(payloadOf(await ask(h, DOORS[0], member('org_b', 'org_a'), { limit: '5', status: 'paused' }))).toEqual({ runs: [PAUSED_RUN], hasMore: true });
         expect(payloadOf(await ask(h, DOORS[1], member('org_b', 'org_a')))).toEqual(PAUSED_RUN);
-        expect(asked).toEqual([['org_b', 'org_a'], ['org_b', 'org_a']]);
+        expect(asked).toEqual([['org_b', 'org_a', null], ['org_b', 'org_a', null]]);
         expect(listed).toEqual([['approval_flow', { limit: 5, status: 'paused' }]]);
         // The reads that take no organizations are not asked for a member.
         expect(h.getRun).not.toHaveBeenCalled();
@@ -449,7 +456,26 @@ describe('[ADR-0093 D8.1] who reads a flow\'s runs is a member of their organiza
         const { h, asked } = narrowing();
         const context = ctx({ userId: 'user_1', tenantId: 'org_a', accessible_org_ids: ['org_b'], posture: 'TENANT_ADMIN' });
         expect((await ask(h, DOORS[1], context)).status).toBe(404);
-        expect(asked).toEqual([['org_b']]);
+        expect(asked).toEqual([['org_b', null]]);
+    });
+
+    it('the grant and the run speak of one organization: under `isolated`, the active one and no run that names none', async () => {
+        const tenancy = { posture: 'isolated' };
+        const of = (tenantId?: string) => ctx({ userId: 'user_1', tenantId, accessible_org_ids: ['org_a', 'org_b'] });
+        const active = narrowing({ tenancy });
+        expect(payloadOf(await ask(active.h, DOORS[1], of('org_a')))).toEqual(PAUSED_RUN);
+        expect((await ask(active.h, DOORS[1], of('org_b'))).status).toBe(404);
+        expect(payloadOf(await ask(active.h, DOORS[0], of('org_b')))).toEqual({ runs: [], hasMore: false });
+        expect(payloadOf(await ask(active.h, DOORS[0], of()))).toEqual({ runs: [], hasMore: false });
+        expect(active.asked).toEqual([['org_a'], ['org_b'], ['org_b'], []]);
+    });
+
+    it('a posture that cannot be read serves no run', async () => {
+        const { h, asked } = narrowing({ tenancy: new Error('tenancy down') });
+        for (const path of DOORS) {
+            await expect(ask(h, path, member('org_a')), path).rejects.toSatisfy(isAuthzStoreUnavailableError);
+        }
+        expect(asked).toEqual([]);
     });
 
     it('a service without `runReadsWithin` serves no member: the list says so, and no run is found', async () => {

@@ -110,7 +110,10 @@ export {
   admitsOrganizationRecord,
   memberOrganizationsOf,
   memberOrganizationsWhere,
-  organizationsAdmit,
+  servedOrganizations,
+  servedOrganizationsWhere,
+  servesOrganization,
+  type ServedOrganizations,
 } from './organization-membership.js';
 
 // `PluginConfigValidator` / `createPluginConfigValidator` were RETIRED here on

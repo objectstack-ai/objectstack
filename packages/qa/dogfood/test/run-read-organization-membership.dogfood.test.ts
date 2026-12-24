@@ -14,11 +14,14 @@
  *     holds the same grant there;
  *   - `moved` was a member of the first with the grant, and is now a member of
  *     the second with it; `left` was one too, and is now a member of none;
+ *   - `both` owns the second organization and is a plain member of the first,
+ *     so the grant is theirs while the second is active and not while the first is;
  *   - the platform administrator belongs to neither.
  *
  * The run list and the run read are asked bare and under the namespace's
- * address, and the run's row through every generic door that serves a record. The same rule with an API key is
- * `organization-membership-doors.dogfood.test.ts`.
+ * address, and the run's row through every generic door that serves a record.
+ * Under `isolated` the two answer one person with the same runs. The same rule
+ * with an API key is `organization-membership-doors.dogfood.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -36,7 +39,7 @@ const FINISHES = 'rrm_note';
 const PARKS = 'rrm_ask';
 /** A flow whose runs are stored rows only: this process ran none of them. */
 const STORED = 'rrm_stored';
-const PEOPLE = ['stays', 'rival', 'clerk', 'moved', 'left'] as const;
+const PEOPLE = ['stays', 'rival', 'clerk', 'moved', 'left', 'both'] as const;
 type Who = (typeof PEOPLE)[number];
 const mail = (who: string) => `rrm.${who}@example.com`;
 
@@ -182,6 +185,9 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
       if (who !== 'rival') await grant(who, second);
       await signIn(who, second);
     }
+    await join('both', first, 'member');
+    await join('both', second, 'owner');
+    await signIn('both', second);
     await leaveFirst('left');
     tokens.left = await stack.signIn(mail('left'), PASSWORD);
     runs.second = await runBoth('rival');
@@ -213,6 +219,8 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     expect(await standing(tokens.stays)).toEqual([[first], false]);
     for (const who of ['rival', 'clerk', 'moved'] as const) expect(await standing(tokens[who]), who).toEqual([[second], false]);
     expect(await standing(tokens.left)).toEqual([[], false]);
+    const both = (await stack.contextFor(tokens.both)) as Row;
+    expect([[...both.accessible_org_ids].sort(), both.tenantId, both.posture === 'PLATFORM_ADMIN']).toEqual([[first, second].sort(), second, false]);
     expect(await standing(adminToken)).toEqual([[], true]);
     expect([runs.first, runs.second].map((r) => [r[FINISHES], r[PARKS]]).flat().every(Boolean)).toBe(true);
   });
@@ -250,11 +258,75 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     }
   });
 
-  it('a run that names no organization is served to a member of any', async () => {
+  /** The ids `token` is served of the three flows, by the run lists and by the object read. */
+  async function servedIds(token: string) {
+    const listed: string[] = [];
+    for (const flow of [FINISHES, PARKS, STORED]) listed.push(...(await page(token, `/automation/${flow}/runs?limit=100`)).ids);
+    const rows = await http(token, 'GET', `/data/${RUNS}?limit=500`);
+    expect(rows.status, rows.text).toBe(200);
+    const read = (rows.body.data?.records ?? rows.body.records ?? rows.body.data) as Row[];
+    // A finished run's row is filed under `run_` and the run's id, a paused one's under the id itself.
+    const own = read.map((row) => (row.status === 'paused' ? String(row.id) : String(row.id).replace(/^run_/, '')));
+    return { listed: listed.sort(), read: own.sort() };
+  }
+
+  it('each person is served the same runs by the run lists as by the object read', async () => {
+    for (const who of ['stays', 'rival', 'clerk', 'moved', 'both'] as const) {
+      const { listed, read } = await servedIds(tokens[who]);
+      expect(listed.length, who).toBeGreaterThan(4);
+      expect(listed, who).toEqual(read);
+    }
+  });
+
+  it('the grant and the run speak of one organization, for a member of two', async () => {
+    const parked = async (starter: 'stays' | 'rival') => {
+      const run = await http(tokens[starter], 'POST', `/automation/${PARKS}/trigger`, { params: { topic: 'which organization' } });
+      expect(run.status, run.text).toBe(200);
+      return String(run.body.data.runId);
+    };
+    /** What the screen and the resume answer `both` of a run `starter` parked. */
+    const continues = async (starter: 'stays' | 'rival') => {
+      const door = `/automation/${PARKS}/runs/${await parked(starter)}`;
+      const screen = await http(tokens.both, 'GET', `${door}/screen`);
+      const resumed = await http(tokens.both, 'POST', `${door}/resume`, { inputs: { comment: 'go' } });
+      return [screen.status, resumed.status];
+    };
+    // Active in the second, which they own: the grant is theirs there.
+    for (const flow of [FINISHES, PARKS] as const) {
+      await expectServed(tokens.both, flow, runs.second[flow], 'both, in the second');
+      if (posture === 'single') await expectServed(tokens.both, flow, runs.first[flow], 'both, where no wall stands');
+      else await expectAsUnknown(tokens.both, flow, runs.first[flow], 'both, of the first');
+    }
+    expect(await continues('rival')).toEqual([200, 200]);
+    expect(await continues('stays')).toEqual(posture === 'single' ? [200, 200] : [403, 403]);
+
+    // Active in the first, where they hold no grant.
+    await signIn('both', first);
+    for (const organization of ['first', 'second'] as const) {
+      for (const path of [doors(PARKS)[0], `${doors(PARKS)[0]}/${runs[organization][PARKS]}`, `/data/${RUNS}/${runs[organization][PARKS]}`]) {
+        const answer = await http(tokens.both, 'GET', path);
+        expect([answer.status, answer.code], `${path}: ${answer.text}`).toEqual([403, 'PERMISSION_DENIED']);
+      }
+    }
+    for (const starter of ['stays', 'rival'] as const) expect(await continues(starter), starter).toEqual([403, 403]);
+
+    // The run they started themselves needs the membership alone, whichever organization is active.
+    const started = await http(tokens.both, 'POST', `/automation/${PARKS}/trigger`, { params: { topic: 'mine' } });
+    expect(started.status, started.text).toBe(200);
+    await signIn('both', second);
+    const mine = `/automation/${PARKS}/runs/${started.body.data.runId}`;
+    expect((await http(tokens.both, 'GET', `${mine}/screen`)).status).toBe(200);
+    expect((await http(tokens.both, 'POST', `${mine}/resume`, { inputs: { comment: 'go' } })).status).toBe(200);
+  });
+
+  it(`a run that names no organization is served to ${posture === 'single' ? 'a member of any' : 'nobody but platform standing'}`, async () => {
     const seen = new Set((await automation.listRuns(FINISHES, { limit: 50 })).map((run: Row) => run.id));
     await automation.execute(FINISHES, { event: 'manual' });
     const run = (await automation.listRuns(FINISHES, { limit: 50 })).find((r: Row) => !seen.has(r.id));
-    for (const who of ['stays', 'rival', 'clerk', 'moved'] as const) await expectServed(tokens[who], FINISHES, String(run.id), who);
+    for (const who of ['stays', 'rival', 'clerk', 'moved', 'both'] as const) {
+      await (posture === 'single' ? expectServed : expectAsUnknown)(tokens[who], FINISHES, String(run.id), who);
+    }
+    await expectServed(adminToken, FINISHES, String(run.id), 'the administrator');
   });
 
   it('from the stored rows alone: a page is full, and `hasMore` speaks of the reader\'s own runs', async () => {

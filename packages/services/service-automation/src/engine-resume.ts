@@ -12,6 +12,7 @@
 // re-exports every name it exported before, so `index.ts` and every module
 // that imports `./engine.js` read what they read.
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
@@ -899,13 +900,14 @@ export interface SuspendedRunStore {
     listByFlow?(flowNames: readonly string[]): Promise<SuspendedRun[]>;
     /**
      * The newest `limit` paused runs of one flow whose row names one of
-     * `organizations`, or none: what the run history serves a member of them
+     * `organizations`; a `null` among them stands for the rows that name none.
+     * What the run history serves a bounded reader
      * (`./run-organization-scope.ts`, which judges every row again).
      *
      * OPTIONAL: a store without it is read through {@link listByFlow}, else
      * {@link list}, and the rows are narrowed there.
      */
-    listPausedWithin?(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]>;
+    listPausedWithin?(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]>;
     /**
      * [#14333] CONDITIONALLY consume a suspension: remove the durable record
      * only if it is still parked where the caller read it — "delete only if
@@ -941,12 +943,12 @@ export interface SuspendedRunStore {
     recordTerminal?(record: RunRecord): Promise<void>;
     /**
      * Newest terminal run-history records for a flow (for the Runs tab). With
-     * `organizations`, the newest whose row names one of them, or none. A store
-     * that ignores the argument is still read correctly, at the price of wider
-     * windows: the reader judges every record again and asks for more until its
+     * `organizations`, the newest whose row names one of them; a `null` among
+     * them stands for the rows that name none. A store that ignores the
+     * argument is still read correctly, at the price of wider windows: the reader judges every record again and asks for more until its
      * page is full (`./run-organization-scope.ts`).
      */
-    listHistory?(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]>;
+    listHistory?(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]>;
     /**
      * Load one terminal run-history record by its raw `runId`, or `null` when
      * none is stored. Backs {@link AutomationEngine.getRun}'s durable fallback

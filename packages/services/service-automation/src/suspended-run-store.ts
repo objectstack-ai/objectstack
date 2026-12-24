@@ -12,7 +12,7 @@ import type { Logger } from '@objectstack/spec/contracts';
 import { createRecordOrganizationResolver, type RecordOrganizationResolver } from '@objectstack/metadata-core';
 import { keysetWalk } from '@objectstack/types';
 import { TERMINAL_RUN_STATUSES, isTerminalRunStatus } from './engine.js';
-import { memberOrganizationsWhere, organizationsAdmit } from '@objectstack/core';
+import { servedOrganizationsWhere, servesOrganization, type ServedOrganizations } from '@objectstack/core';
 import { runOrganizationOf } from './run-organization-scope.js';
 import { runOriginOf } from './runtime-identity.js';
 import { bindCalledRunMarks, type CalledRunMarks } from './called-run-mark.js';
@@ -270,17 +270,17 @@ export class InMemorySuspendedRunStore implements SuspendedRunStore, ParksSuspen
     }
   }
 
-  async listPausedWithin(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]> {
+  async listPausedWithin(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]> {
     return [...this.runs.values()]
-      .filter((r) => r.flowName === flowName && organizationsAdmit(organizations, runOrganizationOf(this as SuspendedRunStore, r)))
+      .filter((r) => r.flowName === flowName && servesOrganization(organizations, runOrganizationOf(this as SuspendedRunStore, r)))
       .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
       .slice(0, limit)
       .map(jsonClone);
   }
 
-  async listHistory(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]> {
+  async listHistory(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]> {
     return [...this.history.values()]
-      .filter((r) => r.flowName === flowName && (organizations === undefined || organizationsAdmit(organizations, r.organizationId)))
+      .filter((r) => r.flowName === flowName && (organizations === undefined || servesOrganization(organizations, r.organizationId)))
       .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
       .slice(0, limit)
       .map(jsonClone);
@@ -786,10 +786,10 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
     return runs;
   }
 
-  /** The newest paused rows of one flow that name one of `organizations`, or none, as one bounded query. */
-  async listPausedWithin(flowName: string, limit: number, organizations: readonly string[]): Promise<SuspendedRun[]> {
+  /** The newest paused rows of one flow that `organizations` hold, as one bounded query. */
+  async listPausedWithin(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]> {
     const rows = await this.engine.find(TABLE, {
-      where: { flow_name: flowName, status: 'paused', ...memberOrganizationsWhere(organizations) },
+      where: { flow_name: flowName, status: 'paused', ...servedOrganizationsWhere(organizations) },
       orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
     });
     return (Array.isArray(rows) ? rows : []).map((r) => this.deserialize(r));
@@ -1057,15 +1057,15 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore, ParksSus
 
   /** Newest terminal run-history rows for one flow — all four
    *  {@link TERMINAL_RUN_STATUSES} members. With `organizations`, only the
-   *  rows that name one of them, or none, and then the window is the query's
+   *  rows those hold, and then the window is the query's
    *  own: newest first, exactly `limit` of them where that many exist. */
-  async listHistory(flowName: string, limit: number, organizations?: readonly string[]): Promise<RunRecord[]> {
+  async listHistory(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]> {
     // Fetch the flow's rows and filter terminal in memory — avoids depending on
     // IN-clause support in the driver's `where`. Paused rows are excluded.
     const rows = await this.engine.find(TABLE, organizations === undefined ? {
       where: { flow_name: flowName }, limit: Math.max(limit * 4, 200), context: SYSTEM_CTX,
     } : {
-      where: { flow_name: flowName, status: { $in: [...TERMINAL_RUN_STATUSES] }, ...memberOrganizationsWhere(organizations) },
+      where: { flow_name: flowName, status: { $in: [...TERMINAL_RUN_STATUSES] }, ...servedOrganizationsWhere(organizations) },
       orderBy: [{ field: 'started_at', order: 'desc' }], limit, context: SYSTEM_CTX,
     });
     // [#15223] The filter used to spell `'completed' || 'failed'` inline — a

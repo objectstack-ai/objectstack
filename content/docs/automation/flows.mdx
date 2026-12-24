@@ -1461,9 +1461,11 @@ decider — whoever sent the values. The route therefore admits only:
 
 The first two must also be a current member of the run's organization, or of any
 organization when the run names none; a platform administrator needs no
-membership. With an automation service that cannot say a run's organization
-(`suspendedRunOrganization`), only the system and a platform administrator are
-admitted.
+membership. Read access reaches the runs it reads: under the `isolated` tenancy
+posture, those of the organization the caller is active in. The user who started
+the run needs the membership alone. With an automation service that cannot say a
+run's organization (`suspendedRunOrganization`), only the system and a platform
+administrator are admitted.
 
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
@@ -2113,9 +2115,12 @@ permissions: [{
 
 Who reads a flow's runs is a member of their organization: the grant is held by
 a current member of the run's organization, or of any organization when the run
-names none, and a platform administrator needs no membership. The list fills its
-window with the runs the caller may read, and `hasMore` speaks of those; any
-other run answers `404` `Execution not found`, as an unknown id does. With an
+names none, and a platform administrator needs no membership. Under the
+`isolated` tenancy posture the grant and the run speak of one organization: the
+caller is served the runs of the organization they are active in, and no run
+that names none. The list fills its window with the runs the caller may read,
+and `hasMore` speaks of those; any other run answers `404`
+`Execution not found`, as an unknown id does. With an
 automation service that cannot narrow its reads (`runReadsWithin`), only the
 system and a platform administrator are served: the list answers
 `501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line

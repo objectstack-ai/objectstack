@@ -4,15 +4,17 @@
  * [ADR-0093 D8.1] Who reads a flow's runs is a member of their organization:
  * the run history's half of that rule.
  *
- * A door hands the engine the organizations its caller is a member of
- * (`AutomationEngine.runReadsWithin`), and {@link listRunsPage} and
- * {@link getRun} (./run-history.ts) serve the runs of those organizations and
- * the runs that name none. Asked without organizations, both are unscoped.
+ * A door hands the engine the organizations its caller is served
+ * (`AutomationEngine.runReadsWithin`; `servedOrganizations`,
+ * `@objectstack/core`), and {@link listRunsPage} and {@link getRun}
+ * (./run-history.ts) serve the runs of those organizations, and with a `null`
+ * among them the runs that name none. Asked without organizations, both are
+ * unscoped.
  *
  * Which organization a run is of is the one its `sys_automation_run` row is
  * stamped with ({@link runOrganizationOf}), so a run answers the same whether
  * the ring, a stored row or another process's mark tells of it. Whether that
- * organization is served is `organizationsAdmit` (`@objectstack/core`), the
+ * organization is served is `servesOrganization` (`@objectstack/core`), the
  * check every service door shares.
  *
  * Two orderings the callers keep:
@@ -27,13 +29,13 @@
  * the rule bounds. A run that names none is `null`, which is an answer.
  */
 
-import { organizationsAdmit } from '@objectstack/core';
+import { servesOrganization, type ServedOrganizations } from '@objectstack/core';
 import type { ExecutionLogEntry } from './engine-run-log.js';
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine-resume.js';
 
 /** The organizations a bounded read serves; absent, the read is unscoped. */
 export interface RunReadScope {
-    readonly organizations?: readonly string[];
+    readonly organizations?: ServedOrganizations;
 }
 
 /** A run entry beside the organization of the run, read only when a scope asks. */
@@ -71,16 +73,21 @@ export function readRunOrganization(
  * The organization the stored row of `runId` names, for a run whose own
  * context names none: a deployment that keeps one organization files such a
  * row under it (ADR-0131 D9). `null` where the row names none or there is no
- * row, `undefined` where the store cannot be read.
+ * row, `undefined` where the store cannot be read. `settled` says the answer is
+ * the ended run's own row, which does not change; without a row there may be
+ * one later, since it is written after the run is logged.
  */
-export async function storedRunOrganization(store: SuspendedRunStore, runId: string): Promise<string | null | undefined> {
+export async function storedRunOrganization(
+    store: SuspendedRunStore,
+    runId: string,
+): Promise<{ readonly organization: string | null | undefined; readonly settled: boolean }> {
     try {
         const ended = await store.loadTerminal?.(runId);
-        if (ended) return ended.organizationId || null;
+        if (ended) return { organization: ended.organizationId || null, settled: true };
         const parked = await store.load(runId);
-        return parked ? runOrganizationOf(store, parked) : null;
+        return { organization: parked ? runOrganizationOf(store, parked) : null, settled: false };
     } catch {
-        return undefined;
+        return { organization: undefined, settled: false };
     }
 }
 
@@ -89,7 +96,7 @@ export async function servedWithin(scope: RunReadScope | undefined, run: Pick<Sc
     const organizations = scope?.organizations;
     if (organizations === undefined) return true;
     const organization = await run.organization();
-    return organization !== undefined && organizationsAdmit(organizations, organization);
+    return organization !== undefined && servesOrganization(organizations, organization);
 }
 
 /** The first `want` of `runs` that `scope` serves, judged in order and no further than that. */
@@ -126,12 +133,12 @@ export function historyWithin(
     store: SuspendedRunStore,
     flowName: string,
     want: number,
-    organizations: readonly string[],
+    organizations: ServedOrganizations,
 ): Promise<RunRecord[]> {
     return newestWithin(
         want,
         (window) => store.listHistory!(flowName, window, organizations),
-        (record) => record.organizationId !== undefined && organizationsAdmit(organizations, record.organizationId),
+        (record) => record.organizationId !== undefined && servesOrganization(organizations, record.organizationId),
     );
 }
 
@@ -144,11 +151,11 @@ export async function pausedWithin(
     store: SuspendedRunStore,
     flowName: string,
     want: number,
-    organizations: readonly string[],
+    organizations: ServedOrganizations,
 ): Promise<SuspendedRun[]> {
     const admits = (run: SuspendedRun): boolean => {
         const organization = readRunOrganization(store, run);
-        return organization !== undefined && organizationsAdmit(organizations, organization);
+        return organization !== undefined && servesOrganization(organizations, organization);
     };
     if (store.listPausedWithin) {
         return newestWithin(want, (window) => store.listPausedWithin!(flowName, window, organizations), admits);

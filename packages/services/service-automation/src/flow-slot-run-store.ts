@@ -22,6 +22,7 @@
  * store's answer.
  */
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
 import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
 import type { ParksSuspensionIfAbsent } from './suspension-park-if-absent.js';
@@ -79,11 +80,11 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
         recordTerminal: (store) => (record: RunRecord) => store.recordTerminal!(toStored(record, coordinates)),
         // [N2] The store's window is by name and the slot filter runs after it: widen the window until the
         // slot's `limit` rows are in it or the store has no more, so another slot's newer rows hide none.
-        listHistory: (store) => (key: string, limit: number, organizations?: readonly string[]) =>
+        listHistory: (store) => (key: string, limit: number, organizations?: ServedOrganizations) =>
             newestOfSlot(key, limit, (window) => organizations === undefined
                 ? store.listHistory!(nameOf(key), window)
                 : store.listHistory!(nameOf(key), window, organizations)),
-        listPausedWithin: (store) => (key: string, limit: number, organizations: readonly string[]) =>
+        listPausedWithin: (store) => (key: string, limit: number, organizations: ServedOrganizations) =>
             newestOfSlot(key, limit, (window) => store.listPausedWithin!(nameOf(key), window, organizations)),
         loadTerminal: (store) => async (runId: string) => read(await store.loadTerminal!(runId)),
     };
