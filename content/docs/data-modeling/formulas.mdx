@@ -736,6 +736,28 @@ Field.formula({
 })
 ```
 
+### Two people save the same record at once
+
+A stored computed field (a field with an `expression` that is not a `formula`
+field) is computed again when a save writes one of the fields it reads. Two
+people can save one record at the same moment: one changes `counted`, the other
+`system`, and `difference` is `record.counted - record.system`. The save then
+reads the record again, after its `beforeUpdate` hooks, and computes from what
+is stored at that moment, so `difference` agrees with both fields.
+
+- The validation rules, and `previous` in `afterUpdate`, see that same record:
+  the one the save replaced, including what the other person had just stored.
+- `previous` in `beforeUpdate` is the record as it was before the hooks ran. To
+  derive a value from several fields, declare the `expression`. A hook that
+  computes it from `previous` can still work from an old value.
+- The record is held from the second read to the write where the database can
+  lock a row: SQLite, PostgreSQL and MySQL. On the memory and MongoDB drivers,
+  on a remote libSQL database, and for an external object, it is read again
+  without a lock, so two saves within the same few milliseconds can still
+  disagree.
+- An update of many records by a condition (`multi: true`) computes from the
+  records as it first read them.
+
 ### Best practices
 
 ✅ **DO:**
