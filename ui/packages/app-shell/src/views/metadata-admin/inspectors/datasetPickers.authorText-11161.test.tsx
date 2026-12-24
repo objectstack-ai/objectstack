@@ -105,7 +105,7 @@ function LanguageProbe() {
   return null;
 }
 
-async function inLang(lang: Lang, ui: React.ReactElement) {
+async function inLang(lang: string, ui: React.ReactElement) {
   await act(async () => {
     render(
       <I18nProvider config={{ defaultLanguage: lang, detectBrowserLanguage: false }}>
@@ -233,6 +233,56 @@ describe('the report inspector shows the dataset text, not the names (objectui#1
     await selectItems('Data source');
     await userEvent.click(screen.getByRole('option', { name: 'Sales pipeline' }));
     expect(onPick).toHaveBeenCalledWith({ dataset: 'sales_pipeline' });
+  });
+});
+
+// ─── A row count with no label, where the two texts come from two tables ─────
+
+/**
+ * The name comes from the session's language pack, the aggregate hint from the
+ * designer's table, which answers English for a Japanese session. The picker
+ * must not append the hint to the name whatever the two texts are.
+ */
+describe('a label-less row count reads as its built-in name alone in every session language (objectstack#44776)', () => {
+  const TWO_COUNTS = {
+    name: 'win_loss',
+    label: 'Win and loss',
+    dimensions: [{ name: 'stage', type: 'text' }],
+    measures: [
+      { name: 'won_count', aggregate: 'count', filter: { stage: 'won' } },
+      { name: 'lost_count', aggregate: 'count', filter: { stage: 'lost' } },
+    ],
+  };
+
+  async function chartYItems(lang: string, locale: 'en-US' | 'zh-CN' | 'zh-Hant', dataset: string) {
+    state.list.mockImplementation(async () => [PIPELINE, TWO_COUNTS]);
+    state.get.mockImplementation(async () => undefined);
+    await inLang(
+      lang,
+      <ReportDefaultInspector
+        type="report"
+        name="pipeline"
+        locale={locale}
+        draft={{ name: 'pipeline', label: 'Pipeline', type: 'summary', dataset, chart: { type: 'bar' } }}
+        onPatch={vi.fn()}
+        readOnly={false}
+      />,
+    );
+    return selectItems(t('engine.inspector.report.chartY', locale));
+  }
+
+  for (const [lang, locale, name] of [
+    ['ja', 'en-US', '件数'],
+    ['zh-Hant', 'zh-Hant', '計數'],
+  ] as const) {
+    it(`${lang}: the value axis offers ${name}, with no aggregate after it`, async () => {
+      expect((await chartYItems(lang, locale, 'sales_pipeline'))[1]).toBe(name);
+    });
+  }
+
+  it('two filtered row counts of one dataset are two different options', async () => {
+    const count = agg('zh', 'count');
+    expect(await chartYItems('zh', 'zh-CN', 'win_loss')).toEqual([`won_count · ${count}`, `lost_count · ${count}`]);
   });
 });
 

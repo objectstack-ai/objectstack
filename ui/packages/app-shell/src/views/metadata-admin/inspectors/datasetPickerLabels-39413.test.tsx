@@ -264,6 +264,45 @@ describe('C. an unlabelled member reads as its source field (objectstack#39413 i
     ]);
   });
 
+  /** The bound dataset's measures as `[name, label]`, read in an `en` session. */
+  async function measureLabels(measures: DatasetCatalogEntry['measures']) {
+    const override: DatasetCatalogEntry[] = [{ ...DATASET, measures }];
+    const { result } = renderHook(() =>
+      useDatasetSemantics('bao_xiu_tongji', { datasets: override, loading: false, error: null }),
+    );
+    // The field catalog has landed once a label-less dimension reads as its field.
+    await waitFor(() => expect(result.current.dimensions[0].label).toBe('紧急程度'));
+    return result.current.measures.map((m) => [m.name, m.label]);
+  }
+
+  it('several label-less row counts keep their names, so a picker tells them apart (objectstack#44776)', async () => {
+    // What sets `won_count` and `lost_count` apart in the document is their
+    // filter; the catalog does not carry it, so only the names can.
+    expect(
+      await measureLabels([
+        { name: 'won_count', aggregate: 'count' },
+        { name: 'lost_count', aggregate: 'count', field: '*' },
+        { name: 'open_orders', label: '未结工单', aggregate: 'count' },
+      ]),
+    ).toEqual([
+      ['won_count', undefined],
+      ['lost_count', undefined],
+      ['open_orders', '未结工单'],
+    ]);
+  });
+
+  it("a count over the row wildcard is a row count; a count over a field is not (objectstack#44776)", async () => {
+    expect(
+      await measureLabels([
+        { name: 'all_orders', aggregate: 'count', field: '*' },
+        { name: 'legacy_count', aggregate: 'count', field: 'legacy_code' },
+      ]),
+    ).toEqual([
+      ['all_orders', 'Count'],
+      ['legacy_count', undefined],
+    ]);
+  });
+
   it('withSourceFieldLabels resolves a relationship.field path through the catalog', () => {
     const out = withSourceFieldLabels<{ name: string; label?: string; field?: string }>(
       [{ name: 'region', field: 'account.region' }],

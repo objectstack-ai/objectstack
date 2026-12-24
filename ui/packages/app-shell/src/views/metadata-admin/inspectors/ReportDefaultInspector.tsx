@@ -212,12 +212,15 @@ function readNames(value: unknown): string[] {
 export { datasetPickerOptions };
 
 /**
- * A measure's aggregate hint, appended where the options have always shown it.
- * Not after a text that already is the aggregate's name: a row count with no
- * label reads `Count`, never `Count · Count` (objectstack#44776).
+ * A measure's text with its aggregate hint, appended where the options have
+ * always shown it. Not after the built-in name of a row count, which already is
+ * the aggregate's name: `Count`, never `Count · Count` (objectstack#44776). The
+ * mark decides, not the two texts: the name reads in the session's language and
+ * the hint in the designer's, which can differ (`件数` and `Count`).
  */
-function withAggregate(text: string, aggregate: string | undefined): string {
-  return aggregate && aggregate !== text ? `${text} · ${aggregate}` : text;
+function withAggregate(m: DatasetMeasureInfo, aggregate: string | undefined): string {
+  const text = m.label || m.name;
+  return aggregate && !m.builtinCountLabel ? `${text} · ${aggregate}` : text;
 }
 
 /**
@@ -243,7 +246,7 @@ export function datasetMeasureOptions(
 ): ObjectFieldInfo[] {
   return measures.map((m) => ({
     name: m.name,
-    label: withAggregate(m.label ?? m.name, locale ? aggregateText(m.aggregate, locale) : m.aggregate),
+    label: withAggregate(m, locale ? aggregateText(m.aggregate, locale) : m.aggregate),
     type: 'number',
     hidden: false,
   }));
@@ -515,7 +518,7 @@ export function ReportDefaultInspector({
     () =>
       semantics.measures.map((m) => ({
         value: m.name,
-        label: withAggregate(m.label || m.name, aggregateText(m.aggregate, locale)),
+        label: withAggregate(m, aggregateText(m.aggregate, locale)),
       })),
     [semantics.measures, locale],
   );
