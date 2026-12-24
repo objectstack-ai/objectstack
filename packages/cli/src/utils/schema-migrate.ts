@@ -1299,11 +1299,9 @@ export async function bootSchemaStack(
      * mounts AROUND the stack, each piece for its declarations only: the auth
      * family behind its auth gate, the provider of every capability its
      * resolver mounts (the stack's `requires` and the always-on slate), and
-     * the REST API plugin. Set by `os migrate plan` and `os migrate apply`,
-     * whose subject is the deployment's whole object set, by `os migrate
-     * unmapped-columns`, which reads the plan's own findings over that set,
-     * and by `os migrate organization-ownership --apply`, which drops the
-     * ceremony's columns through that set's drift — and by nothing else.
+     * the REST API plugin. For a command whose subject is the deployment's
+     * whole object set, such as `os migrate plan` and `apply` or `os audit
+     * verify`; each one asks for it at its call site.
      * See `buildSchemaMigrationPlugins`'s `servedPlatform`.
      */
     composeServedPlatform?: boolean;
@@ -1324,10 +1322,19 @@ export async function bootSchemaStack(
      * the served boot reads from its install ledger once it is up. Read-only:
      * no ledger file is written or moved. The boot names what it could not
      * register in `composition.installedPackages.reading`, and the caller has
-     * to say so. Set by `os migrate record-depth`, whose answer is read from
-     * the permission sets those packages bring.
+     * to say so. Set by a command whose answer is read from what those
+     * packages declare: `os migrate record-depth` (their permission sets) and
+     * `os audit verify` (their sealed objects).
      */
     composeInstalledPackages?: boolean;
+    /**
+     * With {@link composeHostStack}, also compose the plugins `os plugin
+     * install` installed, each for its declarations only, as a plugin of the
+     * host config is. Reads only: nothing is installed or removed. One that is
+     * refused is listed in `composition.notComposed`, and the caller has to
+     * say so. See `buildSchemaMigrationPlugins`'s `installedPlugins`.
+     */
+    composeInstalledPlugins?: boolean;
     /**
      * [#24120] Connect the deployment's declared MANAGED datasources as `os
      * serve` connects them — through the `datasource-connection` service,
@@ -1508,6 +1515,7 @@ export async function bootSchemaStack(
             } }
           : {}),
         ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
+        ...(opts.composeInstalledPlugins === true ? { installedPlugins: true } : {}),
       }).catch((error: unknown) => {
         releaseStdout();
         throw error;
@@ -1561,7 +1569,10 @@ export async function bootSchemaStack(
   // DDL flush, the #13028 coverage pass — so the guard comes off here and
   // reports whatever it refused, which the plan prints and `--json` carries.
   const refusalNote = composition.writeGuard?.disarm() ?? null;
-  if (refusalNote) composition.notes.push(refusalNote);
+  if (refusalNote) {
+    composition.notes.push(refusalNote);
+    composition.writeGuardNote = refusalNote;
+  }
   // #21054 — and what the boot did not run for host code at all: the
   // post-declaration hooks its `init()`s asked for, and the config's
   // `onEnable`. Read now, after `start()` has decided the latter.

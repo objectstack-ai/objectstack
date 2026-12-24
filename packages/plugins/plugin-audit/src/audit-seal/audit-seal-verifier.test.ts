@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:cryp
 import { describe, expect, it } from 'vitest';
 import {
   AUDIT_PROOF_BUNDLE_FORMAT,
+  AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT,
   AUDIT_ROW_VERDICTS,
   AuditProofBundleError,
   amendmentRow,
@@ -807,7 +808,6 @@ describe('a ledger this boot does not register (#44794)', () => {
     const { s, check } = await readBy([LEDGER, AMENDMENTS]);
     const [stored] = s.checkpoints();
     for (const sealed_object of ['zz_removed', 'aa_removed', 'zz_removed']) s.checkpoints().push({ ...stored, id: `cp_${s.checkpoints().length}`, sealed_object });
-    s.checkpoints().push({ ...stored, id: 'cp_nameless', sealed_object: null });
     const report = await check();
     expect(report).toMatchObject({ ok: false, objects: ['ledger_probe'], unchecked: ['aa_removed', 'zz_removed'], faults: [], rows: [] });
     expect(report.totals.unmodified).toBe(5);
@@ -819,16 +819,74 @@ describe('a ledger this boot does not register (#44794)', () => {
     expect((await (await readBy([plain], { from: new Date(DAY0 + 20 * H) })).check()).unchecked).toEqual(['ledger_probe']);
   });
 
-  it('carries the names in the proof bundle, which does not pass offline either', async () => {
+  // `sealed_object` as a database may hold it: none of these is a name, and the sealer writes none.
+  it.each([
+    ['null', null],
+    ['empty', ''],
+    ['bytes that spell a registered name', Buffer.from('ledger_probe')],
+    ['a number', 7],
+  ])('counts a checkpoint whose sealed_object is %s, and does not pass on it', async (_kind, sealed_object) => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    s.checkpoints().push({ ...stored, id: 'cp_x1', sealed_object }, { ...stored, id: 'cp_x2', sealed_object });
+    const report = await check();
+    expect(report).toMatchObject({ ok: false, unnamed_checkpoints: 2, unchecked: [], faults: [], rows: [] });
+    expect(report.totals.unmodified).toBe(5);
+  }, 10_000);
+
+  it('still names every unregistered ledger beside such checkpoints, and says so where nothing else is sealed', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (const [i, sealed_object] of ['aa_removed', null, Buffer.from('mm'), 'zz_removed', ''].entries()) s.checkpoints().push({ ...stored, id: `cp_y${i}`, sealed_object });
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 3, unchecked: ['aa_removed', 'zz_removed'] });
+    s.checkpoints().splice(0, s.checkpoints().length, { ...stored, sealed_object: null });
+    expect(await verifyAuditLedger({ engine: { ...s.engine, registry: { getAllObjects: () => [plain] } }, crypto: s.crypto, now: () => s.clock.now }))
+      .toMatchObject({ ok: false, sealed: true, objects: [], unnamed_checkpoints: 1, unchecked: [] });
+  }, 10_000);
+
+  it('ends on a store whose comparison does not move past a name, and reads each checkpoint once', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    s.checkpoints().push({ ...stored, id: 'cp_z', sealed_object: 'zz_removed' });
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = (object, query) => {
+      const name = (query.where as { sealed_object?: { $gt?: unknown } } | undefined)?.sealed_object;
+      return find(object, name && typeof name === 'object' && '$gt' in name ? { ...query, where: { sealed_object: { $null: false } } } : query);
+    };
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 0, unchecked: ['zz_removed'] });
+  }, 10_000);
+
+  it('reads every checkpoint, past one page, of a store that cannot count', async () => {
+    const { s, check } = await readBy([LEDGER, AMENDMENTS]);
+    const [stored] = s.checkpoints();
+    for (let i = 0; i < 500; i += 1) s.checkpoints().push({ ...stored, id: `cp_n${i}`, sealed_object: null });
+    s.checkpoints().push({ ...stored, id: 'cp_zz', sealed_object: 'zz_removed' });
+    Object.assign(s.hot, { count: undefined });
+    expect(await check()).toMatchObject({ ok: false, unnamed_checkpoints: 500, unchecked: ['zz_removed'] });
+  }, 10_000);
+
+  it('carries what it left unchecked in a bundle of its own format, which does not pass offline either', async () => {
     const { s, check, bundleOf } = await readBy([plain]);
+    s.checkpoints().push({ ...s.checkpoints()[0], id: 'cp_nameless', sealed_object: null });
     await check();
     const bundle = bundleOf();
     const offline = (value: unknown) => verifyAuditProofBundle(value, { trustedKeys: [s.keyId], now: () => s.clock.now });
-    expect(await offline(bundle)).toMatchObject({ ok: false, sealed: true, unchecked: ['ledger_probe'] });
-    await expect(offline({ ...bundle, unchecked: [''] })).rejects.toThrow(/unchecked: a list of object names is required/);
-    // A bundle written before the key existed says nothing about it, and reads as it did.
-    const { unchecked: _unchecked, ...older } = bundle;
-    expect(await offline(older)).toMatchObject({ ok: true, unchecked: [] });
+    expect(bundle).toMatchObject({ format: AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT, unchecked: ['ledger_probe'], unnamed_checkpoints: 1 });
+    expect(await offline(bundle)).toMatchObject({ ok: false, sealed: true, unchecked: ['ledger_probe'], unnamed_checkpoints: 1 });
+    expect(await offline({ ...bundle, unchecked: [] })).toMatchObject({ ok: false, unchecked: [], unnamed_checkpoints: 1 });
+    await expect(offline({ ...bundle, unchecked: [''] })).rejects.toThrow(AuditProofBundleError);
+    await expect(offline({ ...bundle, unnamed_checkpoints: -1 })).rejects.toThrow(AuditProofBundleError);
+    await expect(offline({ ...bundle, unchecked: [], unnamed_checkpoints: 0 })).rejects.toThrow(AuditProofBundleError);
+    // The format a reader without these keys admits never carries them.
+    await expect(offline({ ...bundle, format: AUDIT_PROOF_BUNDLE_FORMAT })).rejects.toThrow(AuditProofBundleError);
+  });
+
+  it('keeps the first format for a run that checked everything, with neither key in it', async () => {
+    const s = await sealedLedger();
+    const bundle = await s.bundleNow();
+    expect(bundle.format).toBe(AUDIT_PROOF_BUNDLE_FORMAT);
+    expect(Object.keys(bundle)).toEqual(['format', 'checked_at', 'scope', 'keys', 'objects']);
+    expect(await verifyAuditProofBundle(bundle, { trustedKeys: [s.keyId], now: () => s.clock.now })).toMatchObject({ ok: true, unchecked: [], unnamed_checkpoints: 0 });
   });
 });
 

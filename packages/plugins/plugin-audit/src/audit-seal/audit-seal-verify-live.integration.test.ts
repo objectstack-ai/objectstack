@@ -143,4 +143,16 @@ describe('os audit verify, the live check, on a live engine (ADR-0154 D9)', () =
     expect(verdicts(report)).toMatchObject({ p3: 'late!' });
     expect(report.ok).toBe(false);
   });
+
+  it('counts a checkpoint whose sealed_object SQLite holds as bytes or empty text, names the ledger beside them, and ends', async () => {
+    const [stored] = await hot().find('sys_audit_checkpoint', { limit: 1 });
+    const knex = (hot() as unknown as { knex: { raw(sql: string, bindings: unknown[]): Promise<unknown> } }).knex;
+    const values = ["x'76657269667923'", "''", "'zz_removed'"];
+    for (const [i, value] of values.entries()) {
+      await hot().create('sys_audit_checkpoint', { ...stored, id: `cp_odd${i}`, sequence: 1000 + i });
+      await knex.raw(`UPDATE sys_audit_checkpoint SET sealed_object = ${value} WHERE id = ?`, [`cp_odd${i}`]);
+    }
+    const report = await verify();
+    expect(report).toMatchObject({ ok: false, unchecked: ['zz_removed'], unnamed_checkpoints: 2 });
+  }, 20_000);
 });
