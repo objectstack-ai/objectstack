@@ -202,7 +202,7 @@ export function MarkedCell({
         )}
       </span>
       {refused && (
-        <span className="max-w-[16rem] text-left text-2xs text-destructive" role="alert" data-testid="permission-set-cell-refused">
+        <span className="max-w-[16rem] text-start text-2xs text-destructive" role="alert" data-testid="permission-set-cell-refused">
           {c('adj.save.refusedAt', { reason: refused })}
         </span>
       )}
@@ -272,9 +272,9 @@ export function CompareWithAppDialog({
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-xs text-muted-foreground">
                 <tr>
-                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.cell')}</th>
-                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.now')}</th>
-                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.app')}</th>
+                  <th className="px-3 py-1.5 text-start font-normal">{c('adj.compare.cell')}</th>
+                  <th className="px-3 py-1.5 text-start font-normal">{c('adj.compare.now')}</th>
+                  <th className="px-3 py-1.5 text-start font-normal">{c('adj.compare.app')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -404,7 +404,7 @@ function ChangeLine({ change, widened }: { change: AdjustmentChange; widened: bo
         from: words.value(change.kind, change.cell, change.from),
         to: words.value(change.kind, change.cell, change.to),
       })}
-      {widened && <span className="ml-1.5 text-destructive">{c('adj.save.widened')}</span>}
+      {widened && <span className="ms-1.5 [unicode-bidi:isolate] text-destructive">{c('adj.save.widened')}</span>}
     </li>
   );
 }
@@ -722,7 +722,7 @@ export function AdjustmentLogTab({
         const note = personsNote(event.message, setName);
         return (
           <li key={event.seq} className="rounded-md border px-3 py-2 text-sm" data-testid="permission-set-log-entry" data-op={event.op}>
-            <span className="mr-2 tabular-nums text-muted-foreground">{logTime(event.ts)}</span>
+            <span className="me-2 [unicode-bidi:isolate] tabular-nums text-muted-foreground">{logTime(event.ts)}</span>
             {restoredAll ? (
               c('adj.history.restoredAll', { who: who(event.actor) })
             ) : !changes || changes.length === 0 ? (
@@ -734,20 +734,20 @@ export function AdjustmentLogTab({
                 {changes.map((change, i) => (
                   <React.Fragment key={cellKey(change.kind, change.target, change.cell)}>
                     {i > 0 && c('adj.listSep')}
-                    <span className={cn(change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
+                    <span className={cn('[unicode-bidi:isolate]', change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
                       {c(change.toApp ? 'adj.history.toApp' : change.fromUnknown ? 'adj.history.set' : 'adj.history.change', {
                         what: words.what(change.kind, change.target, change.cell),
                         from: words.value(change.kind, change.cell, change.from),
                         to: words.value(change.kind, change.cell, change.to),
                       })}
-                      {change.widened && <b className="ml-1 text-destructive">{c('adj.history.widened')}</b>}
+                      {change.widened && <b className="ms-1 [unicode-bidi:isolate] text-destructive">{c('adj.history.widened')}</b>}
                     </span>
                   </React.Fragment>
                 ))}
                 {c('adj.history.end')}
               </>
             )}
-            {note && <span className="ml-1 text-muted-foreground">{c('adj.history.note', { note })}</span>}
+            {note && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">{c('adj.history.note', { note })}</span>}
           </li>
         );
       })}

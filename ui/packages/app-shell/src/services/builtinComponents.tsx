@@ -35,7 +35,7 @@ import {
 // the console's eager path (its data source), so this adds no eager chunk.
 import { dropServedPicklistOptions } from '@object-ui/data-objectstack';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/browser-safe';
-import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
+import { WORKBENCH_HOME_COMPONENT_REF, WORKBENCH_PEOPLE_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
 
 /* -------------------------------------------------------------------------- */
@@ -411,6 +411,17 @@ registerAppComponent({
   label: 'Workbench Home',
   source: '@object-ui/app-shell',
   component: WorkbenchHomePage,
+});
+
+/** The people directory the workbench's People menu entry mounts (objectstack#39880). */
+const WorkbenchPeoplePage = lazyPage('people directory', () =>
+  import('../console/workbench/WorkbenchPeoplePage.js').then((m) => m.WorkbenchPeoplePage),
+);
+registerAppComponent({
+  ref: WORKBENCH_PEOPLE_COMPONENT_REF,
+  label: 'People',
+  source: '@object-ui/app-shell',
+  component: WorkbenchPeoplePage,
 });
 
 /* -------------------------------------------------------------------------- */

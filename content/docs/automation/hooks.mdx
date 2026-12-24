@@ -206,6 +206,29 @@ Decide in the hook body instead, which reads the request (`ctx.input`) and the r
 (`ctx.user`), or move the read event into a hook of its own and keep the condition on
 the write events.
 
+**Guard every optional step of the request with its own `has(...)`.** Every read sets
+`record.ast` and `record.ast.object`. Every other member of `record.ast` (`where`,
+`fields`, `limit` and the rest), `record.options` itself and anything nested in either
+is absent, not `null`, on a read that did not set it; a read made with no options has
+no `record.options` at all. Reading an absent member faults and rejects the read, and a
+`!= null` test reads it too, so it does not help. `has(...)` proves the last step it
+names and no step before it. `os validate`, `os build` and the publish gate refuse a
+condition that reads an optional step with no `has(...)` for it:
+
+```ts
+// Refused: `limit` is absent on a read that set no limit, and `!= null` reads it
+condition: P`record.ast.limit != null && record.ast.limit > 1000`
+// Refused: nothing proves `record.options` is there
+condition: P`has(record.options.limit) && record.options.limit > 1000`
+
+// Accepted: one `has(...)` for each optional step
+condition: P`has(record.ast.limit) && record.ast.limit > 1000`
+condition: P`has(record.options) && has(record.options.limit) && record.options.limit > 1000`
+```
+
+A guarded condition is `false` on a read that left the member out, so the hook is
+skipped there. To run it on those reads too, write `!has(record.ast.limit) || …`.
+
 ## Elevation — `runAs`
 
 A hook's `ctx.api` runs with the context of the write that **fired** it. That is usually what you want, and it is the one thing that makes a column both *guarded* and *maintained* impossible to express: author `editable: false` (or `readonly: true`) so nobody hand-writes the column, and the hook that computes it is refused by the very same check. The guard and the legitimate writer are the same door.
