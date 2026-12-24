@@ -17,7 +17,7 @@ import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { assembleFieldKeyedParts, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import { assembleFieldKeyedParts, defineOwnColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
 
 /**
@@ -636,13 +636,13 @@ export async function prepareImportRequest(
         }
     } else if (body?.mapping && typeof body.mapping === 'object') {
         for (const [k, v] of Object.entries(body.mapping)) {
-            if (typeof v === 'string') mapping[k] = v;
+            if (typeof v === 'string') defineOwnColumn(mapping, k, v);
         }
     }
     const applyMapping = (row: Record<string, any>): Record<string, any> => {
         if (Object.keys(mapping).length === 0) return row;
         const out: Record<string, any> = {};
-        for (const [k, val] of Object.entries(row)) out[mapping[k] ?? k] = val;
+        for (const [k, val] of Object.entries(row)) defineOwnColumn(out, Object.prototype.hasOwnProperty.call(mapping, k) ? (mapping[k] as string) : k, val);
         return out;
     };
 
