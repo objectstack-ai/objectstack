@@ -8,7 +8,7 @@
 feat(service-automation): a flow's notify step can send a notification once per key
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 A `notify` node takes an optional `dedupKey`, a text rendered on each run, such as `low-stock-{{ record.id }}`. The step sends one notification per key. A later run whose key renders the same text sends nothing on any channel, and neither does a run that overlaps the first. The skipped step succeeds, and its warning in the run history says it was skipped as a duplicate key. Without a `dedupKey` every run sends, as before.
 
