@@ -883,7 +883,11 @@ function GridFieldBody({
       // row, no predicate to judge.
       const uiReadonly = (c as { uiReadonly?: boolean }).uiReadonly === true;
       if (uiReadonly) return { readonly: true, required: !!c.required };
-      // Both locks judge a STORED line only. The server exempts an insert from
+      // A column this person may not write, marked in memory by `@object-ui/plugin-form`'s
+      // permission pass: locked on every row, a new one too, for the server
+      // refuses the whole save over it. `requiredWhen` is still judged.
+      const writeDenied = (c as { writeDenied?: boolean }).writeDenied === true;
+      // The two predicates below judge a STORED line only. The server exempts an insert from
       // `readonlyWhen`, which is what makes a TRUE predicate "set on create, then
       // fixed", and the record form does not judge it on a create either
       // (objectstack#45082). The hand lock's predicate is the same (#36806, S5):
@@ -895,12 +899,12 @@ function GridFieldBody({
         ? (c as { uiReadonlyWhen?: FieldRulePredicate }).uiReadonlyWhen
         : undefined;
       if (!readonlyWhen && !uiReadonlyWhen && !c.requiredWhen) {
-        return { readonly: false, required: !!c.required };
+        return { readonly: writeDenied, required: !!c.required };
       }
       const s = resolveFieldRuleState(
         { readonlyWhen, uiReadonlyWhen, requiredWhen: c.requiredWhen },
         ruleRecordOf(booleanColumns, row),
-        { required: !!c.required, readonly: false },
+        { required: !!c.required, readonly: writeDenied },
         undefined,
         contextRecord ? { parent: contextRecord } : undefined,
       );

@@ -1469,7 +1469,7 @@
       "title": "Grid-level conditional rules: row-scoped requiredWhen and parent-scoped readonlyWhen in the inline line-item grid",
       "since": "v16",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1510,7 +1510,7 @@
         {
           "clause": "parent-scoped readonlyWhen re-evaluates live against the header record: setting the header status to paid in the open edit form locks the three cells and setting it back unlocks them, with no save and no page reload",
           "oracle": "dom",
-          "verify": "after screenshots at each state of the unsaved header Status (steps[5]), assert the editability of all three cells. objectui e2e/live/grid-parent-rules.spec.ts pins Qty and Unit Price only (disabled at paid, enabled at draft, on the New Invoice dialog's first line); the Product cell carries the same readonlyWhen and no pin asserts it, so read it by hand",
+          "verify": "after screenshots at each state of the unsaved header Status (steps[5]), assert the editability of all three cells. objectui e2e/live/grid-parent-rules.spec.ts pins Qty and Unit Price only (disabled at paid, enabled at draft, on the stored line of INV-1002 in its edit form; a line added beside it stays enabled at paid, because readonlyWhen is not judged on a new line); the Product cell carries the same readonlyWhen and no pin asserts it, so read it by hand",
           "evidence": "lock/unlock screenshots"
         },
         {
@@ -1536,7 +1536,7 @@
       ],
       "automated": {
         "kind": "e2e",
-        "ref": "objectui: e2e/live/grid-conditional-rules.spec.ts (acceptance[0]'s inline-flag half ONLY — on the New Invoice dialog's first line, Description carries no required flag at Qty 2, is flagged at Qty 100 and clears once filled; the spec adds no second row and never saves, so neither the unflagged sibling row nor the blocked save is pinned), e2e/live/grid-parent-rules.spec.ts (acceptance[2] for Qty and Unit Price ONLY — on the New Invoice dialog's first line, with Qty filled, both inputs are enabled at status draft, disabled at paid with the typed quantity kept, and enabled again at draft; it never asserts the Product cell, which declares the same parent-scoped readonlyWhen). No pin covers acceptance[1], acceptance[3] or acceptance[4]. Both are Playwright live specs: they score only in a run that executes them against a booted stack and console, and even green they score only the halves named here. The file-upload spec dropped at revision 8 is not a pin of this item (history, revision 8); its stale-spec repair stays on objectstack-ai/objectui#13104 for the items it serves"
+        "ref": "objectui: e2e/live/grid-conditional-rules.spec.ts (acceptance[0]'s inline-flag half ONLY — on the New Invoice dialog's first line, Description carries no required flag at Qty 2, is flagged at Qty 100 and clears once filled; the spec adds no second row and never saves, so neither the unflagged sibling row nor the blocked save is pinned), e2e/live/grid-parent-rules.spec.ts (acceptance[2] for Qty and Unit Price ONLY — on the stored line of INV-1002 in its edit form, with Qty retyped, both inputs are enabled at status draft, disabled at paid with the typed quantity kept, and enabled again at draft; a line added beside it stays enabled at paid; it saves nothing, and it never asserts the Product cell, which declares the same parent-scoped readonlyWhen). No pin covers acceptance[1], acceptance[3] or acceptance[4]. Both are Playwright live specs: they score only in a run that executes them against a booted stack and console, and even green they score only the halves named here. The file-upload spec dropped at revision 8 is not a pin of this item (history, revision 8); its stale-spec repair stays on objectstack-ai/objectui#13104 for the items it serves"
       },
       "source": [
         "examples/app-showcase/src/data/objects/invoice.object.ts (row/parent-scoped rules on the line object; ADR-0036 / #1581)",
@@ -1610,7 +1610,8 @@
           "change": "fixtures.requires[1], steps[2], steps[5] and acceptance[2] (clause and verify) corrected. From QA run #27438 (W3-C2b, at c4c515ad; wave anchor #27377, wave-3 accuracy slice S1). A line's amount is server-computed: the stored field's expression runs on every insert and update, so a line staged over the data API with no amount stores quantity × unit_price (the run measured 29.99), and the old 'computed in the client and stored as sent' note was wrong. A stored-paid invoice has Edit disabled (userActions.edit.disabledWhen), so 'flip to paid and save, then flip back' cannot be driven: the lock and unlock are now driven on the unsaved header Status in the open edit form. Read at base a0f865491d: invoice.object.ts (the amount expression and its comment, userActions). The clauses' contracts are unchanged, and clause 2 now also rules out a save between the states",
           "ref": "#27438"
         },
-        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
+        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" },
+        { "revision": 13, "date": "2026-12-24", "change": "acceptance[2].verify and automated.ref: grid-parent-rules.spec.ts now drives the stored line of INV-1002 in its edit form and a line added beside it, no longer the New Invoice dialog's first line. A line grid judges readonlyWhen on a stored line only, as the server does. The clauses are unchanged", "ref": "#45082" }
       ]
     },
     {

@@ -88,6 +88,18 @@ describe('a line grid judges `readonlyWhen` on a stored line only (objectstack#4
     expect([0, 1, 2].map((i) => screen.queryByTestId(`line-items-invalid-${i}-unit`) !== null)).toEqual([true, true, false]);
   });
 
+  it('a column the person may not write is locked on both, and its `requiredWhen` is still judged', () => {
+    // What `applyColumnPermissions` (`@object-ui/plugin-form`) makes of a refused column.
+    mount([{ id: 'l1', unit: '', quantity: 2 }, { unit: '', quantity: 2 }, { unit: '', quantity: 3 }], {
+      required: false,
+      requiredWhen: 'record.quantity == 2',
+      readonlyWhen: 'true',
+      writeDenied: true,
+    });
+    expect(locked()).toEqual([true, true, true]);
+    expect([0, 1, 2].map((i) => screen.queryByTestId(`line-items-invalid-${i}-unit`) !== null)).toEqual([true, true, false]);
+  });
+
   it('CONTROL: `uiReadonly: true` locks a new line too', () => {
     mount([{ unit: '', quantity: 2 }], { uiReadonly: true });
     expect(locked()).toEqual([true]);
