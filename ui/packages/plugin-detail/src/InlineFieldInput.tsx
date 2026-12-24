@@ -218,10 +218,11 @@ export const INLINE_ROW_LINE_CLASS = 'flex min-h-10 items-center [&>*]:min-w-0 [
  * The id of a part of a field's row (its label, its refusal text) that the
  * row's input names by IDREF. `prefix` is the host's `useId`: two hosts of one
  * page may draw the same field. An IDREF attribute is a space-separated list,
- * so the name carries no space.
+ * so the name carries no space. A row whose entry names no field still renders,
+ * as a placeholder without an input.
  */
-export function fieldRowPartId(prefix: string, fieldName: string, part: 'label' | 'refusal'): string {
-  return `${prefix}${fieldName.replace(/\s+/g, '_')}-${part}`;
+export function fieldRowPartId(prefix: string, fieldName: string | undefined, part: 'label' | 'refusal'): string {
+  return `${prefix}${(fieldName ?? '').replace(/\s+/g, '_')}-${part}`;
 }
 
 export interface InlineFieldInputProps {
