@@ -616,11 +616,14 @@ export function PackageDetailSheet({
   open,
   onOpenChange,
   onChanged,
+  uninstallInList = false,
 }: {
   pkg: InstalledPackageRow | null;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onChanged: () => void;
+  /** The list behind this sheet draws Uninstall on the package's own line. */
+  uninstallInList?: boolean;
 }) {
   const locale = useMetadataLocale();
   const { packageName, packageDescription } = useObjectLabel();
@@ -679,6 +682,18 @@ export function PackageDetailSheet({
   // an action this caller may not run, so the sheet says why none is drawn.
   const offers = packageLifecycleOffers(pkg, canManage);
   const allowed = packageLifecycleOffers(pkg, true);
+  // objectstack#44751 — a marketplace install's read-only reason. A module is
+  // called a module, as its Type row does; the only read-only row the server
+  // serves `disableable` is one. "Uninstall it from the list" is said only
+  // where the list offers it and this caller holds what its door requires.
+  const marketplaceReasonKey =
+    disableable && canManage
+      ? 'engine.packages.detail.marketplaceModuleReadOnlyDisableable'
+      : pkg.manifest.type === 'module'
+        ? 'engine.packages.detail.marketplaceModuleReadOnly'
+        : uninstallInList && canManage
+          ? 'engine.packages.detail.marketplaceReadOnlyUninstallable'
+          : 'engine.packages.detail.marketplaceReadOnly';
   const withheld = !canManage && (allowed.disable || allowed.enable || allowed.delete);
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
@@ -829,7 +844,7 @@ export function PackageDetailSheet({
                   the row's served `source`, never by `scope`: its reader has
                   no source code to change. */}
               {pkg.source === 'marketplace'
-                ? t(disableable && canManage ? 'engine.packages.detail.marketplaceReadOnlyDisableable' : 'engine.packages.detail.marketplaceReadOnly', locale)
+                ? t(marketplaceReasonKey, locale)
                 : pkg.source === 'code' && pkg.manifest.scope === 'project'
                 ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
                 : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
@@ -1208,6 +1223,13 @@ export function PackagesPage() {
       })
       .filter((g): g is InstalledAppGroup & { matchedModules: boolean } => g !== null);
   }, [rows, query, sourceFilter.value, rowName]);
+  // objectstack#44751 — whether the open package's own line offers Uninstall:
+  // a line of its own (a folded module has no actions) with an entry of this
+  // runtime's install list, to the reader the row actions are drawn for.
+  const selectedUninstallable =
+    showMarketplaceActions &&
+    marketplaceList === 'local' &&
+    groupInstalledApps(rows).some((g) => g.row.id === selected?.manifest.id && rowActionEntry(g.row) !== null);
   const [expandedApps, setExpandedApps] = React.useState<ReadonlySet<string>>(() => new Set());
   const moduleIdBase = React.useId();
   const toggleApp = (id: string) =>
@@ -1641,6 +1663,7 @@ export function PackagesPage() {
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onChanged={() => void load()}
+        uninstallInList={selectedUninstallable}
       />
     </ConsoleColumnPage>
   );

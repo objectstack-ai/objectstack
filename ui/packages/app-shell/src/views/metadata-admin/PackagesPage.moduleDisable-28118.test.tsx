@@ -166,7 +166,7 @@ describe('PackageDetailSheet — a module row with the served verdict (objectsta
   });
 
   it.each([
-    ['a scope-less module (installed from the marketplace)', moduleRow(), 'marketplaceReadOnlyDisableable'],
+    ['a scope-less module (installed from the marketplace)', moduleRow(), 'marketplaceModuleReadOnlyDisableable'],
     ['a project-scoped module (booted from code)', moduleRow({ scope: 'project', source: 'code' }), 'codeReadOnlyDisableable'],
   ])('(2) %s states that it is read-only and can be disabled', async (_name, pkg, key) => {
     await renderSheet(pkg);
@@ -193,7 +193,7 @@ describe('PackageDetailSheet — a read-only row without the verdict (objectstac
     await renderSheet(pkg);
     expect(screen.queryByRole('button', { name: label('disable') })).toBeNull();
     expect(screen.queryByRole('button', { name: label('enable') })).toBeNull();
-    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('marketplaceReadOnly'));
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('marketplaceModuleReadOnly'));
   });
 
   it('(5) the verdict decides, not manifest.type: a non-module row served disableable offers Disable', async () => {

@@ -15,7 +15,8 @@
  *   (d) the delete action is named for the package;
  *   (e) objectstack#44751 — the reason follows the row's served `source`: a
  *       marketplace install is told where it is updated and customized, never
- *       to change source code, and only a caller who can disable reads so.
+ *       to change source code, and only a caller who can disable reads so,
+ *       as only one who can uninstall it from the list is told to.
  */
 
 import * as React from 'react';
@@ -42,14 +43,14 @@ const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 
 function row(
   writable: boolean,
-  extra: { scope?: 'system' | 'cloud' | 'project'; enabled?: boolean } = {},
+  extra: { scope?: 'system' | 'cloud' | 'project'; enabled?: boolean; type?: string } = {},
 ): InstalledPackageRow {
   return {
     manifest: {
       id: 'com.acme.crm',
       name: 'Acme CRM',
       version: '1.0.0',
-      type: 'app',
+      type: extra.type ?? 'app',
       ...(extra.scope ? { scope: extra.scope } : {}),
     },
     enabled: extra.enabled ?? true,
@@ -91,11 +92,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderSheet(pkg: InstalledPackageRow, language: 'en' | 'zh' = 'en') {
+async function renderSheet(pkg: InstalledPackageRow, language: 'en' | 'zh' = 'en', uninstallInList = false) {
   render(
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
       <MemoryRouter>
-        <PackageDetailSheet pkg={pkg} open onOpenChange={() => {}} onChanged={() => {}} />
+        <PackageDetailSheet pkg={pkg} open onOpenChange={() => {}} onChanged={() => {}} uninstallInList={uninstallInList} />
       </MemoryRouter>
     </I18nProvider>,
   );
@@ -135,16 +136,19 @@ describe('PackageDetailSheet — the reason follows where the package came from 
     disableable: boolean,
     canManage: boolean,
     language: 'en' | 'zh',
+    uninstallInList = false,
   ) => {
     access.canManage = canManage;
-    // The same `project` scope on both sides: only `source` differs.
-    await renderSheet({ ...row(false, { scope: 'project' }), source, disableable }, language);
+    // The same `project` scope on both sides: only `source` differs. Only a
+    // module is served `disableable` on a read-only row.
+    const type = disableable ? 'module' : 'app';
+    await renderSheet({ ...row(false, { scope: 'project', type }), source, disableable }, language, uninstallInList);
     return screen.getByTestId('pkg-detail-readonly-reason').textContent;
   };
 
   it.each([
-    ['marketplace', true, true, 'marketplaceReadOnlyDisableable', 'scope.readOnly'],
-    ['marketplace', true, false, 'marketplaceReadOnly', 'scope.readOnly'],
+    ['marketplace', true, true, 'marketplaceModuleReadOnlyDisableable', 'scope.readOnly'],
+    ['marketplace', true, false, 'marketplaceModuleReadOnly', 'scope.readOnly'],
     ['marketplace', false, true, 'marketplaceReadOnly', 'scope.readOnly'],
     ['code', true, true, 'codeReadOnlyDisableable', 'scope.project'],
     ['code', true, false, 'codeReadOnly', 'scope.project'],
@@ -154,6 +158,16 @@ describe('PackageDetailSheet — the reason follows where the package came from 
     for (const language of ['en', 'zh'] as const) {
       expect(await reasonOf(source, disableable, canManage, language)).toBe(t(`engine.packages.detail.${key}`, language));
       expect(screen.getByTestId('pkg-scope').textContent).toBe(t(`engine.packages.${scope}`, language));
+      cleanup();
+    }
+  });
+
+  it.each([
+    ['may', true, 'marketplaceReadOnlyUninstallable'],
+    ['may not', false, 'marketplaceReadOnly'],
+  ] as const)('(e) an app the list offers Uninstall on, to a caller who %s manage packages', async (_name, canManage, key) => {
+    for (const language of ['en', 'zh'] as const) {
+      expect(await reasonOf('marketplace', false, canManage, language, true)).toBe(t(`engine.packages.detail.${key}`, language));
       cleanup();
     }
   });

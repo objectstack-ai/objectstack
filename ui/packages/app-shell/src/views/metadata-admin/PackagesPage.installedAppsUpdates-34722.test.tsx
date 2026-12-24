@@ -977,3 +977,19 @@ describe('Setup → Packages on one package’s row: `?package=ID` (objectstack#
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
+
+describe('Setup → Installed Apps: the detail names Uninstall only where the list offers it (objectstack#44751)', () => {
+  it.each([
+    ['an app with Uninstall on its row', HOTCRM_ID, LEDGER, true, 'marketplaceReadOnlyUninstallable'],
+    ['an app this runtime holds no install entry for', HOTCRM_ID, [], false, 'marketplaceReadOnly'],
+    ['a module folded under its app', MODULE_IDS[0], LEDGER, false, 'marketplaceModuleReadOnlyDisableable'],
+  ] as const)('%s', async (_name, id, installs, uninstall, key) => {
+    await serve({ packages: [HOTCRM, ...MODULES], installs: [...installs] });
+    renderAt(SETUP_URL);
+    await settled();
+    fireEvent.click(screen.getByTestId(`pkg-modules-toggle-${HOTCRM_ID}`));
+    expect(screen.queryByTestId(`pkg-row-uninstall-${id}`) !== null).toBe(uninstall);
+    fireEvent.click(screen.getByTestId(`pkg-row-${id}`));
+    expect(await screen.findByTestId('pkg-detail-readonly-reason')).toHaveTextContent(row(`engine.packages.detail.${key}`));
+  });
+});
