@@ -112,7 +112,13 @@ async function serve(...artifacts: unknown[]) {
     kernel.use({
         name: 'com.acme.services', version: '1.0.0',
         init: async (ctx: PluginContext) => {
-            ctx.registerService('objectql', { registry, executeAction: async () => undefined });
+            ctx.registerService('objectql', {
+                registry, executeAction: async () => undefined,
+                // [#43185] The signed-in caller is a member of an organization, as who starts a flow by name is.
+                find: async (object: string, query: any) => (object === 'sys_member' && query?.where?.user_id
+                    ? [{ id: 'm_1', user_id: query.where.user_id, organization_id: 'org_1', role: 'member' }]
+                    : []),
+            });
             ctx.registerService('protocol', {
                 resolveCallerPackageAddress: () => ({ kind: 'package', packageId: OTHER }),
                 getMetaItemForExecution: async () => ({ item: TOOL }),
