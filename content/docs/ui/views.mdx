@@ -71,9 +71,12 @@ of them has no `data`. `os validate`, `os build` and `os lint` warn about it
 (`view-container-unbound`), and the server log names the entry. Write the
 container's `object`, or split it into one container per object.
 
-The name has to be a real object, however the container says it. One that neither
-the stack nor the platform defines is an error at the same three commands
-(`object-reference-unknown`). The usual cause is a missing namespace prefix.
+A name written as `object` (1), or read from the `listViews` (4), has to be a real
+object. One that neither the stack nor the platform defines is an error at the same
+three commands and at `os verify` (`object-reference-unknown`). The usual cause is a
+missing namespace prefix. An unknown name that starts with a platform prefix, such as
+`sys_`, is a warning (`object-reference-unregistered-platform`), because a package the
+stack does not know can provide it.
 
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All

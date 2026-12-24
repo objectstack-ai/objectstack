@@ -121,6 +121,14 @@ const namesStack = (): Record<string, unknown> => ({
   views: [OBJECT, 'sys_approval_request', 'order_line'].map((object) => ({ listViews: { mine: reads(object) } })),
 });
 
+/** Top-level `views` beside a package body whose container reads a misspelt name, which only that package's own rule run sees. */
+const packageBodyStack = (): Record<string, unknown> => ({
+  views: [container(OBJECT, undefined)],
+  packages: [
+    { manifest: { ...(stack(undefined).manifest as object), objects: [orderLineObject(OBJECT)], views: [{ listViews: { mine: reads('order_line') } }] } },
+  ],
+});
+
 /**
  * A `packages[]` stack (ADR-0130 D4): the load path registers each body under
  * its own id and never the top level. The divergent container sits in the
@@ -191,6 +199,7 @@ beforeAll(() => {
   make('anonymous', stack(undefined));
   make('unbound', unboundStack());
   make('names', namesStack());
+  make('package-body', packageBodyStack());
 });
 
 afterAll(() => {
@@ -285,5 +294,12 @@ describe('#20393 — os build refuses what the boot registrar refuses, in its wo
     const { issues } = JSON.parse(run.stdout) as { issues: Array<{ rule: string; path: string }> };
     expect(issues.map(({ rule, path }) => [rule, path])).toEqual([['object-reference-unknown', 'views[2].object']]);
     expect(existsSync(join(dirs.names, ARTIFACT))).toBe(false);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('the same name in a package body fails the build beside top-level `views`, and emits no artifact', async () => {
+    const run = await runCli(['build', '--json'], dirs['package-body']);
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain('"object-reference-unknown"');
+    expect(existsSync(join(dirs['package-body'], ARTIFACT))).toBe(false);
   }, SPAWN_TIMEOUT_MS);
 });

@@ -752,8 +752,9 @@ export default class Compile extends Command {
       //     back in from `packages[]`, in `resolveArtifactPackageOrder`'s
       //     dependency order. It changes what the rules JUDGE and nothing this
       //     command EMITS: the artifact is written from `lowering.lowered` /
-      //     `result.data`, which this does not touch, and a stack that still
-      //     carries its collections is returned by identity.
+      //     `result.data`, which this does not touch. A stack that still
+      //     carries its collections keeps them; only a view container bound
+      //     through its `listViews` gets its object stated.
       //
       //     The per-package run below needs no such fold — it already reads
       //     `packages[]`. The union run is the only one of the two that can see

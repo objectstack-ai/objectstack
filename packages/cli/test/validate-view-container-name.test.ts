@@ -137,6 +137,19 @@ function namesStack(): Record<string, unknown> {
 }
 
 /**
+ * Top-level `views` beside a package body whose container reads a misspelt
+ * name: the rules' run over the whole stack sees the top-level views alone, so
+ * the run over that package is the one that can say it.
+ */
+function packageBodyStack(): Record<string, unknown> {
+  const { manifest, objects } = stack(undefined);
+  return {
+    views: [{ object: OBJECT, list: reads(OBJECT) }],
+    packages: [{ manifest: { ...(manifest as object), objects, views: [{ listViews: { mine: reads('order_line') } }] } }],
+  };
+}
+
+/**
  * What the boot registrar throws for this stack, driven the way `AppPlugin`
  * drives it: `{ ...manifest, ...stack }` into `registerApp`.
  */
@@ -167,6 +180,7 @@ beforeAll(() => {
   make('anonymous', stack(undefined));
   make('listViews', listViewsStack());
   make('names', namesStack());
+  make('packageBody', packageBodyStack());
 });
 
 afterAll(() => {
@@ -244,5 +258,12 @@ describe('#20331 — os validate refuses what the boot registrar refuses, in its
     expect(payload.errors.map((e: any) => [e.rule, e.path])).toEqual([['object-reference-unknown', 'views[2].object']]);
     expect(payload.errors[0].hint).toContain(OBJECT);
     expect(JSON.stringify(payload.warnings)).not.toContain('views[');
+  }, SPAWN_TIMEOUT_MS);
+
+  it('the same name in a package body is refused beside top-level `views`, under that package', async () => {
+    const run = await runCli(['validate', '--json'], dirs.packageBody);
+    const payload = payloadOf(run, 'packageBody --json');
+    expect(run.code).toBe(1);
+    expect(payload.errors.map((e: any) => [e.package, e.rule, e.path])).toEqual([[ID, 'object-reference-unknown', 'views[0].object']]);
   }, SPAWN_TIMEOUT_MS);
 });

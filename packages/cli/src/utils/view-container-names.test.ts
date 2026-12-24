@@ -182,4 +182,14 @@ describe('authoringRuleUnionStack — a container bound through its `listViews` 
       { severity: 'error', rule: 'object-reference-unknown', path: 'views[2].object' },
     ]);
   });
+
+  it('`os lint` refuses that name in a package body beside top-level `views`, once, as it refuses a written `object`', () => {
+    const refused = (container: Record<string, unknown>) => lintConfig({
+      views: [{ object: 'vcn_order', list: reads('vcn_order') }],
+      packages: [{ manifest: { ...manifest(ID), namespace: 'vcn', objects: [{ name: 'vcn_order', fields: { name: { type: 'text' } } }], views: [container] } }],
+    }).filter(({ rule }) => rule === 'object-reference-unknown').map(({ severity, path }) => ({ severity, path }));
+    const mine = { listViews: { mine: { ...reads('order'), label: 'Mine' } } };
+    expect(refused(mine)).toEqual([{ severity: 'error', path: 'views[0].object' }]);
+    expect(refused({ object: 'order', ...mine })).toEqual(refused(mine));
+  });
 });

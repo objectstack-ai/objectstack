@@ -797,8 +797,8 @@ export default class Validate extends Command {
       //    Rule INPUT only, exactly as in `compile.ts`: this command emits no
       //    artifact at all, and the folded stack reaches neither the metadata
       //    stats below nor the `--json` payload. A stack that still carries
-      //    its collections is returned by identity, so every single-package
-      //    project is unaffected by construction.
+      //    its collections keeps them; only a view container bound through its
+      //    `listViews` gets its object stated.
       //
       //    [#20113] The SDUI manifest is resolved ONCE, and both rule runs below
       //    are handed the same answer. Its pages are counted over EVERY stack

@@ -624,9 +624,9 @@ export function entryConventionIssues(stack: any): LintIssue[] {
  * `stack-collections.ts` is the ONE place this package resolves a
  * package-owned collection, and its rule is present-wins: a key the top level
  * already carries wins, because in today's additive shape that array already
- * IS the union. A stack that carries its collections comes back BY IDENTITY,
- * so every single-package project lints byte-identically to before. A second
- * fold written here could not have that property without re-deriving it, and
+ * IS the union. A stack that carries its collections keeps them, and only a view
+ * container bound through its `listViews` gets its object stated. A second
+ * fold written here would have to re-derive that rule, and
  * two folds that disagree is a worse defect than the one being removed.
  *
  * ## What this does NOT decide
@@ -824,9 +824,9 @@ export function lintConfig(config: any, opts: LintConfigOptions = {}): LintIssue
   // table reported nothing and `os lint` returned no finding of any severity
   // for a project `os build` refuses. `authoringRuleUnionStack` is the one
   // helper `compile.ts` calls for its union run — the same fold, not a second
-  // one — and it fills only the collections the top level does not carry, so
-  // a stack that still carries them comes back BY IDENTITY and every
-  // single-package project lints exactly as before.
+  // one — and it fills only the collections the top level does not carry. In a
+  // stack that still carries them it only states the object of a view container
+  // bound through its `listViews`.
   //
   // ⭐ #17069 scoped its fold to THIS CALL, as `compile.ts` scopes its own, and
   // named the two things it deliberately left reading the caller's own stack:
@@ -1241,7 +1241,8 @@ export default class Lint extends Command {
       // `packages[]` and keeps `i18n` at the top level, so the top level alone
       // had no key to expect and every `i18n/missing-*` went silent. The union
       // keeps `i18n` and folds the rest back in; a stack that already carries
-      // its collections comes back by identity.
+      // its collections keeps them, and only a view container bound through its
+      // `listViews` gets its object stated.
       let hiddenPlatform = 0;
       let untranslated: UntranslatedSummary = { locales: [], missing: 0 };
       if (!flags['skip-i18n']) {

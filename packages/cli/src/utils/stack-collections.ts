@@ -401,8 +401,11 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
  *
  * Every other container is passed as written, and a stack with none of these is
  * returned by identity.
+ *
+ * Exported for the per-package run (`runPerPackageAuthoringRules`), which hands
+ * the rules one package body at a time and never passes through the fold.
  */
-function stateViewContainerObjects<T extends Bag>(stack: T): T {
+export function stateViewContainerObjects<T extends Bag>(stack: T): T {
   if (!Array.isArray(stack.views)) return stack;
   let stated = false;
   const views = stack.views.map((entry: unknown) => {
