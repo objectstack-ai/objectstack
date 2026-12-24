@@ -203,8 +203,8 @@ async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
 }
 
 /** The REST import's answer: status, `error.code`, `error.message` and whether a definition came back. */
-async function importOverRest(h: Harness, token: string, remote: string, name: string) {
-  const res = await h.stack.apiAs(token, 'POST', importPath(remote), { name });
+async function importOverRest(h: Harness, token: string, remote: string, name: string, opts: Record<string, unknown> = {}) {
+  const res = await h.stack.apiAs(token, 'POST', importPath(remote), { name, ...opts });
   const json: any = await res.json().catch(() => ({}));
   return { status: res.status, code: json?.error?.code, message: String(json?.error?.message ?? ''), data: json?.data, json };
 }

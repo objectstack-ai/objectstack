@@ -98,6 +98,11 @@ import {
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
+import {
+    EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
+    findExternalObjectScopeGaps,
+    judgesExternalObjectScope,
+} from './external-object-scope-gaps.js';
 import { hierarchyScopeUserMessage } from './runtime-authoring-gate.user-text.js';
 
 /**
@@ -1495,13 +1500,17 @@ export function evaluateRuntimeAuthoringGate(args: {
      * [#21476] The tenancy posture IN FORCE — what the `tenancy` service reports
      * (`anonymousFormIntakePosture`), the value the anonymous form doors and the
      * engine read. Absent ⇒ no tenancy service, so no wall to judge against.
+     * [ADR-0015 §10] It also arms the refusal of an external object that states
+     * no organization scope ({@link findExternalObjectScopeGaps}), because the
+     * boot refusal that rule answers for reads the same service.
      *
      * ⛔ Deliberately NOT {@link orgWallEnforced}, and the two are not to be
      * merged. That input is the REQUESTED posture (#6155 Q3=A names
      * `postureEnforcesWall(resolveTenancyPosture())` verbatim), read fail-closed,
-     * and it arms a refusal. This one feeds an advisory that must agree with
-     * what the doors do, and the doors read the posture in force: on a degraded
-     * walled deployment the two differ, and each is the input its rule names.
+     * and it arms the #6285 refusal. This one feeds the two rules that must
+     * agree with a reader of the posture in force (the form doors, the boot): on
+     * a degraded walled deployment the two differ, and each is the input its
+     * rule names.
      */
     tenancyPostureInForce?: TenancyPosture;
     /**
@@ -1740,18 +1749,19 @@ export function evaluateRuntimeAuthoringGate(args: {
         )
         : undefined;
 
+    // [#33378] An object write is judged with its own package's extension
+    // of it folded on (published, or this batch's draft), as the build
+    // judges it; the stored body is the body as written.
+    const judgedBody = objectBodyAsJudged(
+        args.type,
+        args.name,
+        args.body,
+        args.ownObjectExtensionFields,
+        args.pending?.objectExtensions,
+    );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,
-        // [#33378] An object write is judged with its own package's extension
-        // of it folded on (published, or this batch's draft), as the build
-        // judges it; the stored body is the body as written.
-        item: objectBodyAsJudged(
-            args.type,
-            args.name,
-            args.body,
-            args.ownObjectExtensionFields,
-            args.pending?.objectExtensions,
-        ),
+        item: judgedBody,
         ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
         // [#10377] Live universe + this batch's own pending drafts, folded per
         // collection. Uniform across all five on purpose: the closure ruling
@@ -1879,11 +1889,22 @@ export function evaluateRuntimeAuthoringGate(args: {
     // [#29025] The engine's registration refusal of an undeclared cycle, asked
     // of the same judge so the publish and the registration cannot disagree.
     const flowCycleGaps = findFlowCycleGaps({ type: args.type, name: args.name, body: args.body });
+    // [ADR-0015 §10] The gate-local refusal of an external object that states no
+    // organization scope on a walled deployment, which the next boot refuses.
+    const externalScopeGaps = findExternalObjectScopeGaps({
+        type: args.type,
+        name: args.name,
+        body: judgedBody,
+        ...(args.tenancyPostureInForce !== undefined
+            ? { tenancyPostureInForce: args.tenancyPostureInForce }
+            : {}),
+    });
     const localIssues = [
         ...flowCycleGaps,
         ...scheduleOrgGaps,
         ...packagedRuleCopyGaps,
         ...hierarchyScopeGaps,
+        ...externalScopeGaps,
         ...(pageSourceFindings ?? []).filter((f) => f.severity === 'error').map(toIssue),
     ];
     const advisoryFindings = [
@@ -1950,6 +1971,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : []),
         ...(pageSourceFindings !== null ? [HTML_PAGE_SOURCE_COMPILE, PAGE_REQUIRES_DISAGREES_WITH_SOURCE] : []),
         ...(args.type === 'object' && args.packagedRuleCopyRefusal !== undefined ? [VALIDATION_RULE_COPY_CHANGED] : []),
+        ...(judgesExternalObjectScope(args.type, args.tenancyPostureInForce)
+            ? [EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]
+            : []),
     ];
 
     if (unlintedWritesAllowed()) {

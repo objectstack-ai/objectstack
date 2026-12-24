@@ -30,7 +30,9 @@
  *    carry a `force` or a face of their own into the save;
  *  - the save door is resolved when the import runs, not at `init()` — a
  *    protocol registered after this plugin still receives the save;
- *  - a save the door refuses refuses the import with the door's own error;
+ *  - a save the door refuses refuses the import with the door's own error, and
+ *    an authoring refusal's findings are said in the message, the one part of
+ *    it the import's own doors answer;
  *  - with no save door at all, the import is refused before any remote
  *    introspection and nothing is saved.
  *
@@ -162,6 +164,29 @@ describe('importObject saves through the metadata door (#21788)', () => {
     expect(outcome).toBe(refusal);
     expect(outcome).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
     expect(h.register).not.toHaveBeenCalled();
+  });
+
+  it('adds the refusing findings\' own sentences to an authoring refusal, whose message is only a headline', async () => {
+    const h = harness();
+    const finding = { rule: 'some-rule', where: 'object "ext_cust"', path: 'tenancy' };
+    const issues = [
+      { ...finding, severity: 'error', message: 'It states no scope.', hint: 'Declare one of three.' },
+      { ...finding, severity: 'warning', message: 'An advisory.', hint: 'Not a refusal.' },
+    ];
+    const refusal = Object.assign(new Error('object/ext_cust failed author-time validation: 1 issue'), {
+      code: 'INVALID_METADATA', status: 422, issues,
+    });
+    h.services.set('protocol', { saveMetaItem: vi.fn(async () => { throw refusal; }) });
+
+    const outcome = await (await federation(h))
+      .importObject('warehouse', 'customers', { name: 'ext_cust' })
+      .catch((e: unknown) => e);
+
+    expect(outcome).toMatchObject({ code: 'INVALID_METADATA', status: 422, issues, cause: refusal });
+    const { message } = outcome as Error;
+    expect(message.startsWith(refusal.message)).toBe(true);
+    expect(message).toContain('It states no scope. Declare one of three.');
+    expect(message).not.toContain('An advisory.');
   });
 
   it('with no save door, refuses before any remote introspection and saves nothing', async () => {
