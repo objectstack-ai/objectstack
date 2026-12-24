@@ -78,6 +78,9 @@ export type { HookHandler, HookEntry, OperationContext, EngineMiddleware } from 
 // The platform's own system api over a hook's api: the context elevated, with
 // no app-automation provenance. Read by plugin-audit's ledger writer.
 export { platformSystemApi } from './platform-system-api.js';
+// The unit of work a write rides, for rows written together just before it commits.
+export { openUnitOfWrite } from './unit-detach.js';
+export type { OpenUnit } from './unit-detach.js';
 
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()
 // fails (framework#3741). Embedders that boot the engine themselves can catch

@@ -437,6 +437,10 @@ export { platformSystemApi } from './platform-system-api.js';
 // Whether a write runs inside a transaction a write beside it joins, or one it
 // cannot reach: read by the runtime's script-body doors.
 export { openTransactionKind } from './open-transaction.js';
+// The unit of work a write rides, for rows that must commit with it and may be
+// written together just before the commit: read by plugin-audit's writer.
+export { openUnitOfWrite } from './unit-detach.js';
+export type { OpenUnit } from './unit-detach.js';
 // A write the database may refuse, inside a transaction that goes on: read by
 // plugin-sharing's grant writer.
 export { runInSavepoint } from './open-transaction.js';

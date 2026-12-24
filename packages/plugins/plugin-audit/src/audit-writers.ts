@@ -21,6 +21,8 @@ import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platfo
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
+import { runCallerOf } from '@objectstack/core';
+import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
 import { keyMaterialColumnsOf, omitKeyMaterialFromCopy } from './key-material-copy.js';
 import { omitSideCopyFromCopy } from './side-copy-columns.js';
 // [#7230] ADR-0079's record display-name contract, imported rather than
@@ -1608,12 +1610,6 @@ export function auditFailureCauseSummary(err: unknown, detail: string): string {
 }
 
 /**
- * The two tables `persistAuditTrailRow` writes, in the order it writes them:
- * the ledger row that records who did it, then its `sys_activity` mirror.
- */
-type AuditTrailTable = 'sys_audit_log' | 'sys_activity';
-
-/**
  * [#21262] Which insert `persistAuditTrailRow` had in flight. It starts on the
  * ledger row and the writer advances it before the activity row, so after a
  * throw it names the table whose insert was REFUSED. The WRITER is the
@@ -1726,13 +1722,29 @@ export function installAuditWriters(
    * that arm ships, which would lose the audit trail of every such write). An
    * api the engine did not build has no context to derive from and keeps its
    * own `sudo()`.
+   *
+   * [#44245] Inside a unit of work the rows are HELD, and written with those of
+   * the unit's other writes just before it commits (`audit-unit-rows.ts`). A
+   * row lost there is reported from there, by the same reporter: this call has
+   * returned by then. With no unit to hold them, they are written here.
    */
   const persistAuditTrailRow = async (
-    api: any,
+    ctx: HookContext,
+    action: string,
     auditRow: Record<string, any>,
     activityRow: Record<string, any> | undefined,
     progress: AuditTrailWriteProgress,
   ): Promise<void> => {
+    const api: any = ctx.api;
+    const unit = auditUnitOf(engine, ctx.transaction);
+    const later = unit && platformSystemApi(api);
+    if (unit && later) {
+      // Whose rows may share an insert: every row is written elevated, so a
+      // roll-up's own system write shares the insert of the line that caused it.
+      const { session, provenance } = ctx;
+      const caller = JSON.stringify({ session: { ...session, isSystem: undefined }, provenance, runCaller: runCallerOf(session) });
+      return unitRows.hold(unit, caller, later, { object: ctx.object, action, auditRow, activityRow });
+    }
     const sys = platformSystemApi(api) ?? api.sudo();
     await sys.object('sys_audit_log').create(auditRow);
     if (activityRow) {
@@ -1844,6 +1856,9 @@ export function installAuditWriters(
       /* logging must never break the audited write */
     }
   };
+
+  // [#44245] The rows of the writes inside one unit of work.
+  const unitRows = createAuditUnitRows((entry, err, refusal) => reportAuditWriteFailure(entry.object, entry.action, err, refusal));
 
   // [#24235] The write locale, held per principal scope. Asking for it costs
   // the settings cascade (one `sys_platform_setting` and one `sys_setting`
@@ -3073,7 +3088,7 @@ export function installAuditWriters(
       // (Comment @mention notifications remain a platform behavior — they are
       //  handled by the dedicated sys_comment hook below, which judges each
       //  mentioned reader; this writer records the comment write itself.)
-      await persistAuditTrailRow(api, auditRow, activityRowToWrite, progress);
+      await persistAuditTrailRow(ctx, action, auditRow, activityRowToWrite, progress);
     } catch (err) {
       // #5226 — DURABILITY degradation, not a functional one, so it is reported
       // at `error` (AGENTS.md "Degradation log levels"): the audited write
@@ -3100,6 +3115,8 @@ export function installAuditWriters(
   // Every `sys_audit_log` insert, whoever writes it, fits the column that stores
   // it (`audit-entry-bound.ts`): an audited write leaves its row whatever its size.
   installAuditEntryBound(engine as any, packageId);
+  // [#44245] What the engine owes the rows a unit of work holds.
+  installAuditUnitHooks(engine, packageId, unitRows);
   engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
   engine.registerHook('afterDelete', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
 
