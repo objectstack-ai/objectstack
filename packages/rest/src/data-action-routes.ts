@@ -901,6 +901,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         if (again && data.status !== undefined) {
                             const row = await loadImportJob(p, jobId, environmentId, context);
                             if (!row) return false;
+                            // The first try was stored after all, and an undo has run since: the row is its own.
+                            if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
                             return true;
                         }

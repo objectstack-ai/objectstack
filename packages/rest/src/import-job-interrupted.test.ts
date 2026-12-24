@@ -339,6 +339,35 @@ describe('an import another server is still running', () => {
     expect(await runs.tasks()).toHaveLength(counts.created);
   });
 
+  it('⭐ leaves the job to an undo that ran while the worker was repeating a last write that had been stored', async () => {
+    const runs = await serve();
+    const other = await serve();
+    let undone: any;
+    const updateData = runs.protocol.updateData.bind(runs.protocol);
+    runs.protocol.updateData = async (request: any) => {
+      const answer = await updateData(request);
+      if (request.object === 'sys_import_job' && request.data.status === 'succeeded' && !undone) {
+        // Stored, and undone but for one record that refuses, before its answer is lost.
+        const deleteData = other.protocol.deleteData.bind(other.protocol);
+        let refused = false;
+        other.protocol.deleteData = async (r: any) => {
+          if (!refused) { refused = true; throw new Error('locked'); }
+          return deleteData(r);
+        };
+        await other.undo(request.id);
+        undone = await other.row(request.id);
+        throw new Error('connection reset');
+      }
+      return answer;
+    };
+    const jobId = await runs.start({ format: 'json', rows: newRows(400) });
+    await until('the undo', async () => !!undone);
+    await tick(1500);
+    expect(await other.tasks()).toHaveLength(1);
+    expect(await other.row(jobId)).toEqual(undone);
+    expect((await other.undo(jobId))._json).toMatchObject({ success: true, deleted: 1 });
+  });
+
   it('is not ended, however long one of its writes takes', async () => {
     const stop = goesSilent('bulkCreate', 2, true);
     const runs = await serve(stop.decorate);
