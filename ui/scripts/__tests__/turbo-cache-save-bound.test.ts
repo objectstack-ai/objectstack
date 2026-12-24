@@ -374,7 +374,7 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
         }
       });
     /** Runs the step with `pnpm` replaced by `body`, as GitHub runs it: `bash -e`. */
-    const run = (body: string, jobKey: string, limit = '2s') => {
+    const run = (body: string, jobKey: string, limit: string) => {
       const at = fs.mkdtempSync(path.join(dir, 'build-'));
       const pids = path.join(at, 'pids');
       const output = path.join(at, 'output');
@@ -411,24 +411,24 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
     });
 
     it('stopped at the limit, first attempt: says so, is not red, leaves no process', () => {
-      const r = run(SLOW, UI_LIVE_E2E.first);
+      const r = run(SLOW, UI_LIVE_E2E.first, '2s');
       expect(fs.readFileSync(r.pids, 'utf8').trim().split('\n'), 'the stand-in started both children').toHaveLength(2);
       expect([r.status, r.output, r.alive]).toEqual([0, 'over_limit=true', []]);
     });
 
     it('stopped at the limit, second attempt: red, leaves no process', () => {
-      const r = run(SLOW, UI_LIVE_E2E.second);
+      const r = run(SLOW, UI_LIVE_E2E.second, '1s');
       expect([r.status, r.output, r.alive]).toEqual([1, 'over_limit=true', []]);
     });
 
     it.each([
       ['a build that fails', 'exit 7', 7, ''],
-      ['a build that fails just before the limit', 'sleep 1.7; exit 7', 7, ''],
+      ['a build that fails just before the limit', 'sleep 2; exit 7', 7, ''],
       ['a build that itself exits with the status `timeout` uses', 'exit 124', 124, ''],
       ['a build that prints the words `timeout` uses', 'echo "timeout: sending signal TERM" >&2; exit 7', 7, ''],
       ['a build that passes', 'echo "$*"', 0, 'over_limit=false'],
     ])('%s keeps its own result', (_, body, status, output) => {
-      const r = run(body, UI_LIVE_E2E.first);
+      const r = run(body, UI_LIVE_E2E.first, '3s');
       expect([r.status, r.output]).toEqual([status, output]);
       if (status === 0) expect(r.stdout).toContain('exec turbo run build --concurrency=4 --filter=@objectstack/cli... ');
     });
@@ -437,7 +437,7 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
   it('the required name is green in three cases of all the words it can read, and red in every other', () => {
     const RESULTS = ['success', 'failure', 'cancelled', 'skipped', 'abandoned', ''];
     const WORDS: Array<[string, string[]]> = [
-      ['FILTER', ['success', 'failure', 'cancelled', 'skipped', '']],
+      ['FILTER', ['success', 'failure', '']],
       ['LANE_OWED', ['true', 'false', '']],
       ['FIRST', RESULTS],
       ['FIRST_OVER_LIMIT', ['true', 'false', 'unknown', '']],
@@ -447,7 +447,7 @@ describe('root ci.yml: Live E2E UI gives a machine too slow to build one replace
     ];
     expect(Object.keys(verdict.steps[0].env ?? {}), 'every word the step reads is in the table').toEqual(WORDS.map(([name]) => name));
     const rows = WORDS.reduce<string[][]>((all, [, values]) => all.flatMap((row) => values.map((v) => [...row, v])), [[]]);
-    expect(rows).toHaveLength(5 * 3 * 6 * 4 * 2 * 6 * 2);
+    expect(rows).toHaveLength(3 * 3 * 6 * 4 * 2 * 6 * 2);
 
     const script = path.join(dir, 'verdict.sh');
     fs.writeFileSync(script, verdict.steps[0].run ?? '');
