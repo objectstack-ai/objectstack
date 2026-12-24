@@ -2694,10 +2694,11 @@ function flowActionCallerParamKeys(action: any, objectName: string, params: Reco
  * [#43185, ruling 8013996529] The caller's keys that answer the flow's screens
  * ahead of their pause, as flow start admission reads them
  * ({@link refuseUnreadableFlowStartRecords}): the keys the run is told its
- * caller supplied ({@link flowActionCallerParamKeys}), so what is read and what
- * can skip a screen are one list. Whatever type a declared param has, its value
- * is read against the screen's field. A param declaring `checkAsCaller: false`
- * is left out: the author's exemption (#40212, ruling 7879706667).
+ * caller supplied ({@link flowActionCallerParamKeys}), so what is read is what
+ * can skip a screen, less the params that declare `checkAsCaller: false`.
+ * Whatever type a declared param has, its value is read against the screen's
+ * field. A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption (#40212, ruling 7879706667).
  */
 function flowActionScreenAnswers(action: any, objectName: string, params: Record<string, unknown>): string[] {
     const exempt = new Set((Array.isArray(action?.params) ? action.params : [])

@@ -21,9 +21,13 @@ import {
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
   isAcceptedFilterComparand,
   ACCEPTED_FILTER_COMPARAND_TYPES_SENTENCE,
+  isPlainRecord,
+  parseFilterAST,
 } from '@objectstack/spec/browser-safe';
 import { isRefusedTextComparand, textComparandRefusalReason } from './text-comparand.js';
 import { isForeignRealmPlainObject } from './foreign-realm-object.js';
+import { parseRelatedColumn } from './related-column.js';
+import type { FieldContainerLike } from './predicate-record.js';
 
 /**
  * FilterNode AST type definition
@@ -1722,4 +1726,156 @@ export function builderRulesOfSpecFilter(stored: unknown): BuilderFilterRules | 
   const only = elements.length === 1 ? elements[0] : undefined;
   if (isViewFilterOrGroup(only) && Array.isArray(only.or)) return { logic: 'or', rules: only.or };
   return null;
+}
+
+/**
+ * A comparison on one field of a related record, as a condition row: `field`
+ * is the path `<lookup>.<field>` a related column is named by.
+ */
+export interface RelatedConditionRow {
+  field: string;
+  operator: string;
+  value?: unknown;
+}
+
+const REFERENCE_NAME = /^[^$.][^.]*$/;
+
+/**
+ * Read a condition on a related record, the value of the nested-relation form
+ * `{ <lookup>: condition }`, as one row on `<lookup>.<field>`.
+ *
+ * Read: one field, equal to a value or under one operator. `undefined` for
+ * everything else (several fields, several operators, a relation of the
+ * related record): one row cannot say it, and the caller names it as a whole.
+ */
+export function relatedConditionRow(lookup: string, condition: unknown): RelatedConditionRow | undefined {
+  if (!REFERENCE_NAME.test(lookup) || !isPlainRecord(condition)) return undefined;
+  const entries = Object.entries(condition);
+  if (entries.length !== 1 || !REFERENCE_NAME.test(entries[0][0])) return undefined;
+  const [name, comparison] = entries[0];
+  const field = `${lookup}.${name}`;
+  if (!isPlainRecord(comparison)) {
+    return comparison === null || Array.isArray(comparison) ? undefined : { field, operator: 'equals', value: comparison };
+  }
+  const operators = Object.entries(comparison);
+  if (operators.length !== 1) return undefined;
+  const [operator, value] = operators[0];
+  // The two flags say their direction in the value; a row says it in the operator's name.
+  if (operator === '$empty' || operator === '$null') {
+    if (typeof value !== 'boolean') return undefined;
+    const noun = operator === '$empty' ? 'empty' : 'null';
+    return { field, operator: value ? `is_${noun}` : `is_not_${noun}` };
+  }
+  if (operator === '$eq') return isPlainRecord(value) || value === null ? undefined : { field, operator: 'equals', value };
+  const canonical = operator.startsWith('$') ? normalizeFilterOperator(operator.slice(1)) : undefined;
+  return typeof canonical === 'string' && KNOWN_VIEW_OPERATORS.has(canonical) && !isPlainRecord(value)
+    ? { field, operator: canonical, value }
+    : undefined;
+}
+
+/**
+ * Rewrite each comparison of a lowered filter with `leaf`. The shapes walked
+ * are the ones the server reads: an `and` / `or` group, a flat list (implicit
+ * AND) and a 2- or 3-element comparison. A comparison `leaf` answers
+ * `undefined` for is left out, and a group left with one child becomes that
+ * child. A filter nothing was changed in keeps its identity.
+ */
+function mapComparisons(node: unknown, leaf: (comparison: readonly unknown[]) => unknown): unknown {
+  if (!Array.isArray(node) || node.length === 0) return node;
+  const [head] = node;
+  const group = typeof head === 'string' && /^(and|or)$/i.test(head);
+  if (!group && !Array.isArray(head)) {
+    return typeof head === 'string' && typeof node[1] === 'string' && node.length <= 3 ? leaf(node) : node;
+  }
+  const members = group ? node.slice(1) : node;
+  const mapped = members.map((member) => mapComparisons(member, leaf));
+  if (mapped.every((member, i) => member === members[i])) return node;
+  const kept = mapped.filter((member) => member !== undefined);
+  if (kept.length === 0) return undefined;
+  if (!group) return kept;
+  return kept.length === 1 ? kept[0] : [head, ...kept];
+}
+
+/**
+ * A lowered filter with each comparison on a path `<lookup>.<field>` written
+ * in the nested-relation form the server reads, `[<lookup>, '=', { <field>: … }]`.
+ * No request can carry the path itself.
+ *
+ * `fields` are the listed object's: only a path that {@link parseRelatedColumn}
+ * reads as a related field is rewritten, so a dotted name of the object itself
+ * (a key of a JSON field) goes out as it was written. A comparison the spec
+ * cannot read is left as it is, for the server to refuse by its own name.
+ */
+export function lowerRelatedConditions<T>(node: T, fields: FieldContainerLike): T {
+  return mapComparisons(node, (comparison) => {
+    const related = parseRelatedColumn(comparison[0], fields);
+    // Under the lookup a `$field` reference would name the related record's
+    // column, not this row's: such a comparison is the server's to refuse.
+    if (!related || [comparison[2]].flat().some((value) => isPlainRecord(value) && '$field' in value)) return comparison;
+    try {
+      return [related.lookup, '=', parseFilterAST([related.field, ...comparison.slice(1)])];
+    } catch {
+      return comparison;
+    }
+  }) as T;
+}
+
+/**
+ * The paths one comparison names: the path itself as a condition row writes
+ * it, or one per field of the nested-relation form.
+ */
+function relatedPathsOf(comparison: readonly unknown[]): ReadonlyArray<readonly [path: string, name: string]> {
+  const [field, operator, condition] = comparison;
+  if (typeof field !== 'string') return [];
+  const [head, name, ...deeper] = field.split('.');
+  if (head && name && deeper.length === 0) return [[field, name]];
+  if (operator !== '=' || !REFERENCE_NAME.test(field) || !isPlainRecord(condition)) return [];
+  const names = Object.keys(condition);
+  // A `$` key is an operator or a value of the lookup itself, never a field of its record.
+  return names.some((key) => key.startsWith('$')) ? [] : names.map((key) => [`${field}.${key}`, key] as const);
+}
+
+/**
+ * Every path `<name>.<name>` a lowered filter compares, written as a path or in
+ * the nested-relation form, each once. Whether one is a field of a related
+ * record is for {@link parseRelatedColumn} to say.
+ */
+export function relatedConditionPaths(node: unknown): string[] {
+  const paths = new Set<string>();
+  mapComparisons(node, (comparison) => {
+    for (const [path] of relatedPathsOf(comparison)) paths.add(path);
+    return comparison;
+  });
+  return [...paths];
+}
+
+/**
+ * Whether a lowered filter compares a dotted name. Until the listed object's
+ * fields are known nobody can say what such a name is, and no request can carry
+ * the one that is a path: a view with one waits for the fields before it asks.
+ */
+export function comparesDottedName(node: unknown): boolean {
+  let found = false;
+  mapComparisons(node, (comparison) => {
+    found ||= typeof comparison[0] === 'string' && comparison[0].includes('.');
+    return comparison;
+  });
+  return found;
+}
+
+/**
+ * A lowered filter without its comparisons on the `paths` that
+ * {@link relatedConditionPaths} named, or `undefined` when nothing is left. A
+ * condition on several fields of one related record keeps the others.
+ */
+export function omitRelatedConditions<T>(node: T, paths: ReadonlySet<string>): T | undefined {
+  if (paths.size === 0) return node;
+  return mapComparisons(node, (comparison) => {
+    const named = relatedPathsOf(comparison);
+    const kept = named.filter(([path]) => !paths.has(path));
+    if (kept.length === named.length) return comparison;
+    if (kept.length === 0) return undefined;
+    const condition = comparison[2] as Record<string, unknown>;
+    return [comparison[0], comparison[1], Object.fromEntries(kept.map(([, name]) => [name, condition[name]]))];
+  }) as T | undefined;
 }
