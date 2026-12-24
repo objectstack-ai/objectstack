@@ -14,7 +14,7 @@
  * draw a value without loading the request page's modules.
  */
 
-import { isDeadlineSettled } from '@object-ui/core';
+import { declaresQuantityUnit, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
 import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePredicateScope } from '@object-ui/react';
@@ -43,7 +43,8 @@ export function servedValueText(value: unknown): string {
  * A declared field's value, through the record page's own cell. A declared
  * deadline's `settledWhen` is judged against `record`, the row the value comes from
  * (objectui#11815): the snapshot's date against the snapshot's own state, the
- * current date against the current row's.
+ * current date against the current row's. A quantity's unit is read off the same
+ * row, and a unit code reads by its unit's name (ADR-0158).
  */
 export function FieldFace({ objectName, def, value, record, fields }: {
   objectName: string;
@@ -55,13 +56,21 @@ export function FieldFace({ objectName, def, value, record, fields }: {
   const { translateOptions } = useSafeFieldLabel();
   const predicateScope = usePredicateScope();
   const options = def.options;
-  const field = Array.isArray(options) && options.length > 0
+  const translated = Array.isArray(options) && options.length > 0
     ? { ...def, options: translateOptions(objectName, def.name as string, options) }
     : def;
+  const field = withObjectUnitCode(translated, def.name as string, fields);
   const Cell = getCellRenderer(resolveCellRendererType(field as { type?: string; format?: string }));
   const deadlineSettled = isDeadlineSettled(def, record, { scope: predicateScope, fields });
   // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
-  return <Cell value={value} field={field as unknown as FieldMetadata} deadlineSettled={deadlineSettled} />;
+  return (
+    <Cell
+      value={value}
+      field={field as unknown as FieldMetadata}
+      deadlineSettled={deadlineSettled}
+      {...(declaresQuantityUnit(field as { type?: string }) ? { dependentValues: record } : {})}
+    />
+  );
 }
 
 /** No value to draw: absent, empty text, or an empty list. */

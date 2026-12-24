@@ -273,3 +273,97 @@ describe('LookupField — inline dropdown agrees with the browse-all picker (obj
     expect(dropdown.planned_on.text).not.toBe(PLANNED_ISO);
   });
 });
+
+/*
+ * objectstack#44732 (ADR-0158 R1 display) — a quantity column of a candidate
+ * shows its unit, and a unit column its unit's name, on both surfaces and also
+ * where the unit's own column is not shown: the queries ask for whole rows.
+ */
+describe('a candidate quantity shows its unit on both surfaces (objectstack#44732)', () => {
+  const FIELDS = {
+    name: { type: 'text', label: 'Material' },
+    weight: { type: 'number', label: 'Weight', scale: 2, unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+    weight_unit: { type: 'text', label: 'Weight unit' },
+    pieces: { type: 'number', label: 'Pieces', scale: 0 },
+  };
+  const UNITS = [
+    { code: 'BOX', label: 'Box of 12', decimal_places: 0, retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', decimal_places: 0, retired: false, organization_id: 'org_b' },
+    { code: 'CRATE', label: 'Crate B', retired: false, organization_id: 'org_b' },
+    { code: 'OLD', label: 'Old sack', retired: true, organization_id: 'org_a' },
+  ];
+  const MATERIALS = [
+    { id: 'm1', name: 'Tea', weight: 500, weight_unit: 'GRM', pieces: 3, organization_id: 'org_a' },
+    { id: 'm2', name: 'Cups', weight: 4, weight_unit: 'BOX', pieces: 3, organization_id: 'org_a' },
+    { id: 'm3', name: 'Cups B', weight: 4, weight_unit: 'BOX', pieces: 3, organization_id: { id: 'org_b', name: 'B' } },
+    { id: 'm4', name: 'Foreign', weight: 2, weight_unit: 'CRATE', pieces: 3, organization_id: 'org_a' },
+    { id: 'm5', name: 'Retired', weight: 1, weight_unit: 'OLD', pieces: 3, organization_id: 'org_a' },
+    // The code withheld from this reader: the server left the key out.
+    { id: 'm6', name: 'Withheld', weight: 7, pieces: 3, organization_id: 'org_a' },
+  ];
+  const source = () => ({
+    find: vi.fn(async (object: string, _params?: Record<string, unknown>) => ({
+      data: object === 'material' ? MATERIALS : object === 'sys_unit' ? UNITS : [],
+      total: object === 'material' ? MATERIALS.length : 0,
+    })),
+    findOne: vi.fn(async () => null),
+    getObjectSchema: vi.fn(async () => ({ name: 'material', fields: FIELDS })),
+  });
+  const cells = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((el) => (el.textContent ?? '').replace(/\u00a0/g, ' '));
+  const WEIGHTS = ['500.00 gram', '4 Box of 12', '4 Box of 24', '2.00 CRATE', '1.00 OLD', '7.00'];
+  const readsOf = (dataSource: ReturnType<typeof source>) =>
+    dataSource.find.mock.calls.filter(([object]) => object === 'material').map(([, params]) => params?.$select);
+
+  const picker = (dataSource: ReturnType<typeof source>, columns: string[]) =>
+    render(
+      <SchemaRendererContext.Provider value={{ dataSource } as any}>
+        <RecordPickerDialog
+          open
+          onOpenChange={() => {}}
+          dataSource={dataSource as any}
+          objectName="material"
+          displayField="name"
+          columns={columns}
+          onSelect={() => {}}
+          cellRenderer={getCellRenderer}
+          fieldsMeta={FIELDS}
+        />
+      </SchemaRendererContext.Provider>,
+    );
+
+  it('the picker table, with the unit column not shown', async () => {
+    const dataSource = source();
+    picker(dataSource, ['name', 'weight', 'pieces']);
+    await waitFor(() => expect(cells('[data-lookup-cell="weight"]')).toEqual(WEIGHTS));
+    expect(new Set(cells('[data-lookup-cell="pieces"]'))).toEqual(new Set(['3']));
+    // No projection: the row carries the code and the organization by itself.
+    expect(readsOf(dataSource)).toEqual([undefined]);
+  });
+
+  it('the picker table, with the unit column shown: its name, not its code', async () => {
+    picker(source(), ['name', 'weight', 'weight_unit']);
+    await waitFor(() =>
+      expect(cells('[data-lookup-cell="weight_unit"]').slice(0, 5)).toEqual(['gram', 'Box of 12', 'Box of 24', 'CRATE', 'OLD']),
+    );
+  });
+
+  it("the dropdown's option preview", async () => {
+    const dataSource = source();
+    render(
+      <SchemaRendererContext.Provider value={{ dataSource } as any}>
+        <LookupField
+          value={undefined}
+          onChange={() => {}}
+          dataSource={dataSource as any}
+          field={{ reference: 'material', displayField: 'name', lookupColumns: ['name', 'weight', 'pieces'] } as never}
+        />
+      </SchemaRendererContext.Provider>,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('lookup-trigger'));
+    });
+    await waitFor(() => expect(cells('[data-lookup-preview="weight"]')).toEqual(WEIGHTS));
+    expect(new Set(readsOf(dataSource))).toEqual(new Set([undefined]));
+  });
+});

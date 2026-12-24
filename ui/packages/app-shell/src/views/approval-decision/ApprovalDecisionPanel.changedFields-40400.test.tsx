@@ -38,7 +38,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
   return { ...actual, usePermissions: () => perms };
 });
 
-import { AdapterCtx, MetadataCtx, RecordContextProvider } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx, RecordContextProvider, SchemaRendererProvider } from '@object-ui/react';
 import { ApprovalDecisionRenderer } from './ApprovalDecisionPanel';
 import { resetApproverDirectoryCache } from '../../hooks/useApproverDirectory';
 
@@ -154,5 +154,63 @@ describe('the request page shows each changed field as before → requested (obj
       expect(within(panel).queryByTestId('changed-fields')).toBeNull();
       cleanup();
     }
+  });
+});
+
+/*
+ * objectstack#44732 (ADR-0158 R1 display) — a submitted, a changed and a
+ * current quantity each show the unit of the row they were read from.
+ */
+describe('a quantity on the request page shows its unit (objectstack#44732)', () => {
+  const MATERIAL = {
+    name: 'material',
+    label: 'Material',
+    fields: {
+      name: { type: 'text', label: 'Name' },
+      weight: { type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+      weight_unit: { type: 'text', label: 'Weight unit' },
+      pieces: { type: 'number', label: 'Pieces' },
+    },
+  };
+  const submitted = { id: 'm_1', name: 'Cups', weight: 4, weight_unit: 'BOX', pieces: 3, organization_id: 'org_a' };
+  const read = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\u00a0/g, ' ');
+
+  it('each value in the unit of its own row', async () => {
+    const units = [
+      { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+      { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+    ];
+    const dataSource = {
+      getObjectSchema: vi.fn(async () => MATERIAL),
+      findOne: vi.fn(async () => ({ ...submitted, weight: 9, weight_unit: 'KGM' })),
+      find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? units : [] })),
+    };
+    const metadata = { objects: [MATERIAL], getItem: async () => MATERIAL };
+    const request = {
+      ...BASE, object_name: 'material', record_id: 'm_1', payload: submitted, opening_reading: submitted,
+      prior_values: { weight: 500, weight_unit: 'GRM', pieces: 2 },
+    };
+    render(
+      <MetadataCtx.Provider value={metadata as never}>
+        <AdapterCtx.Provider value={dataSource as never}>
+          <SchemaRendererProvider dataSource={dataSource as never}>
+            <RecordContextProvider objectName="sys_approval_request" recordId="areq_1" data={request}>
+              <ApprovalDecisionRenderer />
+            </RecordContextProvider>
+          </SchemaRendererProvider>
+        </AdapterCtx.Provider>
+      </MetadataCtx.Provider>,
+    );
+    const card = await screen.findByTestId('changed-fields');
+    const change = (key: string) => [
+      read(rowOf(card, key).querySelector('[data-changed-before]')).replace(/^Before: /, ''),
+      read(rowOf(card, key).querySelector('[data-changed-requested]')).replace(/^Requested: /, ''),
+    ];
+    await waitFor(() => expect(change('weight')).toEqual(['500 gram', '4 Box of 12']));
+    expect(change('weight_unit')).toEqual(['gram', 'Box of 12']);
+    expect(change('pieces')).toEqual(['2', '3']);
+    const snapshot = screen.getByTestId('submitted-record');
+    await waitFor(() => expect(read(snapshot)).toContain('Current value:9 kilogram'));
+    expect(read(snapshot)).toContain('4 Box of 12');
   });
 });
