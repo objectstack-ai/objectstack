@@ -83,7 +83,7 @@ const REFUSED: Array<[string, Rec, RegExp]> = [
   ['an incremental source that could mark nothing', connector({}, { watermark }), /would mark nothing/],
   ['one query parameter for two values', connector({}, { watermark, deletePolicy: 'ignore', paging: { style: 'page', param: 'since' } }), /are both 'since'/],
   ['an upsertKey nothing writes', connector({ upsertKey: ['note'] }), /upsertKey 'note', but no fieldMapping entry writes it/],
-  ['an upsertKey on the column spelled from the key', connector({ upsertKey: ['external_id', '_sync_external_id'] }), /upsertKey '_sync_external_id', but no fieldMapping entry writes it/],
+  ['an upsertKey on the column spelled from the key', connector({ upsertKey: ['external_id', '_sync_external_id'] }), /upsertKey '_sync_external_id', but no .* would be written\. Name the field the source's key is copied onto\./],
   ['an upsertKey on a pull\'s column the target has not', connector({ targetObject: 'sm_bare', upsertKey: ['external_id', '_sync_source'] }, { deletePolicy: 'ignore' }), /upsertKey '_sync_source', but no fieldMapping entry writes it/],
   ['a javascript transform', connector({ fieldMapping: [...entries, { source: 'x', target: 'note', transform: 'javascript' }] }), /transform 'javascript'/],
   ['a source that is the target', datasource({ targetObject: 'sm_src' }), /reads the object it writes/],
@@ -162,7 +162,7 @@ describe('the edges', () => {
   });
 
   it('a column the pull fills itself may be part of the upsertKey', () => {
-    for (const own of [['_sync_source'], ['_sync_source', '_sync_source_package']]) {
+    for (const own of [['_sync_source'], ['_sync_source', '_sync_source_package'], ['_sync_pulled_at'], ['_sync_run_id']]) {
       for (const mapping of [connector, datasource]) {
         const keyed = mapping({ upsertKey: ['external_id', ...own] });
         expect(build(keyed)).toBe('');

@@ -108,10 +108,13 @@ export function externalPullTargetRefusal(targetObject: string, target: Readonly
 /**
  * The `_sync_` columns a pull fills on every row before the row is matched, so
  * an `upsertKey` that names one is not blank for want of a `fieldMapping`
- * entry: two mappings that copy into one object may each key on
- * `_sync_source` to keep their own rows. `_sync_run_id` is filled where a
- * ledger keeps the run. The other two never fill a key: `_sync_external_id` is
- * spelled FROM the key, and `_sync_deleted_at` is left to the delete marking.
+ * entry. `_sync_run_id` is filled where a ledger keeps the run. The other two
+ * never fill a key: `_sync_external_id` is spelled FROM the key, and
+ * `_sync_deleted_at` is left to the delete marking.
+ *
+ * Not refused, and not advised: such a key is spelled before the columns are
+ * filled, so its rows carry no `_sync_external_id` and no deletion is marked.
+ * `content/docs/automation/jobs.mdx` says so to the author.
  */
 const SYNC_COLUMNS_FILLED_BEFORE_MATCH: ReadonlySet<string> = new Set<SyncProvenanceColumn>([
   '_sync_source', '_sync_source_package', '_sync_pulled_at', '_sync_run_id',
@@ -234,8 +237,11 @@ export function sourcedMappingFindings(
     const named = unwritten.map((key) => `'${key}'`).join(', ');
     refuse(['upsertKey'],
       `${subject} matches rows on upsertKey ${named}, but no fieldMapping entry writes ${unwritten.length === 1 ? 'it' : 'them'}, ` +
-        `so the key of every pulled row would be blank and no row would be written. Copy the source's key onto ` +
-        `${unwritten.length === 1 ? 'that field' : 'those fields'}, or name the field it is copied onto.`);
+        `so the key of every pulled row would be blank and no row would be written. ` +
+        // No entry may write a `_sync_` column, so copying the key onto one is no way out.
+        (unwritten.some((key) => key.startsWith(SYNC_PROVENANCE_PREFIX))
+          ? `Name the field the source's key is copied onto.`
+          : `Copy the source's key onto ${unwritten.length === 1 ? 'that field' : 'those fields'}, or name the field it is copied onto.`));
   }
 
   entries.forEach((entry, i) => {

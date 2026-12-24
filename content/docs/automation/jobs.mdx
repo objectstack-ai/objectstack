@@ -284,9 +284,9 @@ export const OrdersPullJob = defineJob({
   rollback, a move into a package) refuse the same mapping in the same words, the
   write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
   that has an `external` binding, an `upsertKey` field that neither a
-  `fieldMapping` entry nor the pull itself (`_sync_source`) writes, one query
-  parameter for both the watermark and the page, a source that is the target, and a federated source whose key or watermark cannot be read exactly. An
-  `id` or watermark field of type `number` declares `scale: 0` and a `precision` of
+  `fieldMapping` entry nor the pull itself writes, one query parameter for both
+  the watermark and the page, a source that is the target, and a federated source
+  whose key or watermark cannot be read exactly. An `id` or watermark field of type `number` declares `scale: 0` and a `precision` of
   15 or fewer. What a write cannot see yet, such as a target object nobody has
   published, comes back on the `200` as an advisory. A mapping stored before a
   rule stays as it is until its next save, and saving the job that pulls it says
@@ -424,7 +424,10 @@ export const OrdersPullJob = defineJob({
   a key of several fields, a JSON array of their values in the order `upsertKey`
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
-  record is kept). `_sync_deleted_at` is the delete mark (above). Nothing else writes these columns: a write that
+  record is kept). `_sync_deleted_at` is the delete mark (above). An `upsertKey`
+  that names one of these columns, such as `_sync_source`, matches rows, but
+  leaves `_sync_external_id` empty and marks no deletion: write
+  `deletePolicy: 'ignore'` on such a mapping. Nothing else writes these columns: a write that
   names a `_sync_` column is refused with `400
   ERR_SYNC_PROVENANCE_WRITE_REFUSED`, a system-context one included, and so is
   a write whose `beforeInsert` or `beforeUpdate` hook assigns, changes or
