@@ -666,6 +666,7 @@ const zhHant = {
     selectRow: '選擇行',
     selectAllRows: '選擇所有行',
     rowActions: '行操作',
+    filterByColumn: '按這一列篩選',
     hideColumn: '隱藏列',
     pageInfo: '第 {{current}} 頁，共 {{total}} 頁',
     firstPage: '第一頁',
@@ -971,6 +972,12 @@ const zhHant = {
     loadErrorRejectedMessage: '伺服器無法處理該檢視的篩選條件或查詢引數。清除篩選條件通常即可恢復;如果檢視本身就是這樣儲存的,需要管理員修正。',
     loadErrorUnknownColumnMessage: '列“{{column}}”顯示欄位“{{field}}”,但{{object}}沒有這個欄位。需要管理員修正或移除該檢視中的這一列。',
     loadErrorUnknownFieldMessage: '該檢視的查詢引用了欄位“{{field}}”,但{{object}}沒有這個欄位。清除篩選條件通常即可恢復;如果檢視本身就是這樣儲存的,需要管理員修正。',
+    loadErrorRelatedLimitTitle: '符合條件的關聯記錄太多',
+    loadErrorRelatedLimitMessage: '“{{lookup}}”裡有超過 {{limit}} 條記錄符合這個篩選條件。請把“{{lookup}}”的條件設得更窄一些，列表就能顯示。',
+    loadErrorRelatedUnsupportedTitle: '這個列表不能按關聯記錄的欄位篩選',
+    loadErrorRelatedUnsupportedMessage: '請移除按“{{lookup}}”的欄位設定的條件，改用這個列表自己的欄位來篩選。',
+    loadErrorRelatedClosedTitle: '這個列表不能按“{{lookup}}”的欄位篩選',
+    loadErrorRelatedClosedMessage: '“{{lookup}}”裡的記錄沒有開放篩選。請移除“{{lookup}}”的條件，列表就能顯示。如果條件是檢視自帶的，需要管理員修改這個檢視。',
     loadErrorApiDisabledTitle: '該物件未開放 API 訪問',
     loadErrorApiDisabledMessage: '此頁面無法載入記錄,因為該物件未通過 API 開放。這是物件自身的設定,而不是權限問題 —— 需要管理員為其啟用 API 訪問,此頁面才能正常工作。',
     refreshFailed: '無法重新整理這些記錄，顯示的內容可能不是最新的。',
@@ -1024,6 +1031,7 @@ const zhHant = {
     groupingUnstoredRemove: '從分組中移除',
     draftOnlyQueryDropped: '未按{{fields}}篩選或排序：它僅存在於草稿中，釋出後才生效。',
     withheldFieldsLeftOut: '未顯示 {{fields}}，也未按其篩選、排序或分組：新增該欄位的軟體包已停用，啟用後即恢復。',
+    relatedConditionLeftOut: '篩選條件用到的一個欄位不可用，列表沒有按這個條件篩選。',
     inlineEditShort: '行內編輯',
     inlineEditLabel: '行內編輯記錄(點選單元格進行編輯)',
     // The list's Options menu.
@@ -1064,6 +1072,11 @@ const zhHant = {
     },
     readOnly: {
       short: '只讀',
+    },
+    synced: {
+      title: '從外部系統同步',
+      body: '這些記錄由同步寫入，在這裡只能看。要修改，請到來源系統裡改，下次同步會帶過來。',
+      note: '從外部系統同步，在這裡只能看，修改請到源系統',
     },
     config: {
       short: '在此配置',
@@ -1966,13 +1979,14 @@ const zhHant = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: '暫時還沒有資料',
-      message: '該元件已成功載入，只是查詢目前沒有返回任何記錄。',
+      title: '沒有可顯示的內容',
+      message: '目前這裡沒有任何內容。',
       sourceLabel: '資料來源：',
     },
     loading: '載入中…',
@@ -2784,6 +2798,19 @@ const zhHant = {
       recordWriteCancelReason: '已在卡片上取消',
       recordWriteOpenFormReason: '改為開啟完整表單',
       recordWriteDropped: '未包含',
+      recordWriteDropReason: {
+        unknown_field: '沒有這個欄位',
+        system_field: '由系統自動填寫',
+        computed_field: '由系統自動計算',
+        readonly_field: '只讀欄位',
+        hand_locked_field: '不能手動修改',
+        unsupported_type: '不能在對話中填寫',
+        not_editable: '無權修改此欄位',
+        record_not_editable: '無權修改此記錄',
+        empty_value: '沒有給出值',
+        invalid_value: '值不符合此欄位的要求',
+        lookup_unresolved: '找不到可檢視的對應記錄',
+      },
       recordWriteUnnamedFileLabel: '已附檔案',
       recordWriteSubmitting: '寫入中…',
       recordWriteWritten: '已寫入',
@@ -3700,7 +3727,7 @@ const zhHant = {
         submitting: '正在更新…',
         mismatch: '兩次輸入的新密碼不一致。',
         sameAsTemporary: '請設定一個與臨時密碼不同的新密碼。',
-        wrongPassword: '你輸入的密碼不正確，請檢查後重試。',
+        wrongPassword: '當前密碼不正確，請檢查後重試。',
         failed: '無法修改密碼。',
       },
       mfa: {
@@ -3863,6 +3890,13 @@ const zhHant = {
     docConflictTitle: '選擇一個包',
     docConflictDescription: '已安裝的多個包都提供名為 {{name}} 的文件。請開啟你要閱讀的那一份。',
     docConflictCandidates: '提供此文件的包',
+    docAccessDenied: '你沒有權限檢視此文件',
+    docNotFoundTitle: '未找到文件',
+    docNotFoundDescription: '沒有安裝名為 {{name}} 的文件。它可能屬於尚未安裝的包，也可能已在新版本中移除。',
+    bookNotFoundTitle: '未找到手冊',
+    bookNotFoundDescription: '沒有安裝名為 {{name}} 的手冊。',
+    bookOrDocNotFoundDescription: '沒有安裝名為 {{name}} 的手冊或文件。',
+    bookEmpty: '本手冊還沒有任何文件。',
     documentation: '文件',
     uncategorized: '未分類',
     backToApp: '返回{{app}}',
@@ -5909,6 +5943,13 @@ const zhHant = {
       between: '介於',
       before: '早於',
       after: '晚於',
+    },
+    related: {
+      leavesOutEmpty: '沒有{{lookup}}的記錄不會列出。',
+      onlyEmpty: '只看沒有{{lookup}}的記錄',
+      gone: '欄位不可用',
+      goneValue: '未生效',
+      goneHint: '這個欄位不可用，列表沒有按這個條件篩選。可以移除它。',
     },
     sort: {
       advanced: '全部排序級別',

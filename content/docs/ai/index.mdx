@@ -13,13 +13,13 @@ AI in ObjectStack is a **cross-protocol capability layer**: agents, tools, and k
 </Callout>
 
 <Callout type="info">
-**The open framework does AI bring-your-own-AI** — your keys, your models, zero platform AI cost. Everything on this page is part of the open-source framework unless a section is explicitly marked **ObjectOS**:
+**The open framework does AI bring-your-own-AI** — your keys, your models, zero platform AI cost. Everything on this page is part of the open-source framework unless a section is explicitly marked **ObjectOS Cloud and Enterprise**, the two editions that carry the in-product AI runtime:
 
 - **Data & actions → `@objectstack/mcp`** (BYO-AI). Point your own AI — Claude, Cursor, any MCP client, or a local model — at the app's objects, queries, and business **actions**, governed by the same RLS. With a local model, data *and* inference stay inside your boundary.
 - **Knowledge & RAG → the Knowledge Protocol + adapter plugins** (`knowledge-memory`, `knowledge-pgvector`, `knowledge-turso`, `embedder-openai`) — permission-aware retrieval over your own objects.
-- **Skills → typed metadata** (`defineSkill`) plus the Model Registry. A skill is how a third party extends the platform chat agent (`ask`); a package may also declare [an agent of its own](/docs/ai/agents) for a job on one record, and a `defineTool` record is the recommended way to give the in-product assistant one of your actions or flows as a tool (it runs in **ObjectOS** only, and is not served over MCP) — see [Tool Records](/docs/ai/tools). Author skills as source (`*.skill.ts`) with your own AI coding agent (Claude Code, Cursor), aided by the ObjectStack [skills](/docs/ai/skills-reference) and MCP introspection.
+- **Skills → typed metadata** (`defineSkill`) plus the Model Registry. A skill is how a third party extends the platform chat agent (`ask`); a package may also declare [an agent of its own](/docs/ai/agents) for a job on one record, and a `defineTool` record is the recommended way to give the in-product assistant one of your actions or flows as a tool (it runs on **ObjectOS Cloud and Enterprise** only, and is not served over MCP) — see [Tool Records](/docs/ai/tools). Author skills as source (`*.skill.ts`) with your own AI coding agent (Claude Code, Cursor), aided by the ObjectStack [skills](/docs/ai/skills-reference) and MCP introspection.
 
-**ObjectOS** adds an in-product AI *runtime* on top of these same primitives — the `ask` data-query assistant, agent runs and the `/api/v1/ai/*` endpoints. The open-source framework has no built-in in-product chat — that runtime is documented in the [ObjectOS AI & Agents docs](https://docs.objectos.app/docs/ai).
+**ObjectOS Cloud and Enterprise** add an in-product AI *runtime* on top of these same primitives — the `ask` data-query assistant, agent runs and the `/api/v1/ai/*` endpoints. The open-source framework, which is what ObjectOS Community runs, has no built-in in-product chat — that runtime is documented in the [ObjectOS docs](https://docs.objectos.ai/docs/configure/ai).
 </Callout>
 
 <Callout type="info">
@@ -61,22 +61,7 @@ flowchart TD
 
 ## Best Practices
 
-### 1. AI Agent Design
-
-✅ **DO:**
-- Define clear agent roles and responsibilities
-- Provide detailed instructions
-- Use appropriate temperature settings
-- Test with real-world scenarios
-- Monitor agent performance
-
-❌ **DON'T:**
-- Give agents conflicting instructions
-- Use high temperatures for factual tasks
-- Deploy without testing
-- Ignore cost implications
-
-### 2. Knowledge & Data Access
+### Knowledge & Data Access
 
 ✅ **DO:**
 - Declare knowledge sources via the Knowledge Protocol and pick the adapter (`memory`, `pgvector`, `turso`, custom) that fits your data
@@ -89,69 +74,24 @@ flowchart TD
 - Bypass `ExecutionContext`, which would leak rows past row-level security
 - Expose objects to agents that the calling user can't read
 
-### 3. Prompt Engineering
-
-✅ **DO:**
-- Be specific and clear
-- Provide examples
-- Use role-playing ("You are a...")
-- Include constraints
-- Test variations
-
-❌ **DON'T:**
-- Be vague or ambiguous
-- Assume context
-- Use complex jargon
-- Write overly long prompts
-
-### 4. Cost Management
-
-✅ **DO:**
-- Choose appropriate models (GPT-3.5 vs GPT-4)
-- Implement caching
-- Set token limits
-- Monitor usage
-- Use cheaper models for simple tasks
-
-❌ **DON'T:**
-- Always use the most expensive model
-- Skip caching
-- Allow unlimited tokens
-- Ignore cost metrics
-
-### 5. Security & Privacy
-
-✅ **DO:**
-- Implement access controls
-- Mask sensitive data
-- Log AI interactions
-- Review outputs
-- Follow data privacy regulations
-
-❌ **DON'T:**
-- Expose PII to external APIs
-- Skip output validation
-- Ignore audit trails
-- Trust AI blindly
-
 ---
 
 ## Real-World Integration
 
-### Complete Sales AI Workflow
+### A complete sales AI example
 
 Agents are metadata, not classes — there are no `.enrich()` / `.predict()` /
 `.query()` methods to call. Enrichment, scoring, and email drafting are
 implemented as **Actions/Flows exposed as tools**, and the LLM calls them while
-reasoning over the conversation. In the **open edition**, your own AI reaches
+reasoning over the conversation. In the **Community edition**, your own AI reaches
 those same tools over MCP (`@objectstack/mcp`), and you drive them on a trigger
-or schedule from a [Flow or Workflow](/docs/automation).
+or schedule from a [Flow](/docs/automation/flows).
 
 <Callout type="info">
-**ObjectOS runtime.** The in-product chat invocation shown below — the
+**ObjectOS Cloud and Enterprise.** The in-product chat invocation shown below — the
 REST chat endpoint (`/api/v1/ai/agents/:agentName/chat`) and the server-side
 `aiService.chatWithTools(...)` — is the in-product chat runtime,
-which ships in **ObjectOS**. The agent, tool, and skill
+which ships in **ObjectOS Cloud and Enterprise**. The agent, tool, and skill
 *metadata* it consumes is open; only this in-product chat runtime is not.
 </Callout>
 
@@ -185,7 +125,7 @@ const reply = await aiService.chatWithTools(messages, {
 ```
 
 To run any of this on lead creation or on a schedule, drive the agent from a
-[Flow or Workflow](/docs/automation) rather than expecting trigger/schedule fields
+[Flow](/docs/automation/flows) rather than expecting trigger/schedule fields
 on the agent itself.
 
 ---

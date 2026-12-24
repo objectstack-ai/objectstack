@@ -96,6 +96,7 @@ export type ToolDetailContext = Required<
     | 'recordWriteCreateTitle'
     | 'recordWriteUpdateTitle'
     | 'recordWriteDroppedLabel'
+    | 'recordWriteDropReasonLabel'
     | 'recordWriteUnnamedFileLabel'
     | 'recordWriteSubmittingLabel'
     | 'recordWriteWrittenLabel'
@@ -182,6 +183,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     recordWriteCreateTitle,
     recordWriteUpdateTitle,
     recordWriteDroppedLabel,
+    recordWriteDropReasonLabel,
     recordWriteUnnamedFileLabel,
     recordWriteSubmittingLabel,
     recordWriteWrittenLabel,
@@ -551,12 +553,12 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                           {'current' in f ? (
                             <>
                               <span className="text-muted-foreground line-through">
-                                {formatRecordWriteValue(f.current)}
+                                {f.currentLabel ?? formatRecordWriteValue(f.current)}
                               </span>
                               <span aria-hidden="true"> → </span>
                             </>
                           ) : null}
-                          <span className="font-medium">{formatRecordWriteValue(f.value)}</span>
+                          <span className="font-medium">{f.valueLabel ?? formatRecordWriteValue(f.value)}</span>
                         </>
                       )}
                     </dd>
@@ -568,7 +570,10 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
               <p className="text-xs text-muted-foreground" data-testid="record-write-dropped">
                 {recordWriteDroppedLabel}:{' '}
                 {tool.recordWrite.dropped
-                  .map((d) => `${d.field} (${d.detail ?? d.reason.replace(/_/g, ' ')})`)
+                  .map(
+                    (d) =>
+                      `${d.label ?? d.field} (${recordWriteDropReasonLabel(d.reason) ?? d.detail ?? d.reason.replace(/_/g, ' ')})`,
+                  )
                   .join(', ')}
               </p>
             ) : null}

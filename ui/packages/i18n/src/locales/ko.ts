@@ -653,6 +653,7 @@ const ko = {
     selectRow: "행 선택",
     selectAllRows: "모든 행 선택",
     rowActions: "행 작업",
+    filterByColumn: "이 열로 필터링",
     hideColumn: "열 숨기기",
     pageInfo: "{{total}} 페이지 중 {{current}} 페이지",
     firstPage: "첫 페이지",
@@ -911,6 +912,12 @@ const ko = {
     loadErrorRejectedMessage: "서버가 이 뷰의 필터 또는 쿼리 옵션을 처리하지 못했습니다. 필터를 지우면 대부분 해결됩니다. 뷰가 이 상태로 저장되어 있다면 관리자가 수정해야 합니다.",
     loadErrorUnknownColumnMessage: "열 '{{column}}'은(는) 필드 '{{field}}'을(를) 표시하지만 {{object}}에는 이 필드가 없습니다. 관리자가 이 뷰에서 해당 열을 수정하거나 제거해야 합니다.",
     loadErrorUnknownFieldMessage: "이 뷰의 쿼리가 필드 '{{field}}'을(를) 지정하지만 {{object}}에는 이 필드가 없습니다. 필터를 지우면 대부분 해결됩니다. 뷰가 이 상태로 저장되어 있다면 관리자가 수정해야 합니다.",
+    loadErrorRelatedLimitTitle: "일치하는 관련 레코드가 너무 많습니다",
+    loadErrorRelatedLimitMessage: "'{{lookup}}'에서 {{limit}}개가 넘는 레코드가 이 조건과 일치합니다. '{{lookup}}'의 조건을 좁히면 이 목록이 표시됩니다.",
+    loadErrorRelatedUnsupportedTitle: "이 목록은 관련 레코드의 필드로 필터링할 수 없습니다",
+    loadErrorRelatedUnsupportedMessage: "'{{lookup}}' 필드의 조건을 제거하고 이 목록의 필드로 필터링하세요.",
+    loadErrorRelatedClosedTitle: "이 목록은 '{{lookup}}' 필드로 필터링할 수 없습니다",
+    loadErrorRelatedClosedMessage: "'{{lookup}}'의 레코드는 필터링에 공개되어 있지 않습니다. '{{lookup}}'의 조건을 제거하면 이 목록이 표시됩니다. 뷰 자체에 설정된 조건이라면 관리자가 뷰를 변경해야 합니다.",
     loadErrorApiDisabledTitle: "이 객체는 API로 제공되지 않습니다",
     loadErrorApiDisabledMessage: "객체가 API에 공개되어 있지 않아 이 페이지는 레코드를 불러올 수 없습니다. 이는 권한이 아니라 객체 자체의 설정입니다. 관리자가 API 액세스를 활성화해야 이 페이지가 동작합니다.",
     refreshFailed: '이 레코드를 새로 고치지 못했습니다. 최신 정보가 아닐 수 있습니다.',
@@ -1006,6 +1013,7 @@ const ko = {
     groupingUnstoredRemove: "그룹화에서 제거",
     draftOnlyQueryDropped: "{{fields}} 기준 필터와 정렬이 적용되지 않았습니다. 초안에만 있으며 게시 후 적용됩니다.",
     withheldFieldsLeftOut: "{{fields}} 기준 표시, 필터, 정렬, 그룹화가 적용되지 않았습니다. 이 필드를 추가하는 패키지가 비활성화되어 있습니다. 패키지를 활성화하면 다시 나타납니다.",
+    relatedConditionLeftOut: '이 필터의 필드 하나를 사용할 수 없습니다. 해당 조건 없이 목록을 표시합니다.',
     inlineEditShort: "인라인 편집",
     inlineEditLabel: "레코드를 인라인으로 편집(셀을 클릭하여 편집)",
     // The list's Options menu.
@@ -1046,6 +1054,11 @@ const ko = {
     },
     readOnly: {
       short: "읽기 전용",
+    },
+    synced: {
+      title: '외부 시스템에서 동기화됨',
+      body: '이 레코드는 동기화로 기록되므로 여기서는 읽기 전용입니다. 원본 시스템에서 수정하면 다음 동기화 때 반영됩니다.',
+      note: '외부 시스템에서 동기화됨, 여기서는 읽기 전용. 수정은 원본 시스템에서',
     },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
@@ -1833,13 +1846,14 @@ const ko = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "아직 데이터가 없습니다",
-      message: "이 위젯은 정상적으로 로드되었지만 쿼리가 아직 레코드를 반환하지 않았습니다.",
+      title: "표시할 내용이 없습니다",
+      message: "현재 여기에는 아무것도 없습니다.",
       sourceLabel: "데이터 소스:",
     },
     loading: "로딩 중…",
@@ -2422,6 +2436,19 @@ const ko = {
       recordWriteCancelReason: "카드에서 취소됨",
       recordWriteOpenFormReason: "대신 전체 양식을 열었습니다",
       recordWriteDropped: "포함되지 않음",
+      recordWriteDropReason: {
+        unknown_field: "없는 필드",
+        system_field: "시스템이 자동으로 입력",
+        computed_field: "자동으로 계산됨",
+        readonly_field: "읽기 전용",
+        hand_locked_field: "직접 편집할 수 없음",
+        unsupported_type: "채팅에서 입력할 수 없음",
+        not_editable: "이 필드를 편집할 권한이 없음",
+        record_not_editable: "이 레코드를 편집할 권한이 없음",
+        empty_value: "값이 지정되지 않음",
+        invalid_value: "값이 이 필드에 맞지 않음",
+        lookup_unresolved: "볼 수 있는 해당 레코드를 찾을 수 없음",
+      },
       recordWriteUnnamedFileLabel: "첨부 파일",
       recordWriteSubmitting: "쓰는 중…",
       recordWriteWritten: "저장됨",
@@ -3570,7 +3597,7 @@ const ko = {
         submitting: "업데이트 중…",
         mismatch: "새 비밀번호가 일치하지 않습니다.",
         sameAsTemporary: "임시 비밀번호와 다른 새 비밀번호를 설정하세요.",
-        wrongPassword: "입력한 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
+        wrongPassword: "현재 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
         failed: "비밀번호를 변경할 수 없습니다.",
       },
       mfa: {
@@ -3734,6 +3761,13 @@ const ko = {
     docConflictTitle: '패키지 선택',
     docConflictDescription: '{{name}} 문서를 제공하는 설치된 패키지가 둘 이상 있습니다. 읽을 문서를 여세요.',
     docConflictCandidates: '이 문서를 제공하는 패키지',
+    docAccessDenied: '이 문서에 접근할 권한이 없습니다',
+    docNotFoundTitle: '문서를 찾을 수 없습니다',
+    docNotFoundDescription: '이름이 {{name}}인 문서가 설치되어 있지 않습니다. 설치되지 않은 패키지의 문서이거나 새 버전에서 제거되었을 수 있습니다.',
+    bookNotFoundTitle: '책을 찾을 수 없습니다',
+    bookNotFoundDescription: '이름이 {{name}}인 책이 설치되어 있지 않습니다.',
+    bookOrDocNotFoundDescription: '이름이 {{name}}인 책이나 문서가 설치되어 있지 않습니다.',
+    bookEmpty: '이 책에는 아직 문서가 없습니다.',
     documentation: '문서',
     uncategorized: '미분류',
     backToApp: '{{app}}(으)로 돌아가기',
@@ -5870,6 +5904,13 @@ const ko = {
       between: '사이',
       before: '이전',
       after: '이후',
+    },
+    related: {
+      leavesOutEmpty: '{{lookup}} 값이 없는 레코드는 표시되지 않습니다.',
+      onlyEmpty: '{{lookup}} 값이 없는 레코드만 보기',
+      gone: '사용할 수 없는 필드',
+      goneValue: '적용되지 않음',
+      goneHint: '이 필드를 사용할 수 없어 목록에 이 조건을 적용하지 않았습니다. 조건을 제거할 수 있습니다.',
     },
     sort: {
       advanced: '모든 정렬 단계',

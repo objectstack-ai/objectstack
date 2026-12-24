@@ -96,7 +96,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | Field | Description | Capability required |
 |---|---|---|
 | `ctx.input` | Mutable record being inserted/updated/etc. | none |
-| `ctx.previous` | Pre-update record (update events only). | none |
+| `ctx.previous` | The record as it was before the write (update and delete events). | none |
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
 | `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
@@ -120,11 +120,19 @@ A day depends on where you stand: `new Date().toISOString().slice(0, 10)` is the
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.timezone }).format(new Date()); // '2026-12-24'
 ```
 
-This is the day `today()` answers in a formula for a signed-in user of that organization.
+This is the day `today()` answers in a formula for a signed-in user of that organization. A record that a job, or a hook under a system write, saves or reads through `ctx.api` names the same day in its formulas, default values and dated autonumbers.
 
 - **A job** reads the zone of its [`organization`](/docs/automation/jobs), or the deployment's when it declares none. The `timezone` of its schedule is another thing: it only says when the job fires.
 - **An anonymous request** reads `UTC`, as `today()` does there. So does a hook that fires on a read of a platform table (`sys_*`) made by the system, since the zone itself is read from one.
-- **Known limits.** In a record that a job, or a hook under a system write, saves or reads through `ctx.api`, a formula, a default value or an autonumber that names the day still uses the UTC day. Name the day in the body and write it. An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+- **Known limit.** An action `handler` registered in code has no `ctx.timezone`; an action `body` and an inline hook `handler` do.
+
+### Taking from or adding to a stored number
+
+For stock, points or a balance, pass the amount and not a result the body worked out. Two bodies that both read 5 and take 3 would both write 2, and 6 of 5 are sold. The bound is part of the same write, and past it nothing is written and `e.code` is `INCREMENT_OUT_OF_BOUNDS` ([all rules](/docs/kernel/contracts/data-engine#updateincrementoptions--change-a-number-by-an-amount)):
+
+```js
+await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
+```
 
 ### Writes a body cannot run
 
@@ -160,10 +168,10 @@ A hook body sees the same server-stamped write provenance an in-process handler 
 | `ctx.provenance.flowRootRunId` | Set beside `flowRunId`: the id of the root run of that run's tree, the run itself for a run no other run started. Absent on a run the engine could not place in a tree. |
 | `ctx.provenance.attributedUserId` | The write is authorized as the system and credited to a real person (for example, the admin behind an identity-adapter call). |
 | `ctx.provenance.performedByClientId` | An AI client acting through the MCP OAuth door performed the write on behalf of the user in `ctx.session.userId`. |
-| `ctx.provenance.performedByAgentId` | The in-product AI agent performed the write for the subject in `ctx.session.userId`, whose write it runs as: the signed-in person, or for a background agent run the agent's AI service account (ADR-0165 D5), which is the subject and never this value. The value is the agent's name. |
+| `ctx.provenance.performedByAgentId` | The in-product AI agent performed the write for the subject in `ctx.session.userId`, whose write it runs as: the signed-in person, or for a background agent run the agent's AI service account, which is the subject and never this value. The value is the agent's name. |
 | `ctx.provenance.performedByConversationId` | Set beside `performedByAgentId`: the AI conversation the write was performed in. |
 | `ctx.provenance.performedByConfirmationId` | Set beside `performedByAgentId` when the person confirmed the call first: the id of the pending item their approval decided. Absent when the write needed no confirmation. |
-| `ctx.provenance.performedByRunId` | Set beside `performedByAgentId` when the agent wrote in an agent run on a record rather than in a chat: the id of that run's record. The run is either one the person in `ctx.session.userId` started, or a background run a record's save started, whose subject in `ctx.session.userId` is the agent's AI service account (ADR-0165 D5). Absent on every chat write. |
+| `ctx.provenance.performedByRunId` | Set beside `performedByAgentId` when the agent wrote in an agent run on a record rather than in a chat: the id of that run's record. The run is either one the person in `ctx.session.userId` started, or a background run a record's save started, whose subject in `ctx.session.userId` is the agent's AI service account. Absent on every chat write. |
 | `ctx.provenance.impersonatedBy` | An administrator made the write from an impersonation session; the value is that administrator's `sys_user` id, while `ctx.session.userId` stays the impersonated user the write is authorized as. Attribution only: nothing authorizes on it. |
 
 Each member is a string or absent, and `ctx.provenance` itself is **absent** when none applies — a plain REST write carries no provenance — so read it as `ctx.provenance?.flowRunId`. That is the guard that tells a flow's write apart from a user writing the same fields by hand, which matters most for a flow that runs `runAs: 'user'`: there `ctx.user`, `ctx.session` and `ctx.input` are identical for both writes.
@@ -231,7 +239,7 @@ table, typed on `ScriptContext` and *auto-inferred by the build-time extractor* 
 but the sandbox never installed the function. Every call the token authorised
 threw inside the VM, while `os build` reported success precisely because writing
 `ctx.crypto.hash(...)` is what made the CLI grant the capability. All four
-declarations were removed together in #4391: declaring `crypto.hash` is now a
+declarations were removed together: declaring `crypto.hash` is now a
 parse error that explains this, and writing the call no longer earns a capability.
 
 **If you declared it:** delete the token from `capabilities` **and** delete the
@@ -266,9 +274,9 @@ Static validation around a hook is asymmetric, and it is worth knowing exactly w
 
 - **Checked — read side.** `hook.condition` is validated at build time against the target object's fields by the expression validator (`@objectstack/lint`), including array-valued `hook.object` targets. A condition referencing a nonexistent field fails the lint.
 - **Checked — capability side.** `body.capabilities` gates which `ctx` APIs the body may call at all; the sandbox throws on an undeclared call.
-- **Checked — write side, literal-only.** Since [#4271](https://github.com/objectstack-ai/objectstack/issues/4271), `body.source` is **parsed** (never executed, never type-checked) and the field names it writes are resolved against the target object's declarations, which include every field an `objectExtensions` entry of the same artifact adds to it. An unknown field raises `hook-body-write-unknown-field` — a **warning** carrying a did-you-mean suggestion, which never blocks a build. Action bodies get the same check on their `ctx.api` writes (`action-body-write-unknown-field`). Both run under `os validate`, `os lint` and `os compile`. The *existence* question is advisory like this because the answer can depend on a package the build cannot see; the separate *writability* question — [writing a `readonly` field through `ctx.api`](#writing-a-readonly-field) — **does** gate, because both halves of that judgement are declared in the stack being checked.
-- **Checked — writes to a system column the object has no storage for.** Since [#8663](https://github.com/objectstack-ai/objectstack/issues/8663), a write to an injected system column is no longer exempted on the strength of its NAME alone. The registry injects `owner_id` / `organization_id` / the audit family onto an ADR-0015 [`external` object](/docs/data-modeling/external-datasources) exactly as onto a local one, but the remote database owns that schema and no column exists behind them. Writing one raises `hook-body-write-unprovisioned-anchor` (or `action-body-write-unprovisioned-anchor` / `flow-node-write-unprovisioned-anchor` on the other two surfaces) — a **warning** on all three, including the flow-node rule that otherwise gates, because the claim is about a remote schema the build cannot see. A column you **declare** yourself is untouched: on a federated object a declared `owner_id` maps a remote column you vouch for. Why it matters more than an ordinary typo: an undeclared name is refused upstream by the engine's own write-path validator (`INVALID_FIELD`), whereas the injected anchor is in the registered schema and passes it — so it is the one payload key that reaches the remote database raw, where a SQL remote aborts the **whole statement** with an untyped `no such column` and takes the correctly named fields of the same payload with it.
-- **Checked — writes that reach nothing at all.** Since [#4345](https://github.com/objectstack-ai/objectstack/issues/4345), an action body assigning to `ctx.record` raises `action-record-write-discarded`, also a warning. This one is **not** a field-resolution question: an action's `ctx.record` is a snapshot the runtime never writes back, so the assignment is discarded whether or not the field is declared — see [Signature conventions](#signature-conventions) below.
+- **Checked — write side, literal-only.** `body.source` is **parsed** (never executed, never type-checked) and the field names it writes are resolved against the target object's declarations, which include every field an `objectExtensions` entry of the same artifact adds to it. An unknown field raises `hook-body-write-unknown-field` — a **warning** carrying a did-you-mean suggestion, which never blocks a build. Action bodies get the same check on their `ctx.api` writes (`action-body-write-unknown-field`). Both run under `os validate`, `os lint` and `os compile`. The *existence* question is advisory like this because the answer can depend on a package the build cannot see; the separate *writability* question — [writing a `readonly` field through `ctx.api`](#writing-a-readonly-field) — **does** gate, because both halves of that judgement are declared in the stack being checked.
+- **Checked — writes to a system column the object has no storage for.** A write to an injected system column is not exempted on the strength of its NAME alone. The registry injects `owner_id` / `organization_id` / the audit family onto an [`external` object](/docs/data-modeling/external-datasources) exactly as onto a local one, but the remote database owns that schema and no column exists behind them. Writing one raises `hook-body-write-unprovisioned-anchor` (or `action-body-write-unprovisioned-anchor` / `flow-node-write-unprovisioned-anchor` on the other two surfaces) — a **warning** on all three, including the flow-node rule that otherwise gates, because the claim is about a remote schema the build cannot see. A column you **declare** yourself is untouched: on a federated object a declared `owner_id` maps a remote column you vouch for. Why it matters more than an ordinary typo: an undeclared name is refused upstream by the engine's own write-path validator (`INVALID_FIELD`), whereas the injected anchor is in the registered schema and passes it — so it is the one payload key that reaches the remote database raw, where a SQL remote aborts the **whole statement** with an untyped `no such column` and takes the correctly named fields of the same payload with it.
+- **Checked — writes that reach nothing at all.** An action body assigning to `ctx.record` raises `action-record-write-discarded`, also a warning. This one is **not** a field-resolution question: an action's `ctx.record` is a snapshot the runtime never writes back, so the assignment is discarded whether or not the field is declared — see [Signature conventions](#signature-conventions) below.
 - **Checked — an action body compiles in its wrapper.** An action body runs as the body of `(async (input, ctx) => { … })`, so `input` and `ctx` are parameters the body shares a scope with. A body that does not compile there — `const input = ctx.input || {}` redeclares a parameter, a syntax error — raises `action-body-does-not-compile`, an **error** under `os validate`, `os build`, `os lint` and the runtime publish door (`action` and `object` writes), naming the action and the compile error. Read the params as `input`, or name the local differently (`const params = ctx.input || {}`); `var input = …` compiles. The check compiles the body inside the same expression the runtime builds, without running it, with the host's JavaScript engine. A regular-expression pattern the runtime's QuickJS refuses too (an unterminated group, nothing to repeat, a class range out of order, a back-reference to a group the pattern does not name, a Unicode property name neither engine knows, such as `\p{Nope}`) is an error like any other compile failure, and so is a literal that never closes on its line or whose flags are not a flag set. Only where the dialects measurably differ is it a warning: a duplicate named capture group, a modifier group (`(?i:…)`), and three Unicode property names only QuickJS knows, `IDS_Unary_Operator` (`IDSU`), `Modifier_Combining_Mark` (`MCM`) and the script `Katakana_Or_Hiragana` (`Hrkt`), all of which Node 22 refuses and QuickJS runs. A property name is judged by the host's Unicode tables, against that list measured on Unicode 17.0; on a host with older tables every property name it refuses is a warning. A pattern only the runtime accepts can also be built with `new RegExp(…)` at run time. An action whose body still fails to compile at run time answers `500 INTERNAL_ERROR` with a sentence naming the action and the compile error, never a bare `Internal server error`.
 - **Checked — a hook or job body compiles in its wrapper.** A hook body and a job body both run as the body of `(async (ctx) => { … })`: a job has no input to hand in, so `ctx` is its one parameter. A body that does not compile there — `const ctx = …` or `let ctx` redeclares the parameter, `let x = 1; let x = 2;` declares a name twice, or any grammar error — raises `hook-body-does-not-compile` or `job-body-does-not-compile`, an **error** under `os validate`, `os build` and `os lint`, naming the hook or job and the compile error; the runtime publish door refuses a `hook` write carrying one (the metadata publish door takes no job; a body the boot or `os package install` brings in from an artifact is judged by none of these, and one that does not compile is reported at run time as `hook 'NAME' does not compile: …` (or `job 'NAME' does not compile: …`), never as a body that threw). Use `ctx` as it is, or give the local another name (`const input = ctx.input || {}`). The check is the action check's, over the hook's own wrapper: the same expression the runtime builds, compiled without running it, with the same split for a regular-expression pattern: an error, except the constructs and property names only the host's engine refuses. The parse check on a hook body (`hook-body-source-unparseable`) uses a parser, which reports no redeclaration, so it passes most bodies this check refuses.
 
@@ -293,17 +301,17 @@ Four literal write shapes are recognized, and only these:
 
 System/audit columns and the flat-input envelope keys (`id`, `options`, `ast`, `data`) are never flagged.
 
-A structured `writes` declaration was considered and dropped ([#3700](https://github.com/objectstack-ai/objectstack/issues/3700), closed as not planned) — but the gap it left was closed from the other end, by parsing the write set out of the source. The practical consequence of that route: coverage is bounded by what a parser can see, not by what an author remembered to declare.
+A structured `writes` declaration was considered and dropped — but the gap it left was closed from the other end, by parsing the write set out of the source. The practical consequence of that route: coverage is bounded by what a parser can see, not by what an author remembered to declare.
 
 #### What still happens at runtime
 
-An unknown field **is** caught at runtime, and the answer is the same on every driver. The sandbox's mutations are copied back onto the payload verbatim (`applyMutationsToInput` is a plain `Object.assign`) and the write-path validator still walks only the object's *declared* fields — but since [#13657](https://github.com/objectstack-ai/objectstack/issues/13657) the declared-field door runs a **second** time, over the payload the `before*` hooks produced, before any statement is built:
+An unknown field **is** caught at runtime, and the answer is the same on every driver. The sandbox's mutations are copied back onto the payload verbatim (`applyMutationsToInput` is a plain `Object.assign`) and the write-path validator still walks only the object's *declared* fields — but the declared-field door runs a **second** time, over the payload the `before*` hooks produced, before any statement is built:
 
 ```
 INVALID_FIELD / 400 / Unknown field 'stagee' on object 'deal'
 ```
 
-Identical on `memory`, `driver-sql` and `sqlite-wasm`, because none of them is reached. Before #13657 the driver decided instead, and the two families disagreed — SQL failed the whole write with an untyped `SQLITE_ERROR`, while schemaless drivers silently persisted the stray key as a column nothing downstream reads (and which field-level security, keyed by *declared* field name, could never gate). One app, one body, two meanings decided by which driver a deployment happened to run.
+Identical on `memory`, `driver-sql` and `sqlite-wasm`, because none of them is reached. In earlier releases the driver decided instead, and the two families disagreed — SQL failed the whole write with an untyped `SQLITE_ERROR`, while schemaless drivers silently persisted the stray key as a column nothing downstream reads (and which field-level security, keyed by *declared* field name, could never gate). One app, one body, two meanings decided by which driver a deployment happened to run.
 
 The runtime refusal is now the backstop; the advisory warning is still the earliest signal you get, and the one that names the mistake where it was made.
 
@@ -311,8 +319,65 @@ Because the existence check is advisory, and every write-side check here is lite
 
 - **Treat `hook-body-write-unknown-field` as a build failure by convention.** It does not gate, but the rule is tuned for near-zero false positives — in practice a warning is a real typo.
 - **Check by hand what the parser cannot see.** Computed keys, spreads, aliased input and dynamic object names are invisible to the rule; for an array or `"*"` hook, every field must exist on every target.
-- **Prefer a flow `update_record` node when the write set is fixed — and for *this* check most of all.** A flow node's writes are structured config: they diff field-by-field, render in the Console designer, and since [#4271](https://github.com/objectstack-ai/objectstack/issues/4271) the field-existence check gates there too — `flow-node-write-unknown-field` is an **error**, not the advisory warning a body gets, because a node's `fields` is a literal map next to a literal `objectName`: there is no parser in between that could have mis-extracted it, so a finding is a certainty rather than a best effort. (The *writability* check now has a hook-side counterpart — see [Writing a `readonly` field](#writing-a-readonly-field) below — but it covers only the `ctx.api` channel.)
+- **Prefer a flow `update_record` node when the write set is fixed — and for *this* check most of all.** A flow node's writes are structured config: they diff field-by-field, render in the Console designer, and the field-existence check gates there too — `flow-node-write-unknown-field` is an **error**, not the advisory warning a body gets, because a node's `fields` is a literal map next to a literal `objectName`: there is no parser in between that could have mis-extracted it, so a finding is a certainty rather than a best effort. (The *writability* check now has a hook-side counterpart — see [Writing a `readonly` field](#writing-a-readonly-field) below — but it covers only the `ctx.api` channel.)
 - **Exercise the hook against a real object before shipping** — the mistake surfaces on the first write, identically on every driver.
+
+### Checking names with TypeScript
+
+A function you write as a hook, action or job body can have its object, field and option names checked by `tsc`. Generate the types of your app's objects, and generate them again after a change to an object:
+
+```bash
+os generate types   # writes src/types/objectstack.d.ts
+```
+
+The file adds your objects to the `AppObjects` map of `@objectstack/spec/data`, and the context types read that map. Keep the file inside what your `tsconfig.json` includes.
+
+```ts
+import type { HookContext } from '@objectstack/spec/data';
+import type { ActionContext } from '@objectstack/spec/ui';
+import type { JobContext } from '@objectstack/spec/system';
+
+export async function checkMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
+  if (ctx.previous.kind === 'issue') ctx.input.quantity = 0;
+}
+
+export async function closeBatch(input: { reason: string }, ctx: ActionContext<'app_batch', { reason: string }>) {
+  await ctx.api.object('app_batch').updateById(ctx.recordId, { note: input.reason });
+}
+
+export async function nightly(ctx: JobContext) {
+  const late = await ctx.api.object('app_batch').find({ where: { expires_on: null } });
+  ctx.log.info(`${late.length} batches have no expiry date`);
+}
+```
+
+- **`HookContext<object, event>`** types `ctx.input`, `ctx.previous` and `ctx.result`. The event defaults to the writes. `HookContext` with no object is the untyped context of an in-process handler.
+- **`ActionContext<object, params>`** types `ctx.record` and `ctx.input`. An action that names no object has no `ctx.record`.
+- **`JobContext`** has no `ctx.input` and no user.
+
+`tsc` then refuses an unknown object name, an unknown field in a `where` or a `fields` list, an unknown field read from a record, an unknown key or a computed field in a write, and a value that is not an option of a select. A field that can be empty reads as `null`, and `findOne` can answer `null`, so `tsc` under `strict` also asks for that check. Without the generated file any object name is accepted and records are untyped, so code compiles as it did before.
+
+**Shared functions.** Take `api: BodyApi`, and an object name as `AppObjectName`:
+
+```ts
+import type { AppObjectName, AppRecord, BodyApi } from '@objectstack/spec/data';
+
+export async function byId<O extends AppObjectName>(api: BodyApi, name: O, ids: string[]) {
+  const rows = await api.object(name as AppObjectName).find({ where: { id: { $in: ids } } });
+  return new Map(rows.map((row) => [row.id, row as AppRecord<O>]));
+}
+```
+
+- **A name you only have as a `string`**, such as one read from a record or a setting: write `api.object(name as AppObjectName)`. Fields that every object has, such as `id`, are then typed. TypeScript cannot check that the object exists.
+- **In a function that is generic over the object**, TypeScript cannot check a literal `where` or row against an object it does not know yet. Write the cast in the example, or take the condition or the row as a parameter typed `AppWhere<O>` or `AppRecordWrite<O>`.
+- **An object of another installed app** is not in the generated file. Add it by hand, in a file of your own that imports something from `@objectstack/spec/data`, with the same `declare module` block the generated file ends with.
+
+**What is not checked:**
+
+- A row built with a spread. TypeScript reports an unknown key only in a literal, so `insert({ ...source, quantty: 1 })` is refused and `insert({ ...source, ...{ quantty: 1 } })` is not. The same holds for a row kept in a variable first.
+- The records of a platform object (`sys_*`). Its name is checked, its fields are not.
+- A field you left out of `fields`. The answer still has the type of the whole record.
+- The rows `aggregate` answers.
 
 ### Signature conventions
 
@@ -339,15 +404,15 @@ Mutating the snapshot *as a payload* and then handing it to such a call is fine 
 
 The sandbox engine is **`quickjs-emscripten`** — pure-WASM, runs on every JS host. We considered `isolated-vm` but its native dependency disqualifies edge targets. The choice is hidden behind the `ScriptRunner` interface in `packages/runtime/src/sandbox/`, so a node-only deployment can swap in a faster engine later without touching call sites.
 
-Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock (ADR-0102): time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. Per-invocation memory caps at **32 MB**. All are overridable per body and deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`.
+Per-invocation budgets default to **250ms** (hooks) / **5000ms** (actions) of **script CPU time** — VM-active time, *not* wall clock: time spent awaiting host calls, or running a nested hook, is not charged. A separate **30s wall-clock ceiling** backstops a body stuck on a host call that never settles. Per-invocation memory caps at **32 MB**. All are overridable per body and deployment-wide via `OS_SANDBOX_HOOK_TIMEOUT_MS` / `OS_SANDBOX_ACTION_TIMEOUT_MS` / `OS_SANDBOX_WALL_CEILING_MS`.
 
 ### Nested cross-object writes
 
-A body may write *other* objects — e.g. `await ctx.api.object('parent').update({ ... })` from a child's `afterInsert`/`afterUpdate` (requires `api.write`). The target's own hooks fire too: the nested write runs in a **fresh sandbox VM** while the calling body is suspended, and this composes to any depth. This is the natural "when a child changes, roll the total up to the parent" automation — it does **not** need a denormalized, hand-maintained mirror field. Because each body's budget is **CPU time** (ADR-0102), the caller is **not** charged for the nested write's own run — so the stock 250ms default comfortably covers deep rollup chains, and you rarely need to raise `timeoutMs` (the spec still permits up to 30_000ms for a genuinely CPU-heavy body).
+A body may write *other* objects — e.g. `await ctx.api.object('parent').update({ ... })` from a child's `afterInsert`/`afterUpdate` (requires `api.write`). The target's own hooks fire too: the nested write runs in a **fresh sandbox VM** while the calling body is suspended, and this composes to any depth. This is the natural "when a child changes, roll the total up to the parent" automation — it does **not** need a denormalized, hand-maintained mirror field. Because each body's budget is **CPU time**, the caller is **not** charged for the nested write's own run — so the stock 250ms default comfortably covers deep rollup chains, and you rarely need to raise `timeoutMs` (the spec still permits up to 30_000ms for a genuinely CPU-heavy body).
 
 ### Writing a `readonly` field
 
-There is an asymmetry here that costs data if you learn it the hard way, so learn it here. A field declared `readonly: true` can still be **maintained by automation** from a body — but only through the own-hook stamp, or under a **system** context. A nested `ctx.api` write on a non-system trigger is **not** a channel, and since the maintainer ruling of 2026-09-03 ([#14147](https://github.com/objectstack-ai/objectstack/issues/14147)) that is as true of `insert` as of `update`.
+There is an asymmetry here that costs data if you learn it the hard way, so learn it here. A field declared `readonly: true` can still be **maintained by automation** from a body — but only through the own-hook stamp, or under a **system** context. A nested `ctx.api` write on a non-system trigger is **not** a channel, and since the maintainer ruling of 2026-09-03 that is as true of `insert` as of `update`.
 
 `readonly` governs the *caller* surface. On every non-system write — UPDATE, and INSERT too since that ruling moved the create-side strip into `engine.insert` — the engine strips read-only keys from the payload, but only the ones the **caller supplied** and only when the value is still the caller's. So:
 
@@ -360,14 +425,14 @@ There is an asymmetry here that costs data if you learn it the hard way, so lear
 
 The dropped case is the dangerous one: nothing fails, the step reports success, and the column is simply always null. Because both halves of that judgement are declared in your own stack, it is checked at author time and **gates the build**:
 
-- `hook-api-update-readonly-field` — **error**. A body's literal `ctx.api.object('…').update()` / `.updateById()` / `.insert()` writes a field the named object declares `readonly: true`, a field an `objectExtensions` entry of the same artifact adds to it included. Since [#15394](https://github.com/objectstack-ai/objectstack/issues/15394) the `insert` row of the table above is reported at build time exactly like the `update` row — same id, same severity, a message naming the verb — unless the hook declares `runAs: 'system'`. Only the static shape is judged on an insert: a `readonlyWhen` field has no prior record to lock on and the engine runs no conditional strip on INSERT, so no warning is produced there.
-- `hook-api-update-readonly-when-field` — **warning**. The same write against a `readonlyWhen` field, which strips per record *state*. The own-hook stamp **is** the workaround here, exactly as it is for static `readonly`: since [#9107](https://github.com/objectstack-ai/objectstack/issues/9107) the conditional strip judges the *caller's* entry payload, so a value a `beforeUpdate` hook **derives** is not caller-supplied and lands even on a locked record. (Deriving is the operative word — a hook that merely echoes the caller's own value back has written nothing the strip can tell from the caller's, and it still goes.) What does **not** help is elevation: unlike the static strip, the conditional lock is **not** waived by a system context, so neither `runAs: 'system'` nor the `sudo()` a body cannot reach makes a caller-supplied value survive. On this shape, confirm the write only targets records whose predicate is `false`, or derive the field in a `beforeUpdate` hook on the target object.
+- `hook-api-update-readonly-field` — **error**. A body's literal `ctx.api.object('…').update()` / `.updateById()` / `.insert()` writes a field the named object declares `readonly: true`, a field an `objectExtensions` entry of the same artifact adds to it included. The `insert` row of the table above is reported at build time exactly like the `update` row — same id, same severity, a message naming the verb — unless the hook declares `runAs: 'system'`. Only the static shape is judged on an insert: a `readonlyWhen` field has no prior record to lock on and the engine runs no conditional strip on INSERT, so no warning is produced there.
+- `hook-api-update-readonly-when-field` — **warning**. The same write against a `readonlyWhen` field, which strips per record *state*. The own-hook stamp **is** the workaround here, exactly as it is for static `readonly`: the conditional strip judges the *caller's* entry payload, so a value a `beforeUpdate` hook **derives** is not caller-supplied and lands even on a locked record. (Deriving is the operative word — a hook that merely echoes the caller's own value back has written nothing the strip can tell from the caller's, and it still goes.) What does **not** help is elevation: unlike the static strip, the conditional lock is **not** waived by a system context, so neither `runAs: 'system'` nor the `sudo()` a body cannot reach makes a caller-supplied value survive. On this shape, confirm the write only targets records whose predicate is `false`, or derive the field in a `beforeUpdate` hook on the target object.
 
-Which hooks these rules can *see* depends on the command, because every rule in this family opens on `body.language === 'js'`. A hook authored as an inline `handler` function carries no `body`, so it is judged only where the command has first lowered the handler to a metadata body: `objectstack build` always has (it lowers before it parses — see [How the build lowers a handler](#build-pipeline)), and since [#16095](https://github.com/objectstack-ai/objectstack/issues/16095) `objectstack lint` judges that same lowered view, so an author who runs only the pre-flight is told the same thing the build would refuse. Since [#16544](https://github.com/objectstack-ai/objectstack/issues/16544) `objectstack validate` lowers before it parses as well, so all three commands judge the same view of a handler-authored hook — a stack `objectstack validate` passes is one `objectstack build` does not refuse on this family. A handler the build cannot lower (a forbidden token, a module-scope identifier) has no body on any command and is reported by the lowering rules instead, never guessed at here.
+Which hooks these rules can *see* depends on the command, because every rule in this family opens on `body.language === 'js'`. A hook authored as an inline `handler` function carries no `body`, so it is judged only where the command has first lowered the handler to a metadata body: `objectstack build` always has (it lowers before it parses — see [How the build lowers a handler](#build-pipeline)), and `objectstack lint` judges that same lowered view, so an author who runs only the pre-flight is told the same thing the build would refuse. `objectstack validate` lowers before it parses as well, so all three commands judge the same view of a handler-authored hook — a stack `objectstack validate` passes is one `objectstack build` does not refuse on this family. A handler the build cannot lower (a forbidden token, a module-scope identifier) has no body on any command and is reported by the lowering rules instead, never guessed at here.
 
-Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and since [#16249](https://github.com/objectstack-ai/objectstack/issues/16249) it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: on the VM-side `ctx.api.object()` a body writes with `insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field` since [#3425](https://github.com/objectstack-ai/objectstack/issues/3425), and since [#15394](https://github.com/objectstack-ai/objectstack/issues/15394) it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
+Only literal object names and literal payload keys are seen; a `sudo()` chain, a dynamic object name and an object this stack does not declare are all skipped, so the rule has no opinion on them. `.create()` is skipped too, and it cannot even arrive: `objectstack build` refuses `.create(` at lowering, so a handler spelling it is bundled and never becomes a `body` these rules parse, and the write-shape ledger no longer advertises the verb. The reason behind that refusal is about the **sandbox** rather than the engine: on the VM-side `ctx.api.object()` a body writes with `insert` / `update` / `updateById` / `delete`, and there is no `create` leaf, and the `IScopedObjectRepository` contract declares `insert` only — so a body calling `.create()` threw `TypeError: not a function` on its first run, aborting the triggering write under the default `onError: 'abort'`. A loud failure, never a silent drop; the same payload spelled `.insert()` is what the rules judge. The flow surface has carried the same gate as `flow-update-readonly-field`, and it reports a non-`runAs: 'system'` `create_record` node's static-`readonly` write at the same **error**, again with no conditional finding on a create.
 
-The table above is about a **hook** body. An **action** body is the one surface where the answer changes, so read this before you move a body from one to the other: an action body runs **elevated** — its `ctx.api` is built over the caller's envelope with `isSystem` set, which is the same trusted posture that lets an action bypass row and field permissions — and the static strip applies only to non-system callers. So `ctx.api.object('x').update({ someReadonlyField })` **lands** in an action, and there is no finding for it. Elevation does not waive the *conditional* lock, though, so that half does carry across: `action-api-update-readonly-when-field` — a **warning** — on an action body's literal `ctx.api` update to a `readonlyWhen` field ([#13770](https://github.com/objectstack-ai/objectstack/issues/13770)). Net effect when you move a body: a `readonly` write changes behaviour, a `readonlyWhen` write does not.
+The table above is about a **hook** body. An **action** body is the one surface where the answer changes, so read this before you move a body from one to the other: an action body runs **elevated** — its `ctx.api` is built over the caller's envelope with `isSystem` set, which is the same trusted posture that lets an action bypass row and field permissions — and the static strip applies only to non-system callers. So `ctx.api.object('x').update({ someReadonlyField })` **lands** in an action, and there is no finding for it. Elevation does not waive the *conditional* lock, though, so that half does carry across: `action-api-update-readonly-when-field` — a **warning** — on an action body's literal `ctx.api` update to a `readonlyWhen` field. Net effect when you move a body: a `readonly` write changes behaviour, a `readonlyWhen` write does not.
 
 ### Elevating a body — `runAs`
 
@@ -419,10 +484,11 @@ An error your body lets escape — or re-throws — keeps `code` and `fields` on
 When a body fails, its `[BodyRunner]` log line says where. `at` names the body, the line and the column of `body.source`, and, for a failure inside a helper, the lines that called it:
 
 ```text
-ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;", …}
+ERROR [BodyRunner] sandboxed hook threw {"hook":"order_guard","at":"hook 'order_guard' line 12, column 9 (called from line 30, column 3)","sourceLine":"return total * rate;","checksum":"3f9c12ab34cd", …}
 ```
 
-- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position alone.
+- **Lines are lines of the body.** The build lifts an inline `handler` out of its file, so they differ from the file's. Under `os dev` and in an app's tests (`NODE_ENV=development`) the line also carries `sourceLine`, the text to search for. A production log has the position and the body's `checksum` alone.
+- **A `handler` from `logic/` is traced to its file.** `os build` writes a source map for each to `dist/body-maps/`, beside the artifact and never in it. In development the log line then has `source` too: `src/logic/price.ts:12:9 (called from src/logic/stock.ts:30:3)`. For a production log, keep that folder with the release and run `os locate server.log`, or pipe the log into `os locate`: it finds the map by the checksum, and says so when the folder is of another build.
 - **A refusal is logged at `info`.** `os dev` and `bootStack` print from `warn`, so a crash (a wrong name, a `TypeError`) shows at once, and the place of a thrown business error or of a write the platform refused shows with `OS_LOG_LEVEL=info`.
 - **Only the log has it.** API answers, job and automation run records and the message a user reads never carry the position or the text.
 - **Throw an `Error`.** A thrown plain object or string has no position, and neither has a call you `return` without `await`, nor a body stopped at its time limit.
@@ -437,15 +503,78 @@ An earlier design allowed the CLI to emit a sibling `objectstack-runtime.<hash>.
 
 If you have a body that genuinely cannot be expressed in L1+L2 (typically: it needs an npm package's behaviour), the right escape hatch is a **plugin** — install it on the host, register a service via DI, and call it from L2 with a capability-gated proxy. Bodies stay metadata; the heavy lifting moves to a place where it's auditable and shared.
 
+## Shared code — a `handler` from `logic/`
+
+A hook, a script action and a job can take their code from a function in a file of its own. The build bundles the function with everything it imports into the `body`, so the artifact and the sandbox stay as they are, and two actions can share one routine without a copy of its text.
+
+```ts
+// src/logic/quantities.ts: shared code
+export const whole = (quantity: unknown) => Math.round(Number(quantity) * 1e5);
+
+// src/logic/keep-warehouse.ts: the code of one hook
+import type { HookContext } from '@objectstack/spec/data';
+import { whole } from './quantities.js';
+
+export async function keepWarehouse(ctx: HookContext) {
+  const balance = await ctx.api!.object('stock_balance').findOne({ where: { warehouse: ctx.previous!.id } });
+  if (balance && whole(balance.on_hand) > 0) throw { code: 'WAREHOUSE_HOLDS_STOCK' };
+}
+
+// src/hooks/warehouse.hook.ts: the definition
+import { defineHook } from '@objectstack/spec/data';
+import { keepWarehouse } from '../logic/keep-warehouse.js';
+
+export default defineHook({
+  name: 'keep_warehouse',
+  object: 'warehouse',
+  events: ['beforeUpdate'],
+  handler: keepWarehouse,
+  capabilities: ['api.read'],
+  timeoutMs: 5000,
+});
+```
+
+| Definition | The function is called as | `capabilities` | `timeoutMs` |
+|---|---|---|---|
+| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 |
+| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
+| Job | `(ctx)` | required | the job's own limit |
+
+Write `handler` without `body` or `target`: the build writes the `body`. There is no `memoryMb` beside `handler`: such a script runs with the default limit of 32 MB, and one that needs more keeps a `body` written by hand.
+
+**Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
+
+- other files of the same `logic/` folder and of `src/logic/`;
+- a file anywhere in `src/` that holds nothing but types and `export const` literals, or a JSON file;
+- any type, as `import type`.
+
+The top level of such a file runs again in every run of the script, so a value kept there does not live from one run to the next.
+
+**What the build refuses.** Each refusal names the definition, the file with its line, and the reason, and `objectstack validate`, `lint`, `dev` and `serve` say the same. `serve --prebuilt` has no sources to bundle from and refuses the boot: build, then start the artifact. Unlike an [inline handler](#build-pipeline), this form has no fallback outside the sandbox: a function that cannot be bundled stops the build.
+
+- An npm package, a Node module, a path alias, a file outside `src/`, a definition file (`*.object.ts` and the like), the `logic/` of another package, or an import cycle.
+- A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.
+- A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
+- A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
+- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is a warning, because its text is read for every record it fires for.
+
+**What only a build can run.** The build reads the stack's own hooks, actions and jobs and those of its `packages`. A hook of this form that reaches the server in another way, in a plain bundle under `plugins` or from a host that composes its own kernel, is not bound: it never runs outside the sandbox. An action there answers as not found, and a job there is not scheduled. The server's log names each of them. Build the package that declares it, or write a `body`.
+
+**A hook without `capabilities`** is the older inline form: the build takes the function's own text and infers the capabilities. When the function is an export of `logic/`, the build also warns that it did not bundle it.
+
+**In tests.** `bootStack(config)` refuses a configuration with such functions, because only a build turns them into scripts. Build first and boot the artifact: `bootStack(config, { artifact: 'dist/objectstack.json' })`.
+
+The text of a bundle depends on the sources and on the esbuild version, which the CLI pins. An app that overrides esbuild is warned that its text can differ from the text another machine makes.
+
 ## Build pipeline
 
-`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler. It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
+`objectstack build` (an alias for `objectstack compile`) loads your `defineStack({...})` config and lowers every inline hook/action handler (a `handler` from `logic/` is bundled before that, [above](#shared-code--a-handler-from-logic)). It does **not** glob `*.hook.ts` / `*.action.ts` source files off disk — the body source comes from the live function objects in the loaded config:
 
 1. Load the `defineStack` config and normalise its shape.
 2. For each inline handler, take its source via `String(fn)` (the callable is already loaded by tsx/esbuild).
 3. Run a regex allow-list over the stringified body (see "What the sandbox forbids" above).
 4. **Pass:** emit `body: { language: 'js', source: <body>, capabilities: <inferred> }`.
-5. **Forbidden token (default):** extraction fails, a `bodyExtractionWarning` is recorded, and the callable still ships via the back-compat handler-ref bundle — the build does **not** abort. The warning is **printed** (and carried in `--json` under `bodyExtractionWarnings`), so a forbidden pattern is a visible warn-and-bundle rather than a silent success; before #10678 it was recorded and shown to nobody. Pass `objectstack compile --strict-body` to turn extraction warnings into a hard build failure (exit 1) with a per-callable diagnostic, e.g. `hook 'normalize_account': fetch() is not allowed in hook/action bodies — declare a Connector recipe instead.`
+5. **Forbidden token (default):** extraction fails, a `bodyExtractionWarning` is recorded, and the callable still ships via the back-compat handler-ref bundle — the build does **not** abort. The warning is **printed** (and carried in `--json` under `bodyExtractionWarnings`), so a forbidden pattern is a visible warn-and-bundle rather than a silent success; in earlier releases it was recorded and shown to nobody. Pass `objectstack compile --strict-body` to turn extraction warnings into a hard build failure (exit 1) with a per-callable diagnostic, e.g. `hook 'normalize_account': fetch() is not allowed in hook/action bodies — declare a Connector recipe instead.`
 
    Note that a CommonJS `require('node:os')` in a TypeScript config reaches the extractor as esbuild's `__require("node:os")`. Both spellings are refused under the same `require()` reason.
 
@@ -453,13 +582,13 @@ Capabilities are inferred by matching known patterns in the body source (e.g. `c
 
 ## Migration
 
-If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition:
+If you have an existing project that uses the old `handler: 'function_name'` + `bundle.functions[name]` shape, both forms are accepted during the transition. What goes away is a **name** in `handler`; a function there is how you [share code](#shared-code--a-handler-from-logic).
 
 | Phase | Status |
 |---|---|
-| Phase 1 *(now)* | Both `handler` and `body` accepted. Loader prefers `body`. |
-| Phase 2 | Build emits a deprecation warning when `handler` is present without `body`. |
-| Phase 3 | `handler` removed. `body` becomes the only accepted form. |
+| Phase 1 *(now)* | A name in `handler` and `body` are both accepted. Loader prefers `body`. |
+| Phase 2 | Build emits a deprecation warning when `handler` is a name and there is no `body`. |
+| Phase 3 | A name in `handler` is refused. The artifact carries `body` only. |
 
 The CLI extractor handles the conversion automatically — you don't need to rewrite TS source files. Run `objectstack build` and your project artifact is in the new shape.
 
@@ -544,7 +673,7 @@ needs.
 
 <Callout type="warn" title="The `@capabilities` directive comment was removed in 17.1">
   A directive comment on the first line of a handler body was once documented as a
-  way to override inference. It was **retired** (#10917) and the extractor no longer
+  way to override inference. It was **retired** and the extractor no longer
   reads it.
 
   It had never worked from any ordinary authoring path. The override was read off
@@ -567,6 +696,7 @@ needs.
 ```
 objectstack.config.ts
   └── defineStack({...})              ← functions live in JS
+        ├── bundleHandlers()          ← a handler from logic/ becomes body:{...}
         └── normalizeStackInput()     ← shape normalisation only
               └── lowerCallables()    ← extracts body + builds fn map
                     ├── body:{...}    ← shipped in dist/objectstack.json
@@ -583,3 +713,4 @@ objectstack.config.ts
 - `packages/spec/src/data/hook-body.zod.ts` — canonical Zod schema.
 - `packages/runtime/src/sandbox/script-runner.ts` — engine decision rationale.
 - `packages/cli/src/utils/extract-hook-body.ts` — extractor + capability inference.
+- `packages/cli/src/utils/bundle-handlers.ts` — bundling of a `handler` from `logic/`.

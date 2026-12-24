@@ -3393,10 +3393,10 @@
     },
     {
       "id": "records-forms.list-header-menu-and-sort-levels",
-      "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
+      "title": "A list page's column header opens a menu (Sort ascending, Sort descending, Filter by this column, Hide column) instead of sorting, a pick keeps every level of a multi-level sort, and the sort chip's panel reorders the levels by drag or arrow keys",
       "since": "v18.7",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -3408,7 +3408,7 @@
           "showcase_task's All Tasks list (examples/app-showcase/src/ui/views/task.view.ts#TaskViews): columns Title, Project, Assignee, Status, Priority, Due Date, Progress, and no declared sort, so the list opens with no sort level",
           "the 10 seeded tasks (examples/app-showcase/src/data/seed/index.ts), which give every sort below at least two rows to order",
           "the Project column is a master_detail field (examples/app-showcase/src/data/objects/task.object.ts), which the list does not sort (a relational column is sortable: false in ui/packages/plugin-grid/src/ObjectGrid.tsx#withSortability): it is the non-sortable header",
-          "the English console, so the menu reads Sort ascending / Sort descending / Hide column and the sort panel Sort by / Then by / Add sort"
+          "the English console, so the menu reads Sort ascending / Sort descending / Filter by this column / Hide column and the sort panel Sort by / Then by / Add sort"
         ]
       },
       "steps": [
@@ -3420,13 +3420,14 @@
         "keyboard: Tab to the Status header (a header that opens the menu is a tab stop) and press Enter; read where focus lands; press ArrowDown, then Esc; read the sort and where focus is. Repeat the open with Space and with ArrowDown on the header, and once choose an entry with Enter",
         "click the Project header: read the menu's entries; choose 「Hide column」 and read the grid and the request's `sort`",
         "click the sort chip (now 「Sorted by Priority」 with 「+2」) to open the panel; focus the second level's handle (aria-label 「Drag to reorder」, data-testid sort-builder-handle) and press ArrowUp; read the level order, the 「Sort by」 / 「Then by」 labels and which handle has focus; press ArrowUp again on the now-first handle; then drag the third level's handle onto the first row; press Esc and capture the data request after each move",
-        "remove levels with 「Remove sort」 until one is left, and read its handle"
+        "remove levels with 「Remove sort」 until one is left, and read its handle",
+        "open the Status header's menu and choose 「Filter by this column」; read what opens and where focus is; pick one status and capture the data request; press Esc and read where focus is"
       ],
       "acceptance": [
         {
           "clause": "a click on a column header opens the column menu below it and changes no sort; a second click on the same header shuts it (objectstack#35876)",
           "oracle": "network",
-          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending and Hide column, the header carries aria-expanded=true, and no data request carries a `sort` different from the one before the click; after the second click the menu is gone",
+          "verify": "after steps[1]'s first click data-testid column-context-menu is visible with the entries Sort ascending, Sort descending, Filter by this column and Hide column, the header carries aria-expanded=true, and no data request carries a `sort` different from the one before the click; after the second click the menu is gone",
           "evidence": "the menu screenshot and the network log around the click"
         },
         {
@@ -3448,10 +3449,16 @@
           "evidence": "the activeElement read after each key"
         },
         {
-          "clause": "a header that does not sort opens a menu with Hide column alone, and Hide column takes the column off the grid without changing the sort",
+          "clause": "a header that does not sort opens a menu with no sort entry, and Hide column takes the column off the grid without changing the sort",
           "oracle": "dom",
-          "verify": "in steps[6] the Project menu holds one role=menuitem, Hide column, and no Sort ascending or Sort descending; after it the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
+          "verify": "in steps[6] the Project menu holds two role=menuitem, Filter by this column and Hide column, and no Sort ascending or Sort descending; after Hide column the grid has no th[data-column-key=project] and any request still carries the sort steps[4] left",
           "evidence": "the menu screenshot and the header row after the hide"
+        },
+        {
+          "clause": "Filter by this column opens the filter panel on the values of the header's own field; a pick there filters the list, and Esc gives focus back to the header (objectstack#43834)",
+          "oracle": "network",
+          "verify": "in steps[9] data-testid filter-panel-values names Status and holds document.activeElement; after the pick the data request's filter carries the picked status, the condition row draws data-testid filter-chip-status and every row reads that status; after Esc document.activeElement is the Status header (th)",
+          "evidence": "the panel screenshot, the request URL and the activeElement read"
         },
         {
           "clause": "a click on the sort chip opens every level in one panel and never flips a direction",
@@ -3468,7 +3475,7 @@
         {
           "clause": "the pins pass at the run subject sha",
           "oracle": "test",
-          "verify": "from ui/ run with vitest ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx and ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx, and ui/e2e/list-condition-row-35549.spec.ts with Playwright (Chromium); each reports at least one test and 0 failed",
+          "verify": "from ui/ run with vitest ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx, ui/packages/plugin-list/src/__tests__/ListView.relatedConditions-43834.test.tsx and ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx, and ui/e2e/list-condition-row-35549.spec.ts with Playwright (Chromium); each reports at least one test and 0 failed",
           "evidence": "the vitest and Playwright summary lines, with the subject sha"
         }
       ],
@@ -3485,7 +3492,7 @@
       ],
       "automated": {
         "kind": "unit",
-        "ref": "ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx (the header opens the menu, the keyboard, a non-sortable header, Hide column, and click-to-sort outside the provider), ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx (the pick over zero, one and two levels, the chip, a handle's ArrowUp and a mouse drag), ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx (the handle, both ends, a drag, a single level), ui/e2e/list-condition-row-35549.spec.ts (a real handle drag in the chip's panel and a header menu pick in Chromium, on a mounted ListView with an in-memory data source, not a live stack); no pin reads the console's data request against a running server"
+        "ref": "ui/packages/components/src/renderers/complex/__tests__/data-table-header-menu-35876.test.tsx (the header opens the menu, the keyboard, a non-sortable header, Filter by this column, Hide column, and click-to-sort outside the provider), ui/packages/plugin-list/src/__tests__/ListView.headerMenuSort-35876.test.tsx (the pick over zero, one and two levels, the chip, a handle's ArrowUp and a mouse drag), ui/packages/components/src/__tests__/sort-builder-reorder-35876.test.tsx (the handle, both ends, a drag, a single level), ui/packages/plugin-list/src/__tests__/ListView.relatedConditions-43834.test.tsx (Filter by this column: where it stands, the panel, the pick, focus), ui/e2e/list-condition-row-35549.spec.ts (a real handle drag in the chip's panel and a header menu pick in Chromium, on a mounted ListView with an in-memory data source, not a live stack); no pin reads the console's data request against a running server"
       },
       "source": [
         "ui/packages/components/src/context/gridHeaderMenu.tsx#GridHeaderMenuProvider",
@@ -3494,6 +3501,7 @@
         "ui/packages/plugin-list/src/ListView.tsx#handleHeaderSort",
         "ui/packages/components/src/custom/sort-builder.tsx#moveItem",
         "ui/packages/plugin-list/src/conditions/ListConditionControls.tsx",
+        "ui/packages/plugin-list/src/conditions/ListConditionControls.tsx#filterPanelOffers",
         "#35876",
         "cross-ref: records-forms.adhoc-filter-sort-builder (building a filter and a sort, the view-filter merge and the draft)"
       ],
@@ -3503,6 +3511,12 @@
           "date": "2026-11-22",
           "change": "initial — the column-header menu and the sort-level reorder that #35876 added (PR #35909), read from source at base 4e55e4eb; no live run made",
           "ref": "#35922"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-24",
+          "change": "the menu has Filter by this column between the sort entries and Hide column (#43834). title, fixtures.requires[3], acceptance[0].verify and acceptance[4] name it: a header that does not sort holds two entries, not Hide column alone. steps[9] and the new acceptance[5] drive the entry; the clauses after it move down one place. Read from source, not re-run",
+          "ref": "#45093"
         }
       ]
     },

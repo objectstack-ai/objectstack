@@ -92,6 +92,7 @@ import {
 import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
+import { phoneCardTint } from './objectGridPhoneCardTint';
 import { GroupRow } from './GroupRow';
 import { resolveRowCrudAffordances, resolveRowRecordCrudAffordance } from './rowCrudAffordances';
 import { useRecordCrudVerdicts } from './hooks/useRecordCrudVerdicts';
@@ -528,6 +529,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * key reaches it.
    */
   onColumnHide?: (field: string) => void;
+  /**
+   * [objectstack#43834] The action of the column menu's "Filter by this
+   * column", by the column's field (a related column's path included), or
+   * `undefined` for a column the host offers no filter on.
+   *
+   * A RUNTIME prop, never authored metadata, as `onColumnHide` is.
+   */
+  onColumnFilter?: (field: string) => (() => void) | undefined;
   /**
    * [objectstack#36015] Opens a record that a lookup cell's chip names, in
    * place, as the HOST that owns the page does it (the list page opens it in
@@ -1034,6 +1043,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
+  onColumnFilter: hostOnColumnFilter,
   openReferencedRecord,
   onBulkDelete,
   onBulkChangeOwner,
@@ -2196,6 +2206,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
   // --- Row color support ---
   const getRowClassName = useRowColor(schema.rowColor);
+  // The row's tint, on its table row and on its phone card alike: a host's
+  // `rowTint` wins over the authored `rowColor`.
+  const rowTintClassOf = (row: any): string | undefined => rowTintClass(rowTint?.(row)) ?? getRowClassName(row);
 
   // --- Conditional formatting support ---
   // Delegates to the shared CEL evaluator (issue #1584 / ADR-0058) so the grid
@@ -4279,7 +4292,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     showAddRow: !!operations?.create && addRowGranted,
     onAddRecord: onAddRecord,
     rowClassName: schema.rowColor || rowTint
-      ? (row: any, _idx: number) => rowTintClass(rowTint?.(row)) ?? getRowClassName(row)
+      ? (row: any, _idx: number) => rowTintClassOf(row)
       : undefined,
     rowStyle: schema.conditionalFormatting?.length ? (row: any, _idx: number) => getRowStyle(row) : undefined,
     frozenColumns: declaredFrozenColumns,
@@ -4311,6 +4324,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // objectstack#35955 — the column menu's "Hide column", to the host that
     // keeps the columns shown.
     ...(hostOnColumnHide ? { onColumnHide: hostOnColumnHide } : {}),
+    ...(hostOnColumnFilter ? { onColumnFilter: hostOnColumnFilter } : {}),
     onColumnsReorder: (newColumns: any[]) => {
       const order = newColumns
         .map((c) => c?.accessorKey)
@@ -4595,7 +4609,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           <div className="divide-y">
             {regularFields.map(([key, value]) => (
               <div key={key} className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-4 px-4 py-3">
-                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-right sm:pt-0.5 uppercase tracking-wide shrink-0">
+                <span className="text-xs font-medium text-muted-foreground sm:w-1/3 sm:text-end sm:pt-0.5 uppercase tracking-wide shrink-0">
                   {formatFieldLabel(key)}
                 </span>
                 <div className="flex-1 min-w-0">
@@ -4615,7 +4629,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             <div className="divide-y divide-border/50">
               {metaFields.map(([key, value]) => (
                 <div key={key} className="flex items-center gap-4 px-4 py-2">
-                  <span className="text-xs text-muted-foreground w-1/3 text-right shrink-0">
+                  <span className="text-xs text-muted-foreground w-1/3 text-end shrink-0">
                     {formatFieldLabel(key)}
                   </span>
                   <span className="text-xs text-muted-foreground flex-1 min-w-0 break-words">
@@ -4868,6 +4882,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     return (row: any, idx: number) => {
       const cardSelected = cardSelecting && selectedKeys.has(cardRowKey(row));
+      // objectstack#44867 — the row rules' look, on the plain and the grouped
+      // cards alike.
+      const tint = phoneCardTint(rowTintClassOf(row), getRowStyle(row), cardSelected);
       // objectstack#39024 — a card that follows highlightFields keeps an empty
       // value as a slot (a grey dash in its wide column), so stacked cards
       // keep one column count.
@@ -4906,8 +4923,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
             followsHighlights && '@container',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
+            tint.className,
             cardSelected && 'border-primary bg-primary/5',
+            cardSelected && tint.style && 'ring-1 ring-primary',
           )}
+          style={tint.style}
           // objectstack#36044 — while a selection is open the card owns every tap
           // inside it: a tap on a link, a referenced record's chip, an image or
           // a button the card draws ticks or unticks the card and opens nothing,
@@ -5027,7 +5047,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   )
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
-                {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
+                {rowAdornment ? <span className="ms-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}
               </div>
             )}
             {/* objectstack#40193 — the parts wrap; a number is never cut.
@@ -5263,7 +5283,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           onClick={cycleRowHeight}
           title={`Row height: ${rowHeightMode}`}
         >
-          <RowHeightIcon className="h-3.5 w-3.5 mr-1.5" />
+          <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
           <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
         </Button>
       )}
@@ -5277,7 +5297,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               size="sm"
               className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
             >
-              <Download className="h-3.5 w-3.5 mr-1.5" />
+              <Download className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('grid.export')}</span>
             </Button>
           </PopoverTrigger>
@@ -5293,8 +5313,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                   onClick={() => handleExport(format)}
                 >
                   {exportBusy
-                    ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                    : <Download className="h-3.5 w-3.5 mr-2" />}
+                    ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                    : <Download className="h-3.5 w-3.5 me-2" />}
                   {t('grid.exportAs', { format: format.toUpperCase() })}
                 </Button>
               ))}

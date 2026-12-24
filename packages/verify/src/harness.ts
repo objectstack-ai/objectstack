@@ -73,6 +73,7 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
 import { AuthManager, AuthPlugin } from '@objectstack/plugin-auth';
+import type { DemoStaffParsed } from '@objectstack/spec/system';
 import { SecurityPlugin, appSecurityPluginOptions } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SettingsServicePlugin, LocalCryptoProvider } from '@objectstack/service-settings';
@@ -997,6 +998,8 @@ function claimConfiguration(config: unknown): ConfigurationClaim {
  * configuration the way `serve` builds it: the app's `analyticsCubes`, its
  * `email` / `sms` blocks with the `OS_EMAIL_*` / `OS_SMS_*` environment over
  * them, the `OS_STORAGE_LOCAL_ROOT` storage root (`./required-providers.ts`);
+ * the accounts its `demoStaff` declares, created before the seed that names
+ * them (a multi-tenant boot creates none, and runs no inline seed);
  * and the plugins in the app's own `plugins` array, by `serve`'s rule for an
  * entry — with {@link BootOptions.extraPlugins} taking precedence by
  * identity, and every app-relative path anchored to
@@ -1070,6 +1073,31 @@ export async function bootStack(
   }
 }
 
+/**
+ * The hooks, actions and jobs whose `handler` is a function the build bundles
+ * into a `body` (#13718). The kernel runs no such function: an action and a job
+ * would do nothing, and a hook would run here, outside the sandbox and without
+ * its capability list, and pass a test that the shipped app fails.
+ */
+function unbundledHandlers(config: any): string[] {
+  const list = (value: unknown): any[] =>
+    (Array.isArray(value) ? value : Object.values(value ?? {})).filter((item) => item && typeof item === 'object');
+  const found = new Set<string>();
+  const add = (slot: string, items: unknown): void => {
+    for (const item of list(items)) {
+      if (typeof item.handler !== 'function' || item.body !== undefined) continue;
+      if (slot !== 'hook' || item.capabilities !== undefined) found.add(`${slot} '${item.name}'`);
+    }
+  };
+  for (const stack of [config, ...list(config?.packages).map((entry) => entry.manifest)]) {
+    add('hook', stack?.hooks);
+    add('job', stack?.jobs);
+    add('action', stack?.actions);
+    for (const object of list(stack?.objects)) add('action', object.actions);
+  }
+  return [...found];
+}
+
 /** {@link bootStack}'s boot, under a claim the caller holds and releases on failure. */
 async function bootClaimed(
   config: any,
@@ -1082,6 +1110,17 @@ async function bootClaimed(
   // composed, naming each one (`./managed-datasource-stand-in.ts`). No switch.
   const unstandable = unstandableManagedDatasources(config);
   if (unstandable.length > 0) throw new Error(unstandableManagedDatasourceRefusal(unstandable));
+
+  const unbundled = opts.artifact === undefined ? unbundledHandlers(config) : [];
+  if (unbundled.length > 0) {
+    throw bootRefusal(
+      `verify: ${configurationLabel(config)} holds \`handler\` functions that only a build turns into scripts: `
+        + `${unbundled.join(', ')}. Run \`os build\` and boot what it wrote: `
+        + "bootStack(config, { artifact: 'dist/objectstack.json' }).",
+      'INVALID_REQUEST',
+      400,
+    );
+  }
 
   process.env.NODE_ENV = 'development';
 
@@ -1306,8 +1345,18 @@ async function bootClaimed(
   // closed, and a stack's declared `position` / `permission` names are
   // positions, not org roles. `membership-role-vocabulary.dogfood.test.ts`
   // boots through this harness and asserts exactly that.
+  //
+  // [#45083] The stack's `demoStaff`, handed over as `serve` hands it over:
+  // the accounts exist before the seed runs, so a seed row that names one of
+  // these people lands here as it does under `os dev`. plugin-auth creates
+  // them only behind a loopback base URL, so this boot names its own default;
+  // `baseUrlDefaulted` says that nobody configured it.
+  const demoStaff = (config as { demoStaff?: readonly DemoStaffParsed[] }).demoStaff;
   await kernel.use(new AuthPlugin({
     secret: opts.authSecret ?? harnessAuthSecret(),
+    ...(Array.isArray(demoStaff) && demoStaff.length > 0
+      ? { demoStaff, baseUrl: 'http://localhost:3000', baseUrlDefaulted: true }
+      : {}),
   }));
 
   // ADR-0062 — datasource connection service (registers 'datasource-connection'),

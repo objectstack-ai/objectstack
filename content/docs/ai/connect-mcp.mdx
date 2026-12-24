@@ -264,8 +264,7 @@ full-authority local agent, mint the key on a platform-admin or dedicated
 **service** identity; for a scoped one, mint it on a user with exactly the
 access it should have. See
 [environment variables](/docs/deployment/environment-variables#mcp-server) for
-the switches and [ADR-0101](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0101-mcp-stdio-principal-admission.md) for the
-decision.
+the switches.
 
 On this transport stdout carries the protocol, so a Node preload the server is
 started with (`-r` / `--import`, for example `-r dotenv/config`, whose recent
@@ -602,8 +601,8 @@ can reach is the **default exposure policy (v1)**:
   pending-confirmation service. Acts that mint a credential or a session, change
   ownership or a sign-in factor, or destroy an account or an organization
   (impersonating a user, setting a password, creating an API key, transferring
-  ownership, deleting an organization) declare nothing and are not listed. The
-  full list is ADR-0011's 2026-10-30 addendum. These actions forward to
+  ownership, deleting an organization) declare nothing and are not listed.
+  These actions forward to
   identity routes that accept a signed-in session only, so an agent connected
   over OAuth sees them listed, but a call that reaches the identity route is
   refused there (`401`) and changes nothing.
@@ -636,9 +635,7 @@ can reach is the **default exposure policy (v1)**:
 <Callout type="info">
 This is the default policy, not a ceiling. A finer, **metadata-declared** exposure
 config (opt objects out, curate the exposed set, promote a few high-value actions
-to typed per-action tools) is the planned next step, consistent with ADR-0097's
-"what is exposed should itself be authorable" — tracked in
-[#3167](https://github.com/objectstack-ai/objectstack/issues/3167).
+to typed per-action tools) is the planned next step: what is exposed should itself be authorable.
 </Callout>
 
 ## Prompts: your skills, served to the client
@@ -963,7 +960,7 @@ skill and a guided `/objectstack:connect` command.
 | `404` on `/api/v1/mcp` | The HTTP surface is disabled — unset `OS_MCP_SERVER_ENABLED` (default is on). A client with an API key or token sees the `404`; an anonymous client, including an OAuth client before it signs in, sees a plain `401` with no `resource_metadata` in `WWW-Authenticate` |
 | `501 Not Implemented` | The MCP plugin isn't part of this build — check your stack's plugins. A client with an API key or token sees the `501`; an anonymous client sees a plain `401` with no `resource_metadata` |
 | `mcp` missing from `GET /api/v1/discovery` and no Connect-an-Agent card, but `OS_MCP_SERVER_ENABLED` is on | The same cause as the `501` above, seen from the other side: the surface is *enabled* but not *serveable*, so discovery declines to advertise a route that would 501 rather than over-promising it (`declared === enforced`). Load the MCP plugin — `os serve` / `os dev` do it for you; a host that embeds `@objectstack/rest` directly must add `@objectstack/mcp` itself |
-| stdio won't start / boot fails closed | `OS_MCP_STDIO_ENABLED=true` but `OS_MCP_STDIO_API_KEY` is missing, unknown, revoked, or expired — fail-closed by design (ADR-0101). Set a valid `osk_` key; there is no unscoped or `system` fallback |
+| stdio won't start / boot fails closed | `OS_MCP_STDIO_ENABLED=true` but `OS_MCP_STDIO_API_KEY` is missing, unknown, revoked, or expired — fail-closed by design. Set a valid `osk_` key; there is no unscoped or `system` fallback |
 | `401` on every call | Anonymous or invalid credentials. Interactive clients: complete the browser login (the `WWW-Authenticate` header advertises the OAuth metadata). Headless: check the `osk_` key and header spelling |
 | `403 insufficient_scope` | The OAuth token lacks the scope for that tool family (e.g. writes without `data:write`) — reconnect and grant the scope |
 | An action is missing from `list_actions` | `ai.exposed` is not `true`, `ai.description` is shorter than 40 characters, the type isn't headless-callable here (`script` with a body/handler, `flow` with an automation service, and `api` with a same-origin `target` are — `url`, `modal`, `form`, and an `api` action whose `target` is on another origin never appear), it targets `sys_metadata` / `sys_metadata_history` (refused even when flagged — use the metadata API), or the caller fails its `requiredPermissions`, or one of its params binds a field the caller cannot read |

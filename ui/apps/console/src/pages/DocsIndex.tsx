@@ -93,7 +93,7 @@ export default function DocsIndex() {
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
         <AlertCircle className="h-10 w-10 text-destructive" />
         <h1 className="text-lg font-semibold">{t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}</h1>
-        <p className="text-sm text-muted-foreground">{error}</p>
+        {error ? <p className="text-sm text-muted-foreground">{error}</p> : null}
       </div>
     );
   }

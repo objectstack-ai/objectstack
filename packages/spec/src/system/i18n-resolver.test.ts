@@ -1763,6 +1763,73 @@ describe('translateDashboard — the catalog loses to an explicit override (ADR-
     expect(PACKAGED.widgets[0].title).toBe('Total Users');
   });
 
+  describe("a widget's `emptyState` texts (#44680)", () => {
+    const AUTHORED = {
+      name: 'counting',
+      label: 'Counting',
+      widgets: [{
+        id: 'count_again',
+        title: 'To Be Counted Again',
+        emptyState: {
+          title: 'Nothing has to be counted again',
+          message: 'Every count agrees.',
+          icon: 'circle-check',
+          link: { label: 'History', url: '/apps/erp/counts' },
+        },
+      }],
+    };
+    const COUNTING: TranslationBundle = {
+      'zh-CN': {
+        dashboards: {
+          counting: {
+            widgets: {
+              count_again: {
+                title: '需要重盘',
+                emptyState: { title: '没有需要重盘的物料', message: '每次盘点都一致。', link: { label: '盘点历史' } },
+              },
+            },
+          },
+        },
+      },
+    };
+    const emptyStateOf = (doc: unknown, base?: unknown) =>
+      (translateDashboard(doc as any, COUNTING, { locale: 'zh-CN', packagedBase: base as any }) as any).widgets[0].emptyState;
+
+    it('translates title, message and link label, and carries icon and url through', () => {
+      const expected = {
+        title: '没有需要重盘的物料',
+        message: '每次盘点都一致。',
+        icon: 'circle-check',
+        link: { label: '盘点历史', url: '/apps/erp/counts' },
+      };
+      expect(emptyStateOf(AUTHORED)).toEqual(expected);
+      expect(emptyStateOf(clone(AUTHORED), AUTHORED)).toEqual(expected);
+    });
+
+    it('judges each text separately against the packaged one', () => {
+      const doc = clone(AUTHORED);
+      doc.widgets[0].emptyState.title = 'All clear';
+      doc.widgets[0].emptyState.link.label = 'Older counts';
+      expect(emptyStateOf(doc, AUTHORED)).toMatchObject({
+        title: 'All clear', message: '每次盘点都一致。', link: { label: 'Older counts' },
+      });
+    });
+
+    it('never adds a text the document does not carry', () => {
+      const doc: any = clone(AUTHORED);
+      doc.widgets[0].emptyState = { title: 'Nothing has to be counted again' };
+      expect(emptyStateOf(doc)).toEqual({ title: '没有需要重盘的物料' });
+      delete doc.widgets[0].emptyState;
+      expect(emptyStateOf(doc)).toBeUndefined();
+    });
+
+    it('an `emptyState` added after the package shipped keeps its own words', () => {
+      const base: any = clone(AUTHORED);
+      delete base.widgets[0].emptyState;
+      expect(emptyStateOf(AUTHORED, base)).toEqual(AUTHORED.widgets[0].emptyState);
+    });
+  });
+
   it('reaches the generic dispatcher — translateMetadataDocument carries the base for a dashboard', () => {
     // The serving layer never calls `translateDashboard` directly; a base that
     // stopped at the dispatcher would leave the defect exactly where it was.

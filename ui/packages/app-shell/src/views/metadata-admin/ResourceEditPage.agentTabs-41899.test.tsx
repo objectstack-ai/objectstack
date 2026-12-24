@@ -293,6 +293,13 @@ describe('#42611 the run tabs read the agent at the package the page addresses',
     expect(runsReads().map((u) => u.searchParams.get('package'))).toEqual(runsReads().map(() => 'com.acme.alpha'));
   });
 
+  it('sends it on the background status read (#44632)', async () => {
+    const statusReads = () => server.ai.filter((u) => u.pathname.endsWith(`/ai/agents/${CUSTOMER.name}/background`));
+    openAgent(CUSTOMER.name, '?package=com.acme.alpha&tab=background');
+    await waitFor(() => expect(statusReads().length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(statusReads().map((u) => u.searchParams.get('package'))).toEqual(statusReads().map(() => 'com.acme.alpha'));
+  });
+
   it("sends it on the batch list the Background tab reads (#43769)", async () => {
     const batchReads = () => server.ai.filter((u) => u.pathname.endsWith(`/ai/agents/${CUSTOMER.name}/batches`));
     openAgent(CUSTOMER.name, '?package=com.acme.alpha&tab=background');
