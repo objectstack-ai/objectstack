@@ -219,8 +219,7 @@ describe('a stored rule\'s pass at boot goes on from where it stopped', () => {
       await background(b, STORED);
       // The boot's pass read the pages after the place, and every page to confirm
       // what it wrote; then the background's read them all.
-      expect(b.taskPages[0]).toBe(taskId(PAGE - 1));
-      expect(b.taskPages.indexOf(null)).toBeGreaterThan(1);
+      expect(b.taskPages.slice(0, 4)).toEqual([taskId(PAGE - 1), taskId(2 * PAGE - 1), taskId(RECORDS - 1), null]);
       expect(b.taskPages.filter((start) => start === null).length).toBeGreaterThanOrEqual(2);
       expect(await granted(b.ql, STORED)).toEqual(new Set(Array.from({ length: RECORDS }, (_, i) => taskId(i))));
       const strays = await b.ql.find('sys_record_share', sys({ where: { source_id: STORED, recipient_id: 'usr_owner' } }));
@@ -646,9 +645,13 @@ describe('a pass that confirms the grants it wrote', () => {
   it('a declared rule switched on inside a transaction stays owed until the repeat after its commit has run', async () => {
     const file = await seed();
     await during(file, { declared: true }, async ({ ql, rules }) => {
-      const stopped = stopAtCommit(ql);
+      // The process stops after everything the switch left for the commit but the last, the repeat.
+      const waiting: Array<() => Promise<void>> = [];
+      const stopped = vi.spyOn(ql, 'runAwaitedAfterOpenUnitsCommit').mockImplementation(async (body) => { waiting.push(body); });
       await ql.transaction(async () => { await rules!.reconcileDeclaredRuleActivation(DECLARED); });
       stopped.mockRestore();
+      expect(waiting.length).toBeGreaterThan(0);
+      for (const body of waiting.slice(0, -1)) await body();
       expect((await place(ql, DECLARED)).owed).toBeTruthy();
       await ql.transaction(async () => { await rules!.reconcileDeclaredRuleActivation(DECLARED); });
       expect((await place(ql, DECLARED)).owed).toBeFalsy();
