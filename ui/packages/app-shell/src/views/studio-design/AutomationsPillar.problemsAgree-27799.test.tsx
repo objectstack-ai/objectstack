@@ -192,7 +192,7 @@ async function writeBlankExpression() {
   const readsBefore = server.draftReads;
   fireEvent.click(fieldValues!);
   const map = fieldValues!.parentElement!;
-  const key = within(map).getByPlaceholderText('Key');
+  const key = within(map).getByPlaceholderText('Field');
   fireEvent.change(key, { target: { value: 'id' } });
   fireEvent.blur(key);
   fireEvent.click(within(map).getByRole('button', { name: 'Write as a formula' }));

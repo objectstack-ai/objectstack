@@ -1705,6 +1705,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': 'This node sends email: the address in this field must belong to a user, or the run fails. To mail the address itself, use the Email field type.',
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
+  'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
+  'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': 'This package',
   'engine.inspector.objectPicker.groupOther': 'Other objects',

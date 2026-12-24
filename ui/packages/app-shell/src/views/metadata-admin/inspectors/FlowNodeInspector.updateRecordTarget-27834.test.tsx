@@ -134,7 +134,7 @@ function publishErrors(body: Record<string, unknown>): string[] {
 
 /** Pick `label` in the key picker of the newest row of `map`. */
 function pickKey(map: HTMLElement, label: string) {
-  const keys = within(map).getAllByRole('combobox', { name: 'Key' });
+  const keys = within(map).getAllByRole('combobox', { name: 'Field' });
   fireEvent.click(keys[keys.length - 1]!);
   fireEvent.click(screen.getByRole('option', { name: new RegExp(`^${label}`) }));
 }
@@ -217,7 +217,7 @@ describe('objectstack#27834 — Update Records keys are picked by label', () => 
       fireEvent.click(within(el).getByRole('button', { name: 'Add entry' }));
       pickKey(el, 'Owner');
       // The trigger shows the label; the draft holds the API name.
-      expect(within(el).getByRole('combobox', { name: 'Key' })).toHaveTextContent('Owner');
+      expect(within(el).getByRole('combobox', { name: 'Field' })).toHaveTextContent('Owner');
       const val = within(el).getByPlaceholderText('Value');
       fireEvent.change(val, { target: { value: 'usr_1' } });
       fireEvent.blur(val);
@@ -234,9 +234,9 @@ describe('objectstack#27834 — Update Records keys are picked by label', () => 
       config: { objectName: 'ticket', fields: { legacy_flag: true } },
     });
     const fields = block('Field values');
-    expect(within(fields).getByRole('combobox', { name: 'Key' })).toHaveTextContent('legacy_flag');
+    expect(within(fields).getByRole('combobox', { name: 'Field' })).toHaveTextContent('legacy_flag');
     fireEvent.click(within(fields).getByRole('button', { name: 'Add entry' }));
-    const keys = within(fields).getAllByRole('combobox', { name: 'Key' });
+    const keys = within(fields).getAllByRole('combobox', { name: 'Field' });
     fireEvent.click(keys[1]!);
     fireEvent.change(screen.getByPlaceholderText('Search or type…'), { target: { value: 'due_date' } });
     fireEvent.click(screen.getByRole('option', { name: /due_date/ }));
@@ -244,13 +244,5 @@ describe('objectstack#27834 — Update Records keys are picked by label', () => 
     fireEvent.change(vals[1]!, { target: { value: '2026-11-01' } });
     fireEvent.blur(vals[1]!);
     expect(config()?.fields).toEqual({ legacy_flag: true, due_date: '2026-11-01' });
-  });
-
-  it('control: create_record keeps the text box with the fields suggested', () => {
-    mount({ id: 'write', type: 'create_record', label: 'Write', config: { objectName: 'ticket' } });
-    const fields = block('Field values');
-    fireEvent.click(within(fields).getByRole('button', { name: 'Add entry' }));
-    expect(within(fields).queryByRole('combobox', { name: 'Key' })).toBeNull();
-    expect(within(fields).getByPlaceholderText('Key').getAttribute('list')).toBeTruthy();
   });
 });

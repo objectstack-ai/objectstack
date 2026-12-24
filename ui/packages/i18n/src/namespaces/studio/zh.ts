@@ -1517,6 +1517,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': '本节点会发邮件：该字段中的地址必须属于某个用户，否则运行失败。要直接给该地址发邮件，请改用「邮箱字段」类型。',
   // objectui#11788 — 新建/更新记录节点的字段值键,从目标对象中选取。
   'engine.inspector.fieldMap.chooseObject': '请先在上方选择对象，才能列出它的字段。',
+  'engine.inspector.fieldMap.field': '字段',
+  'engine.inspector.fieldMap.missingField': '这个值没有选择字段，不会保存。请选择字段，或删除这个条目。',
+  'engine.inspector.fieldMap.duplicateField': '上面的条目已经用了这个字段，这个条目不会保存。请换一个字段，或删除这个条目。',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': '本软件包',
   'engine.inspector.objectPicker.groupOther': '其他对象',
