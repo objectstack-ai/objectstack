@@ -149,7 +149,7 @@ describe("objectstack#43834 — the page's own address holds a condition on a fi
 
   it('keeps it: an editable chip, and a read that asks for the related record', async () => {
     const list = openAt({}, OBJECTS, RELATED);
-    expect(await screen.findByTestId('filter-chip-open-client.name')).toHaveTextContent('Globex');
+    await waitFor(() => expect(screen.getByTestId('filter-chip-open-client.name')).toHaveTextContent('Globex'));
     await waitFor(() => expect(JSON.stringify(list.asked())).toContain(ASKED));
   });
 
