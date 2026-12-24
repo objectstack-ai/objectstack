@@ -1038,6 +1038,7 @@ describe('[ADR-0053 D-D1 item 16] a condition names the day in the save\'s organ
   });
 
   it('a zone that cannot be read is UTC, as it is for a flow: the save is judged on the UTC day, and the log says so', async () => {
+    // Only the trigger's own ask fails: the engine asks through the step too, for the caller, as itself.
     const r = await dayRig(async (context) => {
       if ('userId' in context && 'isSystem' in context) throw new Error('settings are down');
       return context;
