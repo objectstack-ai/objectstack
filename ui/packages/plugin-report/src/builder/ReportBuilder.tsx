@@ -49,6 +49,7 @@ import {
   offersShowEmptyGroups,
   chartTakesTargetLine,
   fillDefaults,
+  hidesZeroRows,
   missingPiece,
   pickChartType,
   pickDataset,
@@ -57,6 +58,7 @@ import {
   selectedChartType,
   selectedGrouping,
   selectedMeasure,
+  setHideZeroRows,
   setShowValues,
   setShowEmptyGroups,
   setTargetLine,
@@ -504,6 +506,19 @@ export function ReportBuilder({
                 <Plus className="mr-1 h-3.5 w-3.5" />
                 {tt('report.builder.grouping.addLayer', 'Add another layer')}
               </Button>
+            ) : null}
+            {grouping.first ? (
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="report-builder-hide-zero-rows" className="text-sm font-normal">
+                  {tt('report.builder.grouping.hideZeroRows', 'Hide rows where every number is 0')}
+                </Label>
+                <Switch
+                  id="report-builder-hide-zero-rows"
+                  checked={hidesZeroRows(report)}
+                  onCheckedChange={(on) => onChange(setHideZeroRows(report, on))}
+                  data-testid="report-builder-hide-zero-rows"
+                />
+              </div>
             ) : null}
           </Section>
 

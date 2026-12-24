@@ -76,7 +76,7 @@ describe('approval rejection reads 驳回 (#35021)', () => {
     const confirm = renderConfirmPage({
       request,
       action: 'reject',
-      approverId: 'user_1',
+      approverName: 'Ann Lee',
       token: 'tok',
       actPath: '/act',
     });

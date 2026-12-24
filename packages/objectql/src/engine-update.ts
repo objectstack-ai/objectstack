@@ -1799,12 +1799,11 @@ export class UpdateFacet {
                // sent for the home or rate field is recomputed over.
                {
                    const homeAmountPlan = planHomeAmounts(updateSchema);
-                   if (homeAmountPlan.length > 0) {
-                       await this.projectHomeAmountsOntoPatch(
-                         object, homeAmountPlan, priorRecord, hookContext.input.data as Record<string, unknown>,
-                         opCtx.context, hookContext.input.id,
-                       );
-                   }
+                   const patch = hookContext.input.data as Record<string, unknown>;
+                   const converted = homeAmountPlan.length === 0 ? {}
+                     : await this.projectHomeAmountsOntoPatch(object, homeAmountPlan, priorRecord, patch, opCtx.context, hookContext.input.id);
+                   // [#44307] An open roll-up batch may defer the next recompute of a row it has converted.
+                   this.facade['summaryBatchStore'].getStore()?.rowConverted(object, hookContext.input.id, { ...priorRecord, ...patch }, converted, opCtx.context);
                }
                // [#21663] The payload is FINAL here (see the seam below), so
                // every readonly value on it is one the driver will store: a

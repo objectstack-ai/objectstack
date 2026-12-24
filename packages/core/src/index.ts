@@ -140,6 +140,7 @@ export * from './utils/bulk-write.js';
 // copy: one runner, one coercion, one mapping pipeline.
 export * from './utils/import-field-meta.js';
 export * from './utils/import-coerce.js';
+export { importUnitName } from './utils/import-unit-names.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
 export * from './utils/match-key.js';
