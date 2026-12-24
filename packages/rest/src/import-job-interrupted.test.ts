@@ -22,7 +22,7 @@ import { ImportJobProgressSchema, ImportJobSummarySchema, UndoImportJobResponseS
 import { RestServer } from './rest-server';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import {
-  IMPORT_JOB_HEARTBEAT_MS, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_LEASE_MS, IMPORT_JOB_LOST_MS, IMPORT_JOB_STALE_MS,
+  IMPORT_JOB_HEARTBEAT_MS, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_LEASE_MS, IMPORT_JOB_LOST_MS, IMPORT_JOB_RETRY_MS, IMPORT_JOB_STALE_MS,
   ImportJobWatch, ImportJobWriter, settleImportJob,
 } from './import-job-lifetime.js';
 
@@ -242,6 +242,40 @@ describe('an import cut off by a restart', () => {
     expect(await second.tasks()).toHaveLength(200);
   });
 
+  // The stored row is all an undo has, so no row goes past one that was not stored.
+  it.each([
+    ['creates no batch until its ids are', { rows: newRows(600) }, 'bulkCreate', 1, 1],
+    ['updates no row until the progress before it is', {
+      writeMode: 'update', matchFields: ['id'], rows: Array.from({ length: 400 }, (_, i) => ({ id: `k${i}`, title: 'after' })),
+    }, 'update', 200, 200],
+  ])('⭐ while the job row cannot be stored, the worker %s', async (_what, body, op, breaksAt, held) => {
+    let writes = 0;
+    let broken = false;
+    const runs = await serve((driver) => {
+      const original = driver[op].bind(driver);
+      driver[op] = async (object: string, ...rest: any[]) => {
+        if (object === 'task' && ++writes === breaksAt) broken = true;
+        return original(object, ...rest);
+      };
+    });
+    if (op === 'update') await runs.engine.insert('task', body.rows.map(({ id }: any) => ({ id, title: 'before' })));
+    writes = 0;
+    broken = false;
+    let refused = 0;
+    const updateData = runs.protocol.updateData.bind(runs.protocol);
+    runs.protocol.updateData = async (request: any) => {
+      if (broken && request.object === 'sys_import_job') { refused++; throw new Error('connection reset'); }
+      return updateData(request);
+    };
+    const jobId = await runs.start({ format: 'json', ...body });
+    await until('a refused write of the job row', () => refused > 0);
+    await tick(100);
+    expect(writes).toBe(held);
+    broken = false;
+    await until('the end of the job', async () => (await runs.progress(jobId)).status !== 'running');
+    expect(await runs.progress(jobId)).toMatchObject({ status: 'succeeded', processed: body.rows.length, undoable: true });
+  });
+
   it('is ended by the history list too, which then answers a status filter by the new status', async () => {
     const stop = goesSilent('bulkCreate', 2);
     const first = await serve(stop.decorate);
@@ -432,13 +466,30 @@ describe('ImportJobWriter', () => {
     await job.patch({ n: 1 });
     stored = false;
     later(IMPORT_JOB_LEASE_MS - 1000);
-    await job.patch({ n: 2 }); // refused by the store: it renews nothing
+    const refused = job.patch({ n: 2 }); // not stored: it renews nothing
+    await until('the first try', () => written.length === 2);
     expect(job.lost).toBe(false);
     later(1000);
     expect(job.lost).toBe(true);
     stored = true;
-    await job.patch({ n: 3 });
-    expect(job.lost).toBe(true);
+    expect(await refused).toBe(false); // not tried again once the lease is lost
+    expect(await job.patch({ n: 3 })).toBe(false);
     expect(written).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it('⭐ repeats a write that failed until it is stored, and answers only then', async () => {
+    const answers = [false, false, true];
+    const job = new ImportJobWriter(async () => answers.shift()!, false);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    let answered: boolean | undefined;
+    const patched = job.patch({ n: 1 }).then((stored) => { answered = stored; });
+    for (const wait of [IMPORT_JOB_RETRY_MS, 2 * IMPORT_JOB_RETRY_MS]) {
+      await vi.advanceTimersByTimeAsync(wait - 1);
+      expect(answered).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    await patched;
+    expect(answered).toBe(true);
+    expect(answers).toEqual([]);
   });
 });

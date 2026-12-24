@@ -1172,7 +1172,8 @@ export function importJobToProgress(row: any): Record<string, any> {
         errors: Number(row?.error_count ?? 0),
         percentComplete: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (processed > 0 ? 100 : 0),
         ...(row?.error ? { error: String(row.error) } : {}),
-        ...(row?.error_code ? { code: String(row.error_code) } : {}),
+        // A `code` is why a job failed: one left on a job that then ended well is not served.
+        ...(row?.error_code && row.status === 'failed' ? { code: String(row.error_code) } : {}),
         ...(row?.started_at ? { startedAt: canonicalIsoStamp(row.started_at) } : {}),
         ...(row?.completed_at ? { completedAt: canonicalIsoStamp(row.completed_at) } : {}),
         createdAt: canonicalIsoStamp(row?.created_at),

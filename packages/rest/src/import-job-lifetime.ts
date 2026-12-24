@@ -6,7 +6,7 @@
  * The worker of `POST /data/:object/import/jobs` is a promise in the process
  * that answered the request. When that process ends in mid-run, nothing is left
  * to end the job: its row would read `running` for good, and the rows it wrote
- * could not be undone. Three rules close that:
+ * could not be undone. Four rules close that:
  *
  *  - **The worker shows that it is alive.** {@link ImportJobWriter} writes the
  *    job row at every progress boundary, and at least once every
@@ -22,6 +22,10 @@
  *    {@link IMPORT_JOB_LEASE_MS} without a stored write it writes no further
  *    row, so it has stopped before any reader may end its job, and nothing is
  *    imported behind an undo.
+ *  - **No further row before the last write is stored.** A write of the job row
+ *    that fails is repeated until it is stored or the lease is lost
+ *    ({@link ImportJobWriter.patch}), and the worker waits for it. So the stored
+ *    row bounds what the import changed, whenever the process ends.
  *
  * No rule compares the clocks of two servers, but for {@link IMPORT_JOB_LOST_MS}.
  *
@@ -35,6 +39,9 @@ import { logWarn } from './log.js';
 
 /** The longest a live worker leaves its job row unwritten. */
 export const IMPORT_JOB_HEARTBEAT_MS = 15_000;
+
+/** The wait before a job-row write that failed is repeated; each further one waits twice as long, up to {@link IMPORT_JOB_HEARTBEAT_MS}. */
+export const IMPORT_JOB_RETRY_MS = 1_000;
 
 /** How long a worker goes on writing rows after the last write of its job row that was stored. */
 export const IMPORT_JOB_LEASE_MS = 90_000;
@@ -242,7 +249,9 @@ export class ImportJobWriter {
     private unnamed = false;
     private storedAt = performance.now();
     private hasLost = false;
-    private queue: Promise<void> = Promise.resolve();
+    private queue: Promise<boolean> = Promise.resolve(true);
+    /** The writes issued and not yet answered. */
+    private open = 0;
     private timer: ReturnType<typeof setInterval> | undefined;
 
     /**
@@ -256,7 +265,7 @@ export class ImportJobWriter {
     ) {}
 
     start(): void {
-        this.timer = setInterval(() => { void this.patch({}); }, IMPORT_JOB_HEARTBEAT_MS);
+        this.timer = setInterval(() => this.beat(), IMPORT_JOB_HEARTBEAT_MS);
         // A job in flight never keeps a process alive that wants to exit.
         this.timer.unref?.();
     }
@@ -272,22 +281,46 @@ export class ImportJobWriter {
         return this.hasLost;
     }
 
-    /** Write `data` and the undo log as it stands when the write's turn comes. */
-    patch(data: ImportJobRow): Promise<void> {
-        this.queue = this.queue.then(async () => {
-            if (this.lost) return;
-            // The lease runs from before the write, so a slow one never lengthens it.
-            const from = performance.now();
-            if (await this.write({ ...data, ...this.storedUndoLog() })) this.storedAt = from;
+    /**
+     * Write `data` and the undo log as it stands when the write's turn comes.
+     * A write that fails is repeated until it is stored, so the caller goes on
+     * only with its row stored: answers `true` then, and `false` once the lease
+     * is lost.
+     */
+    patch(data: ImportJobRow): Promise<boolean> {
+        return this.enqueue(async () => {
+            for (let wait = IMPORT_JOB_RETRY_MS; !this.lost; wait = Math.min(2 * wait, IMPORT_JOB_HEARTBEAT_MS)) {
+                if (await this.store(data)) return true;
+                await new Promise<void>((resolve) => { setTimeout(resolve, wait).unref?.(); });
+            }
+            return false;
         });
+    }
+
+    /** One sign of life, not repeated: the next one is due soon. None while a write is open, which is one itself. */
+    private beat(): void {
+        if (this.open === 0) void this.enqueue(async () => !this.lost && this.store({}));
+    }
+
+    private enqueue(step: () => Promise<boolean>): Promise<boolean> {
+        this.open++;
+        this.queue = this.queue.then(step).finally(() => { this.open--; });
         return this.queue;
+    }
+
+    private async store(data: ImportJobRow): Promise<boolean> {
+        // The lease runs from before the write, so a slow one never lengthens it.
+        const from = performance.now();
+        const stored = await this.write({ ...data, ...this.storedUndoLog() });
+        if (stored) this.storedAt = from;
+        return stored;
     }
 
     /**
      * Name the records about to be created, before any of them is written.
      * `unnamed`: the batch also holds records whose id came from the file.
      */
-    announceCreates(ids: string[], unnamed: boolean): Promise<void> {
+    announceCreates(ids: string[], unnamed: boolean): Promise<boolean> {
         this.pending = ids;
         this.unnamed = unnamed;
         return this.patch({});

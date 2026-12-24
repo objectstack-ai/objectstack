@@ -917,7 +917,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // owns the row: it writes at the version it reads, and not at all
                 // once an undo has run.
                 const finish = async (data: Record<string, any>): Promise<void> => {
-                    if (!job.lost) return patch(data);
+                    if (await patch(data)) return;
                     try {
                         const row = await loadImportJob(p, jobId, environmentId, context);
                         if (!row || isUndoStarted(row)) return;
@@ -942,12 +942,12 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             translate: messageTranslator,
                             captureUndo,
                             undoLog: job.undoLog,
-                            onBeforeCreate: (ids, unnamed) => job.announceCreates(ids, unnamed),
+                            onBeforeCreate: async (ids, unnamed) => { await job.announceCreates(ids, unnamed); },
                             shouldStop: () => job.lost,
                             progressEvery: IMPORT_JOB_PROGRESS_EVERY,
-                            onProgress: (pr) => {
+                            onProgress: async (pr) => {
                                 job.confirmCreates();
-                                return patch({
+                                await patch({
                                     processed_rows: pr.processed,
                                     created_count: pr.created,
                                     updated_count: pr.updated,

@@ -572,8 +572,8 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   skipped: z.number().int().describe('Rows skipped'),
   errors: z.number().int().describe('Rows that failed'),
   percentComplete: z.number().min(0).max(100).describe('processed / total as a percentage'),
-  undoable: z.boolean().describe('Whether this job can still be logically rolled back: undo log captured, terminal state, not yet reverted. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then.'),
-  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
+  undoable: z.boolean().describe('Whether this job can still be logically rolled back: undo log captured, terminal state, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then.'),
+  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more.'),
   error: z.string().optional().describe(
     'Why the job failed (when status = failed): the fatal error that aborted it, or, when every row failed, '
     + 'one sentence pointing at the job\'s `results`, which carry each row\'s reason, or, when the job was '
@@ -582,7 +582,7 @@ export const ImportJobProgressSchema = lazySchema(() => z.object({
   code: z.string().optional().describe(
     'Error code beside `error`, for a client that words the reason itself. Set when the job was interrupted: '
     + '`IMPORT_JOB_INTERRUPTED`, its worker went away in mid-run (for example a server restart). Absent on a job '
-    + 'that failed for another reason',
+    + 'that failed for another reason, or did not fail',
   ),
   startedAt: z.string().optional().describe('Processing start timestamp (ISO 8601)'),
   completedAt: z.string().optional().describe('Completion timestamp (ISO 8601)'),
@@ -636,7 +636,7 @@ export const ImportJobSummarySchema = lazySchema(() => z.object({
   createdAt: z.string().describe('Job creation timestamp (ISO 8601)'),
   completedAt: z.string().optional().describe('Completion timestamp (ISO 8601)'),
   undoable: z.boolean().describe('Whether this job can still be logically rolled back'),
-  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that left rows unreverted sets nothing, and the job stays undoable for those rows.'),
+  revertedAt: z.string().optional().describe('When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more.'),
 }));
 export type ImportJobSummary = z.input<typeof ImportJobSummarySchema>;
 
@@ -680,9 +680,10 @@ export const UndoImportJobResponseSchema = lazySchema(() => z.object({
     fromRow: z.number().int().describe('First of these rows, counted from 1'),
     toRow: z.number().int().describe('Last of these rows'),
   }).optional().describe(
-    'Set when the job was interrupted (`IMPORT_JOB_INTERRUPTED`) while it was changing existing records, or creating '
-    + 'records under ids of its own file: the rows being written at that moment. What they wrote is not in the undo log, '
-    + 'so records they name may still hold the imported values. Undoing again does not reach them.',
+    'Set when the worker of the job went away (`IMPORT_JOB_INTERRUPTED`, or a cancelled job) while it was changing '
+    + 'existing records, or creating records under ids of its own file: the rows that were being written then. What '
+    + 'they wrote may be missing from the undo log, so records they name may still hold the imported values, and some of '
+    + 'these rows may have been reverted or never reached. Undoing again does not reach them.',
   ),
 }));
 export type UndoImportJobResponse = z.input<typeof UndoImportJobResponseSchema>;
