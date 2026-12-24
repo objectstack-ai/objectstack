@@ -10,8 +10,10 @@
  *  - on ANOTHER object, or where one of the two is on none, both exist: every
  *    list, read, run and switch keeps both, whatever the package's state (#43761);
  *  - on the SAME key the package's action is the one, and the stored row a sealed
- *    leftover: the package's body runs, also after a restart, and nothing runs
- *    while the package is disabled (#43917).
+ *    leftover: the package's runs, also after a restart, and nothing runs while
+ *    the package is disabled (#43917). The action served on an object, its
+ *    declaration and its body are one item's: the two sides differ in their
+ *    label and in the input they ask for, and every run below reads all three.
  *
  * ## The composition
  *
@@ -61,16 +63,20 @@ const SAME: Pairing[] = [
     { name: 'both_on_other', env: NOTE, pkg: NOTE },
 ];
 const ALL = [...APART, ...SAME];
+/** The package ships it inside its own object's `actions`, and the row is on that object. */
+const INSIDE: Pairing = { name: 'both_inside_own', env: INVOICE, pkg: INVOICE };
 
 const script = (name: string, object: string, ran: string) => ({
     name, label: `${name} ${ran}`, type: 'script', ...(object === NONE ? {} : { objectName: object }),
+    params: [{ name: `${ran}_input`, label: `Input of the ${ran}`, type: 'text', required: true }],
+    ai: { exposed: true, description: 'Answers whose action ran, so that a test can compare the two.' },
     body: { language: 'js', source: `return { ran: '${ran}' };`, capabilities: [] },
 });
 const objectOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: { name: { name: 'name', type: 'text', label: 'Name' } } });
 const HOST_MANIFEST = { id: HOST, name: 'host', namespace: 'host', version: '1.0.0', type: 'app' };
 const BETA_MANIFEST = {
     id: BETA, name: 'Beta', namespace: 'beta', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' },
-    objects: [objectOf(INVOICE)], actions: ALL.map(({ name, pkg }) => script(name, pkg, 'package')),
+    objects: [{ ...objectOf(INVOICE), actions: [script(INSIDE.name, INSIDE.pkg, 'package')] }], actions: ALL.map(({ name, pkg }) => script(name, pkg, 'package')),
 };
 
 /** How the package reaches the kernel: installed on the running server, or part of the booted app. */
@@ -130,14 +136,33 @@ async function http(rig: Rig, method: string, path: string, body?: unknown, quer
         return { status: thrown.status, code: thrown.code, message: String((e as Error).message), data: undefined as any };
     }
 }
-/** Whose action an item is: its object, its package (`environment` for none), and whose body it carries. */
-const whose = (item: any) => `${item?.objectName ?? NONE}|${item?._packageId ?? 'environment'}|${/ran: '(\w+)'/.exec(String(item?.body?.source))?.[1]}`;
+/** The side an action is of, when its declaration and its body are one item's. */
+const oneItem = (declared: unknown, body: unknown) => (declared === body ? String(body) : 'not one item');
+/** Whose action an item is: its object, its package (`environment` for none), and whose input it asks for and body it carries. */
+const whose = (item: any) => `${item?.objectName ?? NONE}|${item?._packageId ?? 'environment'}|${oneItem(/^(\w+)_input$/.exec(item?.params?.[0]?.name)?.[1], /ran: '(\w+)'/.exec(String(item?.body?.source))?.[1])}`;
 const ofPackage = ({ pkg }: Pairing) => `${pkg}|${BETA}|package`;
 const ofEnvironment = ({ env }: Pairing) => `${env}|environment|environment`;
-/** Whose body a call runs, or the status that refuses it. */
+/** Whose input a refusal asks for. */
+const askedFor = (message: unknown) => /"(\w+)_input" is required/.exec(String(message))?.[1];
+const ranBy = (data: unknown) => /"ran":"(\w+)"/.exec(JSON.stringify(data ?? null))?.[1];
+/** Whose action a call runs, by the input it asks for and the body it runs, or the status that refuses it. */
 const run = async (rig: Rig, object: string, name: string) => {
-    const answer = await http(rig, 'POST', `/actions/${object}/${name}`, {});
-    return answer.status === 200 ? /"ran":"(\w+)"/.exec(JSON.stringify(answer.data))?.[1] : answer.status;
+    const bare = await http(rig, 'POST', `/actions/${object}/${name}`, {});
+    const asks = askedFor(bare.message);
+    if (asks === undefined) return bare.status;
+    const answer = await http(rig, 'POST', `/actions/${object}/${name}`, { params: { [`${asks}_input`]: 'x' } });
+    return answer.status === 200 ? oneItem(asks, ranBy(answer.data)) : answer.status;
+};
+/** The same through the MCP tool `run_action`; with no object, the call names the action alone. */
+const runTool = async (rig: Rig, name: string, objectName?: string) => {
+    const bridge = (rig.dispatcher as any).buildMcpBridge({ request: {}, executionContext: { ...ADMIN } });
+    const call = (params?: object) => bridge.runAction(name, { ...(objectName ? { objectName } : {}), ...(params ? { params } : {}) }).then(
+        (data: unknown) => ({ data, message: undefined }), (e: Error) => ({ data: undefined, message: e.message }));
+    const bare = await call();
+    const asks = askedFor(bare.message);
+    if (asks === undefined) return bare.message;
+    const answer = await call({ [`${asks}_input`]: 'x' });
+    return answer.message ?? oneItem(asks, ranBy(answer.data));
 };
 const read = async (rig: Rig, name: string, query?: Record<string, unknown>) => {
     const answer = await http(rig, 'GET', `/meta/action/${name}`, undefined, query);
@@ -156,7 +181,7 @@ const flip = (rig: Rig, object: string, name: string, enabled: boolean) => http(
 /** Whose body each call runs, by name: `[on the environment's key, on the package's]`. */
 async function expectRuns(rig: Rig, when: string, apart: unknown[], same: unknown) {
     for (const p of APART) expect([await run(rig, p.env, p.name), await run(rig, p.pkg, p.name)], `${p.name}, ${when}`).toEqual(apart);
-    for (const p of SAME) expect(await run(rig, p.pkg, p.name), `${p.name}, ${when}`).toBe(same);
+    for (const p of [...SAME, INSIDE]) expect(await run(rig, p.pkg, p.name), `${p.name}, ${when}`).toBe(same);
 }
 /** The package is installed and enabled. */
 async function expectEnabled(rig: Rig, when: string) {
@@ -170,7 +195,27 @@ async function expectEnabled(rig: Rig, when: string) {
         if (p.pkg !== NONE) expect(onObject(rig, p.pkg, p.name), `${p.name} on ${p.pkg}, ${when}`).toEqual([ofPackage(p)]);
         if (p.env !== NONE) expect(onObject(rig, p.env, p.name), `${p.name} on ${p.env}, ${when}`).toEqual([ofEnvironment(p)]);
     }
-    for (const p of SAME) expect(listed(p.name), `${p.name} listed, ${when}`).toEqual([ofPackage(p)]);
+    for (const p of SAME) {
+        expect(listed(p.name), `${p.name} listed, ${when}`).toEqual([ofPackage(p)]);
+        expect(await read(rig, p.name), `${p.name} by name, ${when}`).toBe(ofPackage(p));
+    }
+    for (const p of [...SAME, INSIDE]) {
+        // The stored row is served nowhere: not on the object, not at the environment's own address.
+        // (An action shipped inside the object carries no package of its own there.)
+        const onIt = p === INSIDE ? `${INVOICE}|environment|package` : ofPackage(p);
+        if (p.pkg !== NONE) expect(onObject(rig, p.pkg, p.name), `${p.name} on ${p.pkg}, ${when}`).toEqual([onIt]);
+        expect(await run(rig, `_env/${p.env}`, p.name), `${p.name} at _env, ${when}`).toBe(404);
+        expect(await runTool(rig, p.name, p.pkg), `${p.name} by tool, ${when}`).toBe('package');
+        expect(await runTool(rig, p.name), `${p.name} by tool and name alone, ${when}`).toBe('package');
+    }
+    // Shipped inside its object, the package's action is no item of its own: its address answers no other item.
+    expect([404, 409], `${INSIDE.name} at its package, ${when}`).toContain(await read(rig, INSIDE.name, { package: BETA }));
+    expect(listed(INSIDE.name), `${INSIDE.name} listed, ${when}`).toEqual([]);
+    for (const p of APART) {
+        expect([await runTool(rig, p.name, p.env), await runTool(rig, p.name, p.pkg)], `${p.name} by tool, ${when}`).toEqual(['environment', 'package']);
+        // Two items of one name: the name alone does not say which.
+        expect(await runTool(rig, p.name), `${p.name} by tool and name alone, ${when}`).toMatch(/pass objectName/);
+    }
     for (const p of ALL) {
         // The package's own address holds its action alone: no stored row's layer, no stored version.
         expect(await read(rig, p.name, { package: BETA }), `${p.name} at its package, ${when}`).toBe(ofPackage(p));
@@ -198,7 +243,8 @@ async function expectSwitch(rig: Rig, when: string) {
 /** The package is installed and disabled: its actions are off everywhere, the environment's own stay. */
 async function expectDisabled(rig: Rig, when: string) {
     await expectRuns(rig, when, ['environment', 404], 404);
-    for (const p of SAME) expect(await run(rig, `_env/${p.env}`, p.name), `${p.name} at _env, ${when}`).not.toBe('package');
+    for (const p of [...SAME, INSIDE]) expect(await run(rig, `_env/${p.env}`, p.name), `${p.name} at _env, ${when}`).toBe(404);
+    for (const p of APART) expect(await runTool(rig, p.name), `${p.name} by tool and name alone, ${when}`).toBe('environment');
     const listed = await list(rig);
     for (const p of APART) expect(listed(p.name), `${p.name} listed, ${when}`).toEqual([ofEnvironment(p)]);
     for (const p of SAME) expect(listed(p.name), `${p.name} listed, ${when}`).toEqual([]);
@@ -208,14 +254,19 @@ async function expectDisabled(rig: Rig, when: string) {
 }
 /** The package is gone: the environment's actions, all of them. */
 async function expectUninstalled(rig: Rig, when: string) {
-    for (const p of ALL) expect(await run(rig, p.env, p.name), `${p.name}, ${when}`).toBe('environment');
+    for (const p of ALL) {
+        expect(await run(rig, p.env, p.name), `${p.name}, ${when}`).toBe('environment');
+        expect(await run(rig, `_env/${p.env}`, p.name), `${p.name} at _env, ${when}`).toBe('environment');
+        expect(await runTool(rig, p.name), `${p.name} by tool, ${when}`).toBe('environment');
+        if (p.env === NOTE) expect(onObject(rig, NOTE, p.name), `${p.name} on ${NOTE}, ${when}`).toEqual([ofEnvironment(p)]);
+    }
     const listed = await list(rig);
     for (const p of ALL) {
         expect(listed(p.name), `${p.name} listed, ${when}`).toEqual([ofEnvironment(p)]);
         expect(await read(rig, p.name), `${p.name} by name, ${when}`).toBe(ofEnvironment(p));
     }
     // The address of a package that is not installed holds none of them.
-    for (const p of APART) expect(await read(rig, p.name, { package: BETA }), `${p.name} at the uninstalled package, ${when}`).toBe(409);
+    for (const p of ALL) expect(await read(rig, p.name, { package: BETA }), `${p.name} at the uninstalled package, ${when}`).toBe(409);
 }
 
 const KERNELS = [
@@ -251,7 +302,7 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 process.env.OS_HOME = mkdtempSync(join(base, 'home-'));
                 await start('absent');
                 // Rows from before a new action needed a package: stored with none.
-                for (const { name, env } of ALL) {
+                for (const { name, env } of [...ALL, INSIDE]) {
                     await rig.engine.insert('sys_metadata', { type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(script(name, env, 'environment')) }, { context: SYS });
                 }
                 await restart(arrival === 'booted' ? 'booted' : 'absent');
@@ -296,6 +347,7 @@ describe('[#43761, #43917] an action of the environment beside an installed pack
                 await restart('installed');
                 if (state === 'after a re-read') await reRead();
                 rig.engine.registry.uninstallPackage(BETA);
+                await rig.ctx.getService<{ unregister(type: string, name: string): Promise<void> }>('metadata').unregister('object', INVOICE);
                 rig.engine.removeActionsByPackage(`app:${BETA}`);
                 await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${BETA}`] });
                 await expectUninstalled(rig, state);

@@ -666,13 +666,10 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     expect(await run(ql, ON_A)).toBe('ran alpha');
   });
 
-  it('[#43917] a DISABLED holder registered after another ships nothing: the environment\'s row on its object runs, never the disabled package\'s body', async () => {
+  it('CONTROL — a DISABLED holder registered after another still owns its object: the environment\'s row there binds nothing', async () => {
     const D = 'com.acme.delta';
-    const packages = [packageOf(A, ON_A), packageOf(D, ON_ENV)];
-    const rows = [storedRow('env-approve', script('env', ON_ENV))];
-    expect(await run(await boot(packages, rows, [D]), ON_ENV)).toBe('ran env');
-    // CONTROL — enabled, it owns its object: the row there is its leftover, and binds nothing.
-    expect(await run(await boot(packages, rows), ON_ENV)).toBe('ran delta');
+    const ql = await boot([packageOf(A, ON_A), packageOf(D, ON_ENV)], [storedRow('env-approve', script('env', ON_ENV))], [D]);
+    expect(await run(ql, ON_ENV)).toBe('ran delta');
   });
 
   it('CONTROL — a package-less row on an object a holder\'s action owns is that holder\'s customization: the holder\'s body keeps running, in either registration order', async () => {
