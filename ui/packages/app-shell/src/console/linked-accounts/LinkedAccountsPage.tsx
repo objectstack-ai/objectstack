@@ -265,7 +265,7 @@ function LinkedAccountsPageBody() {
                     disabled={busy}
                     onClick={() => void startLink(arrival.provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.confirmLink', { provider: arrival.provider.name })}
                   </Button>
                   <Button
@@ -390,7 +390,7 @@ function LinkedAccountsPageBody() {
                     aria-label={t('linkedAccounts.confirmLink', { provider: provider.name })}
                     onClick={() => void startLink(provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.link')}
                   </Button>
                 </li>

@@ -470,7 +470,8 @@ export function registerSecurityService(
       // the optional `ISecurityService.canWriteObject`: a flow dry run asks it
       // for each simulated write, and plugin-audit's thread resolution door
       // asks it as its posting gate. The same method the engine's write-gate
-      // probe calls; ⛔ not a second decision.
+      // probe calls; ⛔ not a second decision. It completes a context without a
+      // zone itself, for both callers, so it is not wrapped in `zoned` here.
       canWriteObject: (object: string, operation: 'insert' | 'update', context?: any, data?: unknown) =>
         this.canWriteObject(object, operation, context, data),
       // [#21729] The ownership-floor alternate seam — how a plugin that

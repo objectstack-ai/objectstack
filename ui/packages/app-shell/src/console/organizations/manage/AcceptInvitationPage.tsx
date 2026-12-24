@@ -525,7 +525,7 @@ function AcceptInvitationPageBody() {
               </p>
             </div>
             <Button className="w-full" onClick={handleOpenJoined} disabled={isOpening} autoFocus>
-              {isOpening && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isOpening && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
               {t('organization.accept.openOrganization', { defaultValue: 'Open organization' })}
             </Button>
           </div>
@@ -561,7 +561,7 @@ function AcceptInvitationPageBody() {
                   data-testid="accept-invitation-sign-out"
                   autoFocus
                 >
-                  {isSigningOut && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSigningOut && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {t('organization.accept.signOutToSwitch', { defaultValue: 'Sign out and switch account' })}
                 </Button>
               </>
@@ -667,7 +667,7 @@ function AcceptInvitationPageBody() {
                 onClick={handleDecline}
                 disabled={isDeclining || isAccepting}
               >
-                {isDeclining && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isDeclining && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {t('organization.accept.decline', { defaultValue: 'Decline' })}
               </Button>
               <Button
@@ -675,8 +675,8 @@ function AcceptInvitationPageBody() {
                 onClick={handleAccept}
                 disabled={isAccepting || isDeclining}
               >
-                {isAccepting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                <CheckCircle className="mr-2 h-4 w-4" />
+                {isAccepting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+                <CheckCircle className="me-2 h-4 w-4" />
                 {t('organization.accept.accept', { defaultValue: 'Accept invitation' })}
               </Button>
             </div>
@@ -859,7 +859,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
           ) : null}
         </div>
         <Button type="submit" className="w-full" disabled={submitting || !name.trim() || !password}>
-          {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {submitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
           {t('organization.accept.proofSubmit', { defaultValue: 'Create account and join' })}
         </Button>
         <Button type="button" variant="ghost" className="w-full" onClick={onSignIn} disabled={submitting}>

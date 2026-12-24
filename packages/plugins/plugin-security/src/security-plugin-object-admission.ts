@@ -65,6 +65,7 @@
  * Nothing re-exports this module, so the published surface does not move.
  */
 
+import { withEngineTimezone } from './engine-context-timezone.js';
 import type { SecurityPlugin } from './security-plugin.js';
 import { isPrincipalLessContext, requiredCapsForOperation } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
@@ -225,6 +226,13 @@ export async function canWriteObject(
   if (context?.isSystem) return true;
 
   try {
+    // [ADR-0053 D-D1 item 16] Both doors that ask, the `security` service and
+    // the engine's write-gate probe, hand the caller's context as it stands:
+    // neither runs the middleware chain, which completes a context built
+    // without a zone. So it is completed here, and arm 9 reads a bare day in a
+    // field permission's `when` as the write's own field gate reads it.
+    context = await withEngineTimezone(this.ql, context);
+
     // 2-3. The middleware's two PRE-RESOLUTION caller-class refusals, called
     //      as the middleware calls them and at the same point in its order:
     //      after the `isSystem` bypass, BEFORE the principal-less refusal
