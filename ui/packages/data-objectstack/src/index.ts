@@ -111,6 +111,7 @@ import { getSharedDiscovery } from './sharedDiscovery';
 import {
   ENVIRONMENT_START_BUDGET_MS,
   isResendableRead,
+  signalOf,
   startingAnswerOf,
   waitFor,
   type StartingAnswer,
@@ -4131,8 +4132,15 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * caller, whose form says the save was not executed. With
    * `autoReconnect: false` nothing is resent, and before the first successful
    * {@link connect} its discovery read has its own retries.
+   *
+   * Public for a host whose own requests go to the same server past this
+   * adapter (the console's metadata clients, objectstack#44285): `transport` is
+   * the host's authenticated fetch, called with `input` and `init` as given. It
+   * brings its own headers; the adapter adds none. Before the first successful
+   * {@link connect} a host's request is sent once, a read too, and moves no
+   * state.
    */
-  private async sendRequest(
+  async sendRequest(
     transport: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
     input: RequestInfo | URL,
     init?: RequestInit,
@@ -4160,7 +4168,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         if (!this.environmentStartFailure && this.connectionState !== 'waking') {
           this.setConnectionState('waking');
         }
-        await waitFor(starting.retryAfterMs, init?.signal);
+        await waitFor(starting.retryAfterMs, signalOf(input, init));
       }
     } finally {
       if (waiting) {
