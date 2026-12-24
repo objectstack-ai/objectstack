@@ -317,6 +317,30 @@ describe("a host's own request goes through the same loop (objectstack#44285)", 
     expect(states()).toEqual(['waking', 'connected']);
   });
 
+  it('an abort carried by a Request ends the wait at once', async () => {
+    const { adapter } = await connected();
+    const host = vi.fn(async () => starting(5));
+    const stop = new AbortController();
+    const outcome = adapter.sendRequest(host, new Request(LIST_TYPES, { signal: stop.signal })).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(adapter.getConnectionState()).toBe('waking');
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await outcome).toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(host).toHaveBeenCalledTimes(1);
+  });
+
+  it('before the first connect a read is sent once and moves no state', async () => {
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://fake-43217.test', fetch: async () => json({}) });
+    const states: string[] = [];
+    adapter.onConnectionStateChange((e) => states.push(e.state));
+    const host = vi.fn(async () => starting(5));
+    expect((await adapter.sendRequest(host, LIST_TYPES)).status).toBe(503);
+    expect(host).toHaveBeenCalledTimes(1);
+    expect(states).toEqual([]);
+  });
+
   it('it gives up within the same budget, and the state says why', async () => {
     const { adapter, host, client, states } = await withHost(() => starting(5));
     const outcome = client.list('object').catch((err) => err);

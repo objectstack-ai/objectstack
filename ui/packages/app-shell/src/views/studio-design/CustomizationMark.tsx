@@ -142,13 +142,14 @@ export type PackageCustomizationsState =
  *
  * A read that FAILED is asked again on the metadata refresh pulse
  * (objectstack#44285), which the connection notice sends once a starting
- * system is up: its sentence does not outlive the failure it names.
+ * system is up: its sentence does not outlive the failure it names. A caller
+ * that passes `refresh` moves it on that pulse itself, so it is asked once.
  */
-export function usePackageCustomizations(baseId: string | null, refresh: unknown = 0): PackageCustomizationsState {
+export function usePackageCustomizations(baseId: string | null, refresh?: unknown): PackageCustomizationsState {
   const readable = baseId !== null && customizationPackageId(baseId).ok;
   const [answer, setAnswer] = React.useState<{ id: string; state: PackageCustomizationsState } | null>(null);
   const [again, setAgain] = React.useState(0);
-  const failed = answer?.state.status === 'failed';
+  const failed = refresh === undefined && answer?.state.status === 'failed';
   React.useEffect(() => (failed ? subscribeMetadataRefresh(() => setAgain((n) => n + 1)) : undefined), [failed]);
   React.useEffect(() => {
     if (!readable || baseId === null) return;

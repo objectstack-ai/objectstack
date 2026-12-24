@@ -368,6 +368,32 @@ describe('a change seen under unsaved edits is read in once, even when that read
   });
 });
 
+describe('a load that got no answer runs again on the pulse, never over an unsaved edit (objectstack#44285)', () => {
+  it('a re-read of the open item fails, the author edits on: the pulse waits until the edit is dropped', async () => {
+    await openGuide();
+    server.failLayers = true;
+    stageElsewhere('# Theirs, staged');
+    await refocus();
+    await waitFor(() => expect(screen.getAllByText(/down/).length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(await source()).toHaveValue('# Live');
+    fireEvent.change(await source(), { target: { value: '# Live, my unsaved edit' } });
+    await settle();
+    const loads = server.layerReads;
+
+    server.failLayers = false;
+    await act(async () => emitMetadataRefresh());
+    await settle();
+    expect(server.layerReads).toBe(loads);
+    expect(await source()).toHaveValue('# Live, my unsaved edit');
+
+    fireEvent.change(await source(), { target: { value: '# Live' } });
+    await waitFor(() => expect(strip()).toBeInTheDocument(), { timeout: 8000 });
+    expect(await source()).toHaveValue('# Theirs, staged');
+    expect(server.layerReads).toBe(loads + 1);
+    expect(screen.queryByText(/down/)).toBeNull();
+  });
+});
+
 describe('a pulse that finds nothing moved for this item re-reads nothing (objectstack#38833)', () => {
   it('the page asks the draft once and keeps what it shows', async () => {
     await openGuide({ draft: pendingDraft() });

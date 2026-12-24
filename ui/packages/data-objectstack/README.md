@@ -545,12 +545,20 @@ unchanged.
 
 Requests your app sends to the same server past the adapter can join the same
 wait and the same connection state: hand your own fetch to `sendRequest`. It is
-called with the request as you give it, so it brings its own headers.
+called with the request as you give it, so it brings its own headers. Before the
+first successful `connect()` a read is sent once, like any other request, and
+moves no state.
 
 ```typescript
+import { MetadataClient, type ObjectStackAdapter } from '@object-ui/data-objectstack';
+
+declare const dataSource: ObjectStackAdapter;
+declare const authenticatedFetch: typeof fetch;
+
 const metadata = new MetadataClient({
   baseUrl: 'https://api.example.com',
-  fetch: (input, init) => dataSource.sendRequest(authenticatedFetch, input, init),
+  fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+    dataSource.sendRequest(authenticatedFetch, input, init),
 });
 ```
 

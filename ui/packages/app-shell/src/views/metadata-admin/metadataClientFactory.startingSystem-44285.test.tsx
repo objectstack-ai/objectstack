@@ -20,7 +20,7 @@ import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { ObjectStackAdapter, type MetadataClient } from '@object-ui/data-objectstack';
 import { ActiveOrganizationStorage, TokenStorage } from '@object-ui/auth';
 import { emitMetadataRefresh } from '../../assistant/assistantBus';
@@ -58,9 +58,10 @@ const server = { sent: [] as Sent[], answer: (_path: string): Response => json({
 const up = (path: string) => {
   if (path === '/api/v1/meta') return json(TYPES);
   if (path === '/api/v1/meta/dashboard') return json({ items: [{ name: 'pipeline', label: 'Pipeline board', _packageId: PKG }] });
-  if (path === '/api/v1/meta/dashboard/pipeline/layers') {
-    const item = { name: 'pipeline', label: 'Pipeline board' };
-    return json({ type: 'dashboard', name: 'pipeline', code: item, effective: item, draft: null });
+  const layers = /^\/api\/v1\/meta\/dashboard\/([^/]+)\/layers$/.exec(path);
+  if (layers) {
+    const item = { name: layers[1], label: `${layers[1][0].toUpperCase()}${layers[1].slice(1)} board` };
+    return json({ type: 'dashboard', name: item.name, code: item, effective: item, draft: null });
   }
   if (path === `/api/v1/packages/${PKG}/customizations`) {
     const counts = { overrides: 0, extensions: 0, arrangements: 0, switchedOff: 0, contributions: 0 };
@@ -158,8 +159,18 @@ describe('a console metadata read goes through the current adapter (objectstack#
     const through = { first: vi.spyOn(first, 'sendRequest'), second: vi.spyOn(second, 'sendRequest') };
     const undoFirst = sendMetadataThrough(first);
     const client = createConsoleMetadataClient();
-    await Promise.all([client.list('dashboard'), createConsoleMetadataClient().list('dashboard')]);
+    vi.useFakeTimers();
+    let tries = 0;
+    server.answer = (path) => ((tries += 1) < 2 ? starting(5) : up(path));
+    const both = Promise.all([client.list('dashboard'), createConsoleMetadataClient().list('dashboard')]);
+    await vi.advanceTimersByTimeAsync(4_999);
     expect(server.sent).toHaveLength(1);
+    // Asked while the first two wait: the same read.
+    const late = createConsoleMetadataClient().list('dashboard');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await both).toEqual([await late, await late]);
+    expect(server.sent).toHaveLength(2);
+    vi.useRealTimers();
 
     const undoSecond = sendMetadataThrough(second);
     undoFirst(); // the old provider's cleanup leaves the new adapter in place
@@ -168,7 +179,7 @@ describe('a console metadata read goes through the current adapter (objectstack#
     undoSecond();
     await client.list('dashboard');
     expect([through.first.mock.calls.length, through.second.mock.calls.length]).toEqual([1, 1]);
-    expect(server.sent).toHaveLength(3);
+    expect(server.sent).toHaveLength(4);
   });
 
   it('MetadataProvider hands over its adapter before the first read below it, and takes it back', async () => {
@@ -260,5 +271,56 @@ describe('a page whose first load met a system that never started (objectstack#4
     await act(async () => void (await original.listTypes().catch(() => {})));
     await pulse();
     expect(last()).toBe(original);
+  });
+});
+
+/**
+ * The tab was open before the pause: the client was answered once and is kept,
+ * and the page stays mounted from one address to the next, so it reads again
+ * by itself once its current load has failed.
+ */
+describe('a page that was open before the system went to sleep (objectstack#44285)', () => {
+  let go: (to: string) => void = () => undefined;
+  function Address() {
+    go = useNavigate();
+    return null;
+  }
+  const open = (at: string) =>
+    render(
+      <MemoryRouter initialEntries={[at]}>
+        <Address />
+        <MetadataAreaHostContext.Provider value={AREA}>
+          <Routes>
+            <Route path="/:type" element={<MetadataResourceListPage />} />
+            <Route path="/:type/:name" element={<MetadataResourceEditPage />} />
+          </Routes>
+        </MetadataAreaHostContext.Provider>
+      </MemoryRouter>,
+    );
+  const layersOf = (name: string) => pathsSent().filter((p) => p.endsWith(`/${name}/layers`)).length;
+  const failed = () => waitFor(() => expect(screen.getAllByText(/The environment is starting/).length).toBeGreaterThan(0));
+  const pulse = () => act(async () => emitMetadataRefresh());
+
+  it('one item to the next: the next one is read after the pulse, once, and the first never stands in for it', async () => {
+    open('/dashboard/pipeline');
+    expect((await screen.findAllByText('Pipeline board')).length).toBeGreaterThan(0);
+    server.answer = () => starting(60);
+    await act(async () => go('/dashboard/forecast'));
+    await failed();
+    expect(screen.queryByText('Pipeline board')).toBeNull();
+    expect(screen.queryByDisplayValue('Pipeline board')).toBeNull();
+
+    server.answer = up;
+    const reads = layersOf('forecast');
+    await pulse();
+    expect((await screen.findAllByText('Forecast board')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/The environment is starting/)).toBeNull();
+    expect(layersOf('forecast')).toBe(reads + 1);
+
+    // A page whose load was answered is not read again by the next pulse.
+    await pulse();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no late read follows
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(layersOf('forecast')).toBe(reads + 1);
   });
 });

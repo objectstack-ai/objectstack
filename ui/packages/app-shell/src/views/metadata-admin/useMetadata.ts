@@ -178,7 +178,8 @@ function noteReads(client: MetadataClient, soFar: ReadsSoFar, onNotStarted: () =
  * the metadata-refresh pulse (`ConnectionBanner`'s Retry sends it) a client
  * that ended in a 503 and never got an answer is replaced. ⛔ One that was
  * answered once is never replaced: its page may hold edits, and the load a new
- * client starts would replace them.
+ * client starts would replace them. A page that stays open from one item to the
+ * next listens to the pulse itself for a load that failed later.
  */
 export function useMetadataClient(environmentId?: string): MetadataClient {
   // ADR-0037: inside a draft-preview tree (?preview=draft), reads overlay
