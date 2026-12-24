@@ -80,7 +80,7 @@ describe('FlowRunner — a resume refused for a record it names (objectstack#431
     await user.type(screen.getByRole('textbox'), 'hidden');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(REFUSAL);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL));
     expect(screen.getByRole('textbox')).toHaveValue('hidden');
     await user.type(screen.getByRole('textbox'), '2');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -92,7 +92,7 @@ describe('FlowRunner — a resume refused for a record it names (objectstack#431
     const { resumes } = mount(OBJECT_FORM);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Stub save' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(REFUSAL);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL));
     expect(resumes).toHaveBeenCalledExactlyOnceWith({ inputs: { accountId: 'acc_1' } });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stub save' })).toBeNull());
   });
