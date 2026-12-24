@@ -4576,7 +4576,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           role={keyboardNavigation ? 'grid' : undefined}
         >
           {caption && <TableCaption>{caption}</TableCaption>}
-          <TableHeader className="sticky top-0 bg-background z-10">
+          {/* The header's layer: above the pinned body cells (z-10), which come
+              later in the document and would win a tie, and below a page's own
+              sticky bars (z-20) and the cell under an open layer
+              (CELL_OVERLAY_HOST_CLASS). The z-20 of the header's pinned cells
+              counts only inside this row. */}
+          <TableHeader className="sticky top-0 bg-background z-15">
             <TableRow ref={headerRowRef}>
               {selectable && (
                 <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky start-0 z-20")}>
