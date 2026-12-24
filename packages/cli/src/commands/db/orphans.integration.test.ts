@@ -46,7 +46,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQL, SUMMARY_RECOMPUTE_CODE } from '@objectstack/objectql';
+import { ObjectQL } from '@objectstack/objectql';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import DbOrphans from './orphans.js';
@@ -127,13 +127,9 @@ let templateDb: string;
 const savedEnv: Record<string, string | undefined> = {};
 const savedCwd = process.cwd();
 
-/** A system insert; the roll-up on a missing master refuses AFTER the row is written, as it does in the field. */
+/** A system insert: the one write that stores a row whose master does not exist. */
 async function seedRow(ql: ObjectQL, object: string, data: Record<string, unknown>): Promise<void> {
-  try {
-    await ql.insert(object, data, SYSTEM);
-  } catch (error) {
-    if ((error as { code?: unknown })?.code !== SUMMARY_RECOMPUTE_CODE) throw error;
-  }
+  await ql.insert(object, data, SYSTEM);
 }
 
 /** The ids each table holds, read on a connection of our own. */
