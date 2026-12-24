@@ -275,6 +275,51 @@ describe('ObjectForm section navigation (objectstack#34605)', () => {
     );
   });
 
+  it('a reason on a folded section stays while client validation blocks the next submit (objectstack#44660)', async () => {
+    const refusal = Object.assign(new Error('Notes is too short; Amount is too high'), {
+      code: 'VALIDATION_FAILED',
+      status: 400,
+      fields: [
+        { field: 'notes', code: 'invalid', message: 'Notes is too short' },
+        { field: 'amount', code: 'invalid', message: 'Amount is too high' },
+      ],
+    });
+    ds.create.mockRejectedValueOnce(refusal);
+    render(
+      <ObjectForm
+        schema={{
+          type: 'object-form',
+          objectName: 'deal',
+          mode: 'create',
+          initialValues: { amount: 5 },
+          sections: [
+            { ...FOUR_SECTIONS[0], fields: [{ field: 'amount', required: true }] },
+            { name: 'strategy', label: 'Strategy', fields: ['notes'], collapsible: true, collapsed: true },
+          ],
+        } as any}
+        dataSource={ds}
+      />,
+    );
+    await waitFor(() => expect(nav()).not.toBeNull());
+    const create = () => fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+    const count = () => screen.getByTestId('form-section-nav:__section_strategy').textContent;
+    const amount = () => document.querySelector('[data-field="amount"]')!;
+    create();
+    await waitFor(() => expect(count()).toContain('1'));
+
+    // The person empties the drawn field: this attempt never reaches the server.
+    fireEvent.change(amount().querySelector('input')!, { target: { value: '' } });
+    create();
+    await waitFor(() => expect(amount().textContent).toMatch(/required/i));
+    expect(ds.create).toHaveBeenCalledTimes(1);
+    expect(count()).toContain('1');
+
+    // Filled again, the standing reason does not hold the submit.
+    fireEvent.change(amount().querySelector('input')!, { target: { value: '7' } });
+    create();
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
+  });
+
   it('draws the navigation above a full-page sectioned form', async () => {
     render(
       <ObjectForm

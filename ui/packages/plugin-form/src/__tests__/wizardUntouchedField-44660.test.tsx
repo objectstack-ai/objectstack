@@ -22,6 +22,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { registerAllFields } from '@object-ui/fields';
 import { toast } from '@object-ui/components';
+import { SchemaRendererProvider } from '@object-ui/react';
 import { WizardForm } from '../WizardForm';
 import { ObjectForm } from '../ObjectForm';
 
@@ -74,17 +75,19 @@ const toIndicator = (index: number) =>
 
 function wizard(ds: DS, steps: string[][], extra: Record<string, unknown> = {}) {
   render(
-    <WizardForm
-      schema={{
-        type: 'object-form',
-        formType: 'wizard',
-        objectName: 'case',
-        mode: 'create',
-        sections: steps.map((fields, i) => ({ name: `s${i + 1}`, label: `Step ${i + 1}`, fields })),
-        ...extra,
-      } as never}
-      dataSource={ds as never}
-    />,
+    <SchemaRendererProvider dataSource={ds as never}>
+      <WizardForm
+        schema={{
+          type: 'object-form',
+          formType: 'wizard',
+          objectName: 'case',
+          mode: 'create',
+          sections: steps.map((fields, i) => ({ name: `s${i + 1}`, label: `Step ${i + 1}`, fields })),
+          ...extra,
+        } as never}
+        dataSource={ds as never}
+      />
+    </SchemaRendererProvider>,
   );
 }
 
@@ -311,5 +314,130 @@ describe('a server refusal naming a field of another step (objectstack#44660)', 
     await waitFor(() => expect(document.body.textContent).toContain('Region is required'));
     press(/Create/i);
     await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(2));
+  });
+});
+
+/**
+ * The untouched reading is for the rules alone. The renderer once held it as a
+ * form value of the other steps' hidden rows, so a pick found `false` in a
+ * field nobody had answered, and the wizard could not tell a filled `false`
+ * from it and dropped both.
+ */
+describe('a lookup pick fills a two-state field of a later step (objectstack#44660)', () => {
+  const ACCOUNTS = [
+    { id: 'a1', name: 'Yes Co', vip: true },
+    { id: 'a2', name: 'No Co', vip: false },
+  ];
+  const SERVER_FILLED = { defaultValue: { dialect: 'cel', source: 'true' } };
+
+  const makePickDataSource = (vip: Rules, pair: Rules = {}, memo: Rules = {}) => {
+    const objects: Record<string, unknown> = {
+      case: {
+        name: 'case',
+        fields: {
+          subject: { type: 'text', label: 'Subject' },
+          account: {
+            type: 'lookup',
+            label: 'Account',
+            reference: 'account',
+            lookupAutofill: [{ target: 'vip', source: 'vip', ...pair }],
+          },
+          memo: { type: 'text', label: 'Memo', ...memo },
+          vip: { type: 'boolean', label: 'VIP', ...vip },
+          notes: { type: 'text', label: 'Notes' },
+        },
+      },
+      account: {
+        name: 'account',
+        fields: { name: { type: 'text', label: 'Name' }, vip: { type: 'boolean', label: 'VIP' } },
+      },
+    };
+    return {
+      ...makeDataSource({}),
+      getObjectSchema: vi.fn(async (name: string) => objects[name]),
+      find: vi.fn(async () => ({ data: ACCOUNTS.map((row) => ({ ...row })), total: ACCOUNTS.length })),
+      findOne: vi.fn(async (_o: string, id: string) => ({ ...ACCOUNTS.find((row) => row.id === id) })),
+    } as unknown as DS;
+  };
+
+  const accountTrigger = () => {
+    const trigger = field('account')?.querySelector<HTMLElement>('[data-testid^="lookup-trigger-"]');
+    if (!trigger) throw new Error('account not rendered');
+    return trigger;
+  };
+  const pick = async (title: string) => {
+    fireEvent.click(accountTrigger());
+    const option = await waitFor(() => {
+      const found = screen.getAllByRole('option').find((o) => (o.getAttribute('title') ?? o.textContent ?? '').includes(title));
+      if (!found) throw new Error(`${title} not offered`);
+      return found;
+    });
+    fireEvent.click(option);
+    await waitFor(() => expect(accountTrigger().textContent).toContain(title));
+  };
+  const vipSwitch = () => field('vip')!.querySelector<HTMLElement>('[role="switch"], [role="checkbox"]')!;
+  const start = async (ds: DS, first = ['subject', 'account']) => {
+    wizard(ds, [first, ['vip'], ['notes']], { allowSkip: true });
+    await drawn('subject');
+    fill('subject', 'Outage');
+  };
+
+  it.each([
+    ['a field the server fills on insert', SERVER_FILLED, {}],
+    ['a plain field, with `overwrite: true`', {}, { overwrite: true }],
+    ['a plain field', {}, {}],
+  ])('a filled `false` is saved although its step was skipped: %s', async (_what, vip, pair) => {
+    const ds = makePickDataSource(vip, pair);
+    await start(ds);
+    await pick('No Co');
+    press(/Next/i);
+    await drawn('vip');
+    toIndicator(2);
+    await drawn('notes');
+    press(/Create/i);
+    expect(await created(ds)).toMatchObject({ account: 'a2', vip: false });
+  });
+
+  it.each([
+    ['skipped', () => toIndicator(2)],
+    ['walked through', () => press(/Next/i)],
+  ])('a filled `true` is saved without `overwrite`, its step %s', async (_what, leaveStep2) => {
+    const ds = makePickDataSource({});
+    await start(ds);
+    await pick('Yes Co');
+    press(/Next/i);
+    await drawn('vip');
+    expect(vipSwitch().getAttribute('aria-checked')).toBe('true');
+    leaveStep2();
+    await drawn('notes');
+    press(/Create/i);
+    expect(await created(ds)).toMatchObject({ account: 'a1', vip: true });
+  });
+
+  it('a rule of the first step reads the field as "no" before the pick, and as the filled value after', async () => {
+    const ds = makePickDataSource({}, {}, { visibleWhen: '!record.vip' });
+    await start(ds, ['subject', 'account', 'memo']);
+    expect(field('memo')).toBeTruthy();
+    await pick('Yes Co');
+    await waitFor(() => expect(field('memo')).toBeNull());
+  });
+
+  it('a tick on step 2 survives Back and Next, and a pick made in between does not undo it', async () => {
+    const ds = makePickDataSource({});
+    await start(ds);
+    press(/Next/i);
+    await drawn('vip');
+    fireEvent.click(vipSwitch());
+    await waitFor(() => expect(vipSwitch().getAttribute('aria-checked')).toBe('true'));
+    press(/Back/i);
+    await drawn('account');
+    await pick('No Co');
+    press(/Next/i);
+    await drawn('vip');
+    expect(vipSwitch().getAttribute('aria-checked')).toBe('true');
+    press(/Next/i);
+    await drawn('notes');
+    press(/Create/i);
+    expect(await created(ds)).toMatchObject({ vip: true });
   });
 });

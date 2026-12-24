@@ -864,27 +864,40 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   }, [currentStep, totalSteps, schema.sections, buildSectionFields]);
 
   /**
+   * What the form renderer reads each untouched field of another step as, told
+   * by the step form through `readForRules`: `false` for a two-state control,
+   * `null` for the rest and for a field the server fills. The final gate judges
+   * the rules on the same answer, so the wizard keeps no list of two-state
+   * controls of its own.
+   */
+  const untouchedReadingsRef = React.useRef(new Map<string, unknown>());
+
+  /**
    * The {@link untouchedFields} of the OTHER steps, as the hidden rows the step
    * form gets for its rules to read. A row keeps what decides its control and
-   * who fills it, so the renderer opens it at the value the one-page form would:
-   * `false` for a two-state control, nothing for the rest.
+   * who fills it, for the renderer's reading. `readForRules` marks the row as
+   * one for the rules only: its reading is never a form value, so the step form
+   * does not submit it and a lookup pick finds the field empty.
    */
   const otherStepsUntouched = useMemo(() => {
     const untouched = untouchedFields(formData);
     for (const field of currentSectionFields) untouched.delete(field.name);
-    const rows = new Map<string, FormField>();
+    const rows: FormField[] = [];
     for (const [name, field] of untouched) {
       const { label, type, widget, field: meta } = field as FormField & {
         widget?: string;
         field?: { widget?: string; defaultValue?: unknown };
       };
-      rows.set(name, {
+      rows.push({
         name,
         label,
         type,
         ...(widget === undefined ? {} : { widget }),
         ...(meta ? { field: { widget: meta.widget, defaultValue: meta.defaultValue } } : {}),
         hidden: true,
+        readForRules: (reading: unknown) => {
+          untouchedReadingsRef.current.set(name, reading);
+        },
       } as FormField);
     }
     return rows;
@@ -947,16 +960,15 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const gateFinalSubmit = useCallback(
     (
       record: Record<string, any>,
-      submitted: Record<string, any>,
     ): { missing: Map<number, string[]>; faultedVisibleWhen: Map<number, string[]> } => {
       const out = new Map<number, string[]>();
       const faultedVisibleWhen = new Map<number, string[]>();
       // The record the rules are judged on: the fields nobody touched read as
-      // the step form holds them, else as empty (see `untouchedFields`), and the
-      // object's formulas computed over it (see `formulaPlan`). Emptiness is
-      // still read off `record`, the values that are written.
+      // the step form read them (see `untouchedFields`), and the object's
+      // formulas computed over it (see `formulaPlan`). Emptiness is still read
+      // off `record`, the values that are written.
       const seeded = { ...record };
-      for (const name of untouchedFields(record).keys()) seeded[name] = submitted[name] ?? null;
+      for (const name of untouchedFields(record).keys()) seeded[name] = untouchedReadingsRef.current.get(name) ?? null;
       const ruleRecord = formulaPlan ? formulaPlan.compute(seeded) : seeded;
       schema.sections.forEach((section, index) => {
         for (const field of buildSectionFields(section)) {
@@ -1065,18 +1077,11 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   }, [objectSchema, schema, currentUserId, homeCurrency, homeTimeZone]);
 
   // Handle step data collection (merge partial data into formData)
-  const handleStepSubmit = useCallback(async (submitted: Record<string, any>) => {
+  const handleStepSubmit = useCallback(async (stepData: Record<string, any>) => {
     // objectui#11000 — Next and the final submit are disabled while the
     // affordance is closed; this is the guard for a submit that arrives
     // without them. Nothing is merged, advanced or written.
     if (closedAffordance) return;
-    // The step form opens an unset two-state control at `false`, another step's
-    // included. That one is no answer: it is neither held nor written.
-    const stepData = Object.fromEntries(
-      Object.entries(submitted).filter(
-        ([name, value]) => !(value === false && otherStepsUntouched.has(name)),
-      ),
-    );
     const mergedData = { ...formData, ...stepData };
     setFormData(mergedData);
     // An answer that differs from what the wizard held is unsaved input the
@@ -1113,7 +1118,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // gateFinalSubmit) — then point the user at the first step that is
       // short something, instead of letting the server answer with a 400 that
       // names fields the user cannot even see.
-      const { missing, faultedVisibleWhen } = gateFinalSubmit(mergedData, submitted);
+      const { missing, faultedVisibleWhen } = gateFinalSubmit(mergedData);
       // A faulted `visibleWhen` first (objectui#8069): it names the field and
       // the rule, and nothing typed on any step can clear it.
       if (faultedVisibleWhen.size > 0) {
@@ -1331,7 +1336,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
       // Move to next step
       goToStep(currentStep + 1);
     }
-  }, [closedAffordance, formData, otherStepsUntouched, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
+  }, [closedAffordance, formData, currentStep, isLastStep, schema, objectSchema, dataSource, perms, gateFinalSubmit, t, saveWithOcc, uploadGate.uploading, uploadGate.reason, reportUnsavedInput, recordSaved, startNextEntry, pageCreate, recordCreated]);
 
   // On a page's create wizard, one write per entry however often the button is
   // pressed (`usePageCreate`). Next writes nothing and is never held.
@@ -1462,7 +1467,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
     // such key when a rule of this step names it (`untouchedFields`).
     fields: [
       ...stepGrid.layOut(currentSectionFields, currentSection?.columns),
-      ...otherStepsUntouched.values(),
+      ...otherStepsUntouched,
     ],
     columns: stepGridColumns,
     ...(stepFieldContainerClass ? { fieldContainerClass: stepFieldContainerClass } : {}),
