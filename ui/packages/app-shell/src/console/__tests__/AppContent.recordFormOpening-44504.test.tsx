@@ -10,7 +10,8 @@
  * The harness of `AppContent.recordFormKeepsList-44390`: the REAL
  * `MetadataProvider` and `AppContent`, and a whole-registry read the test holds
  * open. The form module's own import is held by its mock factory, which runs
- * once per file, so the case that needs it unloaded runs first.
+ * once per file, so the case that needs it unloaded runs first; every later one
+ * finds it loaded.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -235,6 +236,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  formCode.release();
   cleanup();
   ActiveOrganizationStorage.clear();
   window.history.replaceState(null, '', '/');
