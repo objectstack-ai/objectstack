@@ -87,6 +87,17 @@ describe('withholdCapabilityRefusals', () => {
     expect(entry).toEqual({ allowCreate: false, viewAllRecords: true, modifyAllRecords: true });
   });
 
+  it('a refused delete leaves manageRecycleBin and the own-restore it implies', () => {
+    const entry: Record<string, unknown> = { allowRead: true, allowDelete: true, manageRecycleBin: true };
+    withholdCapabilityRefusals(entry, classes('delete'));
+    expect(entry).toEqual({ allowRead: true, allowDelete: false, manageRecycleBin: true });
+    expect(grants(entry, 'manageRecycleBin', 'allowRestoreOwnDeleted')).toEqual([true, true]);
+    // Modify All implied both: they are carried over when the bit is lowered.
+    const all: Record<string, unknown> = { allowRead: true, modifyAllRecords: true };
+    withholdCapabilityRefusals(all, classes('delete'));
+    expect(grants(all, 'manageRecycleBin', 'allowRestoreOwnDeleted', 'allowEdit', 'allowDelete')).toEqual([true, true, true, false]);
+  });
+
   it('adds no grant bit the entry does not state', () => {
     const entry: Record<string, unknown> = { allowRead: true };
     withholdCapabilityRefusals(entry, classes('read', 'update', 'delete'));

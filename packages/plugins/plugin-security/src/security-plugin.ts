@@ -2171,8 +2171,8 @@ export class SecurityPlugin implements Plugin {
     // `can`; a throw fails that write CLOSED there.
     if (typeof (ql as any).registerEffectiveObjectPermissionsResolver === 'function') {
       (ql as any).registerEffectiveObjectPermissionsResolver(
-        (context: unknown): Promise<Readonly<Record<string, EffectiveObjectPermission>>> =>
-          this.getEffectiveObjectPermissions(context),
+        (context: unknown, options?: { readonly grantsOnly?: boolean }): Promise<Readonly<Record<string, EffectiveObjectPermission>>> =>
+          this.getEffectiveObjectPermissions(context, options),
       );
     } else {
       // Absence must be loud, and it is functional, not durability: the engine
@@ -4210,11 +4210,20 @@ export class SecurityPlugin implements Plugin {
    * Frozen at the top level: the map is pinned data for its consumers
    * (`toEvalPermissions` copies it again on the way into a predicate), and no
    * entry aliases a permission set.
+   *
+   * `grantsOnly` leaves the capability step out: what the sets grant, before an
+   * object's own `requiredPermissions` are asked. The engine's recycle-bin
+   * doors decide on that answer (`manageRecycleBin`, ADR-0148 D5); the service
+   * member and `can()` never ask for it.
    */
   private async getEffectiveObjectPermissions(
     context?: any,
+    options?: { readonly grantsOnly?: boolean },
   ): Promise<Readonly<Record<string, EffectiveObjectPermission>>> {
     const sets = await this.resolvePermissionSetsForContext(context);
+    if (options?.grantsOnly === true) {
+      return Object.freeze(buildEffectiveObjectPermissions(sets, this.effectiveObjectPermissionsSource()));
+    }
     return Object.freeze(buildEffectiveObjectPermissions(sets, {
       ...this.effectiveObjectPermissionsSource(),
       // [ADR-0066 D3/⑤] The union the door's own AND-gate asks. Not part of the

@@ -33,6 +33,13 @@ const CLASSES: readonly CapabilityClass[] = ['read', 'create', 'update', 'delete
  * The class that gates each grant bit, as the door folds its operations:
  * `transfer` and `restore` into `update`, `purge` into `delete`. Export is a
  * bulk read (`export ⊆ list`), so the read class gates it.
+ *
+ * `manageRecycleBin` is a grant of its own (ADR-0148 D5): it lists an object's
+ * recycle bin and restores another person's entry, and neither door asks the
+ * delete capability. So a refused delete leaves it, and with it the
+ * `allowRestoreOwnDeleted` it implies; the one operation that capability does
+ * gate, `purge`, is withheld from `apiOperations`. A refused read takes it:
+ * the bin shows record data, and `objectPermissionGrants` bounds the grant by read.
  */
 const CLASS_OF_GRANT: Readonly<Record<ObjectPermissionVerbTarget, CapabilityClass>> = {
   allowRead: 'read',
@@ -42,7 +49,7 @@ const CLASS_OF_GRANT: Readonly<Record<ObjectPermissionVerbTarget, CapabilityClas
   allowTransfer: 'update',
   allowRestoreOwnDeleted: 'update',
   allowDelete: 'delete',
-  manageRecycleBin: 'delete',
+  manageRecycleBin: 'read',
 };
 const GRANTS = Object.keys(CLASS_OF_GRANT) as ObjectPermissionVerbTarget[];
 

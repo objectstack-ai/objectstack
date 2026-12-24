@@ -700,7 +700,7 @@ The complete, prioritized gap map lives in issue **#2561** (the production
   without the read capability change records it cannot read: an update or
   delete from a caller the read door refuses is refused, by id or by
   predicate. `/auth/me/permissions` and `current_user.can()` agree with the
-  gate: they grant the caller no operation it refuses.
+  gate: they grant a caller acting for itself no operation it refuses.
 - **Secure-by-default rollout** (ADR-0066 ④) — **system-object slice landed**:
   the raw secret/credential stores (`sys_secret`, `sys_jwks`,
   `sys_verification`, `sys_oauth_access_token`, `sys_oauth_refresh_token`,

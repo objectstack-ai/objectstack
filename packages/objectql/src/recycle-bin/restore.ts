@@ -86,6 +86,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
+import type { EffectiveObjectPermissionsResolver } from '../engine-security-resolvers.js';
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-errors.js';
@@ -141,10 +142,10 @@ export interface RecycleBinRestoreHost {
   readonly approvalCancelledRestoreJudge: ApprovalCancelledRestoreJudge | undefined;
   /**
    * The registered effective object-permission resolver
-   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`), the map
-   * `/me/permissions` serves; `undefined` when none is registered.
+   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`), asked for the
+   * GRANTS alone; `undefined` when none is registered.
    */
-  readonly effectiveObjectPermissionsResolver: ((context: unknown) => Promise<unknown>) | undefined;
+  readonly effectiveObjectPermissionsResolver: EffectiveObjectPermissionsResolver | undefined;
   getDriver(object: string): any;
   buildDriverOptions(object: string, execCtx?: ExecutionContext): any;
   executeWithMiddleware(ctx: OperationContext, executor: () => Promise<any>): Promise<any>;
@@ -430,8 +431,8 @@ function notOwnEntryRefusal(entryId: string, object: string, unanswered: boolean
  *     (`attributedUserId` is attribution only and authorizes nothing);
  *   - any other entry needs `manageRecycleBin` on the entry's object, folded
  *     by the spec's `objectPermissionGrants` over the caller's effective
- *     permission, as the registered resolver answers it (the map
- *     `/me/permissions` serves). No resolver registered, a resolver that
+ *     permission, as the registered resolver answers it (the grants
+ *     alone, {@link callerRecycleBinManagement}). No resolver registered, a resolver that
  *     throws, or a map with no entry for the object: refused. Fail closed.
  */
 export async function assertCallerMayRestoreEntry(
@@ -449,10 +450,16 @@ export async function assertCallerMayRestoreEntry(
 /**
  * [#30237, ADR-0148 D5] Whether the caller's effective permissions grant
  * `manageRecycleBin` on `object`, folded by the spec's
- * `objectPermissionGrants` over the map the registered resolver answers (the
- * map `/me/permissions` serves). `'unanswered'` when no resolver is
- * registered or it throws, which every caller refuses: fail closed. Asks
- * nothing about the system; each caller answers the system first.
+ * `objectPermissionGrants` over the map the registered resolver answers.
+ *
+ * It asks for the GRANTS alone (`grantsOnly`). The map `/me/permissions` serves
+ * also withholds what an object's own `requiredPermissions` (ADR-0066 D3)
+ * refuse the caller; `manageRecycleBin` is judged here as a grant of its own,
+ * and the capability of an operation is the middleware's to ask.
+ *
+ * `'unanswered'` when no resolver is registered or it throws, which every
+ * caller refuses: fail closed. Asks nothing about the system; each caller
+ * answers the system first.
  */
 export async function callerRecycleBinManagement(
   this: Pick<RecycleBinRestoreHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
@@ -465,7 +472,7 @@ export async function callerRecycleBinManagement(
   if (!resolver) return 'unanswered';
   let permissions: unknown;
   try {
-    permissions = await resolver(context);
+    permissions = await resolver(context, { grantsOnly: true });
   } catch (error) {
     this.logger.warn(`[recycle-bin] the effective-permission resolution failed, so the ${act} is refused (failed closed)`, {
       object, ...(entryId !== undefined ? { entryId } : {}), error,

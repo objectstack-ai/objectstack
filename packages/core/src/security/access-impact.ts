@@ -306,12 +306,19 @@ interface Folded {
   systemPermissions: Set<string>;
 }
 
+/**
+ * One person's whole held sets, folded as the platform serves them. The
+ * capabilities those sets give go with them, so the object map withholds what
+ * an object's own `requiredPermissions` refuse the person, as the person's own
+ * `/auth/me/permissions` does.
+ */
 function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSchemaSource): Folded {
+  const systemPermissions = new Set(sets.flatMap((s) => strings(s.systemPermissions)));
   return {
-    objects: buildEffectiveObjectPermissions(sets as any, source) as unknown as Record<string, AnyRecord>,
+    objects: buildEffectiveObjectPermissions(sets as any, { ...source, heldCapabilities: systemPermissions }) as unknown as Record<string, AnyRecord>,
     fields: buildEffectiveFieldPermissions(sets as any),
     tabs: foldTabs(sets),
-    systemPermissions: new Set(sets.flatMap((s) => strings(s.systemPermissions))),
+    systemPermissions,
   };
 }
 
@@ -405,6 +412,19 @@ function takenBy(before: Readonly<Definition>, after: Readonly<Definition>): Tou
   return taken;
 }
 
+/** What `modifyAllRecords` grants on its own (`objectPermissionGrants`, and the read of every record). */
+const MODIFY_ALL_IMPLIES: ReadonlySet<string> = new Set([
+  'viewAllRecords', 'allowRead', 'allowEdit', 'allowDelete', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin',
+]);
+
+/**
+ * Whether the entry gives `cell`, stated or through `modifyAllRecords`. A
+ * capability the person loses lowers that bit to the plain cells it still
+ * gives, so a cell stated on one side only is no change by itself.
+ */
+const givesCell = (entry: AnyRecord, cell: string): boolean =>
+  entry[cell] === true || (entry.modifyAllRecords === true && MODIFY_ALL_IMPLIES.has(cell));
+
 function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
   const lost = emptyDelta();
   const gained = emptyDelta();
@@ -417,8 +437,8 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     const l: string[] = [];
     const g: string[] = [];
     for (const cell of cells) {
-      if (b[cell] === true && a[cell] !== true) l.push(cell);
-      if (a[cell] === true && b[cell] !== true) g.push(cell);
+      if (b[cell] === true && !givesCell(a, cell)) l.push(cell);
+      if (a[cell] === true && !givesCell(b, cell)) g.push(cell);
     }
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });

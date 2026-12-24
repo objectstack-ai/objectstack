@@ -323,8 +323,8 @@ function overviewUnansweredRefusal(): Error {
  *
  * - The system manages every bin: every registered object the bin takes.
  * - Any other caller: each entry of its effective-permission map (one
- *   resolver call, the map `/me/permissions` serves and the per-object
- *   listing folds) that names an object the bin takes and grants
+ *   resolver call for the grants alone, the map the per-object listing
+ *   folds) that names an object the bin takes and grants
  *   `manageRecycleBin` by the spec's fold (`read` bounds it, so an object the
  *   caller cannot read is never in the set). A key that is not an object name
  *   (a `'*'` wildcard) is not an object: the per-object listing reads the
@@ -347,7 +347,7 @@ export async function callerManagedRecycleBinObjects(
   if (!resolver) throw overviewUnansweredRefusal();
   let permissions: unknown;
   try {
-    permissions = await resolver(context);
+    permissions = await resolver(context, { grantsOnly: true });
   } catch (error) {
     this.logger.warn('[recycle-bin] the effective-permission resolution failed, so the overview is refused (failed closed)', { error });
     throw overviewUnansweredRefusal();
