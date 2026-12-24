@@ -52,6 +52,7 @@ import {
   ChartContainerConfig
 } from './ChartContainerImpl';
 import { CategoryAtPointer, type LocateCategory } from './CategoryAtPointer';
+import { fitRadarLabel, radarOuterRadius, RadarBoxReporter, type RadarBox } from './radarLabels';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
 import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
 import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
@@ -609,8 +610,8 @@ const CATEGORY_TICK_INSET_PX = RECHARTS_TICK_SIZE + 2;
 const PHONE_X_LABEL_MAX_CHARS = 8;
 
 /**
- * The x axis's category tick: recharts' own tick text, drawn from the axis's
- * `tickFormatter`, plus the full label (`fullLabel`) as a tooltip whenever the
+ * The category tick of the x axis and of a radar: recharts' own tick text, drawn
+ * from its `tickFormatter`, plus the full label (`fullLabel`) as a tooltip whenever the
  * formatter had to cut it, so a phone's "In Progr…" still names its bucket.
  */
 function TitledCategoryTick(props: any) {
@@ -2306,6 +2307,8 @@ function AdvancedChartImplInner({
     ...(description ? { role: 'img' as const, 'aria-label': description } : {}),
   };
   const [isMobile, setIsMobile] = React.useState(false);
+  // The box a radar is laid out in; `undefined` until it has a size.
+  const [radarBox, setRadarBox] = React.useState<RadarBox | undefined>(undefined);
 
   // objectui#13241 — the drawn width of the cartesian chart surface, so the x
   // axis rotates only labels that do not fit their band. `undefined` until a
@@ -3575,11 +3578,27 @@ function AdvancedChartImplInner({
 
   // Radar chart
   if (chartType === 'radar') {
+    const spokeLabelOf = (axisValue: any) => String(categoryLabelOf(axisValue) ?? '');
+    const outerRadius = radarBox && radarOuterRadius(radarBox, data.map((row) => String(row?.[xAxisKey] ?? '')), estimateLabelWidthPx);
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
-        <RadarChart key={seriesOrderKey} data={data}>
+        <RadarChart key={seriesOrderKey} data={data} {...(outerRadius != null ? { outerRadius } : {})}>
+          <RadarBoxReporter onBox={setRadarBox} />
           <PolarGrid stroke={GRID_STROKE} />
-          <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
+          <PolarAngleAxis
+            dataKey={categoryAxisKey}
+            tick={(tickProps: any) => (
+              <TitledCategoryTick
+                {...tickProps}
+                className="recharts-polar-angle-axis-tick-value"
+                fullLabel={spokeLabelOf}
+                tickFormatter={(value: any) => {
+                  const label = spokeLabelOf(value);
+                  return radarBox ? fitRadarLabel(label, tickProps.payload.coordinate, radarBox, outerRadius, estimateLabelWidthPx) : label;
+                }}
+              />
+            )}
+          />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} axisLine={{ stroke: GRID_STROKE }} />
           <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
