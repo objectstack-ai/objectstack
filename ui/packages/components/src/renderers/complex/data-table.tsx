@@ -2229,9 +2229,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const rowEdits = useContext(OpenRowEditsContext);
   const editHoldsRef = useRef<Set<() => void>>(new Set());
   const saveHoldsRef = useRef<Map<PendingRowKey, () => void>>(new Map());
+  const tableGoneRef = useRef(false);
   /** Count a record as being edited; call the answer when that is over. */
   const holdRowEdit = (rowKey: PendingRowKey): (() => void) => {
-    if (!rowEdits || rowKey === null || typeof rowKey === 'object') return () => {};
+    if (!rowEdits || tableGoneRef.current || rowKey === null || typeof rowKey === 'object') return () => {};
     const close = rowEdits.open(String(rowKey));
     const release = () => {
       if (editHoldsRef.current.delete(release)) close();
@@ -2246,14 +2247,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   };
   useEffect(() => {
     const holds = editHoldsRef.current;
-    return () => { for (const release of Array.from(holds)) release(); };
+    tableGoneRef.current = false;
+    return () => {
+      tableGoneRef.current = true;
+      for (const release of Array.from(holds)) release();
+    };
   }, []);
-  const editingRowKey = editingCell?.rowKey;
-  useEffect(
-    () => (editingRowKey === undefined ? undefined : holdRowEdit(editingRowKey)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hold follows the record being edited alone
-    [editingRowKey, rowEdits],
-  );
   const savedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // A commit the host confirmed is written by the newest `commitCellValue`,
   // and its answer re-renders so focus goes back to the selected cell.
@@ -2532,6 +2531,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const at = sortedIndexByKey.get(rowKey);
     return at === undefined ? undefined : sortedData[at];
   };
+  // objectstack#44385 — an open editor counts for as long as the table holds
+  // its record: a read that drops the row takes the editor off the screen.
+  const editingRowKey = editingCell !== null && sortedIndexByKey.has(editingCell.rowKey) ? editingCell.rowKey : undefined;
+  useEffect(
+    () => (editingRowKey === undefined ? undefined : holdRowEdit(editingRowKey)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hold follows the record being edited alone
+    [editingRowKey, rowEdits],
+  );
   /**
    * The `rowIndex` the published callbacks receive for a record key, computed
    * when they are called: the row's global index, as before, while the table

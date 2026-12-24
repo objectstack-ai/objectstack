@@ -738,7 +738,8 @@ through its data source.
   anyway, Cancel).
 - **An `onRowSave` of your own guards its write itself**: send the version of
   `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
-  edit began on, handed over only when the grid has read a newer one since.
+  edit began on, handed over only when the grid has read a newer one since. When that
+  newer row is from a save of your own, send the version of `row`.
 
 ## TypeScript Support
 

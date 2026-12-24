@@ -41,12 +41,13 @@ function source({ onlyNew = false, needsReason = false } = {}) {
     a: { id: 'a', name: 'Marie', company: 'Radium Labs', stage: 'new', ...(needsReason && { reason: '' }), updated_at: stamp() },
     b: { id: 'b', name: 'Nikola', company: 'Wardenclyffe', stage: 'new', updated_at: stamp() },
   };
+  const listed = () => Object.values(store).filter((r) => !onlyNew || r.stage === 'new');
   const saves: { changes: Lead; status: number }[] = [];
   const log: ('read' | 'saved')[] = [];
   const dataSource = {
     find: vi.fn(async () => {
       log.push('read');
-      const data = Object.values(store).filter((r) => !onlyNew || r.stage === 'new').map((r) => ({ ...r }));
+      const data = listed().map((r) => ({ ...r }));
       return { data, total: data.length, hasMore: false };
     }),
     findOne: vi.fn(async (_object: string, id: string) => ({ ...store[id] })),
@@ -68,7 +69,7 @@ function source({ onlyNew = false, needsReason = false } = {}) {
     queryGroupHeaders: vi.fn(async (_object: string, query: { groupBy?: string[]; aggregations?: { alias: string }[] }) => {
       const by = query.groupBy?.[0];
       const groups = new Map<string, number>();
-      for (const row of Object.values(store)) groups.set(by ? row[by] : '', (groups.get(by ? row[by] : '') ?? 0) + 1);
+      for (const row of listed()) groups.set(by ? row[by] : '', (groups.get(by ? row[by] : '') ?? 0) + 1);
       return [...groups].map(([key, count]) => ({
         ...(by ? { [by]: key } : {}),
         ...Object.fromEntries((query.aggregations ?? []).map((a) => [a.alias, count])),
@@ -218,6 +219,23 @@ describe('an edit open while the assistant changes its record', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(s.saves).toEqual([{ changes: { stage: 'won', reason: 'Best offer' }, status: 409 }]));
     expect(s.store.a.stage).toBe('new');
+  });
+
+  it('in a grouped list, reads again after later turns when a read took the row being edited away', async () => {
+    const s = source({ onlyNew: true });
+    open(s, GROUPED);
+    await screen.findByText('Radium Labs');
+    const answer = holdBack(s.dataSource.find);
+    s.assistant('a', { stage: 'lost' });
+    await turnOver(s);
+    await type('Radium Labs');
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByText('Marie')).not.toBeInTheDocument());
+    expect(editor()).not.toBeInTheDocument();
+    s.assistant('b', { company: 'Tesla Electric' });
+    await turnOver(s);
+    expect(await screen.findByText('Tesla Electric')).toBeInTheDocument();
+    expect(s.saves).toEqual([]);
   });
 
   it('in a grouped list, holds the read back until the editor closes', async () => {
