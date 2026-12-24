@@ -57,6 +57,17 @@ describe('a roll-up names no column the platform never returns: the engine', () 
     expect(errors.map((line) => line.split(' ')[1])).toEqual(['qa_order.by_mark', 'qa_order.by_pin', 'qa_order.keyed']);
   });
 
+  it('judges a column wherever it stands in the filter', () => {
+    const { engine } = engineOf(line, order({}));
+    for (const column of ['pin', 'mark']) {
+      let filter: Record<string, unknown> = { [column]: { $ne: 'x' } };
+      for (let level = 0; level <= 12; level++) {
+        expect(engine.summaryReadRefusal('qa_order', 'n', over({ filter })), `${column}, ${level} levels`).toMatchObject({ key: 'filter', object: 'qa_line', field: column });
+        filter = [{ $and: [filter] }, { $or: [filter] }, { $not: filter }][level % 3]!;
+      }
+    }
+  });
+
   it('judges the parent reference it finds by itself as it judges a written one', () => {
     const hidden = { ...line, fields: { ...line.fields, order: { type: 'lookup', reference: 'qa_order', internal: true } } } as unknown as ServiceObject;
     const { computed, engine } = engineOf(hidden, order({ n: over({}) }));

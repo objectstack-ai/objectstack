@@ -18,6 +18,10 @@ A `summary` field is served to everybody who reads its parent, so its `summaryOp
 - Saving the object or object extension (live or as a draft), publishing it and restoring it are refused `422 INVALID_METADATA` at `fields.FIELD.summaryOperations.KEY`, naming the column, and nothing is written. A package publish and a commit revert list it in their result's `failed`.
 - One that is stored already, or that a package ships in code, is not computed. The server logs one error that names the field, the column and the fix. Writes of the child object succeed, a parent record keeps the value it holds, and a new one gets none.
 
+**BREAKING** for a query, or a write by condition, that filters on a `secret` or `password` field:
+
+- A condition on such a field is judged wherever it stands in a filter, at any depth of `$and`, `$or` and `$not`, as is a `{ $field }` comparand that names one: `400 INVALID_FIELD`, except where it asks only whether the field holds a value. A query that reaches through more than 8 related objects is refused `400 INVALID_QUERY`. Fix: filter on another field.
+
 Migration — FROM: `summaryOperations: { object: 'device', function: 'count', filter: { internal_note: 'x' } }`, where `internal_note` is `internal: true`. TO: `summaryOperations: { object: 'device', function: 'count', filter: { status: 'active' } }`. Fix: name a column that reads return, then publish the object; the next write of a child record that can move the roll-up computes its value. To drop a value a parent keeps, remove the field.
 
 Unchanged: every roll-up over ordinary columns, and a `filter` that asks only whether a `secret` or `password` field holds a value (`{ api_token: { $null: false } }`).

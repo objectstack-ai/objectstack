@@ -44,7 +44,8 @@
  * ## Positions
  *
  *  - `where` (after the array-form lowering, so `[field, op, value]` is the
- *    object form here), every logical branch (`$and` / `$or` / `$not`);
+ *    object form here), every logical branch (`$and` / `$or` / `$not`), at any
+ *    depth;
  *  - a cross-field comparand `{ $field: <credential> }` anywhere in a value;
  *  - `orderBy` entries (string or `{ field }`);
  *  - each `aggregations[i].filter`;
@@ -85,8 +86,12 @@ interface CredentialEvaluationContext {
   isSystem?: unknown;
 }
 
-/** A backstop against a self-referential in-process value. */
-const CREDENTIAL_WALK_DEPTH = 8;
+/**
+ * How many related objects deep a query is judged. The engine answers fewer
+ * (3 relationships in a filter, 3 levels of `expand`), so a query past this is
+ * refused, never passed on unjudged ({@link tooDeep}).
+ */
+const CREDENTIAL_RELATION_DEPTH = 8;
 
 /** Presence operators whose operand is a boolean. */
 const PRESENCE_BOOLEAN_OPERATORS: ReadonlySet<string> = new Set(['$null', '$exists', '$empty']);
@@ -122,39 +127,44 @@ function isRelationCondition(value: unknown): boolean {
   return isPlainRecord(value) && Object.keys(value).some((k) => !k.startsWith('$'));
 }
 
-function collectComparandHits(node: unknown, credential: ReadonlySet<string>, hits: Set<string>, depth: number): void {
-  if (node === null || typeof node !== 'object' || depth > CREDENTIAL_WALK_DEPTH) return;
-  if (Array.isArray(node)) {
-    for (const member of node) collectComparandHits(member, credential, hits, depth + 1);
-    return;
-  }
-  const record = node as Record<string, unknown>;
-  if (typeof record.$field === 'string') {
-    const head = headSegment(record.$field);
-    if (credential.has(head)) hits.add(head);
-  }
-  for (const value of Object.values(record)) collectComparandHits(value, credential, hits, depth + 1);
-}
-
-function collectConditionHits(node: unknown, credential: ReadonlySet<string>, hits: Set<string>, depth: number): void {
-  if (node === null || typeof node !== 'object' || depth > CREDENTIAL_WALK_DEPTH) return;
-  if (Array.isArray(node)) {
-    for (const member of node) collectConditionHits(member, credential, hits, depth + 1);
-    return;
-  }
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
-    if (key.startsWith('$')) {
-      collectConditionHits(value, credential, hits, depth + 1);
-      continue;
+/**
+ * Every credential column a filter evaluates, wherever in it the column
+ * stands: a condition keyed by one that is not a has-a-value check, and a
+ * `{ $field }` comparand that names one. A work list with a seen set, so there
+ * is no level it does not reach and a value that holds itself still ends.
+ */
+function collectFilterHits(root: unknown, credential: ReadonlySet<string>, hits: Set<string>): void {
+  const seenAsCondition = new WeakSet<object>();
+  const seenAsComparand = new WeakSet<object>();
+  const pending: Array<{ key?: string; value: unknown; condition: boolean }> = [{ value: root, condition: true }];
+  while (pending.length > 0) {
+    const { key, value, condition } = pending.pop() as (typeof pending)[number];
+    let within = condition;
+    if (condition && key !== undefined && !key.startsWith('$')) {
+      const head = headSegment(key);
+      if (credential.has(head)) {
+        if (key !== head || !isCredentialPresenceCondition(value)) hits.add(head);
+        continue;
+      }
+      // Judged by the related object's own read (see the module header).
+      if (isRelationCondition(value)) continue;
+      within = false;
+    } else if (!condition && key === '$field' && typeof value === 'string') {
+      const head = headSegment(value);
+      if (credential.has(head)) hits.add(head);
     }
-    const head = headSegment(key);
-    if (credential.has(head)) {
-      if (key !== head || !isCredentialPresenceCondition(value)) hits.add(head);
-      continue;
+    if (value === null || typeof value !== 'object') continue;
+    const seen = within ? seenAsCondition : seenAsComparand;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    const members: Array<[string | undefined, unknown]> = Array.isArray(value)
+      ? value.map((member) => [undefined, member])
+      : Object.entries(value);
+    // Last first, so the columns are named in the order they are written.
+    for (let i = members.length - 1; i >= 0; i--) {
+      const [name, member] = members[i] as [string | undefined, unknown];
+      pending.push({ key: name, value: member, condition: within });
     }
-    // Judged by the related object's own read (see the module header).
-    if (isRelationCondition(value)) continue;
-    collectComparandHits(value, credential, hits, depth + 1);
   }
 }
 
@@ -195,6 +205,19 @@ function refusal(object: string, operation: string, fields: string[], param: str
   return err;
 }
 
+/** The answer for a query that reaches past {@link CREDENTIAL_RELATION_DEPTH} related objects. */
+function tooDeep(object: string, operation: string, param: string): Error {
+  const err = new Error(
+    `Cannot judge '${param}' in ${operation}(): the query was not run. It reaches '${object}' through more than `
+      + `${CREDENTIAL_RELATION_DEPTH} related objects. Read the related object with a query of its own.`,
+  ) as Error & { code?: string; status?: number; httpStatus?: number; param?: string };
+  err.code = StandardErrorCode.enum.INVALID_QUERY;
+  err.status = 400;
+  err.httpStatus = 400;
+  err.param = param;
+  return err;
+}
+
 function credentialTypes(schema: unknown): { names: ReadonlySet<string>; types: Record<string, string> } {
   const names = collectCredentialFields(schema as never);
   const fields = (schema as { fields?: Record<string, { type?: string }> } | undefined)?.fields ?? {};
@@ -212,14 +235,14 @@ function judge(
   depth: number,
   relationSites = false,
 ): void {
-  if (depth > CREDENTIAL_WALK_DEPTH) return;
+  if (depth > CREDENTIAL_RELATION_DEPTH) throw tooDeep(object, operation, prefix);
   const schema = schemaOf(object);
   const { names, types } = credentialTypes(schema);
   const at = (slot: string) => (prefix ? `${prefix}.${slot}` : slot);
 
   if (names.size > 0) {
     const whereHits = new Set<string>();
-    collectConditionHits(query.where, names, whereHits, 0);
+    collectFilterHits(query.where, names, whereHits);
     if (whereHits.size > 0) throw refusal(object, operation, [...whereHits], at('where'), types);
 
     const sortHits = orderByNames(query.orderBy).filter((n) => names.has(n));
@@ -228,7 +251,7 @@ function judge(
     if (Array.isArray(query.aggregations)) {
       query.aggregations.forEach((agg, i) => {
         const filterHits = new Set<string>();
-        collectConditionHits(isPlainRecord(agg) ? agg.filter : undefined, names, filterHits, 0);
+        collectFilterHits(isPlainRecord(agg) ? agg.filter : undefined, names, filterHits);
         if (filterHits.size > 0) throw refusal(object, operation, [...filterHits], at(`aggregations[${i}].filter`), types);
       });
     }
