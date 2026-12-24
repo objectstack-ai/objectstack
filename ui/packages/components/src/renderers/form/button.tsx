@@ -69,10 +69,10 @@ const ButtonRenderer = forwardRef<HTMLButtonElement, { schema: ButtonSchema }>(
         // Apply designer props
         {...{ 'data-obj-id': dataObjId, 'data-obj-type': dataObjType, style }}
     >
-      {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-      {!isLoading && Icon && schema.iconPosition !== 'right' && <Icon className="mr-2 h-4 w-4" />}
+      {isLoading && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
+      {!isLoading && Icon && schema.iconPosition !== 'right' && <Icon className="me-2 h-4 w-4" />}
       {schema.label || renderChildren(schema.children)}
-      {!isLoading && Icon && schema.iconPosition === 'right' && <Icon className="ml-2 h-4 w-4" />}
+      {!isLoading && Icon && schema.iconPosition === 'right' && <Icon className="ms-2 h-4 w-4" />}
     </Button>
   );
   }

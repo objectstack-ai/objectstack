@@ -210,7 +210,7 @@ The sandbox is handed a **JSON snapshot** of these (built by
 |:-|:-|:-|
 | `ctx.input` | object | The write payload (mutable). On update, only the **changed** fields; `id` only if the payload has it (the row: `ctx.previous.id`). |
 | `ctx.previous` | object \| `undefined` | Pre-write record on update/delete. **`undefined` on insert** → use `!ctx.previous` to detect *create*. |
-| `ctx.result` | object \| `undefined` | `after*` only. ⚠️ **partial** on afterUpdate — see gotcha 1. |
+| `ctx.result` | varies | `after*` only. afterUpdate: the whole record, or `null` (gotcha 1). |
 | `ctx.user` | object \| `undefined` | `{ id, name, email, organizationId }`. `undefined` for system / unauthenticated writes. |
 | `ctx.session` | object \| `undefined` | `{ userId, organizationId, isSystem, … }`. **No role list** — `session.roles` was retired in 17.0.0. |
 | `ctx.event` | string | e.g. `'afterUpdate'` — dispatch on it when one hook subscribes to several events. |
@@ -333,12 +333,12 @@ The body's VM is **not** Node:
 > holidays count. Name it `*_WALL_CLOCK_HOURS`, add `hours * 3_600_000` ms, never label it
 > "business hours"; an approval's `escalation.clock: 'working_time'` counts working hours.
 
-### ⚠️ Gotcha 1 — `ctx.result` is a *partial* record on afterUpdate
+### ⚠️ Gotcha 1 — on afterUpdate only `ctx.input` is partial
 
-On `afterUpdate`, both `ctx.result` and `ctx.input` carry only the fields this
-PATCH touched (`ctx.result` adds `id`). A field you did **not** write — a lookup FK, a status
-you want to branch on — is **absent**, not stale. To read the whole record,
-re-query it by `ctx.result.id`, as the example below does.
+`ctx.input` carries only the fields this PATCH touched; `ctx.result` is the whole record
+after the write (bulk: stored ⊕ payload). Read a field you did **not** write — a lookup FK,
+a status — off `ctx.result`; query only for *another* record. By id `ctx.result` is `null`
+when the update moved the row out of the caller's scope: guard it (the row: `ctx.previous.id`).
 
 An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, `formula`,
 primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
@@ -361,9 +361,9 @@ sharing model. If a hook must write a target, give the
 acting principal edit access to it (sharing rule / permission set), or drive the
 write from a system-context automation.
 
-### Copy-paste example — afterUpdate + cross-object update + re-query + capabilities
+### Copy-paste example — afterUpdate + cross-object update + capabilities
 
-When a `candidate` is marked `hired`, look up its `position` and flip that position to `filled`:
+When a `candidate` is marked `hired`, flip its `position` to `filled`:
 
 <!-- os:check -->
 ```ts
@@ -377,12 +377,12 @@ const fillPositionOnHire = defineHook({
     language: 'js',
     source: `
       if (!ctx.result || ctx.result.stage !== 'hired') return;
-      const rec = await ctx.api.object('candidate').findOne({ where: { id: ctx.result.id } });
-      if (!rec || !rec.position_id) return;
-      await ctx.api.object('position').update({ id: rec.position_id, status: 'filled' });
-      ctx.log.info('position filled', { position: rec.position_id });
+      const positionId = ctx.result.position_id;
+      if (!positionId) return;
+      await ctx.api.object('position').update({ id: positionId, status: 'filled' });
+      ctx.log.info('position filled', { position: positionId });
     `,
-    capabilities: ['api.read', 'api.write', 'log'],
+    capabilities: ['api.write', 'log'],
   },
   onError: 'log',
 });
@@ -511,19 +511,15 @@ const orgOf = (ctx: HookContext) => ctx.user?.organizationId ?? ctx.session?.org
 
 ```ts
 // afterInsert
-result: { id: '123', name: 'Acme Corp', ... }
-
-// afterUpdate
-result: { id: '123', status: 'active', ... }
-
-// afterDelete
-result: { success: true, id: '123' }
-
+{ id: '123', name: 'Acme Corp', ... }
+// afterUpdate by id: `null` if the row left the caller's scope (bulk: per row, stored ⊕ payload)
+{ id: '123', status: 'active', ... }
+// afterDelete by id (bulk: per row, unset); id: `ctx.previous.id`
+true
 // afterFind on `find`
-result: [{ id: '1', ... }, { id: '2', ... }]
-
+[{ id: '1', ... }, { id: '2', ... }]
 // afterFind on `findOne`: `null` on no match
-result: { id: '1', ... }
+{ id: '1', ... }
 ```
 
 ---

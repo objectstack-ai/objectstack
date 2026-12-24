@@ -3512,9 +3512,9 @@ export class ObjectStackProtocolImplementation implements
      * override served over that package's own item, and [#29871] with a
      * DISABLED package's items kept: a disable hides them from every served
      * and executed read and leaves them stored (they come back on enable), so
-     * the package's own address still holds them. The same sources, the same
-     * merges, the same envelope; three steps of the effective read are not
-     * taken, and nothing else differs.
+     * the package's own address still holds them. Three effective-read steps are
+     * not taken; [#43916] `form` with no `packageId` also lists the stored rows
+     * that close a name (`declinedFormWithdrawals`). Nothing else differs.
      *
      * The list {@link getMetaItems} served before ADR-0146 D8, kept for its
      * two readers and no other:

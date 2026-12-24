@@ -44,15 +44,16 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deriveViewContainerObject } from '@objectstack/spec';
-import { pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
+import { anonymousFormIntakeUnavailability, pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { DATA_MIGRATION_FLAG_OBJECT, FORM_TYPE_SWITCH_MIGRATION_ID, isDataMigrationFlagVerified, type DataMigrationFlag } from '@objectstack/spec/system';
-import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
+import { PROJECTED_FORM_SOURCE_KEY, anonymousFormIntakeSlug, formExplicitlyWithdraws, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { tenancyPostureInForce } from './protocol-authoring-posture-probes.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
 import { declarationOf, formDoorOf, shippedFormPairOf, type ShippedFormPair } from './protocol-shipped-form-pair.js';
 import type { ShipsName } from './suite-moved-overlay.js';
-import type { StoredOverlayEntry } from './protocol-stored-overlay-types.js';
+import { storedEntryRow, type StoredOverlayEntry } from './protocol-stored-overlay-types.js';
 
 /** What one stored row holds at a form's name, as the `form` read reads it. */
 export type StoredHolding =
@@ -246,6 +247,13 @@ export function storedViewRowHoldings(
     return holds;
 }
 
+/** The name a stored `form` row holds: the one its body states, else its row's. */
+function storedFormNameOf(entry: StoredOverlayEntry): string | undefined {
+    const stated: unknown = entry.data?.name;
+    const name = typeof stated === 'string' && stated !== '' ? stated : entry.name;
+    return typeof name === 'string' && name !== '' ? name : undefined;
+}
+
 /**
  * Every stored row of both types as a {@link StoredFormPlace}: the rows the
  * `form` read resolves over, and the population of the stored-form ceremony
@@ -254,8 +262,8 @@ export function storedViewRowHoldings(
 export async function storedFormPlaces(host: FormReadHost): Promise<StoredFormPlace[]> {
     const places: StoredFormPlace[] = [];
     for (const entry of await storedEntries(host, 'form')) {
-        const name = typeof entry.data?.name === 'string' && entry.data.name !== '' ? entry.data.name : entry.name;
-        if (typeof name !== 'string' || name === '') continue;
+        const name = storedFormNameOf(entry);
+        if (name === undefined) continue;
         places.push({ type: 'form', packageId: entry.packageId, entry, grain: 'item', holds: new Map([[name, { kind: 'form', item: entry.data }]]) });
     }
     const views = await storedEntries(host, 'view');
@@ -966,6 +974,97 @@ export function withProjectedPerPackageForms(forms: readonly unknown[], views: r
             held.add(key);
             out.push(projectedServed(form, pkg));
         }
+    }
+    return out;
+}
+
+/**
+ * [#43916] Whether a form's declared expiry closes it at `now`, read as the
+ * public form doors read it of the form they serve (`publicFormSharingClosed`,
+ * `public-form-sharing.ts` in `@objectstack/rest`): an expiry that has passed,
+ * or that cannot be read as a date, closes the form.
+ */
+function formExpired(sharing: unknown, now: number): boolean {
+    const expiresAt = (sharing as { expiresAt?: unknown } | null | undefined)?.expiresAt;
+    if (expiresAt === undefined || expiresAt === null) return false;
+    const at = typeof expiresAt === 'string' ? Date.parse(expiresAt) : Number.NaN;
+    return Number.isNaN(at) || at <= now;
+}
+
+/**
+ * [#43916] The public address the doors would answer with `form` in place, or
+ * `null`: every step the doors take of the form they serve, asked at the
+ * request. Its `sharing` opens a slug, it names an object, its expiry has not
+ * passed, and its object can take an anonymous submission on the posture in
+ * force ({@link anonymousFormIntakeUnavailability}).
+ */
+async function publicAddressOf(
+    host: FormReadHost & Pick<ProtocolHost, 'getServicesRegistry'>,
+    form: Readonly<Record<string, unknown>>,
+): Promise<string | null> {
+    const { object, sharing } = form;
+    const slug = anonymousFormIntakeSlug(sharing);
+    if (slug === null || typeof object !== 'string' || object === '' || formExpired(sharing, Date.now())) return null;
+    const unavailable = await anonymousFormIntakeUnavailability(object, tenancyPostureInForce.call(host),
+        async () => (await host.readFlattenedMetaItems({ type: 'object' }, 'served')).items
+            .find((item: { name?: unknown } | null) => item?.name === object));
+    return unavailable === null ? slug : null;
+}
+
+/**
+ * [#43916, ADR-0159 D6] The stored `form` rows the reads decline because an
+ * installed package ships the form (`declinesStoredRow`, ADR-0131 D6), as the
+ * public form doors' withdrawal layer holds them: a stored body of the name that
+ * withdraws a form closes its public address, whichever body the reads serve.
+ * Two readings, one per rule:
+ *
+ * - **Rules 4 and 6.** A row that explicitly withdraws (it keeps a link with a
+ *   switch off) is held as stored, whatever package it is bound to: "a
+ *   withdrawal of a name closes that name in every package".
+ * - **Rule 11.** A row that stands over a shipping package's open form, first in
+ *   the served-row order at that package's address ({@link servedFormHolding}),
+ *   with a body the doors would not answer at the public address that form
+ *   opens ({@link publicAddressOf}): no link, no switch on, a link to another
+ *   address, an expiry that has passed or is no date, no object, an object the
+ *   posture withholds. Asked at each shipping package's address. A row behind a
+ *   declared override there, or bound to a package that does not ship the form,
+ *   stands over nothing at it.
+ *
+ * A rule 11 row is held as the withdrawal it amounts to, and a withdrawal
+ * closes the name in every package (rule 6's known limit, which fails closed).
+ * So where two packages open one name at two addresses, a row that opens one of
+ * them closes both, and so does one that stands behind a declared override in
+ * one package and over the form of the other.
+ *
+ * Items for the withdrawal layer alone: they only ever close a form, and no
+ * read that serves a document lists them. Inside a form request the stored
+ * rows are the request's own reading ({@link formRequestScope}).
+ */
+export async function declinedFormWithdrawals(
+    host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'getServicesRegistry' | 'shippedArtifactsOf'>,
+): Promise<Record<string, unknown>[]> {
+    const declines = (entry: StoredOverlayEntry, name: unknown): boolean => host.declinesStoredRow('form', name, storedEntryRow(entry));
+    if (!(await storedEntries(host, 'form')).some((entry) => declines(entry, storedFormNameOf(entry)))) return [];
+    const installed = installedManifestsOfEngine(host.engine);
+    const places = await storedFormPlaces(host);
+    const out: Record<string, unknown>[] = [];
+    for (const place of places) {
+        const [name] = place.holds.keys();
+        if (place.type !== 'form' || name === undefined || !declines(place.entry, name)) continue;
+        const body: Record<string, unknown> = { ...place.entry.data, name };
+        if (formExplicitlyWithdraws(body) !== undefined) {
+            out.push(body);
+            continue;
+        }
+        const over = (host.shippedArtifactsOf('form', name) as { sharing?: unknown }[]).filter((form) => {
+            const packageId = packageOf(form);
+            return packageId !== undefined && anonymousFormIntakeSlug(form.sharing) !== null
+                && servedFormHolding(places, name, packageId, installed)?.place === place;
+        });
+        if (over.length === 0) continue;
+        const address = await publicAddressOf(host, body);
+        const closed = over.find((form) => anonymousFormIntakeSlug(form.sharing) !== address);
+        if (closed !== undefined) out.push({ ...body, sharing: { ...(closed.sharing as object), enabled: false } });
     }
     return out;
 }

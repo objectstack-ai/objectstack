@@ -558,15 +558,63 @@ export async function ownItemHoldersRefusal(
  * `options` as on {@link servedRowHolderOf}: only the item face asks it, so
  * [#32607] two enabled row holders of a name nobody ships are refused there
  * alone.
+ *
+ * [#43523, ADR-0146 D8 item 1] `environment`: the name is read at no
+ * package's address, although the registry has one served `holder` of it. The
+ * environment's package-less row customizes that holder's item
+ * ({@link customizedByPackagelessRow}), so it is the row the read serves, the
+ * row its version names and the row the save writes, as it is when the
+ * registry has not counted the disabled package's stored row. A draft read and
+ * a preview (`options.draft`) keep the holder's address: that row says
+ * nothing about a draft.
  */
 export async function servedAddressJudgment(
     host: ServedRowHost,
     type: string, name: string, member?: string,
-    options: { readonly refuseWithoutDisabled?: boolean } = {},
-): Promise<{ kind: 'served'; packageId: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
+    options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean } = {},
+): Promise<{ kind: 'served'; packageId: string } | { kind: 'environment'; holder: string } | { kind: 'refused'; error: PackageScopedNameRefusedError } | undefined> {
     const registryAddress = servedHolderAddressOf(host.engine?.registry, type, name);
-    if (registryAddress !== undefined) return { kind: 'served', packageId: registryAddress };
+    if (registryAddress !== undefined) {
+        return options.draft !== true && await customizedByPackagelessRow(host, type, name, member, registryAddress)
+            ? { kind: 'environment', holder: registryAddress }
+            : { kind: 'served', packageId: registryAddress };
+    }
     return servedRowHolderOf(host, type, name, member, options);
+}
+
+/**
+ * [#43523, ADR-0146 D8 item 1, ADR-0150 D3] Whether the active row bound to no
+ * package is the customization of `shipper`'s item, beside disabled packages
+ * that hold the name only through stored rows: `shipper` alone ships the
+ * item's member in code, the row is one the reads serve
+ * ({@link ObjectStackProtocolImplementation.declinesStoredRow}), and every
+ * bound row of the member is a disabled package's. A row of an enabled
+ * package, `shipper`'s own among them, or a disabled package that ships the
+ * item too leaves the name to the judgments above.
+ *
+ * FROM (`main` 854e8cb6, a `dashboard`): the registry counts the disabled
+ * package only when its row was loaded before `shipper` registered. The save
+ * naming no package then created a second row, bound to `shipper`, beside the
+ * one the read served; in the other order it edited the served row.
+ */
+async function customizedByPackagelessRow(
+    host: Pick<ServedRowHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, member: string | undefined, shipper: string,
+): Promise<boolean> {
+    const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member));
+    if (shippers.size !== 1 || !shippers.has(shipper)) return false;
+    let activeRows: Awaited<ReturnType<ServedRowHost['readItemActiveRows']>>;
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return false;
+    }
+    const singular = pluralToSingular(type);
+    const memberWhere = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
+    const rows = activeRows.filter((row) => rowMatchesOverlayWhere(row, memberWhere));
+    return rows.some((row) => !row.package_id && !host.declinesStoredRow(type, name, row))
+        && rows.every((row) => !row.package_id || host.engine?.registry?.isPackageDisabled?.(row.package_id) === true);
 }
 
 /**
@@ -577,11 +625,11 @@ export async function servedAddressJudgment(
 export async function servedAddressOf(
     host: ServedRowHost,
     type: string, name: string, member?: string,
-    options: { readonly refuseWithoutDisabled?: boolean } = {},
+    options: { readonly refuseWithoutDisabled?: boolean; readonly draft?: boolean } = {},
 ): Promise<string | undefined> {
     const judged = await servedAddressJudgment(host, type, name, member, options);
     if (judged?.kind === 'refused') throw judged.error;
-    return judged?.packageId;
+    return judged?.kind === 'served' ? judged.packageId : undefined;
 }
 
 /**
@@ -1166,7 +1214,7 @@ export async function readMetaItemFace(
     }
     const servedAddress = request.packageId || environmentRow
         ? undefined
-        : await servedAddressOf(judgeHost, request.type, request.name, member, { refuseWithoutDisabled: true })
+        : await servedAddressOf(judgeHost, request.type, request.name, member, { refuseWithoutDisabled: true, draft: request.state === 'draft' || request.previewDrafts === true })
             ?? (request.state === 'draft'
                 ? undefined
                 : await declaredMemberOverrideAddressOf(judgeHost, request.type, request.name, member)

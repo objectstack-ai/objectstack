@@ -168,6 +168,8 @@ import type {
   RecordUpdateStartsResponse,
   PurgeSyncedRowsRequest,
   PurgeSyncedRowsResponse,
+  RunPullJobRequest,
+  RunPullJobResponse,
   ValidateDataIssue,
 } from '@objectstack/spec/api';
 // [#17536] The element the two `/packages` READ doors are declared to serve.
@@ -209,6 +211,7 @@ import type {
   DelegableScope,
   EffectiveAccess,
   FlowRuntimeState,
+  ScheduledWorkState,
   ImportObjectResult,
   ObjectDraft,
   PositionObjectAccess,
@@ -6802,8 +6805,13 @@ export class ObjectStackClient {
        * route serves `getFlowRuntimeStates()` rows unchanged, so the optional
        * `status` / `triggerType` / `object` / `reason` / `unboundCause` reach
        * the caller. A hand-typed `{ name, enabled, bound }` hid them.
+       *
+       * `scheduledWork` says whether this deployment runs package-authored work
+       * on a schedule at all; absent from a server that cannot say. Its
+       * `hostDisabled` says the host turned that off, and then
+       * `automation.runPullJob` is refused too.
        */
-      getRuntimeStatus: async (): Promise<{ flows: FlowRuntimeState[]; total: number }> => {
+      getRuntimeStatus: async (): Promise<{ flows: FlowRuntimeState[]; total: number; scheduledWork?: ScheduledWorkState }> => {
           const route = this.getRoute('automation');
           const res = await this.fetch(`${this.baseUrl}${route}/_status`);
           return this.unwrapResponse(res);
@@ -6820,6 +6828,22 @@ export class ObjectStackClient {
       listRecordUpdateStarts: async (request: RecordUpdateStartsRequest): Promise<RecordUpdateStartsResponse['data']> => {
           const route = this.getRoute('automation');
           const res = await this.fetch(`${this.baseUrl}${route}/_record-starts`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
+       * [ADR-0153 D7] Start one pull job now, outside its schedule, in your
+       * current organization — `POST /automation/_sync-run`. Needs
+       * `setup.write`. Answers once the pull has started; the `sys_sync_run`
+       * record `runId` says how it goes. `scheduled: false` says that nothing
+       * runs on a schedule in this deployment.
+       */
+      runPullJob: async (request: RunPullJobRequest): Promise<RunPullJobResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_sync-run`, {
               method: 'POST',
               body: JSON.stringify(request),
           });

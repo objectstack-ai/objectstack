@@ -770,7 +770,7 @@ export function RecordTabsEditor({
             </span>
           ))
         )}
-        {fieldLayout && <div className="ml-auto">{fieldLayout}</div>}
+        {fieldLayout && <div className="ms-auto">{fieldLayout}</div>}
       </div>
     </div>
   );

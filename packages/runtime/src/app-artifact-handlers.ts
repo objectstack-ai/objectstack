@@ -1581,7 +1581,7 @@ interface SystemWriteOrganizationSource {
  * naming the job, and the run goes on with today's context — the writes then
  * meet the same probe and answer for it.
  */
-async function resolveJobPullOrganization(
+export async function resolveJobPullOrganization(
     ql: unknown,
     declared: string | undefined,
     onProbeFailure: (err: unknown) => void,
