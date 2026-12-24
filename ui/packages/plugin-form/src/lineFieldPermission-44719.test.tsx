@@ -162,6 +162,34 @@ describe.each([
   });
 });
 
+describe('a cell of a new line that the person may not edit (objectstack#44719)', () => {
+  // The save leaves such a value out, so a cell that took one would show a
+  // value the line does not get.
+  async function disabledCells(perms: any) {
+    const schema: any = {
+      type: 'object-master-detail-form',
+      objectName: 'order',
+      mode: 'create',
+      details: [{ childObject: 'order_line', relationshipField: 'order', columns: COLUMNS }],
+    };
+    const { container } = render(
+      <MePermissionsProvider initialPermissions={perms}>
+        <MasterDetailForm dataSource={makeDataSource()} schema={schema} />
+      </MePermissionsProvider>,
+    );
+    await addLine(container);
+    return COLUMNS.filter((_, i) => container.querySelector<HTMLInputElement>(`[data-cell="0-${i}"]`)!.disabled).map((c) => c.name);
+  }
+
+  it('is disabled', async () => {
+    expect(await disabledCells(SALES)).toEqual(['discount', 'grade']);
+  });
+
+  it('CONTROL: takes a value for a person who may edit it', async () => {
+    expect(await disabledCells(UNRESTRICTED)).toEqual([]);
+  });
+});
+
 describe('a pick in the line grid (objectstack#44719)', () => {
   const PRODUCT = { name: 'product', nameField: 'name', fields: { name: { type: 'text', label: 'Name' }, discount: { type: 'number', label: 'Discount' }, item: { type: 'text', label: 'Item' } } };
   const DESK = { id: 'p1', name: 'Desk', item: 'Oak desk', discount: 5 };
