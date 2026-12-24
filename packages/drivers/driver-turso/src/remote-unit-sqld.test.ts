@@ -198,6 +198,25 @@ describe.skipIf(!SQLD)('[#44244] a short transaction on a real sqld', () => {
     expect(await idsOf('header')).toEqual(['h0', 'h1', 'n3']);
   }, CASE_TIMEOUT_MS);
 
+  it('a write beside a nested part that is undone is stored', async () => {
+    const { driver } = await connect();
+    const unit = await driver.beginShortTransaction();
+    const written = (id: string, on = unit) => driver.create('header', { id, title: id }, inUnit(on));
+    await written('h1');
+    let begun!: () => void;
+    const inside = new Promise<void>((resolve) => { begun = resolve; });
+    const undone = expect(unit.transaction(async (nested) => {
+      await written('n1', nested);
+      begun();
+      await written('n2', nested);
+      throw new Error('undo');
+    })).rejects.toThrow('undo');
+    await inside;
+    await Promise.all([undone, written('beside')]);
+    await driver.commit(unit);
+    expect(await idsOf('header')).toEqual(['beside', 'h1']);
+  }, CASE_TIMEOUT_MS);
+
   it('a text the server cannot parse ends it: that answer does not say which statement was refused', async () => {
     const { driver } = await connect();
     for (const sql of ['SELECT 1; SELECT 2', `SELECT 'open`]) {

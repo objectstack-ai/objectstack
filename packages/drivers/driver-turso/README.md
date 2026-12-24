@@ -219,6 +219,8 @@ other writes wait at the database at once, so that reads still get through.
 - **A refused statement** (a unique value that is taken, a missing column) leaves
   nothing behind, and the transaction goes on. `unit.transaction(async (part) => …)`
   runs a part of its own: undone when the function throws, kept when it does not.
+  Undoing it takes no other write along: what other code asks for meanwhile waits
+  until the part has ended, or has sent nothing for a second.
 - **A lost connection, or a transaction that the database ended,** ends it. Every
   later call is refused, and nothing is stored.
 

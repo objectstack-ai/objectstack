@@ -28,7 +28,9 @@
  *
  * {@link ShortTransaction.transaction} is the form `runInSavepoint` looks for.
  * A part has a savepoint of its own below `os_unit`. Opening and closing one
- * sends nothing: the steps join the head of the next request.
+ * sends nothing: the steps join the head of the next request. What other code
+ * asks for waits until the part has ended (`remote-unit-parts.ts`), so undoing a
+ * part undoes its own work only.
  *
  * # The end
  *
@@ -41,6 +43,7 @@
 import type { InStatement, ResultSet, Transaction } from '@libsql/client';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { asSingleStatementError, failedStatementIndex } from './remote-batch-error.js';
+import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
@@ -127,14 +130,6 @@ export interface RemoteUnitHost {
   onEnd(): void;
 }
 
-/** A savepoint's part of the unit, or the unit itself (`name` is then `null`). */
-interface Part {
-  readonly name: string | null;
-  open: boolean;
-  /** Parts opened on one handle run one after another. */
-  tail: Promise<void>;
-}
-
 /** A caller whose request waits in the queue or at the database. */
 interface Waiting {
   readonly refuse: (error: unknown) => void;
@@ -159,9 +154,12 @@ const NOTHING_STORED = 'Nothing of it was stored.';
 export class RemoteUnit {
   /** The unit's own handle. */
   readonly handle: ShortTransaction;
-  private readonly root: Part = { name: null, open: true, tail: Promise.resolve() };
-  private readonly parts = new WeakMap<object, Part>();
-  private readonly openParts: Part[] = [];
+  private readonly root = new UnitPart(null);
+  private readonly parts = new WeakMap<object, UnitPart>();
+  /** The parts open now, from the outside in. Each is opened on the one before it, or inside it. */
+  private readonly openParts: UnitPart[] = [];
+  /** A part was undone over a write of other code that it had let in. */
+  private lost = false;
   private partCount = 0;
 
   private stream: RemoteUnitStream | undefined;
@@ -211,12 +209,30 @@ export class RemoteUnit {
     return this.request(handle, statements);
   }
 
-  private request(handle: object, statements: InStatement[]): Promise<ResultSet[]> {
+  private async request(handle: object, statements: InStatement[]): Promise<ResultSet[]> {
     const part = this.parts.get(handle)!;
-    return this.inTurn(false, async (waiting) => {
-      if (!part.open) throw new RemoteUnitError('ended', `This part of the short transaction is over, so the statement was not sent.`);
-      return this.send(waiting, this.head(), statements);
-    });
+    const inside = part.inside();
+    for (;;) {
+      const answer = await this.inTurn(false, async (waiting) => {
+        if (!part.open) throw new RemoteUnitError('ended', `This part of the short transaction is over, so the statement was not sent.`);
+        // Looked at in its turn, so no part can open between the look and the sending.
+        const inTheWay = this.openParts.find((at) => !at.shared && !inside.has(at));
+        return inTheWay ?? this.sendInside(waiting, inside, statements);
+      });
+      if (!(answer instanceof UnitPart)) return answer;
+      await Promise.race([answer.endedOrQuiet(), this.over]);
+    }
+  }
+
+  private async sendInside(waiting: Waiting, inside: ReadonlySet<UnitPart>, statements: InStatement[]): Promise<ResultSet[]> {
+    const around = [...this.openParts];
+    if (!statements.every(isPlainRead)) for (const at of around) if (!inside.has(at)) at.tookIn = true;
+    for (const at of around) at.began();
+    try {
+      return await this.send(waiting, this.head(), statements);
+    } finally {
+      for (const at of around) at.answered();
+    }
   }
 
   /** Run `body` when everything asked for before it has settled. The caller is answered at once when the unit ends. */
@@ -325,20 +341,20 @@ export class RemoteUnit {
 
   // ── Nested parts ───────────────────────────────────────────────────────────
 
-  private handleOf(part: Part): ShortTransaction {
+  private handleOf(part: UnitPart): ShortTransaction {
     const handle: ShortTransaction = { transaction: (body) => this.runPart(part, body) };
     this.parts.set(handle, part);
     this.host.onHandle(handle, this);
     return handle;
   }
 
-  private async runPart<T>(parent: Part, body: (nested: ShortTransaction) => Promise<T>): Promise<T> {
+  private async runPart<T>(parent: UnitPart, body: (nested: ShortTransaction) => Promise<T>): Promise<T> {
     const before = Promise.race([parent.tail, this.over]);
     let done!: () => void;
     parent.tail = new Promise<void>((resolve) => { done = resolve; });
     try {
       await before;
-      const part: Part = { name: `os_part_${(this.partCount += 1)}`, open: true, tail: Promise.resolve() };
+      const part = new UnitPart(`os_part_${(this.partCount += 1)}`, parent);
       await this.inTurn(false, () => {
         if (!parent.open) throw new RemoteUnitError('ended', 'The short transaction this part belongs to is over.');
         this.openParts.push(part);
@@ -346,7 +362,7 @@ export class RemoteUnit {
       });
       let answer: T;
       try {
-        answer = await body(this.handleOf(part));
+        answer = await part.call(() => body(this.handleOf(part)));
       } catch (error) {
         // The unit may have ended meanwhile. The body's own error says why it failed.
         await this.closePart(part, 'undo').catch(() => undefined);
@@ -359,7 +375,7 @@ export class RemoteUnit {
     }
   }
 
-  private closePart(part: Part, step: 'keep' | 'undo'): Promise<void> {
+  private closePart(part: UnitPart, step: 'keep' | 'undo'): Promise<void> {
     // Its statements that still wait in the queue are refused; the one under way is waited for.
     part.open = false;
     return this.inTurn(false, () => {
@@ -367,7 +383,11 @@ export class RemoteUnit {
       const depth = this.openParts.indexOf(part);
       if (depth < 0) throw new RemoteUnitError('ended', 'The part around this one is over, so this one could not be kept.');
       // A part still open inside goes with it.
-      for (const inner of this.openParts.splice(depth)) inner.open = false;
+      for (const inner of this.openParts.splice(depth)) {
+        inner.open = false;
+        inner.over();
+      }
+      if (step === 'undo' && part.tookIn) this.lost = true;
       const at = this.steps.findIndex(([kind, name]) => kind === 'open' && name === part.name);
       // Its opening has not been sent, so nothing was sent in it: the database never hears of it.
       if (at >= 0) this.steps.splice(at);
@@ -383,6 +403,9 @@ export class RemoteUnit {
     return this.inTurn(true, async (waiting) => {
       if (this.openParts.length > 0) {
         throw this.finish('ended', `COMMIT was asked for while a part of the short transaction was still open, so it was rolled back. ${NOTHING_STORED}`);
+      }
+      if (this.lost) {
+        throw this.finish('ended', `Two steps of this short transaction wrote at the same time, and undoing one of them undid the other too, so it was rolled back. ${NOTHING_STORED} It can be sent again.`);
       }
       if (this.started) {
         const head = this.head(true);
@@ -474,6 +497,7 @@ export class RemoteUnit {
     this.end = end;
     clearTimeout(this.timer);
     this.endNow();
+    for (const part of this.openParts) part.over();
     if (this.place) {
       this.placeTimer = setTimeout(() => this.leaveLine(), KEEP_PLACE_MS);
       this.placeTimer.unref?.();

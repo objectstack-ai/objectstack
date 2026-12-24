@@ -151,12 +151,11 @@ describe('[#44244] what a short transaction sends', () => {
   });
 });
 
-describe('[#44244] nested parts of a short transaction', () => {
-  class Oops extends Error {}
-  type Bench = ReturnType<typeof bench>;
-  const part = (on: ShortTransaction, body: (nested: ShortTransaction) => Promise<unknown>) =>
-    on.transaction(body).catch((error: unknown) => { if (!(error instanceof Oops)) throw error; });
+class Oops extends Error {}
+const part = (on: ShortTransaction, body: (nested: ShortTransaction) => Promise<unknown>) =>
+  on.transaction(body).catch((error: unknown) => { if (!(error instanceof Oops)) throw error; });
 
+describe('[#44244] nested parts of a short transaction', () => {
   /** Each case: what is done before COMMIT, and the heads of every request, COMMIT included. */
   const CASES: Record<string, { answers?: Answer[]; body: (b: Bench) => Promise<unknown>; sent: string[] }> = {
     'kept': {
@@ -259,6 +258,49 @@ describe('[#44244] nested parts of a short transaction', () => {
     await one;
     await expect(two).rejects.toThrow('mine');
     expect(log).toEqual(['one', 'one ends', 'two']);
+  });
+
+  it('what other code asks for meanwhile waits until the part has ended, and is not undone with it', async () => {
+    const { unit, handle, run, sent } = bench();
+    const wait = gate();
+    await run('a');
+    const undone = part(handle, async (n) => { await run('n1', n); await wait.promise; await run('n2', n); throw new Oops(); });
+    await settle();
+    const beside = Promise.all([run('b'), run('select c')]);
+    await settle();
+    expect(sent[sent.length - 1]).toBe('RELEASE os_unit; SAVEPOINT os_part_1; SAVEPOINT os_unit; n1');
+    wait.open('ok');
+    await Promise.all([undone, beside]);
+    await unit.commit(handle);
+    expect(sent.slice(2)).toEqual([
+      'RELEASE os_unit; SAVEPOINT os_unit; n2',
+      'RELEASE os_unit; ROLLBACK TO os_part_1; RELEASE os_part_1; SAVEPOINT os_unit; b',
+      'RELEASE os_unit; SAVEPOINT os_unit; select c',
+      'RELEASE os_unit; COMMIT',
+      '(close)',
+    ]);
+  });
+
+  it('code called in a part goes on with the handle around it, and other code waits for an inner part too', async () => {
+    const { unit, handle, run, sent } = bench();
+    const wait = gate();
+    let outer!: ShortTransaction;
+    const all = handle.transaction(async (n) => {
+      outer = n;
+      await run('by the unit handle');
+      await n.transaction(async (m) => { await run('m1', m); await run('by the part handle', n); await wait.promise; });
+    });
+    await settle();
+    expect(sent[sent.length - 1]).toBe('RELEASE os_unit; SAVEPOINT os_unit; by the part handle');
+    const beside = run('beside', outer);
+    await settle();
+    expect(sent.join()).not.toContain('beside');
+    wait.open('ok');
+    await Promise.all([all, beside]);
+    await unit.commit(handle);
+    expect(sent.slice(-3)).toEqual([
+      'RELEASE os_unit; RELEASE os_part_2; SAVEPOINT os_unit; beside', 'RELEASE os_unit; RELEASE os_part_1; COMMIT', '(close)',
+    ]);
   });
 
   it('a statement of a part that is over is refused, and the unit goes on', async () => {
@@ -534,6 +576,62 @@ describe('[#44244] the clock of a short transaction', () => {
     const outer = refusal(handle.transaction(async (n) => { await run('n1', n); await handle.transaction(async () => undefined); }));
     await vi.advanceTimersByTimeAsync(5_000);
     expect(await outer).toMatchObject({ reason: 'cap' });
+  });
+
+  describe('a part that waits for a statement that waits for it lets that one in after a second', () => {
+    const start = (b: Bench, sql: string, fails: boolean) => {
+      const asked = gate<void>();
+      const beside = asked.promise.then(() => b.run(sql));
+      const body = async (n: ShortTransaction) => {
+        await b.run('n1', n);
+        asked.open();
+        await beside;
+        if (fails) throw new Oops();
+      };
+      return Promise.all([fails ? part(b.handle, body) : b.handle.transaction(body), beside]);
+    };
+
+    it('no sooner, and both are stored when it is kept', async () => {
+      const b = bench();
+      const all = start(b, 'b', false);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(b.sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await all;
+      await b.unit.commit(b.handle);
+      expect(b.sent.slice(1)).toEqual(['RELEASE os_unit; SAVEPOINT os_unit; b', 'RELEASE os_unit; RELEASE os_part_1; COMMIT', '(close)']);
+    });
+
+    it('undone over a write it let in, nothing is stored and COMMIT says so', async () => {
+      const b = bench();
+      const all = start(b, 'b', true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await all;
+      expect(await refusal(b.unit.commit(b.handle))).toMatchObject({ reason: 'ended', status: 409, message: expect.stringContaining('Nothing of it was stored.') });
+      expect(b.sent[b.sent.length - 1]).toBe('ROLLBACK');
+      expect(b.sent.join()).not.toContain('COMMIT');
+    });
+
+    it('undone over a read it let in, the rest is stored', async () => {
+      const b = bench();
+      const all = start(b, 'select b', true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await all;
+      await b.unit.commit(b.handle);
+      expect(b.sent[b.sent.length - 2]).toBe('RELEASE os_unit; ROLLBACK TO os_part_1; RELEASE os_part_1; COMMIT');
+    });
+
+    it('a part whose statement is under way is not quiet, and the end of the unit answers who waits', async () => {
+      const b = bench({}, ['ok', new Promise(() => undefined)]);
+      await b.run('a');
+      const inPart = refusal(b.handle.transaction((n) => b.run('n1', n)));
+      const beside = refusal(b.run('b'));
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(b.sent).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await inPart).toMatchObject({ reason: 'cap' });
+      expect(await beside).toMatchObject({ reason: 'cap' });
+    });
   });
 
   it('disconnect ends it, and a COMMIT under way is unknown then', async () => {
