@@ -22,7 +22,7 @@
  * `objectExtensions` entries of the install add, and those an extension from
  * another installed package adds. A disabled package extends nothing, and an
  * install leaves it disabled: through its row, or through the boot's disable
- * record when it has no row yet (`landsDisabledOnInstall`). Of several entries
+ * record when it has no row yet (`isPackageDisabled`, `onInstall`). Of several entries
  * of one package for one object, the registry holds the last. The delivered
  * extensions are folded after the installed ones, whatever their `priority`;
  * that differs from the registry only where two packages both declare the
@@ -61,8 +61,7 @@ const arrayOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 /** The registry reads this step makes: the extensions of packages the install does not deliver, and which packages are off. */
 export interface ExternalScopeInstallRegistry {
     getObjectContributors?(fqn: string): ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
-    isPackageDisabled?(packageId?: string): boolean;
-    landsDisabledOnInstall?(packageId?: string): boolean;
+    isPackageDisabled?(packageId?: string, onInstall?: boolean): boolean;
 }
 
 /** One refusal row of step 1c-external-scope. */
@@ -204,7 +203,7 @@ export function externalScopeInstallRefusals(
         const held = new Map<string | undefined, Rec>();
         for (const { entry, packageId: from } of delivered.extensions) {
             if (entry.extend !== name) continue;
-            if (from !== undefined && registry?.landsDisabledOnInstall?.(from)) withhold(from, entry.fields);
+            if (from !== undefined && registry?.isPackageDisabled?.(from, true)) withhold(from, entry.fields);
             else held.set(from, entry);
         }
         for (const { fields } of held.values()) if (isRec(fields)) Object.assign(added, fields);

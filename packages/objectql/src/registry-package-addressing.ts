@@ -73,6 +73,7 @@ export interface PackageAddressingHost {
   getPackage: SchemaRegistry['getPackage'];
   getPackageScopedItem: SchemaRegistry['getPackageScopedItem'];
   hasDisabledPackage: SchemaRegistry['hasDisabledPackage'];
+  readonly initialDisabledPackageIds: SchemaRegistry['initialDisabledPackageIds'];
   invalidateAll: SchemaRegistry['invalidateAll'];
   isBundleAddition: SchemaRegistry['isBundleAddition'];
   isFlowOfDisabledPackage: SchemaRegistry['isFlowOfDisabledPackage'];
@@ -768,9 +769,13 @@ export class PackageAddressingFacet {
   }
 
   /** The body of `SchemaRegistry#isPackageDisabled`; the method's docblock there is its contract. */
-  static isPackageDisabled(this: Pick<PackageAddressingHost, 'getPackage'>, packageId?: string): boolean {
+  static isPackageDisabled(this: Pick<PackageAddressingHost, 'getPackage' | 'initialDisabledPackageIds'>, packageId?: string, onInstall = false): boolean {
     if (!packageId) return false;
     const pkg = this.getPackage(packageId);
+    // The seed `installPackage` reads for the first install of an id. The
+    // organization customization package, whose seed is not replayed, is never
+    // delivered through a door that asks this.
+    if (onInstall && pkg === undefined) return this.initialDisabledPackageIds.has(packageId);
     return pkg?.enabled === false || pkg?.status === 'disabled';
   }
 

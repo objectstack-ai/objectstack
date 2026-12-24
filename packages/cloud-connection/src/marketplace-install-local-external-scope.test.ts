@@ -127,7 +127,7 @@ describe('externalScopeInstallRefusals', () => {
         const extension = { extend: 'berth', fields: ORGANIZATION_ID };
         const off = (disabled: string): ExternalScopeInstallRegistry => ({
             getObjectContributors: () => [],
-            landsDisabledOnInstall: (packageId) => packageId === disabled,
+            isPackageDisabled: (packageId, onInstall) => onInstall === true && packageId === disabled,
         });
         const single = { id: APP, objects: [external('berth')], objectExtensions: [extension] };
         expect(judge(single, 'isolated', off(APP))).toEqual([['berth', 'objects[0].tenancy', undefined]]);
