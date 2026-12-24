@@ -22,6 +22,8 @@ import {
   RETIRED_SEED_MODE_VALUES,
   isMultiValueField,
   isTenancyDisabled,
+  // [#44373] The ONE list of field types that hold a record id, `tree` included.
+  REFERENCE_VALUE_TYPES,
   referenceTargetOf,
   resolveInjectedSystemColumns,
   // [#33791] The injected `owner_id`'s own definition, the one the registry adds.
@@ -1685,7 +1687,7 @@ export class SeedLoaderService implements ISeedLoaderService {
 
   /**
    * Object dependency graph of a load: one node per object, an edge per
-   * `lookup` / `master_detail` / `user` field that points at another object of
+   * `lookup` / `master_detail` / `user` / `tree` field that points at an object of
    * the load, plus — when `declared` is given — an edge per `Seed.dependsOn`
    * name (object → the objects it loads after). The declared names are
    * expected to be objects of the load: {@link collectDeclaredDependencies}
@@ -1707,7 +1709,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#33791] The declared fields plus the injected `owner_id`.
         const fields = seedReferenceGraphFields(objDef) as Record<string, any>;
         for (const [fieldName, fieldDef] of Object.entries(fields)) {
-          if (fieldDef.type === 'lookup' || fieldDef.type === 'master_detail' || fieldDef.type === 'user') {
+          if (REFERENCE_VALUE_TYPES.has(fieldDef.type)) {
             // [#18550] The read goes through the ONE arbiter, which also
             // retires the `as string` cast this read used to carry — the cast
             // asserted exactly what the truthiness test had not checked, so an
@@ -1747,7 +1749,7 @@ export class SeedLoaderService implements ISeedLoaderService {
               field: fieldName,
               targetObject,
               targetField: DEFAULT_EXTERNAL_ID_FIELD,
-              fieldType: fieldDef.type as 'lookup' | 'master_detail' | 'user',
+              fieldType: fieldDef.type as ReferenceResolutionParsed['fieldType'],
               // `multiple: true` (lookup/user) stores an ARRAY of ids, so the
               // seed value is an array of natural keys — carried here so
               // resolution knows to map over it instead of rejecting the array
@@ -2439,7 +2441,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       const graphFields = seedReferenceGraphFields({ fields: definitionFields as Record<string, unknown> });
       for (const [fieldName, fieldDef] of Object.entries(graphFields)) {
         const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
-        if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
+        if (typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type)) crossDatasetUncompared.add(fieldName);
       }
       // A pointer column (`text` with `referenceVia`, the predicate the pointer
       // pass above reads) holds a reference too: a natural key and an id
