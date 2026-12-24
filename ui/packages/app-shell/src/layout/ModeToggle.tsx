@@ -21,17 +21,17 @@ export function ModeToggle() {
         <DropdownMenuItem onClick={() => setTheme("light")} className="gap-2">
           <Sun className="h-4 w-4" />
           {t('console.theme.light')}
-          {theme === "light" && <span className="ml-auto text-xs">✓</span>}
+          {theme === "light" && <span className="ms-auto text-xs">✓</span>}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setTheme("dark")} className="gap-2">
           <Moon className="h-4 w-4" />
           {t('console.theme.dark')}
-          {theme === "dark" && <span className="ml-auto text-xs">✓</span>}
+          {theme === "dark" && <span className="ms-auto text-xs">✓</span>}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setTheme("system")} className="gap-2">
           <Monitor className="h-4 w-4" />
           {t('console.theme.system')}
-          {theme === "system" && <span className="ml-auto text-xs">✓</span>}
+          {theme === "system" && <span className="ms-auto text-xs">✓</span>}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

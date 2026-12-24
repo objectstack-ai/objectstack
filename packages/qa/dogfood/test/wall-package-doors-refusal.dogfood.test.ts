@@ -94,7 +94,7 @@ async function commitIds(stack: VerifyStack, token: string, pkg: string): Promis
  * The operator also saves `ENV_SET` with no package (an orphan). A holds
  * `manage_metadata` (inside org A under a wall).
  */
-async function boot(posture: 'isolated' | 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -163,7 +163,7 @@ const grantsOf = (h: Harness, user: string, org: string | undefined) =>
 
 const rowsOf = (h: Harness, where: Record<string, unknown>) => h.ql.find('sys_metadata', { where, context: SYS });
 
-for (const posture of ['isolated', 'group'] as const) {
+for (const posture of ['isolated'] as const) {
   describe(`[ADR-0131 D3 · #15204 W3] ${posture}: the /packages write doors refuse a tenant the operator's catalog items`, () => {
     let h: Harness;
     const previous = process.env.OS_TENANCY_POSTURE;

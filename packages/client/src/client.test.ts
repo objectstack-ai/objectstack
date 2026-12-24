@@ -641,6 +641,20 @@ describe('Data actions, email, dataset query, external datasources (#3587 gap cl
         expect(typeof (res as any).json).toBe('function');
     });
 
+    it('[#44103] data.export sends a filter too long for an address to POST /data/:object/export', async () => {
+        const { client, fetchMock } = createMockClient({});
+        const filter = ['id', 'not in', Array.from({ length: 1000 }, (_, i) => `usr_${String(i).padStart(28, '0')}`)];
+        const res = await client.data.export('lead', { format: 'csv', limit: 100, filter, orderby: { name: 'asc' }, header: false });
+        const [url, init] = fetchMock.mock.calls[0];
+        expect(String(url)).toBe('http://localhost:3000/api/v1/data/lead/export');
+        expect(init.method).toBe('POST');
+        // The values the GET would have carried, under the names it would have used.
+        expect(JSON.parse(init.body)).toEqual({
+            format: 'csv', limit: '100', filter: JSON.stringify(filter), orderby: '{"name":"asc"}', header: 'false',
+        });
+        expect(typeof (res as any).json).toBe('function');
+    });
+
     it('email.send pins POST /email/send', async () => {
         const { client, fetchMock } = createMockClient({ status: 'sent', id: 'm1' });
         await client.email.send({ to: 'a@example.com', subject: 'Hello', text: 'hi' });

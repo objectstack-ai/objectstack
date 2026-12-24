@@ -55,10 +55,13 @@ const SECRET = 'OS_FLEET_WEBHOOK_SECRET';
 const NEEDS = Object.freeze({ deploy: [...ACCOUNT, SECRET], records: ACCOUNT });
 const MODES = Object.freeze(['record', MODE_WRITE]);
 
-/** `wrangler`, run in `cwd`, without the webhook secret in its environment. */
+/** The environment `wrangler` runs in: without the webhook secret and the GitHub token, which it has no use for. */
+export function wranglerEnv({ [SECRET]: _secret, GH_TOKEN: _token, ...rest }) {
+  return rest;
+}
+
 function runWrangler(args, { cwd, env, capture = false }) {
-  const { [SECRET]: _secret, ...rest } = env;
-  return execFileSync('npx', ['--yes', WRANGLER, ...args], { cwd, env: rest, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'] });
+  return execFileSync('npx', ['--yes', WRANGLER, ...args], { cwd, env: wranglerEnv(env), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'] });
 }
 
 /** The deployable configuration: the committed one with the database's id, the mode and the App id, beside the bundle it names. */

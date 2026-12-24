@@ -431,7 +431,7 @@ describe('objectstack#36286 — the empty palette leads with the current page\'s
   it('on an object\'s list: first, selected, and Enter runs the list\'s own favorites entry', async () => {
     mountPage(`/apps/crm/${CUSTOMER}`, { listObject: CUSTOMER });
     await waitFor(() => expect(row()).not.toBeNull());
-    expect(heading()).toBe('Current page');
+    expect(heading()).toBe('Current view');
     expect(row()).toHaveTextContent('Add to favorites');
     await waitFor(() => expect(selected()).toBe(`favorite-add current page list ${CUSTOMER}`));
     expect(hint()).toBe('addFavorite');
@@ -455,7 +455,7 @@ describe('objectstack#36286 — the empty palette leads with the current page\'s
   it('on a record page: Enter stars the record, named by the title it was visited under', async () => {
     mountPage(`/apps/crm/${CUSTOMER}/record/C1`, { visit: { recordId: 'C1', title: 'Qingdao Haichen Foods' } });
     await waitFor(() => expect(row()).not.toBeNull());
-    expect(heading()).toBe('Current page');
+    expect(heading()).toBe('This record');
     await waitFor(() => expect(selected()).toBe(`favorite-add current page record ${CUSTOMER}`));
 
     press(input()!, 'Enter');
@@ -494,7 +494,7 @@ describe('objectstack#36286 — the empty palette leads with the current page\'s
     await waitFor(() => expect(input()).not.toBeNull());
     await act(async () => {});
     expect(row()).toBeNull();
-    expect(screen.queryByText('Current page')).toBeNull();
+    expect(screen.queryByText(/^(Current view|This record)$/)).toBeNull();
   });
 
   it('reads the page off the address, by the console\'s own route table', () => {
@@ -568,13 +568,13 @@ describe('objectstack#36286 — the current page\'s Add view, run by the page\'s
 
   afterEach(() => localStorage.clear());
 
-  it('on a list whose switcher offers the create card: listed after the favorites row; Enter opens the switcher on that card', async () => {
+  it('on a list whose switcher offers the create card: listed before the favorites row; Enter opens the switcher on that card', async () => {
     render(tree(LIST, <ListSwitcher create />));
     await waitFor(() => expect(addView()).not.toBeNull());
     expect(addView()).toHaveTextContent('Add view');
-    expect(groupRows()).toEqual([`favorite-add current page list ${CUSTOMER}`, `view-add current page ${CUSTOMER}`]);
+    expect(groupRows()).toEqual([`view-add current page ${CUSTOMER}`, `favorite-add current page list ${CUSTOMER}`]);
 
-    press(input()!, 'ArrowDown');
+    press(input()!, 'Home');
     await waitFor(() => expect(selected()).toBe(`view-add current page ${CUSTOMER}`));
     expect(hint()).toBe('addView');
     expect(screen.getByTestId('palette-enter-hint')).toHaveTextContent('Add view');

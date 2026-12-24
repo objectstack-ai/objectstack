@@ -84,7 +84,7 @@ import { isListComparandOperator } from '@objectstack/spec/data';
 // compiles the same operator independently and calls the same two functions.
 // [#20041] And the U+0000 gate beside the dangling-escape one, for the same reason.
 import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/data';
-import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExternalSchemaModeViolationError } from '@objectstack/spec/shared';
@@ -259,6 +259,7 @@ import { CrudFacet } from './sql-driver-crud.js';
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
+import { incrementById } from './sql-driver-increment.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -3443,6 +3444,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.updateMany.call(bulkOperationsHost.of(this), object, query, data, options);
   }
+  incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
 
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).

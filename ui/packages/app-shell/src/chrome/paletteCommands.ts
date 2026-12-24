@@ -7,7 +7,7 @@
  * The palette's "Current page" group lists a list page's 「Add view」, which
  * cannot be recomputed where the palette is mounted: the list's create card is
  * state inside its view switcher. (A record page's actions, its Edit included,
- * are reported by its header: `palettePageActions.ts`.) So the page publishes
+ * are reported by its header: `recordScopes.ts`.) So the page publishes
  * the command it draws, with the handler its own control runs and the
  * verdict its own control is drawn under, for exactly as long as that
  * control is drawn; the palette lists what is published. Nothing is derived

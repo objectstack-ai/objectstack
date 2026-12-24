@@ -360,7 +360,7 @@ describe('single-posture organization census (#17010)', () => {
     expect(message).toContain('3');
     expect(meta).toEqual({ posture: 'single', organizationCount: 3 });
     // ③ both remedies, named: declare a walled posture, or hold one organization.
-    expect(message).toContain('OS_TENANCY_POSTURE=group');
+    expect(message).not.toContain('OS_TENANCY_POSTURE=group');
     expect(message).toContain('OS_TENANCY_POSTURE=isolated');
     expect(message).toContain('HOLD ONE ORGANIZATION');
     // ④ the consequence, including that the deployment keeps looking healthy

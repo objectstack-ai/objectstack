@@ -11,6 +11,9 @@ export declare const TWP_PHRASE_OVERRIDES: ReadonlyArray<readonly [string, strin
 /** Simplified phrases OpenCC's segmentation cuts across a word boundary, and their conversion. */
 export declare const STRADDLE_OVERRIDES: ReadonlyArray<readonly [string, string]>;
 
+/** Menu paths a namespace catalogue quotes: the Simplified path, and the platform's zh-Hant labels for it. */
+export declare const MENU_PATHS: ReadonlyArray<readonly [string, string]>;
+
 /** The locative 里 → 裡 repairs, behind a listed word only. */
 export declare const LOCATIVE_LI: ReadonlyArray<readonly [RegExp, string]>;
 

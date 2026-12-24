@@ -19,7 +19,7 @@ import { ACTION_PARAM_BUILTIN_KEYS, validateActionParams, resolveI18nLabel, type
 import { templateSlotSource } from '@objectstack/spec/automation';
 // [#15124] The facade's `find` judges its own parameter against the SAME
 // declaration its type names, so the refusal and the type cannot drift apart.
-import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, type DroppedFieldsEvent } from '@objectstack/spec/data';
+import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, REFERENCE_VALUE_TYPES, referenceTargetOf, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { IHttpServer, IObjectQLEngine, InternalFieldEvaluationQuery, QueryEvaluationGate, ServiceSlotContract, ServiceSlotContracts } from '@objectstack/spec/contracts';
@@ -3656,6 +3656,23 @@ export async function refuseDeniedSubjectBeforeHandOff(
     refuseUndeliveredActionSelection(objectName, wiring.selection, ec);
 }
 
+/**
+ * [#42024] The slots of `action` whose declared condition only hides or greys
+ * its button. A slot counts when it holds an expression, in either stored
+ * shape: a non-blank string, or an envelope with a non-blank `source`. A
+ * boolean literal is settled at authoring time and is not a condition.
+ *
+ * Slot names only, never the expression: it can name fields this caller is not
+ * shown.
+ */
+function displayOnlyConditionSlots(action: any): Array<'visible' | 'disabled'> {
+    return (['visible', 'disabled'] as const).filter((slot) => {
+        const declared = action?.[slot];
+        const source = typeof declared === 'string' ? declared : declared?.source;
+        return typeof source === 'string' && source.trim() !== '';
+    });
+}
+
 export function summarizeAction(
     deps: ActionExecutionDeps, action: any, obj: any, objectName: string, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any {
@@ -3677,6 +3694,7 @@ export function summarizeAction(
         (typeof action?.ai?.description === 'string' ? action.ai.description : undefined) ??
         (typeof action?.label === 'string' ? action.label : undefined);
     const params = summarizeActionParams(action, obj, flow, objectOf);
+    const displayOnlyConditions = displayOnlyConditionSlots(action);
     return {
         name: action.name,
         objectName,
@@ -3689,6 +3707,10 @@ export function summarizeAction(
         ...(declarativeUpdate ? { operation: DECLARATIVE_UPDATE_OPERATION } : {}),
         requiresRecord: Boolean(requiresRecord),
         requiresConfirmation: actionLooksDestructive(deps, action),
+        // [#42024] No door that runs the action reads its button conditions, so
+        // the row says which it declares. Emitted only when there is one, like
+        // `operation`.
+        ...(displayOnlyConditions.length > 0 ? { displayOnlyConditions } : {}),
         // [#27681] The author's AI opt-in, attested by the bridge that read the
         // declaration. The MCP tool layer reads it to let a `sys_*` action
         // through its own fail-closed filter (`allowSystemObjects` off): it
@@ -5079,6 +5101,160 @@ export function refuseUndeliveredActionSelection(
 ): void {
     if (!selection?.selectionLoadDenied) return;
     throw recordNotFoundError(objectName, selection.undelivered ?? '', caller);
+}
+
+/**
+ * [#40212, ruling 7879706667] One declared reference param whose values the
+ * door reads in the caller's own scope: the param's request key, the object
+ * its values name, and the distinct ids the call carries for it.
+ */
+export interface ActionParamCallerRead {
+    param: string;
+    object: string;
+    ids: string[];
+}
+
+/** The verdict of the caller-scope reads of a call's reference params. */
+export interface ActionParamReadLoad {
+    paramReadDenied: boolean;
+    /** The first param, its object and its id the caller's scope did not deliver. */
+    param?: string;
+    object?: string;
+    undelivered?: string;
+}
+
+/**
+ * [#40212, ruling 7879706667] The record ids a call carries in its declared
+ * REFERENCE params (`lookup`, `master_detail`, `user`, `tree`: an inline
+ * param's own `type`, or the bound field's), each with the object it names
+ * (`referenceTargetOf`: an inline param's `reference`, the bound field's, or a
+ * `user` param's `sys_user`; a `tree` with none names the action's own
+ * object). A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption. So is a value that names nothing (absent, `null`, `''`). A
+ * value that is not an id is refused `400`, and a param whose field or target
+ * cannot be resolved declines `503` ({@link actionParamUnverifiableError}).
+ *
+ * ⛔ Not the picker's `lookupFilters`: a filter narrows what a person is
+ * offered; this is what the door accepts from any caller (REST, MCP, a
+ * client that never drew the picker).
+ */
+export async function actionParamCallerReads(
+    action: any,
+    obj: any,
+    objectName: string,
+    params: Record<string, unknown>,
+    objectOf: (name: string) => Promise<any>,
+    ownerKey?: string,
+): Promise<ActionParamCallerRead[]> {
+    const out: ActionParamCallerRead[] = [];
+    // An object-less declaration is reachable under any object's name, so the
+    // routed object is the caller's choice: it names no field and no tree.
+    const routedOwns = !isObjectLessActionDeclaration(action, obj, ownerKey);
+    for (const p of (Array.isArray(action?.params) ? action.params : [])) {
+        if (!p || typeof p !== 'object' || p.checkAsCaller === false) continue;
+        const fieldRef: unknown = p.field;
+        const name: unknown = p.name ?? fieldRef;
+        if (typeof name !== 'string' || name === '') continue;
+        const value = params[name];
+        if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+        let field: any;
+        let ownerName: string | undefined = routedOwns && !isObjectLessActionKey(objectName) ? objectName : undefined;
+        if (typeof fieldRef === 'string' && fieldRef !== '') {
+            const override: unknown = p.objectOverride;
+            const named = typeof override === 'string' && override !== '' ? override : undefined;
+            if (named !== undefined) ownerName = named;
+            // [#40212 L2 S5] The routed schema stands in for the named object only
+            // when the declaration owns that route; an object-less one routed under
+            // the object it names still reads that object's own schema.
+            const owner = named !== undefined && !(named === objectName && routedOwns)
+                ? await objectOf(named)
+                : routedOwns ? obj : undefined;
+            field = owner?.fields?.[fieldRef];
+            // [#40212 L2 S1] A field the door cannot resolve leaves the param's
+            // type unknown, and an unknown type is not "not a reference":
+            // declined, as ADR-0110 D3 declines an unanswerable declaration.
+            if (p.type === undefined && (!field || typeof field !== 'object')) throw actionParamUnverifiableError(name);
+        }
+        const type: unknown = p.type ?? field?.type;
+        if (typeof type !== 'string' || !REFERENCE_VALUE_TYPES.has(type)) continue;
+        // [#40212 L2 M1] Every element must be an id: a shape the read cannot
+        // take (an object, a boolean, a nested list) is refused, never dropped
+        // and handed to the body unread.
+        const ids = (Array.isArray(value) ? value : [value]).map((v) => {
+            if ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v))) return String(v);
+            const message = `The param \`${name}\` names a record, so it must carry the record's id.`;
+            throw validationFailure(message, [{ field: name, code: 'invalid_type', message }]);
+        });
+        const reference: unknown = p.reference ?? field?.reference;
+        let target: string | undefined;
+        try {
+            target = referenceTargetOf({ type, ...(typeof reference === 'string' && reference !== '' ? { reference } : {}) });
+        } catch {
+            target = undefined;
+        }
+        // A bare `tree` names its owner's own object.
+        if (!target && type === 'tree') target = ownerName;
+        if (!target) throw actionParamUnverifiableError(name);
+        out.push({ param: name, object: target, ids: [...new Set(ids)] });
+    }
+    return out;
+}
+
+/**
+ * [#40212 L2 S1] The door could not tell which object a param's ids name (its
+ * field or its target did not resolve): `503`, refusing rather than running
+ * the action with the ids unread.
+ */
+function actionParamUnverifiableError(param: string): Error & { status: number; code: string } {
+    const error = new Error(
+        `Cannot verify the records the param \`${param}\` names: the object they belong to could not be resolved. ` +
+        'Refusing rather than running the action with them unread.',
+    ) as Error & { status: number; code: string; actionParamUnverifiable: true };
+    error.status = 503;
+    error.code = standardErrorCodeForHttpStatus(503);
+    error.actionParamUnverifiable = true;
+    return error;
+}
+
+/** Is `error` the {@link actionParamCallerReads} 503 decline? */
+export function isActionParamUnverifiableError(error: unknown): error is Error & { status: number; code: string } {
+    return error instanceof Error && (error as { actionParamUnverifiable?: unknown }).actionParamUnverifiable === true;
+}
+
+/**
+ * [#40212, ruling 7879706667] Read every id the call's reference params carry
+ * IN THE CALLER'S OWN SCOPE, with the selection's read
+ * ({@link loadActionSelectionRecords}: the door's caller-scope `get`, a few at
+ * a time). One id the read does not deliver denies the call: a hidden row and
+ * an id naming nothing are one answer, as at the per-record door.
+ */
+export async function loadActionParamCallerReads(
+    reads: readonly ActionParamCallerRead[],
+    readRecord: (object: string, recordId: string) => Promise<unknown>,
+): Promise<ActionParamReadLoad> {
+    for (const read of reads) {
+        const load = await loadActionSelectionRecords(read.object, read.ids, (id) => readRecord(read.object, id));
+        if (load.selectionLoadDenied) {
+            return { paramReadDenied: true, param: read.param, object: read.object, undelivered: load.undelivered };
+        }
+    }
+    return { paramReadDenied: false };
+}
+
+/**
+ * The params' verdict, consumed: a reference param naming a record the
+ * caller's scope did not deliver is refused with the per-record door's own
+ * `404 RECORD_NOT_FOUND`, before anything runs. `undefined` (nothing was
+ * read) refuses nothing.
+ */
+export function refuseUndeliveredActionParams(
+    load: ActionParamReadLoad | undefined,
+    caller?: UserMessageCaller | null,
+): void {
+    if (!load?.paramReadDenied) return;
+    const error = recordNotFoundError(load.object ?? '', load.undelivered ?? '', caller) as Error & { param?: string };
+    error.param = load.param;
+    throw error;
 }
 
 /**

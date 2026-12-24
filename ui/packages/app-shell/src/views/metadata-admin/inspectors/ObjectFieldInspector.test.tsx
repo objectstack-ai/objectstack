@@ -1244,4 +1244,62 @@ describe('ObjectFieldInspector — a lookup filter without a field is never stor
     expect(within(rows()[0]).getByLabelText('Value')).toHaveValue('active');
     expect(within(rows()[1]).getByLabelText('Value')).toHaveValue('mine');
   });
+
+  describe('a list value typed key by key', () => {
+    const listed = (value: unknown[], operator = 'in') => lookup([{ field: 'status', operator, value }]);
+    const box = (i = 0) => within(rows()[i]).getByLabelText('Value');
+
+    it.each(['in', 'notIn'])('keeps the typed text under "%s" and stores the list', async (operator) => {
+      const user = userEvent.setup();
+      const { live, stored } = renderLive({ account: listed([], operator) }, 'account');
+      await user.type(box(), 'a,');
+      await waitFor(() => expect(box()).toHaveValue('a,'));
+      expect(stored()[0].value).toEqual(['a']);
+      await user.type(box(), ' b');
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(stored()).toEqual([{ field: 'status', operator, value: ['a', 'b'] }]);
+      expect(FieldSchema.safeParse(live.draft.fields.account).success).toBe(true);
+    });
+
+    it('shows the stored list again once the box loses focus', async () => {
+      const user = userEvent.setup();
+      const { stored } = renderLive({ account: listed(['a']) }, 'account');
+      await user.type(box(), ',b,');
+      await waitFor(() => expect(box()).toHaveValue('a,b,'));
+      await user.tab();
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(stored()[0].value).toEqual(['a', 'b']);
+    });
+
+    it('gives way to a list changed from outside while the box is edited', async () => {
+      const user = userEvent.setup();
+      const { setDraft } = renderLive({ account: listed(['a']) }, 'account');
+      await user.type(box(), ',b,');
+      await waitFor(() => expect(box()).toHaveValue('a,b,'));
+      setDraft({ name: 'account', fields: { account: listed(['a']) } });
+      await waitFor(() => expect(box()).toHaveValue('a'));
+    });
+
+    it('does not carry the typed text to another field', async () => {
+      const user = userEvent.setup();
+      const { select } = renderLive({ account: listed(['a']), partner: listed(['a']) }, 'account');
+      await user.type(box(), ',');
+      await waitFor(() => expect(box()).toHaveValue('a,'));
+      select('partner');
+      await waitFor(() => expect(box()).toHaveValue('a'));
+    });
+
+    it('keeps the text of a row that names no field yet', async () => {
+      const user = userEvent.setup();
+      const { live } = renderLive({ account: lookup() }, 'account');
+      add();
+      await user.click(within(rows()[0]).getByLabelText('Operator'));
+      await user.click(await screen.findByRole('option', { name: t('engine.inspector.condition.op.inAnyOf', 'en-US') }));
+      await user.type(box(), 'a, b');
+      await waitFor(() => expect(box()).toHaveValue('a, b'));
+      expect(live.patches).toBe(0);
+      pick(0, /Status/);
+      expect(live.draft.fields.account.lookupFilters).toEqual([{ field: 'status', operator: 'in', value: ['a', 'b'] }]);
+    });
+  });
 });

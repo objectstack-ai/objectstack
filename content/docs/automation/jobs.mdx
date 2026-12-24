@@ -280,7 +280,7 @@ export const OrdersPullJob = defineJob({
   naming the job and the reason. A package an earlier version installed still
   loads after a restart; such a job of it is not scheduled, and a warning names it.
 - **It names its organization in a multi-organization deployment.** Under the
-  `group` and `isolated` tenancy postures a pull job must declare `organization`:
+  `isolated` tenancy posture a pull job must declare `organization`:
   the boot, and an install of its package, are refused otherwise. See
   [The organization a job runs as](#the-organization-a-job-runs-as).
 - **Each run is one pull, read the way its source is read.** Either way the
@@ -409,6 +409,109 @@ export const OrdersPullJob = defineJob({
     whose holder ran the pull in its `_sync_run_id`, by that pull's
     `sys_sync_run` row; once that record is gone it belongs to no mapping, and
     no pull marks it deleted.
+- **Removing a mapping's rows: the purge.** Nobody can delete a `synced` row by
+  hand, an administrator included, and an organization that still owns such rows
+  cannot be deleted. `POST /api/v1/automation/_sync-purge` (SDK:
+  `client.automation.purgeSyncedRows`) removes the rows one mapping wrote into
+  one object:
+
+  ```json
+  { "object": "erp_order_copy", "mapping": "orders_pull", "package": "com.acme.erp" }
+  ```
+
+  **It cannot be undone.** The rows go for good, with no copy in the recycle bin.
+  - **Who and where.** It needs `setup.write`, from a signed-in person: an agent,
+    an OAuth token and an API key are refused. It removes rows of the caller's
+    current organization only, and the request cannot name another. A row's
+    organization is the one in the object's organization column: a declared
+    `tenancy.tenantField`, else `organization_id`. A row where that column is empty
+    is removed by no purge, and it never keeps an organization from being deleted.
+  - **What it does not purge.** An object with no organization column
+    (`tenancy.enabled: false`) is refused with `400 VALIDATION_ERROR`: its rows are
+    every organization's, and they never keep an organization from being deleted.
+    So is an object bound to an external table (`external`).
+  - **`mapping` and `package` are the rows' `_sync_source` and
+    `_sync_source_package`**, so the rows of a package that was uninstalled can
+    still be removed. `package` is `_env` for a mapping the environment holds.
+  - **It answers `202` and works in the background.** `runId` is its
+    `sys_sync_run` row: `status`, `purged_count`, and in `failure` why it stopped.
+    One that stopped half-way keeps what it removed; send the same request again
+    to remove the rest.
+  - **Refused, with nothing removed**, `409 RESOURCE_CONFLICT` while a pull of the
+    mapping or another purge of it is running, and `409 DELETE_RESTRICTED` when
+    another record still references a row through a field with
+    `deleteBehavior: 'restrict'`; the answer names the rows. Other references
+    follow their `deleteBehavior` as in any delete. When the synced rows reference
+    each other through such a field (a parent order, say), nobody can delete the
+    referencing row by hand: change that field's `deleteBehavior`, then purge.
+    This check covers records that reference the rows directly. A `restrict`
+    further down (on a record that a `cascade` would delete with a row) stops the
+    purge at that batch instead, and `failure` on its run row says so. The read
+    position is gone by then, so the next pull reads from the start even when no
+    row was removed. For the direct ones the run row names the referencing fields
+    and how many rows, and only the answer names the rows.
+  - **The count and that check run before the answer**, page by page, so a mapping
+    with very many rows holds the request until both are done.
+  - **The mapping's read position goes too**, so its next pull reads from the
+    start and writes the source's rows again. The answer's `jobs` lists the jobs
+    that will do so. To remove the rows for good, disable those jobs first. The
+    list of rows still refused (`open_refused_rows`, below) is cleared with the
+    position: that next pull reads them again and lists the ones it still refuses.
+  - **Old rows can stay.** `left` counts rows that carry the mapping's name with
+    no package (above) and belong to no mapping. To remove them, send
+    `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
+    That removes every row of that name with no package, whichever package's
+    mapping wrote it, and drops the read position of every mapping of that name on the object.
+  - **Rows with no source.** `withoutSource` counts the object's rows whose
+    `_sync_source` is empty: rows pulled before the platform filled that column,
+    and rows a script or another system write created. They belong to no mapping,
+    and an organization that owns one cannot be deleted. To remove them, send
+    `{ "object": "erp_order_copy", "withoutSource": true }`. Nothing tells the two
+    kinds apart, so both go, and a pull brings back only what its source still
+    sends. It is refused while a pull or purge of any mapping into the object is
+    running, and it drops every read position on the object in the organization.
+- **Two runs at the same moment.** A mapping runs once at a time in an
+  organization, and two mappings that fill one object take turns, so no row is
+  created twice.
+  - **The same mapping** (two jobs that pull it, or a manual run beside the
+    scheduled one): the second run is skipped. Its job run is `degraded`, with a
+    reason that starts `skipped:` and names the `sys_sync_run` in the way, which tells
+    it from a run that refused rows. It is not retried, moves no read position and
+    leaves no `sys_sync_run` row of its own; the job's next run is an ordinary one.
+    A pull during a purge of the mapping's rows is skipped the same way. During a
+    purge of rows with no package or no source, or behind a purge row that a stopped
+    server left `running`, the job is skipped too, but the pull leaves a `failed` row
+    (`sync_purge_running`).
+  - **Two mappings into one object** (an hourly one with a `watermark` beside a
+    nightly full one): both run. They write in turn, batch by batch, so runs that
+    overlap take longer. A run that waits five minutes for its turn ends `failed`.
+  - **It needs the cluster lock.** Several servers on one database keep runs apart
+    only with a shared cluster driver (see
+    [Running on more than one node](#running-on-more-than-one-node)). Without one,
+    each server has a lock of its own and a row can still be created twice. Say how
+    many servers there are (`OS_CLUSTER_REPLICAS`), and a server without a shared
+    driver refuses to start; left unsaid, nothing warns. When the lock does not
+    answer, a pull does not start; when a run loses it, the run stops before its next
+    batch. Both end `failed` with `sync_lease_unavailable`, and what was written
+    stays. After a server dies, its mappings can be pulled again within a minute.
+  - **What it does not cover.** A script that creates a row of the object as the
+    system, while a pull is writing the same key, can still make a second one.
+  - **Rows an earlier version wrote twice.** On a version without this rule, do not
+    let syncs that write one object run at the same moment. A doubled row is no
+    longer updated: each pull that reads it refuses it with `AMBIGUOUS_MATCH`, in
+    `refused_rows` (below). To find every one, group the object's rows by
+    organization and the `upsertKey` fields and keep the groups with more than one row:
+
+    ```sql
+    SELECT organization_id, external_no, COUNT(*) FROM erp_order_copy
+    GROUP BY organization_id, external_no HAVING COUNT(*) > 1;
+    ```
+
+    To repair them, purge the rows of the mapping their `_sync_source` names, then run
+    its job: it reads from the start and writes each row once. Where the two
+    copies name two mappings, purging one of them is enough. The rows come back with
+    new ids, so a record that references one loses the link, or is deleted, as its
+    field's `deleteBehavior` says.
 - **A field the source dropped refuses the whole run.** Every source field
   `fieldMapping` reads is checked before the first write. One that is gone fails
   the run with `source_column_missing`, naming the field: no row is written or
@@ -444,8 +547,9 @@ export const OrdersPullJob = defineJob({
   run is `failed` and the `retryPolicy` applies. A pull whose rows the import
   runner refused completes as `degraded`, with the counts as its reason; retrying
   would refuse the same rows. So does a pull that refused none while a row an
-  earlier pull refused is still not written (below). Otherwise the run is `success`, including a pull
-  that found nothing new. Every pull also leaves one `sys_sync_run` row in the
+  earlier pull refused is still not written (below), and a pull that was skipped
+  because another run was in its way (above). Otherwise the run is `success`, including a pull
+  that found nothing new. Every pull that started also leaves one `sys_sync_run` row in the
   job's organization: the mapping, the job run that drove it (`job_run_id`, the
   attempt's `sys_job_run` id, empty under a job service that keeps no run
   history; and `trigger`, `schedule` or `manual`. Both are empty for a pull no
@@ -457,7 +561,9 @@ export const OrdersPullJob = defineJob({
   (`skipped_null_watermark`, a datasource source only), the position it
   committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
-  (`interrupted`) at the next start. Rows are kept 30 days, except the one
+  (`interrupted`) at the next start. A purge leaves a row of the same object
+  (`operation`: `purge`, `purge_without_package` or `purge_without_source`, whose
+  `mapping` reads `(no source)`). Rows are kept 30 days, except the one
   holding each mapping's read position.
 - **Which rows were refused, and how to clear them.** A run that reads on from a
   stored position does not ask the source again for a refused row the position has
@@ -545,13 +651,12 @@ A `body` or `handler` job follows the rule
 | Tenancy posture (with packaged scheduled work switched on) | A `body` or `handler` job that declares none | A `pull` job that declares none |
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
-| `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
 
 A `pull` job is judged at two more places:
 
 - **Installing a package** (`os package install`, or from the marketplace) under
-  `group` or `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
+  `isolated` answers `422 VALIDATION_ERROR` naming the job, and installs
   nothing. This holds even while packaged scheduled work is switched off, so
   switching it on later does not break the next boot.
 - **Restarting with a package an earlier version installed**: the server starts, the

@@ -233,6 +233,6 @@ describe('ADR-0105 D9 — cross-org approver targeting through ApprovalService',
     });
     await expect(
       isolated.openNodeRequest(openInput([{ type: 'position', value: 'cfo', organization: '$root' }]), CTX),
-    ).rejects.toThrow(/VALIDATION_FAILED.*'group' tenancy posture/);
+    ).rejects.toThrow(/VALIDATION_FAILED.*is not available.*'isolated' tenancy posture/);
   });
 });

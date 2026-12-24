@@ -1276,6 +1276,16 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
             a = undefined;
         }
+        // [#43741] …and in a list read by package, a DRAFT of that package
+        // keeps its own stamp, whatever the type: another package that ships
+        // the name lends it no package, version, provenance or lock, as in
+        // the by-name preview. `POST /email/render` asks the publish verdict
+        // at this stamp, so a borrowed one answered another draft's verdict.
+        if (a !== undefined && packageId && (it as { _draft?: unknown } | null)?._draft === true
+            && (it as { _packageId?: unknown })._packageId === packageId
+            && (a as { _packageId?: unknown })._packageId !== packageId) {
+            a = undefined;
+        }
         let itemLock: ItemLock | undefined;
         if (typeof itemName === 'string' && (it as any)?._draft !== true) {
             const address: ItemAddress = {
