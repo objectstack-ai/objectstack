@@ -2039,6 +2039,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "widgets.description": {
         label: "描述"
       },
+      "widgets.emptyState": {
+        label: "空狀態",
+        helpText: "清單或圖表沒有資料列時顯示的內容：標題、說明、圖示和一個連結。留空則顯示標準文字。只顯示一個數字的元件不支援此項。"
+      },
       "widgets.type": {
         label: "視覺化類型"
       },
