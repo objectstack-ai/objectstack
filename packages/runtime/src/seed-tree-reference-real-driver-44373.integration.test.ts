@@ -101,6 +101,18 @@ describe.each([
 
     expect((await row('Boards')).parent_group).toBe((await row('Materials')).id);
   });
+
+  it('an `ignore` load leaves such a row as it is when the tree is no part of its key', async () => {
+    const { engine, load, row } = await boot(parent);
+    await load([MATERIALS, { name: 'Boards' }]);
+    const { id } = await row('Boards');
+    await (engine as any).getDriver(GROUP).update(GROUP, id, { parent_group: 'Materials' });
+
+    const result = await load([MATERIALS, BOARDS], { mode: 'ignore' });
+
+    expect(result.summary).toMatchObject({ totalInserted: 0, totalUpdated: 0, totalSkipped: 2 });
+    expect((await row('Boards')).parent_group).toBe('Materials');
+  });
 });
 
 it('a parent named by an authored id links each organization to its own row', async () => {

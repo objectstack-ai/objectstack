@@ -50,7 +50,7 @@ export const ReferenceResolutionSchema = lazySchema(() => z.object({
    */
   targetField: z.string().default('name').describe('Field on target object used for matching'),
 
-  /** The field type that triggered this resolution (the types of `REFERENCE_VALUE_TYPES`) */
+  /** The field type that triggered this resolution: every type of `REFERENCE_VALUE_TYPES`, which a spec test pins */
   fieldType: z.enum(['lookup', 'master_detail', 'user', 'tree']).describe('Relationship field type'),
 
   /**
