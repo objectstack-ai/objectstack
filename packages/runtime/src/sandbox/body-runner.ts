@@ -44,6 +44,7 @@
  * ({@link warnDiscardedRecordWrites}) instead of silent.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Hook, ScriptBodyParsed } from '@objectstack/spec/data';
 import { HookBodySchema } from '@objectstack/spec/data';
 import { JobSchema } from '@objectstack/spec/system';
@@ -58,6 +59,7 @@ import type { ScriptRunner, ScriptContext, ScriptResult, ScriptOrigin } from './
 // runtime-side copy of the same rules would reproduce the defect one layer up.
 import {
   hookRecordState,
+  isPlatformNamespaceObject,
   resolveRecordTitle,
   resolveRelatedTitleTarget,
   resolveServedRecordTitle,
@@ -74,7 +76,7 @@ import {
   storedMetadataBodySubjectRecordRefusal,
   storedMetadataFamilyTableList,
 } from '../stored-metadata-body-boundary.js';
-import { readAgentChain } from '@objectstack/core';
+import { readAgentChain, resolveLocalizationContext } from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import {
   inProcessHostSurface,
@@ -365,8 +367,9 @@ function buildTitleSurface(
  * ## How
  *
  * The handler is called with a view of the engine's context that answers
- * `title` and passes every other read, and every write, to the context itself,
- * so `ctx.input` / `ctx.result` writes land where the engine reads them. The
+ * `title`, `text` and `timezone` and passes every other read, and every write,
+ * to the context itself, so `ctx.input` / `ctx.result` writes land where the
+ * engine reads them. The
  * engine's own context object is never touched: a fire-and-forget `after*` hook
  * still running while the next hook fires on the same context neither sees nor
  * removes another handler's accessor, and nothing serialising the context
@@ -395,21 +398,26 @@ export function withInProcessHookTitle(
       engineCtx,
       { i18n: opts.i18n, getService: opts.getService, logger: opts.logger },
     );
+    // [#44366] The body's `ctx.timezone`, by the same rule. Awaited only when
+    // it has to be read, so a hook whose context names its zone starts as before.
+    const zone = hookTimezone(engineCtx, { ql, getService: opts.getService });
+    const timezone = typeof zone === 'string' ? zone : await zone;
     const text = catalogued ? inProcessHostSurface(readText) : readText;
     const view = new Proxy(engineCtx, {
       get: (target, prop) => {
         if (prop === 'title') return title;
         if (prop === 'text') return text;
+        if (prop === 'timezone') return timezone;
         const value = Reflect.get(target, prop);
         // [#33214] The host surfaces a handler calls: what they raise is the
         // platform's, never the handler's refusal.
         return catalogued && (prop === 'api' || prop === 'ql') ? inProcessHostSurface(value) : value;
       },
-      has: (target, prop) => prop === 'title' || prop === 'text' || Reflect.has(target, prop),
+      has: (target, prop) => prop === 'title' || prop === 'text' || prop === 'timezone' || Reflect.has(target, prop),
     });
-    if (!catalogued) return handler(view);
+    if (!catalogued) return withoutZoneWait(engineCtx, () => handler(view));
     try {
-      return await handler(view);
+      return await withoutZoneWait(engineCtx, () => handler(view));
     } catch (err: unknown) {
       throw resolveInProcessHookRefusal(hook as Pick<Hook, 'name' | 'refusals'>, err, engineCtx, opts);
     }
@@ -433,14 +441,16 @@ export interface InProcessHookOptions {
  * The evaluation scope a formula title is computed in, derived from what the
  * hook context actually carries.
  *
- * `HookContext` declares no `timezone` and no `ExecutionContext`, so this is the
- * closest scope reachable on this path rather than a copy of the read path's:
- * `os.user` / `os.org` resolve from the hook session, and a timezone-sensitive
- * formula falls back to the server default exactly as it does for every other
- * hook-layer CEL evaluation. Stated rather than silently approximated — a
- * `nameField` formula reading `os.user` is the realistic case and it works;
- * one reading a localized date is the case that can differ from a REST read,
- * and an author is owed that fact.
+ * `HookContext` declares no `ExecutionContext`, so this is the closest scope
+ * reachable on this path rather than a copy of the read path's: `os.user` /
+ * `os.org` resolve from the hook session, and no zone is passed, so a title
+ * formula that reads `today()` answers the UTC day.
+ *
+ * [#44366] That is a gap of this function, no longer of the hook: the body has
+ * its organization's zone as `ctx.timezone` ({@link hookTimezone}), and a title
+ * could be computed in it. Until one is, a `nameField` formula reading
+ * `os.user` works, and one reading the day can differ from a REST read near
+ * midnight.
  */
 function executionContextFromHook(engineCtx: any): any {
   const session = engineCtx?.session;
@@ -467,6 +477,84 @@ const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
  * same registered symbol). Absent for a hook with no `timeoutMs` of its own.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
+ * [#44366] The zone every body reads as `ctx.timezone`: the effective time zone
+ * of the organization it runs for, always a name (`UTC` when nobody set one).
+ *
+ * One rule for a hook, an action and a job, and no second resolver:
+ *
+ *  1. the zone the execution context behind the body's `ctx.api` names. A
+ *     signed-in request resolved it already, nothing is read, and it is the
+ *     zone `today()` is computed in there;
+ *  2. `UTC` for a context that names neither a user nor the system: an
+ *     anonymous request stays on UTC (ADR-0053 D-D1 item 16);
+ *  3. otherwise {@link resolveLocalizationContext}, what a request resolves its
+ *     own zone with, for the body's organization: the environment's pin, the
+ *     organization's setting, the deployment's, `UTC`. With no organization
+ *     the organization's step is the one it takes for a caller that names none.
+ *     Its answer is cached per engine and organization, and it never throws.
+ *
+ * The `timezone` of a job's schedule is not a step: it only says when the job
+ * fires.
+ */
+function bodyTimezone(
+  opts: Pick<FactoryOptions, 'ql' | 'getService'>,
+  context: any,
+  organizationId: string | undefined,
+): string | Promise<string> {
+  const named = nonEmptyString(context?.timezone);
+  if (named) return named;
+  if (!nonEmptyString(context?.userId) && context?.isSystem !== true) return 'UTC';
+  if (NO_ZONE_WAIT.getStore()) return 'UTC'; // see `withoutZoneWait`
+  let settings: unknown;
+  try {
+    settings = opts.getService?.('settings');
+  } catch {
+    settings = undefined;
+  }
+  return resolveLocalizationContext({ ql: opts.ql, settings, organizationId }).then(({ timezone }) => timezone ?? 'UTC');
+}
+
+/**
+ * [#44366] {@link bodyTimezone} for a hook, read off the execution context its
+ * engine api holds; a hook context assembled by hand has only its session.
+ *
+ * `UTC`, and nothing is resolved, where the resolution itself may be waiting
+ * for this hook ({@link withoutZoneWait}).
+ */
+function hookTimezone(
+  engineCtx: any,
+  opts: Pick<FactoryOptions, 'ql' | 'getService'>,
+): string | Promise<string> {
+  const context = engineCtx?.api?.executionContext ?? executionContextFromHook(engineCtx);
+  if (!nonEmptyString(context?.timezone) && firesOnPlatformRead(engineCtx)) return 'UTC';
+  return bodyTimezone(opts, context, nonEmptyString(context?.tenantId) ?? nonEmptyString(engineCtx?.session?.organizationId));
+}
+
+/** Set while a hook runs that the zone's own resolution may be waiting for. */
+const NO_ZONE_WAIT = new AsyncLocalStorage<true>();
+
+/** Does this hook fire on a read of a platform table? */
+function firesOnPlatformRead(engineCtx: any): boolean {
+  return (engineCtx?.event === 'beforeFind' || engineCtx?.event === 'afterFind')
+    && typeof engineCtx.object === 'string'
+    && isPlatformNamespaceObject(engineCtx.object);
+}
+
+/**
+ * [#44366] Run a hook so that no zone is resolved under it when the resolution
+ * may be waiting for the hook to end.
+ *
+ * The resolver reads settings through the engine, and a hook on `*` fires on
+ * that read. Asked for the zone there, the hook would join the resolution that
+ * waits for it, and neither would end. The resolver only reads, and only
+ * platform tables, so a hook on such a read is the one place this can start;
+ * every hook and action its handler then sets off runs under the same mark.
+ */
+function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
+  return firesOnPlatformRead(engineCtx) ? NO_ZONE_WAIT.run(true, run) : run();
+}
 
 /**
  * [#26153] The one log line for a sandboxed hook's or action's throw, written
@@ -591,9 +679,12 @@ export function hookBodyRunnerFactory(
       // yet, and the engine sets its own over whatever a handler assigned.
       const isAfterEvent = typeof engineCtx?.event === 'string' && engineCtx.event.startsWith('after');
       const resultChange = !isAfterEvent ? undefined : hook.async === true ? 'detect' : 'carry';
+      // [#44366] After everything above has read the engine's context: awaiting
+      // first would let a fire-and-forget hook read it once the engine moved on.
+      sandboxCtx.timezone = await hookTimezone(engineCtx, opts);
       try {
         opts.logger?.debug?.('[BodyRunner] hook fired', { appId: opts.appId, hook: hook.name });
-        const result = await runner.run(body, sandboxCtx, {
+        const result = await withoutZoneWait(engineCtx, () => runner.run(body, sandboxCtx, {
           origin: {
             kind: 'hook',
             name: hook.name,
@@ -605,7 +696,7 @@ export function hookBodyRunnerFactory(
           // constructor option dead for hooks.
           timeoutMs: (body as any).timeoutMs,
           resultChange,
-        });
+        }));
         if (result.resultChange) {
           // A run its hook gave up on (`timeoutMs`) has nothing left to change:
           // by now the caller, a later hook or a retry has the result.
@@ -747,6 +838,9 @@ export function actionBodyRunnerFactory(
         doorCaller,
         actionCtx?.executionContext?.transaction,
       );
+      // [#44366] Every dispatch path hands an execution context. Host code that
+      // calls `engine.executeAction` with none runs the action as the system.
+      sandboxCtx.timezone = await bodyTimezone(opts, actionCtx?.executionContext ?? { isSystem: true }, doorCaller.organizationId);
       try {
         opts.logger?.debug?.('[BodyRunner] action fired', {
           appId: opts.appId,
@@ -919,6 +1013,8 @@ export function jobBodyRunnerFactory(
         job.organization,
       );
       installBodyDoors(sandboxCtx, opts, { kind: 'job', name: job.name }, jobDoorCaller(job.organization));
+      // [#44366] The zone of the organization the job acts in.
+      sandboxCtx.timezone = await bodyTimezone(opts, { isSystem: true }, nonEmptyString(job.organization));
       try {
         opts.logger?.debug?.('[BodyRunner] job fired', { appId: opts.appId, job: job.name });
         const result = await runner.run(body, sandboxCtx, {

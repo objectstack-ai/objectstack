@@ -40,6 +40,7 @@ import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
 import { textKeyFromNumber } from './text-key-number.js';
 import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { entriesForOneStatement, isRefusalOfOneRow, updateEachFault, updateInOneStatement, type UpdateEachHost } from './sql-driver-update-each.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -380,7 +381,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#bulkUpdate`; the method's docblock there is its contract. */
-  static async bulkUpdate(this: Pick<BulkOperationsHost, 'knex' | 'update'>, object: string, updates: Array<{ id: string | number; data: Record<string, any> }>, options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async bulkUpdate(this: UpdateEachHost & Pick<BulkOperationsHost, 'update'>, object: string, updates: Array<{ id: string | number; data: Record<string, any> }>, options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // An empty batch issues no statement, exactly as before: a BEGIN/COMMIT
     // pair — and the pool checkout behind it — buys nothing for zero rows.
     if (updates.length === 0) return [];
@@ -398,6 +399,18 @@ export class BulkOperationsFacet {
     // uses (see {@link collidingAutoNumberReservations}); here the choice of
     // runner is also the choice between a transaction and a savepoint.
     const runner: Knex | Knex.Transaction = (options?.transaction as Knex.Transaction | undefined) ?? this.knex;
+
+    // [#44290] One statement where PostgreSQL can carry the whole batch. When it
+    // refuses an entry, that transaction is rolled back and the loop below runs,
+    // so the refusal is the one `update` words for that entry.
+    const groups = entriesForOneStatement(this, object, updates, options);
+    if (groups) {
+      try {
+        return await runner.transaction(async (trx) => updateInOneStatement(this, object, updates, groups, { ...options, transaction: trx }));
+      } catch (error) {
+        if (!isRefusalOfOneRow(error)) throw updateEachFault(error);
+      }
+    }
     return runner.transaction(async (trx) => applyAll({ ...options, transaction: trx }));
   }
 

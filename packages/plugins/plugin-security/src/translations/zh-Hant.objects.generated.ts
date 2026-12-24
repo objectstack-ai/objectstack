@@ -154,5 +154,63 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         message: "「position」不能寫成框架保留的內建身分名稱（platform_admin、org_owner、org_admin、org_member、org_external）。這些名稱是內建身分：平台會從各自的資料來源將它們投射到 current_user.positions，寫成其中之一的列並不是該身分的指派。請改用其他名稱。"
       }
     }
+  },
+  sys_audience_binding_suggestion: {
+    label: "對象綁定建議",
+    pluralLabel: "對象綁定建議",
+    description: "套件建議把它的某個權限集授予每位登入的人，以及對該建議的決定。",
+    fields: {
+      id: {
+        label: "建議 ID",
+        help: "該筆建議的 UUID。"
+      },
+      package_id: {
+        label: "套件",
+        help: "提供所建議權限集的套件。"
+      },
+      permission_set_name: {
+        label: "權限集",
+        help: "所建議權限集的名稱（確認時在安全目錄中查找）。"
+      },
+      permission_set_package: {
+        label: "權限集所屬應用",
+        help: "所建議的權限集來自哪個應用。由平台填寫。"
+      },
+      anchor: {
+        label: "對象錨點",
+        help: "套件建議綁定到的對象錨點職位。",
+        options: {
+          everyone: "所有人",
+          guest: "訪客"
+        }
+      },
+      status: {
+        label: "狀態",
+        help: "待處理 = 等待決定；已確認 = 「所有人」職位已包含該權限集（經人接受，或基準中本來就有）；已忽略 = 被忽略或已撤銷。",
+        options: {
+          pending: "待處理",
+          confirmed: "已確認",
+          dismissed: "已忽略"
+        }
+      },
+      deployment_decision: {
+        label: "部署層級決定",
+        help: "由持有 manage_metadata 能力的人為整個部署接受或忽略該建議時為 true。只有帶此標記且已接受的記錄才會擴大「所有人」職位的授權；沒有此標記的已處理記錄，要麼是系統觀察到的，要麼是在接受成為部署層級決定之前由租戶管理員作出的，除非基準已包含該權限集，否則會重新開啟。"
+      },
+      resolved_by: {
+        label: "處理人",
+        help: "接受或忽略該建議的人。已確認但此處為空，表示該權限集本來就在「所有人」職位的部署基準中，而不是透過提示接受的。"
+      },
+      resolved_at: {
+        label: "處理時間",
+        help: "該建議不再待處理的時間。"
+      },
+      created_at: {
+        label: "建立時間"
+      },
+      updated_at: {
+        label: "更新時間"
+      }
+    }
   }
 };

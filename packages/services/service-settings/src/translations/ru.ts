@@ -538,7 +538,7 @@ export const ru: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: 'Использует конечную точку /compat, поэтому модель записывается как provider/model (например, openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). Примечание: alibaba/qwen* НЕ поддерживается Cloudflare /compat — для Qwen используйте провайдера DashScope.',
+          description: 'Использует конечную точку /compat, поэтому модель записывается как provider/model (например, openai/gpt-6-luna, anthropic/claude-sonnet-4.6). Примечание: alibaba/qwen* НЕ поддерживается Cloudflare /compat — для Qwen используйте провайдера DashScope.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',

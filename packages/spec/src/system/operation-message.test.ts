@@ -745,7 +745,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     }
   });
 
-  it('is not the pending lock\'s sentence in any form or locale: a closed document has no approval to wait for', () => {
+  it('is not the pending lock\'s sentence in any form or locale: a document its status locks has no approval to wait for', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
       for (const [key, twin] of Object.entries(PENDING_TWIN)) {
         expect(catalog[key], `${locale}.${key}`).not.toBe(catalog[twin]);
@@ -753,6 +753,28 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       for (const key of Object.keys(ALL)) {
         // The pending lock's own word for its cause, per locale.
         expect(catalog[key], `${locale}.${key}`).not.toMatch(/approval|审批|承認|aprobación/i);
+      }
+    }
+  });
+
+  /**
+   * [#44310] An app locks a document in states of its own naming, such as a
+   * confirmed order. "Closed" may be another status of that document, so the
+   * sentence gives the reason (the record's current status) and never the word.
+   */
+  it('says the current status locks the record and never calls it closed, in any form or locale', () => {
+    const WORDS: Record<string, { closed: RegExp; status: RegExp }> = {
+      en: { closed: /clos(e|ing)/i, status: /current status/ },
+      'zh-CN': { closed: /关闭|关单|结案/, status: /当前状态/ },
+      'ja-JP': { closed: /クローズ|閉じ|締め/, status: /現在のステータス/ },
+      'es-ES': { closed: /cerrad|cierr|cerrar/i, status: /estado actual/ },
+    };
+    // A locale the catalog gains owes its own two words here.
+    expect(Object.keys(WORDS).sort()).toEqual(Object.keys(BUILTIN_OPERATION_MESSAGES).sort());
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of Object.keys(ALL)) {
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(WORDS[locale].closed);
+        expect(catalog[key], `${locale}.${key}`).toMatch(WORDS[locale].status);
       }
     }
   });
@@ -945,8 +967,9 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
   // [#38150] `packages_move_in_unsupported` (the move-in door's 501) in,
   // `packages_orphan_adoption_unsupported` (the retired adopt-orphans door's) out.
   // [ADR-0164 point 4] `catalog_activation_noun_agent` in: the door switches a customer agent.
-  it('names the thirty-eight keys (thirty-one sentences, seven activation nouns)', () => {
-    expect(KEYS).toHaveLength(38);
+  // [ADR-0093 D8.1] `automation_run_reads_within_unsupported` in: a service that cannot serve a member the runs of a flow.
+  it('names the thirty-nine keys (thirty-two sentences, seven activation nouns)', () => {
+    expect(KEYS).toHaveLength(39);
   });
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {

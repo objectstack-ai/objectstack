@@ -120,6 +120,10 @@
  * lists, mappings or datasets keep a slot each; a read naming no package of
  * such a name answers D3's refusal naming both, never the one registered
  * last.
+ *
+ * `job` (ADR-0153 D11) joins with the pull job a runtime writer may store: two
+ * packages may each hold one of a name, each with a schedule of its own, so its
+ * history and rollback say whose version they serve.
  */
 
 import {
