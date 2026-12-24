@@ -1679,11 +1679,11 @@ export interface ISecurityService {
    * With `data` (the caller's raw payload, one row or an array) it also asks
    * the field-level write gate over the keys that payload names and, when the
    * context names a user, the ADR-0123 D2 organization wall; without `data`
-   * neither is asked. A bare day in a field permission's `when` is judged in
-   * the time zone `context` carries, and in UTC when it carries none, where
-   * the write itself reads the organization's zone: on such a condition the
-   * two can differ, either way, unless the caller hands a `context` that
-   * carries its zone.
+   * neither is asked. A bare day in a field permission's `when` is the day the
+   * write itself reads: in the time zone `context` carries, else in the
+   * organization's zone, by the step that completes the write's own context
+   * (ADR-0053 D-D1 item 16). A context that names no user stays on UTC, as
+   * its write does.
    *
    * It is handed no stored row, so it says nothing about which records the
    * caller may change: row-level and post-image rules, controlled-by-parent,
