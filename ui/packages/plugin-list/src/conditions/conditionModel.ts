@@ -25,6 +25,7 @@ import {
   FILTER_SELECT_LIKE_TYPES,
 } from '@object-ui/types';
 import { jsonColumnFilterOperators } from '@object-ui/components';
+import { relatedConditionRow } from '@object-ui/core';
 import { isPlainRecord } from '@objectstack/spec/browser-safe';
 import type { FilterBuilderRow, FilterBuilderRowGroup, SortItem } from '@object-ui/components';
 
@@ -41,6 +42,33 @@ export interface ConditionField {
   idField?: string;
   /** Listed but not choosable anew (a sort the list keeps only because it is in use). */
   disabled?: boolean;
+  /**
+   * Set on a field of a related record, whose `value` is the path
+   * `<lookup>.<field>`. Its type, options and `multiple` are the related
+   * field's own, so it takes the operators and the value control that field
+   * takes in a list of its own object.
+   */
+  related?: RelatedConditionField;
+  /** Set on a lookup while the fields of the record it points at are being read. */
+  relatedPending?: boolean;
+}
+
+/** What a related field adds to a {@link ConditionField}. */
+export interface RelatedConditionField {
+  /** The reference field of the listed object. */
+  lookup: string;
+  /** The lookup's own label, for the words about records that have none. */
+  lookupLabel: string;
+  /** The field's label without its lookup, as the open lookup lists it. */
+  shortLabel: string;
+  /** Offered for a new condition. `false`: listed only because a condition names it. */
+  offered: boolean;
+  /**
+   * No condition can name it any more: the related object has no such field,
+   * or this reader may not read it. Both read the same, and the list leaves
+   * the condition out.
+   */
+  gone?: boolean;
 }
 
 /** The value control a field's type takes in the quick filter. */
@@ -111,6 +139,19 @@ export function seedValueFor(operator: string, previous: FilterBuilderRow['value
   if (pair) return Array.isArray(previous) && previous.length === 2 ? previous : [];
   if (Array.isArray(previous)) return previous.length === 1 ? previous[0] : '';
   return previous ?? '';
+}
+
+const LEAVES_OUT_EMPTY_LOOKUP: ReadonlySet<string> = new Set([
+  'not_in', 'not_equals', 'not_contains', 'is_empty', 'is_null',
+]);
+
+/**
+ * Does a condition on a related field read as if it kept the records whose
+ * lookup is empty, which it leaves out? 「Industry is not Technology」 selects
+ * records whose account exists and has another industry, so the panel says so.
+ */
+export function leavesOutEmptyLookup(operator: string): boolean {
+  return LEAVES_OUT_EMPTY_LOOKUP.has(operator);
 }
 
 let rowCounter = 0;
@@ -216,15 +257,16 @@ export interface ViewConditionChip {
  * one chip each; an any-of group `{ or: [...] }` is one chip of its members.
  *
  * A condition on one field of a related record, the nested-relation form
- * `{ <lookup>: { <field>: V } }`, is one chip on the path `<lookup>.<field>`
- * that equals `V`. It reaches the list either as written, or lowered to the
- * triple `[<lookup>, '=', { <field>: V }]` (`toFilterNode` lowers the nested
- * form to that equality, and a drill's base filter arrives that way).
+ * `{ <lookup>: { <field>: V } }`, is one chip on the path `<lookup>.<field>`:
+ * the very row the filter panel writes for it (`relatedConditionRow`). It
+ * reaches the list either as written, or lowered to the triple
+ * `[<lookup>, '=', { <field>: V }]` (`toFilterNode` lowers the nested form to
+ * that equality, and a drill's base filter arrives that way).
  *
  * Any other shape (a MongoDB-style object, an `and` / `or` AST node, a nested
- * condition on more than one field or with an operator) is one chip with no
- * field, which the row names as the view's condition: what the view filters
- * is still shown to be there, and nothing is guessed about it.
+ * condition on more than one field or under several operators) is one chip
+ * with no field, which the row names as the view's condition: what the view
+ * filters is still shown to be there, and nothing is guessed about it.
  */
 export function readViewConditions(filter: unknown): ViewConditionChip[] {
   if (filter === null || filter === undefined) return [];
@@ -285,19 +327,10 @@ function nestedRelationChip(filter: unknown, key: string): ViewConditionChip | u
   return isPlainRecord(condition) ? relationChip(lookup, condition, key) : undefined;
 }
 
-/**
- * One related field equal to one value, `{ <field>: V }` under `<lookup>`, as
- * the chip on `<lookup>.<field>`. Anything else (several fields, an operator
- * map, a deeper relation, a `$` key) is not read: `undefined`.
- */
+/** A condition on the record `<lookup>` points at, as the chip of the row that says it. */
 function relationChip(lookup: string, condition: Record<string, unknown>, key: string): ViewConditionChip | undefined {
-  if (lookup.startsWith('$') || lookup.includes('.')) return undefined;
-  const entries = Object.entries(condition);
-  if (entries.length !== 1) return undefined;
-  const [field, value] = entries[0];
-  if (field.startsWith('$') || field.includes('.')) return undefined;
-  if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return undefined;
-  return { key, field: `${lookup}.${field}`, operator: 'equals', value };
+  const row = relatedConditionRow(lookup, condition);
+  return row && { key, ...row };
 }
 
 /**

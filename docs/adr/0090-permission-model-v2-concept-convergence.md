@@ -12,6 +12,7 @@
 · **Amended** (2026-11-08, [ADR-0151](./0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md), proposed, adopted by its merge) — D10 gains a second provenance for an agent principal: a registered **AI service account**, a `sys_user` row of kind `agent` that is its own authorization subject. It holds its own grants under rule 2's ceiling, enforced at evaluation, and authenticates with its own API keys; rule 1's intersection does not apply because it acts for nobody; rule 4 records it as `user_id` and leaves `performedBy` to the OAuth client. The 2026-09-16 note stands: a person's key stays that person's credential. See the note under D10.
 · **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) — dated notes under D9 (the platform baseline contribution channel is for always-on platform services only) and under D10 (`performedBy` has a second producer, the in-product AI path). D9 and D10 are left as written.
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
+· **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
 **Deciders**: ObjectStack Protocol Architects
@@ -327,6 +328,100 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > it is refused on an `everyone` or `guest` binding, exactly as a set that carries `viewAllRecords`
 > is (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). The bullet is left
 > as written; read its list with this note.
+
+> **Note (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — a member's own-row delete may be
+> granted, by its own bit.** The maintainer, 2026-12-09, verbatim: 「认所有者，配套恢复」: "own" is the
+> record's owner, and the grant is paired with restoring what one deleted. On 2026-12-24 he was asked
+> 「员工删自己的单据时,可以连明细行一起删吗?」 and chose 「连明细一起删」 (ruling record
+> [`8035501209`](https://github.com/objectstack-ai/objectstack/issues/40588#issuecomment-8035501209)):
+> the detail lines go with the record. The rest of this note is the design that carries those words,
+> accepted when this note lands.
+>
+> `allowDeleteOwn` admits a by-id delete of a row whose `owner_id` names the caller and nothing else: no
+> write depth, share or queue; nothing on a `controlled_by_parent` detail or an object without an owner
+> column; into the recycle bin. It is not a high-privilege bit on `everyone` (refused on `guest`), and
+> `allowDelete` implies it. Like `allowDelete`, it is bounded by read on the same object.
+>
+> This note declares the key and implements nothing. The key ships with its reader (ADR-0049), under the
+> same card.
+>
+> What it changes in this record:
+>
+> - **The lint bullet above.** Its list keeps every entry. `allowDelete` stays refused on `everyone`,
+>   because its reach follows the widest write depth a member holds across all their sets, which a check
+>   of one set cannot see. `allowDeleteOwn` does not join the list.
+> - **The note of 2026-11-14.** An own-row delete door is no longer the only route. The doors it names
+>   stay, and stay the route for an object whose owner column is not `owner_id`. Its "not by
+>   `allowDelete` on a set bound to `everyone`" stands.
+>
+> What it changes in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md):
+> the closed list of operation bits in its D3 gains `allowDeleteOwn`, so a customer adjusts it on an
+> installed app's set as they adjust `allowDelete`. That record gets its own dated note no later than the
+> key ships. Turning `allowDelete` off on a line's object does not keep a line from going with its
+> record; the cell that does is `allowDeleteOwn` on the record's object.
+>
+> D9's `guest` tier, D10's agent rules and the non-goal "Per-privilege depth" stand as written:
+> `allowDeleteOwn` is one fixed reach, not a depth for delete. Under D10's ceiling an agent may hold a
+> delete and never the restore. What it deletes for a person is that person's to restore, with the entry id
+> the agent's delete answered, since no Undo is offered there; what an AI service account deletes, a bin
+> admin restores.
+>
+> How to read the bit:
+>
+> - **The owner is judged on the stored row, on a private and on a public object alike.** A public
+>   object, a row rule or View All widens nothing, and a row without an owner is nobody's own.
+> - **By id only, and per object.** A delete by filter is refused through it. The key is written on a named
+>   object's entry: `allowDeleteOwn: true` on a `'*'` entry is refused where the set is parsed, whether or
+>   not the set is bound to an anchor, and a stored `'*'` entry that carries it grants nothing through it.
+>   `allowDelete` on a `'*'` entry still implies the bit on each object that entry reaches. A customer's
+>   adjustment cannot put the key there either; ADR-0168's note says how that save is refused.
+> - **It opens the grant and nothing past it.** Whatever refuses the delete to a holder of `allowDelete`
+>   refuses it here too: the organization wall, row rules, required permissions, a closed record or a
+>   locked line, a `restrict` reference.
+> - **The record's own detail lines go with it.** "Nothing on a `controlled_by_parent` detail" is said of a
+>   delete that names the detail: this bit still deletes no line by itself. When the bit admits the delete
+>   of a record, a `controlled_by_parent` line that the engine's own cascade deletes with it needs no
+>   `allowDelete` on the line's object. Five limits hold:
+>   - the line's one master, the one its access derives from (ADR-0055), is a row this same delete removes:
+>     the record itself, or a line of it that goes by this same rule, level by level. A second
+>     `master_detail` parent is not that master;
+>   - only the cascade the engine issues counts, never a delete a caller, a hook or a flow issues;
+>   - the caller's right to edit the master is asked of each line as today, and so is everything else that
+>     refuses a line's delete, a lock on it included;
+>   - a line that the record's own entry would not hold does not go by this rule;
+>   - it needs the key itself, granted on the record's object. A person who holds only `allowDelete` there,
+>     which implies the bit, deletes a record with lines exactly as today. A person who holds both is
+>     judged by this rule on a record they own.
+>
+>   So a line a colleague added to the record is deleted with it, whoever owns the line. It is in the one
+>   entry the delete leaves and comes back with the record.
+> - **No other cascade is widened.** Any other row that a cascading relation deletes with the record is
+>   judged, as today, by the caller's own right to delete it, and this bit is no such right.
+> - **The whole set is judged before the first row goes.** The engine collects every row a delete would
+>   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, every refusal
+>   that can be found without a write is made there, before the first row is removed: the permission verdict
+>   on each of those rows, for each side of a delegated write, and a `restrict` that a row outside the set
+>   holds on any of them. It comes after the refusals the engine already makes at that point, an in-cascade
+>   `restrict` and a closed record
+>   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+>   D6). One refused, a line or any other, refuses the delete with nothing removed, on a store that cannot
+>   roll back too. The refusal is the one that row's own leg answers today and names nothing more, and each
+>   leg is still judged as it goes.
+> - **A failure after that point ends as in every cascade today.** A hook may refuse, or the clear of a
+>   reference may. Where the delete and its cascade are one unit of work, nothing is removed. Elsewhere, on
+>   a store that cannot roll back or in a cascade that crosses two datasources, the rows already removed
+>   stay removed, with no entry.
+> - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
+>   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
+>   it admits nothing.
+> - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
+>   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
+>   answers "may delete" for this bit only when that row's owner is the caller. A reader that would answer
+>   it for another person's row is a fault to close before the key ships, never an accepted gap.
+>
+> The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
+> deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
+> D2, note of this date).
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 
