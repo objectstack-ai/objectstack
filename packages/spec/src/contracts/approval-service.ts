@@ -197,8 +197,8 @@ export interface ApprovalRequestRow {
    *
    * Optional-nullable: rows written before the stamp existed carry no value,
    * and a submit whose context resolves no org stamps `null` — "owned by no
-   * organization", which org-scoped reads treat as globally visible rather
-   * than tenant-owned.
+   * organization", which org-scoped reads serve to a member of any
+   * organization rather than of one.
    */
   organization_id?: string | null;
   /** Origin of the request — `flow:<flowName|nodeId>` for node-driven approvals. */
@@ -711,7 +711,9 @@ export interface ApprovalRequestRow {
    *   (`{ $record: 'viewer.reassign_refused_user_ids' }`), so an empty list
    *   leaves every user offered. A slate entry that is not a user id (an
    *   email, a `position:<name>`) is not in it: the picker lists people by id,
-   *   and the door compares the target with the slate as written. It does not
+   *   and the door compares the target with the slate as written. Nor is a
+   *   person the door refuses because they are not a current member of the
+   *   request's organization: that is a rule about the directory. It does not
    *   cover the door's directory refusals (an unknown user, or one who belongs
    *   to other organizations only). The door judges every reassign again.
    *   Optional only because a server that predates it does not send it.
@@ -1049,9 +1051,15 @@ export type ApprovalRestoreNotRecordedReason = (typeof APPROVAL_RESTORE_NOT_RECO
  * absent member.
  *
  * Absent from the answer where the transition restores nothing: an approve, a
- * send-back, a request whose node switches the restore off
- * (`restorePriorValues: false`), and a request that holds no prior values (a
+ * send-back, and a request with nothing to put back, because its node switches
+ * the restore off (`restorePriorValues: false`) or it holds no prior values (a
  * create, a manual submit, a schedule start) or an empty set.
+ *
+ * Where approvals overlap on one record, the one that ends last puts back the
+ * fields of all of them (ADR-0019 amendment R8, the 2026-12-22 note). So a
+ * request with nothing of its own to put back carries the member too when it
+ * puts back a field another approval changed, and the member is absent while
+ * another approval that opened on the record since is still open.
  */
 export interface ApprovalRestoreOutcome {
   /**
@@ -1068,7 +1076,11 @@ export interface ApprovalRestoreOutcome {
    *   back; {@link notRecorded} says why.
    */
   status: 'restored' | 'refused' | 'unchanged' | 'not_recorded';
-  /** The fields that hold their value from before the triggering save. */
+  /**
+   * The fields that hold the value the restore puts back: the one from before
+   * the triggering save, or, where approvals overlap on the record, that of the
+   * last approved one, else the earliest.
+   */
   restored: string[];
   /** The fields that were not put back, each with its reason. */
   skipped: Array<{ field: string; reason: ApprovalRestoreSkipReason }>;
@@ -2095,7 +2107,10 @@ export interface IApprovalService {
    * {@link ExecutionContext} and reads no session, cookie or `Authorization`
    * header: the holder of an action link has no session by design, and the
    * token carries the whole authorization, which ADR-0043 narrows on every
-   * axis — one request, one action, one approver, single use, a TTL. The
+   * axis — one request, one action, one approver, single use, a TTL. The one
+   * thing asked beside it is whether that approver is a current member of the
+   * request's organization (ADR-0093 D8.1): if not, the answer is the page of
+   * a request that is not there, and it names nothing of the request. The
    * decision is audited as the approver the token binds, never as a system
    * actor.
    *

@@ -134,7 +134,7 @@ A check outside the required set is advisory and rides through, and an advisory 
 
 **Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set; `main`'s scheduled (4-hourly) and push runs
    carry the full battery — dogfood, e2e, `Temporal Conformance (live PG + MySQL)` — read by the publish lane before
-   any approval. Queue runs also carry the three `Dogfood Regression Gate` shards (ruling record
+   any approval. Queue runs also carry the `Dogfood Regression Gate` shards (ruling record
    6663883327), so a dogfood red shows on the queue build; `Dogfood Verify CLI` and
    `UI Published Artifacts` stay full-battery only. One exception: Temporal Conformance also runs on a queue
    entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389), and it is a required

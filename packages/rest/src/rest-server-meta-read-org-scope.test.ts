@@ -300,6 +300,12 @@ function makeStubEngine() {
             // registry double without this answers 500, which would have read
             // as "the listing still does not serve org rows".
             isPackageDisabled: () => false,
+            // [#44060] The unscoped diagnostics sweep reads the live type set
+            // (`listLiveMetadataTypes` → `registry.getRegisteredTypes`) and
+            // unions it with the static registry. This double registers no live
+            // type, so the swept set is the static registry's — which carries
+            // the `view`/`dashboard` arms these cases assert on.
+            getRegisteredTypes: () => [],
         },
     };
     return { engine, rows, historyRows };

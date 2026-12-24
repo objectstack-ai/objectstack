@@ -11,7 +11,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
 import { owesStartingStates } from './stateMachineEntry';
-import { refusedSaveOf, standingRefusal } from './refusedPublishVerdict';
+import { refusedSaveOf, standingDraftVerdict, standingRefusal } from './refusedPublishVerdict';
 import { DraftVerdictBodyContext, DraftVerdictContext, type ServerDiagnostics } from '../metadata-admin/draftVerdict';
 import { tFormat } from '../metadata-admin/i18n';
 import { I18nProvider } from '@object-ui/i18n';
@@ -698,12 +698,16 @@ describe('a server refusal shows at the input it names (objectstack#43492)', () 
       return { verdict: standing?.verdict, judged: standing?.judged as unknown };
     };
   };
-  /** The verdict a pending draft's read carries: item-relative, a rule named by its name left as named. */
+  /** The verdict a pending draft's read carries (item-relative, a rule named by its name left as named), as the Data pillar reads it. */
   const draftRead = (body: Body) => {
     const errors = findingsOn(body).map((f) => ({
       ...f, path: f.path.replace(/^objects(\[0\]|\.order)\./, '').replace(/\[(\d+)\]/g, '.$1'),
     }));
-    return () => ({ verdict: { valid: false, errors } as ServerDiagnostics, judged: body as unknown });
+    const served: ServerDiagnostics = { valid: false, errors };
+    return (page: Body) => {
+      const standing = standingDraftVerdict(served, body, body, page);
+      return { verdict: standing?.verdict, judged: standing?.judged as unknown };
+    };
   };
 
   function mount(body: Body, serve: typeof refusedSave | typeof draftRead) {

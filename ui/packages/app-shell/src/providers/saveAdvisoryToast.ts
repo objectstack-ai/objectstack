@@ -293,7 +293,10 @@ function withoutExpected(ev: MetadataSaveAdvisoryEvent): MetadataSaveAdvisoryEve
  *  - Studio's Save (`studioSaveBar.tsx`), one press over every buffer of the
  *    page, and a confirm that sends a buffer again: one press may write
  *    several items, each published by `publishSavedItem`, so the hold is per
- *    item and that publish settles it: {@link withAdvisoriesHeldPerItem}.
+ *    item and that publish settles it: {@link withAdvisoriesHeldPerItem};
+ *  - the on/off switch of a flow in Studio (`AutomationsPillar.tsx`), which
+ *    writes the flow's status and publishes that flow by the same
+ *    `publishSavedItem`: {@link withAdvisoriesHeldPerItem};
  *  - the design mode's menu save (`designModeMenuSave.ts`), which publishes the
  *    menu's translation as a step before the menu: {@link withHeldSaveAdvisories}
  *    with a {@link HeldStep}.

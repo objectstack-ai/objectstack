@@ -43,7 +43,7 @@
  *      time — the assertion that actually goes red if either side drifts again.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
 import { PageHeader } from '../PageHeader';
@@ -51,6 +51,15 @@ import type { ConsolePageHeaderProps } from '../PageHeader';
 // The sibling component this card exists to agree with. A type-only import:
 // nothing from `@object-ui/layout` is rendered here.
 import type { PageHeaderComponentProps as LayoutPageHeaderProps } from '@object-ui/layout';
+
+// The line is drawn in the row in a window under 768px; from there up it is
+// read behind the info icon (objectstack#43766,
+// `PageHeader.pageBar-43766.test.tsx`). So the window here is 700px wide.
+const realWidth = window.innerWidth;
+const setWindowWidth = (value: number) =>
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value });
+beforeEach(() => setWindowWidth(700));
+afterEach(() => setWindowWidth(realWidth));
 
 describe('the secondary line renders from `subtitle`', () => {
   it('draws it after the title, inside the header', () => {

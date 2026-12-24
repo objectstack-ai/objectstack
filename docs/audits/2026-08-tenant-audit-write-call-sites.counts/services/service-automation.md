@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 40 |
-| Object name statically decidable | 33 |
+| Write call sites | 41 |
+| Object name statically decidable | 34 |
 | Object name chosen at run time | 7 |
 | Object name spelled inline | 0 |
-| Object name spelled through a `const` | 33 |
+| Object name spelled through a `const` | 34 |
 | Object name is an `object: string` parameter | 1 |
 | Object name is some other run-time expression | 6 |
-| Against a tenancy-enabled object | 33 |
+| Against a tenancy-enabled object | 34 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 40 |
+| Threading a tenant context | 41 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 31 |
+| Threading a decidably elevated (`isSystem`) context | 32 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 9 |
-| Receiver carried a readable engine type | 32 |
+| Receiver carried a readable engine type | 33 |
 | Receiver erased, placed by the object NAME | 8 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -71,5 +71,6 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-automation/src/suspended-run-store.ts` | `delete` | `sys_automation_run` | enabled | elevated | 3 |
 | `packages/services/service-automation/src/suspended-run-store.ts` | `insert` | `sys_automation_run` | enabled | elevated | 3 |
 | `packages/services/service-automation/src/suspended-run-store.ts` | `update` | `sys_automation_run` | enabled | elevated | 2 |
+| `packages/services/service-automation/src/suspension-park-if-absent.ts` | `insert` | `sys_automation_run` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/sync-run-ledger.ts` | `insert` | `sys_sync_run` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/sync-run-ledger.ts` | `update` | `sys_sync_run` | enabled | elevated | 6 |

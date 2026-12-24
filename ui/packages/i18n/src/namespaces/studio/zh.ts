@@ -4413,6 +4413,11 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#36907 — a Studio dashboard list's New opens an app's design mode.
   'engine.list.dashboardNewNoApp': '新仪表盘在应用的设计模式中创建，这样它会挂在菜单上。这个包没有可以创建它的应用。',
   'engine.list.dashboardNewWiderScreen': '新仪表盘在应用的设计模式中创建，请在更宽的屏幕上操作。',
+  // objectstack#43585 — 见英文条目。
+  'engine.list.extensionDoor.object': '要扩展已安装软件包中的对象，请打开该对象，点「{action}」或直接修改它。',
+  'engine.list.extensionDoor.objectLink': '查看对象',
+  'engine.list.extensionDoor.picklist': '要扩展共享的选项列表，请打开该选项列表，点「{action}」。',
+  'engine.list.extensionDoor.picklistLink': '查看选项列表',
   'engine.list.readOnlyHint': '此类型为只读 — 实例由包内的代码工件定义。',
   'engine.catalog.col.active': '启用',
   'engine.catalog.status.all': '全部',
@@ -4640,6 +4645,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowPreview.vars.defaultList': '列表变量的默认值必须是 JSON 列表，例如 ["a", "b"]。',
   'engine.flowPreview.vars.typeHeld': '默认值不符合「{type}」。请先清空或改写默认值，再修改类型。',
   'engine.flowPreview.vars.inputRecord': '这个输入是 {object} 的记录，因此必须保持为输入。',
+  'engine.flowVariableName.hint': '只能用英文字母、数字和下划线，不能以数字开头，例如 total_amount。',
+  'engine.flowVariableName.hintDotted': '只能用英文字母、数字、下划线和点，不能以数字开头，例如 total_amount 或 order.total。',
+  'engine.flowVariableName.unreadable': '文本里读不出“{name}”这个名称。请改用英文字母、数字和下划线，例如 {example}。',
   'engine.flowPreview.runsTitle': '来自自动化引擎的运行历史',
   'engine.flowPreview.runs': '运行',
   'engine.flowPreview.problemsTitle': '校验问题',
