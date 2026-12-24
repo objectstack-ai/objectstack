@@ -309,7 +309,6 @@ export default {
   "packages/fields/src/widgets/__tests__/RegistryRefField.preferenceOptions-31062.test.tsx": ["11609a2ada","37378344f2","794a779004"],
   "packages/fields/src/widgets/__tests__/richtext-field-metadata-7083.test.tsx": ["554f5ea622","c02cc203d0"],
   "packages/fields/src/widgets/date-picker/DatePickerField-12622.test.tsx": ["a8a08b26a5"],
-  "packages/plugin-calendar/src/__tests__/calendar.displayZone-42896.test.tsx": ["33b5fd29de"],
   "packages/plugin-charts/src/ObjectChart.absentCategoryAxisRefusal-8168.test.tsx": ["cb79888ee0","cb79888ee0"],
   "packages/plugin-charts/src/ObjectChart.emptyResult.test.tsx": ["792ce1fb3d","b8e50ab1f0","d799bb4e9d"],
   "packages/plugin-chatbot/src/__tests__/ChatbotEnhanced.answerRating-31865.test.tsx": ["2eddd91a84"],
