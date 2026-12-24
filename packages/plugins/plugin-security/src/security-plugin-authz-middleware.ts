@@ -779,18 +779,21 @@ export function registerAuthzMiddleware(
     assertFlowSystemIdentityWriteAllowed(opCtx);
     // [Ruling record 6787890900] The same elevation, judged by the same
     // predicate, does not change or delete an append-only object's rows: a
-    // ledger is written by the platform service that owns it. The bucket is
+    // ledger's rows are added by its owner and never changed. The bucket is
     // read off the live registry, and only for an elevation the predicate
     // names. See `flow-system-identity-write-refusal.ts`.
     assertAppAutomationAppendOnlyWriteAllowed(opCtx, (object) =>
       typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined,
     );
     // The same elevation's insert into an append-only object is told, once,
-    // that it is deprecated, naming the two doors that replace it.
+    // that it is deprecated, naming the two doors that replace it — unless the
+    // body that inserts is of the app that owns the object
+    // (`own-ledger-insert.ts`).
     warnAppAutomationAppendOnlyInsert(
       opCtx,
       (object) => (typeof ql?.getSchema === 'function' ? ql.getSchema(object) : undefined),
       (line) => ctx.logger.warn(line),
+      ql?.registry,
     );
     // [ADR-0095 D1 · ADR-0123 D2] The same elevation, judged by the same
     // predicate, is judged by the organization wall of the caller it runs

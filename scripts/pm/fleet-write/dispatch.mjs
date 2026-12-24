@@ -708,7 +708,7 @@ import {
 import { EVENT_PATH_ENV, main as validateMain, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
 import { DEAD_LETTER_MS_KEY, DEAD_LETTER_SEAT_BATTERY, DECLARED_DEAD_LETTER_MS, DECLARED_NEVER_STARTED_AFTER_MS, DISPATCHED_AT_KEY, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedAfterMs, neverStartedText, relayLimitMs } from './dead-letter.mjs';
-import { ANSWER_APP, ROUTE_ENV, SERVICE_EVENT_TYPE, SERVICE_LIMIT_MS, SERVICE_POLL_MS, STATUS_NAME, answerName, checkRunNamed, checkRunsPath, chooseRoute, statusId } from './service-route.mjs';
+import { ANSWER_APP, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, SERVICE_LIMIT_MS, SERVICE_POLL_MS, STATUS_NAME, answerName, checkRunNamed, checkRunsPath, chooseRoute, statusId } from './service-route.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -3347,7 +3347,7 @@ export async function selfTest() {
                 ...DEFAULT_STORE,
                 [ANSWERS]: (query, ms) => {
                   const name = query.get('check_name');
-                  const rows = name === STATUS_NAME ? [checkRun(name, 'completed', 'neutral', { external_id: statusId(true, T0 + ms) })] : runs(ms) ? [checkRun(name, ...runs(ms))] : [];
+                  const rows = name === STATUS_NAME ? [checkRun(name, 'completed', 'neutral', { external_id: statusId(SAYS.writing, T0 + ms) })] : runs(ms) ? [checkRun(name, ...runs(ms))] : [];
                   return { status: 200, json: { check_runs: rows } };
                 },
               },
