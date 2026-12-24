@@ -1073,6 +1073,11 @@ const fr = {
     readOnly: {
       short: "Lecture seule",
     },
+    synced: {
+      title: 'Synchronisé depuis un autre système',
+      body: 'Une synchronisation écrit ces enregistrements, ils sont donc en lecture seule ici. Modifiez-les dans le système source ; la prochaine synchronisation reprendra la modification.',
+      note: 'Synchronisé d’un autre système, lecture seule ici. À modifier là-bas',
+    },
     systemWritable: {
       short: "Intégré · modifiable",
       title: "Défini par la plateforme, modifiable par l'administrateur",
@@ -3657,7 +3662,7 @@ const fr = {
         submitting: "Mise à jour…",
         mismatch: "Les nouveaux mots de passe ne correspondent pas.",
         sameAsTemporary: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
-        wrongPassword: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+        wrongPassword: "Le mot de passe actuel est incorrect. Vérifiez-le et réessayez.",
         failed: "Impossible de changer le mot de passe.",
       },
       mfa: {
@@ -3821,6 +3826,13 @@ const fr = {
     docConflictTitle: 'Choisissez un package',
     docConflictDescription: 'Plusieurs packages installés fournissent un document nommé {{name}}. Ouvrez celui que vous voulez lire.',
     docConflictCandidates: 'Packages qui fournissent ce document',
+    docAccessDenied: 'Vous n’avez pas accès à cette documentation',
+    docNotFoundTitle: 'Documentation introuvable',
+    docNotFoundDescription: 'Aucun document nommé {{name}} n’est installé. Il appartient peut-être à un package qui n’est pas installé, ou il a été supprimé dans une version plus récente.',
+    bookNotFoundTitle: 'Manuel introuvable',
+    bookNotFoundDescription: 'Aucun manuel nommé {{name}} n’est installé.',
+    bookOrDocNotFoundDescription: 'Aucun manuel ni document nommé {{name}} n’est installé.',
+    bookEmpty: 'Ce manuel ne contient encore aucun document.',
     documentation: 'Documentation',
     uncategorized: 'Non classé',
     backToApp: 'Retour à {{app}}',

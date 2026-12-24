@@ -160,6 +160,8 @@ function declareCell(cell: DialectCell): void {
           primaryKey: false,
           isUnique: false,
           maxLength: facts[name].maxLength || undefined,
+          // `columnInfo()` does not answer a decimal's digits.
+          ...(name === 'price' ? { numericPrecision: 12, numericScale: 3 } : {}),
         })));
         expect(await (driver as any).introspectColumns(`${T}_absent`)).toEqual([]);
       });

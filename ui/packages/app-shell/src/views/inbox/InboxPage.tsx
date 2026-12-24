@@ -47,7 +47,7 @@ import { groupNotifications, type InboxNotification } from '../../layout/inboxGr
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
 import { ChangedFieldLine } from '../approval-decision/ChangedFields.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
-import { ActivityLineText } from '../../layout/activityLineText.js';
+import { ActivityChangeText, ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
 import {
@@ -494,7 +494,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         <>
           <InboxDetailHeader
             meta={<><ActivityObjectLabel objectName={a.objectName} /> · {a.user}</>}
-            title={<ActivityLineText item={a} />}
+            title={<ActivityChangeText item={a} />}
             onOpenFull={a.recordId ? () => leaveTo(`/apps/${host}/${a.objectName}/record/${encodeURIComponent(a.recordId!)}`) : undefined}
             onBack={back}
           />

@@ -53,6 +53,7 @@ import { HookSchema } from '@objectstack/spec/data';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { JobSchema } from '@objectstack/spec/system';
 import { ActionSchema } from '@objectstack/spec/ui';
+import { bodyChecksum } from './body-maps.js';
 import { detectFreeIdentifiers } from './detect-free-identifiers.js';
 import { sandboxRefusalReason, type SandboxRefusalId } from './extract-hook-body.js';
 import { metadataFileInfix } from './metadata-file-name.js';
@@ -95,10 +96,13 @@ export interface BundledHandler {
   readonly context: string;
   /** The definition with its `body`, as the bundled stack holds it. */
   readonly definition: Readonly<Record<string, unknown>>;
+  /** The sha256 of `body.source`, by which its map is found. */
+  readonly checksum: string;
   /**
    * The source map of `body.source` (version 3, as a JSON text): line 1 of the
    * map is line 1 of the source as stored, and `sources` are app-relative
-   * paths. It is not written anywhere yet; `body` never carries it.
+   * paths. `os build` writes it beside the artifact (`./body-maps.ts`);
+   * `body` never carries it.
    */
   readonly map: string;
 }
@@ -795,8 +799,8 @@ export async function bundleHandlers(
       const definition = copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]);
       replaced.set(item, definition);
       bundled.push({
-        slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), files, context: contextOf(slot, item, object),
-        definition, map,
+        slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source),
+        files, context: contextOf(slot, item, object), definition, map,
       });
       for (const remark of remarks) warnings.push({ slot, name, message: `${who}: ${remark}` });
     } catch (error) {
