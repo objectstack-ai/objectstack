@@ -351,12 +351,12 @@ export function ConversationsSidebar({
           </div>
         ) : null}
         <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute start-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={t('console.ai.searchChats')}
-            className="h-7 pl-7 text-xs"
+            className="h-7 ps-7 text-xs"
             data-testid="ai-conversations-search"
           />
         </div>

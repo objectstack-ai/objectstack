@@ -416,8 +416,8 @@ function TemporalPicker({
       <div className="relative">
         {/* Below `sm` the two buttons inside grow to the touch floor, so the
             text stops short of both (2 x 44 px plus the gap). */}
-        {textBox(cn(PHONE_TOUCH_HEIGHT, 'pr-24 sm:pr-16', domProps.className), true)}
-        <div className="absolute inset-y-0 right-1 flex items-center gap-0.5">
+        {textBox(cn(PHONE_TOUCH_HEIGHT, 'pe-24 sm:pe-16', domProps.className), true)}
+        <div className="absolute inset-y-0 end-1 flex items-center gap-0.5">
           {!disabled && (text || nativeValue) ? (
             <Button
               type="button"

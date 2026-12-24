@@ -100,7 +100,7 @@ import { rankRowActionDefs } from './rowActionArrangement';
 import { useStagedActionLayout } from './stagedActionLayout';
 import { resolveBulkActions, resolvePromotedBulkParams, selectionBarActions } from './resolveBulkActions';
 import { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
-import { partitionBulkRows } from './bulkEligibility';
+import { disabledReadsRecord, partitionBulkRows } from './bulkEligibility';
 import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
@@ -3135,7 +3135,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const dispatchBulkActionDef = (def: BulkActionDef, rows: any[]) => {
     void (async () => {
       const expanded = await resolveBulkRows(rows);
-      // [#3067] Re-apply `visible` to the EXPANDED set, not just the page
+      // [#3067] Re-apply `visible` (and the action's `disabled`) to the EXPANDED set, not just the page
       // selection the bar could see: "select all N matching" pulls in records
       // the button's own eligibility check never evaluated, and running the
       // action on those would defeat the gate the author wrote.
@@ -3163,6 +3163,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // them from the source action — leaving them on would make the runner
   // re-prompt (once per record on the per-record path). Kept in one place so
   // the two dispatchers cannot drift on what gets stripped.
+  // [objectstack#44500] A `disabled` that reads the record goes too: the run's
+  // rows are the ones it did not hold for (`partitionBulkRows`), and the runner
+  // would judge it against the page's record, or none. One that reads no record
+  // stays, and the runner answers it.
   const stripCollectedActionKeys = (source: Record<string, any>) => {
     const {
       params: _declaredParams,
@@ -3171,6 +3175,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       confirm: _confirm,
       ...rest
     } = source;
+    if (disabledReadsRecord(source)) delete rest.disabled;
     return rest;
   };
 

@@ -363,7 +363,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       event: {
         label: "事件",
-        help: "這次投遞由哪種記錄變更觸發。旁邊的「標籤」欄是接收系統看到的同一事件原值。流程發出的呼叫此處為空。",
+        help: "這次傳送由哪種記錄變更觸發。旁邊的「標籤」欄是接收系統看到的同一事件原值。流程發出的呼叫此處為空。",
         options: {
           "data.record.created": "記錄建立",
           "data.record.updated": "記錄更新",
@@ -401,7 +401,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       status: {
         label: "狀態",
-        help: "此次投遞的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
+        help: "此次傳送的目前狀態。「等待傳送」也包括失敗後等待重試；「已放棄」表示不會再嘗試，原因見錯誤訊息。",
         options: {
           pending: "等待傳送",
           in_flight: "傳送中",

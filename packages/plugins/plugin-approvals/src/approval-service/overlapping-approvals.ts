@@ -32,7 +32,7 @@
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
-import { sameHeldValue, storedHeldReadings, type HeldReadings } from './held-readings-store.js';
+import { sameHeldValue, storedHeldReadings, unrecordedReasonOf, type HeldReadings } from './held-readings-store.js';
 import type { ApprovalEngine } from './options.js';
 import { parseJson } from './parse-json.js';
 import { ABANDONED_KEY } from './status-mirror.js';
@@ -231,7 +231,7 @@ function changesOf(approval: Approval, readings: readonly Reading[], live: Value
   const first = storedHeldReadings(requests[0]);
   // A set that is `null` (no update of the record started the approval) or not
   // recorded holds no value, and a revision does not grow it (R3, R8).
-  if (!isValues(first?.prior_values)) return out;
+  if (!isValues(first?.prior_values) || requests.some((r) => unrecordedReasonOf(r) !== undefined)) return out;
   out.push({ at: openedAt, values: savedOver(first.prior_values, first) });
   for (const [i, r] of requests.entries()) {
     const held = storedHeldReadings(r);
