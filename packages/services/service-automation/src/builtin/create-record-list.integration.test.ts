@@ -452,6 +452,21 @@ describe('create_record over a list — values, names and refusals before any wr
     });
 });
 
+describe('create_record over a list — reading the result', () => {
+    it('a later step names each refused record by its position in the list', async () => {
+        const crm = await boot('sqlite', {
+            nodes: (list) => ({
+                nodes: [list, { id: 'read', type: 'assignment', label: 'Read', config: { assignments: { seen: cel('enrolled.refusals.map(r, people[r.index].name + ": " + r.message)') } } }],
+                edges: [{ id: 'e1', source: 'start', target: 'enroll' }, { id: 'e2', source: 'enroll', target: 'read' }, { id: 'e3', source: 'read', target: 'end' }],
+            }),
+        });
+        declareHook(crm.ql, 'beforeInsert', 'abort', async (ctx) => { if ((ctx.input.data ?? ctx.input).person === 'p001') throw refuse('no room'); });
+        const { output, error } = await crm.run(people(3));
+        expect(error).toBeUndefined();
+        expect(output.seen).toEqual(['p001: no room']);
+    });
+});
+
 describe('create_record over a list — where no group is possible', () => {
     it('goes one by one on a store without savepoints, and still answers each record', async () => {
         const counts = { insertMany: 0, insert: 0 };

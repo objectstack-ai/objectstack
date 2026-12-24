@@ -449,14 +449,6 @@ export const FLOW_NODE_EXPRESSION_PATHS: readonly FlowNodeExpressionPath[] = [
     label: 'map collection',
   },
   {
-    // The same slot on `create_record`: the list it creates one record per item
-    // of. Declared on the `create_record` descriptor's `collection`.
-    nodeType: 'create_record',
-    path: 'collection',
-    role: 'value',
-    label: 'create_record collection',
-  },
-  {
     // The `assignment` node's canonical config is the `assignments` map its
     // descriptor and the Studio keyValue editor declare — `{ <variable>:
     // <value> }`, keys authored by the flow author — so the slot is spelled
@@ -681,6 +673,14 @@ export const FLOW_NODE_EXPRESSION_PATHS: readonly FlowNodeExpressionPath[] = [
     path: 'input.*',
     role: 'value',
     label: 'connector_action input value',
+  },
+  {
+    // The `loop` and `map` slot on `create_record`: the list it creates one record per item
+    // of. Declared on the `create_record` descriptor's `collection`.
+    nodeType: 'create_record',
+    path: 'collection',
+    role: 'value',
+    label: 'create_record collection',
   },
 ];
 

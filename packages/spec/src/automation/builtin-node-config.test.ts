@@ -209,6 +209,38 @@ describe('CRUD config contracts — an unknown key is refused, not stripped', ()
   });
 });
 
+describe('CreateRecordConfigSchema — `collection` creates one record per item', () => {
+  const base = { objectName: 'crm_member', fields: { person: { dialect: 'cel', source: 'person.id' } } };
+  const issuesOf = (config: unknown) => {
+    const parsed = CreateRecordConfigSchema.safeParse(config);
+    return parsed.success ? [] : parsed.error.issues;
+  };
+
+  it('takes a CEL envelope or an inline list, with the item and index names', () => {
+    const list = { ...base, collection: { dialect: 'cel', source: 'people' }, iteratorVariable: 'person', indexVariable: 'i' };
+    expect(CreateRecordConfigSchema.parse(list)).toEqual(list);
+    expect(issuesOf({ ...base, collection: [{ id: 'a' }, 'b', 3] })).toEqual([]);
+    expect(issuesOf({ ...base, collection: [] })).toEqual([]);
+  });
+
+  it('adds no key to a config that creates one record', () => {
+    expect(CreateRecordConfigSchema.parse(base)).toEqual(base);
+  });
+
+  it('refuses a list slot that is neither, as `loop` and `map` do', () => {
+    for (const collection of ['people', '{{ people }}', '{people}', { rows: [] }, 5]) {
+      expect(issuesOf({ ...base, collection }).map((issue) => issue.path[0]), JSON.stringify(collection)).toContain('collection');
+    }
+  });
+
+  it('refuses an item or index name without a list, and says what to do', () => {
+    for (const key of ['iteratorVariable', 'indexVariable']) {
+      const issues = issuesOf({ ...base, [key]: 'person' });
+      expect(issues.map((issue) => issue.message).join('\n'), key).toContain('declares no `collection`, so nothing would be bound');
+    }
+  });
+});
+
 describe('ScreenConfigSchema / ScreenFieldConfigSchema — an unknown key is refused, not stripped', () => {
   it('accepts the flat and object-form shapes in full', () => {
     expect(ScreenConfigSchema.safeParse({
