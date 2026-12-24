@@ -6,7 +6,7 @@ import type { II18nService } from '@objectstack/spec/contracts';
 /**
  * ADR-0029 D8 — contribute this package's object translations to the i18n
  * service on `kernel:ready`: the i18n plugin may register after the caller, and
- * the objects may be registered as late as the caller's `start()`.
+ * the caller may register its objects as late as its `start()`, which makes this call.
  *
  * Loading the bundle twice is harmless: `loadTranslations` merges, so a second
  * load writes the same strings again. Best-effort: a kernel with no i18n

@@ -2506,7 +2506,6 @@ export class AutomationServicePlugin implements Plugin {
         } else {
             this.syncRunObjectRegistered = this.registerCredentialObject(ctx);
         }
-        contributeObjectTranslations(ctx);
 
         // Seed the platform's built-in node executors. A bare
         // `new AutomationServicePlugin()` is thus a self-contained automation
@@ -2576,6 +2575,8 @@ export class AutomationServicePlugin implements Plugin {
             );
             return;
         }
+        // Past the inert return: a process that arms nothing serves no console.
+        contributeObjectTranslations(ctx);
 
         // Upgrade to durable suspended-run persistence when an ObjectQL engine is
         // present (ADR-0019). The engine was constructed in init() before
