@@ -6,7 +6,6 @@ fix(plugin-sharing): a host that owns the HTTP socket can mount the sharing-rule
 
 Clause-②: yes (widening)
 Metadata-protocol: none
-Skills-docs: none — no published skill teaches host composition
 
 `GET /api/v1/sharing/shareable-objects` answers the objects a sharing rule can take effect on, for the console's sharing-rule object picker. `SharingServicePlugin` mounted it only on its own kernel's HTTP server, so a kernel without one (a hosted environment, whose host owns the socket) served it nowhere, and the picker fell back to listing every object.
 
