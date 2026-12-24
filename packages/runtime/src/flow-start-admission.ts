@@ -516,7 +516,7 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    {@link FlowDeclaredRecordRead.screenField}, because it holds only for a
  *    key the door states its caller answered with. An object form draws no
  *    `fields`, so it declares none. Like the input's own `objectName`, it
- *    holds even where a `loop` or `map` later binds the name: what answers
+ *    holds even where a `loop` or `map` later binds the name: what can answer
  *    the screen is the value the caller started the flow with, so it is read
  *    as every other screen answer is;
  *  - a `subflow` node with a literal `flowName` that hands the input on to a
@@ -609,8 +609,8 @@ async function declaredReadsOf(
         }
     }
     // Every declared input, before any is withdrawn below: a screen's `lookup`
-    // field of an input's name is answered by the caller's own value, which a
-    // later binding of that name does not change (ruling 8018850428).
+    // field of an input's name can be answered by the caller's own value, so a
+    // later binding of that name does not withdraw this read (ruling 8018850428).
     const declaredInputs: ReadonlySet<string> = new Set(inputs);
     const graphs = collectFlowGraphs(flow);
     // A `loop` or `map` node binds its item (and index) variable over the run's
