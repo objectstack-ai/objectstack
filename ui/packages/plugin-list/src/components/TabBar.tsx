@@ -161,7 +161,7 @@ export const TabBar: React.FC<TabBarProps> = ({
             aria-selected={isActive}
             onClick={() => handleTabClick(tab)}
           >
-            {TabIcon && <TabIcon className="h-3 w-3 mr-1.5" />}
+            {TabIcon && <TabIcon className="h-3 w-3 me-1.5" />}
             {tabLabel(tab)}
           </Button>
         );
@@ -241,7 +241,7 @@ export const TabBarSelect: React.FC<TabBarProps> = ({
                 className={cn('text-sm', isActive && 'font-medium bg-muted')}
                 data-testid={`view-tab-select-${tab.name}`}
               >
-                {TabIcon && <TabIcon className="h-3.5 w-3.5 mr-2 shrink-0" />}
+                {TabIcon && <TabIcon className="h-3.5 w-3.5 me-2 shrink-0" />}
                 <span className="truncate">{tabLabel(tab)}</span>
               </DropdownMenuItem>
             );

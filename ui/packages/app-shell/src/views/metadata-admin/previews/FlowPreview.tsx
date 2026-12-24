@@ -685,13 +685,13 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
             (debugTarget ? (
               createPortal(
                 <div className="flex min-h-0 w-full flex-1 flex-col bg-muted/20" data-testid="flow-debug-in-slot">
-                  <FlowSimulatorPanel nodes={nodes} edges={edges} variables={variables} locale={locale} onRunStateChange={setRunHL} />
+                  <FlowSimulatorPanel nodes={nodes} edges={edges} variables={variables} flowType={d.type} locale={locale} onRunStateChange={setRunHL} />
                 </div>,
                 debugTarget,
               )
             ) : (
               <div className="border-l bg-muted/20">
-                <FlowSimulatorPanel nodes={nodes} edges={edges} variables={variables} locale={locale} onRunStateChange={setRunHL} />
+                <FlowSimulatorPanel nodes={nodes} edges={edges} variables={variables} flowType={d.type} locale={locale} onRunStateChange={setRunHL} />
               </div>
             ))}
           {section === 'variables' && (
@@ -841,6 +841,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
                 nodes={nodes}
                 edges={edges}
                 variables={variables}
+                flowType={d.type}
                 locale={locale}
                 onRunStateChange={setRunHL}
               />

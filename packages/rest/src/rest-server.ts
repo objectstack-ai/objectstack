@@ -3228,6 +3228,18 @@ export class RestServer {
     }
 
     /**
+     * The package answer of a package route's request (`createPackageAnswer`,
+     * `./meta-item-read-gate.ts`), over the sources this server's `/meta` reads
+     * hand the same function: what this caller is served of a package, which is
+     * what the publish route compares a manifest saved back with.
+     */
+    async resolvePackageRouteAnswer(req: any): Promise<ReturnType<typeof metaReadGate.createPackageAnswer>> {
+        const environmentId = req?.params?.environmentId ?? undefined;
+        const p = await this.resolveProtocol(environmentId, req);
+        return metaReadGate.createPackageAnswer(this.metaItemReadGateSources(environmentId, req, p));
+    }
+
+    /**
      * [#7749] The acting identity recorded on a metadata WRITE — the single
      * producer for every `/meta` route that stamps an `actor` (save, delete,
      * publish, rollback, compound save, and — since #23068, which retired the

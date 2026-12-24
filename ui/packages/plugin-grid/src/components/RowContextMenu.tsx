@@ -104,7 +104,7 @@ export const RowContextMenuItems: React.FC<{
       {cell && (
         <>
           <DropdownMenuItem disabled={!cell.copy} onClick={() => cell.copy?.()} data-testid="row-context-cell-copy">
-            <Copy className="mr-2 h-4 w-4" />
+            <Copy className="me-2 h-4 w-4" />
             {t('table.copyCell')}
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -112,11 +112,11 @@ export const RowContextMenuItems: React.FC<{
             onClick={() => cell.paste?.()}
             data-testid="row-context-cell-paste"
           >
-            <ClipboardPaste className="mr-2 h-4 w-4" />
+            <ClipboardPaste className="me-2 h-4 w-4" />
             {t('table.pasteCell')}
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!cell.clear} onClick={() => cell.clear?.()} data-testid="row-context-cell-clear">
-            <Eraser className="mr-2 h-4 w-4" />
+            <Eraser className="me-2 h-4 w-4" />
             {t('table.clearCell')}
           </DropdownMenuItem>
         </>
@@ -132,21 +132,21 @@ export const RowContextMenuItems: React.FC<{
           }}
           data-testid="row-context-field-history"
         >
-          <History className="mr-2 h-4 w-4" />
+          <History className="me-2 h-4 w-4" />
           {t('detail.fieldHistory')}
         </DropdownMenuItem>
       )}
       {hasCellSection && hasRowSection && <DropdownMenuSeparator data-testid="row-context-cell-separator" />}
       {onOpen && (
         <DropdownMenuItem onClick={() => onOpen()} data-testid="row-context-open">
-          <PanelRightOpen className="mr-2 h-4 w-4" />
+          <PanelRightOpen className="me-2 h-4 w-4" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
       {newTabHref && (
         <DropdownMenuItem asChild data-testid="row-context-open-new-tab">
           <a href={newTabHref} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="mr-2 h-4 w-4" />
+            <ExternalLink className="me-2 h-4 w-4" />
             {t('detail.openInNewTab')}
           </a>
         </DropdownMenuItem>
@@ -182,9 +182,9 @@ export const SelectionActionMenuEntries: React.FC<{
             className={entry.destructive ? 'text-destructive focus:text-destructive' : undefined}
           >
             {entry.def.icon ? (
-              <LazyIcon name={toKebabIconName(entry.def.icon)} className="mr-2 h-4 w-4" />
+              <LazyIcon name={toKebabIconName(entry.def.icon)} className="me-2 h-4 w-4" />
             ) : entry.destructive ? (
-              <Trash2 className="mr-2 h-4 w-4" />
+              <Trash2 className="me-2 h-4 w-4" />
             ) : null}
             {entry.def.label ?? formatActionLabel(entry.def.name)}
           </DropdownMenuItem>
@@ -194,7 +194,7 @@ export const SelectionActionMenuEntries: React.FC<{
             data-testid={`row-context-bulk-${entry.legacy.name}`}
             className={entry.destructive ? 'text-destructive focus:text-destructive' : undefined}
           >
-            {entry.destructive && <Trash2 className="mr-2 h-4 w-4" />}
+            {entry.destructive && <Trash2 className="me-2 h-4 w-4" />}
             {entry.legacy.label}
           </DropdownMenuItem>
         )}
@@ -256,7 +256,7 @@ export const SelectionContextMenuItems: React.FC<{
       />
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => onClearSelection?.()} data-testid="row-context-clear-selection">
-        <X className="mr-2 h-4 w-4" />
+        <X className="me-2 h-4 w-4" />
         {t('grid.bulkClear', { defaultValue: 'Clear' })}
       </DropdownMenuItem>
     </>

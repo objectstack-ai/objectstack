@@ -230,7 +230,7 @@ export function AuditPanel({
           </Empty>
         ) : (
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-muted/40 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+            <thead className="sticky top-0 bg-muted/40 text-left rtl:text-right text-[10px] uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-2 py-1.5 font-medium">
                   {t('engine.edit.auditColTime', locale)}
