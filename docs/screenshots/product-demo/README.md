@@ -1,7 +1,7 @@
 # Product overview films
 
 One command records a film (3840 x 2160) from the really running product. There are two in English, one of them
-also in Chinese, and a set of four shorts in Chinese:
+also in Chinese, and a set of eight shorts in Chinese:
 
 ```bash
 # HotCRM, about 70 seconds, to /tmp/film/hotcrm-overview-en.mp4
@@ -13,12 +13,15 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out
 # The same film in Chinese, about 110 seconds, to /tmp/film/platform-overview-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film platform --lang zh --voice <recordings> --out /tmp/film
 
-# Four Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
+# Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
 
-The shorts are `access` (who sees what), `lead-form` (a public form becomes a lead), `discount` (a discount that
-needs approval) and `add-field` (a field added in Studio). They share one boot, on Chinese sample data.
+The shorts are `access` (who sees what), `dashboard` (the figures on the home page), `views` (one set of deals as a
+board, a table and a calendar), `recycle-bin` (a deleted lead taken back), `excel-import` (a sheet of leads imported,
+corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a discount that needs approval) and
+`add-field` (a field added in Studio). They share one boot, on Chinese sample data. `excel-import` uploads
+`trade-show-leads.xlsx`, whose fourth line lacks its company on purpose.
 
 The films are not committed.
 
@@ -74,7 +77,7 @@ To check single frames without encoding a film, run a recording once with `--kee
 
 ## The Chinese voice
 
-`narrate-qwen.py` speaks the lines of a storyboard with Qwen3-TTS, on a CPU, in about five minutes and 5 GB of memory. The
+`narrate-qwen.py` speaks the lines of a storyboard with Qwen3-TTS, on a CPU, in about ten minutes and 5 GB of memory. The
 recorder does not call it: it needs Python 3.12, its own packages, a 4.5 GB model and access to huggingface.co.
 
 ```bash
