@@ -20,8 +20,9 @@ An action is identified by the object it is on and its name, and an action on no
 - The MCP tool `run_action` with no `objectName`. FROM running the package's action TO a refusal that lists the objects. Pass `objectName` (`global` for an action on no object).
 - `GET /api/v1/meta/action/<name>` with no package. FROM the package's action, or `404` while it is disabled, TO the environment's. To read the package's, name the package: `?package=<package id>`.
 
-**On the same object, or both on no object**, the package's action is the one that is served and runs, and the stored one is not. This holds for an action the package ships inside its object's `actions` too. An install did this in part, and a restart gave the call back to the stored action on a self-hosted server. A restart now gives what the install gives. What narrows:
+**On the same object, or both on no object**, the package's action is the one that is served and runs, and the stored one is not. This holds for an action the package ships inside its object's `actions` too. An install did this in part, and a restart gave the call back to the stored action on a self-hosted server. A restart now gives what the install gives. Every door judges the declaration of the action whose body runs. What narrows:
 
+- A call to the package's action, at any door. FROM the answer the stored action's declaration gave, where that one was read, TO the answer the package's own gives. Meet what the package's action declares.
 - `POST /api/v1/actions/<object>/<name>` after a restart or a metadata re-read. FROM the stored action, where that one ran, TO the package's.
 - The same request, and `run_action`, while the package is disabled. FROM the stored action, or the disabled package's, TO `404`. Enable the package, or uninstall it: the stored action then works again.
 - `POST /api/v1/actions/_env/<object>/<name>`, which asks for the environment's own action. FROM `200` TO `404`, because none is served there. Use `/api/v1/actions/<object>/<name>`.
