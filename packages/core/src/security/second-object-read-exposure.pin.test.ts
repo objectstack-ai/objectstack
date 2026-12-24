@@ -347,6 +347,12 @@ const CALLERS: Record<string, Classification> = {
       'built metadata artifact offline, only to score whether the reference resolves to an object the build carries; ' +
       'it reads no record and serves nothing of the target to any caller',
   },
+  'packages/cli/src/utils/app-object-types.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`os generate types` writes each reference field of the app as the name of the object it points at, from the ' +
+      "app's own config, into a declaration file; it opens no database and reads no record",
+  },
   'packages/qa/scenarios/src/score/scenario-tags.ts': {
     kind: 'not-a-served-read',
     reason:
@@ -421,6 +427,14 @@ const CALLERS: Record<string, Classification> = {
   'packages/metadata-protocol/src/seed-loader.ts': {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
+  },
+  // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
+  'packages/objectql/src/package-upgrade-seed-keys.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "resolves the references a package's seed rows are keyed on, by the seed loader's own rule and under the " +
+      "upgrade preview's system identity, only to match a seed row to its record; the preview answers counts of " +
+      'rows, never a field of the target',
   },
   // [#33795] The batch scope's rule-read test (ruling 6928862195 B).
   'packages/objectql/src/summary-rule-reads.ts': {

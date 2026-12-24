@@ -1705,6 +1705,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': 'This node sends email: the address in this field must belong to a user, or the run fails. To mail the address itself, use the Email field type.',
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
+  'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
+  'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': 'This package',
   'engine.inspector.objectPicker.groupOther': 'Other objects',
@@ -2101,7 +2104,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.createForm.page.name.label': 'Name',
   'engine.createForm.page.name.help': 'Page key (snake_case).',
   'engine.createForm.page.type.label': 'Page type',
-  'engine.createForm.page.type.help': 'List / Interface page = a data view (Airtable-style: columns, filters, visualizations). Record page renders one object record.',
+  'engine.createForm.page.type.help': 'List / Interface page = a data view (columns, filters, visualizations). Record page renders one object record.',
   'engine.createForm.page.object.label': 'Object',
   'engine.createForm.page.object.help': 'The object this page reads from — the data source for a list page, or the record object for a record page.',
   'engine.createForm.page.kind.label': 'Kind',
@@ -2613,6 +2616,15 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.source': 'Generated source',
   'engine.externalDatasource.import.importing': 'Importing…',
   'engine.externalDatasource.import.writable': 'Allow writes to this object (read-only otherwise)',
+  'engine.externalDatasource.scope.title': 'Whose data is this?',
+  'engine.externalDatasource.scope.intro':
+    "This deployment keeps each organization's data apart. Say who may see these rows; the import cannot go on without it.",
+  'engine.externalDatasource.scope.shared': 'Shared: every organization sees all rows',
+  'engine.externalDatasource.scope.sharedOwnColumn':
+    'These tables have their own organization column: {tables}. Shared lets every organization see all their rows.',
+  'engine.externalDatasource.scope.byColumn': 'Separate: each row belongs to one organization',
+  'engine.externalDatasource.scope.columnLabel': 'Column that holds the organization ID',
+  'engine.externalDatasource.scope.columnEveryTable': 'Every selected table must have this column.',
   'engine.studio.data.tab.more': 'More',
   'engine.studio.data.nameLabel': 'Object name',
   'engine.studio.data.idLabel': 'Identifier',
@@ -3994,6 +4006,8 @@ const STUDIO_EN: Record<string, string> = {
     "Since the 9.0 single-form cutover a report renders its dataset's measures (values) grouped by dimensions (rows). Choose a Dataset in the right panel to start designing.",
   'engine.pagePreview.interfaceFailed':
     "The interface page references a source object/view that isn't available.",
+  'engine.pagePreview.noSource': 'No data source yet',
+  'engine.pagePreview.noSourceHint': 'Choose an object under “Source” in the page properties, and its list of records shows here.',
   'engine.pagePreview.schemaFailed':
     "The Page schema is incomplete or references a component that hasn't been registered yet.",
   'engine.pagePreview.previewRecord': 'Preview record',
@@ -4188,7 +4202,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.held.pairActionRename': 'the action {name} keeps the name it was created with',
   'engine.studio.held.line': 'Not saved yet: {clause}. Your changes are kept here and saved once it is filled in.',
   'engine.studio.held.publish': 'Not published: {clause}, so that change is not saved yet. Finish it, then publish.',
-  'engine.studio.held.inputHint': 'Required. Changes are saved once this has a value.',
+  'engine.studio.held.inputHint': 'Required. Nothing is saved until this has a value.',
   'engine.studio.unpublishedDraft': 'Unpublished draft',
   // objectui#12725 — the item header's draft line: this item has a pending
   // draft, and {count} is the package's pending count (the Changes badge's).
@@ -4327,6 +4341,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
   'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateJobsOff': 'These background jobs run by themselves, so they were saved switched off in the copy: {jobs}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
@@ -4626,7 +4641,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.interfaces.newDataset.object': 'Object',
   'engine.studio.interfaces.newDataset.needsObject': 'Choose the object this dataset reads.',
   'engine.studio.interfaces.newDataset.groupBy': 'Group by',
-  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields.',
+  'engine.studio.interfaces.newDataset.groupByHint': 'A chart draws one bar or slice for each value of these fields. A date is grouped by month.',
   'engine.studio.interfaces.newDataset.totals': 'Totals',
   'engine.studio.interfaces.newDataset.totalsHint':
     'Each number field picked here is summed. Every dataset also counts its records.',
@@ -4833,7 +4848,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.continue': 'Continue',
   // objectstack#38149 — a create in an app that no package can take, said
   // instead of saving it outside every package.
-  'engine.packageAsk.systemApp.view': 'A shared view can’t be saved in a system app: it ships with the platform and has no package for your changes. Save it to My views instead, or add the view in one of your business apps.',
   'engine.packageAsk.systemApp.report': 'A report can’t be saved in a system app: it ships with the platform and has no package for your changes. Create the report in one of your business apps instead.',
   'engine.packageAsk.callerRefused': 'This can’t be saved in the app’s package for you: {reason}',
   // objectstack#38150 — the move door's console half: the "Loose" list's selection, the confirm step, the Packages page banner.
@@ -5287,8 +5301,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.bookPreview.treeFailed': 'Could not load the documents: {message}',
   'engine.bookPreview.unpublished': 'Not published yet. The documents are listed after you publish.',
   'engine.bookPreview.noDocuments': 'No published document is in this group.',
-  'engine.bookPreview.noPackageDocuments': 'No published document of this package is in this group.',
-  'engine.bookPreview.otherPackage': 'This group takes documents from the package {package}. They are not listed here.',
   'engine.bookPreview.tree': 'Resolved tree',
   'engine.bookPreview.audience.public': 'Public',
   'engine.bookPreview.audience.permissionSet': 'Permission set: {name}',
@@ -5894,7 +5906,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.descriptionNoTarget': 'Pick existing records and this agent runs once on each, writing its answer to the record. Up to {max} at a time.',
   'engine.agentBatch.pick': 'Pick records',
   'engine.agentBatch.pickTitle': 'Pick {object} records to run on',
-  'engine.agentBatch.nameShared': 'another package also has an agent named “{name}”, and a batch cannot tell the two apart yet',
   'engine.agentBatch.blocked': 'Records cannot be picked now: {reason}.',
   'engine.agentBatch.tooMany': 'You picked {count} records. One batch takes at most {max}: open the list again and clear some.',
   'engine.agentBatch.unreadable': 'The batches could not be read. {message}',
@@ -5940,6 +5951,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.refusal.noWriteBack': 'the published version does not say where to write its answer',
   'engine.agentBatch.refusal.objectMismatch': 'the published version now writes to another object; reload the page and pick again',
   'engine.agentBatch.refusal.batchRunning': 'another batch of this agent is still running',
+  'engine.agentBatch.refusal.otherPackageRunning': 'the agent named “{name}” in another package is running a batch, and the two take turns. Try again when it has finished',
   'engine.agentBatch.reason.agentChanged': 'the agent changed after the batch started',
   'engine.agentBatch.reason.expired': 'the batch ran out of time',
   'engine.agentBatch.status.running': 'Running',

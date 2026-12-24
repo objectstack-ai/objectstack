@@ -38,14 +38,14 @@ they reference record fields through the `record.` scope:
 ```
 
 This is the trap behind the recurring "the button never shows / the rule never
-fires" bugs (#2183/#2185). `os validate` parses every predicate and checks that
+fires" bugs. `os validate` parses every predicate and checks that
 each `record.<field>` exists on the target object, so the bare ref fails the
 gate with a located, did-you-mean message instead of shipping.
 
 ### 2. Dangling widget bindings
 
 A dashboard widget points at a `dataset` and reads `dimensions`/`values` from it.
-If a name doesn't resolve, the chart renders **empty** — no error (ADR-0021).
+If a name doesn't resolve, the chart renders **empty** — no error.
 `os validate` resolves every binding against the declared datasets and fails on a
 dangling one.
 
@@ -59,6 +59,20 @@ dashboard, widget, filter, field, and object. Opt a widget out with
 `filterBindings: { <name>: false }`, or re-target the filter to one of that
 object's own fields.
 
+A filter field that exists but is a **`formula`** is refused too, in the places
+listed below. A formula is computed on read and has no stored column,
+so the query answers `400 INVALID_FIELD` and the report or widget shows the error
+instead of numbers. Each place has its own id: a dataset's own `filter` and a
+measure's `filter` (`dataset-filter-field-virtual`), a widget's own `filter`
+(`widget-filter-field-virtual`), a dashboard-level filter's effective field
+(`dashboard-filter-field-virtual`), and a report's or joined block's
+`runtimeFilter` (`report-filter-field-virtual`). Filter on the stored fields the
+formula reads, or on a stored field written when its sources change. A bare key
+names the object's own field first, so when a formula and a dimension share a
+name, write the dimension's path as the key (`batch.expires_on`). A formula on an
+object of another package that this stack does not carry is not judged, and
+neither is the report that a page metric tile opens (`drillDown.report`).
+
 The keys of `filterBindings` are checked too. Each must name a filter the
 dashboard declares (a `globalFilters[]` entry's `name`, or its `field` when it
 has none, and `dateRange` only when the dashboard declares one). A key naming
@@ -66,11 +80,11 @@ anything else is never read at runtime, so a misspelled opt-out leaves the
 widget filtered after all; `os validate` refuses it as
 `dashboard-filter-binding-unknown`, listing the declared filters.
 
-This is no longer only a CLI verdict. Since #7529 the same rule also runs at the
+This is no longer only a CLI verdict. The same rule also runs at the
 **runtime publish door** for `dashboard` writes, so a board published from
 Studio, `PUT /api/v1/meta/*` or an MCP/AI author is refused there too — the same
 located `422 invalid_metadata` envelope, naming the dashboard, the widget and the
-key path. All six of the rule's error-tier findings gate that door as one "this
+key path. All of the rule's error-tier findings gate that door as one "this
 board cannot render" class, the filter-field arm above included, while its
 warnings still ride the advisory channel and never block. So an author working
 entirely in Studio, who never runs `os validate`, no longer ships a silently
@@ -83,11 +97,11 @@ lands on the draft→active promotion, per
 A dashboard `header.actions[]` button names a target: a `script` action, a
 `modal` page, or a `url` route. Nothing in the schema checks that the target
 exists, so a button can ship pointing at something defined nowhere — it renders
-and then **silently does nothing** when clicked. This is ADR-0049's
+and then **silently does nothing** when clicked. This is the
 "declared ≠ enforced" gate applied to *references*.
 
 This check covers the dashboard **header** only. It used to check a
-`widgets[].actionUrl` too — until #5010 measured that no renderer has ever drawn a
+`widgets[].actionUrl` too — until it was measured that no renderer has ever drawn a
 per-widget action button, which made the strictest arm of the rule fail builds
 over a control that could not render. The three widget keys
 (`actionUrl`/`actionType`/`actionIcon`) were retired in 17.0.0 rather than the
@@ -265,7 +279,7 @@ A `kind:'react'` page has grades of its own: see §10.
 
 ### 6. Chart axes naming raw fields instead of dataset measures
 
-Post-[ADR-0021](/docs/data-modeling/analytics) a chart's result rows are keyed by
+With [datasets](/docs/data-modeling/analytics), a chart's result rows are keyed by
 the **dataset measure name**, not the underlying column — so an axis pointing at
 the raw field renders with an empty series. Dashboard widgets were already
 checked; report charts, list-view charts, and dataset-bound page chart components
@@ -444,8 +458,8 @@ another package defines.
 
 ### 9. Authoring keys the schema never declared
 
-Most metadata schemas are deliberately not strict — only the types the
-ADR-0049 tier programme has hardened (`flow`, `permission`, `position`, `tool`,
+Most metadata schemas are deliberately not strict — only the types that have been
+hardened (`flow`, `permission`, `position`, `tool`,
 `app`, …) reject unknown keys. On every other type a key the schema does not
 declare **parses clean and is dropped** on the way to storage. Nothing fails;
 the setting simply is not there.
@@ -502,7 +516,7 @@ stack.storage: 'storage' is not a declared stack key, so its value is dropped at
 ```
 
 This is **advisory** — the stack still loads. Strict rejection is where these
-schemas are headed (ADR-0049 enforce-or-remove), but these are the protocol's
+schemas are headed, but these are the protocol's
 most-authored surfaces, so the tightening is scheduled on what this check finds
 rather than assumed. `defineStack` reports the same findings at config-load
 time, so an author sees them without running the CLI at all.
@@ -581,7 +595,7 @@ author-time rules, from one table — `AUTHORING_RULES` in
 
 There is a fourth door, and it is not a command. Every metadata **write** —
 Studio's designer, `PUT /api/v1/meta/*`, an MCP/AI author — lands in
-`saveMetaItem`, and since #4463 a write going **`state: 'active'`** runs that
+`saveMetaItem`, and a write going **`state: 'active'`** runs that
 same table before it persists. So does the draft→active promotion
 (`publishMetaItem`), because otherwise saving `?mode=draft` and then publishing
 would be the bypass. Draft saves themselves are deliberately never gated: a
@@ -601,81 +615,81 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | | `os validate` | `os build` | `os lint` | runtime publish |
 |---|---|---|---|---|
 | Protocol schema (Zod) | ✓ | ✓ | — | ✓ |
-| CEL / predicate validation (ADR-0032) | ✓ | ✓ | ✓ | ✓ᶠᵃᶜʰᵒˣᵒᵛᵖ |
-| List-view navigation modes (ADR-0053) | ✓ | ✓ | ✓ | — |
-| Zod-valid but functionally inert declarations — a `summary` with no operations (ADR-0078), a managed object advertising an API method its affordances refuse (#7521) | ✓ | ✓ | ✓ | ✓ᵒ |
-| Retired object title template — an object that declares `titleFormat`, retired by ADR-0079 for `nameField` (`title-format-retired`, #29007) | ✓ | ✓ | ✓ | ✓ᵒ |
+| CEL / predicate validation | ✓ | ✓ | ✓ | ✓ᶠᵃᶜʰᵒˣᵒᵛᵖ |
+| List-view navigation modes | ✓ | ✓ | ✓ | — |
+| Zod-valid but functionally inert declarations — a `summary` with no operations, a managed object advertising an API method its affordances refuse | ✓ | ✓ | ✓ | ✓ᵒ |
+| Retired object title template — an object that declares `titleFormat`, retired for `nameField` (`title-format-retired`) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Roll-ups — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`); a summary whose child object holds no `lookup` / `master_detail` field naming the parent, or whose `summaryOperations.relationshipField` names no field of the child (`rollup/child-without-parent-reference`) | ✓ | ✓ | ✓ | ✓ᵒ |
 | View container shape | ✓ | ✓ | ✓ | — |
-| Widget-binding integrity (ADR-0021) — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`, #35143): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
-| Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field (#16354) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
+| Widget-binding integrity — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
+| Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field | ✓ | ✓ | ✓ | ✓ᵈᵗ |
 | Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object or object extension save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused at that item's save and publish, a package's "Publish all" included (see §6) | ✓ | ✓ | ✓ | ✓ᵈᵗᵒᵒˣ |
-| Dashboard action/route references (ADR-0049) | ✓ | ✓ | ✓ | — |
-| Filter placeholder resolvability (#3574) | ✓ | ✓ | ✓ | — |
-| Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position (#8793) | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |
-| Empty filter combinators — `$and: []`, `$or: []`, `$not: {}` (#5330) | ✓ | ✓ | ✓ | ✓ᶠʳ |
-| Object & action name references (#3583) — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`, #35143); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal (#34864); and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`, #41401), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
-| Reference integrity — flow node writes, template paths, read-only writes (#3583); at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone (#9313); a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets) (#38623), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too (#38649) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
-| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`, #35143), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`, #38433), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`, #35143); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only (#9313, #15495, #30095) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
-| Page-component field bindings — §5 (`page-field-unknown`, #3583, #44030); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
-| React page block field bindings — §10 (#4340) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Chart bindings outside dashboards (#3583) | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
-| Navigation vs. granted access (ADR-0090 D6) | ✓ | ✓ | ✓ | ✓ᶠ |
-| App shell, advisory — an app with no navigation entry, which opens on the "no access" empty state (`app-navigation-empty`, #35143) | ✓ | ✓ | ✓ | ✓ᵃ |
-| App shell reach, advisory — an object no navigation entry, navigated page or parent's `relatedLists` shows (`object-unreachable-from-navigation`) and an object navigation opens as a list with no `listViews` entry or bound view (`object-without-view`, #35143); they read every app, view and object of the stack, which no per-write snapshot carries | ✓ | ✓ | ✓ | — |
-| SDUI scoped styling (ADR-0065) | ✓ | ✓ | ✓ | — |
-| SDUI component props — every `ComponentPropsMap` verdict: an undeclared prop, a value its props schema rejects, a missing `dataSource.object` binding, and a retired prop (`retiredKey()`) refused with its prescription (#23026, #23147; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
-| Page component types inside a spec-reserved namespace — a type the platform does not declare, e.g. `global:serch` (`component-type-unknown`, ADR-0078; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
-| A page component type without a namespace that is one slip from a component the console has, e.g. `object-metirc` for `object-metric` (warning, same rule). A name that resembles none is a custom component and gets no message (#43572) | ✓ | ✓ | ✓ | ✓ᵖ |
-| Print page blocks — a page that declares `print` holds only printable component types (`print-page-block-unprintable`, #22158) | ✓ | ✓ | ✓ | ✓ᵖ |
-| Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds (#28663, #28725) | ✓ | ✓ | ✓ | ✓ᵖ |
-| JSX / React page source parses (ADR-0080/0081) | ✓ | ✓ | ✓ | — |
-| Script action bodies compile in the runtime's wrapper — an L2 action's `body.source` that does not compile as the body of `(async (input, ctx) => { … })`, most often `const input = …` redeclaring a parameter; an object write runs it over its inline `actions[]`, so an object write cannot republish a refused body (`action-body-does-not-compile`, #34884) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
-| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`, #35143) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
-| Seed record keys — a seed record key, or a seed `columns` key, that names no field of the dataset's object, no system column injected on it and none of `id` / `created_at` / `updated_at`; the engine's insert door refuses such a record and the seed load loads the rest (`seed-record-unknown-field`, #35143) | ✓ | ✓ | ✓ | ✓ˢ |
-| Seed record keys repeated — two seed records that write one row over each other on every load, in `upsert` or `update` datasets (`ignore`, the default mode, never writes a matched row and is not judged). In one dataset: a record whose `externalId` value (`name` when it names none) repeats an earlier record's; the seed load keeps the first. In two datasets of one object: two records with one key that set a column both name to different values. Each package is judged by its own run; two packages of a composed stack are judged once, over the whole stack in load order (a package after those it depends on, then `packages[]` order), and the error names both packages. The seed load refuses the later record too: between two packages, the value of the package earlier in the environment's load order stays. A masked column (`secret`, `password`) is judged only between two packages: both setting it on one key is refused without comparing the values, and the error names the column, never a value. The runtime door sees one seed item, so a clash with another dataset is left to the load (`seed-record-key-repeated`, #41938, #41986, #42086) | ✓ | ✓ | ✓ | ✓ˢ |
-| Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`) or `ctx.activity.append(…)` (`activity.append`), each refused by the sandbox at every call (`action-body-capability-undeclared`, #37815) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
-| Hook and job bodies compile in the runtime's wrapper — an L2 hook or job `body.source` that does not compile as the body of `(async (ctx) => { … })`, most often `const ctx = …` redeclaring the parameter or one name declared twice; no door publishes a job, so the publish column is the `hook` write alone (`hook-body-does-not-compile`, `job-body-does-not-compile`, #34987) | ✓ | ✓ | ✓ | ✓ʰ |
-| Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`, #37815) | ✓ | ✓ | ✓ | ✓ʰ |
-| Bodies hand `update` its fields first — an L2 action or hook body whose `ctx.api.object(…).update(…)` carries fields in its second argument, `update(id, { stage })`, which the engine reads as options, so the call writes nothing; `update({ id, stage }, { note })`, which writes when `note` is null, is not reported; a path such as `ctx.recordId` is taken for a record id at its last name, and what it holds is not checked; the right forms are `update({ id, stage })` and `updateById(id, { stage })` (`body-update-fields-as-options`, #43027) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
-| Bodies give `delete` its options — an L2 action or hook body whose `ctx.api.object(…).delete(…)` can never delete, because its argument names no record: `delete(id)`, `delete(id, { … })`, `delete({ id })`, `delete([a, b])`, `delete()`, a key that is not an option and is never null, or a `where` with no `id` and no `multi: true`; a name or path spelled like a record id is taken for one unless the body puts something else there, and a path that ends in `id` or `_id` always is; the right forms are `delete({ where: { id } })` and, for a list, `delete({ where: { id: { $in: ids } }, multi: true })` (`body-delete-options-invalid`, #43117) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
-| Bodies write with a method a script can run — an L2 action or hook body that calls `upsert`, `updateMany`, `deleteMany` or `deleteById` on `ctx.api.object(…)`, each of which throws at every call and does nothing; the right forms are `update({ … }, { where, multi: true })`, `delete({ where, multi: true })`, `delete({ where: { id } })`, and for `upsert` a `findOne`, then `update` or `insert`, with the field you match on declared `unique: true` (`body-unrunnable-write`, #43406) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
-| Approval-node approvers (ADR-0090 D3) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Security posture (ADR-0090 — e.g. every custom object declares `sharingModel`) | ✓ | ✓ | ✓ | ✓ˢᵖᵉᵇᵒ |
-| Security vocabulary freeze (ADR-0090 D3 — the reserved word, replaced by `permission_set` / `position` / `business_unit`) | ✓ | ✓ | ✓ | ✓ᵒᵖᵉᵇᵖᵒᵃᵒˣ |
-| Organization-axis red lines (ADR-0105 D6) | ✓ | ✓ | ✓ | — |
-| Declared enforcement that cannot run, **declared on the object being written** — a validation rule's regex / JSON Schema (#4762) and its `format` names (#5178), and (#33217) those of a rule an object extension adds | ✓ | ✓ | ✓ | ✓ᵒᵒˣ |
-| Declared enforcement that cannot run, **declared on another collection** — sharing-rule conditions (#4698) | ✓ | ✓ | ✓ | — |
-| Row-level-security predicates (#4983) — a permission set's policies, an object's `defaultRowScope`, a membership key's `filter` and a field permission entry's `when` (#25866); at the save door also a membership key nothing owns (#25234) | ✓ | ✓ | ✓ | ✓ᵖᵉᵒ |
-| Membership key declarations — `userField` / `valueField` columns, one key on one object, a key the registered resolver also owns (save door only) (#25234) | ✓ | ✓ | ✓ | ✓ᵒ |
-| Advisory: retired permission residue — the `allowRestore` / `allowPurge` default the parse strips in silence (`permission-retired-lifecycle-residue`, #17425) | ✓ | ✓ | ✓ | ✓ᵖᵉ |
+| Dashboard action/route references | ✓ | ✓ | ✓ | — |
+| Filter placeholder resolvability | ✓ | ✓ | ✓ | — |
+| Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |
+| Empty filter combinators — `$and: []`, `$or: []`, `$not: {}` | ✓ | ✓ | ✓ | ✓ᶠʳ |
+| Object & action name references — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal; and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
+| Reference integrity — flow node writes, template paths, read-only writes; at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone; a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
+| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
+| Page-component field bindings — §5 (`page-field-unknown`); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
+| React page block field bindings — §10 | ✓ | ✓ | ✓ | ✓ᶠ |
+| Chart bindings outside dashboards | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
+| Navigation vs. granted access | ✓ | ✓ | ✓ | ✓ᶠ |
+| App shell, advisory — an app with no navigation entry, which opens on the "no access" empty state (`app-navigation-empty`) | ✓ | ✓ | ✓ | ✓ᵃ |
+| App shell reach, advisory — an object no navigation entry, navigated page or parent's `relatedLists` shows (`object-unreachable-from-navigation`) and an object navigation opens as a list with no `listViews` entry or bound view (`object-without-view`); they read every app, view and object of the stack, which no per-write snapshot carries | ✓ | ✓ | ✓ | — |
+| SDUI scoped styling | ✓ | ✓ | ✓ | — |
+| SDUI component props — every `ComponentPropsMap` verdict: an undeclared prop, a value its props schema rejects, a missing `dataSource.object` binding, and a retired prop (`retiredKey()`) refused with its prescription | ✓ | ✓ | ✓ | ✓ᵖ |
+| Page component types inside a spec-reserved namespace — a type the platform does not declare, e.g. `global:serch` (`component-type-unknown`) | ✓ | ✓ | ✓ | ✓ᵖ |
+| A page component type without a namespace that is one slip from a component the console has, e.g. `object-metirc` for `object-metric` (warning, same rule). A name that resembles none is a custom component and gets no message | ✓ | ✓ | ✓ | ✓ᵖ |
+| Print page blocks — a page that declares `print` holds only printable component types (`print-page-block-unprintable`) | ✓ | ✓ | ✓ | ✓ᵖ |
+| Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds | ✓ | ✓ | ✓ | ✓ᵖ |
+| JSX / React page source parses | ✓ | ✓ | ✓ | — |
+| Script action bodies compile in the runtime's wrapper — an L2 action's `body.source` that does not compile as the body of `(async (input, ctx) => { … })`, most often `const input = …` redeclaring a parameter; an object write runs it over its inline `actions[]`, so an object write cannot republish a refused body (`action-body-does-not-compile`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Seed record keys — a seed record key, or a seed `columns` key, that names no field of the dataset's object, no system column injected on it and none of `id` / `created_at` / `updated_at`; the engine's insert door refuses such a record and the seed load loads the rest (`seed-record-unknown-field`) | ✓ | ✓ | ✓ | ✓ˢ |
+| Seed record keys repeated — two seed records that write one row over each other on every load, in `upsert` or `update` datasets (`ignore`, the default mode, never writes a matched row and is not judged). In one dataset: a record whose `externalId` value (`name` when it names none) repeats an earlier record's; the seed load keeps the first. In two datasets of one object: two records with one key that set a column both name to different values. Each package is judged by its own run; two packages of a composed stack are judged once, over the whole stack in load order (a package after those it depends on, then `packages[]` order), and the error names both packages. The seed load refuses the later record too: between two packages, the value of the package earlier in the environment's load order stays. A masked column (`secret`, `password`) is judged only between two packages: both setting it on one key is refused without comparing the values, and the error names the column, never a value. The runtime door sees one seed item, so a clash with another dataset is left to the load (`seed-record-key-repeated`) | ✓ | ✓ | ✓ | ✓ˢ |
+| Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`) or `ctx.activity.append(…)` (`activity.append`), each refused by the sandbox at every call (`action-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Hook and job bodies compile in the runtime's wrapper — an L2 hook or job `body.source` that does not compile as the body of `(async (ctx) => { … })`, most often `const ctx = …` redeclaring the parameter or one name declared twice; no door publishes a job, so the publish column is the `hook` write alone (`hook-body-does-not-compile`, `job-body-does-not-compile`) | ✓ | ✓ | ✓ | ✓ʰ |
+| Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`) | ✓ | ✓ | ✓ | ✓ʰ |
+| Bodies hand `update` its fields first — an L2 action or hook body whose `ctx.api.object(…).update(…)` carries fields in its second argument, `update(id, { stage })`, which the engine reads as options, so the call writes nothing; `update({ id, stage }, { note })`, which writes when `note` is null, is not reported; a path such as `ctx.recordId` is taken for a record id at its last name, and what it holds is not checked; the right forms are `update({ id, stage })` and `updateById(id, { stage })` (`body-update-fields-as-options`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
+| Bodies give `delete` its options — an L2 action or hook body whose `ctx.api.object(…).delete(…)` can never delete, because its argument names no record: `delete(id)`, `delete(id, { … })`, `delete({ id })`, `delete([a, b])`, `delete()`, a key that is not an option and is never null, or a `where` with no `id` and no `multi: true`; a name or path spelled like a record id is taken for one unless the body puts something else there, and a path that ends in `id` or `_id` always is; the right forms are `delete({ where: { id } })` and, for a list, `delete({ where: { id: { $in: ids } }, multi: true })` (`body-delete-options-invalid`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
+| Bodies write with a method a script can run — an L2 action or hook body that calls `upsert`, `updateMany`, `deleteMany` or `deleteById` on `ctx.api.object(…)`, each of which throws at every call and does nothing; the right forms are `update({ … }, { where, multi: true })`, `delete({ where, multi: true })`, `delete({ where: { id } })`, and for `upsert` a `findOne`, then `update` or `insert`, with the field you match on declared `unique: true` (`body-unrunnable-write`) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
+| Approval-node approvers | ✓ | ✓ | ✓ | ✓ᶠ |
+| Security posture (e.g. every custom object declares `sharingModel`) | ✓ | ✓ | ✓ | ✓ˢᵖᵉᵇᵒ |
+| Security vocabulary freeze (the reserved word, replaced by `permission_set` / `position` / `business_unit`) | ✓ | ✓ | ✓ | ✓ᵒᵖᵉᵇᵖᵒᵃᵒˣ |
+| Organization-axis red lines | ✓ | ✓ | ✓ | — |
+| Declared enforcement that cannot run, **declared on the object being written** — a validation rule's regex / JSON Schema and its `format` names, and those of a rule an object extension adds | ✓ | ✓ | ✓ | ✓ᵒᵒˣ |
+| Declared enforcement that cannot run, **declared on another collection** — sharing-rule conditions | ✓ | ✓ | ✓ | — |
+| Row-level-security predicates — a permission set's policies, an object's `defaultRowScope`, a membership key's `filter` and a field permission entry's `when`; at the save door also a membership key nothing owns | ✓ | ✓ | ✓ | ✓ᵖᵉᵒ |
+| Membership key declarations — `userField` / `valueField` columns, one key on one object, a key the registered resolver also owns (save door only) | ✓ | ✓ | ✓ | ✓ᵒ |
+| Advisory: retired permission residue — the `allowRestore` / `allowPurge` default the parse strips in silence (`permission-retired-lifecycle-residue`) | ✓ | ✓ | ✓ | ✓ᵖᵉ |
 | Advisory: a roll-up a permission set reads over child data it cannot read — the child object, the aggregated child field or a field the roll-up's `filter` tests unreadable to the set, through its grants, its field entries or a `requiredPermissions` capability it lacks (`security-rollup-source-unreadable`, a warning), or child rows a row-level policy narrows (`security-rollup-source-row-scoped`, a note); a roll-up aggregates the whole child collection and follows only the parent field's own permissions. A set whose entry for the summary column carries `rollupSourceUnreadableReason` gets that warning as a note quoting the reason. At the publish door it runs on `permission` writes only, so a set's save and its draft verdict carry it; an `object` save does not | ✓ | ✓ | ✓ | ✓ᵖᵉ |
-| Platform-schedule `create_record` organization (#6285) | — | — | — | ✓ᶠ |
-| Public-form anonymous intake on this deployment's tenancy posture — advisory only (#21476) | — | — | — | ✓ᵛ |
-| Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field (#25650) | ✓ | ✓ | ✓ | ✓ᵛ |
-| Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`, #39852, #40816) | ✓ | ✓ | ✓ | ✓ᵛ |
-| Form thank-you panel fields — a `thank-you` panel may name only a field the engine generates on insert, on a `views[]` form or a page `object-form` (`thank-you-record-field`, #28005) | ✓ | ✓ | ✓ | ✓ᵛᵖ |
+| Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
+| Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
+| Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |
+| Form required fields in a user-gated section — an object-required field with no default inside a form section whose `visibleWhen` reads the acting user (`current_user`, `user`, `ctx`, `os`), or behind its own `{ field, visibleWhen }` member entry whose predicate does; a placement behind such an entry does not count as an ungated one (`form-required-in-gated-section`) | ✓ | ✓ | ✓ | ✓ᵛ |
+| Form thank-you panel fields — a `thank-you` panel may name only a field the engine generates on insert, on a `views[]` form or a page `object-form` (`thank-you-record-field`) | ✓ | ✓ | ✓ | ✓ᵛᵖ |
 | Autonumber `{field}` interpolation | ✓ | ✓ | ✓ | ✓ᵒ |
-| Email template HTML hole placements — a hole in a placement the mail renderer's encoding does not suit (#25189) | ✓ | ✓ | ✓ | ✓ᵉ |
-| Email template hole grammar — one whitelisted formatter per hole, a `currency` argument that is an ISO 4217 code or a declared `@path` (`email-template-hole-grammar`, #26799) | ✓ | ✓ | ✓ | ✓ᵉ |
-| View references — form targets, view-key collisions (#2554) | ✓ | ✓ | ✓ | — |
-| Flow authoring anti-patterns (#1874) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Flow trigger readiness — a flow that looks armed and never launches (#5762) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Flow `api` trigger signing — a start node with no signing secret, or a `config.signature` the spec refuses; a withheld secret that is stored reads as present at the save door (`flow-api-trigger-secret-missing`, `flow-api-trigger-signature-unusable`, #20611, #30009) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Flow region shape — a `loop`, `parallel` or `try_catch` region the automation engine refuses to register (`flow-region-shape-invalid`, ADR-0031, #29233) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Flow after-save callouts — a flow that runs after a record change retries an inline `http` node (one without `durable: true`) or a `connector_action`, through a `try_catch` retry or the flow's `errorHandling` retry; the automation engine refuses the same flow at registration (`flow-after-save-inline-retry`, #32161) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Advisory: credential literals in a flow — an `http` node's headers or url query, a node's `connectorConfig.input` (`flow-credential-literal`, #20698) | ✓ | ✓ | ✓ | ✓ᶠ |
-| Advisory: credential literals in a connector — its header and environment maps, and a stdio MCP credential route (`connector-credential-literal`, #29424) | ✓ | ✓ | ✓ | ✓ᶜ |
-| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, bare identifiers, binding-root layer; schema path refs on `views[]` only (ADR-0089 D3b, #7010; page components at the save door #24491); an app navigation entry's `visible` at the save door (#28663) | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
-| Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`, ADR-0046 §6.7) | ✓ | ✓ | ✓ | ✓ᵇ |
-| Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`, ADR-0046 §6.7) | ✓ | ✓ | ✓ | ✓ᵇ |
-| Advisory: record titles, semantic field pointers (ADR-0085), action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |
+| Email template HTML hole placements — a hole in a placement the mail renderer's encoding does not suit | ✓ | ✓ | ✓ | ✓ᵉ |
+| Email template hole grammar — one whitelisted formatter per hole, a `currency` argument that is an ISO 4217 code or a declared `@path` (`email-template-hole-grammar`) | ✓ | ✓ | ✓ | ✓ᵉ |
+| View references — form targets, view-key collisions | ✓ | ✓ | ✓ | — |
+| Flow authoring anti-patterns | ✓ | ✓ | ✓ | ✓ᶠ |
+| Flow trigger readiness — a flow that looks armed and never launches | ✓ | ✓ | ✓ | ✓ᶠ |
+| Flow `api` trigger signing — a start node with no signing secret, or a `config.signature` the spec refuses; a withheld secret that is stored reads as present at the save door (`flow-api-trigger-secret-missing`, `flow-api-trigger-signature-unusable`) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Flow region shape — a `loop`, `parallel` or `try_catch` region the automation engine refuses to register (`flow-region-shape-invalid`) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Flow after-save callouts — a flow that runs after a record change retries an inline `http` node (one without `durable: true`) or a `connector_action`, through a `try_catch` retry or the flow's `errorHandling` retry; the automation engine refuses the same flow at registration (`flow-after-save-inline-retry`) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Advisory: credential literals in a flow — an `http` node's headers or url query, a node's `connectorConfig.input` (`flow-credential-literal`) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Advisory: credential literals in a connector — its header and environment maps, and a stdio MCP credential route (`connector-credential-literal`) | ✓ | ✓ | ✓ | ✓ᶜ |
+| `views[]` and page-component conditional-visibility predicates — CEL syntax, parse budget, bare identifiers, binding-root layer; schema path refs on `views[]` only (page components at the save door); an app navigation entry's `visible` at the save door | ✓ | ✓ | ✓ | ✓ᵛᵖᵃ |
+| Gated book claims — a book whose `audience` is `{ permissionSet }` or `{ systemPermission }` claiming docs by `include: '*'`, which also takes every doc bound to no package away from readers outside the audience (`book-gated-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
+| Public book claims — a book whose `audience` is `'public'` claiming docs by `include: '*'`: a public book claims its pages by name (`book-public-catch-all-include`) | ✓ | ✓ | ✓ | ✓ᵇ |
+| Advisory: record titles, semantic field pointers, action placement, seed replay/state safety, capability references | ✓ | ✓ | ✓ | — |
 | Advisory: form-section layout | ✓ | ✓ | ✓ | ✓ᵛ |
 | Advisory: liveness | ✓ | ✓ | ✓ | ✓ᵉᵐᵈˢ |
-| Package docs — flatness, prefixes, links (ADR-0046) | ✓ | ✓ | ✓ | — |
-| Undeclared authoring keys — every metadata collection (#3786) and the stack's own top-level keys (#4167) | ✓ | ✓ | — | — |
-| Collection item owner stamps — an item whose body `_packageId` names a package other than the one that ships it: the stack's `manifest.id` (none without a `manifest`); in a `packages[]` artifact each body's own `id`, and `manifest.id` for a top-level item no body declares, except seed `data`, `datasets` and `jobs`, which the boot never files from the top level. The boot and the install refuse the same stamp when they register the item (ADR-0010, ADR-0130 D4) | ✓ | ✓ | — | — |
-| Declared-unique scope — a bare `unique: true` index, a field-level and index-level double declaration, legacy organization composites (ADR-0120 D5) | ✓ | ✓ | ✓ | — |
+| Package docs — flatness, prefixes, links | ✓ | ✓ | ✓ | — |
+| Undeclared authoring keys — every metadata collection and the stack's own top-level keys | ✓ | ✓ | — | — |
+| Collection item owner stamps — an item whose body `_packageId` names a package other than the one that ships it: the stack's `manifest.id` (none without a `manifest`); in a `packages[]` artifact each body's own `id`, and `manifest.id` for a top-level item no body declares, except seed `data`, `datasets` and `jobs`, which the boot never files from the top level. The boot and the install refuse the same stamp when they register the item | ✓ | ✓ | — | — |
+| Declared-unique scope — a bare `unique: true` index, a field-level and index-level double declaration, legacy organization composites | ✓ | ✓ | ✓ | — |
 | Naming, labels, the rest of the data-model best-practice sweep, i18n coverage | — | — | ✓ | — |
 | Emits `dist/objectstack.json` | — | ✓ | — | — |
 
@@ -693,26 +707,18 @@ A row whose rules are members of the reference-integrity suite reads the
 members' own `runtimeTypes` in `packages/lint/src/reference-integrity-suite.ts`,
 and a member that declares none runs on `flow` writes only (the suite's frozen
 default), so its cell reads `✓ᶠ`. A cell lists one superscript per declared type, in the order the rule declares them, and that
-rule's own `runtimeTypes` in `AUTHORING_RULES` is the authority — the set has
-grown a type at a time (#4463 shipped P1 as `flow` and four rule families, #7220
-moved the whole `views[]` visibility-predicate family across in one edit, #7529
-put widget-binding integrity on `dashboard`, #8307 → #8310 walked the ADR-0090
-security-posture block across `seed`, then `permission` and `book`, then
-`object`, #4716 crossed the five remaining **gating** object rules —
-functional completeness, managed API methods, autonumber formats, and both
-validation-rule enforceability checks — onto `object`, #19370 took the
-vocabulary freeze across all five of its own write types at once, and #25189
-put the email template hole placement rule on `email_template`), so read the
+rule's own `runtimeTypes` in `AUTHORING_RULES` is the authority — the set
+grows a type at a time, so read the
 rule rather than assuming a save of some other type reaches storage unjudged.
 
-That last move is also why the vocabulary freeze is a row of its own. It was
+The vocabulary freeze is a row of its own for the same reason. It was
 split out of the security-posture rule on the day the rest of that block
 crossed, because at that moment the door built no snapshot for two of the
 collections it judges — `positions` and `apps`: one rule id has to sit on ONE
 side of the wall, so it stayed behind whole rather than crossing for some of
 the collections it judges and not others.
 
-**It crossed in #19370, also whole**, and the split is what made that possible
+**It has since crossed, also whole**, and the split is what made that possible
 one half at a time. `position` and `app` are runtime-creatable — Studio's app
 designer is a shipped tenant capability — so the two types were mapped at the
 door rather than withdrawn from authors, and the rule now declares the write
@@ -722,7 +728,7 @@ label, a permission-set name or label, a book's, a **position's**, or an
 **app's**. The CLI verdict is unchanged: both security entries have run on all
 three commands since the split.
 
-**What an object extension writes is judged the same way (#31998).** An
+**What an object extension writes is judged the same way.** An
 `objectExtensions` entry's fields land in the object it extends, so the rule
 judges each field it adds by name and label, the entry's own `label`, and each
 `fieldPatches` relabel, with the messages the object's own declarations get and
@@ -731,54 +737,54 @@ located at the entry (`objectExtensions[0].fields.FIELD.name`). The
 `/api/v1/meta`) runs the same rule. A field an extension adds to a `sys_*`
 object is judged too: the system-object exemption covers the platform's own
 declarations, not words an app adds. The same door runs the build's
-field-formula pass on each computed field the written entry adds (#33072),
+field-formula pass on each computed field the written entry adds,
 against the target as served without the package's own stored extension, which
 the write replaces, and refuses with the build's rule id (`expression-invalid`).
-Each validation rule the entry adds is judged the same way (#33154), by the
+Each validation rule the entry adds is judged the same way, by the
 object's own rule pass, at the door and in `os build` alike: the registry merges
 an extension's `validations` onto the target, so every save of the target runs
 them (`object 'TARGET' · objectExtensions[0] · validation 'RULE'`). A one-hop
 read through a lookup the entry adds (`record.manager__c.LEAF`) is judged as
-one through a lookup the target declares (#33216), and a `format` rule's regex
+one through a lookup the target declares, and a `format` rule's regex
 and a `json_schema` rule's schema and format names are checked as on the
-object's own rules (#33217), with the same rule ids, at the door and in
+object's own rules, with the same rule ids, at the door and in
 `os build` alike. A formula the entry adds that reads its own value, itself or
-through another formula, is refused as one the object declares is (#33153):
+through another formula, is refused as one the object declares is:
 the cycle is found on the target as served, each member the entry adds is
 located at the entry (`object 'TARGET' · objectExtensions[0] · field 'FIELD'
 expression`), and in `os build` a member the target declares keeps its
 location at the object. The door folds the written entry among the other
 packages' published extensions of the target by priority, as `os build` folds
-every package's entry (#33494), so both judge the same definition of each
+every package's entry, so both judge the same definition of each
 field: the written entry's where its priority decides the field (a name the
 target already serves included), another package's where that one outranks it.
 On a declared object neither judges a field two packages add at the priority
 that decides it. A field the entry adds under a label the target already shows,
 the platform's `owner_id` included, or under the label of another field of the
-same entry, is refused as `field-label-duplicate` (#33644), and so is a
+same entry, is refused as `field-label-duplicate`, and so is a
 `fieldPatches` entry that relabels one of the target's fields into a label the
-target already shows (#44107). The labels compared are the ones the target
+target already shows. The labels compared are the ones the target
 serves once the patches are applied, so a field added under a label whose holder
 the same entry patches away is accepted. Both are judged on the target as it will be served after the write, so only a
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
 
 **Declared enforcement that cannot run** is two rows for the mirror-image
-reason, and #4716 is where it split. That heading covers four rule ids, and
+reason. That heading covers four rule ids, and
 the split is drawn by **which collection carries the declaration each one
 reads** — not by what the rules have in common, which is everything.
-`validateRuleCompilability` (#4762) and `validateRuleSchemaFormats` (#5178)
+`validateRuleCompilability` and `validateRuleSchemaFormats`
 read `validationRules[]` on the object being written, so an `object` write
-already carries every declaration they judge and they crossed with the rest of
-#4716. `validateSharingRuleEnforceability` (#4698) reads `sharingRules[]` and
-`validateRlsPredicateEnforceability` (#4983) reads `permissions[]`, so neither
+already carries every declaration they judge and they crossed with the other gating
+object rules. `validateSharingRuleEnforceability` reads `sharingRules[]` and
+`validateRlsPredicateEnforceability` reads `permissions[]`, so neither
 is answered by an `object` write at all — and each is held by something
 different: the door does not accept `sharing_rule` as a type yet, whereas
-`permissions` has been in the snapshot since #8309 and only the declaration is
+`permissions` is in the snapshot and only the declaration is
 missing. The freeze kept one id whole by staying behind and then crossing whole;
 here four ids stopped agreeing, and one row cannot say two things. The RLS
-rule has since crossed on its own: to `permission` writes in #20158, and to
-`object` writes in #25234, where it judges an object's `defaultRowScope` and
+rule has since crossed on its own: to `permission` writes, and to
+`object` writes, where it judges an object's `defaultRowScope` and
 its membership keys' `filter`s and refuses an object write that breaks a stored
 policy, so it now has a row of its own. **When the next crossing lands on
 a shared row, check the rule ids before the cell: if they disagree, split the
@@ -787,9 +793,9 @@ row by the collection each id reads, and neither `✓` nor `—` has to lie.**
 The `—` cells above are `—` for more than one reason, and only the first two
 are about the rule being unable to run there: some rules read a stack-wide
 collection a one-item write does not carry (pages, dashboards, navigation —
-the snapshot has carried `permissions` and `books` since #8309 and `datasets`
-since #7529, so those three are no longer in this class, and `positions` /
-`apps` left it by the other route in #19370: the only rule that reads them
+the snapshot now carries `permissions`, `books` and `datasets`,
+so those three are no longer in this class, and `positions` /
+`apps` left it by the other route: the only rule that reads them
 resolves nothing across collections, so mapping the two write types was enough
 and the snapshot did not have to grow);
 some parse authored source through `typescript`, which the kernel boot path
@@ -797,9 +803,9 @@ must never load; some are snapshot-safe and simply have not been rolled out to
 a type yet (a sharing rule or an RLS predicate crosses on a `runtimeTypes`
 edit, not on new wiring); some judge an object declaration at **advisory**
 tier, where what holds them back is advisory VOLUME rather than anything they
-are unable to do — #4716 crossed the gating object rules and left these six
+are unable to do — the gating object rules crossed and these six stayed,
 measured at ~8 findings per object write on unswept metadata, which Studio's
-designer has rendered on every field edit since #4717, so crossing one is a UX
+designer renders on every field edit, so crossing one is a UX
 decision with its own card and explicitly *not* a bare `runtimeTypes` edit;
 and the capability-reference rule would *graduate* from advisory to gating at
 that door, since the live registry decides what the CLI has to hedge — a
@@ -847,9 +853,9 @@ column narrows is which *types* it judges, never which *verdict* it reaches,
 except where a row says so (the page-component row does, for `count.field`). The
 deliberate exceptions are the two rows whose inputs are facts about the
 **deployment**, and a build machine's environment is a false signal for those —
-so `os build` must not judge them at all. The platform-schedule row (#6285) is
+so `os build` must not judge them at all. The platform-schedule row is
 runtime-only by ruling: its inputs are the organization this write lands in and
-whether this deployment walls organizations. The public-form intake row (#21476)
+whether this deployment walls organizations. The public-form intake row
 reads the tenancy posture **in force**: on a walled posture, an open public form
 whose object is walled by an organization column cannot take an anonymous
 submission, so the anonymous form endpoints do not offer it, and a save or
@@ -874,7 +880,7 @@ in prose — so the input claim is stated
 here.
 
 The declared-unique row is the one that looks like that rubric and is not. Its
-ADR-0120 D5 rules register for `os validate` and `os build` only, because
+rules register for `os validate` and `os build` only, because
 `os lint` reaches them through its own data-model sweep and a second
 registration would print every finding twice — coverage recorded, not coverage
 missing, which is what each of those entries says for itself.
@@ -890,7 +896,7 @@ not. There is no third option, so a rule cannot end up at that door, or off it,
 by nobody's decision.
 
 The enforcement exists because the contract drifted four separate times, and the
-last audit (#4409) found 23 of 26 rules running on some strict subset of the
+last audit found 23 of 26 rules running on some strict subset of the
 three — nine of them able to fail a build. The worst direction was the least
 obvious: **`os build` was the weakest of the three gates**, so it emitted an
 artifact for stacks the other two refuse. A flow whose expression approver did
@@ -908,11 +914,11 @@ matrix answers the first question only.
 **The three CLI commands run the whole table twice on every run.**
 
 1. **The union fold.** One stack, every package's collections seen together.
-   Under the ADR-0130 D4 artifact shape a project's definitions may live entirely
+   A project's definitions may live entirely
    in `packages[]` with nothing at the top level, so the fold fills only the
    collections the top level does not carry, and returns a stack that already
    carries them unchanged. This is the only pass that can see a finding which
-   **spans** packages. Until it was wired at all three doors (#17069, #17528),
+   **spans** packages. Until it was wired at all three doors,
    such a project was judged as if it declared nothing — `os validate` and
    `os lint` exited 0 on a stack `os build` refused.
 2. **The per-package walk.** The same table again, once per entry of `packages[]`:
@@ -927,7 +933,7 @@ matrix answers the first question only.
    declares in `dependencies` (transitively), the closure the publish gate
    judges the same flow against, so a flow on a declared dependency's object is
    clean and one on an undeclared sibling's object still warns
-   `flow-trigger-unknown-object` (#34616). It is de-duplicated against the union run, so what it reports is the
+   `flow-trigger-unknown-object`. It is de-duplicated against the union run, so what it reports is the
    set of per-package findings no union finding already carried under the same
    rule, `where`, message and non-top-level position — the leading
    `collection[N]` index is neutralised, because a package body re-bases its
@@ -943,12 +949,12 @@ The second pass is not the first one in a stricter mood — it is a different
 question. A rule asking *"does this stack's app navigation point at an object
 this stack defines?"* is satisfied by the union for a package that carries
 neither half; per package it is not. Because the artifact registers **per
-package** (ADR-0130 D4/D5), the per-package answer is the one the runtime will
+package**, the per-package answer is the one the runtime will
 live with.
 
 **That pass reached the three doors one at a time, and every gap was false-clean
-in the author's favour.** `os build` has run it since #16611, `os validate` since
-#18677 and `os lint` since #18778; until each of those landed, the door in
+in the author's favour.** `os build`, `os validate` and `os lint` each gained it in a different release;
+until then, the door in
 question ran the union fold and stopped. Symbol presence is not coverage here:
 `os lint` imported the per-package seams for two cards before it ran this pass,
 because it walks `packages[]` for a duplicate-name advisory of its own — and that
@@ -959,28 +965,28 @@ third thing again.** A runtime write is one *item*, not a stack, so the publish
 gate builds a per-write snapshot — the written item plus the live registry's
 objects as resolution context — and runs the table twice over it: once on the
 context alone, once with the item grafted in, attributing to the write only the
-findings the item **added** (#4463). Its package dimension narrows that context to
+findings the item **added**. Its package dimension narrows that context to
 the written item's **package closure** — the written package, its declared
 dependencies, and unconditionally both platform/system objects and rows carrying
-no package provenance (#9612); a provenance it cannot read narrows nothing at all.
+no package provenance; a provenance it cannot read narrows nothing at all.
 A dashboard or report write also keeps the base object of each dataset it binds
 (a widget's `dataset`; a report's `dataset` and each joined block's), because the
 datasets are never narrowed and the dataset query resolves a filter against that
 object whichever package ships it: a filter key that neither the object nor the
 dataset's dimensions name is refused there just as it is on a dataset inside the
-closure (#30005). No other write type keeps it, so a flow or a list view never
+closure. No other write type keeps it, so a flow or a list view never
 reaches an outside object through a dataset.
 That changes what a rule can **resolve**, never which rules run, and nothing at
 this door walks `packages[]`. Two rules are told the closure is in force. A flow
 whose trigger object is outside it is refused with `flow-trigger-unknown-object`
-instead of advised (#24669), as is a flow with a start input declared a record of
-an object outside it, with `flow-input-unknown-object` (#29442), and a list
+instead of advised, as is a flow with a start input declared a record of
+an object outside it, with `flow-input-unknown-object`, and a list
 view bound to an object outside it is refused with
 `list-view-object-outside-closure` instead of having its field references
-skipped (#24563). With no closure in force — a write that names no package —
+skipped. With no closure in force — a write that names no package —
 the context is the whole collection the deployment serves, so the same rule
 refuses a list view bound to an object that exists nowhere in it with
-`list-view-object-unknown` (#24668); the three CLI doors keep skipping such a
+`list-view-object-unknown`; the three CLI doors keep skipping such a
 binding, because there it may be a dependency package's object. So "runs per
 package" names one thing at the three
 CLI doors and another one here, and the `runtime publish` column says neither.

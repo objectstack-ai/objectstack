@@ -9,7 +9,6 @@
 // Enterprise-level DataTable Component (Airtable-like)
 import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
-import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
@@ -23,7 +22,7 @@ import { ActiveListRow, listRecordIdOf } from '../../custom/record-list-face';
 import { describeIgnoredBind, describeNonArrayData, describeUnsavableEditable } from './dataTableBindDiagnostic';
 import { CellOverlay } from './dataTableCellOverlay';
 import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize } from './dataTableCellOverlayDom';
-import { ComponentRegistry, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
+import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
 import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
@@ -204,8 +203,8 @@ function isSameCellScalar(a: unknown, b: unknown): boolean {
  * `@object-ui/plugin-form` says of its own rule: "unchanged" about a changed
  * pair drops the user's edit, "changed" about an equal pair costs one redundant
  * write. So nothing else is equal — in particular a select's stored code is
- * never compared with an option LABEL: the table holds no options, and the
- * option widgets hand back `option.value`, the code the row stores.
+ * never compared with an option LABEL: the option widgets hand back
+ * `option.value`, the code the row stores.
  */
 function isUnchangedCellValue(staged: unknown, loaded: unknown): boolean {
   if (isEmptyValue(staged) && isEmptyValue(loaded)) return true;
@@ -1398,6 +1397,28 @@ function sameDrawnSizes(a: DrawnColumnSizes, b: DrawnColumnSizes): boolean {
  * @returns {JSX.Element} Rendered data table component
  */
 /**
+ * The hint under the mouse is the text the cell SHOWS, so that a cut-off text
+ * can be read in full; a cell that shows no text has none (objectstack#44685).
+ * It is read off the drawn cell when the mouse enters: a column's `cell` may
+ * draw anything, and the stored value is a code the reader has never seen
+ * (`own_use` under "Own Use", `H87` under "piece"). `innerText`, for it keeps
+ * two badges apart; a DOM without layout has `textContent` only. A `title` that
+ * a cell renderer sets on its own element stands: the browser shows the innermost.
+ */
+function showCellHint(event: React.MouseEvent<HTMLElement>): void {
+  const cell = event.currentTarget;
+  const drawsEmpty = cell.querySelector('[data-slot="empty-value"]') !== null;
+  const text = drawsEmpty ? '' : (cell.innerText ?? cell.textContent ?? '').trim();
+  if (text === '') cell.removeAttribute('title');
+  else cell.title = text;
+}
+
+/** The node is reused for another row or column: it keeps no hint once the mouse is gone. */
+function clearCellHint(event: React.MouseEvent<HTMLElement>): void {
+  event.currentTarget.removeAttribute('title');
+}
+
+/**
  * objectstack#35684 — why a selected cell opens no editor, drawn on the cell
  * when an edit is asked of it. It takes no focus (typing carries on in the
  * cell) and closes on the next key, press or selection.
@@ -2462,8 +2483,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (isMaskedColumnKey(rawColumns, sortColumn)) return filteredData;
 
     const keyed = filteredData.map((row) => ({ row, key: getSortValue(sortRowOf(row)[sortColumn]) }));
+    // objectstack#43735 — a column that lists its options sorts in their order,
+    // as the server sorts it, not in the order of the stored codes.
+    const ranks = optionRanksOf(rawColumns.find((col) => col?.accessorKey === sortColumn)?.options);
     // Array#sort is stable, so rows with equal keys keep their incoming order.
     keyed.sort((a, b) => {
+      if (ranks) return compareByOptionOrder(a.key, b.key, ranks, sortDirection);
       const comparison = compareSortValues(a.key, b.key);
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -4572,7 +4597,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           role={keyboardNavigation ? 'grid' : undefined}
         >
           {caption && <TableCaption>{caption}</TableCaption>}
-          <TableHeader className="sticky top-0 bg-background z-10">
+          {/* The header's layer: above the pinned body cells (z-10), which come
+              later in the document and would win a tie, and below a page's own
+              sticky bars (z-20) and the cell under an open layer
+              (CELL_OVERLAY_HOST_CLASS). The z-20 of the header's pinned cells
+              counts only inside this row. */}
+          <TableHeader className="sticky top-0 bg-background z-15">
             <TableRow ref={headerRowRef}>
               {selectable && (
                 <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky start-0 z-20")}>
@@ -5673,16 +5703,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                       ? 'w-full whitespace-normal break-words'
                                       : 'truncate w-full'
                                 }
-                                // No tooltip on a MASKED column (objectui#10583):
-                                // the title carried the raw value, so a hover
-                                // showed what the cell's mask hides. None on a
-                                // FOREIGN-KEY column either (objectui#13377): its
-                                // raw value is the referenced record's id, which
-                                // the drawn name (or "Restricted record") withholds.
-                                // None on a PLACEHOLDER email either (ruling
-                                // 7828495574): the cell draws it as empty, and
-                                // a hover must not show what the cell withholds.
-                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' && !isPlaceholderEmail(cellValue) ? String(cellValue) : undefined}
+                                // No hint on a MASKED column (objectui#10583) or a
+                                // FOREIGN-KEY one (objectui#13377), nor on a fit
+                                // cell, whose content is buttons.
+                                onMouseEnter={!isFit && !col.masked && !col.foreignKey ? showCellHint : undefined}
+                                onMouseLeave={clearCellHint}
                                 // The cell half of the drawn-size read the
                                 // auto width is estimated from (objectui#11682).
                                 data-auto-width-key={autoWidthKey(col)}

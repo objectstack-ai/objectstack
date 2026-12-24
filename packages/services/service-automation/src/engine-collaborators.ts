@@ -16,10 +16,12 @@
  * (`FlowEvaluation`, ./engine-evaluation.ts) is the one writer: the engine's
  * setters delegate to it.
  *
- * [#38708] It also carries the one piece of per-engine state two modules
- * share by the same reference: {@link EngineCollaborators.advancingRuns}, which
- * the suspension module's resume fills and the run module reads and clears
- * (#40798: shared with other processes through the cluster KV when attached).
+ * [#38708] It also carries the per-engine state two modules share by the same
+ * reference: {@link EngineCollaborators.advancingRuns}, which the suspension
+ * module's resume fills and the run module reads and clears (#40798: shared
+ * with other processes through the cluster KV when attached), and
+ * {@link EngineCollaborators.firstRuns}, which the run module fills and the
+ * suspension module's up-bubble waits on.
  *
  * The module imports nothing from `engine.ts`. `index.ts` re-exports nothing
  * from this module.
@@ -31,11 +33,13 @@ import type {
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
     FlowTenantCurrencyResolver,
+    FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
 import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
+import { ResumeGate } from './late-branch-watch.js';
 import type { AutomationEngineOptions } from './engine-run-log.js';
 import { resolveMaxRecordChangeChainDepth } from './record-change-chain.js';
 
@@ -55,6 +59,8 @@ export class EngineCollaborators {
     /** Bridge to the host's localization read so a run carries its organization's
      *  default currency, if wired. See {@link FlowTenantCurrencyResolver}. */
     tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
+    /** Bridge to the data engine's reading of a run's time zone, if wired. See {@link FlowTimezoneResolver}. */
+    timezoneResolver: FlowTimezoneResolver | null = null;
     /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
     organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
     /** [#22450] The lazy `i18n` service reader — see `AutomationEngine#setI18nServiceSource`. */
@@ -79,6 +85,15 @@ export class EngineCollaborators {
      * alone and nothing is written for it.
      */
     readonly advancingRuns: AdvancingRuns;
+
+    /**
+     * The runs this process has started and that have not stored their first
+     * pause or ended yet. A run they called can end before that pause is
+     * stored, and its result then waits here for it
+     * (`SubflowBubbleModule#bubbleToParent`). A gate of its own, not the resume
+     * gate: a resume of a run in its first run is answered as before.
+     */
+    readonly firstRuns: ResumeGate = new ResumeGate();
 
     /** The longest record-change chain a run may be part of; see {@link AutomationEngineOptions.maxRecordChangeChainDepth}. */
     readonly maxRecordChangeChainDepth: number;

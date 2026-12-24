@@ -442,19 +442,42 @@ export class LocalManifestSource {
      * method total; the throw is the signal.
      */
     list(): InstalledManifestListing {
-        if (!existsSync(this.dir)) return { entries: [], skipped: [] };
+        const { entries, skipped } = this.listIn(this.dir);
+        return { entries, skipped };
+    }
+
+    /**
+     * [#44895] What the next boot would load, for a caller that must not
+     * write: {@link list} over the directory that boot ends up with, without
+     * {@link adoptLegacyEntries}' copy. While this ledger's directory does not
+     * exist yet, that is the working-directory ledger the boot would adopt; one
+     * that holds no entry is not adopted, and `dir` is then this ledger's own.
+     *
+     * `files[i]` is the file `entries[i]` was read from, so a caller can name
+     * it whatever the entry says about itself.
+     */
+    listWithoutAdopting(): InstalledManifestListing & { dir: string; files: string[] } {
+        const from = this.legacyDir;
+        const adopted = from && !existsSync(this.dir) && existsSync(from) && readdirSync(from).some((name) => name.endsWith('.json'));
+        const dir = adopted ? from : this.dir;
+        return { dir, ...this.listIn(dir) };
+    }
+
+    private listIn(dir: string): InstalledManifestListing & { files: string[] } {
         const entries: InstalledManifestEntry[] = [];
+        const files: string[] = [];
         const skipped: SkippedManifestEntry[] = [];
-        for (const name of readdirSync(this.dir)) {
+        if (!existsSync(dir)) return { entries, skipped, files };
+        for (const name of readdirSync(dir)) {
             if (!name.endsWith('.json')) continue;
             try {
-                const raw = readFileSync(join(this.dir, name), 'utf8');
-                entries.push(JSON.parse(raw));
+                entries.push(JSON.parse(readFileSync(join(dir, name), 'utf8')));
+                files.push(name);
             } catch (cause) {
                 skipped.push({ file: name, cause });
             }
         }
-        return { entries, skipped };
+        return { entries, skipped, files };
     }
 
     /**

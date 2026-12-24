@@ -30,7 +30,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { APP_AUTOMATION_ELEVATION } from '@objectstack/core';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 // Paid at collection, not inside a clocked case: `AppPlugin` (imported below)
 // loads `@objectstack/metadata` dynamically (check:test-source-alias).
 import '@objectstack/metadata';
@@ -41,14 +41,14 @@ import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { AppPlugin } from './app-plugin.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
 
-/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
-const JOB_CONTEXT = { isSystem: true, [APP_AUTOMATION_ELEVATION]: 'job' };
 
 // [#17396] Package-authored jobs are scheduled only where the deployment runs
 // package scheduled work, OFF by default; these suites measure the binder.
 withScheduledWorkOn();
 
 const APP_ID = 'com.example.jobsapp';
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = appAuthoredSystemContext('job', undefined, shippedByPackage(APP_ID));
 const TICK = 'jobs_app_tick';
 const INTERVAL = { type: 'interval', intervalMs: 1000 };
 

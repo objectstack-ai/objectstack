@@ -18,6 +18,7 @@ import {
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
+  referenceTargetOf,
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
 import type { DateRangePreset } from "@objectstack/spec/data"
@@ -1972,8 +1973,8 @@ function FilterBuilder({
     //
     // A RETIRED spelling never reaches the remote person picker, and is told so
     // out loud. Before the ruling an `owner` column rode this branch through
-    // its own `type === "owner"` conjunct — the picker even defaulted its
-    // `referenceTo` to "users" for it (see {@link LookupValuePicker}) — so the
+    // its own `type === "owner"` conjunct — the picker even supplied a target
+    // object for it, as it does for `user` (see {@link LookupValuePicker}) — so the
     // one word this renderer refuses to render still got the richest control
     // the filter row has.
     //
@@ -2288,6 +2289,11 @@ function FilterBuilder({
 
     // For boolean fields
     if (field?.type === "boolean") {
+      const shown = displayScalarValue(condition.value)
+      // A stored value that is no boolean keeps an item of its own, as it was
+      // written, for the reason the option Select above mounts one: the
+      // trigger shows whatever the row holds.
+      const isOutsideBoolean = shown !== "" && shown !== "true" && shown !== "false"
       return (
         <Select
           // The reported repro (objectui#4873). `String(false || "")` is `""`,
@@ -2298,15 +2304,20 @@ function FilterBuilder({
           // placeholder) and "picked False" stay two distinguishable states,
           // which is the part a shorter rewrite would have moved rather than
           // fixed.
-          value={displayScalarValue(condition.value)}
-          onValueChange={(value) =>
-            updateCondition(condition.id, { value: value === "true" })
-          }
+          value={shown}
+          onValueChange={(value) => {
+            if (value === "true" || value === "false") updateCondition(condition.id, { value: value === "true" })
+          }}
         >
           <SelectTrigger className="h-9 text-sm max-sm:h-11">
             <SelectValue placeholder={t('filterBuilder.selectValue')} />
           </SelectTrigger>
           <SelectContent>
+            {isOutsideBoolean && (
+              <SelectItem value={shown} data-testid={`filter-value-outside-options-${condition.field}`}>
+                {shown}
+              </SelectItem>
+            )}
             <SelectItem value="true">{t('filterBuilder.trueLabel')}</SelectItem>
             <SelectItem value="false">{t('filterBuilder.falseLabel')}</SelectItem>
           </SelectContent>
@@ -2927,14 +2938,15 @@ function LookupValuePicker({ field, value, multiple, onChange }: LookupValuePick
   const ctx = React.useContext(SchemaRendererContext)
   const dataSource: any = ctx?.dataSource ?? null
 
-  // Default `referenceTo` for the `user` field type when not explicitly set.
-  //
-  // `owner` was a second spelling here until objectui#4914. It is unreachable
-  // now — the gate in `renderValueInput` refuses a retired spelling before this
-  // component is ever chosen — so the member is removed rather than left as a
-  // list that disagrees with the gate about what is live.
-  const referenceTo =
-    field.referenceTo || (field.type === "user" ? "users" : undefined)
+  // The object to search is the spec's own answer (`referenceTargetOf`), the one
+  // the server's `expand` and the form's person picker read: the target a lookup
+  // names, and `sys_user` for a `user` field, whose type fixes it, so the
+  // definition may leave it out (objectstack#44863). A caller that states no
+  // `type` states a plain lookup.
+  const referenceTo = referenceTargetOf({
+    type: field.type ?? "lookup",
+    reference: field.referenceTo,
+  })
   // The lookup's own `displayField` when it declares one; otherwise the target
   // object's declared `nameField` names each option (objectstack#35053), read
   // from the target's definition: one schema read per picker, which the

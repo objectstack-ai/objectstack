@@ -155,6 +155,10 @@ export {
   compareSortValues,
   type SortValue,
   type SortValueOptions,
+  type OptionRanks,
+  compareByOptionOrder,
+  optionRanksOf,
+  singleChoiceOptions,
 } from './utils/sort-values.js';
 // Named, not `export *`: the module's `reset*` helper is test-only and stays off
 // the public barrel (objectui#13453); in-repo tests import it from the module.
@@ -398,6 +402,7 @@ export * from './utils/parent-scope.js';
 // The other half of a view's field appetite: the fields its PREDICATES read,
 // which the column-derived `$select` never asked the server for.
 export * from './utils/predicate-fields.js';
+export * from './utils/served-fields.js';
 // Which unit a quantity is in and what it displays as (ADR-0158): the ONE
 // resolution every quantity face shares.
 export * from './utils/unit-display.js';

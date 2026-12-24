@@ -925,6 +925,12 @@ const fr = {
     loadErrorRejectedMessage: "Le serveur n’a pas pu traiter le filtre ou les options de requête de cette vue. Effacer les filtres suffit généralement ; si la vue est enregistrée ainsi, un administrateur doit la corriger.",
     loadErrorUnknownColumnMessage: "La colonne « {{column}} » affiche le champ « {{field}} », qui n’existe pas dans {{object}}. Un administrateur doit corriger ou supprimer la colonne dans cette vue.",
     loadErrorUnknownFieldMessage: "La requête de cette vue nomme le champ « {{field}} », qui n’existe pas dans {{object}}. Effacer les filtres suffit généralement ; si la vue est enregistrée ainsi, un administrateur doit la corriger.",
+    loadErrorRelatedLimitTitle: "Trop d’enregistrements associés correspondent",
+    loadErrorRelatedLimitMessage: "Plus de {{limit}} enregistrements de « {{lookup}} » correspondent à ce filtre. Affinez la condition sur « {{lookup}} » pour afficher cette liste.",
+    loadErrorRelatedUnsupportedTitle: "Cette liste ne peut pas être filtrée par un champ d’un enregistrement associé",
+    loadErrorRelatedUnsupportedMessage: "Supprimez la condition sur un champ de « {{lookup}} » et filtrez plutôt par un champ de cette liste.",
+    loadErrorRelatedClosedTitle: "Cette liste ne peut pas être filtrée par un champ de « {{lookup}} »",
+    loadErrorRelatedClosedMessage: "Les enregistrements de « {{lookup}} » ne sont pas ouverts au filtrage. Supprimez la condition sur « {{lookup}} » pour afficher cette liste. Si la vue elle-même la définit, un administrateur doit modifier la vue.",
     loadErrorApiDisabledTitle: "Cet objet n’est pas disponible via l’API",
     loadErrorApiDisabledMessage: "Cette page ne peut pas charger ses enregistrements car l’objet n’est pas exposé via l’API. Il s’agit d’un paramètre de l’objet lui-même, pas d’une autorisation : un administrateur doit activer l’accès API pour que cette page fonctionne.",
     refreshFailed: 'Impossible d’actualiser ces enregistrements. Ils ne sont peut-être plus à jour.',
@@ -1024,6 +1030,7 @@ const fr = {
     groupingUnstoredRemove: "Retirer du regroupement",
     draftOnlyQueryDropped: "Non filtré ni trié par {{fields}} : ce champ n’existe que dans le brouillon jusqu’à la publication.",
     withheldFieldsLeftOut: "Non affiché, filtré, trié ni groupé par {{fields}} : le paquet qui ajoute ce champ est désactivé. Il revient lorsque le paquet est réactivé.",
+    relatedConditionLeftOut: 'Un champ de ce filtre n’est pas disponible. La liste est affichée sans cette condition.',
     inlineEditShort: "Édition en ligne",
     inlineEditLabel: "Modifier les enregistrements en ligne (cliquez sur une cellule pour modifier)",
     // The list's Options menu.
@@ -1363,6 +1370,12 @@ const fr = {
     readonlyTooltip: "Vue système — définie dans le code, en lecture seule.",
     malformedFilter: "Le filtre de cette vue est incorrect, aucun enregistrement n’est donc affiché : la condition {{subject}} ne peut pas être appliquée.",
     exportNotPermitted: "Vous n'avez pas la permission d'exporter ces enregistrements. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsLeftOut: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. Vous n'avez pas la permission d'exporter les enregistrements dont elles proviennent. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsNotPermitted: "Vous n'avez pas la permission d'exporter les enregistrements dont proviennent ces colonnes : {{columns}}. Contactez votre administrateur si vous pensez devoir pouvoir le faire.",
+    exportColumnsSwitchedOff: "Ces colonnes ne peuvent pas être exportées : {{columns}}. Les enregistrements dont elles proviennent ne sont pas ouverts à l'exportation.",
+    exportColumnsNotServed: "Le fichier exporté ne contient pas ces colonnes : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez ou retirez ces colonnes pour ne plus voir ce message.",
+    exportColumnsNothingToWrite: "Ces colonnes ne contiennent rien qui puisse être exporté : {{columns}}. L'enregistrement associé ne contient plus cette information, ou les informations de ce type ne peuvent pas être exportées. Masquez-les ou retirez-les, affichez au moins une autre colonne, puis relancez l'exportation.",
+    exportNoFile: "Aucun fichier n'a été exporté. {{reasons}}",
     noObject: "Aucun objet indiqué : définissez {{property}} ou dataSource.object.",
   },
   designer: {
@@ -1875,13 +1888,14 @@ const fr = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Pas encore de données",
-      message: "Ce widget s'est chargé correctement, mais la requête n'a encore renvoyé aucun enregistrement.",
+      title: "Rien à afficher",
+      message: "Il n'y a rien ici pour le moment.",
       sourceLabel: "Source de données :",
     },
     loading: "Chargement…",
@@ -2468,6 +2482,19 @@ const fr = {
       recordWriteCancelReason: "Annulé depuis la carte",
       recordWriteOpenFormReason: "Formulaire complet ouvert à la place",
       recordWriteDropped: "Non inclus",
+      recordWriteDropReason: {
+        unknown_field: "ce champ n’existe pas",
+        system_field: "rempli par le système",
+        computed_field: "calculé automatiquement",
+        readonly_field: "lecture seule",
+        hand_locked_field: "ne peut pas être modifié à la main",
+        unsupported_type: "ne peut pas être renseigné depuis le chat",
+        not_editable: "vous n’avez pas l’autorisation de modifier ce champ",
+        record_not_editable: "vous n’avez pas l’autorisation de modifier cet enregistrement",
+        empty_value: "aucune valeur indiquée",
+        invalid_value: "la valeur ne convient pas à ce champ",
+        lookup_unresolved: "aucun enregistrement correspondant visible pour vous",
+      },
       recordWriteUnnamedFileLabel: "Fichier joint",
       recordWriteSubmitting: "Enregistrement…",
       recordWriteWritten: "Enregistré",
@@ -3099,6 +3126,7 @@ const fr = {
       delete: "Supprimer",
       deleteViewTitle: "Supprimer la vue",
       deleteViewConfirm: "Supprimer la vue \"{{name}}\" ? Ceci est irréversible.",
+      deleteDefaultViewConfirm: "Supprimer la vue \"{{name}}\" ? C’est la vue par défaut de cette liste. Sans elle, la liste s’ouvre sur \"{{next}}\" pour tous ceux qui n’ont pas épinglé une autre vue. Ceci est irréversible.",
       restoreFactory: "Restaurer",
       restoreFactoryTitle: "Restaurer la version d’origine",
       restoreFactoryConfirm: "Restaurer la vue \"{{name}}\" à la version fournie par son paquet ? Toutes les personnes qui utilisent cette vue verront de nouveau la version d’origine ; le nom, l’épinglage et la vue par défaut modifiés ici sont supprimés.",
@@ -6011,6 +6039,13 @@ const fr = {
       between: 'entre',
       before: 'avant',
       after: 'après',
+    },
+    related: {
+      leavesOutEmpty: 'Les enregistrements dont « {{lookup}} » est vide ne sont pas affichés.',
+      onlyEmpty: 'Afficher seulement les enregistrements dont « {{lookup}} » est vide',
+      gone: 'Champ non disponible',
+      goneValue: 'non appliqué',
+      goneHint: 'Ce champ n’est pas disponible, la liste ignore donc cette condition. Vous pouvez la supprimer.',
     },
     sort: {
       advanced: 'Tous les niveaux de tri',
