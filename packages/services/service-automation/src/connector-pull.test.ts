@@ -695,20 +695,26 @@ describe('[#32071] connector pull — a package caller reads the mapping from it
         expect(pathPulled(h)).toBe('alpha');
     });
 
-    it('CONTROL: a runtime row over the package\'s mapping is its overlay (ADR-0005), served to both callers alike', async () => {
-        // A package-less row of a name a package ships is no second holder:
-        // the registry files it as that package's overlay, so the package
-        // caller's own item IS the row, as the no-package read's is.
+    it('a runtime row under the package\'s mapping name customizes nothing (`mapping` is sealed, ADR-0146 D2, D11): both callers pull the package\'s own', async () => {
+        const row = mappingOf('env');
         const h = overRegistry((r) => {
             install(r, ALPHA);
             ship(r, ALPHA);
-            r.registerItem('mapping', { ...mappingOf('env'), _provenance: 'org' } as never, 'name' as never);
+            r.registerItem('mapping', { ...row, _provenance: 'org' } as never, 'name' as never);
         });
+        // The row's copy in the registry's bare slot does not answer the no-package read.
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
-        expect(pathPulled(h)).toBe('env');
-        h.handler.mockClear();
-        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId: ALPHA });
-        expect(pathPulled(h)).toBe('env');
+        expect(pathPulled(h)).toBe('alpha');
+        // The package caller reads the registry itself, and no boot leaves that
+        // copy there: the hydration of the stored rows, run here, declines the
+        // row and takes the copy out, as an install of the package does.
+        const stored = { id: 'r1', type: 'mapping', name: 'crm_contacts', state: 'active', package_id: null, metadata: JSON.stringify(row) };
+        await new ObjectStackProtocolImplementation({ registry: h.registry, find: async () => [stored] } as never).loadMetaFromDb();
+        for (const callerPackageId of [undefined, ALPHA]) {
+            h.handler.mockClear();
+            await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId });
+            expect(pathPulled(h), callerPackageId ?? 'no package').toBe('alpha');
+        }
     });
 
     it('D3 (c): the only holder is outside the caller\'s closure — refused naming it, before any call or write', async () => {
