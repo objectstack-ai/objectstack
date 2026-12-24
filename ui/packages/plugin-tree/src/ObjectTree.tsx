@@ -1395,7 +1395,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
       />
       <table className="w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
+          <tr className="border-b text-left rtl:text-right text-muted-foreground">
             <th className="px-3 py-2 font-medium">{fieldLabel(config.labelField)}</th>
             {config.fields
               .filter((f) => f !== config.labelField && !refersToWithheldField(f, withheld))
@@ -1423,7 +1423,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                 <td className="px-3 py-2">
                   <div
                     className="flex items-center gap-1"
-                    style={{ paddingLeft: `${node.depth * 20}px` }}
+                    style={{ paddingInlineStart: `${node.depth * 20}px` }}
                   >
                     {hasChildren ? (
                       <button
@@ -1438,7 +1438,7 @@ export const ObjectTree: React.FC<ObjectTreeProps> = ({
                         {isOpen ? (
                           <ChevronDown className="h-4 w-4" />
                         ) : (
-                          <ChevronRight className="h-4 w-4" />
+                          <ChevronRight className="h-4 w-4 rtl:rotate-180" />
                         )}
                       </button>
                     ) : (
