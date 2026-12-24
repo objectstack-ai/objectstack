@@ -242,7 +242,14 @@ export class SuspendedRunsModule {
         };
     }
 
-    /** The body of `AutomationEngine#getSuspendedScreen`; the method's docblock there is its contract. */
+    /**
+     * The body of `AutomationEngine#getSuspendedScreen`; the method's docblock
+     * there is its contract, and this is the contract of `options.strict`
+     * ([#43185], as `getRun` takes it): a store that cannot be read, for this
+     * run's row or a called run's, throws `STORE_UNAVAILABLE` (`status` 503, the
+     * store's failure as `cause`), so a resume door that reads an answer against
+     * the screen never takes an unread pause for one with no screen.
+     */
     async getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
         const load = async (id: string): Promise<SuspendedRun | null> => {
             if (!options?.strict) return this.loadSuspendedRun(id);

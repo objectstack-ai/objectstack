@@ -2638,11 +2638,7 @@ export class AutomationEngine implements IAutomationService {
      * Best-effort by design: a store outage reads as "no such run" (`null`),
      * matching the 404 this backs. A caller that must distinguish "gone" from
      * "unknown" before writing anything wants {@link hasSuspendedRun}, which
-     * throws instead, or `options.strict` here ([#43185], as {@link getRun}
-     * takes it): then a store that cannot be read, for this run's row or a
-     * called run's, throws `STORE_UNAVAILABLE` (`status` 503, the store's
-     * failure as `cause`), so a resume door that reads an answer against the
-     * screen never takes an unread pause for one with no screen.
+     * throws instead, or `options.strict`: see `SuspendedRunsModule#getSuspendedScreen`.
      */
     getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
         return this.suspension.getSuspendedScreen(runId, options);
