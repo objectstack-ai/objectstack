@@ -4893,15 +4893,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Estado del ciclo de vida",
     pluralLabel: "Estados del ciclo de vida",
-    description: "Estado del reloj de la limpieza del ciclo de vida: cuándo terminó por última vez la limpieza programada de retención en este almacén de datos. Una fila por reloj.",
+    description: "Estado del reloj de los procesos periódicos: hasta qué momento ha hecho cada uno su trabajo en este almacén de datos. Una fila por reloj.",
     fields: {
       id: {
         label: "ID del reloj",
-        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL. Una fila por reloj."
+        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL y `sharing_passed_dates`, el proceso que aplica las fechas de las pertenencias a unidades y de las asignaciones de puesto cuando pasan. Una fila por reloj."
       },
       last_swept_at: {
         label: "Última limpieza",
-        help: "Cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos. En un almacén que el proceso creó vacío, es el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua."
+        help: "`lifecycle`: cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos; en un almacén que el proceso creó vacío, el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua. `sharing_passed_dates`: el instante hasta el que se ha aplicado toda fecha pasada."
       },
       created_at: {
         label: "Creado el"

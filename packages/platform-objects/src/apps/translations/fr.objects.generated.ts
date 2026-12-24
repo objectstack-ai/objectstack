@@ -4893,15 +4893,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "État du cycle de vie",
     pluralLabel: "États du cycle de vie",
-    description: "État de l’horloge du nettoyage du cycle de vie : date à laquelle le nettoyage de conservation planifié s’est terminé pour la dernière fois sur ce magasin de données. Une ligne par horloge.",
+    description: "État de l’horloge des traitements périodiques : jusqu’à quel moment chacun a fait son travail sur ce magasin de données. Une ligne par horloge.",
     fields: {
       id: {
         label: "ID de l’horloge",
-        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL. Une ligne par horloge."
+        help: "ID d’horloge convenu. `lifecycle` est le nettoyage du cycle de vie d’ObjectQL, `sharing_passed_dates` le traitement qui applique les dates des appartenances aux unités et des affectations de poste lorsqu’elles sont passées. Une ligne par horloge."
       },
       last_swept_at: {
         label: "Dernier nettoyage",
-        help: "Date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données. Pour un magasin que le processus a créé vide, c’est le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne."
+        help: "`lifecycle` : date à laquelle le nettoyage s’est terminé pour la dernière fois sans erreur de stratégie sur ce magasin de données ; pour un magasin que le processus a créé vide, le moment où il a été trouvé vide, car aucune ligne ne peut y être plus ancienne. `sharing_passed_dates` : l’instant jusqu’auquel toute date passée a été appliquée."
       },
       created_at: {
         label: "Créé le"

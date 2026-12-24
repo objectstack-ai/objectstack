@@ -4893,15 +4893,15 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "生命周期状态",
     pluralLabel: "生命周期状态",
-    description: "生命周期清理的时钟状态：定时保留期清理上一次在此数据存储上完成的时间。每个时钟一行。",
+    description: "定期任务的时钟状态：每个任务在此数据存储上已处理到的时间。每个时钟一行。",
     fields: {
       id: {
         label: "时钟 ID",
-        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理。每个时钟一行。"
+        help: "约定的时钟 ID。`lifecycle` 是 ObjectQL 的生命周期清理，`sharing_passed_dates` 是在业务单元成员关系和岗位分配的日期到点时使其生效的任务。每个时钟一行。"
       },
       last_swept_at: {
         label: "上次清理时间",
-        help: "上一次清理在此数据存储上无策略错误完成的时间。如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。"
+        help: "`lifecycle`：上一次清理在此数据存储上无策略错误完成的时间；如果数据存储是由本进程从空库创建的，则为发现库为空的时间，因为其中不可能有更早的行。`sharing_passed_dates`：在此时间之前到点的日期均已处理。"
       },
       created_at: {
         label: "创建时间"

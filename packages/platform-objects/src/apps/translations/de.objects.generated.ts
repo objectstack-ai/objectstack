@@ -4893,15 +4893,15 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Lebenszyklusstatus",
     pluralLabel: "Lebenszyklusstatus",
-    description: "Uhrenstand der Lebenszyklus-Bereinigung: wann die geplante Aufbewahrungsbereinigung auf diesem Datenspeicher zuletzt abgeschlossen wurde. Eine Zeile je Uhr.",
+    description: "Uhrenstand der regelmäßigen Läufe: bis zu welchem Zeitpunkt jeder Lauf seine Arbeit auf diesem Datenspeicher erledigt hat. Eine Zeile je Uhr.",
     fields: {
       id: {
         label: "Uhr-ID",
-        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL. Eine Zeile je Uhr."
+        help: "Festgelegte Uhr-ID. `lifecycle` ist die Lebenszyklus-Bereinigung von ObjectQL, `sharing_passed_dates` der Lauf, der die Daten von Mitgliedschaften in Geschäftseinheiten und von Positionszuweisungen anwendet, sobald sie verstrichen sind. Eine Zeile je Uhr."
       },
       last_swept_at: {
         label: "Letzte Bereinigung",
-        help: "Wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde. Bei einem Datenspeicher, den der Prozess leer angelegt hat, ist es der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann."
+        help: "`lifecycle`: wann die Bereinigung auf diesem Datenspeicher zuletzt ohne Richtlinienfehler abgeschlossen wurde; bei einem Datenspeicher, den der Prozess leer angelegt hat, der Zeitpunkt, an dem er leer vorgefunden wurde, da dort keine Zeile älter sein kann. `sharing_passed_dates`: der Zeitpunkt, bis zu dem jedes verstrichene Datum angewendet wurde."
       },
       created_at: {
         label: "Erstellt am"

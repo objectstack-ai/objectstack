@@ -4893,15 +4893,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "수명 주기 상태",
     pluralLabel: "수명 주기 상태",
-    description: "수명 주기 정리의 시계 상태입니다. 이 데이터 저장소에서 예약된 보존 기간 정리가 마지막으로 완료된 시각을 나타냅니다. 시계마다 한 행입니다.",
+    description: "주기적 작업의 시계 상태입니다. 각 작업이 이 데이터 저장소에서 어느 시각까지 처리했는지를 나타냅니다. 시계마다 한 행입니다.",
     fields: {
       id: {
         label: "시계 ID",
-        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리입니다. 시계마다 한 행입니다."
+        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리이고, `sharing_passed_dates`는 사업부 소속과 직위 배정의 날짜가 지나면 이를 적용하는 작업입니다. 시계마다 한 행입니다."
       },
       last_swept_at: {
         label: "마지막 정리 시각",
-        help: "이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다."
+        help: "`lifecycle`: 이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다. `sharing_passed_dates`: 이 시각까지 지난 날짜는 모두 적용되었습니다."
       },
       created_at: {
         label: "생성 시각"

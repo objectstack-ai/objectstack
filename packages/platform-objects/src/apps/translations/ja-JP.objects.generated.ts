@@ -4893,15 +4893,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "ライフサイクル状態",
     pluralLabel: "ライフサイクル状態",
-    description: "ライフサイクル清掃の時計の状態。このデータストアで定期の保持期間清掃が最後に完了した日時を示します。時計ごとに 1 行です。",
+    description: "定期処理の時計の状態。各処理がこのデータストアでどの日時まで完了しているかを示します。時計ごとに 1 行です。",
     fields: {
       id: {
         label: "時計 ID",
-        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃です。時計ごとに 1 行です。"
+        help: "決められた時計 ID。`lifecycle` は ObjectQL のライフサイクル清掃、`sharing_passed_dates` はビジネスユニットのメンバーシップと職位の割り当ての日付が過ぎたときにそれを適用する処理です。時計ごとに 1 行です。"
       },
       last_swept_at: {
         label: "最終清掃日時",
-        help: "このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。"
+        help: "`lifecycle`：このデータストアで清掃がポリシーエラーなしに最後に完了した日時。このプロセスが空の状態から作成したデータストアでは、空であることを確認した日時です。それより古い行は存在しないためです。`sharing_passed_dates`：この日時までに過ぎた日付はすべて適用済みです。"
       },
       created_at: {
         label: "作成日時"

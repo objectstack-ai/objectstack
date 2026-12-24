@@ -4893,15 +4893,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Lifecycle State",
     pluralLabel: "Lifecycle States",
-    description: "Lifecycle sweeper clock state: when the scheduled retention sweep last completed on this datastore. One row per clock.",
+    description: "Clock state of the periodic passes: up to when each has done its work on this datastore. One row per clock.",
     fields: {
       id: {
         label: "Clock ID",
-        help: "Well-known clock id. `lifecycle` is the ObjectQL lifecycle sweep. One row per clock."
+        help: "Well-known clock id: `lifecycle` is the ObjectQL lifecycle sweep, `sharing_passed_dates` the pass that applies unit membership and position assignment dates as they pass. One row per clock."
       },
       last_swept_at: {
         label: "Last Swept At",
-        help: "When the sweep last completed with no policy error on this datastore. On a datastore the process created from empty it is the time the store was found empty, since no row there can be older."
+        help: "`lifecycle`: when the sweep last completed with no policy error on this datastore; on a datastore the process created from empty, the time the store was found empty, since no row there can be older. `sharing_passed_dates`: the instant up to which every passed date has been applied."
       },
       created_at: {
         label: "Created At"

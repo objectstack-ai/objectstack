@@ -4893,15 +4893,15 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "生命週期狀態",
     pluralLabel: "生命週期狀態",
-    description: "生命週期清理的時鐘狀態：排程的保留期清理上一次在此資料儲存上完成的時間。每個時鐘一列。",
+    description: "定期任務的時鐘狀態：每個任務在此資料儲存上已處理到的時間。每個時鐘一列。",
     fields: {
       id: {
         label: "時鐘 ID",
-        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理。每個時鐘一列。"
+        help: "約定的時鐘 ID。`lifecycle` 是 ObjectQL 的生命週期清理，`sharing_passed_dates` 是在業務單位成員關係和崗位分配的日期到點時使其生效的任務。每個時鐘一列。"
       },
       last_swept_at: {
         label: "上次清理時間",
-        help: "上一次清理在此資料儲存上無政策錯誤完成的時間。如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。"
+        help: "`lifecycle`：上一次清理在此資料儲存上無政策錯誤完成的時間；如果資料儲存是由本程序從空庫建立的，則為發現庫為空的時間，因為其中不可能有更早的列。`sharing_passed_dates`：在此時間之前到點的日期均已處理。"
       },
       created_at: {
         label: "建立時間"

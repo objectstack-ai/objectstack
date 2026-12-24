@@ -4893,15 +4893,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Estado do ciclo de vida",
     pluralLabel: "Estados do ciclo de vida",
-    description: "Estado do relógio da limpeza do ciclo de vida: quando a limpeza de retenção agendada foi concluída pela última vez neste armazenamento de dados. Uma linha por relógio.",
+    description: "Estado do relógio dos processos periódicos: até que momento cada um fez seu trabalho neste armazenamento de dados. Uma linha por relógio.",
     fields: {
       id: {
         label: "ID do relógio",
-        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL. Uma linha por relógio."
+        help: "ID de relógio definido. `lifecycle` é a limpeza do ciclo de vida do ObjectQL e `sharing_passed_dates`, o processo que aplica as datas das participações em unidades e das atribuições de cargo quando elas passam. Uma linha por relógio."
       },
       last_swept_at: {
         label: "Última limpeza",
-        help: "Quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados. Em um armazenamento que o processo criou vazio, é o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga."
+        help: "`lifecycle`: quando a limpeza foi concluída pela última vez sem erro de política neste armazenamento de dados; em um armazenamento que o processo criou vazio, o momento em que ele foi encontrado vazio, já que nenhuma linha nele pode ser mais antiga. `sharing_passed_dates`: o instante até o qual toda data passada foi aplicada."
       },
       created_at: {
         label: "Criado em"
