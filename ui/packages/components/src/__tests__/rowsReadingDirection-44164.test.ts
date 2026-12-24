@@ -38,15 +38,20 @@ describe('rows space their icon, tick and shortcut by reading direction (objects
   });
 
   // The table's own geometry stays physical: a frozen column's offset and a
-  // resize edge are computed from the left. Its row menu and its search box are
-  // rows like any other.
-  it('renderers/complex/data-table.tsx: the row menu and the search box', () => {
+  // resize edge are computed from the left. Its row menu, its search
+  // box and its pager follow the reader.
+  it('renderers/complex/data-table.tsx: the row menu, the search box and the pager', () => {
     const src = read('renderers/complex/data-table.tsx');
     for (const icon of ['ActionIcon', 'Edit', 'Trash2']) {
       expect(src, icon).toContain(`<${icon} className="me-2 h-4 w-4" />`);
     }
     // "Open" points where the record opens, so its arrow turns with the page.
     expect(src).toContain('<ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />');
+    expect(src).toContain('<ChevronRight className="h-3 w-3 rtl:rotate-180" />');
+    // The pager's arrows point along the order of the pages.
+    for (const arrow of ['ChevronsLeft', 'ChevronLeft', 'ChevronRight', 'ChevronsRight']) {
+      expect(src, arrow).toContain(`<${arrow} className="h-4 w-4 rtl:rotate-180" />`);
+    }
     expect(src).toContain('<Search className="absolute start-2 ');
     expect(src).toContain('className="ps-8"');
     expect(src).toContain('<Download className="h-4 w-4 me-2" />');

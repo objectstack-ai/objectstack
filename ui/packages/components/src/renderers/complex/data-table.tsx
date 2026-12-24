@@ -5040,7 +5040,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                               title={t('table.openRecord')}
                             >
                               <span>{t('table.open')}</span>
-                              <ChevronRight className="h-3 w-3" />
+                              <ChevronRight className="h-3 w-3 rtl:rotate-180" />
                             </button>
                           )}
                         </TableCell>
@@ -5809,7 +5809,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.firstPage')}
               >
-                <ChevronsLeft className="h-4 w-4" />
+                <ChevronsLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5818,7 +5818,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === 1}
                 aria-label={t('table.previousPage')}
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5827,7 +5827,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.nextPage')}
               >
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
               <Button
                 variant="outline"
@@ -5836,7 +5836,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 disabled={effectivePage === totalPages}
                 aria-label={t('table.lastPage')}
               >
-                <ChevronsRight className="h-4 w-4" />
+                <ChevronsRight className="h-4 w-4 rtl:rotate-180" />
               </Button>
             </div>
           </div>
