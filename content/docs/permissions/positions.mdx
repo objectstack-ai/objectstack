@@ -88,7 +88,8 @@ An assignment carries the position's name alone, so a name has one definition in
 an environment: one package holds it, or the environment does (ADR-0150 D7).
 Saving, publishing or restoring a position whose name another holder defines is
 refused with `422 NAMESPACE_CONFLICT`, naming that holder, and nothing is
-written. Installing a package that ships such a name is refused too.
+written. Installing a package that ships such a name is refused too. A disabled
+package still holds its names.
 
 - **To add a position of your own**, give it a name nobody holds. Prefix it with
   your package's namespace (`crm_region_lead`).
