@@ -72,7 +72,9 @@ function mount(basename: string, recordAction: 'page' | 'drawer', path = PAGE) {
   const page = {
     name: 'visits',
     label: 'Visits',
-    interfaceConfig: { source: OBJECT, columns: ['name', 'status'], recordAction },
+    // A grid editable in place selects a cell on a click; the row click under
+    // test is the read-only grid's.
+    interfaceConfig: { source: OBJECT, columns: ['name', 'status'], recordAction, userActions: { editInline: false } },
   };
   const listPage = <InterfaceListPage page={page} />;
   render(
