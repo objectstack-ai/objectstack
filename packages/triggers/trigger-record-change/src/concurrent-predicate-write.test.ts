@@ -140,7 +140,7 @@ for (const cell of CELLS) {
       it(`${verb}: rows another writer took after the read start nothing, past the id limit too`, async () => {
         for (const count of [1, 3, 620]) {
           await seed(count);
-          between = () => drivers.at(-1)!.updateMany(STOCK, { object: STOCK, where: { bin: { $lt: 1 } } } as never, { is_low: true });
+          between = () => drivers[drivers.length - 1]!.updateMany(STOCK, { object: STOCK, where: { bin: { $lt: 1 } } } as never, { is_low: true });
           expect(await write(servers[0]!, verb, { is_low: false })).toBe(count - 1);
           expect([...starts].sort()).toEqual(once(verb, count).slice(1));
         }
@@ -148,7 +148,7 @@ for (const cell of CELLS) {
 
       it(`${verb}: the caller that got 0 starts nothing`, async () => {
         await seed(3);
-        between = () => drivers.at(-1)!.updateMany(STOCK, { object: STOCK } as never, { is_low: true });
+        between = () => drivers[drivers.length - 1]!.updateMany(STOCK, { object: STOCK } as never, { is_low: true });
         expect(await write(servers[0]!, verb, { is_low: false })).toBe(0);
         expect(starts).toEqual([]);
       });
@@ -166,7 +166,7 @@ for (const cell of CELLS) {
       await knex(BATCH).insert(['b1', 'b2', 'b3'].map((b) => ({ id: b, is_low: false })));
       await knex(BATCH_LINE).insert(['b1', 'b2', 'b3'].map((b) => ({ id: `l_${b}`, batch: b })));
       starts.length = 0;
-      between = () => drivers.at(-1)!.updateMany(BATCH, { object: BATCH, where: { id: 'b2' } } as never, { is_low: true });
+      between = () => drivers[drivers.length - 1]!.updateMany(BATCH, { object: BATCH, where: { id: 'b2' } } as never, { is_low: true });
       expect(Number(await servers[0]!.delete(BATCH, { where: { is_low: false }, multi: true, context: SYS } as never))).toBe(2);
       expect([...starts].sort()).toEqual(['batch:b1', 'batch:b3']);
       expect((await knex(BATCH_LINE).select('id')).map((r: { id: string }) => r.id)).toEqual(['l_b2']);

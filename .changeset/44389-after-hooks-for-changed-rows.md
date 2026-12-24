@@ -14,4 +14,4 @@ A `multi: true` update or delete read the matching rows, wrote by its condition,
 - **Several matching rows:** on a driver with row locks (PostgreSQL, MySQL, local SQLite) the rows are locked just before the write, in the open transaction or a short one of their own, and the hooks run for those rows.
 - **Not covered:** several matching rows of which another writer took some, on a driver without row locks (remote libSQL, MongoDB, memory) or on an external object. The hooks still run for every row that matched.
 
-A row that starts to match only after the engine read the matching rows is no longer written by that call without its hooks when one row matched, or on a driver with row locks when up to 500 rows did.
+One change beside that: a row that starts to match only after the engine has read the matching rows used to be written with no hook and no validation. When one row matched, or up to 500 on a driver with row locks, that row is now left for the next call.

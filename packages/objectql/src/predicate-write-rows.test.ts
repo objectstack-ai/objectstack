@@ -20,7 +20,7 @@ const ids = (rows: Row[] | null) => rows?.map((r) => r.id);
 /** Rows `r0…`, all open; `taken` is what another writer closed after the engine read them. */
 function scene(count: number, taken: string[], supports: Record<string, unknown> = {}, over: Partial<PredicateWrite> = {}) {
   const matched: Row[] = Array.from({ length: count }, (_, i) => ({ id: `r${i}`, is_low: false }));
-  const store = new Map(matched.map((r) => [r.id, { ...r, is_low: taken.includes(r.id as string) }]));
+  const store = new Map<unknown, Row>(matched.map((r) => [r.id, { ...r, is_low: taken.includes(r.id as string) }]));
   const log: string[] = [];
   const statements: QueryAST[] = [];
   const holds = (row: Row, where: Row): boolean => Object.entries(where).every(([key, want]) => {
