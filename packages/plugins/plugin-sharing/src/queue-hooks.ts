@@ -273,13 +273,14 @@ export async function recomputeRuleRecipients(
       );
     }
     const ruleId = String(rule.id);
+    // Recorded with this write, so a process that stops before the queued pass
+    // ran leaves the next boot the work. ⛔ Also when a pass is queued already:
+    // another pass of the rule may be running (`bu-tree-recompute.ts`).
+    await service.oweWholePass?.([ruleId]);
     const queued = pendingQueueRegrants.has(ruleId);
     const waiting = pendingQueueRegrants.get(ruleId);
     pendingQueueRegrants.set(ruleId, waiting === 'refuse' ? waiting : options.onFailedLedgerRead ?? waiting);
     if (queued) continue;
-    // Recorded with this write, so a process that stops before the queued pass
-    // ran leaves the next boot the work.
-    await service.oweWholePass?.([ruleId]);
     ruleRegrantQueue.enqueue(
       async () => {
         const onFailedLedgerRead = pendingQueueRegrants.get(ruleId);

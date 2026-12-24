@@ -26,7 +26,9 @@ import { SysLifecycleState } from '@objectstack/platform-objects/system';
 import { SysSharingRulePass } from './objects/index.js';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import type { SharingRuleService } from './sharing-rule-service.js';
+import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { recomputeRuleRecipients } from './queue-hooks.js';
 import { DECLARED_RULE_RECONCILE_PAGE as PAGE } from './declared-rule-reconcile.js';
 import { RulePassProgress, SHARING_RULE_PASS_OBJECT, inPassOrder } from './rule-pass-progress.js';
 
@@ -349,6 +351,45 @@ describe('a rule shared with a business unit', () => {
     });
   }, 120_000);
 
+  it('reaches a person who joined while one pass of the rule ran and another was already queued', async () => {
+    const file = await seed();
+    await during(file, shared, async ({ ql }) => {
+      await ql.insert('sys_business_unit', { id: UNIT, name: UNIT, organization_id: ORG, active: true }, sys());
+      await joins(ql, READER);
+      await ruleRegrantQueue.whenIdle();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      ruleRegrantQueue.enqueue(() => held);
+      await rewriteEveryTask(ql); // the pass that will run
+      await joins(ql, 'usr_owner'); // the pass that waits behind it
+      const begin = RulePassProgress.prototype.begin;
+      const joined = vi.fn();
+      vi.spyOn(RulePassProgress.prototype, 'begin').mockImplementationOnce(async function (this: RulePassProgress, r, v, o) {
+        const pass = await begin.call(this, r, v, o);
+        return pass && {
+          ...pass,
+          settled: async (id: string) => {
+            await joins(ql, ASSIGNEE);
+            joined();
+            await pass.settled(id);
+            throw new Error('the process stops');
+          },
+        };
+      }).mockRejectedValue(new Error('the process stopped'));
+      release();
+      await ruleRegrantQueue.whenIdle();
+      vi.restoreAllMocks();
+      expect(joined).toHaveBeenCalledTimes(1);
+      expect(await heldBy(ql, ASSIGNEE)).toBe(0);
+      expect(await place(ql, DECLARED)).toMatchObject({ settled_through: null });
+      expect((await place(ql, DECLARED)).owed).toBeTruthy();
+    });
+    await during(file, shared, async ({ ql }) => {
+      expect(await heldBy(ql, ASSIGNEE)).toBe(RECORDS);
+      expect(await heldBy(ql, READER)).toBe(RECORDS);
+    });
+  }, 120_000);
+
   it('reaches a person whose membership began while nothing ran, on the records before the place too', async () => {
     const file = await seed();
     const begins = Date.now() + 6_000;
@@ -399,6 +440,21 @@ const open: ObjectQL[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const engine of open.splice(0)) await engine.destroy();
+});
+
+it('a queue change records the owed pass each time, also when a pass of the rule is queued already', async () => {
+  const enqueue = vi.spyOn(ruleRegrantQueue, 'enqueue').mockImplementation(() => {});
+  const oweWholePass = vi.fn(async () => {});
+  const service = {
+    listEveryRule: async () => [], evaluateRule: async () => undefined, revokeRuleGrantsForRetiredRecipients: async () => 0, oweWholePass,
+  };
+  const rule = { id: 'srule_queue_place', recipient_type: 'queue' } as unknown as SharingRuleRow;
+  const write = () => recomputeRuleRecipients(service, [rule], undefined, { cause: 'c', object: 'sys_queue_member', event: 'afterInsert' });
+  await write();
+  await write();
+  expect(enqueue).toHaveBeenCalledTimes(1);
+  expect(oweWholePass.mock.calls).toEqual([[[rule.id]], [[rule.id]]]);
+  enqueue.mock.calls[0]![1]?.(new Error('the process stopped'));
 });
 
 describe('the row', () => {

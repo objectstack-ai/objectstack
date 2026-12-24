@@ -254,11 +254,14 @@ export function bindBusinessUnitTreeRecompute(
    */
   const queueRegrant = async (rule: SharingRuleRow): Promise<void> => {
     const ruleId = String(rule.id);
+    // Recorded with this write, so a process that stops before the queued pass
+    // ran leaves the next boot the work. ⛔ Before the check below: a pass
+    // already queued does not make it unneeded, because ANOTHER pass of the rule
+    // may be running, which read the unit before this write and would leave its
+    // place, or a finished row, to the next boot.
+    await service.oweWholePass?.([ruleId]);
     if (pendingRegrants.has(ruleId)) return;
     pendingRegrants.add(ruleId);
-    // Recorded with this write, so a process that stops before the queued pass
-    // ran leaves the next boot the work.
-    await service.oweWholePass?.([ruleId]);
     ruleRegrantQueue.enqueue(
       async () => {
         // Released first: a BU write landing during this pass must be able to
