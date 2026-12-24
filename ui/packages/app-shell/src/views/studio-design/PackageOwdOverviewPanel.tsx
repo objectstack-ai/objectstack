@@ -897,9 +897,9 @@ export function PackageOwdOverviewPanel({
         ) : (
           <table className="w-full border-collapse text-[12px]">
             <thead>
-              <tr className="border-b text-start text-[11px] uppercase tracking-wide text-muted-foreground">
-                <th className="px-2 py-1.5 font-medium">{t('engine.studio.owd.colObject', locale)}</th>
-                <th className="px-2 py-1.5 font-medium">{t('engine.studio.owd.colInternal', locale)}</th>
+              <tr className="border-b text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colObject', locale)}</th>
+                <th className="px-2 py-1.5 text-start font-medium">{t('engine.studio.owd.colInternal', locale)}</th>
               </tr>
             </thead>
             <tbody>

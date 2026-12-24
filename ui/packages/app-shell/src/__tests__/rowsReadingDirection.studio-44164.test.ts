@@ -70,4 +70,12 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
   ])('%s: %i notes in a line of text are runs of their own', (file, count) => {
     expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
   });
+
+  // A browser centres a `th` whose row says `text-start`: that is the default value,
+  // so nothing is inherited. The heads say it themselves.
+  it('views/studio-design/PackageOwdOverviewPanel.tsx: the heads carry their own side', () => {
+    const src = code('views/studio-design/PackageOwdOverviewPanel.tsx');
+    expect(src).not.toMatch(/<(?:thead|tr) className="[^"]*text-start/);
+    expect(src.match(/<th className="[^"]*text-start/g)).toHaveLength(2);
+  });
 });
