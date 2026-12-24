@@ -9,17 +9,18 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { AdapterCtx, subscribeDataChanges } from '@object-ui/react';
 import type { ConnectionState } from '@object-ui/data-objectstack';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus';
 import { ROUTE_SLOW_LOAD_MS } from '../../skeletons/RouteSlowLoadLine';
 import { ConnectionBanner } from '../ConnectionBanner';
 
 const WAKING = /Waking up your system/;
 const UNREACHABLE = 'The system cannot be reached right now';
 
-function banner(state: ConnectionState, adapter: object | null = null, startingOnly = false) {
+function banner(state: ConnectionState, adapter: object | null = null, startingOnly = false, offlineInBar = false) {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <AdapterCtx.Provider value={adapter as never}>
-        <ConnectionBanner state={state} startingOnly={startingOnly} />
+        <ConnectionBanner state={state} startingOnly={startingOnly} offlineInBar={offlineInBar} />
       </AdapterCtx.Provider>
     </I18nProvider>
   );
@@ -68,7 +69,7 @@ describe('ConnectionBanner over a starting environment (objectstack#43217)', () 
   it.each([
     [true, 1],
     [false, 0],
-  ])('Retry says at once that it waits; views read again only when the environment answered (%s)', async (answered, reads) => {
+  ])('Retry says at once that it waits; views and metadata are read again only when the environment answered (%s)', async (answered, reads) => {
     let settle: (answered: boolean) => void = () => {};
     const adapter = {
       getEnvironmentStartFailure: () => ({ code: 'SERVICE_UNAVAILABLE' }),
@@ -76,16 +77,22 @@ describe('ConnectionBanner over a starting environment (objectstack#43217)', () 
     };
     const changed = vi.fn();
     const unsubscribe = subscribeDataChanges(changed);
+    // objectstack#44285 — what reads metadata follows this pulse, not a data change.
+    const refreshed = vi.fn();
+    const unsubscribeRefresh = subscribeMetadataRefresh(refreshed);
     const { rerender } = render(banner('error', adapter));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     rerender(banner('waking', adapter));
     expect(notice()).toHaveTextContent(WAKING);
     expect(changed).not.toHaveBeenCalled();
+    expect(refreshed).not.toHaveBeenCalled();
 
     await act(async () => settle(answered));
     expect(adapter.retryEnvironment).toHaveBeenCalledTimes(1);
     expect(changed.mock.calls).toEqual(Array(reads).fill([{ objectName: '*' }]));
+    expect(refreshed).toHaveBeenCalledTimes(reads);
     unsubscribe();
+    unsubscribeRefresh();
   });
 
   it('control: any other error keeps its label', () => {
@@ -104,5 +111,16 @@ describe('ConnectionBanner over a starting environment (objectstack#43217)', () 
     rerender(banner('waking', null, true));
     pass(ROUTE_SLOW_LOAD_MS);
     expect(notice()).toHaveTextContent(WAKING);
+  });
+
+  it('offline is named once: not here where the host\'s bar has the chip (objectstack#44284)', () => {
+    const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    const { rerender } = render(banner('reconnecting'));
+    expect(notice()).toHaveTextContent('Offline');
+    rerender(banner('reconnecting', null, false, true));
+    expect(notice()).toBeNull();
+    online.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(notice()).toHaveTextContent('Reconnecting…');
   });
 });

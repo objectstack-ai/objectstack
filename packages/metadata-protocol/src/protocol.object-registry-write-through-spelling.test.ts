@@ -38,7 +38,7 @@
 // The trace, measured on `origin/main` — all four routes fold at the producer
 // ---------------------------------------------------------------------------
 // `applyObjectRegistryMutation` has exactly ONE caller
-// (`applyRegistryWriteThrough`), which has exactly TEN (the orphan
+// (`applyRegistryWriteThrough`), which has exactly ELEVEN (the orphan
 // adoption's, `reassignOrphanedMetadata`, retired with its door, #38150):
 //
 //   1. `saveMetaItem`            passes `singularTypeForRepo`, and the method
@@ -84,6 +84,11 @@
 //                                and for a container it re-saved the type of
 //                                the stored row it read under the literal
 //                                `'view'`, so no stored spelling reaches it.
+//  11. `putBack` (#44074, `protocol-undo-saves.ts`) passes the type
+//                                `undoableMetaItemSaves` folded through
+//                                `canonicalMetaType` when it saved the item, or
+//                                the literal `'view'` for the old-shape row a
+//                                `form` save removed.
 //
 // Both fold maps resolve the plural — `PLURAL_TO_SINGULAR.objects === 'object'`
 // and `canonicalMetaUrlType('objects') === 'object'` — so no route can deliver
@@ -593,9 +598,9 @@ describe('[#8862] the `applyRegistryWriteThrough` caller set stays closed', () =
     const sources = [source, ...SPLIT_MODULES.map((file) => readFileSync(fileURLToPath(new URL(`./${file}`, import.meta.url)), 'utf8'))];
     const sitesOf = (pattern: RegExp) => sources.flatMap((text) => text.match(pattern) ?? []);
 
-    it('has exactly ten call sites, all traced in this file’s header', () => {
+    it('has exactly eleven call sites, all traced in this file’s header', () => {
         const callSites = sitesOf(/\b(?:this|host)\.applyRegistryWriteThrough\(/g);
-        expect(callSites).toHaveLength(10);
+        expect(callSites).toHaveLength(11);
     });
 
     it('`applyObjectRegistryMutation` is reached only through the write-through', () => {

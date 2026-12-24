@@ -328,6 +328,10 @@ const SKIP_OBJECTS = new Set<string>([
   // (2) operational telemetry / plumbing (ADR-0057 — telemetry/transient/event)
   'sys_job',                     // schedule heartbeats (last_run_at churn)
   'sys_job_run',                 // one row per scheduled execution
+  // [ADR-0153 D7] One row per pull, `lifecycle.class: 'telemetry'` and
+  // engine-owned: inserted when the pull starts and updated at each stored
+  // position and at the end. It is itself the record of the run.
+  'sys_sync_run',
   // [#5193, ADR-0057 D5 "stop the amplifier"] `sys_job_queue` is `sys_job_run`'s
   // sibling — `lifecycle.class: 'transient'` since #5179 — and the highest-volume
   // table of this family. It is engine-owned plumbing (`managedBy:

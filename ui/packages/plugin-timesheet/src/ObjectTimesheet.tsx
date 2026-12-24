@@ -444,7 +444,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
           <thead>
             <tr className="border-b">
               {binding.rowFields.map((f) => (
-                <th key={f} scope="col" className="px-2 py-1.5 text-left font-medium">
+                <th key={f} scope="col" className="px-2 py-1.5 text-start font-medium">
                   {fieldLabel(f)}
                 </th>
               ))}
@@ -524,7 +524,7 @@ function TimesheetGridView({ schema, objectName, binding, dataSource, className,
           </tbody>
           <tfoot>
             <tr className="font-medium">
-              <th scope="row" colSpan={binding.rowFields.length} className="px-2 py-1.5 text-left">
+              <th scope="row" colSpan={binding.rowFields.length} className="px-2 py-1.5 text-start">
                 {t('timesheet.total')}
               </th>
               {days.map((day) => (

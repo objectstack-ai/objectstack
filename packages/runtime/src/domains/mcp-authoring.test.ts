@@ -286,6 +286,12 @@ const AUTHOR_READ_GATE: OpenAuthoringReadGateSources = (protocol) => ({
   navPruneLogged: new Set<string>(),
 });
 
+/** The author as a reader of packages too: `studio.access` is what `GET /packages` asks. */
+const PACKAGE_READER_GATE: OpenAuthoringReadGateSources = (protocol) => ({
+  ...AUTHOR_READ_GATE(protocol),
+  resolveCaller: async () => ({ userId: 'u1', systemPermissions: [...ADMIN, 'studio.access'], mayWriteItem: true }),
+});
+
 async function call(authoring: OpenAuthoringInjection, toolName: string, input: unknown, context: any = CONTEXT) {
   const result = await authoring.registry.execute({ toolCallId: `t-${toolName}`, toolName, input }, context);
   return { isError: result.isError === true, body: JSON.parse(result.output.value) };
@@ -1826,7 +1832,7 @@ describe('list_metadata_items type package: each row names the package by its ma
 
   async function authorOn(protocol: OpenAuthoringProtocol): Promise<OpenAuthoringInjection> {
     return {
-      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate: AUTHOR_READ_GATE }),
+      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate: PACKAGE_READER_GATE }),
       principal: { userId: 'u1', scopes: ['metadata:write'] },
     };
   }

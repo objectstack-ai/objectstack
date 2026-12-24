@@ -56,7 +56,7 @@ import type { PicklistExtensionRegistry } from './protocol-picklist-extension-it
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
-import { noPendingDraftError } from './protocol-authoring-refusals.js';
+import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { unreadableFlowVariableNames } from './flow-variable-names-held.js';
@@ -86,10 +86,12 @@ import type { PackageClosureRegistry } from '@objectstack/metadata-core';
  * `view`, a `dataset`, a `report` and a `dashboard` only READ their object's
  * fields when they run and write no value into them. A `form` does write the
  * fields its sections name, and is here because it left the `view` type
- * (ADR-0159 D7) with those sections intact. The reason for each, and for every
+ * (ADR-0159 D7) with those sections intact. A `page` is here because its blocks
+ * read their object's fields as a view does, and a page naming a field a disabled
+ * package adds must still save (#44030). The reason for each, and for every
  * type left out, is at the call site in {@link judgeRuntimeAuthoringRules}.
  */
-const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard']);
+const JUDGED_AGAINST_STORAGE_FOLD: ReadonlySet<string> = new Set(['view', 'form', 'dataset', 'report', 'dashboard', 'page']);
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -272,11 +274,15 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
     body: unknown,
     binding: string | null,
     source: string,
+    /** Whether this deployment schedules a stored job: a projector is registered for the type. */
+    jobsScheduled: boolean,
 ): Promise<void> {
     const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
+    const jobRefusal = runtimeJobRefusal(type, body, name, jobsScheduled);
+    if (jobRefusal) throw jobRefusal;
     const defaultPageRefusal = await this.defaultRecordPageSaveRefusal(type, body, name, 'restored');
     if (defaultPageRefusal) throw defaultPageRefusal;
     const bindingRefusal = await this.externalBindingSaveRefusal(type, body, name);
@@ -947,7 +953,8 @@ export async function judgeRuntimeAuthoringRules(
         // [#34901] A `view` write, and [ADR-0159 D7] a `form` write (a form
         // left the `view` type, its sections still name the object's fields),
         // judges its field names against the STORAGE fold
-        // ({@link withDisabledExtensionsFolded}); every other type keeps the
+        // ({@link withDisabledExtensionsFolded}), and [#44030] so does a `page`
+        // write; a type {@link JUDGED_AGAINST_STORAGE_FOLD} leaves out keeps the
         // served objects.
         //
         // A `dataset`, a `report` and a `dashboard` write are judged against
