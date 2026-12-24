@@ -9,7 +9,6 @@
 // Enterprise-level DataTable Component (Airtable-like)
 import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
-import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '../action/disabled-reason';
@@ -1397,6 +1396,28 @@ function sameDrawnSizes(a: DrawnColumnSizes, b: DrawnColumnSizes): boolean {
  * @param {DataTableSchema} props.schema - Table schema configuration
  * @returns {JSX.Element} Rendered data table component
  */
+/**
+ * The hint under the mouse is the text the cell SHOWS, so that a cut-off text
+ * can be read in full; a cell that shows no text has none (objectstack#44685).
+ * It is read off the drawn cell when the mouse enters: a column's `cell` may
+ * draw anything, and the stored value is a code the reader has never seen
+ * (`own_use` under "Own Use", `H87` under "piece"). `innerText`, for it keeps
+ * two badges apart; a DOM without layout has `textContent` only. A `title` that
+ * a cell renderer sets on its own element stands: the browser shows the innermost.
+ */
+function showCellHint(event: React.MouseEvent<HTMLElement>): void {
+  const cell = event.currentTarget;
+  const drawsEmpty = cell.querySelector('[data-slot="empty-value"]') !== null;
+  const text = drawsEmpty ? '' : (cell.innerText ?? cell.textContent ?? '').trim();
+  if (text === '') cell.removeAttribute('title');
+  else cell.title = text;
+}
+
+/** The node is reused for another row or column: it keeps no hint once the mouse is gone. */
+function clearCellHint(event: React.MouseEvent<HTMLElement>): void {
+  event.currentTarget.removeAttribute('title');
+}
+
 /**
  * objectstack#35684 — why a selected cell opens no editor, drawn on the cell
  * when an edit is asked of it. It takes no focus (typing carries on in the
@@ -4576,7 +4597,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           role={keyboardNavigation ? 'grid' : undefined}
         >
           {caption && <TableCaption>{caption}</TableCaption>}
-          <TableHeader className="sticky top-0 bg-background z-10">
+          {/* The header's layer: above the pinned body cells (z-10), which come
+              later in the document and would win a tie, and below a page's own
+              sticky bars (z-20) and the cell under an open layer
+              (CELL_OVERLAY_HOST_CLASS). The z-20 of the header's pinned cells
+              counts only inside this row. */}
+          <TableHeader className="sticky top-0 bg-background z-15">
             <TableRow ref={headerRowRef}>
               {selectable && (
                 <TableHead className={cn(LEADING_CELL_WIDTH, "bg-background", showRowNumbers ? "px-0" : LEADING_CELL_INSET, frozenColumns > 0 && "sticky start-0 z-20")}>
@@ -5677,16 +5703,11 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                       ? 'w-full whitespace-normal break-words'
                                       : 'truncate w-full'
                                 }
-                                // No tooltip on a MASKED column (objectui#10583):
-                                // the title carried the raw value, so a hover
-                                // showed what the cell's mask hides. None on a
-                                // FOREIGN-KEY column either (objectui#13377): its
-                                // raw value is the referenced record's id, which
-                                // the drawn name (or "Restricted record") withholds.
-                                // None on a PLACEHOLDER email either (ruling
-                                // 7828495574): the cell draws it as empty, and
-                                // a hover must not show what the cell withholds.
-                                title={!isFit && !col.masked && !col.foreignKey && cellValue != null && typeof cellValue !== 'object' && !isPlaceholderEmail(cellValue) ? String(cellValue) : undefined}
+                                // No hint on a MASKED column (objectui#10583) or a
+                                // FOREIGN-KEY one (objectui#13377), nor on a fit
+                                // cell, whose content is buttons.
+                                onMouseEnter={!isFit && !col.masked && !col.foreignKey ? showCellHint : undefined}
+                                onMouseLeave={clearCellHint}
                                 // The cell half of the drawn-size read the
                                 // auto width is estimated from (objectui#11682).
                                 data-auto-width-key={autoWidthKey(col)}

@@ -130,7 +130,8 @@ function normalizePages(raw: unknown): PageNode[] | undefined {
 /**
  * The package the page is bound to: `?package=`, with the list's `all` scope
  * folded away, as the item page reads it for its own writes. A book name is
- * unique only within a package (ADR-0048), so the tree read names it.
+ * unique only within a package (ADR-0048), so the tree read names it: it picks
+ * the book, and the tree carries every package's documents the book takes.
  */
 function pagePackage(): string | undefined {
   const id = new URLSearchParams(window.location.search).get('package');
@@ -141,7 +142,7 @@ type TreeState =
   /** No published book to resolve (a new book, or a first draft). */
   | { status: 'unpublished' }
   | { status: 'loading' }
-  | { status: 'loaded'; tree: ResolvedBook; packageId: string | undefined }
+  | { status: 'loaded'; tree: ResolvedBook }
   | { status: 'failed'; message: string };
 
 /**
@@ -160,7 +161,7 @@ function useResolvedTree(name: string, published: Record<string, unknown> | unde
       .getClient()
       .meta.getBookTree(name, packageId ? { packageId } : undefined)
       .then(
-        (tree) => live && setState({ status: 'loaded', tree, packageId }),
+        (tree) => live && setState({ status: 'loaded', tree }),
         (err: unknown) =>
           live && setState({ status: 'failed', message: err instanceof Error ? err.message : String(err) }),
       );
@@ -179,10 +180,7 @@ function membershipOf(group: Group): string {
 /** What a group card may say about its documents. */
 type GroupDocs =
   | { status: 'loading' }
-  /** `scoped`: the read named a package, so it speaks for that package's documents only. */
-  | { status: 'loaded'; entries: ResolvedEntry[]; scoped: boolean }
-  /** The rule takes another package's documents, which the read of this one does not carry. */
-  | { status: 'elsewhere'; packageId: string }
+  | { status: 'loaded'; entries: ResolvedEntry[] }
   /** The group, or its membership, differs from the published book's. */
   | { status: 'unpublished' }
   /** Nothing is known: the read failed, or its answer does not cover the group. */
@@ -198,10 +196,7 @@ function docsOf(group: Group, publishedGroups: Group[], tree: TreeState): GroupD
   // Where some book is gated, the tree leaves out a group with nothing to read in it.
   const entries = tree.tree.groups.find((g) => g.key === group.key)?.entries;
   if (!entries) return { status: 'unknown' };
-  if (entries.length === 0 && tree.packageId && group.package && group.package !== tree.packageId) {
-    return { status: 'elsewhere', packageId: group.package };
-  }
-  return { status: 'loaded', entries, scoped: !!tree.packageId };
+  return { status: 'loaded', entries };
 }
 
 /** A resolved entry as the row the authored `pages` are drawn with. */
@@ -398,12 +393,7 @@ function GroupCard({
         ) : (
           <div className="space-y-1 text-xs text-muted-foreground">
             {docs.status === 'loaded' && (
-              <p>
-                {tr(docs.scoped ? 'engine.bookPreview.noPackageDocuments' : 'engine.bookPreview.noDocuments', locale)}
-              </p>
-            )}
-            {docs.status === 'elsewhere' && (
-              <p>{tFormat('engine.bookPreview.otherPackage', locale, { package: docs.packageId })}</p>
+              <p>{tr('engine.bookPreview.noDocuments', locale)}</p>
             )}
             {group.include == null ? (
               <p>
@@ -414,8 +404,7 @@ function GroupCard({
                 })}
               </p>
             ) : (
-              docs.status !== 'loaded' &&
-              docs.status !== 'elsewhere' && <p>{tr('engine.bookPreview.derived', locale)}</p>
+              docs.status !== 'loaded' && <p>{tr('engine.bookPreview.derived', locale)}</p>
             )}
           </div>
         )}

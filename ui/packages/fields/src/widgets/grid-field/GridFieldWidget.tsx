@@ -52,6 +52,7 @@ import { isImeKey } from '../imeKey.js';
 import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
 import { SchemaRendererContext } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
+import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
@@ -405,7 +406,7 @@ function cellDisplayText(c: GridColumn, value: any, locale: string, fileText: Ce
     // branch above is handed. It used to drop it, so one grid row read a date
     // in the session's convention beside an amount grouped and decimal-marked
     // the machine's way (objectui#9909).
-    if (Number.isFinite(n)) return c.type === 'currency' ? currencyText(c, n, currency, locale) : n.toLocaleString(locale);
+    if (Number.isFinite(n)) return c.type === 'currency' ? currencyText(c, n, currency, locale) : gridNumberText(c, c.computed ? withoutResidue(n) : n, locale);
   }
   if (Array.isArray(value)) return value.join(', ');
   return String(value);
@@ -1258,6 +1259,12 @@ function GridFieldBody({
 
   const showTotal = !!totalField;
   const total = showTotal ? sumColumn(rows, totalField!) : 0;
+  // The total of a number column reads with that column's decimals
+  // (objectstack#44864); an amount of money keeps its plain total.
+  const totalColumn = allColumns.find((c) => c.name === totalField);
+  const totalText = totalColumn?.type === 'number'
+    ? gridNumberText(totalColumn, withoutResidue(total), displayLocale)
+    : total.toLocaleString(displayLocale);
   // Align the running total under the column it sums (not blindly under the
   // last column). The label sits right-aligned immediately to its left.
   const totalColIndex = showTotal ? Math.max(0, columns.findIndex((c) => c.name === totalField)) : -1;
@@ -1397,7 +1404,7 @@ function GridFieldBody({
                   {totalLabel}
                 </td>
                 <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums">
-                  {total.toLocaleString(displayLocale)}
+                  {totalText}
                 </td>
                 {columns.length - totalColIndex - 1 > 0 && (
                   <td colSpan={columns.length - totalColIndex - 1} />
@@ -1738,9 +1745,15 @@ function GridFieldBody({
     // A text cell floats right over its neighbours while its text is longer
     // than the column (objectstack#36023); numbers and times keep their box.
     const CellInput = !c.type || c.type === 'text' ? GrowingCellInput : Input;
+    // objectstack#44864: while a number is not typed in, its cell shows the
+    // text every read-only face shows, drawn over the box. The box keeps the
+    // number itself, which is what is typed over and what assistive
+    // technology reads; a share of 1 is typed in points, as in the record form.
+    const typed = isNumeric(c.type) ? gridNumberTyped(c, val) : val != null ? String(val) : '';
+    const restText = c.type === 'number' && typeof typed === 'number' ? displayText(c, val, displayLocale) : null;
     return (
       <CellAdornment adornment={adornment}>
-        {(insetClass) => (
+        {(insetClass) => (<>
           <CellInput
             data-cell={`${rowIdx}-${colIdx}`}
             aria-invalid={invalid || undefined}
@@ -1750,17 +1763,29 @@ function GridFieldBody({
               PHONE_TOUCH_HEIGHT,
               insetClass,
               isNumeric(c.type) && 'text-right tabular-nums',
+              // No spinner, as in a list's cell: it would lie on the number.
+              c.type === 'number' && '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+              restText !== null && 'peer [&:not(:focus)]:text-transparent',
             )}
             type={c.type === 'time' ? 'time' : isNumeric(c.type) ? 'number' : 'text'}
             step={isNumeric(c.type) ? c.step ?? 'any' : undefined}
             aria-label={c.label || c.name}
             // `time` reads and writes `HH:mm[:ss]`, the stored shape, both ways;
             // the date types read through their adapters above (objectui#3566).
-            value={val != null ? String(val) : ''}
-            onChange={(e) => setCell(rowIdx, c, e.target.value)}
+            value={typed}
+            onChange={(e) => setCell(rowIdx, c, c.type === 'number' ? gridNumberStored(c, e.target.value) : e.target.value)}
             disabled={locked}
           />
-        )}
+          {restText !== null && (
+            <span
+              aria-hidden="true"
+              data-testid={`line-items-number-${rowIdx}-${c.name}`}
+              className="pointer-events-none absolute inset-0 flex items-center justify-end truncate px-2 pt-0.5 text-sm tabular-nums peer-focus:hidden peer-disabled:opacity-50"
+            >
+              {restText}
+            </span>
+          )}
+        </>)}
       </CellAdornment>
     );
   };
@@ -2058,7 +2083,7 @@ function GridFieldBody({
                   {totalLabel}
                 </td>
                 <td className="px-3 py-2 text-right font-medium text-foreground tabular-nums" data-testid="line-items-total">
-                  {total.toLocaleString(displayLocale)}
+                  {totalText}
                 </td>
                 {(columns.length - totalColIndex - 1 + (hasRowActions ? 1 : 0)) > 0 && (
                   <td colSpan={columns.length - totalColIndex - 1 + (hasRowActions ? 1 : 0)} />
