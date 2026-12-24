@@ -26,7 +26,8 @@
  * - Nothing to lose is no question: the commit created the item and it is
  *   gone, the item already has its content from before the commit, or a judge
  *   whose refusal no other item of the commit can lift refuses its restore
- *   ({@link CommitComparison.leftOut}; the walk asks that judge again).
+ *   ({@link CommitComparison.leftOut}; the walk asks that judge again,
+ *   except under `keep`: an item that is kept needs no restore).
  * - A rewrite that carries the platform's own mark ({@link PLATFORM_REWRITE_SOURCES})
  *   is no change since, when it replaced the commit's content and the live
  *   row is what it wrote ({@link heldUnderPlatformRewrites}); over a person's
@@ -287,7 +288,8 @@ export interface CommitComparison {
     unread: Map<string, unknown>;
     /**
      * Items changed since that the question leaves out, with the body a restore would write: a judge
-     * whose refusal no other item of the commit can lift refused that restore. The walk asks it again.
+     * whose refusal no other item of the commit can lift refused that restore. The walk asks it again,
+     * except under `keep`, which keeps such an item like any other changed since.
      */
     leftOut: Map<string, { change: ChangedSince; body: unknown }>;
     findings: ChangedSinceFinding[];

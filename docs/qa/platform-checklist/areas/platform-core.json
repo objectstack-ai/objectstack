@@ -5745,7 +5745,7 @@
           "evidence": "one line on what the dialog showed, and the dashboard read after the cancel"
         },
         {
-          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite (with a draft pending, and over a person's edit), a save between the comparison and the write, a save between a restore and its read-back, an item a person created again after a revert took it back, a restore that an earlier item of the same revert makes possible (asked about, like the rest), a restore that nothing in the revert can make possible (a name people hold, a name another package defines now, a row the package cannot hold: no question, failed[] whatever is chosen), the rollback, and the form rule",
+          "clause": "the remaining cases hold: an item deleted since, one deleted and created again, a commit that records no version, the platform's own rewrite (with a draft pending, and over a person's edit), a save between the comparison and the write, a save between a restore and its read-back, an item a person created again after a revert took it back, a restore that an earlier item of the same revert makes possible (asked about, like the rest), a restore that nothing in the revert can make possible (a name people hold, a name another package defines now, a row the package cannot hold: no question, kept[] with keep and failed[] otherwise), the rollback, and the form rule",
           "oracle": "test",
           "verify": "the pins in automated.ref report 1 test or more each and 0 failed",
           "evidence": "the vitest summary line per file, with the subject sha"

@@ -229,10 +229,11 @@ describe('a new position starts with no holders', () => {
   });
 
   it.each([
-    [undefined, { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('Send the request again') })] }, 0],
-    ['keep', { success: true, kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0],
-    ['replace', { success: true, replaced: [{ type: 'position', name: NAME, change: 'deleted' }] }, 1],
-  ] as const)('a name freed between a revert\'s comparison and the item\'s turn: the item is the finding it was (%s)', async (laterEdits, answer, rows) => {
+    [undefined, { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('Send the request again') })] }, 0, true],
+    // Kept needs no restore: the judge is not asked a second time.
+    ['keep', { success: true, kept: [{ type: 'position', name: NAME, change: 'deleted' }] }, 0, false],
+    ['replace', { success: true, replaced: [{ type: 'position', name: NAME, change: 'deleted' }] }, 1, true],
+  ] as const)('a name freed between a revert\'s comparison and the item\'s turn: the item is the finding it was (%s)', async (laterEdits, answer, rows, again) => {
     await save('position');
     await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Second' } });
     const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
@@ -241,7 +242,26 @@ describe('a new position starts with no holders', () => {
     const freed = async () => ({ count: asked++ === 0 ? 1 : 0, object: 'sys_user_position' });
     bindCatalogNameHolderReaders(engine, { position: freed, permission: freed });
     expect(await protocol.revertCommit({ commitId: published.commitId, laterEdits } as never)).toMatchObject(answer);
-    expect([asked > 1, (await storedRows()).length]).toEqual([true, rows]);
+    expect([asked > 1, (await storedRows()).length]).toEqual([again, rows]);
+  });
+
+  // "Keep the later edits" needs no restore, so a name still held refuses nothing of it; `replace` restores, and is refused.
+  it.each([
+    ['keep', { success: true, failedCount: 0, failed: [], kept: [{ type: 'position', name: NAME, change: 'deleted' }] }],
+    ['replace', { success: false, failed: [expect.objectContaining({ name: NAME, error: expect.stringContaining('assignments still name it') })] }],
+  ] as const)('a held name whose item was changed since, answered `%s`', async (laterEdits, answer) => {
+    await save('position');
+    await save('position', NAME, { mode: 'draft', item: { name: NAME, label: 'Second' } });
+    const published = await protocol.publishPackageDrafts({ packageId: PKG } as never) as { commitId?: string };
+    await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
+    await assign('org_a');
+    const commits = async () => (await engine.find('sys_metadata_commit', { context: SYSTEM.context } as never)).length;
+    const recorded = await commits();
+    const reverted = await protocol.revertCommit({ commitId: published.commitId, laterEdits } as never);
+    expect(reverted).toMatchObject(answer);
+    // Every item of the commit was kept: nothing is written and no revert commit is recorded.
+    if (laterEdits === 'keep') expect([reverted.revertCommitId, await commits()]).toEqual([undefined, recorded]);
+    expect([reverted.kept !== undefined, await storedRows()]).toEqual([laterEdits === 'keep', []]);
   });
 
   it('a write that carries a definition over is not a create', async () => {
