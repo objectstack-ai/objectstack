@@ -238,6 +238,8 @@ describe('the formatting toolbar never sets the width of the form (objectstack#4
     expect(classes).not.toContain('h-8');
     // Scrolling would hide the last buttons.
     expect(classes.join(' ')).not.toMatch(/overflow-/);
+    // Nor does a long address or a wide table in the text.
+    expect(classesOf(screen.getByTestId('richtext-content'))).toEqual(expect.arrayContaining(['[contain:inline-size]', 'overflow-x-auto']));
   });
 });
 

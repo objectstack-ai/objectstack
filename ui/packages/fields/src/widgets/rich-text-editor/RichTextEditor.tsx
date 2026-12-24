@@ -536,7 +536,12 @@ export function FormattedEditor({
       onBlur={onBlur}
     >
       {editor && format.toolbar(editor, state, cornerButton)}
-      <div className={cn('relative', fullHeight && 'min-h-0 flex-1 overflow-auto')}>
+      {/* Sized from outside only: a long line wraps and a wide table scrolls
+          here, and neither widens the form. */}
+      <div
+        className={cn('relative overflow-x-auto [contain:inline-size]', fullHeight && 'min-h-0 flex-1 overflow-auto')}
+        data-testid="richtext-content"
+      >
         {state.empty && placeholder && (
           <p aria-hidden="true" className="pointer-events-none absolute start-3 top-2 text-sm text-muted-foreground">
             {placeholder}
