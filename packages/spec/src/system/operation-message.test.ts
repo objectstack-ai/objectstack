@@ -745,7 +745,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     }
   });
 
-  it('is not the pending lock\'s sentence in any form or locale: a closed document has no approval to wait for', () => {
+  it('is not the pending lock\'s sentence in any form or locale: a document its status locks has no approval to wait for', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
       for (const [key, twin] of Object.entries(PENDING_TWIN)) {
         expect(catalog[key], `${locale}.${key}`).not.toBe(catalog[twin]);
@@ -753,6 +753,28 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
       for (const key of Object.keys(ALL)) {
         // The pending lock's own word for its cause, per locale.
         expect(catalog[key], `${locale}.${key}`).not.toMatch(/approval|审批|承認|aprobación/i);
+      }
+    }
+  });
+
+  /**
+   * [#44310] An app locks a document in states of its own naming, such as a
+   * confirmed order. "Closed" may be another status of that document, so the
+   * sentence gives the reason (the record's current status) and never the word.
+   */
+  it('says the current status locks the record and never calls it closed, in any form or locale', () => {
+    const WORDS: Record<string, { closed: RegExp; status: RegExp }> = {
+      en: { closed: /clos(e|ing)/i, status: /current status/ },
+      'zh-CN': { closed: /关闭|关单|结案/, status: /当前状态/ },
+      'ja-JP': { closed: /クローズ|閉じ|締め/, status: /現在のステータス/ },
+      'es-ES': { closed: /cerrad|cierr|cerrar/i, status: /estado actual/ },
+    };
+    // A locale the catalog gains owes its own two words here.
+    expect(Object.keys(WORDS).sort()).toEqual(Object.keys(BUILTIN_OPERATION_MESSAGES).sort());
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of Object.keys(ALL)) {
+        expect(catalog[key], `${locale}.${key}`).not.toMatch(WORDS[locale].closed);
+        expect(catalog[key], `${locale}.${key}`).toMatch(WORDS[locale].status);
       }
     }
   });

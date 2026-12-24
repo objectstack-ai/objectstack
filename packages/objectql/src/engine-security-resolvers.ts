@@ -235,10 +235,14 @@ export class SecurityResolversFacet {
       });
     }
     const sites = collectComposableReadableIds(object, operation, ast.where, 'where');
+    // [#44239] Inside a roll-up batch scope, what is pending may have to run
+    // before the driver reads this final filter.
+    const batch = this.facade['summaryBatchStore'].getStore();
     // [ADR-0155 D4] The fixed-read leaves pass through: nothing to compose, every
     // check on the final where, the composed scopes included (below).
     if (sites.length === 0) {
       passFixedReadLeaves(this, object, operation, ast.where, context);
+      await batch?.beforeDriverRead({ object, operation, ast });
       return ast;
     }
 
@@ -259,7 +263,9 @@ export class SecurityResolversFacet {
     const chain: ReadableIdsChain = { object, operation, security, context, answers: new Map(), driverOptions };
     const where = await this.composeReadableIdsChain(chain, ast.where, sites, []);
     passFixedReadLeaves(this, object, operation, where, context);
-    return { ...ast, where };
+    const composed = { ...ast, where };
+    await batch?.beforeDriverRead({ object, operation, ast: composed });
+    return composed;
   }
 
   /**
