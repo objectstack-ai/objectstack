@@ -4,6 +4,12 @@ navTitle: System Context (isSystem)
 description: Every platform behaviour that ExecutionContext.isSystem changes — what an elevated write gets, what it loses, and what the flag deliberately does not do.
 ---
 
+<Callout type="info">
+**For platform maintainers.** This page is a working reference for people who
+change ObjectStack itself. If you are building an app on the platform, you do not
+need it: start from [Permissions & Identity](/docs/permissions).
+</Callout>
+
 `ExecutionContext.isSystem` is the platform's one elevation flag. Setting it on a
 write or read means "this operation is the engine acting on its own behalf" —
 the seed loader replaying package fixtures, a plugin's boot reconciler, a

@@ -7,8 +7,6 @@
     "authentication",
     "sso",
     "authorization",
-    "system-context",
-    "tenant-audit-census",
     "profiles",
     "permission-sets",
     "positions",
@@ -23,6 +21,9 @@
     "access-matrix",
     "explain",
     "record-view-auditing",
-    "access-recipes"
+    "access-recipes",
+    "---For platform maintainers---",
+    "system-context",
+    "tenant-audit-census"
   ]
 }
