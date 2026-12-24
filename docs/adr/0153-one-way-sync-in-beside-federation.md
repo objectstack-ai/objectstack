@@ -629,7 +629,7 @@ this table), injected by the plan in
   member reads synced rows only through a grant.
   - **Amended 2026-12-24** (the maintainer's ruling of 2026-12-23T23:57Z, #44503): a `synced` object without a
     readable owner does not declare `sharingModel: 'private'`; publishing one is refused. An external member reads a
-    synced record only by a row rule (ADR-0090 D11).
+    record of such an object only by a row rule (ADR-0090 D11).
 
 ### D5 — Write-back only through declared actions
 

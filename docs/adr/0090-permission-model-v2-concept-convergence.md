@@ -836,9 +836,11 @@ code, as the ruling orders.
 > `sharingModel`. Record shares and sharing rules do not apply to such a record. An all-records
 > grant that a set the person holds declares (View All, Modify All, the `org` depth) opens it as it
 > opens any record, and the pending approver of a record reads it while the step waits on them.
-> Two things stay outside the rule: a platform object (a `sys_` name, or `isSystem: true`), whose
-> access is what the object and its grants say, and a `controlled_by_parent` detail, which follows
-> its master.
+> The rule covers reading, editing and deleting a record, not creating one. Three things stay
+> outside it: a platform object (a `sys_` name, or `isSystem: true`), whose access is what the
+> object and its grants say; a `controlled_by_parent` detail, which follows its master; and an
+> object without an owner that the deployment lists in the sharing plugin's `bypassObjects`,
+> which record sharing scopes for nobody, external members included.
 
 Portal and partner scenarios need the Salesforce insight: internal and external record baselines
 are **two different dials, and external must never be wider**. Decision:

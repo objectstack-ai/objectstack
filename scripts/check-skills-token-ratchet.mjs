@@ -1988,7 +1988,8 @@ export const CEILINGS = new Map([
   // measurement down.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17383 / 4)
   // 4346 -> 4354 (#44503): the `ownership: 'none'` sentence says that `private` never goes
-  // with it, the pair an author writes for a catalog. PAID DOWN FIRST: "pure" before "junction table". Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // with it, the pair an author writes for a catalog. PAID DOWN FIRST: "pure" before
+  // "junction table", one word, which nothing else on the page needs. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). 17415 bytes -> 4354 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17415 / 4)
   ['skills/objectstack-data/rules/relationships.md', 4354],
@@ -3234,7 +3235,7 @@ export const CEILINGS = new Map([
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15345 / 4)
   // 3837 -> 3849 (#44503): the `ownership` row names the three values without an `owner_id`
   // and the sharing model refused with them. PAID DOWN FIRST: "a different axis from `sharingModel`",
-  // which read as if the two could be combined freely. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // a correction rather than a restatement: it read as if the two could be combined freely. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). 15396 bytes -> 3849 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15396 / 4)
   ['skills/objectstack-data/references/examples-objects.md', 3849],
