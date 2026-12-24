@@ -149,13 +149,13 @@ export function LooseMoveDialog({ target, items, locale, onClose, onMoved, move 
               <li key={`${m.type}:${m.name}:${m.member ?? ''}`} data-testid={`loose-move-item-${m.type}-${m.name}`}>
                 <span className="font-medium">{itemText(m, locale)}</span>
                 {m.states.length === 1 && m.states[0] === 'draft' && (
-                  <span className="ml-1.5 text-xs text-muted-foreground">{t('engine.looseMove.confirm.draftOnly', locale)}</span>
+                  <span className="ms-1.5 text-xs text-muted-foreground">{t('engine.looseMove.confirm.draftOnly', locale)}</span>
                 )}
                 {m.environmentAddress && m.qualifiedAddress && (
                   <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     {t('engine.looseMove.confirm.address', locale)}
                     <code>{m.environmentAddress}</code>
-                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <ArrowRight className="h-3 w-3 rtl:rotate-180" aria-hidden="true" />
                     <code>{m.qualifiedAddress}</code>
                   </span>
                 )}
@@ -163,7 +163,7 @@ export function LooseMoveDialog({ target, items, locale, onClose, onMoved, move 
                   <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                     {t('engine.looseMove.confirm.aiFace', locale)}
                     <code>{m.aiFaceName.before}</code>
-                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <ArrowRight className="h-3 w-3 rtl:rotate-180" aria-hidden="true" />
                     <code>{m.aiFaceName.after}</code>
                   </span>
                 )}
@@ -183,7 +183,7 @@ export function LooseMoveDialog({ target, items, locale, onClose, onMoved, move 
               {refused.map((r) => (
                 <li key={`${r.type}:${r.name}:${r.member ?? ''}`} data-testid={`loose-move-refused-${r.type}-${r.name}`}>
                   <span className="font-medium">{itemText(r, locale)}</span>
-                  <span className="ml-1.5 text-xs text-muted-foreground">{r.code}</span>
+                  <span className="ms-1.5 text-xs text-muted-foreground">{r.code}</span>
                   <span className="block text-xs">{r.error}</span>
                 </li>
               ))}

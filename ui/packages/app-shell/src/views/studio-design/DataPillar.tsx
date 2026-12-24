@@ -2261,7 +2261,7 @@ export function DataPillar({
                       {t('engine.studio.aiDraft.notice', locale)}
                     </span>
                   )}
-                  <span className="ml-auto inline-flex items-center gap-3">
+                  <span className="ms-auto inline-flex items-center gap-3">
                     {!readOnly && (
                       <button
                         type="button"
@@ -2439,7 +2439,7 @@ export function DataPillar({
                     returnFocusTo={() => gridAddFieldButton.current}
                     extensionField={extendsBase}
                   >
-                    <span aria-hidden="true" className="pointer-events-none absolute right-4 top-2 h-0 w-0" />
+                    <span aria-hidden="true" className="pointer-events-none absolute end-4 top-2 h-0 w-0" />
                   </AddFieldPopover>
                 )}
                 <GridFieldAuthoringProvider
@@ -2690,7 +2690,7 @@ export function DataPillar({
             actions={
               fieldAgentMark || fieldRailHosted ? (
                 <>
-                  {fieldAgentMark && <DraftChip locale={locale} className="mr-1" />}
+                  {fieldAgentMark && <DraftChip locale={locale} className="me-1" />}
                   {fieldRailHosted && (
                     <span ref={setFieldHeaderSlot} data-testid="data-field-header-actions" className="flex shrink-0 items-center" />
                   )}

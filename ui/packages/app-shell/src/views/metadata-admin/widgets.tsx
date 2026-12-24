@@ -1839,7 +1839,7 @@ function MasterDetailWidget({
               {cols.map((c) => (
                 <th
                   key={c}
-                  className="px-2 py-1.5 text-left text-xs font-medium text-muted-foreground"
+                  className="px-2 py-1.5 text-start text-xs font-medium text-muted-foreground"
                 >
                   {/* objectui#8218 — a bare `?? c` printed the raw JSON Schema
                       key ("actionUrl", "actionType") as if it were a column
@@ -1857,7 +1857,7 @@ function MasterDetailWidget({
                       the PR body. */}
                   {(itemProps[c]?.title as string) ?? humanizeKey(c)}
                   {required.has(c) && (
-                    <span className="text-destructive ml-0.5">*</span>
+                    <span className="text-destructive ms-0.5">*</span>
                   )}
                 </th>
               ))}
@@ -1889,7 +1889,7 @@ function MasterDetailWidget({
                   </td>
                 ))}
                 {!readOnly && (
-                  <td className="p-1 text-right">
+                  <td className="p-1 text-end">
                     <Button
                       type="button"
                       variant="ghost"
@@ -1912,7 +1912,7 @@ function MasterDetailWidget({
           would never send (a package-owned list, a read-only package). */}
       {!readOnly && (
         <Button type="button" variant="outline" size="sm" onClick={addRow}>
-          <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addRow', locale)}
+          <Plus className="h-3.5 w-3.5 me-1" /> {t('engine.form.addRow', locale)}
         </Button>
       )}
     </div>
@@ -2489,7 +2489,7 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
         {!inCatalog && current && (
           <SelectItem value={current}>
             <span className="font-mono">{current}</span>
-            <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+            <span className="ms-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
           </SelectItem>
         )}
         {storedNotOffered && stored && (
@@ -2598,7 +2598,7 @@ function ViewRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly
               <span>{suffixMatch?.label || current}</span>
               <code className="text-xs text-muted-foreground">{suffixMatch ? `\u2192 ${suffixMatch.name}` : current}</code>
               {!resolves && (
-                <span className="ml-1 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+                <span className="ms-1 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
               )}
             </span>
           </SelectItem>
@@ -2697,9 +2697,9 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
             >
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ml-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 text-xs text-muted-foreground">{name}</code>
                 {typeRefused(name) && (
-                  <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+                  <span className="ms-2 text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
                 )}
               </span>
               {copilotAdded?.has(name) && (
@@ -2863,7 +2863,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
         aria-describedby={inCatalog ? undefined : warningId}
         disabled={readOnly}
         onClick={() => !readOnly && setOpen(true)}
-        className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-left disabled:cursor-not-allowed disabled:opacity-60"
+        className="flex w-full items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-start disabled:cursor-not-allowed disabled:opacity-60"
       >
         {tiles ? (
           <ObjectIconTile icon={inCatalog ? current : undefined} color={color} size="sm" />
@@ -2940,7 +2940,7 @@ export function IconPickerWidget({ id, ariaLabelledBy, required, value, onChange
           <div
             id={id ? `${id}-listbox` : undefined}
             role="listbox"
-            className="grid max-h-[52vh] grid-cols-6 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-8"
+            className="grid max-h-[52vh] grid-cols-6 gap-1.5 overflow-y-auto pe-1 sm:grid-cols-8"
           >
             {current && (
               <button
@@ -3179,7 +3179,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
                 <div key={f.field} className="flex items-center gap-2 rounded border border-input bg-background px-2 py-1 text-sm">
                   <span className="flex-1 truncate">
                     {labelFor(f.field)}
-                    <code className="ml-2 text-xs text-muted-foreground">{f.field}</code>
+                    <code className="ms-2 text-xs text-muted-foreground">{f.field}</code>
                   </span>
                   <label className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Switch
@@ -3264,7 +3264,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
               </div>
 
               {/* Per-tab filter — unified runtime FilterBuilder (popover). */}
-              <div className="pl-1" data-testid={`tab-${ti}-filter`}>
+              <div className="ps-1" data-testid={`tab-${ti}-filter`}>
                 <FilterBuilderField
                   value={tab.filter as FilterElementLite[] | undefined}
                   onChange={(f) => patchTab(ti, { filter: f as any })}
@@ -3279,7 +3279,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
           {!readOnly && (
             <button type="button" data-testid="filter-mode-add-tab" onClick={addTab}
               className="inline-flex items-center text-xs font-medium text-primary hover:underline">
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add tab
+              <Plus className="h-3.5 w-3.5 me-1" /> Add tab
             </button>
           )}
 
@@ -3355,7 +3355,7 @@ function ActionMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy 
             <div key={name} className="flex items-center gap-1 rounded border border-input bg-background px-2 py-1 text-sm">
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ml-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 text-xs text-muted-foreground">{name}</code>
               </span>
               {!readOnly && (
                 <>
@@ -3558,7 +3558,7 @@ export function FilterBuilderField({ value, onChange, fields, readOnly, id, aria
         <Button {...controlNaming({ id, ariaLabelledBy })} variant="outline" size="sm" disabled={readOnly || notEditable}
           title={notEditable ? tr('console.objectView.filterOrGroupNotEditable') : undefined}
           className="h-8 w-full justify-between text-xs font-normal" data-testid="filter-builder-trigger">
-          <span className="truncate text-left">{summary || <span className="text-muted-foreground">{t('engine.inspector.dataset.addFilter', locale)}</span>}</span>
+          <span className="truncate text-start">{summary || <span className="text-muted-foreground">{t('engine.inspector.dataset.addFilter', locale)}</span>}</span>
           <ChevronDown className="h-3.5 w-3.5 opacity-60 shrink-0" />
         </Button>
       </PopoverTrigger>

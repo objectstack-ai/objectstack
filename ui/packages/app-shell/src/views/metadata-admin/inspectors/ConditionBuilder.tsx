@@ -1401,7 +1401,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                       {subjectOptions.map((o) => (
                         <SelectItem key={o.value} value={o.value}>
                           {o.label}
-                          {o.hint && <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
+                          {o.hint && <span className="ms-1.5 font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
                         </SelectItem>
                       ))}
                       {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
@@ -1473,7 +1473,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
           or lookup field. */}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => update([...rows, { subject: '', op: '==', value: '' }])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
+          <Plus className="me-1 h-3.5 w-3.5" /> {tLocal('engine.inspector.condition.add')}
         </Button>
       )}
 

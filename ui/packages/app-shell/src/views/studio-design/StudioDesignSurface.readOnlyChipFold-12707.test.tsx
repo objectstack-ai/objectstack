@@ -275,7 +275,7 @@ describe('the fold belongs to the tab row alone (objectui#12707)', () => {
         tabs={
           <>
             <StudioTab active>One</StudioTab>
-            <span className="ml-auto flex items-center self-center pl-3">
+            <span className="ms-auto flex items-center self-center ps-3">
               <Probe />
             </span>
           </>

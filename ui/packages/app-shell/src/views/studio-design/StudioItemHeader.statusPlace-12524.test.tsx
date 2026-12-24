@@ -278,7 +278,7 @@ describe('the status chip sits in the same place in every pillar’s item header
     // A direct child of the page's primary action group, the group a direct
     // child of the right-aligned actions slot: not merely somewhere inside it.
     const slot = row.lastElementChild;
-    expect(slot).toHaveClass('ml-auto');
+    expect(slot).toHaveClass('ms-auto');
     expect(link.parentElement!.parentElement).toBe(slot);
   });
 });
