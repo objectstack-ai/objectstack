@@ -18,7 +18,7 @@
  *    may still go ahead (the confirm informs, it does not gate).
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -87,6 +87,8 @@ let data: Record<string, Record<string, unknown>[]> = {};
 let holderRefusal: string | null = null;
 /** When set, every switch write is refused with this sentence. */
 let switchRefusal: string | null = null;
+/** When set, every switch write waits here until the case answers it. */
+let heldSwitches: Array<(status: number, body: unknown) => Promise<void>> | null = null;
 const adapter = {
   find: vi.fn(async (object: string, query: { $filter?: Record<string, unknown> } = {}) => {
     if (holderRefusal) throw new Error(holderRefusal);
@@ -119,6 +121,7 @@ import { t, tFormat } from './i18n';
 beforeEach(() => {
   holderRefusal = null;
   switchRefusal = null;
+  heldSwitches = null;
   data = {
     sys_user_permission_set: [
       { id: 'g1', permission_set: 'sales_rep', user_id: 'u1' },
@@ -147,6 +150,12 @@ beforeEach(() => {
       }
       if (method === 'POST' && String(url).startsWith('/api/v1/security/_activation/')) {
         posts.push({ url: String(url), body: init?.body as string | undefined });
+        if (heldSwitches) {
+          const held = heldSwitches;
+          return new Promise<Response>((resolve) => {
+            held.push((status, body) => act(async () => resolve(json(status, body))));
+          });
+        }
         if (switchRefusal) return json(403, { success: false, error: { message: switchRefusal } });
         const enabled = JSON.parse(String(init?.body ?? '{}')).enabled;
         return json(200, { success: true, data: { enabled } });
@@ -327,5 +336,111 @@ describe('another type is opened while the list asks (objectstack#44482)', () =>
     view.rerender(at('position'));
     expect(await screen.findByTestId('catalog-active-sales_manager')).toBeInTheDocument();
     expect(screen.queryByText(refused)).toBeNull();
+  });
+
+  const SAID = 'Permission set "sales_rep" is held by more than one package.';
+  const conflict = {
+    success: false,
+    error: {
+      code: 'RESOURCE_CONFLICT',
+      message: SAID,
+      details: { candidates: [{ kind: 'package', packageId: PROJECT_PKG }, { kind: 'package', packageId: 'com.acme.crm' }] },
+    },
+  };
+  const refusal = (message: string) => ({ success: false, error: { message } });
+  const notSaved = (message: string) => tFormat('engine.catalog.active.failed', 'en-US', { message });
+  const switchOf = (name: string) => screen.findByTestId(`catalog-active-${name}`);
+  const isOn = async (name: string, on: boolean) => {
+    const sw = await switchOf(name);
+    await waitFor(() => expect(sw).toHaveAttribute('aria-checked', String(on)));
+    return sw;
+  };
+
+  /** `sales_rep` is confirmed off on Permission Sets, and the door has not answered. */
+  async function sendSwitchOff() {
+    heldSwitches = [];
+    const view = render(at('permission'));
+    await askToSwitchOff('sales_rep');
+    fireEvent.click(screen.getByTestId('catalog-deactivate-confirm'));
+    await waitFor(() => expect(heldSwitches).toHaveLength(1));
+    expect(screen.getByTestId('catalog-active-sales_rep')).toBeDisabled();
+    return view;
+  }
+
+  describe('a position of the same name is on the new list', () => {
+    beforeEach(() => {
+      POSITIONS.push({ name: 'sales_rep', label: 'Rep desk', permissionSets: [], _packageId: PROJECT_PKG, _provenance: 'package' });
+    });
+    afterEach(() => {
+      POSITIONS.pop();
+    });
+
+    /** Positions is open and read; the switch of the former list is still out. */
+    async function openPositions(view: { rerender: (ui: React.ReactElement) => void }) {
+      view.rerender(at('position'));
+      expect(await screen.findByTestId('catalog-active-sales_manager')).toBeInTheDocument();
+      await isOn('sales_rep', true);
+    }
+
+    it('a conflict that answers late opens no choice there, and is said in a toast', async () => {
+      await openPositions(await sendSwitchOff());
+      await heldSwitches![0](409, conflict);
+      expect(toasts.error).toHaveBeenCalledWith(notSaved(SAID), { description: 'Sales Rep' });
+      expect(screen.queryByTestId('perm-holder-pick-dialog')).toBeNull();
+      expect(posts).toHaveLength(1);
+    });
+
+    it('a refusal that answers late leaves no message there, and is said in a toast', async () => {
+      await openPositions(await sendSwitchOff());
+      await heldSwitches![0](403, refusal('The switch was refused.'));
+      expect(toasts.error).toHaveBeenCalledWith(notSaved('The switch was refused.'), { description: 'Sales Rep' });
+      expect(screen.queryByText(notSaved('The switch was refused.'))).toBeNull();
+    });
+
+    it('a switch that lands late is not drawn on the item of the same name, and its toast names the set', async () => {
+      await openPositions(await sendSwitchOff());
+      await heldSwitches![0](200, { success: true, data: { enabled: false } });
+      expect(toasts.success).toHaveBeenCalledWith(
+        tFormat('engine.catalog.active.switchedOff', 'en-US', { name: 'Sales Rep' }),
+      );
+      expect(await switchOf('sales_rep')).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('its busy state stays behind, and its answer does not end that of a switch started there', async () => {
+      await openPositions(await sendSwitchOff());
+      expect(await switchOf('sales_rep')).toBeEnabled();
+      const auditor = await isOn('auditor', false);
+      fireEvent.click(auditor);
+      await waitFor(() => expect(heldSwitches).toHaveLength(2));
+      expect(auditor).toBeDisabled();
+      await heldSwitches![0](200, { success: true, data: { enabled: false } });
+      expect(auditor).toBeDisabled();
+      await heldSwitches![1](200, { success: true, data: { enabled: true } });
+      expect(auditor).toBeEnabled();
+      expect(auditor).toHaveAttribute('aria-checked', 'true');
+    });
+  });
+
+  it('an open choice between two holders leaves with its list', async () => {
+    const view = await sendSwitchOff();
+    await heldSwitches![0](409, conflict);
+    expect(await screen.findByTestId('perm-holder-pick-dialog')).toBeInTheDocument();
+    view.rerender(at('position'));
+    await isOn('sales_manager', true);
+    expect(screen.queryByTestId('perm-holder-pick-dialog')).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('away and back before the answer: the choice opens on its own list, and the pick is written to its type', async () => {
+    const view = await sendSwitchOff();
+    view.rerender(at('position'));
+    await isOn('sales_manager', true);
+    view.rerender(at('permission'));
+    await isOn('sales_rep', true);
+    await heldSwitches![0](409, conflict);
+    fireEvent.click(await screen.findByTestId(`perm-holder-pick-${PROJECT_PKG}`));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1].url).toBe(`/api/v1/security/_activation/permission/sales_rep?package=${PROJECT_PKG}`);
+    expect(toasts.error).not.toHaveBeenCalled();
   });
 });
