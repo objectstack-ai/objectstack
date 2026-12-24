@@ -163,6 +163,16 @@ ADR-0062 D7 lint that rejected it on external objects was removed with it.
 column mapping for a federated object.
 </Callout>
 
+How a column name in `external.columnMap` is matched follows the database. SQLite, MySQL,
+SQL Server and Redshift ignore the case of a column name, so an entry may spell the column
+in another case than the table does. PostgreSQL and Oracle compare names exactly, so there
+an entry must spell the column as the table does.
+
+When an entry gives a column to a field of another name, a field spelled as that column has
+no column of its own. A filter on such a field, and a write that carries it or finds its
+records by it, is refused with `400` before the statement is sent. To use the field, name its
+own column in `external.columnMap`.
+
 ## 3. Auto-connect — no `onEnable` needed
 
 At boot the runtime builds a live driver for the datasource, connects it, and
