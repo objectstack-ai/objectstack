@@ -66,6 +66,7 @@ import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
 import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { actionDeploymentGateRefusal } from './action-deployment-gate.js';
+import { membershipStartRefusal } from './flow-start-admission.js';
 import { toolRecordConfirmationRefusal, toolRecordOpeningOf } from './tool-record-opening.js';
 import {
     actionInvocationBranch,
@@ -676,6 +677,15 @@ async function admitResolvedAction(
     const actionType: string = typeof actionDef?.type === 'string' ? actionDef.type : 'script';
     const typeError = actionExec.headlessActionTypeError(deps, actionDef, objectName);
     if (typeError) return refuse(posture === 'ai' ? aiDoorNotInvokableRefusal(actionName, actionDef) : { message: typeError, status: 400 });
+
+    // [ADR-0093 D8.1, as amended] Who starts a flow is a member of an
+    // organization, as at the trigger routes. Asked here, before the target
+    // name is resolved and before any record is read, so a refused caller gets
+    // the one answer whatever flow the action names.
+    if (actionType === 'flow' && !actionExec.isDeclarativeUpdateAction(actionDef)) {
+        const outside = membershipStartRefusal(wiring.ec);
+        if (outside) return refuse({ message: outside.message, status: outside.status, details: { code: outside.code } });
+    }
 
     // A flow action on a kernel with no automation service is a deployment
     // gap, not a business failure. [#15079] `operation` before `type`.

@@ -95,7 +95,7 @@ import type { AIActionConfirmation } from '@objectstack/spec/contracts';
 import { isCustomizationPackage, type ExecutionContext } from '@objectstack/spec/kernel';
 import { installedManifestsOf, isPairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { READ_ONLY_PACKAGE_SCOPES } from '@objectstack/metadata-protocol';
-import { flowStartRefusal } from './flow-start-admission.js';
+import { flowStartRefusal, membershipStartRefusal } from './flow-start-admission.js';
 import * as actionExec from './action-execution.js';
 import {
     hostDispatcherFor,
@@ -498,6 +498,11 @@ async function forwardFlow(
     args: ForwardArgs & { protocol: any; binding: Extract<ToolRecordBinding, { type: 'flow' }>; installed: InstalledManifestLookup },
 ): Promise<ActionDispatchAnswer> {
     const { ql, protocol, toolName, binding, values, declarations, reachOf, reachPhrase, request, installed, policy } = args;
+    // [ADR-0093 D8.1, as amended] Who starts a flow is a member of an
+    // organization, answered before the binding's flow is looked up, so the
+    // answer is one whatever the record names.
+    const outside = membershipStartRefusal(context.executionContext);
+    if (outside) return deps.error(outside.message, outside.status, { code: outside.code }) as ActionDispatchAnswer;
     let flows: unknown[];
     try {
         flows = typeof protocol?.getMetaItems === 'function'
