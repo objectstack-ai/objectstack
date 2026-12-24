@@ -18,6 +18,21 @@
   "views": {"deal": "英泰科技云迁移", "beside": "艾克美平台升级", "stage": "提案", "chance": "60%", "contract": "艾克美平台订阅"},
   "lost": {"name": "柯敏", "company": "擎天建设"},
   "sheet": {"name": "展会名单.xlsx", "file": "trade-show-leads.xlsx", "columns": 6, "companies": ["澄光科技", "远帆物流", "禾木家居", "青田食品", "云杉医疗"], "fix": "青田食品"},
+  "labels": {
+    "records": "条记录", "revenueYear": "年度累计收入", "activeAccounts": "活跃客户", "revenueTrend": "收入趋势",
+    "byIndustry": "行业收入分布", "thisQuarter": "本季度", "nextQuarter": "下季度", "negotiation": "谈判",
+    "openDeals": "进行中商机（所选期间）", "byStage": "阶段管道分布", "byOwner": "按负责人统计管道", "nextPeriod": "下一时段", "more": "更多",
+    "delete": "删除", "alsoDeletes": "同时会删除", "inBin": "已移入回收站", "restore": "恢复", "restored": "已恢复",
+    "campaignMembers": "营销活动成员", "writes": "写入", "import": "导入", "importLeads": "导入线索", "savedMapping": "线索导入（CSV）",
+    "manualMapping": "手动映射", "autoMatched": "自动匹配 · ", "next": "下一步", "line4": "第 4 行", "background": "后台导入",
+    "importRows": "导入 5 行", "importDone": "导入完成", "created": "新建 5 条", "history": "历史", "undoImport": "撤销导入",
+    "undone": "已撤销", "submit": "提交", "firstName": "名字", "lastName": "姓氏", "email": "邮箱", "company": "公司", "web": "网站",
+    "newLead": "新线索已分配给您", "flowStart": "开始（线索已创建）", "flowDue": "设置 3 天 SLA", "flowTell": "提醒：已分配新线索",
+    "details": "详情", "edit": "编辑", "discount": "折扣", "save": "保存", "review": "提交审核", "inApproval": "审批中",
+    "recall": "撤回", "remind": "催办", "quoteApproval": "报价单折扣审批", "openNext": "打开下一", "approve": "通过", "confirm": "确认",
+    "maxDiscount": "最高行折扣 (%)", "totalPrice": "总金额", "addField": "添加字段", "newField": "新字段", "create": "创建",
+    "savedLive": "已保存并生效"
+  },
   "languages": {"zh": {"browserLocale": "zh-CN", "timezone": "Asia/Shanghai"}},
   "bpm": 120,
   "theme": {

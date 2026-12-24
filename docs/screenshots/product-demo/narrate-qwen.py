@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-"""Speak the Chinese narration with Qwen3-TTS, on this machine, with no account or key.
+"""Speak the narration, Chinese or English, with Qwen3-TTS, on this machine, with no account or key.
 
-    python -I narrate-qwen.py shorts.json out-dir --model <model dir> [--voice uncle_fu]
+    python -I narrate-qwen.py shorts.json out-dir --model <model dir> [--lang en] [--voice aiden]
         [--only lead-form | --only lead-form-2] [--seed 7]
 
 The lines are what each scene of the short films says; the result is out-dir/<film>-<n>.wav, one per line,
-for `render-product-demo.mjs --film shorts --voice out-dir`: 24 kHz mono, trimmed, and all at one level.
+for `render-product-demo.mjs --film shorts --voice out-dir` (`shorts-en.json` and `--film shorts-en` for English): 24 kHz mono, trimmed, and all at one level.
 A CPU is enough, at two to three seconds of work for a second of speech. When a line comes out badly, take
 that line again with another seed. The same seed, versions, thread count and kind of CPU give the same take.
 """
@@ -24,10 +24,22 @@ from qwen_tts import Qwen3TTSModel
 
 # Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice at 0c0e3051f131929182e2c023b9537f8b1c68adfe
 MODEL_SHA256 = '38b1d5971bdbd982b561cccec982669a53b0537c3cf5e9bd4778ed07bb2f5137'
-STYLE = '用产品介绍的语气，清楚、自然、不夸张，语速适中。'
-SAY = {  # what the captions write: what the voice reads
-    'ObjectOS': 'Object O S',
-    '赢单': '迎单',  # the same sound; the model misreads 赢, as 赔 or 负
+LANGUAGES = {  # `say` maps what the captions write to what the voice reads
+    'zh': {
+        'name': 'Chinese',
+        'voice': 'uncle_fu',
+        'style': '用产品介绍的语气，清楚、自然、不夸张，语速适中。',
+        'say': {
+            'ObjectOS': 'Object O S',
+            '赢单': '迎单',  # the same sound; the model misreads 赢, as 赔 or 负
+        },
+    },
+    'en': {
+        'name': 'English',
+        'voice': 'aiden',
+        'style': 'Speak like a product introduction: clear, natural and not exaggerated, at a moderate pace.',
+        'say': {'ObjectOS': 'Object O S', 'HotCRM': 'Hot C R M'},
+    },
 }
 PAD = 0.06  # seconds kept before the first sound and after the last
 LEVEL, CEILING = 0.1, 0.89  # RMS while speaking, and the highest peak, as shares of full scale
@@ -63,17 +75,19 @@ def main():
     ap.add_argument('storyboard')
     ap.add_argument('out')
     ap.add_argument('--model', required=True)
-    ap.add_argument('--voice', default='uncle_fu', help='uncle_fu (man), serena or vivian (women) for Mandarin')
+    ap.add_argument('--lang', choices=LANGUAGES, default='zh')
+    ap.add_argument('--voice', help="uncle_fu, serena or vivian for Mandarin; aiden or ryan for English; the language's own by default")
     ap.add_argument('--only', action='append', help='only this film, or this line, such as lead-form-2; may be repeated')
     ap.add_argument('--seed', type=int, default=7)
     ap.add_argument('--threads', type=int, default=4, help='another count gives other takes')
     a = ap.parse_args()
+    lang = LANGUAGES[a.lang]
 
     if sha256(os.path.join(a.model, 'model.safetensors')) != MODEL_SHA256:
         sys.exit('the Qwen3-TTS model does not match its pinned sha256')
     board = json.load(open(a.storyboard, encoding='utf-8'))
     stories = board.get('films') or {'overview': board}  # a storyboard holds a set of films, or one
-    films = {film: [scene['text']['zh']['say'] for scene in story['scenes']] for film, story in stories.items()}
+    films = {film: [scene['text'][a.lang]['say'] for scene in story['scenes']] for film, story in stories.items()}
     lines = [(film, f'{film}-{i}', line) for film in films for i, line in enumerate(films[film])]
     unknown = set(a.only or ()) - {name for film, take, _ in lines for name in (film, take)}
     if unknown:
@@ -85,12 +99,12 @@ def main():
     for film, take, line in lines:
         if not a.only or film in a.only or take in a.only:
             text = line
-            for written, spoken in SAY.items():
+            for written, spoken in lang['say'].items():
                 text = text.replace(written, spoken)
             torch.manual_seed(a.seed)
             start = time.time()
             (audio,), rate = tts.generate_custom_voice(
-                text=text, language='Chinese', speaker=a.voice, instruct=STYLE)
+                text=text, language=lang['name'], speaker=a.voice or lang['voice'], instruct=lang['style'])
             audio = np.asarray(audio, dtype=np.float64)
             if len(audio) < rate * 0.5 or np.abs(audio).max() < 0.05:
                 sys.exit(f'{take} came out silent: {line}')
