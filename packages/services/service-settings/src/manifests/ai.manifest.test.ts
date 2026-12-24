@@ -880,7 +880,8 @@ describe('the embedder section says what saving a provider sets off', () => {
  * The page prefills a model per provider and names others as examples; an
  * administrator who keeps either must not be handed a model its provider has
  * shut down. The list holds the names read on the providers' own pages as
- * retired, or as having an announced end. It asks no provider, so it cannot say that a name is still served.
+ * retired, or as having an announced end. It asks no provider, so it cannot
+ * say that a name is still served.
  */
 describe('aiSettingsManifest — no prefill or help text names a retired model', () => {
   const RETIRED = [
