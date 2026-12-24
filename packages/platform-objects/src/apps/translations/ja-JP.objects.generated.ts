@@ -4988,6 +4988,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "保存の受領記録",
+    pluralLabel: "保存の受領記録",
+    description: "保存が格納されたかどうかを、保存ごとに 1 行で示します。同じキーで再送された保存はこの行から応答され、二重に格納されません。キーに含まれるユーザーは書き込みの認可対象となるユーザーです。API キーならその所有者、エージェントなら代理される本人です。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "組織、ユーザー、保存のキーのハッシュ値。"
+      },
+      state: {
+        label: "状態",
+        help: "保存が格納されたかどうか。",
+        options: {
+          done: "格納済み",
+          void: "未格納"
+        }
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "送信内容のハッシュ値。同じキーで内容が異なる場合は拒否されます。"
+      },
+      result: {
+        label: "結果",
+        help: "保存で書き込まれたレコード。オブジェクト、ID、操作を JSON で示し、項目の値は含みません。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "保存が始まった日時。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "為替レート",
     pluralLabel: "為替レート",

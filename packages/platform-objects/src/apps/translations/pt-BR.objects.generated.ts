@@ -4988,6 +4988,37 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Recibo de gravação",
+    pluralLabel: "Recibos de gravação",
+    description: "Indica se uma gravação foi armazenada, uma linha por gravação: se for enviada de novo com a mesma chave, a resposta vem daqui e nada é armazenado duas vezes. O usuário na chave é aquele cujas permissões autorizam a escrita: o dono de uma chave de API ou a pessoa por quem um agente atua.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hash da organização, do usuário e da chave da gravação."
+      },
+      state: {
+        label: "Situação",
+        help: "Indica se a gravação foi armazenada.",
+        options: {
+          done: "Armazenada",
+          void: "Não armazenada"
+        }
+      },
+      fingerprint: {
+        label: "Impressão digital",
+        help: "Hash do que foi enviado. A mesma chave com outro conteúdo é recusada."
+      },
+      result: {
+        label: "Resultado",
+        help: "Os registros gravados, por objeto, ID e ação, em JSON. Sem valores de campos."
+      },
+      created_at: {
+        label: "Criado em",
+        help: "Quando a gravação começou."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Taxa de câmbio",
     pluralLabel: "Taxas de câmbio",

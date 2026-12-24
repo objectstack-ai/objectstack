@@ -4988,6 +4988,37 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Speicherbeleg",
+    pluralLabel: "Speicherbelege",
+    description: "Ob ein Speichervorgang übernommen wurde, eine Zeile je Vorgang: Ein erneut unter demselben Schlüssel gesendeter Vorgang wird daraus beantwortet und nicht doppelt gespeichert. Der Benutzer im Schlüssel ist der, unter dessen Rechten geschrieben wird: der Inhaber eines API-Schlüssels oder die Person, für die ein Agent handelt.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hashwert aus Organisation, Benutzer und Schlüssel des Speichervorgangs."
+      },
+      state: {
+        label: "Zustand",
+        help: "Ob der Vorgang gespeichert wurde.",
+        options: {
+          done: "Gespeichert",
+          void: "Nicht gespeichert"
+        }
+      },
+      fingerprint: {
+        label: "Fingerabdruck",
+        help: "Hashwert des gesendeten Inhalts. Derselbe Schlüssel mit anderem Inhalt wird abgelehnt."
+      },
+      result: {
+        label: "Ergebnis",
+        help: "Die geschriebenen Datensätze nach Objekt, ID und Aktion als JSON. Keine Feldwerte."
+      },
+      created_at: {
+        label: "Erstellt am",
+        help: "Wann der Speichervorgang begann."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Wechselkurs",
     pluralLabel: "Wechselkurse",

@@ -4988,6 +4988,37 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "儲存回執",
+    pluralLabel: "儲存回執",
+    description: "一次儲存是否已存入，每次儲存一列：用同一個鍵再次送出的儲存由它作答，不會重複存入。鍵中的使用者是寫入授權所依據的使用者：API 金鑰的擁有者，或智慧體所代表的人。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "組織、使用者與儲存鍵的雜湊值。"
+      },
+      state: {
+        label: "狀態",
+        help: "該次儲存是否已存入。",
+        options: {
+          done: "已存入",
+          void: "未存入"
+        }
+      },
+      fingerprint: {
+        label: "內容指紋",
+        help: "所送出內容的雜湊值。同一個鍵配上不同內容會被拒絕。"
+      },
+      result: {
+        label: "結果",
+        help: "該次儲存寫入的記錄，依物件、ID 與操作以 JSON 列出，不含欄位值。"
+      },
+      created_at: {
+        label: "建立時間",
+        help: "該次儲存開始的時間。"
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "匯率",
     pluralLabel: "匯率",

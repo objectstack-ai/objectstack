@@ -4988,6 +4988,37 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Reçu d'enregistrement",
+    pluralLabel: "Reçus d'enregistrement",
+    description: "Indique si un enregistrement a été conservé, une ligne par opération : une opération renvoyée avec la même clé reçoit sa réponse d'ici et n'est pas conservée deux fois. L'utilisateur contenu dans la clé est celui dont les droits autorisent l'écriture : le propriétaire d'une clé d'API ou la personne pour laquelle agit un agent.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Empreinte de l'organisation, de l'utilisateur et de la clé de l'opération."
+      },
+      state: {
+        label: "État",
+        help: "Indique si l'opération a été conservée.",
+        options: {
+          done: "Conservé",
+          void: "Non conservé"
+        }
+      },
+      fingerprint: {
+        label: "Empreinte du contenu",
+        help: "Empreinte de ce qui a été envoyé. La même clé avec un autre contenu est refusée."
+      },
+      result: {
+        label: "Résultat",
+        help: "Les enregistrements écrits, par objet, ID et action, au format JSON. Aucune valeur de champ."
+      },
+      created_at: {
+        label: "Créé le",
+        help: "Moment où l'opération a commencé."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Taux de change",
     pluralLabel: "Taux de change",

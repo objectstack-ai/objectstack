@@ -4988,6 +4988,37 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Write Receipt",
+    pluralLabel: "Write Receipts",
+    description: "Whether a save was stored, one row per save: a save that is sent again under the same key is answered from it and not stored twice. The user in the key is the one the write is authorized as: the owner of an API key, the person an agent acts for.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "A hash of the organization, the user and the key of the save."
+      },
+      state: {
+        label: "State",
+        help: "Whether the save was stored.",
+        options: {
+          done: "Stored",
+          void: "Not stored"
+        }
+      },
+      fingerprint: {
+        label: "Fingerprint",
+        help: "A hash of what was sent. The same key with other content is refused."
+      },
+      result: {
+        label: "Result",
+        help: "The records the save wrote, by object, id and action, as JSON. No field values."
+      },
+      created_at: {
+        label: "Created At",
+        help: "When the save began."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Exchange Rate",
     pluralLabel: "Exchange Rates",
