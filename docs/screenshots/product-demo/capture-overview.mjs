@@ -111,16 +111,8 @@ async function askAgent({ base, key, chat, log }) {
   throw new Refusal(5, 'the model never tried the change the film shows');
 }
 
-export async function captureOverview({ browser, base, repo, storyboard, text, dir, log, fonts }) {
-  const { people, expenses, excerpt, chat, rule, trip, lunch, table } = storyboard;
-  const app = '/_console/apps/com.example.expense';
-  const shots = {};
-  const cards = await openCards({ browser, ...fonts, dir, shots, log });
-  const api = await stage({ browser, base, people, expenses });
-  const as = (who, at = app) => openScreens({ browser, base, app: at, persona: { email: people[who].email, password: people[who].password }, text, dir, log, shots });
-
-  // ── the definition ─────────────────────────────────────────────────────────
-
+/** The lines of the definition that the film speaks of, found in the file the app was booted from. */
+export async function drawDefinition({ cards, repo, excerpt }) {
   const source = readFileSync(join(repo, excerpt.file), 'utf8').split('\n');
   const lines = excerpt.lines.map(({ starts, id }) => {
     if (!starts) return { html: dim('…') };
@@ -131,10 +123,21 @@ export async function captureOverview({ browser, base, repo, storyboard, text, d
   });
   for (const [i, lit] of excerpt.states.entries()) {
     await cards.draw(`code${i}`, {
-      width: 1150, font: 20, title: excerpt.title, note: excerpt.note,
+      width: 1190, font: 20, title: excerpt.title, note: excerpt.note,
       lines: lines.map((l) => ({ ...l, mark: lit.includes(l.id) ? 'lit' : '' })),
     });
   }
+}
+
+export async function captureOverview({ browser, base, repo, storyboard, text, dir, log, fonts }) {
+  const { people, expenses, excerpt, chat, rule, trip, lunch, table } = storyboard;
+  const app = '/_console/apps/com.example.expense';
+  const shots = {};
+  const cards = await openCards({ browser, ...fonts, dir, shots, log });
+  const api = await stage({ browser, base, people, expenses });
+  const as = (who, at = app) => openScreens({ browser, base, app: at, persona: { email: people[who].email, password: people[who].password }, text, dir, log, shots });
+
+  await drawDefinition({ cards, repo, excerpt });
 
   // ── what it runs as ────────────────────────────────────────────────────────
 

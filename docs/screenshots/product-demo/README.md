@@ -92,7 +92,8 @@ VIRTUAL_ENV=/tmp/tts uv pip install -r requirements-qwen.txt --extra-index-url h
 Listen to every line, and take one that is unclear, or off in pitch from its neighbours, again with
 `--only <film>-<line> --seed <n>`. The recorded films use seed 7, but seed 8 for `access-2`, `lead-form-0`,
 `lead-form-4`, `discount-0`, `add-field-1` and `add-field-2`, and seed 10 for the line every film closes on
-(`access-4`, `lead-form-5`, `discount-5` and `add-field-4`).
+(`access-4`, `lead-form-5`, `discount-5` and `add-field-4`). The Chinese
+overview uses seed 10 for `overview-0`, `-1`, `-4`, `-9` and `-10`, seed 8 for `-2` and `-6`, and seed 7 for the rest.
 
 ## What is downloaded, and under which licence
 
