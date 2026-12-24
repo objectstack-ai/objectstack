@@ -56,6 +56,7 @@ import {
     resolveBundleMemberSelector,
 } from './protocol-bundle-members.js';
 import { packagelessContentPackage } from './protocol-environment-rows.js';
+import { packagelessSaveBinding } from './protocol-lock-version-gates.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { readEffectiveForms, type FormReadHost } from './protocol-form-reads.js';
 import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
@@ -1129,7 +1130,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     }
     // The package-less binding ({@link packagelessReadAddress}'s), selected
     // from those rows; the `version` below ({@link readVersionToken})
-    // takes the same binding instead of reading it again.
+    // takes the same binding instead of reading it again, [#43523] over the
+    // enabled packages, as the save does ({@link packagelessSaveBinding}).
     const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
             pluralToSingular(request.type), request.name, member, 'active', activeRows,
@@ -1146,7 +1148,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     const environmentAction = packagelessRows !== undefined
         && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, activeRows ?? []));
     const packagelessAddressed = environmentAction ? { ...packagelessRows, packageId: null } : packagelessRows;
-    const packagelessBinding = packagelessAddressed?.packageId;
+    const packagelessBinding = packagelessRows === undefined || environmentAction
+        ? packagelessAddressed?.packageId
+        : packagelessSaveBinding(host, request.type, request.name, member, packagelessRows);
     // [#28238] The content, though, is {@link packagelessContentPackage}'s:
     // the code package that ships the name is a candidate too, so a row
     // another package stored under the name is not served for it.

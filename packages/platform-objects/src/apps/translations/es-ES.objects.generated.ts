@@ -287,7 +287,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Correo del responsable",
-            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este entorno."
+            helpText: "Opcional. La dirección de correo del responsable de esta persona, un usuario de este sistema."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso a sus entornos y miembros.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -1323,7 +1323,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Si es falso, los miembros no se expanden en las consultas del grafo."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1401,10 +1401,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
       },
       effective_from: {
-        label: "Vigente desde"
+        label: "Vigente desde",
+        help: "Cuándo empieza a contar esta pertenencia. Antes de esa fecha no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o los pasos de aprobación de la unidad. Déjelo vacío si ya cuenta."
       },
       effective_to: {
-        label: "Vigente hasta"
+        label: "Vigente hasta",
+        help: "Cuándo deja de contar esta pertenencia. A partir de entonces no da nada: ni acceso a registros por unidad, ni registros compartidos con la unidad, ni lugar en las colas o las nuevas solicitudes de aprobación de la unidad. Los registros compartidos por una regla se actualizan en unos minutos, y una solicitud ya abierta sigue con su aprobador. Traspase antes los registros de la persona: dejan de ser de la unidad."
       },
       created_at: {
         label: "Creado el"
@@ -4891,15 +4893,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_lifecycle_state: {
     label: "Estado del ciclo de vida",
     pluralLabel: "Estados del ciclo de vida",
-    description: "Estado del reloj de la limpieza del ciclo de vida: cuándo terminó por última vez la limpieza programada de retención en este almacén de datos. Una fila por reloj.",
+    description: "Estado del reloj de los procesos periódicos: hasta qué momento ha hecho cada uno su trabajo en este almacén de datos. Una fila por reloj.",
     fields: {
       id: {
         label: "ID del reloj",
-        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL. Una fila por reloj."
+        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL y `sharing_passed_dates`, el proceso que aplica las fechas de las pertenencias a unidades y de las asignaciones de puesto cuando pasan. Una fila por reloj."
       },
       last_swept_at: {
         label: "Última limpieza",
-        help: "Cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos. En un almacén que el proceso creó vacío, es el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua."
+        help: "`lifecycle`: cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos; en un almacén que el proceso creó vacío, el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua. `sharing_passed_dates`: el instante hasta el que se ha aplicado toda fecha pasada."
       },
       created_at: {
         label: "Creado el"

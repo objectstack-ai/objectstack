@@ -279,7 +279,7 @@ function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
                   data-testid="chat-dock-usage-details"
                   onSelect={() => setDetailsOpen(true)}
                 >
-                  <BarChart3 className="mr-2 h-3.5 w-3.5" />
+                  <BarChart3 className="me-2 h-3.5 w-3.5" />
                   {t('console.ai.usage.detailsOpen', { defaultValue: 'Usage this month' })}
                 </DropdownMenuItem>
               ) : null}
@@ -293,13 +293,13 @@ function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
               title={conversationId ? t('console.ai.shareTitle') : t('console.ai.shareDisabledTitle')}
               data-testid="chat-dock-share"
             >
-              <Share2 className="mr-2 h-3.5 w-3.5" />
+              <Share2 className="me-2 h-3.5 w-3.5" />
               {t('console.ai.share', { defaultValue: 'Share' })}
             </DropdownMenuItem>
           ) : null}
           {fill ? (
             <DropdownMenuItem onSelect={fill.onToggle} data-testid="chat-dock-maximize">
-              {fill.full ? <Minimize2 className="mr-2 h-3.5 w-3.5" /> : <Maximize2 className="mr-2 h-3.5 w-3.5" />}
+              {fill.full ? <Minimize2 className="me-2 h-3.5 w-3.5" /> : <Maximize2 className="me-2 h-3.5 w-3.5" />}
               {fillLabel}
             </DropdownMenuItem>
           ) : null}

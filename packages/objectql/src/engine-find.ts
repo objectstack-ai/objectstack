@@ -38,6 +38,7 @@ import {
   assertLatestPerShape, latestPerFieldRefusal, latestPerJudgedSortKeys, latestPerRegistryRefusal, latestPerRequestOf,
   withLatestPerDirective, type LatestPerOrder,
 } from './latest-per.js';
+import { withDeclaredOptionOrder } from './option-order.js';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { completeFilterContext } from './engine-middleware-and-context.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
@@ -643,9 +644,10 @@ export class FindFacet {
           // [latest per group] The window directive goes on HERE, on the final
           // AST whose `where` carries every composed scope, and the judged sort
           // keys come back off it — so the window runs over the caller's own rows.
-          driverAst = latestPer !== undefined
+          // [#43735] …then the declared codes of each option field it sorts by.
+          driverAst = withDeclaredOptionOrder(latestPer !== undefined
               ? withLatestPerDirective(composedAst, _latestPerJudged, _latestPerOwnOrderBy, latestPer)
-              : composedAst;
+              : composedAst, _findSchema, latestPer?.orderBy);
       }
       // [relation semi-join] A PLANNED read (`relation-semi-join.ts`): the
       // final `where` and the driver options are handed to the planner in
@@ -977,7 +979,8 @@ export class FindFacet {
           hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
           // [ADR-0139 D2] The executor boundary, as in `find`, with the recorded wall's filter where the driver has no tenant scope.
           const walledAst = withRecordedWallOnUnscopedRead(_findOneSchema, hookContext.input.ast as QueryAST, opCtx.tenantLayer0Verdict);
-          driverAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', walledAst, readContext(), driverOptions);
+          const composedAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', walledAst, readContext(), driverOptions);
+          driverAst = withDeclaredOptionOrder(composedAst, _findOneSchema);
           result = await driver.findOne(objectName, driverAst, driverOptions);
       }
 

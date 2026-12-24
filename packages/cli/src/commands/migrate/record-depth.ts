@@ -3,7 +3,7 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { bindSecurityCatalogReader, createSecurityCatalogReader, STACK_TIER_PRESETS } from '@objectstack/core';
-import type { RecordReach, RecordReachChange, RecordReachPerson, RecordReachReport, RecordReachWho } from '@objectstack/plugin-security';
+import type { RecordReach, RecordReachChange, RecordReachOwner, RecordReachPerson, RecordReachReport, RecordReachUser } from '@objectstack/plugin-security';
 import {
   printHeader,
   printSuccess,
@@ -51,9 +51,9 @@ function changeLines(change: RecordReachChange, side: 'gained' | 'lost'): string
 }
 
 /** One person, as the report names them. */
-function personLine(person: RecordReachWho): string {
+function personLine(person: RecordReachUser & { readonly organization: string | null }): string {
   const who = person.name ?? person.email ?? person.userId;
-  return `${chalk.bold(who)}${person.name && person.email ? ` <${person.email}>` : ''} ${chalk.dim(`(${person.organization})`)}`;
+  return `${chalk.bold(who)}${person.name && person.email ? ` <${person.email}>` : ''}${person.organization === null ? '' : ` ${chalk.dim(`(${person.organization})`)}`}`;
 }
 
 /** The people one side of the list names, each with their changes on that side. */
@@ -69,6 +69,27 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
   }
 }
 
+const dayOf = (iso: string | null): string => (iso === null ? 'open' : `${iso.slice(0, 16).replace('T', ' ')} UTC`);
+
+/** The people who own records and have a membership outside its dates. */
+function printOwners(owners: readonly RecordReachOwner[]): void {
+  if (owners.length === 0) return;
+  console.log(chalk.bold(`People who own records, with a business unit membership outside its dates (${owners.length})`));
+  console.log(chalk.dim('  A person\'s records are a unit\'s from the membership\'s Effective From until its Effective To, and only there.'));
+  for (const owner of owners) {
+    console.log(`• ${personLine(owner)}`);
+    console.log(`    ${owner.unit.name}: ${owner.membership === 'ended' ? 'ended' : 'has not begun'}, from ${dayOf(owner.effectiveFrom)} to ${dayOf(owner.effectiveTo)}; in today: ${owner.inUnits.map((unit) => unit.name).join(', ') || 'no unit'}`);
+    console.log(`    owns ${owner.records} record(s): ${owner.recordsByObject.map(({ object, records }) => `${object} ${records}`).join(', ')}`);
+    if (owner.noLongerReachedBy.length === 0) console.log('    nobody loses reach to them');
+    for (const person of owner.noLongerReachedBy) {
+      const lost = (['read', 'write'] as const).flatMap((access) => (person[access].length > 0 ? [`${access} ${person[access].join(', ')}`] : []));
+      console.log(`    ${chalk.yellow('-')} no longer reached by ${person.name ?? person.email ?? person.userId}: ${lost.join('; ')}`);
+    }
+    for (const repair of owner.repairs) console.log(`    ${chalk.dim('→')} ${repair.text}`);
+    console.log('');
+  }
+}
+
 /**
  * `os migrate record-depth` — list the people whose record reach changes under
  * the rule that a record depth (`readScope` / `writeScope`) is read post by
@@ -76,15 +97,20 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
  * post without a unit in the person's own units, `own_and_reports` stands
  * beside another post's unit depth, and a write depth counts where its own post,
  * a direct grant or the `everyone` baseline grants a write (ADR-0057 D1,
- * ADR-0090 Addendum).
+ * ADR-0090 Addendum). A business unit membership counts within its dates, for
+ * what it gives the person and for whose records are the unit's, and a unit that
+ * is switched off gives its own people nothing.
  *
  * Read-only, its only form. Run it against the deployment's database before
  * upgrading. Per person, object and read/write it compares what the version
- * without this rule reads for the person ("reach before") with what this rule
- * reads ("reach after"), and lists every difference, what is gained first,
+ * without these rules reads for the person ("reach before") with what these rules
+ * read ("reach after"), and lists every difference, what is gained first,
  * with the units by name and what to do about it: give the assignment its unit,
  * anchor it at a common parent unit, use a second position, or replace a direct
- * grant with a position. Then it names the assignments without a unit that bring
+ * grant with a position, correct the dates of a membership, or switch a unit on.
+ * A section of its own names the people who own records and have a membership
+ * outside its dates, with the unit, the dates, the number of records on each
+ * object and who no longer reaches them. Then it names the assignments without a unit that bring
  * a unit depth to a person who belongs to several units, whether or not that
  * person's reach changes, and, for information, the people whose posts bring
  * different depths in different units.
@@ -103,7 +129,8 @@ function printSide(title: string, people: readonly RecordReachPerson[], side: 'g
 export default class MigrateRecordDepth extends Command {
   static override description =
     'List the people whose record reach changes when a record depth is read post by post, each in the post\'s own '
-    + 'business unit: who gains, who loses, and what to do about each. Read-only: writes nothing. Run before upgrading.';
+    + 'business unit, and a business unit membership counts within its dates: who gains, who loses, whose records leave '
+    + 'a unit, and what to do about each. Read-only: writes nothing. Run before upgrading.';
 
   static override examples = [
     '$ os migrate record-depth',
@@ -196,14 +223,14 @@ export default class MigrateRecordDepth extends Command {
     const read = ['sys_user_position', 'sys_business_unit', 'sys_member'];
     if (read.some((object) => engine.registry?.getObject?.(object) === undefined)) return refuse('security_plugin_not_composed', NO_SECURITY_PLUGIN);
 
-    const { buildRecordReachReport, RECORD_REACH_NOT_COVERED } = await import('@objectstack/plugin-security');
-    const reads = absentTableReads(stack);
+    const { buildRecordReachReport, EMPTY_RECORD_REACH_REPORT } = await import('@objectstack/plugin-security');
+    const reads = absentTableReads(stack, (object) => engine.registry?.getObject?.(object));
     // The plugin binds its catalog reader when it starts; this boot starts no plugin.
     const metadata = stack.kernel.getService('metadata');
     bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: engine.registry, metadata }));
     const report: RecordReachReport = reads.absent('sys_user_position')
-      ? { checked: 0, gaining: 0, losing: 0, people: [], unitlessAssignments: [], mixedDepths: [], notCovered: RECORD_REACH_NOT_COVERED }
-      : await buildRecordReachReport({ ql: engine, metadata });
+      ? EMPTY_RECORD_REACH_REPORT()
+      : await buildRecordReachReport({ ql: engine, metadata, tableAbsent: (object) => reads.absent(object) });
 
     if (json) {
       reads.notice(true);
@@ -215,6 +242,9 @@ export default class MigrateRecordDepth extends Command {
         gaining: report.gaining,
         losing: report.losing,
         people: report.people,
+        membershipsOutsideDates: report.membershipsOutsideDates,
+        owners: report.owners,
+        uncountedObjects: report.uncountedObjects,
         unitlessAssignments: report.unitlessAssignments,
         mixedDepths: report.mixedDepths,
         notCovered: report.notCovered,
@@ -226,10 +256,14 @@ export default class MigrateRecordDepth extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
-    printInfo('Reach before: what the version without this rule reads for the person. Reach after: what this rule reads, each post\'s depth in the post\'s unit.');
+    printInfo('Reach before: what the version without these rules reads for the person. Reach after: what these rules read, each post\'s depth in the post\'s unit, a membership within its dates, and nothing from a unit that is switched off for its own people.');
     console.log('');
     printSide(`Reach gained (${report.gaining})`, report.people, 'gained');
     printSide(`Reach lost (${report.losing})`, report.people, 'lost');
+    printOwners(report.owners);
+    if (report.uncountedObjects.length > 0) {
+      printWarning(`The records of ${report.uncountedObjects.length} object(s) could not be counted, so a person who owns records only there is not listed: ${report.uncountedObjects.join(', ')}`);
+    }
     if (report.unitlessAssignments.length > 0) {
       console.log(chalk.bold(`Assignments without a unit, held by people in several units (${report.unitlessAssignments.length})`));
       console.log(chalk.dim('  The depth applies in each unit the person belongs to. Give the assignment its unit to hold it to that one.'));
@@ -253,8 +287,12 @@ export default class MigrateRecordDepth extends Command {
     console.log(chalk.bold('Not covered by this list:'));
     for (const line of report.notCovered) console.log(chalk.dim(`  • ${line}`));
     console.log('');
-    if (report.people.length === 0) printSuccess(`Nobody's reach changes (${report.checked} checked) ${chalk.dim(`(${timer.display()})`)}`);
-    else printWarning(`The reach of ${report.people.length} changes: ${report.gaining} gain, ${report.losing} lose (${report.checked} checked). Nothing was written ${chalk.dim(`(${timer.display()})`)}`);
+    const outside = report.membershipsOutsideDates === 0 ? ''
+      : ` ${report.membershipsOutsideDates} business unit membership(s) are outside their dates; the person owns records for ${report.owners.length} of them.`;
+    const time = chalk.dim(`(${timer.display()})`);
+    if (report.people.length > 0) printWarning(`The reach of ${report.people.length} changes: ${report.gaining} gain, ${report.losing} lose (${report.checked} checked).${outside} Nothing was written ${time}`);
+    else if (report.owners.length > 0 || report.uncountedObjects.length > 0) printWarning(`Nobody's own units change (${report.checked} checked).${outside} Nothing was written ${time}`);
+    else printSuccess(`Nobody's reach changes (${report.checked} checked).${outside} ${time}`);
     return 0;
   }
 }

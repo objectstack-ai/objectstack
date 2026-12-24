@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { SchemaRendererProvider } from '@object-ui/react';
@@ -28,6 +28,7 @@ import '@object-ui/components';
 import type { DetailViewSection } from '@object-ui/types';
 import { DetailSection } from '../DetailSection';
 import { RecordDetailPanel } from '../RecordDetailPanel';
+import { HeaderHighlight } from '../HeaderHighlight';
 import { RelatedList } from '../RelatedList';
 
 vi.stubGlobal(
@@ -114,5 +115,107 @@ describe('the declared unitConfig reaches the detail cells (objectstack#35490)',
     });
     const read = ds.calls.find((c) => c.object === 'line');
     expect(read?.params.$select).toEqual(expect.arrayContaining(['unit_code', 'organization_id']));
+  });
+});
+
+/*
+ * objectstack#44374 — a unit field reads by its unit's name on the record page
+ * and in the related list: one that declares `unitMode: 'code'`, and one that
+ * is a unit only because a quantity points at it. The row's organization
+ * arrives as text or, from a list that expands its lookups, as a record.
+ */
+const DELIVERY_FIELDS = {
+  name: { name: 'name', type: 'text', label: 'Item' },
+  unit: { name: 'unit', type: 'text', label: 'Unit', unitConfig: { unitMode: 'code' } },
+  weight: { name: 'weight', type: 'number', label: 'Weight', unitConfig: { unitMode: 'record', unitField: 'weight_unit' } },
+  weight_unit: { name: 'weight_unit', type: 'text', label: 'Weight unit' },
+};
+const ORG_A = { id: 'org_a', name: 'Acme' };
+const DELIVERY_ROWS = [
+  { id: 'd1', name: 'Mug', unit: 'H87', weight: 8, weight_unit: 'KGM', organization_id: ORG_A },
+  { id: 'd2', name: 'Tea', unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: ORG_A },
+  { id: 'd3', name: 'Tea B', unit: 'BOX', weight: 15, weight_unit: 'JIN', organization_id: 'org_b' },
+  { id: 'd4', name: 'Old', unit: 'OLD', weight: 1, weight_unit: 'NOPE', organization_id: ORG_A },
+];
+const DELIVERY_UNITS = [
+  { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+  { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+  { code: 'JIN', label: 'Jin', retired: false, organization_id: 'org_a' },
+  { code: 'JIN', label: 'Jin B', retired: false, organization_id: 'org_b' },
+  { code: 'OLD', label: 'Old box', retired: true, organization_id: 'org_a' },
+];
+function deliverySource() {
+  const reads: Array<Record<string, unknown>> = [];
+  return {
+    reads,
+    getObjectSchema: vi.fn(async () => ({ name: 'delivery_line', fields: DELIVERY_FIELDS })),
+    find: vi.fn(async (object: string, params: Record<string, unknown>) => {
+      if (object === 'sys_unit') return { data: DELIVERY_UNITS };
+      if (object === 'sys_standard_unit_setting') return { data: [] };
+      reads.push(params);
+      const sel = Array.isArray(params?.$select) ? (params.$select as string[]) : undefined;
+      const data = DELIVERY_ROWS.map((r) => (sel ? Object.fromEntries(Object.entries(r).filter(([k]) => k === 'id' || sel.includes(k))) : r));
+      return { data, total: data.length };
+    }),
+  };
+}
+
+describe('a unit field reads by its unit name on the record page (objectstack#44374)', () => {
+  const [mug, tea, teaB, old] = DELIVERY_ROWS;
+  const section = { title: 'S', fields: [{ name: 'unit' }, { name: 'weight_unit' }] } as unknown as DetailViewSection;
+  const faces = {
+    DetailSection: (data: Record<string, unknown>) => (
+      <DetailSection section={section} data={data} objectSchema={{ fields: DELIVERY_FIELDS }} />
+    ),
+    HeaderHighlight: (data: Record<string, unknown>) => (
+      <HeaderHighlight fields={[{ name: 'unit' }, { name: 'weight_unit' }] as never} data={data} objectSchema={{ fields: DELIVERY_FIELDS }} />
+    ),
+  };
+
+  it.each([
+    ['DetailSection', 'standard units', mug, ['piece', 'kilogram']],
+    ['DetailSection', 'own units, expanded organization', tea, ['Box of 12', 'Jin']],
+    ['DetailSection', 'own units, organization as text', teaB, ['Box of 24', 'Jin B']],
+    ['DetailSection', 'a retired unit and an unknown code', old, ['OLD', 'NOPE']],
+    ['HeaderHighlight', 'standard units', mug, ['piece', 'kilogram']],
+    ['HeaderHighlight', 'own units, expanded organization', tea, ['Box of 12', 'Jin']],
+    ['HeaderHighlight', 'own units, organization as text', teaB, ['Box of 24', 'Jin B']],
+    ['HeaderHighlight', 'a retired unit and an unknown code', old, ['OLD', 'NOPE']],
+  ] as const)('%s: %s', async (face, _case, record, expected) => {
+    render(<SchemaRendererProvider dataSource={deliverySource() as never}>{faces[face](record)}</SchemaRendererProvider>);
+    for (const text of expected) expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
+
+describe('a unit field reads by its unit name in the related list (objectstack#44374)', () => {
+  it('each row in its own organization, with the quantity not a shown column', async () => {
+    const ds = deliverySource();
+    const { container } = render(
+      <SchemaRendererProvider dataSource={ds as never}>
+        <RelatedList
+          title="Lines"
+          type="table"
+          api="delivery_line"
+          objectName="delivery_line"
+          referenceField="delivery"
+          parentId="D-1"
+          columns={['name', 'unit', 'weight_unit'] as never}
+          dataSource={ds as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    const cellsOf = () =>
+      Array.from(container.querySelectorAll('tbody tr')).map((tr) =>
+        Array.from(tr.querySelectorAll('td')).map((td) => flat(td.textContent).trim()).filter(Boolean),
+      );
+    await waitFor(() => {
+      const cells = cellsOf();
+      expect(cells[0]).toEqual(expect.arrayContaining(['Mug', 'piece', 'kilogram']));
+      expect(cells[1]).toEqual(expect.arrayContaining(['Tea', 'Box of 12', 'Jin']));
+      expect(cells[2]).toEqual(expect.arrayContaining(['Tea B', 'Box of 24', 'Jin B']));
+      expect(cells[3]).toEqual(expect.arrayContaining(['Old', 'OLD', 'NOPE']));
+    });
+    // A pointed-at unit column alone brings the organization that names it.
+    expect(ds.reads[0]?.$select).toEqual(expect.arrayContaining(['weight_unit', 'organization_id']));
   });
 });

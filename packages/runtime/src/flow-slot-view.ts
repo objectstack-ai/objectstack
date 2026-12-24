@@ -93,6 +93,17 @@ function boundSlotOf(service: unknown): { packageId: string; name: string } | un
     return (service as { [BOUND_SLOT]?: { packageId: string; name: string } })[BOUND_SLOT];
 }
 
+/** The service a view reads through, read back by {@link serviceBehindView}. */
+const VIEWED_SERVICE: unique symbol = Symbol('objectstack.runtime.flowSlotView.viewedService');
+
+/**
+ * The service itself behind a view of this module, and any other service as it
+ * is. A view is built per request, so what is kept per service is kept by this.
+ */
+export function serviceBehindView(service: object): object {
+    return (service as { [VIEWED_SERVICE]?: object })[VIEWED_SERVICE] ?? service;
+}
+
 function slotEntriesOf(service: unknown): FlowSlotEntries | undefined {
     const s = service as Partial<FlowSlotEntries> | null | undefined;
     if (!s || typeof s !== 'object') return undefined;
@@ -188,6 +199,7 @@ function boundView<T extends object>(service: T, slots: FlowSlotEntries, slot: {
     return new Proxy(service, {
         get(held, prop) {
             if (prop === BOUND_SLOT) return slot.packageId === undefined ? undefined : { packageId, name };
+            if (prop === VIEWED_SERVICE) return serviceBehindView(held);
             const value = Reflect.get(held, prop, held);
             if (typeof value !== 'function') return value;
             return typeof prop === 'string' && Object.prototype.hasOwnProperty.call(bound, prop) ? bound[prop] : value.bind(held);

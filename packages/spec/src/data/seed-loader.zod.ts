@@ -17,7 +17,7 @@ import { LocaleSchema } from '../system/translation.zod';
  *
  * ## Loading Flow
  * ```
- * 1. Build object dependency graph from field metadata (lookup/master_detail)
+ * 1. Build object dependency graph from field metadata (lookup/master_detail/user/tree)
  * 2. Topological sort → determine insert order (parents before children)
  * 3. Pass 1: Insert/upsert records, resolve references via externalId
  * 4. Pass 2: Fill deferred references (circular/delayed dependencies)
@@ -33,7 +33,7 @@ import { LocaleSchema } from '../system/translation.zod';
 /**
  * Describes how a single field reference should be resolved during seed loading.
  *
- * When a lookup/master_detail field value is not an internal ID, the loader
+ * When a lookup/master_detail/user/tree field value is not an internal ID, the loader
  * attempts to match it against the target object's externalId field.
  */
 import { lazySchema } from '../shared/lazy-schema';
@@ -50,8 +50,8 @@ export const ReferenceResolutionSchema = lazySchema(() => z.object({
    */
   targetField: z.string().default('name').describe('Field on target object used for matching'),
 
-  /** The field type that triggered this resolution (lookup, master_detail, or user) */
-  fieldType: z.enum(['lookup', 'master_detail', 'user']).describe('Relationship field type'),
+  /** The field type that triggered this resolution: every type of `REFERENCE_VALUE_TYPES`, which a spec test pins */
+  fieldType: z.enum(['lookup', 'master_detail', 'user', 'tree']).describe('Relationship field type'),
 
   /**
    * Mirrors `FieldSchema.multiple`: the field stores an ARRAY of references, so
@@ -72,7 +72,7 @@ export type ReferenceResolutionParsed = z.infer<typeof ReferenceResolutionSchema
 
 /**
  * Represents a single object in the dependency graph.
- * Built from object metadata by inspecting lookup/master_detail fields, and
+ * Built from object metadata by inspecting lookup/master_detail/user/tree fields, and
  * from the seed datasets' declared `dependsOn` edges.
  */
 export const ObjectDependencyNodeSchema = lazySchema(() => z.object({
@@ -81,7 +81,7 @@ export const ObjectDependencyNodeSchema = lazySchema(() => z.object({
 
   /**
    * Objects that this object depends on: via its lookup / master_detail /
-   * user fields, plus the objects its datasets declare in `Seed.dependsOn`.
+   * user / tree fields, plus the objects its datasets declare in `Seed.dependsOn`.
    * These must be loaded before this object.
    */
   dependsOn: z.array(z.string()).describe('Objects this object depends on'),

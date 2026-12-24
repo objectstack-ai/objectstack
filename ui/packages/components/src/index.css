@@ -205,6 +205,31 @@
   }
 }
 
+/* In a right-to-left page, forward is to the left (objectstack#44399): the
+   chevrons and arrows for back, forward, closed and "from, to" turn round. One
+   rule for every icon, so a call site needs no `rtl:` class of its own.
+
+   - The base layer: a state of the icon's own (`rotate-90` while open) still
+     wins, and `rtl:rotate-180` sets the same property, so it turns once. A
+     mirror (`-scale-x-100`) would turn it back; do not add one.
+   - Read from the parent, because `:dir()` is defined for HTML elements only.
+   - Not in a carousel, whose buttons stand on fixed sides.
+   - Icons that name a side of the screen (align, panel) are not listed.
+
+   The same rule stands in `@object-ui/app-shell` styles.css. */
+@layer base {
+  :where(:dir(rtl)) > :is(
+      .lucide-chevron-left,
+      .lucide-chevron-right,
+      .lucide-chevrons-left,
+      .lucide-chevrons-right,
+      .lucide-arrow-left,
+      .lucide-arrow-right
+    ):not([aria-roledescription='carousel'] *) {
+    rotate: 180deg;
+  }
+}
+
 /* CSS custom properties for theme */
 :root {
   /* Tell the UA to render native controls (date/time picker indicators,
