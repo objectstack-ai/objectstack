@@ -1428,14 +1428,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     // (`RECORD_FORM_CREATE_VALUES_STATE`). Page mode carries them in its URL,
     // above (`resolveRecordFormTarget`).
     const createValues = recordFormCreateValues(record);
-    setSearchParams(
-      sp,
-      createValues
+    setSearchParams(sp, {
+      // objectstack#44390 — pressed again before the form covers the button
+      // (a double click): the same address, so one entry, and one Back closes.
+      replace: sp.toString() === new URLSearchParams(window.location.search).toString(),
+      ...(createValues
         ? { state: { [RECORD_FORM_CREATE_VALUES_STATE]: createValues } }
         : options?.focusField
           ? { state: { [RECORD_FORM_FOCUS_STATE]: options.focusField } }
-          : undefined,
-    );
+          : {}),
+    });
   };
 
   // objectstack#43804 — a record page's Duplicate opens the create form of its

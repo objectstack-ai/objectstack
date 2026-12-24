@@ -14,8 +14,11 @@
  *  - the same row element stays in the page from the press until after the form
  *    has closed, with its selection, and the list's object keeps ONE document
  *    (the list reads its rows again when that changes);
- *  - only the form waits for the registry: it opens once that has landed;
- *  - a form of another object (`formObject`) opens over the kept list too;
+ *  - the form of the list's own object opens while the registry is still on the
+ *    wire, and is the same element, with what was typed in it, once it landed;
+ *  - a form of an object outside the list's scope (`formObject`) waits for the
+ *    registry that brings it, and opens over the kept list too;
+ *  - New pressed twice makes one history entry: one Back closes the form;
  *  - a page opened directly at a form's address draws the list and the form,
  *    and closing the form leaves the list alone.
  */
@@ -24,7 +27,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Routes, Route, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 
@@ -40,7 +43,7 @@ vi.mock('../../layout/ConsoleLayout', () => ({
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
-const routeElement = vi.hoisted(() => ({ mounts: 0, docs: [] as unknown[] }));
+const routeElement = vi.hoisted(() => ({ mounts: 0, docs: [] as unknown[], objectNames: [] as string[] }));
 vi.mock('../../views/ObjectView', async () => {
   const { useEffect: useMountEffect, useState } = await import('react');
   return {
@@ -49,6 +52,7 @@ vi.mock('../../views/ObjectView', async () => {
       useMountEffect(() => {
         routeElement.mounts++;
       }, []);
+      routeElement.objectNames = objects.map((o) => o.name);
       const doc = objects.find((o) => o.name === 'crm_account');
       if (doc && routeElement.docs[routeElement.docs.length - 1] !== doc) routeElement.docs.push(doc);
       return (
@@ -64,7 +68,11 @@ vi.mock('../../views/ObjectView', async () => {
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ModalForm: ({ schema }: { schema: { open?: boolean; objectName?: string; mode?: string } }) =>
-    schema.open ? <div data-testid="record-form" data-form={`${schema.mode} ${schema.objectName}`} /> : null,
+    schema.open ? (
+      <div data-testid="record-form" data-form={`${schema.mode} ${schema.objectName}`}>
+        <input data-testid="record-form-name" />
+      </div>
+    ) : null,
 }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -129,14 +137,17 @@ interface Server {
   /** Hold the whole-registry read (`meta/object` with no package) until `releaseRegistry`. */
   holdRegistry: boolean;
   releaseRegistry: () => void;
+  /** A whole-registry read is held open. */
+  registryHeld: () => boolean;
 }
 const server: Server = {
-  calls: [], apps: [], holdRegistry: false, releaseRegistry: () => {},
+  calls: [], apps: [], holdRegistry: false, releaseRegistry: () => {}, registryHeld: () => false,
 };
 
 function makeAdapter() {
   const heldRegistry: Array<() => void> = [];
   server.releaseRegistry = () => heldRegistry.splice(0).forEach((go) => go());
+  server.registryHeld = () => heldRegistry.length > 0;
   return {
     clearCache: vi.fn(),
     invalidateCache: vi.fn(),
@@ -208,17 +219,19 @@ function NavProbe() {
   return null;
 }
 
-function boot(url: string) {
+function boot(url: string, browserHistory = false) {
+  if (browserHistory) window.history.replaceState(null, '', url);
+  const Router = browserHistory ? BrowserRouter : MemoryRouter;
   render(
     <AuthProvider authUrl="/api/auth" client={authClient()}>
       <MetadataProvider adapter={makeAdapter()}>
-        <MemoryRouter initialEntries={[url]}>
+        <Router {...(browserHistory ? {} : { initialEntries: [url] })}>
           <NavProbe />
           <ActionModalHost />
           <Routes>
             <Route path="/apps/:appName/*" element={<AppContent />} />
           </Routes>
-        </MemoryRouter>
+        </Router>
       </MetadataProvider>
     </AuthProvider>,
   );
@@ -238,6 +251,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   ActiveOrganizationStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 
 const skeletonUp = () => screen.queryByTestId('route-metadata-skeleton') !== null;
@@ -249,8 +263,8 @@ const closeForm = () => act(async () => { nav.current!('/apps/crm/crm_account');
 const releaseRegistry = () => act(async () => server.releaseRegistry());
 
 /** The list on screen with one row selected, and the next whole-registry read held open. */
-async function listWithSelection(): Promise<HTMLElement> {
-  boot('/apps/crm/crm_account');
+async function listWithSelection(browserHistory = false): Promise<HTMLElement> {
+  boot('/apps/crm/crm_account', browserHistory);
   const row = await screen.findByTestId('row');
   await press('row');
   expect(row).toHaveAttribute('aria-selected', 'true');
@@ -273,16 +287,24 @@ describe('objectstack#44390 — the first record form of a session keeps the lis
   it.each([
     ['new', 'create crm_account'],
     ['edit', 'edit crm_account'],
-  ])('%s: the list stays while the form waits for the registry, open, and closed again', async (button, form) => {
+  ])('%s: the form opens before the registry lands and keeps what was typed; the list stays throughout', async (button, form) => {
     const row = await listWithSelection();
 
     await press(button);
-    await waitFor(() => expect(registryReads()).toBe(1));
+    await waitFor(() => expect(formShown()).toBe(form));
+    expect(registryReads()).toBe(1);
+    expect(server.registryHeld()).toBe(true);
     expectListKept(row);
-    expect(formShown()).toBeNull();
+    const formElement = screen.getByTestId('record-form');
+    const input = screen.getByTestId<HTMLInputElement>('record-form-name');
+    fireEvent.change(input, { target: { value: 'typed early' } });
 
     await releaseRegistry();
-    await waitFor(() => expect(formShown()).toBe(form));
+    // The registry has landed: the list's object scope is joined by its objects.
+    await waitFor(() => expect(routeElement.objectNames).toContain('crm_case'));
+    expect(screen.getByTestId('record-form')).toBe(formElement);
+    expect(screen.getByTestId('record-form-name')).toBe(input);
+    expect(input).toHaveValue('typed early');
     expectListKept(row);
 
     await closeForm();
@@ -306,6 +328,19 @@ describe('objectstack#44390 — the first record form of a session keeps the lis
 
     await releaseRegistry();
     await waitFor(() => expect(formShown()).toBe('create crm_case'));
+    expectListKept(row);
+  });
+
+  it('New pressed twice before the form covers it: one Back closes the form', async () => {
+    const row = await listWithSelection(true);
+
+    await press('new');
+    await press('new');
+    await waitFor(() => expect(formShown()).toBe('create crm_account'));
+
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe(''));
+    await waitFor(() => expect(formShown()).toBeNull());
     expectListKept(row);
   });
 
