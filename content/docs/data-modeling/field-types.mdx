@@ -942,6 +942,8 @@ the field. To plot the records of an object on a map, use an `object-map` view o
 ### `address`
 Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). No per-type config properties. The schema is strict (#13802): an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
 
+A `required` address needs at least one filled part. An address whose parts are all missing or blank, `{}` included, is refused like a missing value. A `requiredWhen` that holds asks for the same. There is no setting that names which parts must be filled.
+
 ```typescript
 { name: 'billing_address', label: 'Billing Address', type: 'address' }
 ```
