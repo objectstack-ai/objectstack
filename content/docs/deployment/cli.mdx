@@ -1405,7 +1405,7 @@ occupancy on its own.
 
 | Category | Examples | Applied by |
 |----------|----------|------------|
-| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
+| `safe` | widen a `varchar`, widen a `date` column to the declared `datetime` (`widen_date_to_datetime`), widen an integer column to the declared number type (`widen_integer_to_numeric`, for example after a `rating` field becomes a `number`; the table is rewritten, and locked until that is done), create a declared index (a `UNIQUE` one only when its duplicate pre-flight comes back clean), replace a legacy installation-wide unique with its per-organization composite | `os migrate apply` (and dev auto-reconcile) |
 | `needs_confirm` | relax `NOT NULL` → nullable (`relax_not_null`, ADR-0113 D5), non-narrowing type change, rebuild a non-unique index whose columns changed | `os migrate apply` — except `manual_column_type_change` (only `os migrate multi-value-columns --apply` runs it), and `manual_widen_varchar_to_text` and `unbuildable_index`, which nothing applies. Never dev auto-reconcile |
 | `destructive` | drop an orphaned column or index, tighten `NOT NULL`, narrow a type, rebuild an index as `UNIQUE`, create a `UNIQUE` index existing rows already violate | `os migrate apply --allow-destructive` |
 

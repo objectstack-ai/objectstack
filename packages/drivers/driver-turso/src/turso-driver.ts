@@ -732,6 +732,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   // only. Answered as the varchar widths are, since a SQLite column's declared
   // type changes only with the table rebuild.
   widen_date_to_datetime: 'needs-table-rebuild',
+  // [#43978] Never emitted by the SQLite differ either: an INTEGER column holds a decimal.
+  widen_integer_to_numeric: 'needs-table-rebuild',
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
