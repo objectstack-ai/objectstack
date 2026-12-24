@@ -298,6 +298,7 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       'database_snapshot',
       'customization_package',
       'no_language',
+      'not_readable',
       'not_supported',
     ]).describe(
       'Why they were left out. `connection_details`: a datasource holds the connection details of this '
@@ -305,6 +306,8 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       + 'connected database, read again from the database in the target environment. `customization_package`: an '
       + 'install of a customization package does not accept items of this type, so they are made again in the '
       + 'target environment. `no_language`: a translation that does not say which language it is for. '
+      + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
+      + 'A `seed` listed so is in `data` without its records. '
       + '`not_supported`: this version of the export cannot carry the type.',
     ),
   }).strict()).optional().describe(
@@ -554,14 +557,17 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
     label: I18nLabelSchema.optional().describe(
       'The item\'s own title as authored, to show in place of its name. Absent when it has none.',
     ),
-    code: z.enum(['form_public_link_removed', 'webhook_switched_off']).describe(
+    code: z.enum(['form_public_link_removed', 'webhook_switched_off', 'flow_switched_off']).describe(
       'What the copy changed. `form_public_link_removed`: the source form names a public address, '
       + 'which one form of a deployment holds, so the copied form has none and is open to no visitor until its '
       + 'author gives it one. The source form keeps its address. `webhook_switched_off`: the stored source webhook '
       + 'does not say `isActive: false` and the copy names the same receiver, so the copied webhook is stored with '
       + '`isActive: false`. Only the stored definitions are judged: where the activation switch holds a choice for a '
       + 'webhook, that choice decides whether it sends, the source and the copy each by its own. The source webhook '
-      + 'is unchanged.',
+      + 'is unchanged. `flow_switched_off`: the stored source flow starts by itself, on a record or on a schedule, '
+      + 'and its `status` does not say off, so the copied flow is stored with `status: \'obsolete\'` and does not run, '
+      + 'also when another flow or an action calls it, until its author sets it to `active`. What the flow does is '
+      + 'not judged. A flow that starts only when it is called is copied as it is. The source flow is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
   })).optional().describe(

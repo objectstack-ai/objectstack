@@ -12,9 +12,21 @@
  * have; each renders blank or falls back, and nothing reports the miss.
  *
  * Field-existence lint already exists for forms (`FORM_FIELD_UNKNOWN`),
- * semantic roles, and flow templates. This is the same check for pages, at the
- * same advisory severity: every consumer degrades gracefully (a missing field
- * is skipped, not crashed on), so a warning is the honest level.
+ * semantic roles, and flow templates. This is the same check for pages.
+ *
+ * ── Two grades, by what the miss does (#44030) ──────────────────────────
+ *
+ * A name that reaches the block's READ (a column, a filter, a grouping level,
+ * an aggregated field) is an `error`: the server answers an unknown name
+ * `400 INVALID_FIELD`, so the block shows an error in place of its records. A
+ * name only the renderer looks up is a `warning`: the block still draws, with
+ * nothing in that place. {@link PAGE_BLOCK_FIELD_SLOTS} records which is which,
+ * property by property, as measured in the running Console; a property nobody
+ * measured as breaking is a warning. The member runs on a `page` write as well
+ * as at `os validate`, so the errors refuse the save and the warnings return as
+ * its advisories. The two findings on a section heading's `count.field` are the
+ * one difference between the doors: errors at `os validate`, `os lint` and
+ * `os build`, advisories at the save, because the section still draws.
  *
  * ── Which object a component binds ──────────────────────────────────────
  *
@@ -95,19 +107,16 @@ export const PAGE_SECTION_GROUP_UNKNOWN = 'page-section-group-unknown';
  * counts a multi-value field's values (`isMultiValueField`, the spec's one
  * answer to that question), and a count over a scalar renders a confident
  * number that means nothing — so this gates (`error`), like the existence
- * miss on the same key (`page-field-unknown`, `counted`).
+ * miss on the same key (`page-field-unknown`, `counted`). [#44030] A page save
+ * is not refused over either: there both are `warning`
+ * ({@link PageFieldBindingsOptions}).
  */
 export const PAGE_SECTION_COUNT_NOT_MULTI_VALUE = 'page-section-count-not-multi-value';
 
 export type PageFieldSeverity = 'error' | 'warning';
 
 export interface PageFieldFinding {
-  /**
-   * `warning` on every surface this rule itself walks — page renderers skip an
-   * unknown field rather than fail. The shared {@link checkFieldRefs} core also
-   * serves the react page surface, where one batch of refs reaches a QUERY
-   * rather than a renderer and gates instead; see {@link FieldRefConsequence}.
-   */
+  /** What the miss does decides it; see {@link FieldRefConsequence}. */
   severity: PageFieldSeverity;
   /** Diagnostic rule id. */
   rule: string;
@@ -119,10 +128,22 @@ export interface PageFieldFinding {
   message: string;
   /** How to fix it. */
   hint: string;
+  /** Names the user-facing sentence fills in (`finding-user-text.ts`); set on a page warning only. */
+  userTextParams?: UserTextParams;
 }
 
+export interface PageFieldBindingsOptions {
+  /**
+   * The type of the per-write snapshot being judged; absent on a whole stack.
+   * Set, the two findings on a section's `count.field` are advisories: the
+   * section draws with 0 or 1 in its heading, and no read breaks.
+   */
+  runtimeWriteType?: string;
+}
+
+import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
-import { filterGroupRules } from './filter-walk.js';
+import { filterGroupRules, walkFilterFieldKeys } from './filter-walk.js';
 // Real pages DO reference registry-injected columns — e.g. `sys_user.page.ts`
 // lists `created_at` in a related-list's columns — so the shared set is load-
 // bearing here, not merely defensive.
@@ -145,6 +166,9 @@ import { indexObjectGraph, objectsAsServed, recordsOf, resolveFieldPath, suggest
 // predicate storage, the aggregate answer and the generator already ask.
 import { isMultiValueField } from '@objectstack/spec/data';
 import { SECTION_GROUPS_REMAINDER } from '@objectstack/spec/ui';
+// A cycle (that module reads this one's rule ids), so it is read inside
+// functions only, never while the modules load.
+import { PAGE_BLOCK_SORT_OBJECT_PROP } from './validate-sortable-fields.js';
 
 function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
@@ -158,6 +182,8 @@ function isRec(v: unknown): v is AnyRec {
 export interface FieldRef {
   name: string;
   path: string;
+  /** The property that names it (`columns`), when the message is to say so. */
+  slot?: string;
 }
 
 /**
@@ -248,32 +274,11 @@ export const COMPONENT_FIELD_SPECS: Readonly<Record<string, ComponentFieldSpec>>
   'record:details': { props: ['fields', 'hideFields'], nestedSections: ['sections'] },
   'record:path': { props: ['statusField'] },
   'element:number': { props: ['field'] },
-  // `element:filter` had a `{ props: ['fields'] }` entry until #9220 retired the
-  // whole element at element grain (ADR-0049 — no renderer ever shipped for it).
-  // Every `ElementFilterProps` key is a `retiredKey()` tombstone now, so no
-  // spec-conformant page carries `fields` on it, and the #5068 props gate
-  // reports an authored one by name with the element-retirement prescription —
-  // the same #5775 residue class (commit cd584d559) as the record-picker entries below.
-  // `element:form` had the same `{ props: ['fields'] }` entry until #9249
-  // retired that element the same way (ADR-0049, the #9220 shape one element
-  // over); its tombstones' prescription names the live replacement, the
-  // object-bound `object-form` block.
-  // `labelField` is the one field-bearing prop this element declares. Its former
-  // companions `displayField` (renamed to `labelField`, ADR-0087 D2) and
-  // `searchFields` (deleted, ADR-0049) were retired in #5775 and are
-  // `retiredKey()` tombstones on `ElementRecordPickerPropsSchema` — so no
-  // spec-conformant page carries either, and this rule's job (resolve a field
-  // NAME against the object) is not the question a retired key raises (commit cd584d559).
-  //
-  // A non-conformant page that writes one anyway is not left unattended: the
-  // #5068 props gate refuses the key as an `error` at `os validate` /
-  // `os build` / `os lint`, with its rename/delete prescription (every other
-  // finding of that gate is an `error` too). That gate is CLI-only and lives in a
-  // different registry (`authoring-rules`) from this suite, so it neither
-  // precedes nor suppresses this rule — what these two entries actually added
-  // was a SECOND finding, saying a field named by a key that no longer exists
-  // does not exist either.
-  // The prescription is the useful half; this half was noise on top of it.
+  // `labelField` is the one field-bearing prop this element declares. A key the
+  // spec retired gets no entry: the #5068 props gate already refuses it by name
+  // with its prescription, and a second finding, that a field named by a key
+  // that no longer exists does not exist either, is noise on top (#5775, commit
+  // cd584d559). `element:filter` (#9220) and `element:form` (#9249) left with it.
   'element:record_picker': { props: ['labelField'] },
 };
 
@@ -506,13 +511,26 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   indistinguishable from "there is no data" — the silent-zero failure
  *   `filter-token-unknown` and `validate-flow-template-paths`' filter-position
  *   call both gate on. Gating.
+ * - `refused` [#44030]: the block's read names the field, and the server answers
+ *   an unknown one `400 INVALID_FIELD`: the block shows an error in place of its
+ *   records. Gating.
+ * - `refusedFilter` [#44030]: the same, for a name the read filters by. Kept
+ *   apart because an UNPROVISIONED name passes the server and matches nothing.
+ * - `unused` [#44030]: only the renderer looks the name up. The block draws, and
+ *   that place stays empty, ungrouped or at its default. Advisory.
+ * - `unsaved` [#44030]: the form reads fine; the server refuses the write that
+ *   carries the name. Advisory, because no read breaks.
  * - `counted` [#23013]: the name is the field a section heading COUNTS
  *   (`sections[].count.field`). Nothing is skipped: the heading still renders,
  *   with a count of 0 on every record — a number indistinguishable from a
  *   record that really holds no values, the same silent-zero shape as
- *   `queried`. Gating.
+ *   `queried`. Gating, except at a page save ({@link PageFieldBindingsOptions}).
  */
-export type FieldRefConsequence = 'skipped' | 'queried' | 'counted';
+export type FieldRefConsequence =
+  'skipped' | 'queried' | 'counted' | 'refused' | 'refusedFilter' | 'unused' | 'unsaved';
+
+/** The consequences that leave the block readable, so the miss is a warning. */
+const ADVISORY_CONSEQUENCES: ReadonlySet<FieldRefConsequence> = new Set(['skipped', 'unused', 'unsaved']);
 
 /** What a miss does, per consequence — one table so message and severity cannot drift. */
 const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; unprovisioned: string }>> = {
@@ -534,6 +552,22 @@ const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; un
       'it is the field a section heading COUNTS, so the heading reads 0 on every record — ' +
       'a count that looks exactly like "this record holds no values".',
     unprovisioned: ' — it is the field a section heading counts, so the heading reads 0 on every record.',
+  },
+  refused: {
+    unknown: 'the server refuses to read it, so the block shows an error in place of its records.',
+    unprovisioned: ' — the block reads it, and it is empty on every record.',
+  },
+  refusedFilter: {
+    unknown: 'the server refuses to filter by it, so the block shows an error in place of its records.',
+    unprovisioned: ' — the block filters by it, so it can never match a real value.',
+  },
+  unused: {
+    unknown: 'the block still draws, but this setting finds nothing to show or use.',
+    unprovisioned: ' — the block reads it, and it is empty on every record.',
+  },
+  unsaved: {
+    unknown: 'the block still opens, but the server refuses to save a value under that name.',
+    unprovisioned: ' — a value saved under it is not kept.',
   },
 };
 
@@ -596,6 +630,7 @@ export function checkFieldRefs(
           where,
           path: ref.path,
           message:
+            (ref.slot ? `\`${ref.slot}\`: ` : '') +
             `field "${ref.name}" resolves on object "${objectName}", but ` +
             `${unprovisionedAnchorCause(objectName, ref.name)}` +
             FIELD_REF_MISS[consequence].unprovisioned,
@@ -607,11 +642,12 @@ export function checkFieldRefs(
       continue;
     }
     findings.push({
-      severity: consequence === 'skipped' ? 'warning' : 'error',
+      severity: ADVISORY_CONSEQUENCES.has(consequence) ? 'warning' : 'error',
       rule: PAGE_FIELD_UNKNOWN,
       where,
       path: ref.path,
       message:
+        (ref.slot ? `\`${ref.slot}\`: ` : '') +
         `field "${ref.name}" is not a field on object "${objectName}" — ` +
         FIELD_REF_MISS[consequence].unknown,
       // [#22161] One remedy line and the nearest declared field; the object's
@@ -623,111 +659,348 @@ export function checkFieldRefs(
   return findings;
 }
 
-/**
- * [#30093] Is `ref` one a related list's `sort` prop yielded? A STORED page
- * sort lowers into the list door's ORDER BY, which answers an unknown name
- * `400 INVALID_SORT` on every load, so it is not the `skipped` miss this pass
- * grades: `validateSortableFields` asks every page sort slot existence,
- * provenance and sortability, under this family's ids, and it is the member the
- * page publish door runs. {@link relatedListFieldRefs} keeps yielding the
- * sort refs for its out-of-repo callers; only this walk sets them aside.
- */
-function isPageSortRef(ref: FieldRef, propsPath: string): boolean {
-  const sortPath = `${propsPath}.sort`;
-  return ref.path === sortPath || ref.path.startsWith(`${sortPath}[`) || ref.path.startsWith(`${sortPath}.`);
+/** How a slot's miss is graded: always one way, or by the props around it (`undefined`: not judged). */
+type SlotGrade = FieldRefConsequence | ((props: AnyRec, holder: AnyRec) => FieldRefConsequence | undefined);
+
+/** The field positions of one page block, each a path under its `properties`. */
+interface PageBlockFieldSlots {
+  /**
+   * Slot path → grade. `a.b` descends, `a[]` visits each entry, `a{}` reads the
+   * record's KEYS. The leaf is a name, a `{ field }` record or a list of either;
+   * a leaf called `filter` is a view filter list, any-of groups included, and
+   * its `refused` is a `refusedFilter`.
+   */
+  slots: Readonly<Record<string, SlotGrade>>;
+  /** Slots bound to another object, named by `object` inside each record at `at`. */
+  nested?: readonly { at: string; object: string; slots: Readonly<Record<string, SlotGrade>> }[];
+  /** Does the block's read apply the node's `dataSource.filter`? */
+  dataSourceFilter?: true;
 }
 
-export function validatePageFieldBindings(stack: AnyRec): PageFieldFinding[] {
+const when = (test: (props: AnyRec, holder: AnyRec) => boolean): SlotGrade =>
+  (props, holder) => (test(props, holder) ? 'refused' : 'unused');
+/** A list view reads some settings only in the layout it draws. */
+const inLayout = (...types: string[]) => when((props) => types.includes(strName(props.type) ?? 'grid'));
+/** Several slots of one grade. */
+const all = (grade: SlotGrade, slots: string): Record<string, SlotGrade> =>
+  Object.fromEntries(slots.split(' ').map((slot) => [slot, grade]));
+
+// The per-layout bindings a block and a list view spell alike.
+const CALENDAR = all('unused', 'calendar.startDateField calendar.endDateField calendar.titleField '
+  + 'calendar.colorField calendar.allDayField');
+const GANTT = all('unused', 'gantt.startDateField gantt.endDateField gantt.titleField gantt.progressField '
+  + 'gantt.dependenciesField gantt.colorField gantt.parentField gantt.typeField gantt.baselineStartField '
+  + 'gantt.baselineEndField gantt.groupByField gantt.assigneeField gantt.effortField gantt.borderColorField '
+  + 'gantt.lockField gantt.objectField gantt.tooltipFields gantt.quickFilters');
+const TIMELINE = all('unused', 'timeline.startDateField timeline.endDateField timeline.titleField '
+  + 'timeline.groupByField timeline.colorField');
+const MAP = all('unused', 'map.latitudeField map.longitudeField map.locationField map.titleField map.descriptionField');
+const TREE = all('unused', 'tree.parentField tree.labelField tree.fields');
+const FORM = all('unused', 'fields sections[].fields initialValues{} initialData{}');
+
+/** An inline line column: a computed one names no field of the child. */
+const lineColumn: SlotGrade = (_props, column) => (column.computed === true || column.expr !== undefined ? undefined : 'unused');
+
+/**
+ * [#44030] The page blocks that bind an object and hold field names, and what a
+ * name the object lacks does in each property. Measured one property at a time
+ * in the running Console, against the read the block sends: `refused` answered
+ * `400 INVALID_FIELD`, everything else drew. Types absent here keep the
+ * {@link COMPONENT_FIELD_SPECS} walk. `sort` is `validateSortableFields`'.
+ * `component-field-specs-liveness.test.ts` holds every property of these blocks
+ * to this table or to a stated reason.
+ */
+export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots>> = {
+  'object-grid': {
+    slots: {
+      ...all('refused', 'columns fields filter searchableFields grouping.fields grouping.fields[].orderBy'),
+      // Totals are read per group, and a count reads no field.
+      'aggregations[].field': when((props, entry) => isRec(props.grouping) && entry.type !== 'count'),
+      'columns[].summary.field': when((_props, summary) => summary.type !== 'count' && summary.type !== 'none'),
+      ...all('unused', 'columns[].prefix.field rowColor.field'),
+    },
+    dataSourceFilter: true,
+  },
+  'object-metric': {
+    slots: {
+      'aggregate.field': when((_props, aggregate) => aggregate.function !== 'count'),
+      ...all('refused', 'aggregate.groupBy filter drillDown.columns'),
+    },
+    dataSourceFilter: true,
+  },
+  'object-kanban': {
+    slots: {
+      filter: 'refused',
+      ...all('unused', 'groupBy cardTitle titleField cardFields swimlaneField coverImageField grouping.fields'),
+    },
+    dataSourceFilter: true,
+  },
+  'object-calendar': { slots: { filter: 'refused', ...CALENDAR }, dataSourceFilter: true },
+  'object-gantt': { slots: { filter: 'refused', ...GANTT }, dataSourceFilter: true },
+  'object-map': { slots: { filter: 'refused', ...MAP }, dataSourceFilter: true },
+  'object-tree': { slots: { filter: 'refused', ...TREE } },
+  'object-timeline': {
+    slots: {
+      filter: 'refused', ...TIMELINE,
+      ...all('unused', 'descriptionField mapping.title mapping.date mapping.description mapping.variant'),
+    },
+    dataSourceFilter: true,
+  },
+  'object-form': { slots: FORM },
+  'object-master-detail-form': {
+    // `totalField` is the parent's own field, which the summed lines are saved into.
+    slots: { ...FORM, 'details[].totalField': 'unsaved' },
+    nested: [{
+      at: 'details[]',
+      object: 'childObject',
+      slots: { relationshipField: 'unsaved', 'columns[].name': lineColumn, formFields: 'unused', amountField: 'unused' },
+    }],
+  },
+  'list-view': {
+    slots: {
+      ...all('refused', 'columns filter'),
+      ...all(inLayout('grid'), 'grouping.fields grouping.fields[].orderBy'),
+      // An embedded grid draws no toolbar, so it searches and switches tabs nowhere.
+      searchableFields: inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery'),
+      'userFilters.tabs[].filter': inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet'),
+      ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field rowColor.field hiddenFields fieldOrder'),
+      ...all('unused', 'gallery.coverField gallery.titleField gallery.visibleFields'),
+      ...CALENDAR, ...GANTT, ...TIMELINE, ...MAP, ...TREE,
+      // These go into the layout's own read: the lane count, the date window.
+      'kanban.groupByField': inLayout('kanban'),
+      ...all('unused', 'kanban.columns kanban.titleField kanban.summarizeField kanban.summary.field'),
+      ...all(inLayout('calendar'), 'calendar.startDateField calendar.endDateField'),
+      'timesheet.dateField': inLayout('timesheet'),
+      ...all('unused', 'timesheet.valueField timesheet.rowFields'),
+    },
+    dataSourceFilter: true,
+  },
+  'element:number': { slots: { field: when((props) => props.aggregate !== 'count') }, dataSourceFilter: true },
+  'element:repeater': { slots: all('unused', 'titleField fields'), dataSourceFilter: true },
+  'element:record_picker': { slots: all('unused', 'labelField valueField'), dataSourceFilter: true },
+  // Its `relationshipValueField` is the PARENT's; the walk below binds it.
+  [RELATED_LIST_TYPE]: {
+    slots: {
+      ...all('refused', 'columns filter'), relationshipField: 'refusedFilter',
+      ...all('unused', 'add.linkField redactFields'),
+    },
+    nested: [
+      { at: 'add.picker', object: 'object', slots: { filter: 'refused', valueField: 'unused', labelField: 'unused' } },
+      { at: 'parentDataSource', object: 'object', slots: { filter: 'refused' } },
+    ],
+    dataSourceFilter: true,
+  },
+  // Its `totalField` is the PARENT's; the walk below binds it.
+  'record:line_items': {
+    slots: { filter: 'refused', relationshipField: 'refusedFilter', 'columns[].name': lineColumn, amountField: 'unused' },
+    dataSourceFilter: true,
+  },
+  'record:reference_rail': {
+    slots: {},
+    nested: [{ at: 'entries[]', object: 'objectName', slots: { relationshipField: 'refusedFilter', displayField: 'unused' } }],
+  },
+};
+
+/** The page's own reads: a list page's `interfaceConfig` and an app page's bound `record`. */
+const PAGE_CONFIG_SLOTS = {
+  ...all('refused', 'columns filterBy userFilters.tabs[].filter'),
+  ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field'),
+};
+const PAGE_RECORD_SLOTS = all('refused', 'filter');
+
+/** Every record or value at `slot` under `root`, with the record that holds it. */
+function valuesAtSlot(root: AnyRec, slot: string, basePath: string): { value: unknown; holder: AnyRec; path: string }[] {
+  let at = [{ value: root as unknown, holder: root, path: basePath }];
+  for (const segment of slot.split('.')) {
+    const key = segment.replace(/(\[\]|\{\})$/, '');
+    at = at.flatMap(({ value, path }) => {
+      if (!isRec(value) || value[key] === undefined) return [];
+      const next = { value: value[key], holder: value, path: `${path}.${key}` };
+      if (!segment.endsWith('[]')) return [next];
+      return Array.isArray(next.value) ? next.value.map((v, i) => ({ value: v as unknown, holder: value, path: `${next.path}[${i}]` })) : [];
+    });
+  }
+  return at;
+}
+
+/** The names a stored page filter filters by. A rule needs no operator to name its field. */
+function pageFilterRefs(value: unknown, path: string): FieldRef[] {
+  const refs: FieldRef[] = [];
+  const read = (node: unknown, at: string): void => {
+    if (isRec(node) && strName(node.field)) refs.push({ name: node.field as string, path: `${at}.field` });
+    else walkFilterFieldKeys(node, at, (key) => refs.push({ name: key.field, path: key.path }));
+  };
+  if (Array.isArray(value) && value.every(isRec)) {
+    value.forEach((rule, i) => {
+      const group = filterGroupRules(rule);
+      if (group) group.forEach((member, j) => read(member, `${path}[${i}].or[${j}]`));
+      else read(rule, `${path}[${i}]`);
+    });
+  } else read(value, path);
+  return refs;
+}
+
+/** The field references of one slot table over one props bag, each with its grade. */
+function gradedSlotRefs(
+  slots: Readonly<Record<string, SlotGrade>>, props: AnyRec, basePath: string, blockProps: AnyRec = props,
+): { ref: FieldRef; grade: FieldRefConsequence }[] {
+  return Object.entries(slots).flatMap(([slot, slotGrade]) =>
+    valuesAtSlot(props, slot, basePath).flatMap(({ value, holder, path }) => {
+      const filters = /(^|\.)filter(By)?$/.test(slot);
+      const judged = typeof slotGrade === 'function' ? slotGrade(blockProps, holder) : slotGrade;
+      const grade = filters && judged === 'refused' ? 'refusedFilter' : judged;
+      if (!grade) return [];
+      let refs: FieldRef[];
+      if (slot.endsWith('{}')) refs = isRec(value) ? Object.keys(value).map((name) => ({ name, path: `${path}.${name}` })) : [];
+      else if (filters) refs = pageFilterRefs(value, path);
+      // A `{ name }` record is a control defined inline, never a field reference.
+      else refs = fieldRefsFrom(value, path).filter((ref) => ref.path === path || !ref.path.endsWith('.name'));
+      return refs.map((ref) => ({ ref: { ...ref, slot: slot.replace(/\[\]|\{\}/g, '') }, grade }));
+    }),
+  );
+}
+
+/** The blocks whose own `data` names an object and outranks the node's binding. */
+const DATA_OBJECT_FIRST: ReadonlySet<string> = new Set(['object-grid', 'object-gantt', 'object-map', 'object-tree']);
+
+/**
+ * The object whose fields a block's own slots name, in its renderer's order.
+ * The data-source gate writes the node's `dataSource.object` onto the block's
+ * object prop, so the binding outranks that prop; a block in
+ * {@link DATA_OBJECT_FIRST} reads `data.object` before either. Two differ:
+ * `object-tree` is not behind that gate and never reads the node's binding, and
+ * a `list-view`'s object prop IS `data.object`, which only fills an empty name.
+ * `undefined` for rows written into the page or fetched from an API: their keys
+ * are not an object's fields.
+ */
+function blockObjectName(type: string, props: AnyRec, dataSource: AnyRec | undefined): string | undefined {
+  const { data } = props;
+  if (Array.isArray(data) || Array.isArray(props.staticData)) return undefined;
+  if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
+  if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
+  const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
+  return (DATA_OBJECT_FIRST.has(type) && isRec(data) ? strName(data.object) : undefined)
+    ?? (type === 'object-tree' ? undefined : strName(dataSource?.object))
+    ?? strName(valuesAtSlot(props, objectProp, '')[0]?.value);
+}
+
+/** The names a form's own inline controls define, which select no object field. */
+function inlineControlNames(props: AnyRec): ReadonlySet<string> {
+  return new Set(['customFields[].name', 'sections[].fields[].name']
+    .flatMap((slot) => valuesAtSlot(props, slot, '').flatMap(({ value }) => strName(value) ?? [])));
+}
+
+export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBindingsOptions): PageFieldFinding[] {
   const findings: PageFieldFinding[] = [];
   if (!stack || typeof stack !== 'object') return findings;
 
-  // object name → its field names. Built with `recordsOf` so BOTH `fields`
-  // shapes (array of `{name}` and name-keyed map) resolve. [#30383] Over the
-  // objects as served, every `objectExtensions` field folded in, as the graph
-  // below: a binding naming a field a sibling package adds is served.
+  // [#30383] Over the objects as served, every `objectExtensions` field folded
+  // in: a binding naming a field a sibling package adds is served.
   const served = { objects: objectsAsServed(stack).objects };
   const objectFields = indexObjectFields(served);
-  // [#8340] The provenance index alongside the existence one — same keying,
-  // asked on the path where the existence check stays silent.
+  // [#8340] Provenance, asked where the existence check stays silent.
   const unprovisionedAnchors = indexUnprovisionedAnchors(stack);
   // [#13855] object name → its declared field-group keys, for `section.group`.
   const objectFieldGroups = indexObjectFieldGroups(stack);
-  // [#23013] Field DEFINITIONS (type, `multiple`), for the one question a
-  // name index cannot answer: is a counted field multi-valued?
+  // [#23013] Field DEFINITIONS: is a counted field multi-valued?
   const objectGraph = indexObjectGraph(served);
+
+  // A user-facing sentence calls a page or an object by its label, else its API name.
+  const userTextName = (doc: AnyRec | undefined, name: string) => strName(doc?.label)?.trim() ? (doc!.label as string) : name;
+  const objectShown = (name = '') => userTextName(recordsOf(served.objects).find((o) => o.name === name), name);
 
   const pages = recordsOf(stack.pages);
   for (let pi = 0; pi < pages.length; pi++) {
     const page = pages[pi];
     if (!page || typeof page !== 'object') continue;
     const pageName = strName(page.name) ?? `#${pi}`;
-
-    const checkRefs = (refs: readonly FieldRef[], objectName: string | undefined, where: string) => {
-      findings.push(
-        ...checkFieldRefs(refs, objectName, objectFields, where, 'skipped', unprovisionedAnchors),
-      );
+    const pageShown = userTextName(page, pageName);
+    const checkRefs = (
+      refs: readonly FieldRef[], objectName: string | undefined, where: string, block: string,
+      consequence: FieldRefConsequence = 'skipped',
+    ) => {
+      for (const ref of refs) {
+        for (const f of checkFieldRefs([ref], objectName, objectFields, where, consequence, unprovisionedAnchors)) {
+          findings.push(f.severity === 'error' ? f : {
+            ...f, userTextParams: { page: pageShown, block, object: objectShown(objectName), field: ref.name },
+          });
+        }
+      }
+    };
+    const checkSlots = (
+      slots: Readonly<Record<string, SlotGrade>>, props: AnyRec, path: string, objectName: string | undefined,
+      where: string, block: string, blockProps: AnyRec = props,
+    ) => {
+      // An object that declares no field map (an introspected schema) is not judgeable.
+      if (!objectName || !objectFields.get(objectName)?.size) return;
+      const inline = inlineControlNames(props);
+      for (const { ref, grade } of gradedSlotRefs(slots, props, path, blockProps)) {
+        if (!inline.has(ref.name)) checkRefs([ref], objectName, where, block, grade);
+      }
     };
 
     for (const { component, path, objectName, inheritedObject } of walkPageComponents(page, `pages[${pi}]`)) {
       const type = strName(component.type);
+      if (!type) continue;
       const props = isRec(component.properties) ? component.properties : undefined;
-      if (!type || !props) continue;
       const where = `page "${pageName}" · ${type}`;
       const base = `${path}.properties`;
 
-      if (type === RELATED_LIST_TYPE) {
-        // [#23207] A related list carries TWO object bindings, and each batch
-        // is judged against its own. The node-level `dataSource` is the CHILD
-        // rows (its published meaning: the renderer maps `dataSource.object`
-        // onto `objectName`), so it binds the child-side refs and never the
-        // parent; without it, `properties.objectName` names the child.
-        const split = relatedListFieldRefs(props, base);
-        const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
-        // [#30093] The list's `sort` is a stored page sort, judged by
-        // `validateSortableFields` at the list door's grade (see
-        // {@link isPageSortRef}); every other child-side ref stays here.
-        checkRefs(
-          split.related.filter((ref) => !isPageSortRef(ref, base)),
-          strName(dataSource?.object) ?? split.relatedObject,
-          where,
-        );
-        // `relationshipValueField` names a field on the PARENT — the record the
-        // list hangs off, never its own child `dataSource`. The parent is the
-        // list's own `parentDataSource.object` when it declares one (ruling B on
-        // objectui#12296, the parent binding #23134 added), else the object the
-        // list INHERITS: its container's binding, else the page object.
-        const parentDataSource = isRec(props.parentDataSource) ? props.parentDataSource : undefined;
-        checkRefs(split.parent, strName(parentDataSource?.object) ?? inheritedObject, where);
-        // The add-picker resolves against its own object.
-        checkRefs(split.picker, split.pickerObject, where);
+      const bag = props ?? {};
+      const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
+      const own = blockObjectName(type, bag, dataSource);
+      // An `element:*` block that names no object of its own reads nothing, so it
+      // keeps the advisory walk below, against the page's object.
+      const row = own || !type.startsWith('element:') ? PAGE_BLOCK_FIELD_SLOTS[type] : undefined;
+      if (row) {
+        checkSlots(row.slots, bag, base, own, where, type);
+        if (row.dataSourceFilter && dataSource && own === strName(dataSource.object)) {
+          checkSlots({ 'dataSource.filter': 'refused' }, component, path, own, where, type);
+        }
+        for (const { at, object, slots } of row.nested ?? []) {
+          for (const { value, path: entryPath } of valuesAtSlot(bag, at, base)) {
+            if (isRec(value)) checkSlots(slots, value, entryPath, strName(value[object]), where, type, bag);
+          }
+        }
+        // The two slots that name a field of the PARENT record: the one the block
+        // names itself (ruling B on objectui#12296), else the object it INHERITS.
+        if (type === RELATED_LIST_TYPE) {
+          const parent = isRec(bag.parentDataSource) ? strName(bag.parentDataSource.object) : undefined;
+          checkSlots({ relationshipValueField: 'unused' }, bag, base, parent ?? inheritedObject, where, type);
+        } else if (type === 'record:line_items') {
+          checkSlots({ totalField: 'unsaved' }, bag, base, strName(bag.parentObject) ?? inheritedObject, where, type);
+        }
         continue;
       }
+      if (!props) continue;
 
       const refs = componentFieldRefs(type, props, base);
       if (!refs) continue; // unregistered / non-field component — skip silently
-      checkRefs(refs, objectName, where);
+      checkRefs(refs, objectName, where, type);
+      checkSlots({ redactFields: 'unused' }, props, base, objectName, where, type);
 
       // [#13855] The other question a section can raise: not "is this field
       // real?" but "is this GROUP real?". Same walk, same object binding.
-      findings.push(
-        ...checkSectionGroupRefs(
-          componentSectionGroupRefs(type, props, base) ?? [],
-          objectName,
-          objectFieldGroups,
-          where,
-          PAGE_SECTION_GROUP_UNKNOWN,
-        ),
-      );
+      for (const ref of componentSectionGroupRefs(type, props, base) ?? []) {
+        for (const f of checkSectionGroupRefs([ref], objectName, objectFieldGroups, where, PAGE_SECTION_GROUP_UNKNOWN)) {
+          findings.push({ ...f, userTextParams: { page: pageShown, object: objectShown(objectName), group: ref.key } });
+        }
+      }
 
       // [#23013] The third question, about the field a section heading
-      // COUNTS: does it exist (the shared existence core, `counted`, which
-      // gates), and once it does, is it multi-valued?
-      const countRefs = componentSectionCountRefs(type, props, base) ?? [];
-      if (countRefs.length > 0) {
-        findings.push(
-          ...checkFieldRefs(countRefs, objectName, objectFields, where, 'counted', unprovisionedAnchors),
-          ...checkSectionCountRefs(countRefs, objectName, objectGraph, where),
-        );
+      // COUNTS: does it exist (the shared existence core, `counted`), and once
+      // it does, is it multi-valued? Both gate, except at a page save.
+      const severity = options?.runtimeWriteType === undefined ? undefined : { severity: 'warning' as const };
+      for (const ref of componentSectionCountRefs(type, props, base) ?? []) {
+        for (const found of [
+          ...checkFieldRefs([ref], objectName, objectFields, where, 'counted', unprovisionedAnchors),
+          ...checkSectionCountRefs([ref], objectName, objectGraph, where),
+        ]) {
+          const f: PageFieldFinding = { ...found, ...severity };
+          findings.push(f.severity === 'error' ? f : {
+            ...f, userTextParams: { page: pageShown, block: type, object: objectShown(objectName), field: ref.name },
+          });
+        }
       }
     }
 
@@ -737,17 +1010,13 @@ export function validatePageFieldBindings(stack: AnyRec): PageFieldFinding[] {
     if (cfg) {
       const cfgObject = strName(cfg.source) ?? strName(page.object);
       const base = `pages[${pi}].interfaceConfig`;
-      // [#30093] `cfg.sort` is a stored page sort: `validateSortableFields`
-      // judges it, at the list door's grade.
-      const refs: FieldRef[] = [
-        ...fieldRefsFrom(cfg.columns, `${base}.columns`),
-        ...filterFieldRefs(cfg.filterBy, `${base}.filterBy`),
-      ];
-      const userFilters = isRec(cfg.userFilters) ? cfg.userFilters : undefined;
-      if (userFilters) {
-        refs.push(...fieldRefsFrom(userFilters.fields, `${base}.userFilters.fields`));
-      }
-      checkRefs(refs, cfgObject, `page "${pageName}" · interfaceConfig`);
+      // [#30093] `cfg.sort` is a stored page sort: `validateSortableFields` judges it.
+      checkSlots(PAGE_CONFIG_SLOTS, cfg, base, cfgObject, `page "${pageName}" · interfaceConfig`, 'interfaceConfig');
+    }
+    const record = isRec(page.record) ? page.record : undefined;
+    if (record) {
+      const at = `pages[${pi}].record`;
+      checkSlots(PAGE_RECORD_SLOTS, record, at, strName(record.object), `page "${pageName}" · record`, 'record');
     }
   }
 

@@ -38,6 +38,7 @@ import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecidedSegmentCaller, runGuestOrganization, runOnBehalfOf, runOrgUserIds, runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
+import { withoutStoredPosts } from './resumed-run-posts.js';
 import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
@@ -151,6 +152,7 @@ export interface RunResumeHost {
     readonly subflowParentStrands: SubflowBubbleModule['subflowParentStrands'];
     readonly resuming: SuspensionModule['resuming'];
     readonly advancingRuns: EngineCollaborators['advancingRuns'];
+    readonly readRunOrganization: SuspendedRunsModule['readRunOrganization'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];
@@ -453,7 +455,7 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, await deciderSegmentContext.call(this, run, signal));
+    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
 }
 
 /**
@@ -1124,14 +1126,15 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
 }
 
 /** The body of `SuspendedRunsModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
-export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
+export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string, answered?: SuspendedRun | null): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
     // (`heldSuspensionCopy`), so a resume — or any reader — that writes into
     // them changes neither the held pause nor a value it shares with the run
     // that parked (the trigger's record, the paused log entry).
     if (!this.store) return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
-    const stored = await this.store.load(runId);
+    // [#43126] A caller that asked the store about many runs at once hands in its answer for this one.
+    const stored = answered === undefined ? await this.store.load(runId) : answered;
     if (stored) {
         // The store holds a pause of this run, so the store answers for it from here on.
         this.cacheOnlySuspensions.delete(runId);
@@ -1686,7 +1689,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
+    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -2388,7 +2391,7 @@ export async function resumeInternal(
         // before it could be overwritten by the claim's loser and withdrawn
         // with the loser's version), so `getRun` in another process answers
         // `running` too (./advancing-run-registry.ts).
-        await this.advancingRuns.hold(runId, run);
+        await this.advancingRuns.hold(runId, run, this.readRunOrganization(run));
         await this.forgetSuspendedRun(run, 'resumed', claim.kind === 'claimed');
         // [#32284] The pause ENDS here: this resume won the claim and consumed
         // it. Everything since the run's start that was not execution was

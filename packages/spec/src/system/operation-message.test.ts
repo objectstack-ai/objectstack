@@ -926,8 +926,9 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
   // [#38150] `packages_move_in_unsupported` (the move-in door's 501) in,
   // `packages_orphan_adoption_unsupported` (the retired adopt-orphans door's) out.
   // [ADR-0164 point 4] `catalog_activation_noun_agent` in: the door switches a customer agent.
-  it('names the thirty-eight keys (thirty-one sentences, seven activation nouns)', () => {
-    expect(KEYS).toHaveLength(38);
+  // [ADR-0093 D8.1] `automation_run_reads_within_unsupported` in: a service that cannot serve a member the runs of a flow.
+  it('names the thirty-nine keys (thirty-two sentences, seven activation nouns)', () => {
+    expect(KEYS).toHaveLength(39);
   });
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {

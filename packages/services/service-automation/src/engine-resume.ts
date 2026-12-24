@@ -12,6 +12,7 @@
 // re-exports every name it exported before, so `index.ts` and every module
 // that imports `./engine.js` read what they read.
 
+import type { ServedOrganizations } from '@objectstack/core';
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
@@ -282,6 +283,12 @@ export interface SuspendedRun {
     correlation?: string;
     /** Screen the run paused on (screen-flow runtime), for re-fetch + UI render. */
     screen?: ScreenSpec;
+    /**
+     * The organization the stored row names, set by a store that read it off
+     * one ({@link SuspendedRunStore.organizationOf} answers it). Absent on a
+     * run no store read back, and where the row names none.
+     */
+    organizationId?: string;
 }
 
 /**
@@ -861,8 +868,31 @@ export interface SuspendedRunStore {
     save(run: SuspendedRun): Promise<void>;
     /** Load a suspended run by id, or `null` if not stored. */
     load(runId: string): Promise<SuspendedRun | null>;
+    /**
+     * [#43126] The suspended runs stored under these ids, in one read; an id
+     * with no stored run has no entry in the answer. An implementation MUST
+     * answer every such run or throw, as {@link listByFlow} does: a run left
+     * out reads as "not suspended", and the engine drops its own held copy of
+     * that run, as it does after a {@link load} that answers `null`.
+     *
+     * OPTIONAL: a store without it is asked through {@link load}, once per run.
+     */
+    loadMany?(runIds: readonly string[]): Promise<SuspendedRun[]>;
     /** Remove a suspended run's durable record (idempotent). */
     delete(runId: string): Promise<void>;
+    /**
+     * The organization this store files `run` under, `null` when it names
+     * none: the value of the row's own organization column, answered from the
+     * run without a read. The doors that continue a paused run check the
+     * caller's membership against it.
+     *
+     * The run log asks it of a finished run's context too, whose terminal row
+     * the store stamps from the same inputs.
+     *
+     * OPTIONAL: a store that stamps no organization leaves it out, and the
+     * run's acting tenant (`context.tenantId`) answers instead.
+     */
+    organizationOf?(run: Pick<SuspendedRun, 'context' | 'organizationId'>): string | null;
     /** List all currently-stored suspended runs. */
     list(): Promise<SuspendedRun[]>;
     /**
@@ -878,6 +908,16 @@ export interface SuspendedRunStore {
      * instead of enumerating every run in the deployment.
      */
     listByFlow?(flowNames: readonly string[]): Promise<SuspendedRun[]>;
+    /**
+     * The newest `limit` paused runs of one flow whose row names one of
+     * `organizations`; a `null` among them stands for the rows that name none.
+     * What the run history serves a bounded reader
+     * (`./run-organization-scope.ts`, which judges every row again).
+     *
+     * OPTIONAL: a store without it is read through {@link listByFlow}, else
+     * {@link list}, and the rows are narrowed there.
+     */
+    listPausedWithin?(flowName: string, limit: number, organizations: ServedOrganizations): Promise<SuspendedRun[]>;
     /**
      * [#14333] CONDITIONALLY consume a suspension: remove the durable record
      * only if it is still parked where the caller read it — "delete only if
@@ -911,8 +951,14 @@ export interface SuspendedRunStore {
      * `paused`, and deleted on completion) so the two lifecycles never collide.
      */
     recordTerminal?(record: RunRecord): Promise<void>;
-    /** Newest terminal run-history records for a flow (for the Runs tab). */
-    listHistory?(flowName: string, limit: number): Promise<RunRecord[]>;
+    /**
+     * Newest terminal run-history records for a flow (for the Runs tab). With
+     * `organizations`, the newest whose row names one of them; a `null` among
+     * them stands for the rows that name none. A store that ignores the
+     * argument is still read correctly, at the price of wider windows: the reader judges every record again and asks for more until its
+     * page is full (`./run-organization-scope.ts`).
+     */
+    listHistory?(flowName: string, limit: number, organizations?: ServedOrganizations): Promise<RunRecord[]>;
     /**
      * Load one terminal run-history record by its raw `runId`, or `null` when
      * none is stored. Backs {@link AutomationEngine.getRun}'s durable fallback

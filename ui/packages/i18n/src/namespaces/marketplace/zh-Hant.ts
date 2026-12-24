@@ -111,7 +111,7 @@ const zhHant = {
         purgeKept_other: '{{count}} 條示例記錄被保留，因為使用者新增的記錄依賴它們。',
         sampleDataBannerTitle: '"{{name}}" 中有示例資料。',
         sampleDataBannerMessage: '這些資料用於檢視應用效果，正式使用前可以清除。',
-        reseedQueued: '示例資料將在下次訪問該環境時重新載入。',
+        reseedQueued: '示例資料將在下次開啟系統時重新載入。',
         reseedLocalSuccess: '已重新載入示例資料：新增 {{inserted}} 條，更新 {{updated}} 條。',
         reseedPartialErrors: '（有 {{count}} 條記錄寫入失敗）',
         reseedPartialErrors_one: '（有 {{count}} 條記錄寫入失敗）',
@@ -135,15 +135,15 @@ const zhHant = {
       },
       install: {
         dialogTitle: '安裝{{name}}',
-        dialogDescCurrent: '安裝到當前環境（{{host}}）。',
-        dialogDescPicker: '選擇要將此應用安裝到的環境。需要先登入 ObjectOS Cloud。',
-        environment: '環境',
-        environmentPlaceholder: '選擇一個環境',
+        dialogDescCurrent: '安裝到本系統（{{host}}）。',
+        dialogDescPicker: '選擇要安裝此應用的系統。需要先登入 ObjectOS Cloud。',
+        environment: '系統',
+        environmentPlaceholder: '選擇系統',
         includeSampleData: '包含示例資料',
-        noEnvs: '當前組織沒有可用的環境。',
-        noPermission: '你沒有權限在任何環境中安裝應用。僅組織所有者和管理員可以安裝 — 請聯絡你的組織管理員。',
+        noEnvs: '當前組織沒有可用的系統。',
+        noPermission: '你沒有安裝應用的權限。僅組織所有者和管理員可以安裝 — 請聯絡你的組織管理員。',
         signInFirst: '請先登入 ObjectOS Cloud，然後點選下方"在雲端開啟"。',
-        success: '安裝成功。開啟環境即可看到新應用。',
+        success: '安裝成功。開啟系統即可看到新應用。',
         localSuccess: '已將 v{{version}} 安裝到本執行環境。"{{name}}" 已出現在應用切換器中。',
         localLoadsAtRestart: '已將 v{{version}} 安裝到本執行環境。"{{name}}" 將在執行時下次重啟時載入，在此之前不會出現在應用切換器中。',
         localManifestConflict: '{{message}}\n提示：本地已有應用佔用此 manifest_id，請先從 objectstack.config.ts 中移除。',
@@ -154,7 +154,7 @@ const zhHant = {
         deploying: '正在部署應用…',
         deployed: '應用已部署完成。',
         openApp: '開啟{{name}}',
-        deployTimeout: '安裝已記錄，但當前環境尚未提供該應用。它可能仍在部署中，請稍後再次檢查。如果一直沒有出現，可能是軟體包未能載入、不包含應用，或其應用需要你尚未擁有的權限。',
+        deployTimeout: '安裝已記錄，但本系統尚未提供該應用。它可能仍在部署中，請稍後再次檢查。如果一直沒有出現，可能是軟體包未能載入、不包含應用，或其應用需要你尚未擁有的權限。',
         checkAgain: '再次檢查',
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: '已用時 {{time}}',
@@ -170,10 +170,10 @@ const zhHant = {
           seed: '載入示例資料',
           finish: '收尾',
         },
-        servedPending: '已安裝，正在生效…',
-        servedLive: '已生效。開啟該環境即可看到新應用。',
-        servedFailed: '已安裝，但該環境未能載入它。',
-        servedTimeout: '已安裝，但該環境尚未載入它，可能仍在生效中。請稍後再次檢查。',
+        servedPending: '已安裝，正在等待系統載入…',
+        servedLive: '已生效。開啟系統即可看到新應用。',
+        servedFailed: '已安裝，但系統未能載入它。',
+        servedTimeout: '已安裝，但系統尚未載入它，可能仍在生效中。請稍後再次檢查。',
         // ADR-0131 D6 — the install modes a package's manifest permits, and
         // what an unmanaged install answers (MarketplacePackagePage).
         mode: {
@@ -186,7 +186,7 @@ const zhHant = {
         },
         schemaUpgrade: {
           heading: '此更新會變更已有資料的欄位',
-          intro: '請逐條檢視以下變更。確認後，將按所列變更更新該環境。',
+          intro: '請逐條檢視以下變更。確認後，將按所列變更更新系統。',
           reading: '正在檢查此更新對已儲存欄位的變更…',
           unreadable: '無法讀取此更新對已儲存欄位的變更。若控制面要求確認，更新會停下，本對話方塊會說明。',
           suspectedRename: '{{name}} 被移除，應用包新增了 {{added}}，但未宣告為重新命名。如果被移除的欄位實為重新命名，新欄位將為空，原有資料會留在不再被讀取的列中。',
@@ -236,7 +236,7 @@ const zhHant = {
         preview: {
           title: "安裝{{name}}？",
           reinstallTitle: "重新安裝{{name}}？",
-          keepsCustomizations: "此環境對{{name}}的定製會保留：覆蓋安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
+          keepsCustomizations: "本系統對{{name}}的定製會保留：覆蓋安裝只替換軟體包自身的中繼資料，儲存在其定製包中的更改保持不變。",
           intro: "安裝會向此執行環境加入以下內容：",
           reading: "正在讀取此軟體包將加入的內容…",
           unreadable: "安裝前無法讀取此軟體包將加入的內容。安裝結果會說明載入了什麼。",
@@ -262,6 +262,7 @@ const zhHant = {
           opens: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
           opens_one: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
           opens_other: '此應用開放了 {{count}} 個地址，任何人不用登入就能訪問：',
+          form: '對外表單',
           new: '新增',
           unread: '應用已安裝，但沒能讀取它開放了哪些不用登入就能訪問的地址，它可能開放了一些。能讀取後，應用的市場頁面會列出這些地址；原因見伺服器日誌。',
         },
@@ -270,12 +271,12 @@ const zhHant = {
       // this environment holds (MarketplacePackagePage).
       update: {
         dialogTitle: '更新{{name}}',
-        dialogDescCurrent: '更新當前環境（{{host}}）中已安裝的應用。',
-        dialogDescPicker: '選擇要更新已安裝應用的環境。需要先登入 ObjectOS Cloud。',
+        dialogDescCurrent: '更新本系統（{{host}}）中已安裝的應用。',
+        dialogDescPicker: '選擇要更新已安裝應用的系統。需要先登入 ObjectOS Cloud。',
         majorNotice: '這是一次主版本更新（v{{fromMajor}} → v{{toMajor}}），可能包含不相容的變更。',
         releaseNotes: '檢視 v{{version}} 的版本說明',
         success: '已更新到 v{{version}}。',
-        deployTimeout: '更新已記錄，但當前環境尚未提供 v{{version}}。可能仍在部署中，請稍後再次檢查。',
+        deployTimeout: '更新已記錄，但本系統尚未提供 v{{version}}。可能仍在部署中，請稍後再次檢查。',
       },
       // objectui#3546 — the MarketplacePage "Your organization" strip.
       org: {
@@ -312,9 +313,9 @@ const zhHant = {
       // everyone/guest 職位，由管理員在此確認，服務端絕不自動繫結。
       objectExtensions: {
         title: "會修改已有物件",
-        intro: "安裝會修改本環境中以下已有的物件：",
+        intro: "安裝會修改本系統中以下已有的物件：",
         platformBadge: "平台物件",
-        platformWarning: "平台物件由本環境中的所有應用共用。修改它們可能影響登入、使用者資料以及其他應用。",
+        platformWarning: "平台物件由本系統中的所有應用共用。修改它們可能影響登入、使用者資料以及其他應用。",
         fields: "新增或替換欄位",
         fieldPatches: "修改欄位的顯示方式",
         validations: "新增或替換校驗規則",
@@ -345,7 +346,7 @@ const zhHant = {
         reopening: '重新開啟中…',
         reopenedToast: '已重新開啟「{{set}}」的建議：接受之前不授予任何權限。',
         grantConfirmTitle: '將「{{set}}」授予所有已登入使用者（Everyone 職位）？',
-        grantConfirmBody: '確認後，本環境中的所有已登入使用者都會立即獲得{{package}}的「{{set}}」權限集。之後可以在這裡撤銷。',
+        grantConfirmBody: '確認後，本系統中的所有已登入使用者都會立即獲得{{package}}的「{{set}}」權限集。之後可以在這裡撤銷。',
         grantConfirmAction: '授予所有人',
       },
       uninstall: {
@@ -353,7 +354,7 @@ const zhHant = {
       },
       accessDenied: {
         title: '應用市場僅限管理員使用',
-        description: '你沒有權限在本環境中安裝應用。請聯絡組織的所有者或管理員申請權限。',
+        description: '你沒有權限在本系統中安裝應用。請聯絡組織的所有者或管理員申請權限。',
       },
       facet: {
         businessFunction: '職能',

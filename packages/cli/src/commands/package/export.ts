@@ -146,6 +146,7 @@ const LEFT_OUT_WHY: Record<LeftOut['reason'], string> = {
   database_snapshot: 'a copy of what a connected database holds. Read the database again in the target environment.',
   customization_package: 'an install of a customization package does not accept this type. Make the change again in the target environment.',
   no_language: 'no language is set. Set one, then export again.',
+  not_readable: 'your account may not open this. Export again with an account that may.',
   not_supported: 'this version of the export cannot carry this type. Make it again in the target environment.',
 };
 

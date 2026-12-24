@@ -23,7 +23,7 @@
  * | | writer | reader (before the fix) |
  * |---|---|---|
  * | version base | `sys_metadata_history.version`, the per-(org,type,name) lineage counter — drafts consume numbers too, so publish #1 is v2 and publish #2 is v4, and the commit records `prevVersion: 2` | asks for version `2` — AGREES |
- * | `package_id` | history carries no `package_id` column at all | not filtered — AGREES (so NOT the #6215 scoping) |
+ * | `package_id` | the package the item is saved in ([#43742]; a view's version recorded none before) | not filtered — AGREES (so NOT the #6215 scoping) |
  * | `organization_id` | `NULL` — publish routes each draft to the draft's OWN scope (#3115) | the REQUEST's active org — **DISAGREES** |
  *
  * so the revert answered `VERSION_NOT_FOUND: No history row at version 2` over
@@ -93,7 +93,7 @@ const sysMetadataHistoryObject: ServiceObject = {
         metadata: long('metadata'), checksum: txt('checksum', { maxLength: 71 }),
         previous_checksum: txt('previous_checksum', { maxLength: 71 }),
         change_note: long('change_note'), source: txt('source'),
-        organization_id: txt('organization_id'), recorded_by: txt('recorded_by'),
+        organization_id: txt('organization_id'), package_id: txt('package_id'), recorded_by: txt('recorded_by'),
         recorded_at: dt('recorded_at'),
     },
 };
@@ -292,9 +292,9 @@ describe('#7559 — the revert reads the history row under the key the writer st
             { type: 'view', name: 'cases', existedBefore: true, prevVersion: 2 },
         ]);
 
-        // …and #6215's `package_id` scoping is NOT what is in play here: the
-        // history table the version lookup reads carries no such column.
-        expect(Object.keys(hist[0])).not.toContain('package_id');
+        // …and #6215's `package_id` scoping is NOT what is in play here:
+        // every version records the package the commit is of (#43742).
+        expect(hist.map((r) => r.package_id)).toEqual([PKG, PKG, PKG, PKG]);
     });
 
     it('rollbackMetaItem — the sibling item-level revert — restores the same env-wide item', async () => {

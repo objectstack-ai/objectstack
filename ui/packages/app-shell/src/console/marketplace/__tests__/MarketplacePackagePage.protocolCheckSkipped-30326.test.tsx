@@ -14,7 +14,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
@@ -172,6 +172,16 @@ describe('the package page lists the addresses the app opens without a sign-in',
     expect(note).toHaveTextContent('POST /api/v1/apps/psa/intake');
     expect(note).not.toHaveTextContent('openAddresses.new');
     expect(note.closest('[role="status"]')).toHaveTextContent('«marketplace.install.localSuccess»');
+  });
+
+  it('an endpoint and a public form: the form is named as a form, by its page, and not as a call', async () => {
+    const CONTACT = { kind: 'form', method: 'GET', path: '/_console/f/contact', name: 'psa_case.contact', packageId: 'com.acme.psa', new: true };
+    await boot({ ...MANAGED, hotLoaded: true, openAddresses: [CONTACT, INTAKE] });
+    await install();
+
+    const [contact, intake] = within(await screen.findByTestId('open-addresses')).getAllByRole('listitem');
+    expect(contact.textContent).toBe('«marketplace.install.openAddresses.form»/_console/f/contact«marketplace.install.openAddresses.new»');
+    expect(intake.textContent).toBe('POST /api/v1/apps/psa/intake');
   });
 
   it('a list the server could not read: a caution inside the result, not silence', async () => {

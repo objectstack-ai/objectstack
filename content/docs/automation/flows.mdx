@@ -1459,6 +1459,14 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. Read access reaches the runs it reads: under the `isolated` tenancy
+posture, those of the organization the caller is active in. The user who started
+the run needs the membership alone. With an automation service that cannot say a
+run's organization (`suspendedRunOrganization`), only the system and a platform
+administrator are admitted.
+
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
 'sys_automation_run'." — and nothing reaches the engine, so the run stays
@@ -1622,7 +1630,7 @@ action with no `params` is untouched, unless it is a declarative
 - an **object-form** screen (`config.objectName`), whose flat `fields` list is
   empty by construction; the client persists the record through the normal write
   path, which enforces that object's own `required` fields;
-- a **message-only** screen (`waitForInput: true` with no fields);
+- a **message-only** screen (no fields);
 - `signal.output`, which is the node-*output* namespace of the approval-style
   resume envelope rather than the screen's collected-values channel.
 
@@ -1665,8 +1673,10 @@ loop through a screen, a parallel fan-out or a `subflow` drops both. The engine
 never guesses which branch the run will take.
 
 What counts as "another screen": a `screen` node that pauses (it declares
-fields, sets `waitForInput: true`, or names an `objectName`). A field-less
-screen that passes through does not count, and a screen the caller may already
+fields, sets `waitForInput: true`, names an `objectName`, or, on a run a person
+started, has a title or text and no fields; see
+[below](#a-screen-with-only-text-stops-for-the-user)). A field-less screen that
+passes through does not count, and a screen the caller may already
 have answered ([below](#a-screen-the-caller-already-answered-does-not-pause))
 counts as possible, never certain. A screen inside a `subflow` carries only
 `nextScreen`, and only when its own flow shows another screen after it: the
@@ -1674,6 +1684,61 @@ parent may continue with screens of its own.
 
 So a wizard that should read Next, Next, Submit and count "Step N of 3" keeps
 its screens on one straight path, and branches only after its last screen.
+
+### A screen with only text stops for the user
+
+A `screen` with no fields that has a `title` or a `description` stops and waits
+for the user, so a confirmation the author wrote is shown before the flow goes
+on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel saves nothing.
+
+```typescript
+{ id: 'confirm', type: 'screen', config: {
+  title: 'Please confirm',
+  description: '{{ hours }} hours. Save?',
+} }
+```
+
+- **Only on a run a person started.** A run started from the app, through the
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, a
+  call to a declared `type: 'flow'` endpoint (signed-in or guest; the run
+  carries the webhook's `api` event), and a run the system principal starts.
+  A `subflow` or `map` child answers as its parent's run does.
+- **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
+  it on every run, as before. Studio's **Stop for the user to confirm** switch
+  shows what the screen does in its flow: ticked in a flow a person starts,
+  unticked in one a record change, schedule or webhook starts (an endpoint call
+  is not visible there and passes through). Turning it off
+  writes `false`; turning it back on removes the key again. Ticking it where it
+  is unticked writes `true`, and unticking that removes the key again rather
+  than writing `false`. On a screen with fields the switch keeps its old
+  meaning: ticked writes `true`, which stops even when the caller already
+  answered the screen ([below](#a-screen-the-caller-already-answered-does-not-pause)).
+- **Screens with fields are unchanged**, and so is a field-less screen with
+  neither a title nor a text: it has nothing to show and passes through.
+- **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
+  before it says **Next**. On a run where it passes through it is not counted.
+- **A headless caller gets it back.** MCP `run_action` answers with the run
+  paused and the screen, whose `fields` is empty. `resume_run` with
+  `{ "runId": "…", "values": {} }` continues the run, under the same rules as
+  any paused screen (only the user who started it; see
+  [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
+  So an MCP caller is not left with a run it cannot continue. The params of the
+  call never answer such a screen: it has no field to answer.
+- **An endpoint call passes it.** A declared `type: 'flow'` endpoint is an
+  API, so for its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, a text-only screen with `waitForInput` unset passes through. A
+  screen set to stop (`waitForInput: true`, as a confirmation written before
+  this change usually is), a screen with fields the call did not answer, an
+  object form, an approval or a wait still parks the run there, and a guest
+  cannot continue a parked run (the resume door answers it `401`). Studio
+  cannot see which endpoints start a flow, so it draws the switch from the
+  flow's own start.
+
+Before this change, such a screen passed through unless its author set
+`waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
+on a screen that should keep passing through.
 
 ### A screen the caller already answered does not pause
 
@@ -2132,9 +2197,24 @@ permissions: [{
 }]
 ```
 
-The screen re-fetch is deliberately **not** gated this way — it serves the end
-user the flow paused for, and its `resume` counterpart answers on the pause's
-own `resumeAuthority` instead.
+Who reads a flow's runs is a member of their organization: the grant is held by
+a current member of the run's organization, or of any organization when the run
+names none, and a platform administrator needs no membership. Under the
+`isolated` tenancy posture the grant and the run speak of one organization: the
+caller is served the runs of the organization they are active in, and no run
+that names none. The list fills its window with the runs the caller may read,
+and `hasMore` speaks of those; any other run answers `404`
+`Execution not found`, as an unknown id does. With an
+automation service that cannot narrow its reads (`runReadsWithin`), only the
+system and a platform administrator are served: the list answers
+`501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line
+wherever records are read: the data API, a search, an export or a report.
+
+The screen re-fetch is deliberately **not** gated on that grant alone: it serves
+the end user the flow paused for, so the user who started the run needs no grant.
+The membership is asked there too. Its `resume` counterpart admits the same
+callers, and then asks the pause's own `resumeAuthority`: see
+[Who may resume](#who-may-resume--the-caller-then-the-suspended-node).
 </Callout>
 
 Each run's `steps[]` records every executed node — including loop iterations,
@@ -2570,7 +2650,7 @@ variables: [
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Variable name |
+| `name` | `string` | Variable name: letters, digits and `_`, read as `{{ name }}` |
 | `type` | `string` | `'text'`, `'number'`, `'boolean'`, `'object'`, `'list'` |
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
@@ -2584,6 +2664,27 @@ under), a declared `name`, an `assignment` target, a node's `outputVariable` /
 nor have one as any dot-separated part (`cfg.prototype`), judged with
 surrounding whitespace trimmed. Registration refuses such a flow and names each
 key; a name that only contains one of the words (`constructor_name`) is fine.
+
+Name a variable so that a text can read it: letters `A` to `Z`, digits and `_`,
+with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金额`,
+`a b`, `a-b`) is refused by `objectstack validate` and `build`, and by the save
+and the publish, wherever the flow writes it: a declared `name`, an `assignment`
+target, one of the five `…Variable` keys above, or a `screen` field's `name`
+(rule `flow-variable-name-unreadable`). In Studio these boxes take only such
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
+
+A flow published with such a name before the rule keeps loading, running and
+resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
+publishes with a warning for each name the live flow already has; a new one is
+refused. To rename it, change the name where it is bound and every place that
+reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
+functions that read `variables`, the inputs a caller or a `subflow` passes, and
+the outputs they read. A run paused before the rename holds the old name, so let
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
@@ -3145,8 +3246,8 @@ curl -b cookies.txt -X POST \
 | Endpoint | Purpose |
 |:---|:---|
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
-| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
-| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
 | `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
@@ -3420,6 +3521,16 @@ Exactly one of `offsetDays` (discrete T-minus days) or `withinDays` (a range) is
 required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
+
+Both modes count whole days from today, and **today is the day in the acting
+organization's time zone**: its own **Localization** setting, else the
+deployment's default. A sweep that names no organization uses the deployment's
+default, or the one organization's zone under `single`. On a `datetime` field a
+day runs from its first instant in that zone to its last; a `date` field is
+compared as the day itself. The zone in `schedule` decides only when the sweep
+runs, not which day it counts from, so pick an hour that suits the
+organization: `0 8 * * *` in `UTC` is 16:00 in Shanghai and 22:00 the day before
+in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 

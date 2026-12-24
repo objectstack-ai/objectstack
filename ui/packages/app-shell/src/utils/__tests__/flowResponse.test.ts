@@ -839,7 +839,7 @@ describe('apiActionFailureMessage — an api action whose service is not compose
         expect(zh).toBe(builtInLocales['zh-Hans'].actions.serviceUnavailable);
         expect(zh).not.toContain('@objectstack/service-print');
         expect(apiActionFailureMessage({ status: 501 }, NOT_COMPOSED, 'HTTP 501', 'en')).toBe(builtInLocales.en.actions.serviceUnavailable);
-        expect(builtInLocales['zh-Hans'].actions.serviceUnavailable).toBe('此操作所需的服务在当前环境未启用，请联系管理员。');
+        expect(builtInLocales['zh-Hans'].actions.serviceUnavailable).toBe('此操作所需的服务在本系统未启用，请联系管理员。');
     });
 
     it('a 503 SERVICE_UNAVAILABLE keeps the producer\'s own sentence, never the "not enabled" line', () => {

@@ -372,8 +372,9 @@ export const JobSchema = lazySchema(() => strictObject({
    * (`IAutomationService.pullConnectorSource`) and writes the rows through
    * the import runner. No code: the job says WHAT it does, so "which job pulls
    * mapping M" is a metadata query, and the run's outcome is mapped once, by
-   * the binder — a refused pull is a `failed` run (retried per `retryPolicy`),
-   * a pull whose rows the import runner refused is `degraded`.
+   * the binder — a refused pull is a `failed` run (retried per `retryPolicy`);
+   * a pull is `degraded` when the import runner refused some of its rows, or
+   * when rows an earlier pull refused are still not written.
    *
    * A third run form beside `body` and `handler`, exclusive with both
    * ({@link JOB_PULL_EXCLUSIVE}). It is data, so it travels with the artifact
@@ -384,10 +385,7 @@ export const JobSchema = lazySchema(() => strictObject({
    *
    * `mapping` names a `mapping` the same stack declares, with a
    * `connectorSource` or a `datasourceSource` (ADR-0153 D1): `defineStack`
-   * (and so `os validate`) refuses a name that resolves to neither. Only a
-   * `connectorSource` pull runs today; the datasource reader is the P2 engine
-   * card's, and until it lands the mapping's `datasourceSource` warns its
-   * author (a `planned` liveness row) and the binder does not schedule it.
+   * (and so `os validate`) refuses a name that resolves to neither.
    */
   pull: strictObject({
     surface: 'this job’s pull',
@@ -408,8 +406,8 @@ export const JobSchema = lazySchema(() => strictObject({
   }).optional().describe(
     'Pull run form: on each run the platform pulls the named mapping\'s source (a `connectorSource` page '
     + 'by page as its `paging` declares, a `datasourceSource` in windows) and writes the rows through the import runner — no code. A refused pull records the run '
-    + '`failed` (retried per `retryPolicy`); a pull whose rows the import runner refused records it '
-    + '`degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
+    + '`failed` (retried per `retryPolicy`); one whose rows the import runner refused, or that leaves rows an '
+    + 'earlier pull refused still not written, records it `degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
   ),
   organization: ScheduleOrganizationSchema.optional().describe(JOB_ORGANIZATION_DESCRIPTION),
   retryPolicy: RetryPolicySchema.optional().describe('Retry policy: failed runs (including timeouts) are retried with exponential backoff (delay = min(backoffMs * backoffMultiplier^(retry-1), maxRetryDelayMs), optionally jittered) up to maxRetries retries after the initial attempt. Omit the block for a single attempt; a block must state `maxRetries` >= 1 — one that omits it or writes 0 is refused, since it would buy no retry.'),
@@ -456,6 +454,24 @@ export const JobSchema = lazySchema(() => strictObject({
 export type Job = z.input<typeof JobSchema>;
 /** Post-parse shape of {@link Job} — defaults applied, transforms run (ADR-0122). */
 export type JobParsed = z.infer<typeof JobSchema>;
+
+/**
+ * [ADR-0153 D11] Is `pull` the only run form this job declares?
+ *
+ * A pull is data, so a job of this form runs wherever it is stored. A `body`
+ * or a `handler` is code, which only a package ships: such a job is authored in
+ * code and never through the metadata API. This is the one reading of that
+ * line, shared by the metadata save door, the unmanaged install's plan and
+ * `defineStack`'s judgement of a package that permits an unmanaged install.
+ *
+ * It reads which keys are declared and nothing else: whether the job is valid
+ * is {@link JobSchema}'s answer.
+ */
+export function isPullOnlyJob(job: unknown): boolean {
+  if (!job || typeof job !== 'object' || Array.isArray(job)) return false;
+  const { pull, body, handler } = job as { pull?: unknown; body?: unknown; handler?: unknown };
+  return pull !== undefined && body === undefined && handler === undefined;
+}
 
 /**
  * Type-safe factory for declaring background jobs in metadata-as-code.

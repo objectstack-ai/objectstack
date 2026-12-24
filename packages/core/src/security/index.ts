@@ -102,6 +102,20 @@ export {
   type TenantLayer0Input,
 } from './tenant-layer0-verdict.js';
 
+// [ADR-0093 D8.1, as amended] The membership rule a service door asks of a
+// person: who acts on, continues or reads what an organization holds is a
+// member of it. Read by the approvals doors, the paused-run doors, the run
+// reads and the in-app inbox.
+export {
+  admitsOrganizationRecord,
+  memberOrganizationsOf,
+  memberOrganizationsWhere,
+  servedOrganizations,
+  servedOrganizationsWhere,
+  servesOrganization,
+  type ServedOrganizations,
+} from './organization-membership.js';
+
 // `PluginConfigValidator` / `createPluginConfigValidator` were RETIRED here on
 // 2026-08-27 (#11982, ADR-0049 enforce-or-remove; recorded in ADR-0025 §3.7).
 // The kernel never received a plugin's config to validate — factories close
@@ -589,10 +603,13 @@ export {
 export {
   bindCatalogNameHolderReaders,
   catalogNameHolderReaderOf,
+  positionHolderMoveRecorderOf,
   type CatalogNameHolderReader,
   type CatalogNameHolderReaders,
   type CatalogNameHolderSubject,
   type CatalogNameHolders,
+  type MovedPositionHolders,
+  type PositionHolderMoveRecorder,
 } from './catalog-name-holders.js';
 
 // ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":
@@ -641,15 +658,19 @@ export {
   classifyAccessAdjustments,
   classifyAccessUpgradeAdjustments,
   compareAccessAdjustmentFindings,
+  isOwedAccessAdjustment,
   readAccessAdjustmentRows,
+  readAccessAdjustmentStanding,
   type AccessAdjustmentClass,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
   type AccessAdjustmentRowType,
   type AccessAdjustmentSides,
+  type AccessAdjustmentStanding,
   type AccessUpgradeSides,
   type AppAccessSide,
+  type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
