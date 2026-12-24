@@ -8,6 +8,7 @@
  */
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { appAuthoredSystemContext } from '@objectstack/core';
 import { RunPullJobResponseSchema } from '@objectstack/spec/api';
 import { ROUTE_LEDGER } from '../route-ledger.js';
 
@@ -60,6 +61,9 @@ const caller = (ec: Record<string, unknown> = {}, admission: unknown = { credent
     request: {}, admission, executionContext: { userId: 'u_admin', tenantId: 'org_a', systemPermissions: ['setup.write'], ...ec },
 }) as any;
 
+/** The context a job runs as: what a pull started here writes is judged as the job's. */
+const jobContext = (tenantId?: string) => appAuthoredSystemContext('job', tenantId ? { tenantId } : undefined);
+
 const post = (d: ReturnType<typeof makeDispatcher>, body: unknown = BODY, context = caller()) => d.dispatcher.handleAutomation(PATH, 'POST', body, context);
 
 describe('POST /automation/_sync-run', () => {
@@ -74,7 +78,7 @@ describe('POST /automation/_sync-run', () => {
         expect(data.message).not.toContain('schedule');
         expect(d.startConnectorSourcePull).toHaveBeenCalledTimes(1);
         expect(d.startConnectorSourcePull).toHaveBeenCalledWith({
-            mapping: 'orders_pull', context: { isSystem: true, tenantId: 'org_a' }, trigger: 'manual', callerPackageId: ERP, requestedBy: 'u_admin',
+            mapping: 'orders_pull', context: jobContext('org_a'), trigger: 'manual', callerPackageId: ERP, requestedBy: 'u_admin',
         });
     });
 
@@ -91,7 +95,7 @@ describe('POST /automation/_sync-run', () => {
         const d = makeDispatcher({ jobs: [pull(), pull({ _packageId: undefined, pull: { mapping: 'env_pull' } })] });
         const { response } = await post(d, { ...BODY, package: '_env' });
         expect(response?.status).toBe(202);
-        expect(d.startConnectorSourcePull).toHaveBeenCalledWith({ mapping: 'env_pull', context: { isSystem: true }, trigger: 'manual', requestedBy: 'u_admin' });
+        expect(d.startConnectorSourcePull).toHaveBeenCalledWith({ mapping: 'env_pull', context: jobContext(), trigger: 'manual', requestedBy: 'u_admin' });
     });
 
     it('of two packages\' jobs of one name, starts the one asked for', async () => {
@@ -103,7 +107,7 @@ describe('POST /automation/_sync-run', () => {
     it('runs a job that declares no organization in the one its rows are written into', async () => {
         const own = makeDispatcher({ defaultOrganization: 'org_a' });
         expect((await post(own)).response?.status).toBe(202);
-        expect(own.startConnectorSourcePull).toHaveBeenCalledWith(expect.objectContaining({ context: { isSystem: true, tenantId: 'org_a' } }));
+        expect(own.startConnectorSourcePull).toHaveBeenCalledWith(expect.objectContaining({ context: jobContext('org_a') }));
         const other = makeDispatcher({ defaultOrganization: 'org_default' });
         expect((await post(other)).response?.status).toBe(403);
         expect(other.startConnectorSourcePull).not.toHaveBeenCalled();
@@ -179,7 +183,7 @@ describe('POST /automation/_sync-run', () => {
         vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
         const own = makeDispatcher({ jobs: [pull({ organization: 'org_a' })] });
         expect((await post(own)).response?.status).toBe(202);
-        expect(own.startConnectorSourcePull).toHaveBeenCalledWith(expect.objectContaining({ context: { isSystem: true, tenantId: 'org_a' } }));
+        expect(own.startConnectorSourcePull).toHaveBeenCalledWith(expect.objectContaining({ context: jobContext('org_a') }));
     });
 
     it.each([
