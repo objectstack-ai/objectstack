@@ -12,7 +12,7 @@ export default class Locate extends Command {
 
   static override examples = [
     '$ os locate server.log',
-    '$ kubectl logs my-app | os locate',
+    '$ os locate < server.log',
     '$ os locate server.log --artifact releases/1.4.0/objectstack.json',
   ];
 
