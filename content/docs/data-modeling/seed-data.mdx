@@ -625,6 +625,24 @@ const contactsSeed = defineSeed(Contact, {
 export const SeedData = [accountsSeed, contactsSeed];
 ```
 
+### Tree fields
+
+A `tree` field takes its parent's natural key in the same way. The parent is a
+record of the same object, and the rows may be listed in any order:
+
+```typescript
+const itemGroupsSeed = defineSeed(ItemGroup, {
+  externalId: 'name',
+  records: [
+    { name: 'Boards', parent_group: 'Materials' },
+    { name: 'Materials' },
+  ],
+});
+```
+
+A parent that does not exist is reported as it is for a `lookup`: the row is
+stored with the parent left empty, and the load reports the name it could not find.
+
 ### References on an organization's own load
 
 A load that seeds one organization (the per-organization replay, a reseed, a
@@ -710,7 +728,8 @@ unkeyed `mode: 'insert'` it once fell back to duplicated on every replay boot
 
 A load orders its datasets by the relationships between their objects: a `lookup`,
 `master_detail` or `user` field makes its object load after the object it points
-at, however the datasets are listed. The order of your `data` array only breaks
+at, however the datasets are listed. A field that points at its own object (every
+`tree` field does) orders nothing: its parents are resolved within the dataset. The order of your `data` array only breaks
 ties between objects that are ready at the same moment.
 
 Some dependencies are not fields. A `beforeInsert` hook that **reads** another
@@ -1031,7 +1050,7 @@ function defineSeed<
 function seedFile(path: string, options?: { name?: string; contentType?: string }): { $file: string; name?: string; contentType?: string }
 ```
 
-`SeedRecord` keys are the object's declared fields (a `lookup` / `master_detail`
+`SeedRecord` keys are the object's declared fields (a `lookup` / `master_detail` / `tree`
 field takes its target's natural-key string) plus the injectable system column
 names. Every record key, and every `columns` key, is checked again when the call
 runs.

@@ -22,6 +22,8 @@ import {
   RETIRED_SEED_MODE_VALUES,
   isMultiValueField,
   isTenancyDisabled,
+  // [#44373] The ONE list of field types that hold a record id, `tree` included.
+  REFERENCE_VALUE_TYPES,
   referenceTargetOf,
   resolveInjectedSystemColumns,
   // [#33791] The injected `owner_id`'s own definition, the one the registry adds.
@@ -67,6 +69,7 @@ import {
 // [#44126] The person the rows a load creates belong to.
 import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
 import { StoredRows } from './stored-rows.js';
+import { SeedBatchIds } from './seed-batch-ids.js';
 
 interface Logger {
   info(message: string, meta?: Record<string, any>): void;
@@ -1685,7 +1688,7 @@ export class SeedLoaderService implements ISeedLoaderService {
 
   /**
    * Object dependency graph of a load: one node per object, an edge per
-   * `lookup` / `master_detail` / `user` field that points at another object of
+   * `lookup` / `master_detail` / `user` / `tree` field that points at an object of
    * the load, plus — when `declared` is given — an edge per `Seed.dependsOn`
    * name (object → the objects it loads after). The declared names are
    * expected to be objects of the load: {@link collectDeclaredDependencies}
@@ -1707,7 +1710,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#33791] The declared fields plus the injected `owner_id`.
         const fields = seedReferenceGraphFields(objDef) as Record<string, any>;
         for (const [fieldName, fieldDef] of Object.entries(fields)) {
-          if (fieldDef.type === 'lookup' || fieldDef.type === 'master_detail' || fieldDef.type === 'user') {
+          if (REFERENCE_VALUE_TYPES.has(fieldDef.type)) {
             // [#18550] The read goes through the ONE arbiter, which also
             // retires the `as string` cast this read used to carry — the cast
             // asserted exactly what the truthiness test had not checked, so an
@@ -1747,7 +1750,7 @@ export class SeedLoaderService implements ISeedLoaderService {
               field: fieldName,
               targetObject,
               targetField: DEFAULT_EXTERNAL_ID_FIELD,
-              fieldType: fieldDef.type as 'lookup' | 'master_detail' | 'user',
+              fieldType: fieldDef.type as ReferenceResolutionParsed['fieldType'],
               // `multiple: true` (lookup/user) stores an ARRAY of ids, so the
               // seed value is an array of natural keys — carried here so
               // resolution knows to map over it instead of rejecting the array
@@ -2015,6 +2018,15 @@ export class SeedLoaderService implements ISeedLoaderService {
         .map((ref) => ref.field)
         .filter((field) => (Array.isArray(externalId) ? externalId : [externalId]).includes(field)),
     );
+    /**
+     * [#44373] The externalId fields that are `tree`. Earlier versions stored
+     * the parent's NAME in such a column, so a row they wrote is keyed by the
+     * text the seed authored, where the record now carries the parent's id
+     * (see `rowKeyedByTreeText`).
+     */
+    const treeKeyFields = (refMap.get(objectName) ?? [])
+      .filter((ref) => ref.fieldType === 'tree' && referenceKeyFields.has(ref.field))
+      .map((ref) => ref.field);
     const existingRowsById = referenceKeyFields.size > 0 ? new Map<string, any>() : undefined;
     /** [#34800] Ids of rows a record of this dataset found by id (or will insert with), so no two claim one. */
     const claimedKeyRowIds = new Set<string>();
@@ -2212,6 +2224,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       if (pendingInserts.length === 0) return;
       const batch = pendingInserts.splice(0, pendingInserts.length);
       const opts = batchOpts;
+      const ownIds = new SeedBatchIds(objectDefinition, batch, (ids) => this.rowsByOwnId(objectName, ids)); // [#44379]
       let alone: Record<string, unknown> | undefined;
       const writeResults: BulkWriteRowResult[] = await bulkWrite(
         batch.map(b => b.record),
@@ -2251,7 +2264,11 @@ export class SeedLoaderService implements ISeedLoaderService {
               let k = 0;
               return rows.map((r) => {
                 const key = extIdOf(r);
-                if (key && existing.has(key)) return { ok: true, record: existing.get(key) };
+                if (key && existing.has(key)) {
+                  const record = existing.get(key);
+                  this.totals.noteStored(objectName, record, opts); // [#44359]
+                  return { ok: true, record };
+                }
                 return freshOutcomes[k++];
               });
             } catch (e) {
@@ -2267,12 +2284,13 @@ export class SeedLoaderService implements ISeedLoaderService {
           writeOne: async (row, { attempt }) => {
             alone = row;
             if (attempt > 1 || lastBatchUncertain) {
-              const key = extIdOf(row);
-              if (key) {
-                const existing = await this.loadExistingRecords(objectName, externalId, config.organizationId);
-                const hit = existing.get(key);
-                if (hit) return hit; // already committed by a prior attempt
-              }
+              const hit = await this.rowOfPriorAttempt(objectName, row, opts, externalId, config.organizationId);
+              if (hit) return hit; // already committed by a prior attempt
+            }
+            const stored = await ownIds.stored(row, attempt > 1);
+            if (stored) {
+              this.totals.noteStored(objectName, stored, opts);
+              return stored;
             }
             return this.writeRecoveringSummary(objectName, () => this.insertRecord(objectName, row, opts));
           },
@@ -2288,6 +2306,13 @@ export class SeedLoaderService implements ISeedLoaderService {
             externalId, organizationId: config.organizationId, options: opts,
             ...(mode === 'upsert' || mode === 'ignore' ? { ownRow: rowBeforeThisLoad } : {}),
           });
+          if ('conflict' in settled && settled.conflict.id === record.id && ownIds.has(record.id)) {
+            // [#44379] It collided with itself: the refused batch had stored it, and asking which rows it stored failed.
+            ownIds.found++;
+            this.totals.noteStored(objectName, record, opts);
+            await noteInserted(recordIndex, externalIdValue, record);
+            continue;
+          }
           if ('conflict' in settled) {
             // [#39798] A unique column other than the key names the row this
             // record collided with: it is the record's row, left as it is.
@@ -2316,6 +2341,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           );
         }
       }
+      if (ownIds.found > 0) this.reportHooksNotRun(objectName, ownIds.found);
     };
 
     // [ADR-0131 D3 / D9] Does a row of this object carry an organization at
@@ -2439,7 +2465,7 @@ export class SeedLoaderService implements ISeedLoaderService {
       const graphFields = seedReferenceGraphFields({ fields: definitionFields as Record<string, unknown> });
       for (const [fieldName, fieldDef] of Object.entries(graphFields)) {
         const type = (fieldDef as { type?: unknown } | null | undefined)?.type;
-        if (type === 'lookup' || type === 'master_detail' || type === 'user') crossDatasetUncompared.add(fieldName);
+        if (typeof type === 'string' && REFERENCE_VALUE_TYPES.has(type)) crossDatasetUncompared.add(fieldName);
       }
       // A pointer column (`text` with `referenceVia`, the predicate the pointer
       // pass above reads) holds a reference too: a natural key and an id
@@ -2865,14 +2891,39 @@ export class SeedLoaderService implements ISeedLoaderService {
        *
        * Asked once the key is final — after the key's references resolved —
        * and answered once per record.
+       *
+       * [#44373] A row an earlier version wrote with the parent's name in a
+       * `tree` column of the key is found the same way: by the key with that
+       * name in it, else by its id when another reference of the key was empty.
        */
       let deferredKeyRow: { row: any } | null | undefined;
+      /** [#44373] The record with each `tree` column of the key as authored: the key an earlier version stored. */
+      const withTreeText = (): Record<string, unknown> => ({
+        ...record,
+        ...Object.fromEntries(treeKeyFields.map((field) => [field, authoredKeyValues?.get(field)])),
+      });
+      /** [#44373] Does `row` hold the authored name in this `tree` column, where the record now has an id or defers it? */
+      const holdsTreeText = (row: any, field: string): boolean =>
+        treeKeyFields.includes(field)
+        && !isMissing(row[field])
+        && String(row[field]) === String(authoredKeyValues?.get(field))
+        && String(row[field]) !== String(record[field]);
+      const rowKeyedByTreeText = (): any | undefined => {
+        if (treeKeyFields.length === 0) return undefined;
+        const key = this.externalIdKey(withTreeText(), externalId);
+        return key === '' ? undefined : existingRecords?.get(key);
+      };
       const rowLandedWithEmptyKeyReference = (): any | undefined => {
         if (deferredKeyRow !== undefined) return deferredKeyRow?.row;
         deferredKeyRow = null;
         if (!existingRowsById || authoredKey === '') return undefined;
         const key = this.externalIdKey(record, externalId);
         if (key !== '' && existingRecords?.has(key)) return undefined;
+        const textRow = rowKeyedByTreeText(); // [#44373]
+        if (textRow !== undefined) {
+          deferredKeyRow = { row: textRow };
+          return textRow;
+        }
         const ownId = record['id'];
         const rowId = typeof ownId === 'string' && ownId !== ''
           ? ownId
@@ -2881,7 +2932,7 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (row === undefined || claimedKeyRowIds.has(rowId)) return undefined;
         for (const field of keyFields) {
           if (deferredKeyFields.has(field)) continue;
-          if (referenceKeyFields.has(field) && isMissing(row[field])) continue;
+          if (referenceKeyFields.has(field) && (isMissing(row[field]) || holdsTreeText(row, field))) continue;
           if (String(row[field] ?? '') !== String(record[field] ?? '')) return undefined;
         }
         claimedKeyRowIds.add(rowId);
@@ -2949,6 +3000,8 @@ export class SeedLoaderService implements ISeedLoaderService {
         // [#34800] Found by id: the row is there, under a key column still empty.
         if (rowLandedWithEmptyKeyReference() !== undefined) return false;
         if (key !== '' && recordedKeys.has(landedKeyOf(record, i))) return true;
+        // [#44373] Landed under an earlier version: recorded with the parent's name in the key.
+        if (treeKeyFields.length > 0 && recordedKeys.has(landedKeyOf(withTreeText(), i))) return true;
         // [#34856] Landed while a reference in its key was empty: recorded
         // under the id it landed with, whether the reference is still empty
         // (the record keys `''`) or resolves now.
@@ -3284,13 +3337,15 @@ export class SeedLoaderService implements ISeedLoaderService {
       // reference that was empty when the row landed and resolves now is
       // back-filled by pass 2 onto that row, that column only — the way a held
       // person reference is written later onto the row the seed landed on.
+      // [#44373] So is a `tree` column of the key that holds the parent's name.
       const landedKeyRow = mode === 'ignore' && config.multiPass && !config.dryRun
         ? rowLandedWithEmptyKeyReference()
         : undefined;
       if (landedKeyRow !== undefined) {
         for (const ref of allRecordRefs) {
           if (!referenceKeyFields.has(ref.field) || deferredKeyFields.has(ref.field) || ref.multiple) continue;
-          if (!isMissing(landedKeyRow[ref.field]) || isMissing(record[ref.field])) continue;
+          if (isMissing(record[ref.field])) continue;
+          if (!isMissing(landedKeyRow[ref.field]) && !holdsTreeText(landedKeyRow, ref.field)) continue;
           deferredUpdates.push({
             objectName,
             recordExternalId: this.externalIdKey(record, externalId),
@@ -3415,7 +3470,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           // against an earlier one via `insertedRecords` — see `hasSelfRef`.
           try {
             const result = await this.writeRecord(
-              objectName, record, mode, externalId, existingRowsFor(), comparands, record[organizationColumn],
+              objectName, record, mode, externalId, existingRowsFor(), comparands, record[organizationColumn], config.organizationId,
             );
 
             if (result.action === 'inserted') {
@@ -4670,6 +4725,38 @@ export class SeedLoaderService implements ISeedLoaderService {
     );
   }
 
+  /** [#44379] The stored rows among `ids`, the ones a batch of `objectName` was given. A failed read is said, and answers `undefined`. */
+  private async rowsByOwnId(objectName: string, ids: string[]): Promise<Record<string, unknown>[] | undefined> {
+    try {
+      return await this.engine.find(objectName, {
+        where: { id: { $in: ids } }, limit: ids.length, context: { isSystem: true, [RAW_FILE_VALUES_CONTEXT_KEY]: true },
+      } as EngineQueryOptions);
+    } catch (error) {
+      this.logger.warn(
+        `[SeedLoader] ${objectName}: a batch of seed rows failed, and the rows it may have stored could not be read ` +
+          `(${error instanceof Error ? error.message : String(error)}). Each row is inserted again under the id it ` +
+          `already has, so the database refuses one that is stored.`,
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * [#44379] Rows a failed batch had stored count as inserted. Not an error of
+   * the row, as one whose hook threw is ({@link StoredRows}): nothing failed for
+   * it, and a row found after a lost answer counts the same way.
+   */
+  private reportHooksNotRun(objectName: string, count: number): void {
+    this.logger.error(
+      `[SeedLoader] ${count} ${objectName} row(s) were stored by a batch insert that failed. They are counted as inserted, ` +
+        `but their afterInsert hooks never ran, so anything those hooks write (an audit entry, a related ` +
+        `record) is MISSING, and loading again finds the rows and does not run them either. If it matters, delete ` +
+        `these rows and load the seed again, once a row reported as failed is corrected.`,
+      undefined,
+      { object: objectName, rows: count },
+    );
+  }
+
   /** [#44126] `options` with this load's owner on it, or as given for a load that names none. An update never reads it. */
   private ownedOptions(options: { readonly context: Record<string, unknown> }): { readonly context: Record<string, unknown> } {
     return this.loadOwner ? this.loadOwner.mark(options) : options;
@@ -4710,19 +4797,23 @@ export class SeedLoaderService implements ISeedLoaderService {
     const conflict = await match(refusal);
     if (conflict) return { conflict };
     const plain = this.loadOwner?.unmark(this.engineSchemaOf(objectName), record, options, refusal);
-    if (!plain) return { error: refusal };
+    // [#44359] A stored row counts in its parents' totals, though it is an error and no write computed them.
+    const refused = (error: unknown) => {
+      if (this.storedRows.has(record)) this.totals.noteStored(objectName, record, options);
+      return { error };
+    };
+    if (!plain) return refused(refusal);
     try {
       return {
         inserted: await withTransientRetry(async (attempt) => {
-          const key = attempt > 1 ? this.externalIdKey(record, externalId) : '';
-          const landed = key ? (await this.loadExistingRecords(objectName, externalId, organizationId)).get(key) : undefined;
+          const landed = attempt > 1 ? await this.rowOfPriorAttempt(objectName, record, options, externalId, organizationId) : undefined;
           return landed ?? this.writeRecoveringSummary(objectName, () => this.insertRecord(objectName, record, plain));
           // A validation refusal is no lost connection, whatever its author wrote in it.
         }, { isTransientError: (e) => (e as { code?: unknown } | null)?.code !== 'VALIDATION_FAILED' && this.isRetryableInsert(record, e) }),
       };
     } catch (error) {
       const second = await match(error);
-      return second ? { conflict: second } : { error };
+      return second ? { conflict: second } : refused(error);
     }
   }
 
@@ -4731,9 +4822,37 @@ export class SeedLoaderService implements ISeedLoaderService {
     return this.storedRows.insertOne(record, options, (asking) => this.engine.insert(objectName, record, asking as any));
   }
 
-  /** {@link insertRecord}, tried again when the connection was lost before the row was stored. */
-  private insertRetrying(objectName: string, record: Record<string, unknown>, options: { readonly context: Record<string, unknown> }): Promise<unknown> {
-    return withTransientRetry(() => this.insertRecord(objectName, record, options), { isTransientError: (e) => this.isRetryableInsert(record, e) });
+  /**
+   * The row an insert of `record` stored although its answer was lost, looked
+   * up by the record's key before a retry inserts again. The lost answer was
+   * also the end of that write, so its parents' totals are still to be
+   * computed: it counts as a row this load found ([#44359]).
+   */
+  private async rowOfPriorAttempt(
+    objectName: string,
+    record: Record<string, unknown>,
+    options: { readonly context: Record<string, unknown> },
+    externalId: string | string[],
+    organizationId: string | undefined,
+  ): Promise<any> {
+    const key = this.externalIdKey(record, externalId);
+    const row = key ? (await this.loadExistingRecords(objectName, externalId, organizationId)).get(key) : undefined;
+    if (row) this.totals.noteStored(objectName, row, options);
+    return row;
+  }
+
+  /** {@link insertRecord}, tried again when the connection was lost, unless that lost only the answer and the row is there. */
+  private insertRetrying(
+    objectName: string,
+    record: Record<string, unknown>,
+    options: { readonly context: Record<string, unknown> },
+    externalId: string | string[],
+    organizationId: string | undefined,
+  ): Promise<unknown> {
+    return withTransientRetry(async (attempt) =>
+      (attempt > 1 ? await this.rowOfPriorAttempt(objectName, record, options, externalId, organizationId) : undefined)
+        ?? this.insertRecord(objectName, record, options),
+    { isTransientError: (e) => this.isRetryableInsert(record, e) });
   }
 
   /** [#44337] May the insert of `record` be tried again after `error`? Not when its row is stored: a hook's error can read as a lost connection. */
@@ -4749,6 +4868,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     existingRecords: Map<string, any> | undefined,
     comparands: ReplayComparands,
     rowOrganization: unknown,
+    organizationId: string | undefined,
   ): Promise<{ action: 'inserted'; record: unknown } | { action: 'updated' | 'skipped'; id?: string; uncompared?: readonly string[] }> {
     const existing = existingRecords?.get(this.externalIdKey(record, externalId));
     // [#33206] The organization the row carries, read from its tenant column by the caller.
@@ -4776,7 +4896,7 @@ export class SeedLoaderService implements ISeedLoaderService {
           await this.writeRecoveringSummary(objectName, () => withTransientRetry(() => this.engine.update(objectName, { ...record, id }, opts)));
           return { action: 'updated', id };
         } else {
-          const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+          const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
           return { action: 'inserted', record: result };
         }
       }
@@ -4785,14 +4905,14 @@ export class SeedLoaderService implements ISeedLoaderService {
         if (existing) {
           return { action: 'skipped', id: this.extractId(existing) };
         }
-        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
         return { action: 'inserted', record: result };
       }
 
       // The retired `insert` / `replace` (#34613) never reach here:
       // `loadDataset` refuses a mode outside the live set before any write.
       default: {
-        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts));
+        const result = await this.writeRecoveringSummary(objectName, () => this.insertRetrying(objectName, record, opts, externalId, organizationId));
         return { action: 'inserted', record: result };
       }
     }

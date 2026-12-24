@@ -140,7 +140,7 @@ const manifest = {
       required: true, encrypted: true,
       description: 'Used instead of the key set in the server configuration. Stored encrypted at rest.',
       visible: on('openai') },
-    { type: 'text', key: 'openai_model', label: 'Model', required: false, default: 'gpt-4o',
+    { type: 'text', key: 'openai_model', label: 'Model', required: false, default: 'gpt-6-luna',
       description: 'Default model id. Per-agent overrides take precedence.',
       visible: on('openai') },
     modelList('openai'),
@@ -215,7 +215,7 @@ const manifest = {
       visible: on('cloudflare'),
       description:
         'Uses the /compat endpoint, so the model is written provider/model (e.g. ' +
-        'openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). ' +
+        'openai/gpt-6-luna, anthropic/claude-sonnet-4.6). ' +
         'Note: alibaba/qwen* is NOT supported by Cloudflare /compat — use the DashScope provider for Qwen.' },
     { type: 'text', key: 'cloudflare_account_id', label: 'Cloudflare account id', required: true,
       description: 'The 32-char hex id from your Cloudflare dashboard URL.',
@@ -228,7 +228,7 @@ const manifest = {
       description: 'Issued in AI Gateway → "API tokens" tab (cfut_… or sk_…).',
       visible: on('cloudflare') },
     { type: 'text', key: 'cloudflare_model', label: 'Model', required: false,
-      default: 'openai/gpt-4o-mini',
+      default: 'openai/gpt-6-luna',
       pattern: `^${CLOUDFLARE_MODEL_ID}$`,
       description:
         'Format: provider/model. Allowed providers (per Cloudflare /compat): anthropic, openai, groq, ' +
@@ -258,7 +258,7 @@ const manifest = {
       description: 'sk-or-...',
       visible: on('openrouter') },
     { type: 'text', key: 'openrouter_model', label: 'Model', required: false,
-      default: 'openai/gpt-4o-mini',
+      default: 'openai/gpt-6-luna',
       description: 'Format: provider/model (e.g. anthropic/claude-sonnet-4.6, google/gemini-3.6-flash).',
       visible: on('openrouter') },
     modelList('openrouter'),
@@ -527,7 +527,7 @@ export const aiTestActionHandler: SettingsActionHandler = async ({ values, paylo
     if (!values.cloudflare_api_key) {
       return { ok: false, severity: 'error', message: 'Cloudflare AI Gateway token is required.' };
     }
-    const model = values.cloudflare_model ?? '(default openai/gpt-4o-mini)';
+    const model = values.cloudflare_model ?? '(default openai/gpt-6-luna)';
     return {
       ok: true,
       severity: 'info',

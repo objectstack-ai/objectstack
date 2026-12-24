@@ -79,6 +79,7 @@ import { CitedAnswer } from './CitedAnswer';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
+import { ConversationWindowLine } from './chat/conversationWindow';
 import { lastAnswerEndedOnCredits, resumableTurnOf } from './chat/resumableTurn';
 import type {
   ChatbotEnhancedMessage,
@@ -1294,7 +1295,13 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                 ) : null}
               </ConversationEmptyState>
             ) : (
-              segmentStepTurns(messages, isStepTurn).map((segment) =>
+              // The window's line is a sibling before the message it marks, with
+              // a key of its own, so a line that comes, moves or goes never
+              // remounts a message. A marked step puts it above the whole group.
+              segmentStepTurns(messages, isStepTurn).flatMap((segment) => [
+                (segment.kind === 'message' ? [segment.message] : segment.messages).some((m) => m.windowStart) ? (
+                  <ConversationWindowLine key="conversation-window-start" />
+                ) : null,
                 segment.kind === 'message' ? (
                   renderMessage(segment.message, answerSourcesOf(segment.message))
                 ) : (
@@ -1317,7 +1324,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                     )}
                   </div>
                 ),
-              )
+              ])
             )}
             {isLoading && !messages.some((message) => message.streaming) ? (
               <AssistantThinkingMessage

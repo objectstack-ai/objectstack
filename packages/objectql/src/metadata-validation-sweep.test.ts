@@ -132,7 +132,11 @@ function makeProtocol() {
         count: vi.fn().mockResolvedValue(0),
         aggregate: vi.fn().mockResolvedValue([]),
     };
-    return new ObjectStackProtocolImplementation(mockEngine);
+    const protocol = new ObjectStackProtocolImplementation(mockEngine);
+    // [ADR-0153 D11] What schedules a stored job registers this projector; the
+    // save door answers a job 501 on a deployment that holds none.
+    protocol.registerMutationProjector('job', async () => undefined);
+    return protocol;
 }
 
 interface Fixture {
@@ -298,10 +302,11 @@ const FIXTURES: Record<string, Fixture> = {
             name: 'sweep_job',
             label: 'Sweep',
             schedule: { type: 'cron', expression: '0 * * * *' },
-            handler: 'do_it',
+            // [ADR-0153 D11] The one run form this door creates.
+            pull: { mapping: 'sweep_mapping' },
         },
-        invalid: { name: 'sweep_job', label: 'Sweep' },
-        invalidatedField: 'handler',
+        invalid: { name: 'sweep_job', label: 'Sweep', pull: { mapping: 'sweep_mapping' } },
+        invalidatedField: 'schedule',
     },
     translation: {
         valid: {

@@ -1649,6 +1649,68 @@ describe('QuickJSScriptRunner — idle pump backoff (#3233)', () => {
     // Caught within a backoff slice of the ~120ms settlement, nowhere near the timeout.
     expect(Date.now() - start).toBeLessThan(1000);
   }, 10000);
+
+  // [#44391] The settling call ends the sleep; the timer is only the fallback.
+  it('goes on when the host call settles, without waiting for the sleep to run out', async () => {
+    // The loop's own sleeps (8 ms at most) never run out here, so only the call
+    // that settles can end one. Every other timer is real.
+    const realSetTimeout = globalThis.setTimeout;
+    let asleep = 0;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms !== undefined && ms <= 8) { asleep++; return realSetTimeout(() => {}, 0); }
+      return realSetTimeout(fn, ms);
+    }) as typeof setTimeout);
+    try {
+      const api = {
+        object: () => ({
+          update: async ({ n }: { n: number }) => {
+            await new Promise<void>((r) => realSetTimeout(r, 30));
+            if (n === 3) throw new Error('refused');
+            return { n };
+          },
+        }),
+      };
+      const run = runner.runScript(
+        {
+          language: 'js', capabilities: ['api.write'], timeoutMs: 5000,
+          source: `const x = ctx.api.object('x'); const a = await x.update({ n: 1 }); const b = await x.update({ n: 2 });
+            let c; try { await x.update({ n: 3 }); } catch (e) { c = 'rejected'; } return [a.n, b.n, c];`,
+        },
+        ctx({ api }),
+        hookOpts,
+      );
+      const answer = await Promise.race([run.then((r) => r.value), new Promise((r) => realSetTimeout(() => r('still asleep'), 3000))]);
+      expect(answer).toEqual([1, 2, 'rejected']);
+      expect(asleep).toBeGreaterThanOrEqual(3);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 10000);
+
+  it('cuts a call that never settles, beside and after calls that did, in no more passes than an idle wait takes', async () => {
+    // Ten calls settle first, some before the loop sleeps and some during a
+    // sleep; one settles beside the stuck call. None may leave a wake behind:
+    // the second of waiting that follows takes about 130 passes of the loop.
+    const api = {
+      object: () => ({
+        find: async ({ ms }: { ms: number }) => { if (ms) await new Promise<void>((r) => setTimeout(r, ms)); return []; },
+        update: () => new Promise<never>(() => {}),
+      }),
+    };
+    const err = await new QuickJSScriptRunner({ wallCeilingMs: 1000 })
+      .runScript(
+        {
+          language: 'js', capabilities: ['api.read', 'api.write'], timeoutMs: 1000,
+          source: `const x = ctx.api.object('x'); for (let i = 0; i < 10; i++) await x.find({ ms: i % 2 ? 3 : 0 });
+            return await Promise.all([x.find({ ms: 20 }), x.update({})]);`,
+        },
+        ctx({ api }),
+        hookOpts,
+      )
+      .then(() => null, (e) => e as SandboxError);
+    expect(err?.message).toMatch(/wall-clock ceiling of 1000ms/);
+    expect(Number(/after (\d+) pump iterations/.exec(err!.message)![1])).toBeLessThan(250);
+  }, 10000);
 });
 
 describe('QuickJSScriptRunner — one fresh WASM module and memory per invocation (ADR-0102 D2 invariant)', () => {

@@ -76,6 +76,18 @@ describe('objectstack#43809 — what a list page\'s selection bar tells the pale
     ]);
   });
 
+  it('an action disabled for every selected row is told off with its reason, and does not run (objectstack#44500)', () => {
+    const action = { name: 'convert', disabled: 'record.locked == true', disabledReason: 'It is locked' };
+    const actionDefs = [{ name: 'convert', label: 'Convert lead', operation: 'custom', actionDef: action }] as unknown as BulkActionBarProps['actionDefs'];
+    const rows = (...locked: boolean[]) => ROWS.slice(0, locked.length).map((row, i) => ({ ...row, locked: locked[i] }));
+    const { rerender } = render(<Page bar={bulk({ actions: [], actionDefs, selectedRows: rows(true, true) })} />);
+    expect(told.actions).toMatchObject([{ label: 'Convert lead', disabled: true, disabledReason: 'It is locked' }]);
+    run('Convert lead');
+    expect(onActionDef).not.toHaveBeenCalled();
+    rerender(<Page bar={bulk({ actions: [], actionDefs, selectedRows: rows(true, false) })} />);
+    expect(told.actions).toMatchObject([{ label: 'Convert lead', disabled: false }]);
+  });
+
   it('an action runs the bar\'s own handler on the selected rows', () => {
     render(<Page bar={bulk()} />);
     run('Convert lead');
