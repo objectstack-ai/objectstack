@@ -102,6 +102,16 @@ export {
   type TenantLayer0Input,
 } from './tenant-layer0-verdict.js';
 
+// [ADR-0093 D8.1, as amended] The membership rule a service door asks of a
+// person: who acts on, continues or reads what an organization holds is a
+// member of it. Read by the approvals doors, the paused-run doors and the
+// in-app inbox.
+export {
+  admitsOrganizationRecord,
+  memberOrganizationsOf,
+  memberOrganizationsWhere,
+} from './organization-membership.js';
+
 // `PluginConfigValidator` / `createPluginConfigValidator` were RETIRED here on
 // 2026-08-27 (#11982, ADR-0049 enforce-or-remove; recorded in ADR-0025 §3.7).
 // The kernel never received a plugin's config to validate — factories close

@@ -858,6 +858,14 @@ export {
   type UnregisteredNotifyChannel,
   type NotifyChannelEntry,
 } from './validate-flow-notify-channels.js';
+export {
+  validateFlowVariableNames,
+  flowVariableNameSites,
+  unreadableFlowVariableNameSites,
+  FLOW_VARIABLE_NAME_UNREADABLE,
+  type FlowVariableNameFinding,
+  type FlowVariableNameSite,
+} from './validate-flow-variable-names.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,
