@@ -484,7 +484,7 @@ function ScopePicker({
             {OBJECT_ACCESS_SCOPES.map((s) => (
               <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
                 {label(s)}
-                {isHierarchyScope(s) && <span className="ms-1.5 text-[11px] text-muted-foreground">· {hint}</span>}
+                {isHierarchyScope(s) && <span className="ms-1.5 [unicode-bidi:isolate] text-[11px] text-muted-foreground">· {hint}</span>}
               </SelectItem>
             ))}
           </SelectContent>
@@ -4203,7 +4203,7 @@ function FieldsSubTable({
                       {f.label && (
                         <span
                           className={cn(
-                            'ms-1',
+                            'ms-1 [unicode-bidi:isolate]',
                             sharesLabel(f) ? 'font-mono font-medium text-foreground' : 'text-muted-foreground',
                           )}
                         >

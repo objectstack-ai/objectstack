@@ -55,4 +55,17 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
     expect(src.match(MARGIN_PADDING_TEXT) ?? []).toEqual([]);
     expect(src.match(/sticky (?:left|right)-\d+/g)).toEqual(['sticky left-0', 'sticky right-0', 'sticky left-12']);
   });
+
+  // Two left-to-right texts side by side in one line, a record's number and its
+  // object's name, are one run in a right-to-left page: the run keeps its order and
+  // `ms-*` falls on its outer edge. Isolated, the note is a run of its own, and the
+  // gap stands between the two.
+  it.each([
+    ['views/metadata-admin/LooseMoveDialog.tsx', 2],
+    ['views/metadata-admin/PermissionMatrixEditor.tsx', 2],
+    ['views/metadata-admin/inspectors/ConditionBuilder.tsx', 1],
+    ['views/metadata-admin/widgets.tsx', 5],
+  ])('%s: %i notes in a line of text are runs of their own', (file, count) => {
+    expect(code(file).match(/m[se]-[\d.]+ \[unicode-bidi:isolate\]/g)).toHaveLength(count);
+  });
 });

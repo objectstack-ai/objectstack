@@ -2489,7 +2489,7 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
         {!inCatalog && current && (
           <SelectItem value={current}>
             <span className="font-mono">{current}</span>
-            <span className="ms-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+            <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
           </SelectItem>
         )}
         {storedNotOffered && stored && (
@@ -2697,9 +2697,9 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
             >
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ms-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{name}</code>
                 {typeRefused(name) && (
-                  <span className="ms-2 text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+                  <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
                 )}
               </span>
               {copilotAdded?.has(name) && (
@@ -3179,7 +3179,7 @@ function FilterModeWidget({ value, onChange, readOnly, context, ariaLabelledBy }
                 <div key={f.field} className="flex items-center gap-2 rounded border border-input bg-background px-2 py-1 text-sm">
                   <span className="flex-1 truncate">
                     {labelFor(f.field)}
-                    <code className="ms-2 text-xs text-muted-foreground">{f.field}</code>
+                    <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{f.field}</code>
                   </span>
                   <label className="flex items-center gap-1 text-xs text-muted-foreground">
                     <Switch
@@ -3355,7 +3355,7 @@ function ActionMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy 
             <div key={name} className="flex items-center gap-1 rounded border border-input bg-background px-2 py-1 text-sm">
               <span className="flex-1 truncate">
                 {labelFor(name)}
-                <code className="ms-2 text-xs text-muted-foreground">{name}</code>
+                <code className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{name}</code>
               </span>
               {!readOnly && (
                 <>

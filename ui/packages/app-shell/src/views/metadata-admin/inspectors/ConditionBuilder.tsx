@@ -1401,7 +1401,7 @@ export function ConditionBuilder({ label, value, onCommit, objectName, fields: f
                       {subjectOptions.map((o) => (
                         <SelectItem key={o.value} value={o.value}>
                           {o.label}
-                          {o.hint && <span className="ms-1.5 font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
+                          {o.hint && <span className="ms-1.5 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{o.hint}</span>}
                         </SelectItem>
                       ))}
                       {r.subject && !subjectOptions.some((o) => o.value === r.subject) && (
