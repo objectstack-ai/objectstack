@@ -64,6 +64,19 @@ export function chartDrawsEmptyGroups(chartType: unknown): boolean {
   return typeof chartType === 'string' && DRAWS_EMPTY_GROUPS.has(chartType);
 }
 
+/**
+ * The chart types whose marks are joined from one group to the next. Leaving a
+ * group out of one draws a line between its two neighbours that the data does
+ * not have, so a report's `hideZeroRows` leaves these charts whole: a zero there
+ * is a point of the shape. On every other chart a group is a mark of its own.
+ */
+const JOINS_GROUPS: ReadonlySet<string> = new Set(['line', 'area', 'radar', 'combo']);
+
+/** Whether this chart type keeps a group whose every number is 0 (see `JOINS_GROUPS`). */
+export function chartJoinsGroups(chartType: unknown): boolean {
+  return typeof chartType === 'string' && JOINS_GROUPS.has(chartType);
+}
+
 export interface EmptyOptionGroupFill {
   /** The chart's category dimension. */
   xAxis: string;
