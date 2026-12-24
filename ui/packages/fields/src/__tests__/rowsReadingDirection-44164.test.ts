@@ -3,9 +3,9 @@
  *
  * In Arabic a list reads right to left. A tick spaced with `mr-2` then stands off
  * the row's edge and against its label, and a magnifier at `left-3` lies at the
- * far end of its search box. The lists name
- * the start and the end instead (`me-*`, `ms-*`, `start-*`, `ps-*`), which compute
- * to the same pixels in a left-to-right page.
+ * far end of its search box. The lists name the start and the end instead (`me-*`,
+ * `ms-*`, `start-*`, `ps-*`), which compute to the same pixels in a left-to-right
+ * page.
  */
 
 import { readFileSync } from 'node:fs';

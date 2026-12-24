@@ -40,7 +40,7 @@ const ADD_TEXT_SLOT = '\uE000';
  *   the list on a typed letter, which becomes the first letter of the search.
  *
  * Each row draws its option as the read face's badge ({@link OptionBadge}),
- * with the check on the right of a selected row (objectstack#40007). With
+ * with the check at the end of a selected row (objectstack#40007). With
  * `multiple: true` the options chosen when the list opens come first, then a
  * separator, then the rest; that order is taken once, on open, so a toggle
  * moves no row. A single choice keeps the declared order.
