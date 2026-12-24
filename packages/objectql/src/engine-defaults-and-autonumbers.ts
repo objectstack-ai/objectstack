@@ -42,6 +42,7 @@ import { isUniqueViolationError, keysetWalk, uniqueViolationColumn } from '@obje
 import type { KeysetPageQuery } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isMissingTableError } from '@objectstack/metadata/errors';
+import { copyValue } from './hook-stored-row.js';
 import { envelopeDriverWriteRefusal } from './not-null-refusal-error.js';
 import { ExpressionEngine } from '@objectstack/formula';
 import type { EvalPermissions } from '@objectstack/formula';
@@ -299,8 +300,9 @@ export class DefaultsAndAutonumbersFacet {
    * `defaultValue` runtime TOKENS (`@objectstack/spec/data`'s
    * `DEFAULT_VALUE_TOKENS` — `current_user` and `NOW()`, the whole family) are
    * resolved here, so one declaration behaves identically on every driver.
-   * Static defaults are applied verbatim. Records that already supplied a value
-   * for a field are left untouched.
+   * Static defaults are applied as declared; each new record gets its own copy
+   * of an object or array default. Records that already supplied a value for a
+   * field are left untouched.
    *
    * "Supplied a value" means the field is present with a non-null value. Both an
    * OMITTED field (`undefined`) and an EXPLICIT `null` are treated as "not
@@ -421,7 +423,9 @@ export class DefaultsAndAutonumbersFacet {
         // `current_user` has.
         out[f.name] = this.resolveNowDefault(f.type, now);
       } else {
-        out[f.name] = dv;
+        // A literal, stored as declared. Each new record gets its own copy of
+        // a field's default value; a primitive needs no copying.
+        out[f.name] = typeof dv === 'object' ? copyValue(dv, new Map()) : dv;
       }
     }
     return out;

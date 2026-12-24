@@ -284,7 +284,8 @@ function applyInlineEntryRules(
             // cell is never transformed and stays blank for the rules below and
             // for cell coercion.
             if (typeof value === 'string' && !isBlank(value, nullValues)) value = INLINE_TRANSFORMS[rule.transform](value);
-            if (rule.hasDefault && isBlank(value, nullValues)) value = rule.defaultValue;
+            // Each row gets its own copy of the entry's default, which is JSON off the request.
+            if (rule.hasDefault && isBlank(value, nullValues)) value = structuredClone(rule.defaultValue);
             if (value !== undefined) row[rule.targetField] = value;
             if (rule.required && isBlank(value, nullValues)) {
                 const at = misses.get(rule) ?? [];

@@ -26,11 +26,10 @@
  *
  * Where one write has many rows, EVERY row is kept before the first row's
  * handlers run, in both phases. Two rows may hold one nested object: a batch
- * create whose rows were given the same one, or took a field's object
- * `defaultValue`, on a driver that answers the payload's own objects; a bulk
- * update's shared payload; a driver that reads its own stored objects back. An
- * edit in place through one row's answer would otherwise be in the next one's
- * copy:
+ * create whose rows were given the same one, on a driver that answers the
+ * payload's own objects; a bulk update's shared payload; a driver that reads
+ * its own stored objects back. An edit in place through one row's answer would
+ * otherwise be in the next one's copy:
  *
  *  - a batch create links its contexts ({@link linkBatchRows}), and the first
  *    dispatch that has a handler keeps them all;
@@ -87,11 +86,15 @@ function isPlain(value: object): boolean {
 }
 
 /**
- * A deep copy of a value: plain objects, arrays, dates and binary values. An
- * instance of any other class (a driver's own id or number type) has no general
- * copy and is kept by reference.
+ * A deep copy of a value: plain objects, arrays, maps, sets, dates and binary
+ * values. A function, and an instance of any other class (a driver's own id or
+ * number type), has no general copy and is kept by reference, so a copy never
+ * throws over one.
+ *
+ * A create takes its copy of a field's object or array default here too
+ * (`applyFieldDefaults`).
  */
-function copyValue(value: unknown, seen: Map<object, unknown>): unknown {
+export function copyValue(value: unknown, seen: Map<object, unknown>): unknown {
   if (!isObject(value)) return value;
   if (value instanceof Date) return new Date(value.getTime());
   if (ArrayBuffer.isView(value)) {
@@ -103,6 +106,18 @@ function copyValue(value: unknown, seen: Map<object, unknown>): unknown {
     const out: unknown[] = [];
     seen.set(value, out);
     for (const member of value) out.push(copyValue(member, seen));
+    return out;
+  }
+  if (value instanceof Map) {
+    const out = new Map<unknown, unknown>();
+    seen.set(value, out);
+    for (const [key, member] of value) out.set(copyValue(key, seen), copyValue(member, seen));
+    return out;
+  }
+  if (value instanceof Set) {
+    const out = new Set<unknown>();
+    seen.set(value, out);
+    for (const member of value) out.add(copyValue(member, seen));
     return out;
   }
   return isPlain(value) ? copyMembers(value, seen) : value;

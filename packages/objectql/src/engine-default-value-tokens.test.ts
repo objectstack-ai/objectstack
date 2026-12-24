@@ -296,3 +296,125 @@ describe('[#4597] the `NOW()` defaultValue token is engine-owned too', () => {
     expect(row.seen_at).toBe('NOW');
   });
 });
+
+describe('each new record gets its own copy of a field\'s default value', () => {
+  /** A hook that edits what the record was given, in place, at every depth. */
+  const editInPlace = (row: any) => {
+    row.settings.theme.dark = true;
+    row.settings.steps.push({ n: 2 });
+    row.settings.steps[0].n = 9;
+    row.marks.push('b');
+    row.grid[0].push(2);
+  };
+  const DECLARED = {
+    settings: { theme: { dark: false }, steps: [{ n: 1 }] },
+    marks: ['a'],
+    grid: [[1]],
+  };
+  const EDITED = {
+    settings: { theme: { dark: true }, steps: [{ n: 9 }, { n: 2 }] },
+    marks: ['a', 'b'],
+    grid: [[1, 2]],
+  };
+  const options = [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }];
+  const own = (row: any) => ({ settings: row.settings, marks: row.marks, grid: row.grid });
+
+  async function boot(fields: Record<string, unknown> = {}) {
+    const engine = new ObjectQL();
+    engine.registerDriver(makeStubDriver().driver, true);
+    await engine.init();
+    engine.registry.registerObject({
+      name: 'own_doc',
+      label: 'Doc',
+      fields: {
+        id: { name: 'id', label: 'ID', type: 'text', primaryKey: true },
+        title: { name: 'title', label: 'Title', type: 'text' },
+        settings: { name: 'settings', label: 'Settings', type: 'json', defaultValue: structuredClone(DECLARED.settings) },
+        marks: { name: 'marks', label: 'Marks', type: 'multiselect', options, defaultValue: [...DECLARED.marks] },
+        grid: { name: 'grid', label: 'Grid', type: 'json', defaultValue: structuredClone(DECLARED.grid) },
+        ...fields,
+      },
+    } as any);
+    /** What each record held when its hooks began. */
+    const given: any[] = [];
+    const editTitles = new Set(['edit']);
+    engine.registerHook('beforeInsert', (ctx: any) => {
+      given.push(structuredClone(own(ctx.input.data)));
+      if (editTitles.has(ctx.input.data.title)) editInPlace(ctx.input.data);
+    }, { object: 'own_doc' });
+    const declared = () => {
+      const f = (engine.getSchema('own_doc') as any).fields;
+      return { settings: f.settings.defaultValue, marks: f.marks.defaultValue, grid: f.grid.defaultValue };
+    };
+    return { engine, given, declared };
+  }
+
+  it('two creates in a row each start from the declared default, object and list alike', async () => {
+    const { engine, given, declared } = await boot();
+    const first = await engine.insert('own_doc', { title: 'edit' });
+    const second = await engine.insert('own_doc', { title: 'plain' });
+    expect(own(first)).toEqual(EDITED);
+    expect(own(second)).toEqual(DECLARED);
+    expect(given).toEqual([DECLARED, DECLARED]);
+    expect(declared()).toEqual(DECLARED);
+  });
+
+  it('a hook\'s edit in place of a defaulted value is what its record stores', async () => {
+    const { engine } = await boot();
+    const { id } = await engine.insert('own_doc', { title: 'edit' }) as any;
+    const stored = await engine.getDriverForObject('own_doc')!.findOne('own_doc', { where: { id } });
+    expect(own(stored)).toEqual(EDITED);
+  });
+
+  it('the rows of one batch, and of the next batch, each start from the declared default', async () => {
+    const { engine, given, declared } = await boot();
+    const one = await engine.insert('own_doc', [{ title: 'edit' }, { title: 'plain' }]) as any[];
+    const two = await engine.insert('own_doc', [{ title: 'plain' }, { title: 'edit' }]) as any[];
+    expect(one.map(own)).toEqual([EDITED, DECLARED]);
+    expect(two.map(own)).toEqual([DECLARED, EDITED]);
+    expect(given).toEqual([DECLARED, DECLARED, DECLARED, DECLARED]);
+    expect(declared()).toEqual(DECLARED);
+  });
+
+  it('a read-only field that takes its default again after the hooks starts from the declared one', async () => {
+    const fixed = { name: 'fixed', label: 'Fixed', type: 'json', readonly: true, defaultValue: { list: [1] } };
+    const { engine } = await boot({ fixed });
+    const answers: any[] = [];
+    engine.registerHook('afterInsert', (ctx: any) => { ctx.result.fixed.list.push(2); }, { object: 'own_doc' });
+    for (const title of ['one', 'two']) {
+      answers.push(await engine.insert('own_doc', { title, fixed: { list: ['sent'] } }, { context: { userId: 'u1' } } as any));
+    }
+    expect(answers.map((row) => row.fixed)).toEqual([{ list: [1, 2] }, { list: [1, 2] }]);
+    expect((engine.getSchema('own_doc') as any).fields.fixed.defaultValue).toEqual({ list: [1] });
+  });
+
+  it('a date, a map and a set in a default written in code are copied too', async () => {
+    const kept = {
+      name: 'kept', label: 'Kept', type: 'json',
+      defaultValue: { at: new Date(0), byKey: new Map([['k', { n: 1 }]]), names: new Set(['a']) },
+    };
+    const { engine } = await boot({ kept });
+    engine.registerHook('beforeInsert', (ctx: any) => {
+      const value = ctx.input.data.kept;
+      value.at.setTime(5);
+      value.byKey.get('k').n = 2;
+      value.names.add('b');
+    }, { object: 'own_doc' });
+    const row: any = await engine.insert('own_doc', { title: 'plain' });
+    expect(row.kept).toEqual({ at: new Date(5), byKey: new Map([['k', { n: 2 }]]), names: new Set(['a', 'b']) });
+    expect((engine.getSchema('own_doc') as any).fields.kept.defaultValue)
+      .toEqual({ at: new Date(0), byKey: new Map([['k', { n: 1 }]]), names: new Set(['a']) });
+  });
+
+  it('a default written in code that holds a function or an instance of a class still creates, holding that very value', async () => {
+    class Token { constructor(readonly hex: string) {} }
+    const token = new Token('ab');
+    const format = () => 'x';
+    const kept = { name: 'kept', label: 'Kept', type: 'json', defaultValue: { token, format, list: [1] } };
+    const { engine } = await boot({ kept });
+    const row: any = await engine.insert('own_doc', { title: 'plain' });
+    expect(row.kept).toEqual({ token, format, list: [1] });
+    expect(row.kept.token).toBe(token);
+    expect(row.kept.format).toBe(format);
+  });
+});
