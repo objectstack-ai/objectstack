@@ -2,13 +2,13 @@
 # Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 """Speak the Chinese narration with Qwen3-TTS, on this machine, with no account or key.
 
-    python -I narrate-qwen.py shorts.json out-dir --model <model dir> [--voice serena]
+    python -I narrate-qwen.py shorts.json out-dir --model <model dir> [--voice uncle_fu]
         [--only lead-form | --only lead-form-2] [--seed 7]
 
-The lines are what each scene of the short films says; the result is out-dir/<film>-<n>.wav, one per line, for
-`render-product-demo.mjs --film shorts --voice out-dir`: 24 kHz mono, trimmed, and all at one level. A CPU is enough, at two to three seconds of work for a second
-of speech. When a line comes out badly, take that line again with another seed. The same seed, versions,
-thread count and kind of CPU give the same take again.
+The lines are what each scene of the short films says; the result is out-dir/<film>-<n>.wav, one per line,
+for `render-product-demo.mjs --film shorts --voice out-dir`: 24 kHz mono, trimmed, and all at one level.
+A CPU is enough, at two to three seconds of work for a second of speech. When a line comes out badly, take
+that line again with another seed. The same seed, versions, thread count and kind of CPU give the same take.
 """
 import argparse
 import hashlib
@@ -60,7 +60,7 @@ def main():
     ap.add_argument('storyboard')
     ap.add_argument('out')
     ap.add_argument('--model', required=True)
-    ap.add_argument('--voice', default='serena', help='serena, vivian (women) or uncle_fu (man) for Mandarin')
+    ap.add_argument('--voice', default='uncle_fu', help='uncle_fu (man), serena or vivian (women) for Mandarin')
     ap.add_argument('--only', action='append', help='only this film, or this line, such as lead-form-2; may be repeated')
     ap.add_argument('--seed', type=int, default=7)
     ap.add_argument('--threads', type=int, default=4, help='another count gives other takes')

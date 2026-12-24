@@ -104,6 +104,8 @@ export async function captureShorts({ browser, base, storyboard, text, dir, log,
       await seller.open('/crm_lead/view/my_leads');
       await seller.page.locator('button:has(svg.lucide-bell)').first().click();
       await seller.settle();
+      // The record beside the notice loads after the notice itself.
+      await seller.must(seller.page.getByText(visitor.need), `the request from ${visitor.company} beside the notice`);
       const [x, y] = await seller.box(seller.page.getByText(/新线索已分配给您/).first(), 'the notification');
       await seller.shoot([], { item: [x - 36, y - 30, 395, 84] });
       await seller.context.close();

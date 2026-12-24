@@ -74,10 +74,12 @@ cd docs/screenshots/product-demo
 uv venv --python 3.12 /tmp/tts
 VIRTUAL_ENV=/tmp/tts uv pip install -r requirements-qwen.txt --extra-index-url https://download.pytorch.org/whl/cpu
 /tmp/tts/bin/hf download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice --revision 0c0e3051f131929182e2c023b9537f8b1c68adfe --local-dir /tmp/qwen
-/tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen --voice serena
+/tmp/tts/bin/python -I narrate-qwen.py shorts.json /tmp/voice --model /tmp/qwen
 ```
 
-Listen to every line. Take one that is unclear again with `--only <film>-<line> --seed <n>`.
+Listen to every line, and take one that is unclear, or off in pitch from its neighbours, again with
+`--only <film>-<line> --seed <n>`. The recorded films use seed 7, but seed 8 for `access-2`, `lead-form-0`,
+`lead-form-4`, `discount-0`, `add-field-1`, `add-field-2` and `add-field-4`, and seed 9 for `access-4`.
 
 ## What is downloaded, and under which licence
 
