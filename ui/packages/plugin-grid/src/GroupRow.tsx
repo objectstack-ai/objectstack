@@ -83,7 +83,8 @@ const DEPTH_INSET = ['ps-3', 'ps-8', 'ps-12', 'ps-16'] as const;
 /**
  * GroupRow draws the content of one group BAND of a grouped grid
  * (objectui#12620): the chevron, the grouped field's caption, the value pill,
- * the count and the aggregations, in one 36 px line. The grid draws ONE table
+ * the count and the aggregations, in one 36 px line; figures that do not fit
+ * a phone go to a second line whole, never broken inside one. The grid draws ONE table
  * with ONE header; `data-table` puts this content in a band row whose single
  * cell spans every column, followed by the group's rows. Collapsing a group
  * removes its rows from the table and keeps its band.
@@ -113,7 +114,7 @@ export const GroupRow: React.FC<GroupRowProps> = ({
       <button
         type="button"
         className={cn(
-          'flex h-9 items-center gap-2 pe-3 text-sm text-start rounded-md hover:bg-muted/40 transition-colors',
+          'flex min-h-9 items-center gap-2 pe-3 text-sm text-start rounded-md hover:bg-muted/40 transition-colors',
           DEPTH_INSET[Math.min(depth, DEPTH_INSET.length - 1)],
         )}
         onClick={() => onToggle(groupKey)}
@@ -123,16 +124,16 @@ export const GroupRow: React.FC<GroupRowProps> = ({
           ? <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" />
           : <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
         {fieldLabel && (
-          <span className="text-xs font-medium text-muted-foreground tracking-wide group-label-caption">
+          <span className="text-xs font-medium text-muted-foreground tracking-wide whitespace-nowrap group-label-caption">
             {fieldLabel}
           </span>
         )}
         <span className={cn(pillClass, 'group-label')} style={labelColorStyle}>{label}</span>
         <span className="text-xs text-muted-foreground tabular-nums group-count">{count}</span>
         {aggregations && aggregations.length > 0 && (
-          <span className="ms-2 text-xs text-muted-foreground group-aggregations">
+          <span className="ms-2 flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground group-aggregations">
             {aggregations.map((agg) => (
-              <span key={`${agg.field}-${agg.type}`} className="me-2">
+              <span key={`${agg.field}-${agg.type}`} className="whitespace-nowrap">
                 {aggregationLabelOf(agg) ?? plainFigureLabel(serverSummaryOf(agg.type) ?? agg.type, aggregateText(agg), t)}
               </span>
             ))}
