@@ -147,6 +147,71 @@ describe('rows a customer edited that the seed replay overwrites', () => {
     expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: 3, editedRows: 1, editedKeys: ['Panels'] })]);
   });
 
+  describe('a dataset keyed on a reference is matched by the id the replay resolves (#44613)', () => {
+    const ACCOUNT = { name: 'acme_account', fields: { code: { type: 'text' }, name: { type: 'text' } } };
+    const LINE = { name: 'acme_line', fields: { name: { type: 'text' }, account: { type: 'lookup', reference: 'acme_account' }, note: { type: 'text' } } };
+    const bodyOf = (externalId: string | string[], records: Row[]) => ({
+      objects: [ACCOUNT, LINE],
+      data: [
+        { object: 'acme_account', externalId: 'code', records: [{ code: 'C1', name: 'One' }, { code: 'C2', name: 'Two' }] },
+        { object: 'acme_line', mode: 'upsert', externalId, records },
+      ],
+    });
+    const linesOf = async (rows: Record<string, Row[]>, body: ReturnType<typeof bodyOf>, objects: any[] = [ACCOUNT, LINE], warn = vi.fn()) => {
+      const engine = await makeEngine(objects, rows);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n), warn });
+      return environment.seeds;
+    };
+    const ACCOUNTS = [{ id: 'a1', code: 'C1', name: 'One' }, { id: 'a2', code: 'C2', name: 'Two' }];
+
+    it.each([
+      ['the reference alone', 'account', ['C1']],
+      ['the reference first', ['account', 'name'], ['C1+Line']],
+      ['the reference last', ['name', 'account'], ['Line+C1']],
+    ])('%s: the edited row is counted and named as the seed names it', async (_label, externalId, editedKeys) => {
+      const seeds = await linesOf({
+        acme_account: ACCOUNTS,
+        acme_line: [
+          { id: 'l1', name: 'Line', account: 'a1', note: 'by hand' },
+          { id: 'l2', name: 'Line', account: 'a2', note: 'seeded' },
+          // A person's own row under an account no record of the dataset names.
+          { id: 'l3', name: 'Line', account: 'a9', note: 'by hand' },
+        ],
+      }, bodyOf(externalId, [{ name: 'Line', account: 'C1', note: 'seeded' }, { name: 'Line', account: 'C2', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 2, editedRows: 1, editedKeys })]);
+    });
+
+    it("the target's declared key answers before its name, so a row under the account NAMED so is not taken", async () => {
+      const seeds = await linesOf({
+        acme_account: [...ACCOUNTS, { id: 'a3', code: 'X', name: 'C1' }],
+        acme_line: [{ id: 'l1', account: 'a1', note: 'seeded' }, { id: 'l3', account: 'a3', note: 'by hand' }],
+      }, bodyOf('account', [{ account: 'C1', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 1, editedRows: 0 })]);
+    });
+
+    it('a target the seed names by its name or by its id is found as well', async () => {
+      const seeds = await linesOf({
+        acme_account: ACCOUNTS,
+        acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }, { id: 'l2', account: 'a2', note: 'by hand' }],
+      }, bodyOf('account', [{ account: 'One', note: 'seeded' }, { account: 'a2', note: 'seeded' }]));
+      expect(seeds).toEqual([expect.objectContaining({ matchedRows: 2, editedRows: 2, editedKeys: ['One', 'a2'] })]);
+    });
+
+    it('a target that cannot be read leaves the counts null, never zero, and is told', async () => {
+      const warn = vi.fn();
+      const engine = await makeEngine([ACCOUNT, LINE], { acme_line: [{ id: 'l1', account: 'a1', note: 'by hand' }] });
+      const find = engine.find.bind(engine);
+      vi.spyOn(engine, 'find').mockImplementation((async (object: string, ...rest: [any, any]) => {
+        if (object === 'acme_account') throw new Error('connection lost reading acme_account');
+        return find(object, ...rest);
+      }) as typeof engine.find);
+      const body = bodyOf('account', [{ account: 'C1', note: 'seeded' }]);
+      const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n), warn });
+      expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: null, editedRows: null })]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('answered null, never zero'), expect.objectContaining({ object: 'acme_line' }));
+    });
+  });
+
   it('a reading that fails is null, never zero, and is told', async () => {
     const warn = vi.fn();
     const body = { objects: [STAGE], data: [{ object: 'acme_stage', mode: 'upsert', records: stages({ won: 'Won' }) }] };
