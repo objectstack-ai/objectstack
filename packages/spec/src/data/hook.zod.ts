@@ -27,6 +27,8 @@ import {
 // (`contracts/data-engine.ts`), so a VALUE import here would close a runtime
 // cycle. `import type` is erased, leaving the edge in the type graph only.
 import type { IScopedContext } from '../contracts/scoped-context';
+import type { AppObjectName } from './app-objects';
+import type { HookBodyContext, HookWriteEventType } from './body-context';
 // [#26170] The refusal catalogue's code spelling, the save-time reading of a
 // body's literal throws and the sentence — an import-free leaf the runtime
 // reads too, so this schema's import graph is unchanged.
@@ -2032,7 +2034,30 @@ export type HookNoticeSetter = (message: string) => void;
  * in the organization's language; rejects a key the hook does not declare.
  */
 export type HookTextReader = (key: string, params?: Record<string, unknown>) => Promise<string>;
-export type HookContext = z.input<typeof HookContextSchema>;
+/**
+ * `ctx` of a hook.
+ *
+ * With no parameter it is the context an in-process handler gets, untyped by
+ * object. With an object name it is the context a hook BODY gets on that
+ * object: `ctx.input`, `ctx.previous`, `ctx.result` and `ctx.api` read the map
+ * of the app's objects that `os generate types` writes, so a wrong object,
+ * field or option name is a type error.
+ *
+ * `E` is the event or events the hook subscribes to, by default the writes.
+ * Name `'afterFind'` to read `ctx.result` as rows.
+ *
+ * ```ts
+ * import type { HookContext } from '@objectstack/spec/data';
+ *
+ * export async function stampOwner(ctx: HookContext<'crm_lead'>) {
+ *   if (!ctx.input.owner_id) ctx.input.owner_id = ctx.user?.id;
+ * }
+ * ```
+ */
+export type HookContext<
+  O extends AppObjectName | undefined = undefined,
+  E extends HookEventType = HookWriteEventType,
+> = [O] extends [string] ? HookBodyContext<O, E> : z.input<typeof HookContextSchema>;
 /**
  * The engine's dispatch marker (#6966) — see `HookContext.dispatch`. Named so
  * a handler can bind it once (`const d = ctx.dispatch;`) and narrow, instead of
