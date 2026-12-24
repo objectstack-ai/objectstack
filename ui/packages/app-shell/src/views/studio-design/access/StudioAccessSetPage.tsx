@@ -100,7 +100,7 @@ import {
 } from './studioAccessModel.js';
 import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWrites.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
-import type { StudioAccessItem, StudioAccessSetsData } from './useStudioAccessSets.js';
+import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
 
 /**
  * What the page holds of the set: the body it edits, the pin its next save carries, whether that body is a
@@ -212,12 +212,19 @@ export function StudioAccessSetPage({
   const [dialog, setDialog] = React.useState<'edit' | 'admin' | 'discard' | null>(null);
 
   // The set as its author stored it, and the pin of its next draft save; read
-  // again after every write and every publish (the list's refresh key).
+  // again after every write and every publish (the list's refresh key), but
+  // never under an unsaved edit.
   const listed = data.sets.find((s) => s.name === name) ?? null;
   const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
   const readOf = `${packageId}/${name}`;
+  const base = loaded.kind === 'read' ? loaded.body : null;
+  const current = edit ?? base;
+  const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
+  const noteRead = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
     let cancelled = false;
+    noteRead();
     // The first read of a set shows the skeleton. A re-read of the same set keeps the page, and any
     // sentence on it, on screen until the new read lands; nothing on it can be saved or edited meanwhile.
     setLoaded((prev) => (prev.kind === 'read' && prev.of === readOf ? prev : { kind: 'loading' }));
@@ -239,16 +246,13 @@ export function StudioAccessSetPage({
     return () => {
       cancelled = true;
     };
-  }, [client, name, packageId, readOf, readNonce, listedKey]);
+  }, [client, name, packageId, readOf, readNonce, noteRead]);
 
   // A re-read starts from what it read; a conflict's sentence stays until the next edit or save.
   React.useEffect(() => {
     setEdit(null);
   }, [loaded]);
 
-  const base = loaded.kind === 'read' ? loaded.body : null;
-  const current = edit ?? base;
-  const dirty = !!(edit && base && definitionsDiffer(edit, base));
   const canWrite = readOnlyReason === null;
 
   // Leaving the set drops the edit; its own tabs keep it.
@@ -344,7 +348,7 @@ export function StudioAccessSetPage({
         // one place it stays until the author edits or saves again.
         setSaveError(c('save.conflict'));
         setEdit(null);
-        setReadNonce((n) => n + 1);
+        readAgain();
         await data.refresh();
       } else {
         setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
@@ -354,7 +358,7 @@ export function StudioAccessSetPage({
     toast.success(c('save.saved'));
     onDraftSaved?.();
     await data.refresh();
-    setReadNonce((n) => n + 1);
+    readAgain();
   }
 
   const neverPublished = listed ? !listed.published : false;
@@ -365,7 +369,7 @@ export function StudioAccessSetPage({
     onDraftSaved?.();
     await data.refresh();
     if (neverPublished) navigate(listPath);
-    else setReadNonce((n) => n + 1);
+    else readAgain();
     return null;
   }
 

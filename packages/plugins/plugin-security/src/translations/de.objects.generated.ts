@@ -154,5 +154,63 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         message: "„position“ darf keinen vom Framework reservierten Namen einer integrierten Identität tragen (platform_admin, org_owner, org_admin, org_member, org_external). Diese Namen sind integrierte Identitäten: Die Plattform projiziert sie aus ihren eigenen maßgeblichen Quellen in current_user.positions, und eine Zeile mit einem davon ist keine Zuweisung dieser Identität. Wählen Sie einen anderen Namen."
       }
     }
+  },
+  sys_audience_binding_suggestion: {
+    label: "Vorschlag zur Zielgruppenbindung",
+    pluralLabel: "Vorschläge zur Zielgruppenbindung",
+    description: "Der Vorschlag eines Pakets, einen seiner Berechtigungssätze allen zu geben, die sich anmelden, und die Entscheidung darüber.",
+    fields: {
+      id: {
+        label: "Vorschlags-ID",
+        help: "UUID dieses Vorschlags."
+      },
+      package_id: {
+        label: "Paket",
+        help: "Das Paket, das den vorgeschlagenen Berechtigungssatz mitbringt."
+      },
+      permission_set_name: {
+        label: "Berechtigungssatz",
+        help: "Name des vorgeschlagenen Berechtigungssatzes (wird beim Bestätigen im Sicherheitskatalog nachgeschlagen)."
+      },
+      permission_set_package: {
+        label: "App des Berechtigungssatzes",
+        help: "Die App, aus der der vorgeschlagene Berechtigungssatz stammt. Wird von der Plattform ausgefüllt."
+      },
+      anchor: {
+        label: "Zielgruppenanker",
+        help: "Die Zielgruppenanker-Position, an die das Paket binden möchte.",
+        options: {
+          everyone: "Alle",
+          guest: "Gast"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "Ausstehend = wartet auf eine Entscheidung; Bestätigt = die Position „Alle“ enthält den Satz (angenommen oder schon in der Grundausstattung vorhanden); Ausgeblendet = abgelehnt oder widerrufen.",
+        options: {
+          pending: "Ausstehend",
+          confirmed: "Bestätigt",
+          dismissed: "Ausgeblendet"
+        }
+      },
+      deployment_decision: {
+        label: "Entscheidung für die Bereitstellung",
+        help: "True, wenn jemand mit manage_metadata den Vorschlag für die gesamte Bereitstellung angenommen oder ausgeblendet hat. Nur eine angenommene Zeile mit dieser Markierung erweitert die Position „Alle“; eine erledigte Zeile ohne sie wurde vom System vorgefunden oder von einem Mandantenadministrator entschieden, bevor die Annahme für die ganze Bereitstellung galt, und wird wieder geöffnet, sofern die Grundausstattung den Satz nicht schon enthält."
+      },
+      resolved_by: {
+        label: "Entschieden von",
+        help: "Wer den Vorschlag angenommen oder ausgeblendet hat. Leer bei „Bestätigt“ bedeutet: Der Satz war schon in der Position „Alle“ enthalten (Grundausstattung der Bereitstellung) und wurde nicht über die Abfrage angenommen."
+      },
+      resolved_at: {
+        label: "Entschieden am",
+        help: "Wann der Vorschlag nicht mehr ausstehend war."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
   }
 };

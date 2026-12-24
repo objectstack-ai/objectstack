@@ -12,7 +12,7 @@ import {
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@object-ui/components';
 import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRight, ArrowLeft, Save, Trash2, ClipboardPaste, Download, Undo2, Link2 } from 'lucide-react';
-import { useObjectTranslation, notifyDataChanged } from '@object-ui/react';
+import { useAdapter, useObjectTranslation, useSettledSchema, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
@@ -44,9 +44,10 @@ import type {
 } from '@object-ui/types';
 import {
   parseSpreadsheetFile, delimitedFileDelimiter, parseClipboardTable, inferColumnType, isTypeCompatible,
-  suggestColumnMappings, ImportParseError,
+  ImportParseError,
   type InferredType, type ColumnSuggestion, type MappingConfidence,
 } from './importParsers';
+import { suggestOfferedMappings, type ObjectFieldMap } from './importWithheldColumns';
 import {
   asSavedMapping, buildSourceRows, summarizeSavedMapping, savedMappingToDisplayIndexMap,
   savedMappingCoverage, savedMappingEntrySources, savedMappingRequestHeaders,
@@ -958,18 +959,20 @@ function cellRefusalMessage(
 
 /**
  * Auto-map source columns to object fields, Airtable-style. Delegates to
- * {@link suggestColumnMappings} (name/label similarity + bilingual synonyms +
+ * {@link suggestOfferedMappings} (name/label similarity + bilingual synonyms +
  * token overlap + content-inferred type gating, assigned globally by
  * confidence) and keeps only the confidently-matched columns. `rows` is
- * optional; without it only name-based signals fire.
+ * optional; without it only name-based signals fire. `objectFields` is the
+ * whole object, which names the columns of the fields not offered here.
  */
 function autoMapColumns(
   headers: string[],
   fields: ImportWizardProps['fields'],
   rows?: string[][],
+  objectFields?: ObjectFieldMap | null,
 ): Record<number, string> {
   const mapping: Record<number, string> = {};
-  for (const s of suggestColumnMappings(headers, fields, rows)) {
+  for (const s of suggestOfferedMappings(headers, fields, rows, objectFields)) {
     if (s.fieldName) mapping[s.columnIndex] = s.fieldName;
   }
   return mapping;
@@ -2750,7 +2753,32 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // The rows came from a CSV file (a delimited-text file), so the request
   // travels as CSV text (assembleImportRequest, objectui#13315).
   const [csvFile, setCsvFile] = useState(false);
+  // The object's own fields, offered here or not. `useAdapter` answers for a
+  // host that passes a write door with no schema read of its own (the user import).
+  const hostSource = useAdapter();
+  const ownSource = dataSource as Partial<DataSource> | undefined;
+  const { def: objectSchema } = useSettledSchema<{ fields?: ObjectFieldMap }>(
+    objectName, typeof ownSource?.getObjectSchema === 'function' ? dataSource : hostSource,
+  );
+  const objectFields = objectSchema?.fields;
   const [mapping, setMapping] = useState<Record<number, string>>({});
+  // The automatic mapping last set, and the object's fields it was made with.
+  // While `mapping` is still that value nobody has chosen another, so a schema
+  // read that answers after the file is loaded maps the file again. The fields
+  // reach `autoMap` through a ref: its identity must not move with that answer,
+  // or a pre-loaded file being parsed (`initialFile`) would be dropped.
+  const autoMappedRef = React.useRef<{ mapping: Record<number, string>; objectFields?: ObjectFieldMap } | null>(null);
+  const objectFieldsRef = React.useRef<ObjectFieldMap | undefined>(undefined);
+  const autoMap = useCallback((h: string[], r: string[][]) => {
+    const next = autoMapColumns(h, fields, r, objectFieldsRef.current);
+    autoMappedRef.current = { mapping: next, objectFields: objectFieldsRef.current };
+    setMapping(next);
+  }, [fields]);
+  useEffect(() => {
+    objectFieldsRef.current = objectFields;
+    const auto = autoMappedRef.current;
+    if (auto && auto.mapping === mapping && auto.objectFields !== objectFields) autoMap(headers, rows);
+  }, [mapping, objectFields, headers, rows, autoMap]);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -2980,9 +3008,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     setMappingName(null);
     setWriteMode(defaultWriteMode);
     setMatchFields([]);
-    setMapping(autoMapColumns(headers, fields, rows));
+    autoMap(headers, rows);
     setDryRunResult(null);
-  }, [headers, fields, rows, defaultWriteMode]);
+  }, [headers, rows, autoMap, defaultWriteMode]);
 
   const handleSelectTemplate = useCallback((id: string) => {
     const tpl = templates.find((t) => t.id === id);
@@ -3051,9 +3079,9 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
     const kept = chosenByHandRef.current ? activeMapping : null;
     if (activeMapping && !kept) { setMappingName(null); setWriteMode(defaultWriteMode); setMatchFields([]); }
     if (!chosenByHandRef.current) preselectDecidedRef.current = false;
-    setMapping(kept ? savedMappingToDisplayIndexMap(kept, h) : autoMapColumns(h, fields, r));
+    if (kept) setMapping(savedMappingToDisplayIndexMap(kept, h)); else autoMap(h, r);
     setCorrections({}); setStep('mapping');
-  }, [fields, activeMapping, defaultWriteMode]);
+  }, [autoMap, activeMapping, defaultWriteMode]);
 
   // cloud#797 Excel→App: when opened with a pre-loaded file (from the AI build
   // panel's attachment), parse it once and jump straight to mapping — no
@@ -3090,8 +3118,8 @@ const ImportWizard: React.FC<ImportWizardProps> = ({
   // file. Drives the "auto-matched" badges: a badge shows only while the user's
   // current mapping for a column still equals what we suggested.
   const suggestions = useMemo<ColumnSuggestion[]>(
-    () => suggestColumnMappings(headers, fields, rows),
-    [headers, fields, rows],
+    () => suggestOfferedMappings(headers, fields, rows, objectFields),
+    [headers, fields, rows, objectFields],
   );
 
   // ── Findings: what keeps a row out of the import (objectui#11814) ──────────
