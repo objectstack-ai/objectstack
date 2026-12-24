@@ -666,6 +666,7 @@ const zh = {
     selectRow: '选择行',
     selectAllRows: '选择所有行',
     rowActions: '行操作',
+    filterByColumn: '按这一列筛选',
     hideColumn: '隐藏列',
     pageInfo: '第 {{current}} 页，共 {{total}} 页',
     firstPage: '第一页',

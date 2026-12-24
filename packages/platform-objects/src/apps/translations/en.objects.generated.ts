@@ -4050,6 +4050,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Failure Reason"
       },
+      error_code: {
+        label: "Failure Code",
+        help: "Code beside the failure reason, set when the import was interrupted (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Row Results (sample)",
         help: "Capped sample of per-row results (failures first) for the UI"

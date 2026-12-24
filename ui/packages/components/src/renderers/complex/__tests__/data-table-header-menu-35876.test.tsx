@@ -141,6 +141,40 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     expect(onSortChange).not.toHaveBeenCalled();
   });
 
+  it('「Filter by this column」 is there where the host offers it, and runs once focus is back on the header', async () => {
+    // objectstack#43834
+    let focused: Element | null = null;
+    const filter = vi.fn(() => { focused = document.activeElement; });
+    render(
+      <GridHeaderMenuProvider value>
+        <DataTable
+          schema={{
+            type: 'data-table', data: ROWS, pagination: false,
+            columns: [{ header: 'Name', accessorKey: 'name' }, { header: 'Status', accessorKey: 'status' }],
+            onColumnFilter: (key: string) => (key === 'status' ? filter : undefined),
+          }}
+        />
+      </GridHeaderMenuProvider>,
+    );
+    fireEvent.click(header('name'));
+    expect(within(menu()!).queryByText('Filter by this column')).toBeNull();
+    fireEvent.click(header('name'));
+
+    fireEvent.click(header('status'));
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
+    fireEvent.click(within(menu()!).getByText('Filter by this column'));
+    await waitFor(() => expect(filter).toHaveBeenCalledTimes(1));
+    expect(menu()).toBeNull();
+    expect(focused).toBe(header('status'));
+
+    // Shut without a choice, the menu runs nothing.
+    fireEvent.click(header('status'));
+    fireEvent.keyDown(menu()!, { key: 'Escape' });
+    await waitFor(() => expect(menu()).toBeNull());
+    await waitFor(() => expect(header('status')).toHaveFocus());
+    expect(filter).toHaveBeenCalledTimes(1);
+  });
+
   it('without the provider the header still sorts on a click and draws no menu', () => {
     const { onSortChange } = renderManual({ headerMenu: false });
     expect(header('name')).not.toHaveAttribute('aria-haspopup');
