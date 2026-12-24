@@ -157,6 +157,19 @@ const cases = (freshClient: () => Client) => {
     expect(writesTo('crm_case')).toHaveLength(2);
   });
 
+  it('and inside a transaction, where a taken number is looked up before the write and not after a refusal', async () => {
+    const { driver, writesTo } = await driverOver(freshClient());
+    await driver.create('crm_case', { title: 'first' }, { tenantId: 'org_a' });
+    writesTo('crm_case');
+    // The seam a transaction handle is answered on (#44244), handing back the
+    // one transport there is: what is read here is when the numbers are judged.
+    const seam = driver as unknown as { remoteTransport: unknown; transportFor(): unknown };
+    seam.transportFor = () => seam.remoteTransport;
+    const rows = await driver.bulkCreate('crm_case', [{ case_number: 'CASE-00002' }, { title: 'empty' }], { transaction: {}, tenantId: 'org_a' } as never);
+    expect(rows.map((r) => r.case_number)).toEqual(['CASE-00002', 'CASE-00003']);
+    expect(writesTo('crm_case'), 'the batch was sent once').toHaveLength(1);
+  });
+
   it('a stale record number: the counter is moved up, the whole batch is numbered again and stored once', async () => {
     const { driver, client, writesTo, stored } = await driverOver(freshClient());
     await driver.create('crm_case', { organization_id: 'orgA', title: 'first' });

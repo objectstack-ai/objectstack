@@ -82,6 +82,10 @@ Every data hook is a single-argument handler `(ctx: HookContext) => void | Promi
 | `ctx.session` | Auth/tenancy info (`userId`, `organizationId`, `positions`, `accessToken`, …). Absent entirely when the call carried no identity envelope. |
 | `ctx.api` | Scoped cross-object data access. |
 
+A change to `ctx.result` in an `after*` hook reaches the later hooks and the caller.
+Roll-up totals and the realtime event are made from the stored record, whatever a
+hook left on the context.
+
 ### Registering Data Hooks
 
 ```typescript
