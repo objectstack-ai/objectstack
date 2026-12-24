@@ -662,6 +662,7 @@ const es = {
     selectRow: "Seleccionar fila",
     selectAllRows: "Seleccionar todas las filas",
     rowActions: "Acciones de fila",
+    filterByColumn: "Filtrar por esta columna",
     hideColumn: "Ocultar columna",
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primera página",

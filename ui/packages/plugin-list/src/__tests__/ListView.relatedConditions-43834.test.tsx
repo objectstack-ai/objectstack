@@ -10,12 +10,14 @@
  * objectstack#43834: filtering a list by a field of the related record, through
  * the real `ListView`, its condition row and its permission provider. What is
  * offered, what the query carries, what the panel says about records without a
- * related one, and a condition whose field is gone.
+ * related one, and a condition whose field is gone. And the column menu's way
+ * into the same panel, for a related column and a column of the list itself.
  */
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 import type { DataSource, ListViewSchema } from '@object-ui/types';
 import { registerAllFields } from '@object-ui/fields';
@@ -26,7 +28,7 @@ import { ComponentRegistry } from '@object-ui/core';
 import { ListView } from '../ListView';
 
 registerAllFields();
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const DEFS: Record<string, unknown> = {
   deal: {
@@ -58,11 +60,14 @@ const member = (over: Partial<MePermissionsAuthenticatedResponse> = {}): MePermi
 });
 const row = (field: string, operator: string, value?: unknown) => ({ id: `r-${field}`, field, operator, value });
 
-function mount({ perms = member(), rows = [], filter, viewType = 'grid', defOf = async (name: string) => DEFS[name] }: {
+function mount({ perms = member(), rows = [], logic = 'and', filter, viewType = 'grid', columns = ['name', 'account'], view, defOf = async (name: string) => DEFS[name] }: {
   perms?: MePermissionsAuthenticatedResponse;
   rows?: Array<ReturnType<typeof row>>;
   filter?: unknown;
+  logic?: 'and' | 'or';
   viewType?: string;
+  columns?: string[];
+  view?: Record<string, unknown>;
   defOf?: (name: string) => Promise<unknown>;
 } = {}) {
   const stored = vi.fn();
@@ -75,9 +80,9 @@ function mount({ perms = member(), rows = [], filter, viewType = 'grid', defOf =
       <SchemaRendererProvider dataSource={dataSource as unknown as DataSource}>
         <MePermissionsProvider initialPermissions={perms}>
           <ListView
-            schema={{ type: 'list-view', objectName: 'deal', viewType, columns: ['name', 'account'], ...(filter ? { filter } : {}) } as unknown as ListViewSchema}
+            schema={{ type: 'list-view', objectName: 'deal', viewType, columns, ...(filter ? { filter } : {}), ...view } as unknown as ListViewSchema}
             dataSource={dataSource}
-            initialFilters={{ id: 'root', logic: 'and', conditions: rows } as never}
+            initialFilters={{ id: 'root', logic, conditions: rows } as never}
             onFilterChange={stored}
           />
         </MePermissionsProvider>
@@ -136,6 +141,54 @@ describe('filtering by a field of the related record', () => {
     expect(screen.getByTestId('filter-chip-account.score')).toHaveTextContent('Account › Score');
     expect(screen.getByTestId('filter-chip-vendor.rating')).toHaveTextContent('Vendor › Rating');
     expect(JSON.stringify(sent().at(-1))).toMatch(/score.*rating/);
+  });
+
+  describe('a computed field of the list\'s own object', () => {
+    const deal = DEFS.deal as { fields: Record<string, unknown> };
+    const defOf = async (name: string) => (name === 'deal' ? { ...deal, fields: { margin: { type: 'formula', label: 'Margin' }, ...deal.fields, lines: { type: 'summary', label: 'Lines' } } } : DEFS[name]);
+    const COLUMNS = ['margin', 'name', 'account'];
+    /** The fields the open panel lists, the page's own chips and headers left out. */
+    const listed = async () => {
+      const panel = await screen.findByTestId('filter-panel-fields');
+      return ['Margin', 'Deal', 'Account', 'Lines'].filter((name) => within(panel).queryByRole('button', { name }));
+    };
+
+    it('is not offered, whichever column it is; one with a stored value is', async () => {
+      mount({ columns: COLUMNS, defOf });
+      await openFilterFields();
+      expect(await listed()).toEqual(['Deal', 'Account', 'Lines']);
+    });
+
+    it('keeps a condition held on it: a chip that opens and can be removed', async () => {
+      const { sent, stored } = mount({ columns: COLUMNS, defOf, rows: [row('margin', 'greater_than', 3)] });
+      const chip = await screen.findByTestId('filter-chip-margin');
+      expect(chip).toHaveTextContent('Margin');
+      await waitFor(() => expect(JSON.stringify(sent().at(-1))).toContain('margin'));
+      await openFilterFields();
+      expect(await listed()).toEqual(['Deal', 'Account', 'Lines']);
+      fireEvent.click(screen.getByTestId('filter-chip-open-margin'));
+      await waitFor(() => expect(screen.getByTestId('condition-panel-r-margin-values')).toHaveTextContent('Margin'));
+      fireEvent.click(screen.getByTestId('filter-chip-remove-margin'));
+      await waitFor(() => expect(stored.mock.calls.at(-1)![0].conditions).toEqual([]));
+      expect(screen.queryByTestId('filter-chip-margin')).toBeNull();
+    });
+
+    it('is named, by its label, in the view\'s own chip', async () => {
+      mount({ columns: COLUMNS, defOf, filter: [{ field: 'margin', operator: 'greater_than', value: 3 }] });
+      await waitFor(() => expect(screen.getByTestId('view-condition-chip')).toHaveTextContent('Margin'));
+    });
+
+    it('does not start a condition of the advanced panel, which shows one held on it', async () => {
+      const fieldsOf = () => within(screen.getByTestId('condition-panel-advanced-advanced')).getAllByRole('combobox')
+        .map((el) => el.textContent).filter((text) => text === 'Margin' || text === 'Deal');
+      mount({ columns: COLUMNS, defOf, logic: 'or', rows: [row('margin', 'greater_than', 3), row('name', 'contains', 'a')] });
+      await screen.findByText('Shelves');
+      fireEvent.click(screen.getByTestId('filter-chip-open-advanced'));
+      await screen.findByTestId('condition-panel-advanced-advanced');
+      expect(fieldsOf()).toEqual(['Margin', 'Deal']);
+      fireEvent.click(within(screen.getByTestId('condition-panel-advanced-advanced')).getByRole('button', { name: /add filter/i }));
+      await waitFor(() => expect(fieldsOf()).toEqual(['Margin', 'Deal', 'Deal']));
+    });
   });
 
   it('does not offer a field that is only held by the view\'s own filter', async () => {
@@ -268,5 +321,237 @@ describe('a condition whose related field is gone', () => {
     await screen.findByText('Shelves');
     expect(sent().at(-1)).toEqual(['account', '=', { industry: 'tech' }]);
     expect(screen.queryByTestId('list-related-condition-notice')).toBeNull();
+  });
+});
+
+describe('「Filter by this column」 in the column menu', () => {
+  /** `vendor` is closed to the data API, `score` and `margin` are computed on read, and no column reaches `plant`. */
+  const deal = DEFS.deal as { fields: Record<string, unknown> };
+  const account = DEFS.account as { fields: Record<string, unknown> };
+  const defsWith = (dealFields: Record<string, unknown> = {}): Record<string, unknown> => ({
+    deal: {
+      ...deal,
+      fields: {
+        ...deal.fields,
+        vendor: { type: 'lookup', label: 'Vendor', reference: 'vendor' },
+        plant: { type: 'lookup', label: 'Plant', reference: 'plant' },
+        site: { type: 'address', label: 'Site' },
+        margin: { type: 'formula', label: 'Margin' },
+        ...dealFields,
+      },
+    },
+    account: { ...account, fields: { ...account.fields, score: { type: 'formula', label: 'Score' } } },
+    vendor: { ...account, name: 'vendor', enable: { apiEnabled: false } },
+    plant: { ...account, name: 'plant' },
+  });
+  const perms = member({ objects: { deal: READ, account: READ, vendor: READ, plant: READ } });
+  const COLUMNS = ['name', 'account', 'site', 'account.industry', 'account.score', 'vendor.rating', 'margin'];
+  const mountColumns = (over: Parameters<typeof mount>[0] = {}, dealFields?: Record<string, unknown>) =>
+    mount({ perms, columns: COLUMNS, defOf: async (name) => defsWith(dealFields)[name], ...over });
+
+  const header = async (column: string) => {
+    await screen.findByText('Shelves');
+    return waitFor(() => {
+      const th = document.querySelector<HTMLElement>(`thead th[data-column-key="${column}"]`);
+      expect(th).toHaveTextContent(/\S/);
+      return th!;
+    });
+  };
+  const openMenu = async (column: string) => {
+    // The related object has been read once its column says its label.
+    if (column.startsWith('account.')) await waitFor(async () => expect(await header(column)).toHaveTextContent('Account › '));
+    fireEvent.click(await header(column));
+    return screen.findByTestId('column-context-menu');
+  };
+  const entry = () => screen.queryByRole('menuitem', { name: 'Filter by this column' });
+  const filterBy = async (column: string) => {
+    await openMenu(column);
+    fireEvent.click(entry()!);
+  };
+  const closeMenu = async () => {
+    fireEvent.keyDown(screen.getByTestId('column-context-menu'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('column-context-menu')).toBeNull());
+  };
+  const values = () => screen.findByTestId('filter-panel-values');
+
+  it('opens the panel on the values of the related field, and the pick filters the list', async () => {
+    const { sent } = mountColumns();
+    await filterBy('account.industry');
+    const panel = await values();
+    expect(panel).toHaveTextContent('Account › Industry');
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+    fireEvent.click(within(panel).getByTestId('filter-panel-values-option-retail'));
+    await waitFor(() => expect(sent().at(-1)).toEqual(['account', '=', { industry: { $in: ['retail'] } }]));
+    expect(screen.getByTestId('filter-chip-account.industry')).toHaveTextContent('Account › Industry: Retail');
+  });
+
+  it('reads nothing for a list nobody filters: the columns\' own definitions say what is offered', async () => {
+    const { dataSource, sent } = mountColumns();
+    const read = () => dataSource.getObjectSchema.mock.calls.map(([name]) => name);
+    await openMenu('account.industry');
+    expect(entry()).not.toBeNull();
+    expect(new Set(read())).toEqual(new Set(['deal', 'account', 'vendor']));
+    const before = [read().length, sent().length];
+    await closeMenu();
+    await openMenu('name');
+    await closeMenu();
+    expect([read().length, sent().length]).toEqual(before);
+    // The panel offers every lookup's fields, so the rest is read when it opens.
+    await filterBy('account.industry');
+    await waitFor(() => expect(read()).toContain('plant'));
+  });
+
+  it.each(['name', 'account', 'site', 'account.industry'])('is there on %s, which the panel offers', async (column) => {
+    mountColumns();
+    await openMenu(column);
+    expect(entry()).not.toBeNull();
+  });
+
+  it.each([
+    ['a formula field of the related record', 'account.score', {}],
+    ['a formula field a condition is held on', 'account.score', { rows: [row('account.score', 'gt', 3)] }],
+    ['a formula field of the list\'s own object', 'margin', {}],
+    ['a formula field of its own a condition is held on', 'margin', { rows: [row('margin', 'greater_than', 3)] }],
+    ['a field of an object the data API does not list', 'vendor.rating', {}],
+    ['a list without a filter', 'account.industry', { view: { userActions: { filter: false } } }],
+    ['a list without a filter, on a column of its own', 'name', { view: { userActions: { filter: false } } }],
+  ] as const)('is not there for %s', async (_name, column, over) => {
+    mountColumns(over as Parameters<typeof mount>[0]);
+    const menu = await openMenu(column);
+    expect(within(menu).getByRole('menuitem', { name: 'Hide column' })).toBeInTheDocument();
+    expect(entry()).toBeNull();
+  });
+
+  it('is not there for a lookup its object declares hidden', async () => {
+    mountColumns({}, { account: { type: 'lookup', label: 'Account', reference: 'account', hidden: true } });
+    await openMenu('account.industry');
+    expect(entry()).toBeNull();
+  });
+
+  it('is not there for a column through a lookup this reader may not read, nor is the column', async () => {
+    mountColumns({ perms: { ...perms, fields: { 'deal.account': { readable: false, editable: false } } } });
+    await openMenu('site');
+    expect(entry()).not.toBeNull();
+    expect(document.querySelector('thead th[data-column-key="account.industry"]')).toBeNull();
+  });
+
+  it('is not there on a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'), media: query, onchange: null, addListener: vi.fn(), removeListener: vi.fn(),
+      addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
+    }));
+    mountColumns();
+    await screen.findByText('Shelves');
+    const th = document.querySelector<HTMLElement>('thead th[data-column-key="name"]');
+    if (th) fireEvent.contextMenu(th);
+    expect(entry()).toBeNull();
+    expect(screen.queryByTestId('condition-chips')).toBeNull();
+  });
+
+  it('opens again on a second pick of the same column, and only then', async () => {
+    mountColumns();
+    await filterBy('name');
+    await values();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('filter-panel-values')).toBeNull());
+    // The row's own button still opens the field list.
+    fireEvent.click(screen.getByTestId('condition-add-filter'));
+    expect(await screen.findByTestId('filter-panel-fields-search')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('condition-add-filter'));
+    await filterBy('name');
+    expect(await values()).toHaveTextContent('Deal');
+  });
+
+  it('does not open again when the condition row is drawn anew', async () => {
+    let narrow = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() { return narrow && query.includes('max-width'); }, media: query, onchange: null,
+      addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+      addEventListener: (_type: string, run: () => void) => { listeners.add(run); },
+      removeEventListener: (_type: string, run: () => void) => { listeners.delete(run); },
+    }));
+    const turn = (to: boolean) => act(() => { narrow = to; for (const run of [...listeners]) run(); });
+    mountColumns();
+    await filterBy('name');
+    await values();
+    turn(true);
+    await waitFor(() => expect(screen.queryByTestId('condition-chips')).toBeNull());
+    turn(false);
+    await screen.findByTestId('condition-chips');
+    expect(screen.queryByTestId('filter-panel-values')).toBeNull();
+  });
+
+  it('opens the condition already held on the field, and adds no second one', async () => {
+    const { stored } = mountColumns({ rows: [row('account.industry', 'in', ['retail'])] });
+    await filterBy('account.industry');
+    const panel = await screen.findByTestId('condition-panel-r-account.industry-values');
+    fireEvent.click(within(panel).getByTestId(/-option-tech$/));
+    await waitFor(() => expect(stored.mock.calls.at(-1)![0].conditions).toMatchObject([{ id: 'r-account.industry', value: ['retail', 'tech'] }]));
+    expect(stored.mock.calls.at(-1)![0].conditions).toHaveLength(1);
+  });
+
+  it('opens the advanced panel over conditions joined with 「or」, as the filter button does', async () => {
+    mountColumns({ logic: 'or', rows: [row('name', 'contains', 'a'), row('account.rating', 'equals', 'A')] });
+    await filterBy('account.industry');
+    expect(await screen.findByTestId('filter-panel-advanced')).toBeInTheDocument();
+  });
+
+  it('filters at once by an operator that needs no value, as a pick in the panel does', async () => {
+    const { stored } = mountColumns();
+    await filterBy('site');
+    await waitFor(() => expect(stored.mock.calls.at(-1)?.[0].conditions).toMatchObject([{ field: 'site', operator: 'is_empty' }]));
+    expect(await values()).toHaveTextContent('Site');
+  });
+
+  it('keyboard: from the header into the panel, and back to the header on Escape', async () => {
+    const user = userEvent.setup();
+    mountColumns();
+    await openMenu('account.industry');
+    await closeMenu();
+    const th = await header('account.industry');
+    act(() => th.focus());
+    await user.keyboard('{Enter}');
+    const item = await waitFor(() => { expect(entry()).not.toBeNull(); return entry()!; });
+    await waitFor(() => expect(screen.getByTestId('column-context-menu')).toContainElement(document.activeElement as HTMLElement));
+    // The sort entries of a related column are off, so the filter comes first.
+    if (document.activeElement !== item) await user.keyboard('{ArrowDown}');
+    expect(item).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const panel = await values();
+    await waitFor(() => expect(panel).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('filter-panel-values')).toBeNull());
+    await waitFor(() => expect(th).toHaveFocus());
+  });
+
+  it('leaves focus where a press outside the panel put it', async () => {
+    const user = userEvent.setup();
+    const elsewhere = document.body.appendChild(document.createElement('input'));
+    try {
+      mountColumns();
+      await filterBy('name');
+      await values();
+      await user.click(elsewhere);
+      await waitFor(() => expect(screen.queryByTestId('filter-panel-values')).toBeNull());
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- the panel gives focus back a macrotask after it goes; here nothing may move it
+      await new Promise((done) => setTimeout(done, 20));
+      expect(elsewhere).toHaveFocus();
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it('leaves focus with the row\'s own button when that opened the panel', async () => {
+    mountColumns();
+    await filterBy('name');
+    await values();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(async () => expect(await header('name')).toHaveFocus());
+    const add = screen.getByTestId('condition-add-filter');
+    act(() => add.focus());
+    fireEvent.click(add);
+    fireEvent.keyDown(await screen.findByTestId('filter-panel-fields-search'), { key: 'Escape' });
+    await waitFor(() => expect(add).toHaveFocus());
   });
 });
