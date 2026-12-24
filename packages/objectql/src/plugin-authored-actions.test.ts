@@ -703,6 +703,9 @@ describe('[#32990] the resync judges artifact-shipped by each holder\'s owner ke
     const link = { ...packageOf(A, ON_A), actions: [{ name: 'approve', label: 'alpha', type: 'url', objectName: ON_A, target: '/alpha' }] };
     const withNone = await boot([], rows, [], [link]);
     expect([await run(withNone, ON_A), await run(withNone, ON_ENV)]).toEqual([`Action 'approve' on object '${ON_A}' not found`, 'ran env']);
+    // Nor does the body of a row that names another package.
+    const beside = await boot([], [storedRow('stamped-on-a', script('stamped', ON_A), 'com.acme.absent'), ...rows], [], [link]);
+    expect(await run(beside, ON_A)).toBe(`Action 'approve' on object '${ON_A}' not found`);
   });
 
   it('[#43917] a row that names a package binds nothing on an object beside a package\'s object-less action of the name', async () => {
