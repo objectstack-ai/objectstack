@@ -68,6 +68,27 @@ function isValidationAnswer(text: string): boolean {
 }
 
 /**
+ * Whether the engine refused a quantity the derived record made up because its
+ * unit code is blank (`ERR_UNIT_CODE_REQUIRED`, ADR-0158 U5). The deriver
+ * writes a code into every unit field it may write, so this is the field it may
+ * not: a `readonly` (or `system`) unit code field, which the app fills by a
+ * hook or a later step this record gave nothing to work from. That is a gap in
+ * the fixture, not a failure of the app.
+ *
+ * ⛔ This one code only. `ERR_UNIT_CODE_UNKNOWN`, `ERR_UNIT_CODE_RETIRED` and
+ * `ERR_UNIT_DIMENSION_MISMATCH` judge a code that IS there, and the deriver
+ * offers only standard codes of the declared dimension: whatever code they
+ * refuse, the app put there (a hook, a default), so they stay `create-failed`.
+ */
+function isBlankUnitAnswer(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { code?: unknown } | null)?.code === 'ERR_UNIT_CODE_REQUIRED';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Run auto-derived CRUD round-trip proofs for every object in `config`, as the
  * authenticated `token`, against the live `stack`. Returns a structured report;
  * never throws on a per-object failure (collects them).
@@ -107,10 +128,10 @@ export async function runCrudVerification(
       // app's own validation rules (record-level format/json-schema/CEL) — that's
       // a fixture gap, not a platform finding. A 5xx (or crypto/driver error) is a
       // real runtime failure the app's author needs to see.
-      const isValidation = created.status === 400 && isValidationAnswer(text);
+      const isFixtureGap = created.status === 400 && (isValidationAnswer(text) || isBlankUnitAnswer(text));
       results.push({
         object: c.object,
-        status: isValidation ? 'needs-fixture' : 'create-failed',
+        status: isFixtureGap ? 'needs-fixture' : 'create-failed',
         code: created.status,
         // The cut is for the stored row only; the verdict above read the whole answer.
         detail: text.slice(0, 280),

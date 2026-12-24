@@ -11,7 +11,7 @@ import { useDataScope, SchemaRendererContext, useFilterScope, useDataInvalidatio
 import { pickLocalized, useObjectLabel, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, type DrillEvent } from '@object-ui/core';
 import { Skeleton, cn } from '@object-ui/components';
-import { PivotTable } from './PivotTable';
+import { OrderedPivotTable } from './PivotTable';
 import { DrillDownDrawer } from './DrillDownDrawer';
 import { resolveFilterPlaceholders } from './utils';
 import type { ObjectPivotDrillDownConfig, PivotTableSchema } from '@object-ui/types';
@@ -151,6 +151,10 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
   // (e.g. "web"), and use the field's display label (e.g. "Stage") in the
   // top-left header cell.
   const [fieldLabelMaps, setFieldLabelMaps] = useState<Record<string, Record<string, string>>>({});
+  // The same options' stored values, in the order the field declares them: the
+  // rows and columns are drawn in it. Not read off the label maps' keys, which
+  // JavaScript lists numbers first (objectstack#42846).
+  const [fieldOptionOrders, setFieldOptionOrders] = useState<Record<string, string[]>>({});
   const [fieldNameLabels, setFieldNameLabels] = useState<Record<string, string>>({});
   // The bound object's declared label with the name it was read for, so a
   // rebound pivot never shows the previous object's.
@@ -177,12 +181,14 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
         setBoundObject({ name: objectName, label: s?.label });
         if (!s?.fields) return;
         const maps: Record<string, Record<string, string>> = {};
+        const orders: Record<string, string[]> = {};
         const nameLabels: Record<string, string> = {};
         for (const [fieldName, fieldDef] of Object.entries<any>(s.fields)) {
           const rawLabel = fieldDef?.label ? String(fieldDef.label) : fieldName;
           nameLabels[fieldName] = fieldLabel(objectName, fieldName, rawLabel);
           const opts = fieldDef?.options;
           if (Array.isArray(opts) && opts.length > 0) {
+            orders[fieldName] = opts.filter((opt) => opt?.value !== undefined).map((opt) => String(opt.value));
             const m: Record<string, string> = {};
             for (const opt of opts) {
               if (opt && opt.value !== undefined && opt.label !== undefined) {
@@ -195,6 +201,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
           }
         }
         setFieldLabelMaps(maps);
+        setFieldOptionOrders(orders);
         setFieldNameLabels(nameLabels);
       })
       .catch(() => { /* silently fall back to raw values */ });
@@ -454,11 +461,13 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
           `finalSchema` is a `PivotTableSchema`, which declares no
           `objectName`; it survives the spread above only by accident and
           reading it there would be reading a key the type denies. */}
-      <PivotTable
+      <OrderedPivotTable
         schema={finalSchema}
         className={className}
         rowLabels={rowLabels}
         columnLabels={colLabels}
+        rowOrder={schema.rowField ? fieldOptionOrders[schema.rowField] : undefined}
+        columnOrder={schema.columnField ? fieldOptionOrders[schema.columnField] : undefined}
         rowFieldLabel={rowFieldLabel}
         sourceLabel={schema.objectName && declaredLabel
           ? objectLabel({ name: schema.objectName, label: declaredLabel })

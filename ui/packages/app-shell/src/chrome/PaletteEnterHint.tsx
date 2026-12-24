@@ -7,11 +7,13 @@
  */
 
 /**
- * The ⌘K palette's footer (objectstack#36286): what Enter does to the entry
+ * The ⌘K palette's footer: that the arrow keys select (objectstack#43809), and
+ * (objectstack#36286) what Enter does to the entry
  * the keyboard is on — open the record, create one, switch app, apply a
  * theme, add the current page to the favorites or take it off, add a view to
- * the list, edit the record, run a menu action (objectstack#39168), or open
- * the page the entry names.
+ * the list, run one of the actions the record page or the list's selection bar
+ * draws, named by its label (objectstack#43809), run a menu action (objectstack#39168), or open the page
+ * the entry names.
  *
  * The entry is named by its cmdk `value`, and every palette entry's value
  * starts with the word for its kind (`record …`, `create …`, `app …`); the
@@ -31,16 +33,16 @@ export type PaletteEnterAction =
   | 'addFavorite'
   | 'removeFavorite'
   | 'addView'
-  | 'editRecord'
+  | 'pageAction'
   | 'run'
   | 'open';
 
 /** The leading word of a current-page favorites row's value (`PaletteCurrentPage`). */
 export const FAVORITE_ADD_KIND = 'favorite-add';
 export const FAVORITE_REMOVE_KIND = 'favorite-remove';
-/** The leading word of the current-page 「Add view」 and 「Edit」 rows. */
+/** The leading word of the current-page 「Add view」 row, and of a row the page's own controls draw. */
 export const ADD_VIEW_KIND = 'view-add';
-export const EDIT_RECORD_KIND = 'record-edit';
+export const PAGE_ACTION_KIND = 'page-action';
 /** The leading word of a navigation `action` entry's row (`PaletteNavActions`, objectstack#39168): Enter runs it. */
 export const NAV_ACTION_KIND = 'nav-action';
 
@@ -53,7 +55,7 @@ const ACTION_BY_KIND: Record<string, PaletteEnterAction> = {
   [FAVORITE_ADD_KIND]: 'addFavorite',
   [FAVORITE_REMOVE_KIND]: 'removeFavorite',
   [ADD_VIEW_KIND]: 'addView',
-  [EDIT_RECORD_KIND]: 'editRecord',
+  [PAGE_ACTION_KIND]: 'pageAction',
   [NAV_ACTION_KIND]: 'run',
 };
 
@@ -64,7 +66,11 @@ export function paletteEnterAction(value: string | null | undefined): PaletteEnt
   return ACTION_BY_KIND[kind] ?? 'open';
 }
 
-export function PaletteEnterHint({ value }: { value: string | null | undefined }) {
+export function PaletteEnterHint({ value, actionLabel }: {
+  value: string | null | undefined;
+  /** The selected page action's own label. */
+  actionLabel?: string;
+}) {
   const { t } = useObjectTranslation();
   const action = paletteEnterAction(value);
   // One literal key per action, so every key this asks for is greppable.
@@ -83,11 +89,12 @@ export function PaletteEnterHint({ value }: { value: string | null | undefined }
         return t('common.addToFavorites', { defaultValue: 'Add to favorites' });
       case 'removeFavorite':
         return t('common.removeFromFavorites', { defaultValue: 'Remove from favorites' });
-      // The page controls' own words, as the row shows them.
+      // The page control's own words, as the row shows them.
       case 'addView':
         return t('view.switcher.addView', { defaultValue: 'Add view' });
-      case 'editRecord':
-        return t('detail.edit', { defaultValue: 'Edit' });
+      case 'pageAction':
+        if (actionLabel) return actionLabel;
+        return t('console.commandPalette.enterRun', { defaultValue: 'Run' });
       case 'run':
         return t('console.commandPalette.enterRun', { defaultValue: 'Run' });
       default:
@@ -98,12 +105,17 @@ export function PaletteEnterHint({ value }: { value: string | null | undefined }
     <div
       data-testid="palette-enter-hint"
       data-enter-action={action ?? undefined}
-      className="col-span-2 flex min-h-9 items-center justify-end gap-2 border-t px-3 py-1.5 text-xs text-muted-foreground"
+      className="col-span-2 flex min-h-9 items-center gap-2 border-t px-3 py-1.5 text-xs text-muted-foreground"
     >
+      {/* No arrow keys on a phone. */}
+      <span className="me-auto hidden shrink-0 items-center gap-2 sm:flex" data-testid="palette-move-hint">
+        <Kbd aria-hidden="true">↑↓</Kbd>
+        {t('console.commandPalette.moveHint', { defaultValue: 'Select' })}
+      </span>
       {action && (
         <>
-          <span>{label()}</span>
-          <Kbd aria-hidden="true">↵</Kbd>
+          <span className="ms-auto truncate">{label()}</span>
+          <Kbd aria-hidden="true" className="shrink-0">↵</Kbd>
         </>
       )}
     </div>

@@ -125,6 +125,25 @@ active object is already known and `params` can be omitted.
 }
 ```
 
+## Duplicate: the create form, filled from a record
+
+**Duplicate**, in a record page's **More** menu, opens the object's create form with that record's values in it. Nothing is stored until the person presses Create, so they can change the copy first; Cancel leaves nothing behind. A line at the top of the form names the source record and what is not copied.
+
+A copy is a new record, so the create form decides what may be carried:
+
+| Field on the source record | In the copy |
+|---|---|
+| any field the create form asks for, assignee and dates included | carried over |
+| `unique`, on the field or as a unique index over it alone | left empty |
+| governed by a `state_machine` validation | back to its default, or to the machine's one `initialStates` value |
+| `readonly`, formula, rollup, autonumber, system-stamped | left to the server |
+| `showOnCreate: false` or `hidden` | not carried: the form does not show it |
+| not readable or not writable on create for this person, password, secret, a masked value | not carried |
+
+Child records and attachments stay with the source record. A `readonlyWhen` lock does not hold a value back, because a create is not judged by it: a closed record copies with its content, in its first state.
+
+Duplicate shows where New does, to a person who may create records of the object. To take it away, set `enable: { clone: false }` on the object, which also turns off the [clone endpoint](/docs/api/data-api). That endpoint is a separate, immediate copy: it stores the new record in one call and carries unique and state fields as they are unless the caller overrides them.
+
 ## Anti-patterns
 
 - **Two full hand-authored field lists** (`contact_create_form` + `contact_edit_form`). Guaranteed drift; the create form silently misses new required fields.

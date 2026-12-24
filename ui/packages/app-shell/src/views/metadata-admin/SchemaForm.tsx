@@ -71,6 +71,7 @@ import {
 } from './widgets.js';
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
+import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
 import { describeIssuePath, issuePathHead, issuePathRest, splitRowIssues, useIssuePrefixRegister } from './issuePath.js';
@@ -624,7 +625,10 @@ function inferWidget(
   // 3. Infer from JSON Schema
   if (schema) {
     const type = schema.type;
-    
+
+    // Rows that declare no properties have no columns: they are edited as JSON.
+    if (isOpenRowList(schema)) return 'json';
+
     // Array of enum → multi-select of the allowed values (picker, not free
     // text). Checked before the generic string-array case because a Zod
     // `z.enum` serialises as `items: { type: 'string', enum: [...] }`.
@@ -2493,6 +2497,18 @@ function FieldRow({
  */
 const ENUM_UNSET_ITEM = '__schema_form_enum_unset__';
 
+/**
+ * Whether `path` is a view's user-filter control style, wherever the form nests
+ * the view. The one enum row whose unset trigger names its schema `default`:
+ * the list applies that default (`userFilterElement`, `@object-ui/plugin-list`).
+ * A `default` alone is no proof of that: an undeclared `user` `deleteBehavior`
+ * is not `set_null`, and a view `selection` without a `type` is not `none`
+ * (objectstack#43571).
+ */
+function isUserFilterStylePath(path: string | undefined): boolean {
+  return path === 'userFilters.element' || Boolean(path?.endsWith('.userFilters.element'));
+}
+
 /** The "— None —" item: `engine.form.none`, the word the metadata-admin pickers use. */
 function EnumUnsetItem({ locale }: { locale: SupportedLocale | string }) {
   return (
@@ -2780,6 +2796,11 @@ function FieldControl({
         </div>
       );
     }
+    if (isOpenRowList(schema)) {
+      return (
+        <OpenRowListEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} />
+      );
+    }
     return (
       <RawJsonEditor id={id} ariaLabelledBy={ariaLabelledBy} required={required} value={value} onChange={onChange} readOnly={readOnly} small />
     );
@@ -2833,7 +2854,11 @@ function FieldControl({
   }
   
   if (Array.isArray(enumValues) && enumValues.length > 0) {
-    // Fallback to schema.enum
+    // Fallback to schema.enum. The trigger of an unset key names the declared
+    // `default` only on the row where that default takes effect; it is shown,
+    // never written.
+    const defaultInEffect =
+      offerUnset && isUserFilterStylePath(idPath) && enumValues.includes(effective?.default) ? effective?.default : undefined;
     return (
       <Select
         value={value == null ? '' : String(value)}
@@ -2841,7 +2866,11 @@ function FieldControl({
         disabled={readOnly}
       >
         <SelectTrigger id={id} aria-labelledby={ariaLabelledBy} aria-required={ariaRequired}>
-          <SelectValue placeholder={t('engine.form.selectEllipsis', locale)} />
+          <SelectValue
+            placeholder={defaultInEffect == null
+              ? t('engine.form.selectEllipsis', locale)
+              : tFormat('engine.form.enumDefault', locale, { value: translateEnumOption(fieldName ?? '', String(defaultInEffect), locale) })}
+          />
         </SelectTrigger>
         <SelectContent>
           {offerUnset && <EnumUnsetItem locale={locale} />}

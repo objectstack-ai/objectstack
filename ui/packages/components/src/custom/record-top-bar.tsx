@@ -14,7 +14,8 @@
  * Two rows when the host hands the record row (`record`, objectstack#35853,
  * figure 40), the page and the drawer alike:
  *
- * 1. The navigation row, 40 px (`data-record-top-bar-nav`). Left: ✕ first
+ * 1. The navigation row (`data-record-top-bar-nav`), the console's page bar
+ *    height from 768 px up (`PAGE_BAR_HEIGHT`, objectstack#43758). Left: ✕ first
  *    (`close`, the leftmost control of the row on every two-row face), then
  *    what the host hands as `leading` (one level down in a pane 「← 路径」, or
  *    the object's name when the record came from no list), then ↑ ↓ and
@@ -26,8 +27,8 @@
  *    at the right the record's button group (`actionSlotRef`, hidden while
  *    empty) and the panel switches (`toggles`, the right column's ⊟).
  *
- * Without `record` it is the one-row bar it was (objectstack#35593), 44 px —
- * the phone's: left `leading`, right the counter 「3 / 21」 and ↓ ↑, the
+ * Without `record` it is the one-row bar it was (objectstack#35593), 44 px on a
+ * phone — the phone's: left `leading`, right the counter 「3 / 21」 and ↓ ↑, the
  * button group, the panel switches, the frame controls, then `close` last.
  *
  * Pure presentation: every control's handler, and whether it applies, belong to
@@ -39,6 +40,7 @@ import React from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import { cn } from '../lib/utils';
+import { PAGE_BAR_HEIGHT } from './page-bar-height';
 
 /**
  * English defaults for the bar's own strings. The probe key `common.close` is
@@ -139,9 +141,9 @@ RecordTopBarButton.displayName = 'RecordTopBarButton';
 
 /**
  * Whether a key event belongs to the element it was typed in rather than to
- * the bar's step shortcuts: a text field, an editable region, or a composite
- * widget that already moves with the arrow keys (a menu, a list box, a grid,
- * a tab strip).
+ * the record's shortcuts (its step keys, its action keys): a text field, an
+ * editable region, or a composite widget that already moves with the arrow
+ * keys (a menu, a list box, a grid, a tab strip).
  */
 function keyEventOwnedByTarget(target: EventTarget | null): boolean {
   if (!target || !(target instanceof Element)) return false;
@@ -203,6 +205,51 @@ export function useRecordStepKeys(
   }, [active, arrows]);
 }
 
+/** A single key of the record, and what it runs (objectstack#43809). */
+export interface RecordActionKey {
+  /** The letter, lower case. */
+  key: string;
+  run: () => void;
+}
+
+/** Is a dialog open that does not hold `root`? The key is that dialog's, wherever the focus is. */
+function dialogOpenOver(root: Element | null): boolean {
+  const dialogs = document.querySelectorAll('[role="dialog"], [role="alertdialog"]');
+  return Array.from(dialogs).some((dialog) => !root || !dialog.contains(root));
+}
+
+/**
+ * The record's action keys (objectstack#43809), on the document while
+ * `active`, under the guards of {@link useRecordStepKeys}: never with a
+ * modifier, never while the event belongs to its target. An action opens
+ * something, so three more hold: never while a dialog that does not hold the
+ * record (`rootRef`) is open, never on a key's repeat, never mid-composition.
+ *
+ * The host decides which record is on top, and passes `active` for that one.
+ */
+export function useRecordActionKeys(
+  active: boolean,
+  keys: readonly RecordActionKey[],
+  rootRef: React.RefObject<Element | null>,
+) {
+  const latest = React.useRef(keys);
+  latest.current = keys;
+  React.useEffect(() => {
+    if (!active || typeof document === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.isComposing) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const pressed = latest.current.find(({ key }) => key === e.key.toLowerCase());
+      if (!pressed || keyEventOwnedByTarget(e.target) || dialogOpenOver(rootRef.current)) return;
+      // Else the letter lands in the first field of what it opens.
+      e.preventDefault();
+      pressed.run();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [active, rootRef]);
+}
+
 /**
  * The record's top bar (objectstack#27524, Target 7). See the module doc for
  * the anatomy; `data-record-top-bar` marks it on every face.
@@ -249,7 +296,10 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
     return (
       <div className={cn('flex min-w-0 shrink-0 flex-col border-b', className)} data-record-top-bar="" data-record-top-bar-rows="2">
         <div
-          className="flex min-h-10 sm:h-10 sm:min-h-0 min-w-0 items-center justify-between gap-2 px-2 text-xs text-muted-foreground"
+          className={cn(
+            'flex min-h-10 sm:h-10 sm:min-h-0 min-w-0 items-center justify-between gap-2 px-2 text-xs text-muted-foreground',
+            PAGE_BAR_HEIGHT,
+          )}
           data-record-top-bar-nav=""
         >
           {close !== undefined && (
@@ -331,6 +381,7 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
     <div
       className={cn(
         'flex min-h-11 sm:h-11 sm:min-h-0 min-w-0 shrink-0 items-center justify-between gap-2 border-b px-2 text-xs text-muted-foreground',
+        PAGE_BAR_HEIGHT,
         className,
       )}
       data-record-top-bar=""

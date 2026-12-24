@@ -25,10 +25,13 @@
  *
  * W4 drives the same event's other half: the person's API keys of that
  * organization are revoked, so adding them back does not bring the keys back.
+ * W5 does the same for their calendar links and AI client connections.
  */
 
+import { createHash, randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
+import { MCPServerPlugin } from '@objectstack/mcp';
 import { bootShowcase } from './showcase-boot.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from '@objectstack/plugin-auth';
 
@@ -55,9 +58,13 @@ describe('#15784: a membership that ends takes the session\'s claim on that orga
   let adminToken: string;
   let orgId: string;
   let partnerOrgId: string;
+  let priorOidc: string | undefined;
 
   beforeAll(async () => {
-    stack = await bootShowcase();
+    // W5 connects an AI client: the OAuth server is opt-in, read at the boot.
+    priorOidc = process.env.OS_OIDC_PROVIDER_ENABLED;
+    process.env.OS_OIDC_PROVIDER_ENABLED = 'true';
+    stack = await bootShowcase({ extraPlugins: [new MCPServerPlugin()] });
     adminToken = await stack.signIn();
     ql = await stack.kernel.getServiceAsync<any>('objectql');
 
@@ -84,7 +91,11 @@ describe('#15784: a membership that ends takes the session\'s claim on that orga
     await ql.insert('sys_member', { user_id: adminUserId, organization_id: partnerOrgId, role: 'owner' }, { context: SYSTEM_CTX });
   }, 240_000);
 
-  afterAll(async () => { await stack?.stop?.(); });
+  afterAll(async () => {
+    await stack?.stop?.();
+    if (priorOidc === undefined) delete process.env.OS_OIDC_PROVIDER_ENABLED;
+    else process.env.OS_OIDC_PROVIDER_ENABLED = priorOidc;
+  });
 
   /**
    * A signed-up fixture: their user row, their reconciled membership (moved to
@@ -244,5 +255,128 @@ describe('#15784: a membership that ends takes the session\'s claim on that orga
 
     const again = await stack.signIn(`m15784.keyed-${door}@example.com`, 'Member!Pass123');
     expect((await answer((await mint(again)).key)).status, 'a new key works').toBe(200);
+  }, 180_000);
+
+  // ── W5: their calendar links and AI client connections end too ───────────
+
+  const REDIRECT_URI = 'http://127.0.0.1:33420/callback';
+  const SCOPE = 'openid profile email offline_access data:read';
+  interface Connection { clientId: string; accessToken: string; refreshToken: string }
+
+  const tokenEndpoint = async (form: Record<string, string>): Promise<{ status: number; body: any }> => {
+    const res = await stack.api('/auth/oauth2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form).toString(),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const mcpResource = async (): Promise<string> => (await stack.kernel.getServiceAsync<any>('auth')).getMcpResourceUrl();
+
+  /** Register an AI client (or take `clientId`), sign in, consent, and exchange the code: what the client does on connect. */
+  const connect = async (email: string, clientId?: string): Promise<Connection & { asked: boolean }> => {
+    const json = (body: unknown, headers: Record<string, string> = {}) => ({
+      method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+    });
+    let id = clientId;
+    if (!id) {
+      const reg = await stack.api('/auth/oauth2/register', json({
+        client_name: 'membership pin', redirect_uris: [REDIRECT_URI], grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'], token_endpoint_auth_method: 'none', application_type: 'native', scope: SCOPE,
+      }));
+      expect(reg.status, await reg.clone().text()).toBe(201);
+      id = String(((await reg.json()) as any).client_id);
+    }
+    const signIn = await stack.api('/auth/sign-in/email', json({ email, password: 'Member!Pass123' }));
+    expect(signIn.status, await signIn.clone().text()).toBe(200);
+    const cookie = signIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    const verifier = randomBytes(32).toString('base64url');
+    const query = new URLSearchParams({
+      client_id: id, redirect_uri: REDIRECT_URI, response_type: 'code', scope: SCOPE, state: 'st', resource: await mcpResource(),
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    });
+    const authorize = await stack.api(`/auth/oauth2/authorize?${query}`, { headers: { cookie }, redirect: 'manual' });
+    const location = authorize.headers.get('location') ?? '';
+    let code = new URL(location, 'http://localhost:3000').searchParams.get('code');
+    const asked = code === null;
+    if (asked) {
+      const consent = await stack.api('/auth/oauth2/consent', json(
+        { accept: true, oauth_query: location.slice(location.indexOf('?')) }, { cookie, origin: 'http://localhost:3000' },
+      ));
+      const answer: any = await consent.json();
+      code = new URL(answer.redirect_uri ?? answer.url).searchParams.get('code');
+    }
+    const token = await tokenEndpoint({
+      grant_type: 'authorization_code', code: code!, redirect_uri: REDIRECT_URI, client_id: id, code_verifier: verifier,
+      resource: await mcpResource(),
+    });
+    expect(token.status, JSON.stringify(token.body)).toBe(200);
+    return { clientId: id, accessToken: token.body.access_token, refreshToken: token.body.refresh_token, asked };
+  };
+
+  /** One MCP tool call with the client's access token: the HTTP status, and whether a task came back. */
+  const askTasks = async (accessToken: string): Promise<{ status: number; served: boolean }> => {
+    const res = await stack.api('/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'query_records', arguments: { objectName: 'showcase_task', limit: 1 } },
+      }),
+    });
+    return { status: res.status, served: (await res.text()).includes('\\"created_at\\"') };
+  };
+  const SERVED = { status: 200, served: true };
+  const REFUSED = { status: 401, served: false };
+
+  it.each(['remove-member', 'leave'])('%s ends the calendar link and the AI client connection; added back, the old ones stay refused and new ones work', async (door) => {
+    const email = `m15784.linked-${door}@example.com`;
+    const linked = await fixture(`linked-${door}`, orgId);
+    const makeLink = async (token: string): Promise<string> => {
+      const res = await stack.apiAs(token, 'POST', '/calendar-feeds', { object: 'showcase_task', view: 'calendar' });
+      expect(res.status, await res.clone().text()).toBe(201);
+      const url = ((await res.json()) as { data: { url: string } }).data.url;
+      return url.slice(url.indexOf('/calendar-feeds/'));
+    };
+    const feed = async (path: string): Promise<{ status: number; events: boolean }> => {
+      const res = await stack.api(path);
+      return { status: res.status, events: (await res.text()).includes('BEGIN:VEVENT') };
+    };
+    const renew = async (c: Connection) => {
+      const { status, body } = await tokenEndpoint({
+        grant_type: 'refresh_token', refresh_token: c.refreshToken, client_id: c.clientId, resource: await mcpResource(),
+      });
+      return { status, error: body?.error };
+    };
+
+    const oldLink = await makeLink(linked.token);
+    const old = await connect(email);
+    expect(await feed(oldLink)).toEqual({ status: 200, events: true });
+    expect(await askTasks(old.accessToken)).toEqual(SERVED);
+
+    const res = door === 'leave'
+      ? await stack.apiAs(linked.token, 'POST', '/auth/organization/leave', { organizationId: orgId })
+      : await removeMember(linked.memberId, orgId);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await feed(oldLink)).toEqual({ status: 404, events: false });
+    // The access token already in the client's hands has most of its hour left: it is refused on its next call.
+    expect(await askTasks(old.accessToken)).toEqual(REFUSED);
+
+    const added = await stack.apiAs(adminToken, 'POST', '/auth/organization/add-member', {
+      userId: linked.userId, organizationId: orgId, role: 'member',
+    });
+    expect(added.status, await added.clone().text()).toBe(200);
+    expect(await feed(oldLink), 'a return revives no link').toEqual({ status: 404, events: false });
+    expect(await askTasks(old.accessToken), 'nor the access token issued before the removal').toEqual(REFUSED);
+    expect(await renew(old), 'nor the refresh token').toEqual({ status: 400, error: 'invalid_grant' });
+
+    const again = await stack.signIn(email, 'Member!Pass123');
+    expect(await feed(await makeLink(again)), 'a new link works').toEqual({ status: 200, events: true });
+    // The MCP door compares a token with its consent in whole seconds, so the new consent must fall in a later one.
+    const issuedAt = JSON.parse(Buffer.from(old.accessToken.split('.')[1]!, 'base64url').toString()).iat as number;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, (issuedAt + 1) * 1000 - Date.now())));
+    const fresh = await connect(email, old.clientId);
+    expect(fresh.asked, 'the client asks for consent again').toBe(true);
+    expect(await askTasks(fresh.accessToken), 'a new connection works').toEqual(SERVED);
+    expect(await askTasks(old.accessToken), 'the same client connected again does not revive the old token').toEqual(REFUSED);
   }, 180_000);
 });

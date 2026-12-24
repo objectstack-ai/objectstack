@@ -126,14 +126,12 @@ describe('#5301 — stage 1 (package ABSENT): D5 fail-fast unless the operator o
     await expect(init({ posture: 'isolated' })).rejects.toThrow(/ADR-0093 D5/);
   });
 
-  it('`group` is walled too — it refuses on the same terms as `isolated`', async () => {
-    // `group` has no legacy-boolean spelling at all, so it is the posture most
-    // likely to reach here by the documented configuration alone.
-    await expect(init({ posture: 'group' })).rejects.toThrow(/ADR-0093 D5/);
-  });
-
   it('the legacy boolean requests the wall too, and is refused the same way', async () => {
     await expect(init({ legacy: 'true' })).rejects.toThrow(/ADR-0093 D5/);
+  });
+
+  it.each([undefined, '1'])('`group` is refused, with OS_ALLOW_DEGRADED_TENANCY=%s', async (degraded) => {
+    await expect(init({ posture: 'group', degraded })).rejects.toThrow(/OS_TENANCY_POSTURE=isolated/);
   });
 
   it('the refusal names the requested posture and every way out', async () => {

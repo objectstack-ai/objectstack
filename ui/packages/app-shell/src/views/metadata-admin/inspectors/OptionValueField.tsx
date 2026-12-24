@@ -15,7 +15,7 @@
  */
 
 import * as React from 'react';
-import { AlertTriangle, ChevronDown } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ChevronDown } from 'lucide-react';
 import {
   Button,
   DropdownMenu,
@@ -184,17 +184,20 @@ export function OptionValuesSelect({ values, options, onChange, disabled, ariaLa
  * to the value when it is an option's label. Advisory, never a hold on the
  * save: rows written before an option change are something an author may mean.
  */
-export function OptionLiteralNotice({ verdict, message, onUseValue, disabled, testId }: {
+export function OptionLiteralNotice({ verdict, message, onUseValue, disabled, refused, testId }: {
   verdict: NonNullable<OptionLiteralVerdict>;
   message: string;
   onUseValue: (value: string) => void;
   disabled?: boolean;
+  /** The publish refuses this same literal, so it reads as a refusal, not as advice. */
+  refused?: boolean;
   testId?: string;
 }) {
   const locale = useMetadataLocale();
+  const Icon = refused ? AlertCircle : AlertTriangle;
   return (
-    <div className="flex items-start gap-1.5 text-2xs text-warning" role="status" data-testid={testId}>
-      <AlertTriangle className="mt-[1px] h-3 w-3 shrink-0" />
+    <div className={cn('flex items-start gap-1.5 text-2xs', refused ? 'text-destructive' : 'text-warning')} role="status" data-testid={testId}>
+      <Icon className="mt-[1px] h-3 w-3 shrink-0" />
       <span className="min-w-0 flex-1">{message}</span>
       {verdict.kind === 'label' && !disabled && (
         <button type="button" className="shrink-0 underline underline-offset-2 hover:no-underline" onClick={() => onUseValue(verdict.value)}>

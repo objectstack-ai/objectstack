@@ -63,6 +63,12 @@ name: project_status_flow
   merged additively into `showcase_account` at registration (the mechanism a
   package uses to extend an object it doesn't own). Open an Account form:
   Loyalty Tier / LinkedIn URL / CSAT Score come from the overlay.
+- `src/data/extensions/user.extension.ts` and `organization.extension.ts` add
+  one field each to the platform's **Users** and **Organizations**. Open Data
+  Model → Employees and a person's record: **Employee Number** is under Other in
+  the Details tab. Open the organization in Setup: **Cost Center** is under
+  Finance. Who may edit the number is on the
+  [Security tour](./showcase_tour_security.md).
 - `src/data/analytics/showcase.cube.ts` — the `showcase_delivery` **cube**,
   served by the analytics service at `/api/v1/analytics/*`.
 

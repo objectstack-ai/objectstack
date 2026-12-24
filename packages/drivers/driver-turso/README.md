@@ -119,6 +119,11 @@ await driver.connect();
 const users = await driver.find('users', { where: { active: true } });
 ```
 
+`create()`, `update()` and `upsert()` send the write and the read of the stored
+row as one libSQL `write` batch: one round trip and one transaction. A `client`
+you pass in therefore has to serve `batch()` as well as `execute()`, which every
+`@libsql/client` client does.
+
 #### What remote mode refuses
 
 Each call below is refused in remote mode with `code: 'NOT_IMPLEMENTED'` and
@@ -397,6 +402,14 @@ interface TursoDriverConfig {
    * 2^53: on the default, a read that meets one fails.
    */
   client?: Client;
+
+  /**
+   * Who owns the tables. On 'external' or 'validate-only' the driver runs no
+   * schema change in any mode, and refuses a call that asks for one
+   * (EXTERNAL_SCHEMA_MODE_VIOLATION / 403).
+   * Default: 'managed'
+   */
+  schemaMode?: 'managed' | 'external' | 'validate-only';
 }
 ```
 

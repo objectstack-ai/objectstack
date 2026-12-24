@@ -14,8 +14,9 @@
  * (objectstack#41776). The record's activity feed and the field history fill
  * the translated `detail.agentActor` / `detail.agentRun` templates from them;
  * the history list showed only the subject the agent ran as. It now reads the
- * same line, by the same helper and the same templates. A person's write and
- * an MCP client's write (`performed_by` with no agent mark) read as before.
+ * same line, by the same helper and the same templates. A person's write reads
+ * as before. A connected application's write (an MCP client's) has a line of its
+ * own, pinned in `connectedAppActor-42850.test.tsx`.
  */
 
 import * as React from 'react';
@@ -78,7 +79,7 @@ describe('record:history — an AI employee\'s write names the agent and the run
     expect(await screen.findByText('AI 员工 工单摘要员（以 Dev Admin 身份）')).toBeTruthy();
   });
 
-  it('CONTROL: a person\'s own write and an MCP client\'s write read as the person', async () => {
+  it('CONTROL: a person\'s own write, and a row that names a client and nobody it acted for, read as the person', async () => {
     mountIn('zh', [
       agentRow('h-1', {}),
       agentRow('h-2', { performed_by: 'oauth_client_1' }),

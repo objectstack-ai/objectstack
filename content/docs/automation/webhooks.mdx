@@ -238,6 +238,41 @@ row, or move the values into their encrypted columns yourself. Never type a toke
 ages it out.
 </Callout>
 
+### A webhook needs a trigger event
+
+An active webhook with no `triggers`, or with an empty list, never fires: the
+dispatcher drops it and there is no other way to fire it. `os validate` and
+`os build` refuse one in a package's source, and the metadata doors refuse it
+too, with the `webhook/without-triggers` finding. Name at least one event, or
+switch the webhook off with `isActive: false`.
+
+- A live save, the publish of one item and a rollback answer
+  `422 INVALID_METADATA`. So does an unmanaged package install, which is rolled
+  back whole.
+- A package publish names the webhook in `failed[]` and publishes nothing.
+- A move into a package answers `outcome: 'refused'`, names the webhook in
+  `refused[]` and moves nothing.
+
+What is not refused:
+
+- A **draft** of one still saves. The read of the draft itself lists the
+  finding in `_diagnostics.errors`, because publishing it is refused. A list
+  with drafts previewed does not ask the publish and shows it as a warning.
+- A webhook that was **already live** without a trigger is still read, edited,
+  repaired, switched off and deleted. Saving or publishing over it without a
+  trigger succeeds, with the finding as an advisory on the answer. Its published
+  read says `_diagnostics.valid: false`, and the Diagnostics page lists it. A
+  managed package's own webhook is changed in the package, as before.
+- A **package duplicate** copies it, because every webhook of a copy arrives
+  switched off. Saving that copy with `isActive: true` and no trigger is
+  refused. The activation switch does not ask for a trigger: a webhook switched
+  on there without one reads as on and still never fires.
+- A **managed** install of a package that ships one is not refused, and neither
+  is a restart. The webhook is listed and does not fire.
+
+A `sys_webhook` row created in Setup is a record, not metadata, and is not
+judged by this rule.
+
 ### Objects a webhook cannot subscribe to
 
 A delivery never triggers another delivery. Record events on two objects are

@@ -410,39 +410,68 @@ const EXPIRY_FRAME: Record<Locale, [string, string]> = {
 };
 
 /**
- * The instant as the `datetime:long` formatter must render it: the long date
- * and time in that locale and zone, computed HERE with the running Node's own
+ * The instant as the `datetime:medium` formatter must render it: the date and
+ * time in that locale and zone, computed HERE with the running Node's own
  * `Intl`, never copied from a render. The wording inside it is ICU locale
- * data and moves between releases (es-ES reads `2031, 5:06:07` on ICU 77 and
- * `2031 a las 5:06:07` on ICU 78), so a literal would pin the ICU build, not
- * the template. What does not move is pinned beside it: the year and the
- * zone's name are in it, because a date with no zone is the ambiguity the
- * long style exists to remove.
+ * data and moves between releases, so a literal would pin the ICU build, not
+ * the template. What does not move is pinned beside it: the year and the hour
+ * are in it, and no time zone's code is.
  */
-function longInstant(locale: Locale, timeZone: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'long', timeZone }).format(
+function mediumInstant(locale: Locale, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium', timeZone }).format(
     new Date(INVITATION_FACTS.expiresAt),
   );
 }
 
-describe('#25802 — the invitation states its expiry in the mail locale', () => {
-  it.each(SUPPORTED_LOCALES)('%s: both faces carry the expiry sentence, in the send timezone', async (locale) => {
-    const { html, text } = await renderInvitationFaces(locale, INVITATION_FACTS, 'UTC');
-    const instant = longInstant(locale, 'UTC');
-    expect(instant).toContain('2031');
-    expect(instant).toContain('UTC');
-    const [before, after] = EXPIRY_FRAME[locale];
-    expect(text, `${locale} text body`).toContain(`${before}${instant}${after}`);
-    // The HTML face escapes the hole; no locale's long date carries a character it escapes.
-    expect(html, `${locale} HTML body`).toContain(`${before}${instant}${after}`);
+/** What stands between the two halves of the expiry sentence: the date the reader is shown. */
+function printedExpiry(face: string, locale: Locale): string {
+  const [before, after] = EXPIRY_FRAME[locale];
+  const start = face.indexOf(before);
+  expect(start, `${locale}: no expiry sentence`).toBeGreaterThanOrEqual(0);
+  const rest = face.slice(start + before.length);
+  const line = rest.split(/[\n<]/, 1)[0]!;
+  expect(line.endsWith(after), `${locale}: the expiry sentence does not end as written: ${line}`).toBe(true);
+  return line.slice(0, line.length - after.length);
+}
+
+/**
+ * A time zone's code as `Intl` prints it (`UTC`, `GMT-8`, `PST`), by shape: a
+ * run of two or more capitals that is not the `AM` / `PM` of a clock.
+ */
+const ZONE_CODE = /\b(?!AM\b|PM\b)[A-Z]{2,}/;
+
+/** `[zone, the hour INVITATION_FACTS.expiresAt has there]`; Los Angeles is still on the day before. */
+const HOUR_BY_ZONE: Array<[string, RegExp]> = [
+  ['UTC', /\b0?5:06:07/],
+  ['Asia/Shanghai', /\b(?:13|1):06:07/],
+  ['America/Los_Angeles', /\b(?:21|9):06:07/],
+];
+
+describe('#25802 / #44123 — the invitation states its expiry in the mail locale, as a person writes it', () => {
+  it('the zone-code check catches what the long style prints', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const [timeZone] of HOUR_BY_ZONE) {
+        const long = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'long', timeZone });
+        expect(long.format(new Date(INVITATION_FACTS.expiresAt)), `${locale} ${timeZone}`).toMatch(ZONE_CODE);
+      }
+    }
   });
 
-  it('the reference timezone the send names moves the wall-clock, and the zone is named', async () => {
-    const { text } = await renderInvitationFaces('zh-CN', INVITATION_FACTS, 'Asia/Shanghai');
-    const shanghai = longInstant('zh-CN', 'Asia/Shanghai');
-    expect(shanghai).not.toBe(longInstant('zh-CN', 'UTC'));
-    expect(shanghai).toContain('13:06:07');
-    expect(text).toContain(`此邀请将于 ${shanghai} 过期。`);
+  it.each(SUPPORTED_LOCALES)('%s: both faces print the day and the hour of the send timezone, and no zone code', async (locale) => {
+    const printed = new Set<string>();
+    for (const [timeZone, hour] of HOUR_BY_ZONE) {
+      const { html, text } = await renderInvitationFaces(locale, INVITATION_FACTS, timeZone);
+      const expiry = printedExpiry(text, locale);
+      expect(expiry, `${locale} ${timeZone} text body`).toBe(mediumInstant(locale, timeZone));
+      // The HTML face escapes the hole; no locale's date carries a character it escapes.
+      expect(printedExpiry(html, locale), `${locale} ${timeZone} HTML body`).toBe(expiry);
+      expect(expiry).toContain('2031');
+      expect(expiry).toMatch(hour);
+      expect(expiry).not.toMatch(ZONE_CODE);
+      printed.add(expiry);
+    }
+    // One instant, three zones, three different lines: the zone decides the hour.
+    expect(printed.size).toBe(HOUR_BY_ZONE.length);
   });
 
   it.each(SUPPORTED_LOCALES)('%s: a send without expiresAt is refused (MISSING_VARIABLES), never sent with a dangling sentence', async (locale) => {

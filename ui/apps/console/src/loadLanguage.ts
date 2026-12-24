@@ -27,7 +27,9 @@
  * tag before it resolves (`resolveLocaleAmong(lang, codes) ?? lang`;
  * `negotiatedTranslationLocale` in `@objectstack/rest`): a `zh-Hans` or `zh`
  * console on a stack holding `zh-CN` is the `zh-CN` request. Unless that
- * negotiated language is the authored one (the server walks no chain then),
+ * negotiated language is the authored one (the server walks no chain then; for
+ * the same language in another script or region it leaves the other languages
+ * out of it, objectstack#43803),
  * it lays the chain beside the app namespace (`withDeclaredFlowsFallback`,
  * `@object-ui/i18n`), where the flow-label readers find it, so a flow label
  * `lang` does not carry reads the fallback locale's text, as the server's own
@@ -42,6 +44,7 @@
  * group. A page that names no flow never asks for them.
  */
 import {
+  flowsLocaleChain,
   isSpecTranslationData,
   setDeclaredFlowsFetcher,
   transformSpecTranslations,
@@ -71,6 +74,8 @@ async function fetchTranslations(lang: string): Promise<Record<string, unknown> 
 
 interface DeclaredChain {
   fallbackChain: string[];
+  /** The flows that read the chain; absent when the server did not say (objectstack#43800). */
+  fallbackFlows?: string[];
   sourceLocale?: string;
   /** `locales[].code`: what the server negotiates a request's tag against. */
   codes: string[];
@@ -90,18 +95,22 @@ async function fetchDeclaredChain(): Promise<DeclaredChain | null> {
     const json = answer.body as { data?: unknown } | null;
     const body = (json?.data && typeof json.data === 'object' ? json.data : json) as {
       fallbackChain?: unknown;
+      fallbackFlows?: unknown;
       sourceLocale?: unknown;
       locales?: unknown;
     } | null;
     const chain: unknown[] = Array.isArray(body?.fallbackChain) ? body.fallbackChain : [];
     const fallbackChain = chain.filter((code): code is string => typeof code === 'string' && code.length > 0);
     if (fallbackChain.length === 0) return null;
+    const fallbackFlows = Array.isArray(body?.fallbackFlows)
+      ? body.fallbackFlows.filter((name): name is string => typeof name === 'string')
+      : undefined;
     const sourceLocale = typeof body?.sourceLocale === 'string' && body.sourceLocale ? body.sourceLocale : undefined;
     const descriptors: unknown[] = Array.isArray(body?.locales) ? body.locales : [];
     const codes = descriptors
       .map((d) => (d && typeof d === 'object' ? (d as { code?: unknown }).code : undefined))
       .filter((code): code is string => typeof code === 'string' && code.length > 0);
-    return { fallbackChain, sourceLocale, codes };
+    return { fallbackChain, fallbackFlows, sourceLocale, codes };
   } catch {
     return null;
   }
@@ -135,12 +144,16 @@ function declaredFlowsFallback(lang: string, declared: DeclaredChain | null): De
   if (!declared) return undefined;
   const locale = resolveLocaleAmong(lang, declared.codes) ?? lang;
   if (declared.sourceLocale && sameTag(locale, declared.sourceLocale)) return undefined;
-  const deferred = declared.fallbackChain.filter((code) => !sameTag(code, locale));
+  // Only the locales the readers walk: a `zh-TW` console on a `zh-CN`-authored
+  // stack reads the authored text before `en`, so it never fetches `en` (#43803).
+  const walked = flowsLocaleChain({ locale, fallbackChain: declared.fallbackChain, defaultLocale: declared.sourceLocale });
+  const deferred = walked.filter((code) => !sameTag(code, locale));
   if (deferred.length > 0) setDeclaredFlowsFetcher(fetchFallbackFlows);
   return {
     locale,
     fallbackChain: declared.fallbackChain,
     ...(declared.sourceLocale ? { defaultLocale: declared.sourceLocale } : {}),
+    ...(declared.fallbackFlows ? { flowNames: declared.fallbackFlows } : {}),
     bundles: {},
     ...(deferred.length > 0 ? { deferred } : {}),
   };

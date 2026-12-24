@@ -37,7 +37,7 @@ import {
   type JoinedOrganization,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
-import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { passwordPolicyRefusalMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
 import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
@@ -260,7 +260,8 @@ function AcceptInvitationPageBody() {
     };
   }, [invitationId, invitation, notRecipient, getInvitationPreview]);
 
-  // Fetch invitation details
+  // Fetch invitation details. After a provider return this waits for the
+  // redemption above, and runs when that did not settle the page (objectstack#43301).
   useEffect(() => {
     if (!invitationId || !isAuthenticated || providerReturn) return;
     let cancelled = false;
@@ -292,7 +293,7 @@ function AcceptInvitationPageBody() {
     return () => {
       cancelled = true;
     };
-  }, [invitationId, isAuthenticated, getInvitation, t]);
+  }, [invitationId, isAuthenticated, providerReturn, getInvitation, t]);
 
   // The verification-mail screen for this account's address, whose link
   // brings the person back to this page to answer the invitation.
@@ -764,7 +765,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       setFailure(
         code === 'INVALID_TOKEN'
           ? invalidMessage
-          : lengthRefusal ?? refusalSentence(err, defaultPasswordChoiceMessages(t)) ?? resolveOrgErrorMessage(err, t, {
+          : lengthRefusal ?? refusalSentence(err, passwordPolicyRefusalMessages(t)) ?? resolveOrgErrorMessage(err, t, {
               key: 'organization.accept.acceptFailed',
               defaultValue: 'Failed to accept invitation',
             }),

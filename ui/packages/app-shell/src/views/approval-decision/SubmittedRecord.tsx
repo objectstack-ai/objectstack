@@ -932,7 +932,7 @@ function ChildRowSheet({ openRow, onClose }: { openRow: OpenChildRow | null; onC
         data-object={openRow?.objectName}
         data-record-id={openRow?.recordId}
       >
-        <SheetHeader className="border-b px-4 py-3 pr-12 text-left">
+        <SheetHeader className="border-b px-4 py-3 pe-12 text-start">
           <SheetTitle id={headingId} className="break-words text-base">{title}</SheetTitle>
           <SheetDescription className="text-xs">
             {objectName}
