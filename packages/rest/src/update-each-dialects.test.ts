@@ -410,6 +410,25 @@ for (const cell of CELLS) {
         expect(sent.filter((name) => name === 'find')).toHaveLength(joinedReads);
       });
 
+      it.each([['read together', true], ['one by one', false]] as const)('entries that share one `data` object each keep their own values: %s', async (_way, lockRows) => {
+        Object.defineProperty(driver, 'supports', { configurable: true, value: { ...driver.supports, lockRows } });
+        try {
+          hook = (phase, id, ctx) => {
+            if (phase !== 'before') return;
+            ctx.input.data.name ??= `Lot of ${id}`;
+            ctx.input.data.extra.of.push(id);
+          };
+          const data = { price: 5, extra: { of: [] as string[] } };
+          expect(await together(['l1', 'l2', 'l3'].map((id) => ({ where: { id }, data })), system)).toEqual({ changed: 3, unchanged: [] });
+          const stored = (await all(LOT)) as Array<Record<string, unknown>>;
+          expect(stored.slice(0, 3).map((r) => [r.name, r.extra])).toEqual(['l1', 'l2', 'l3'].map((id) => [`Lot of ${id}`, { of: [id] }]));
+          expect(data).toEqual({ price: 5, extra: { of: [] } });
+          expect(sent.filter((name) => name === 'bulkUpdate')).toHaveLength(lockRows ? 1 : 0);
+        } finally {
+          delete (driver as { supports?: unknown }).supports;
+        }
+      });
+
       it('writes of other callers in the meantime do not split the list', async () => {
         let go = () => {};
         const other = new Promise<void>((resolve) => { go = resolve; })

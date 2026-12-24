@@ -44,6 +44,11 @@
  * or, where its own condition holds before and after that write, it is written,
  * and its hooks were handed the earlier row.
  *
+ * ## Entries that share one `data` object
+ *
+ * Each keeps its own values: an entry runs on its own copy ({@link ownData}).
+ * The caller's object stays as it was.
+ *
  * ## A hook that writes a row of the list
  *
  * Its write happens while rows that were read together are still held, so what
@@ -77,6 +82,7 @@ import { UpdateFacet, type UpdateHost } from './engine-update.js';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
 import type { ObjectQL } from './engine.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
+import { copyValue } from './hook-stored-row.js';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { writesInTransaction } from './write-epoch.js';
 
@@ -154,6 +160,11 @@ function predicateOf(where: EngineUpdateEachEntry['where']): Record<string, unkn
   return Object.keys(where).length > 1 ? where : { id: { $in: [where.id] } };
 }
 
+/** An entry's own copy of its `data`: entries that share one object each keep their own values. */
+function ownData(entry: EngineUpdateEachEntry): Row {
+  return copyValue(entry.data, new Map()) as Row;
+}
+
 /** Judge the call before anything runs. */
 function judgeEntries(object: string, entries: unknown): asserts entries is EngineUpdateEachEntry[] {
   if (!Array.isArray(entries)) refuseCall(object, 'takes a list of `{ where, data }` entries.');
@@ -221,7 +232,7 @@ async function runOneByOne(
   // left as it is: `update` refuses a conditional write on it in its own words,
   // and a stand-in that has the member would take it past that refusal.
   const writes = typeof host.getDriver(object).updateMany === 'function';
-  for (const [i, { where, data }] of entries.entries()) {
+  for (const [i, entry] of entries.entries()) {
     let wrote = false;
     // The answer of `update` is what an after hook may have made of it, so the
     // count is read where the driver gives it.
@@ -233,7 +244,7 @@ async function runOneByOne(
       },
     }));
     try {
-      await UpdateFacet.update.call(counting, object, data, { where: predicateOf(where), multi: true, context } as never);
+      await UpdateFacet.update.call(counting, object, ownData(entry), { where: predicateOf(entry.where), multi: true, context } as never);
     } catch (error) {
       keepStaleSummary(error, stale);
     }
@@ -344,7 +355,7 @@ class Part {
     const host = this.entryHost(run);
     await this.go(run, () => {
       run.settled = UpdateFacet.update
-        .call(host, this.object, entry.data, { where: predicateOf(entry.where), multi: true, context: this.context } as never)
+        .call(host, this.object, ownData(entry), { where: predicateOf(entry.where), multi: true, context: this.context } as never)
         .then(() => {}, (error: unknown) => { run.failure = { error }; });
     });
   }
