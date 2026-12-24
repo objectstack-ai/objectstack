@@ -17,8 +17,10 @@
  * object that declares `owner_id` by hand does not.
  *
  * Three kinds of object are outside the rule:
- *   - platform objects ({@link isPlatformObjectSchema}): each carries its own
- *     row scope or read gate;
+ *   - platform objects ({@link isPlatformObjectSchema}: a `sys_` name, or
+ *     `isSystem: true`). The rule is about business objects. What an external
+ *     member reads of a platform object is what that object and the permission
+ *     sets that grant it say; nothing here vouches for a narrower scope on it;
  *   - a `controlled_by_parent` detail, whose rows follow its master, which the
  *     rule does cover;
  *   - an object the deployment lists in `bypassObjects`, which record sharing

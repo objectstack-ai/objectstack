@@ -16,10 +16,11 @@ export const entry: SemanticMigration = {
     + 'stack that `os validate`, `os build` or `os lint` reads, or saved live or published at runtime (Studio, `PUT '
     + '/api/v1/meta/object/NAME`, a package publish, the MCP authoring door).',
   replacement:
-    "Choose by who should read the records. sharingModel: 'public_read' or 'public_read_write' opens them to every "
-    + "member who holds read on the object, and fits a catalogue and a synced object. ownership: 'user' gives each "
-    + "record an owner and keeps the object private to them; a managed object declares an owner_id field of its own (a "
-    + "lookup to sys_user) instead. 'controlled_by_parent' fits a detail whose access follows its master. The doors "
+    "Choose by who should read the records. sharingModel: 'public_read' opens them to every member who holds "
+    + "read on the object, and fits a catalogue and a synced object; 'public_read_write' also opens editing to every "
+    + "member who holds edit. ownership: 'user' gives each new record an owner and keeps the object private to them; the "
+    + "records already stored get none by it, so assign their owner_id. A managed object declares an owner_id field of "
+    + "its own (a lookup to sys_user) instead. 'controlled_by_parent' fits a detail whose access follows its master. The doors "
     + 'answer the rule id `security-private-no-readable-owner`; at runtime it arrives as `422 INVALID_METADATA`. An '
     + "installed package that ships such an object takes the change in the package's own source.",
   reason:
