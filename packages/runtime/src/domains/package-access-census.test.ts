@@ -83,6 +83,29 @@ describe('[ADR-0168 R8] the package access census door', () => {
         expect(await rig.rows()).toEqual(before);
     }, 120_000);
 
+    it('a cell on a field another layer carries is listed in force; one on a field the pair itself adds goes with the field and is counted beside the rest', async () => {
+        const rig = await bootAdjustmentRig();
+        rig.engine.registerApp({
+            id: 'com.example.scoring', name: 'scoring', version: '1.0.0', type: 'app', namespace: 'scoring',
+            objectExtensions: [{ extend: 'crm_account', fields: { score: { type: 'text', label: 'Score' } } }],
+        } as any);
+        await rig.protocol.saveMetaItem({
+            type: 'object_extension', name: 'crm_account', packageId: CRM_PAIR,
+            item: { extend: 'crm_account', fields: { region__c: { type: 'text', label: 'Region' } } },
+        });
+        const closed = { readable: false, editable: false };
+        const fields = { 'crm_account.name': closed, 'crm_account.score': closed, 'crm_account.region__c': closed };
+        const set = await rig.put(SALES_USER, { permissionSet: { ...salesUserAsShipped(), fields } }, ADMIN(), { package: CRM });
+        expect(set.response?.status, JSON.stringify(set.response?.body)).toBe(200);
+
+        const res = await rig.dispatcher.handleSecurity('/package-access-census', 'GET', undefined, { package: CRM_PAIR }, ADMIN());
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        const data = res.response?.body?.data;
+        expect(brief(data.adjustments).sort()).toEqual(['name', 'score'].flatMap((field) => ['editable', 'readable']
+            .map((cell) => `tightening permission_extension ${SALES_USER} fields.crm_account.${field}.${cell}`)));
+        expect(data.counts).toEqual({ tightenings: 4, widenings: 0, otherAdjustments: 2, customFields: 1 });
+    }, 120_000);
+
     it('S30: Showcase and its pair list every place outside them that names a Showcase set, by position label', async () => {
         const rig = await boot();
         for (const pkg of [SHOWCASE, SHOWCASE_PAIR]) {

@@ -155,6 +155,10 @@ export {
   compareSortValues,
   type SortValue,
   type SortValueOptions,
+  type OptionRanks,
+  compareByOptionOrder,
+  optionRanksOf,
+  singleChoiceOptions,
 } from './utils/sort-values.js';
 // Named, not `export *`: the module's `reset*` helper is test-only and stays off
 // the public barrel (objectui#13453); in-repo tests import it from the module.

@@ -157,8 +157,8 @@ describe('organizationCustomizationManifestRefusal, export shape: a real export 
 });
 
 describe('organizationCustomizationTypeRefusalMessage: the type gate (merge question 18)', () => {
-    it('positions and permission sets are admitted', () => {
-        for (const type of ['position', 'permission']) {
+    it('positions, permission sets and views are admitted', () => {
+        for (const type of ['position', 'permission', 'view']) {
             for (const verb of ['save', 'publish', 'install', 'rollback'] as const) {
                 expect(organizationCustomizationTypeRefusalMessage(type, 'x', verb), `${type} ${verb}`).toBeUndefined();
             }
@@ -166,15 +166,15 @@ describe('organizationCustomizationTypeRefusalMessage: the type gate (merge ques
     });
 
     it('any other type is refused with the type, the name, the package and the admitted types', () => {
-        const message = organizationCustomizationTypeRefusalMessage('view', 'all_accounts', 'save');
-        expect(message).toContain("Cannot save view 'all_accounts' into package 'com.objectstack.organization-customization'");
-        expect(message).toContain('`position` and `permission`');
+        const message = organizationCustomizationTypeRefusalMessage('dashboard', 'all_accounts', 'save');
+        expect(message).toContain("Cannot save dashboard 'all_accounts' into package 'com.objectstack.organization-customization'");
+        expect(message).toContain('takes positions, permission sets and views only (types `position`, `permission`, `view`)');
         expect(message).toMatch(/Nothing was written\.$/);
     });
 
     it('each verb says what was not done', () => {
         expect(organizationCustomizationTypeRefusalMessage('flow', 'f', 'publish')).toMatch(/Discard the draft.*Nothing was published\.$/);
         expect(organizationCustomizationTypeRefusalMessage('object', 'o', 'install')).toMatch(/Remove it from the body.*Nothing was installed\.$/);
-        expect(organizationCustomizationTypeRefusalMessage('view', 'v', 'rollback')).toMatch(/^Cannot roll back view 'v'.*Delete it, or save its body.*Nothing was restored\.$/);
+        expect(organizationCustomizationTypeRefusalMessage('dashboard', 'v', 'rollback')).toMatch(/^Cannot roll back dashboard 'v'.*Delete it, or save its body.*Nothing was restored\.$/);
     });
 });

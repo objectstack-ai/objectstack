@@ -20,11 +20,14 @@
  *
  * The run list and the run read are asked bare and under the namespace's
  * address, and the run's row through every generic door that serves a record.
- * Under `isolated` the two answer one person with the same runs. The same rule
+ * Under `isolated` the two answer one person with the same runs. The screen and
+ * the resume of a paused run answer a person it is not served to as they answer
+ * an unknown id, on a name one package holds and on one two hold. The same rule
  * with an API key is `organization-membership-doors.dogfood.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { AppPlugin } from '@objectstack/runtime';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MCPServerPlugin } from '@objectstack/mcp';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
@@ -39,6 +42,8 @@ const FINISHES = 'rrm_note';
 const PARKS = 'rrm_ask';
 /** A flow whose runs are stored rows only: this process ran none of them. */
 const STORED = 'rrm_stored';
+/** A flow name two packages hold, each its own flow, which parks. */
+const SHARED = 'rrm_shared';
 const PEOPLE = ['stays', 'rival', 'clerk', 'moved', 'left', 'both'] as const;
 type Who = (typeof PEOPLE)[number];
 const mail = (who: string) => `rrm.${who}@example.com`;
@@ -48,8 +53,8 @@ const quick = (name: string) => defineFlow({
   nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
   edges: [{ id: 'e1', source: 'start', target: 'end' }],
 } as never);
-const parks = defineFlow({
-  name: PARKS, label: 'Ask', description: 'One screen, then the end.', type: 'screen', status: 'active', runAs: 'system',
+const asks = (name: string) => defineFlow({
+  name, label: 'Ask', description: 'One screen, then the end.', type: 'screen', status: 'active', runAs: 'system',
   variables: [{ name: 'topic', type: 'text', isInput: true, isOutput: false }],
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
@@ -61,7 +66,12 @@ const parks = defineFlow({
 const app = defineStack({
   manifest: { id: 'com.dogfood.rrm', namespace: 'rrm', version: '0.0.0', type: 'app', name: 'Run reads', description: 'One flow that ends and one that parks.' },
   requires: ['automation'],
-  flows: [quick(FINISHES), quick(STORED), parks],
+  flows: [quick(FINISHES), quick(STORED), asks(PARKS), asks(SHARED)],
+} as never);
+/** The other holder of the shared name. */
+const secondHolder = defineStack({
+  manifest: { id: 'com.dogfood.rrm.second', namespace: 'rrmb', version: '0.0.0', type: 'app', name: 'Second holder', description: 'Holds one flow name twice.' },
+  flows: [asks(SHARED)],
 } as never);
 
 /** The grant the run reads ask first. */
@@ -147,7 +157,7 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     stack = await bootStack(app as never, {
       automation: true,
       ...(posture === 'single' ? {} : { multiTenant: 'posture-only' }),
-      extraPlugins: [new MCPServerPlugin()],
+      extraPlugins: [new AppPlugin(secondHolder as never), new MCPServerPlugin()],
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, reader] }),
     } as never);
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -298,7 +308,8 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
       else await expectAsUnknown(tokens.both, flow, runs.first[flow], 'both, of the first');
     }
     expect(await continues('rival')).toEqual([200, 200]);
-    expect(await continues('stays')).toEqual(posture === 'single' ? [200, 200] : [403, 403]);
+    // The grant is of the second and does not reach the first's run: the run read's own `404`.
+    expect(await continues('stays')).toEqual(posture === 'single' ? [200, 200] : [404, 404]);
 
     // Active in the first, where they hold no grant.
     await signIn('both', first);
@@ -317,6 +328,51 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     const mine = `/automation/${PARKS}/runs/${started.body.data.runId}`;
     expect((await http(tokens.both, 'GET', `${mine}/screen`)).status).toBe(200);
     expect((await http(tokens.both, 'POST', `${mine}/resume`, { inputs: { comment: 'go' } })).status).toBe(200);
+  });
+
+  it('the screen and the resume of a paused run answer whom it is not served as they answer an unknown id', async () => {
+    const park = async (path: string) => {
+      const run = await http(tokens.stays, 'POST', `/automation/${path}/trigger`, { params: { topic: 'whose' } });
+      expect(run.status, run.text).toBe(200);
+      return String(run.body.data.runId);
+    };
+    const ask = async (token: string, door: string, id: string) => {
+      const answers = [];
+      for (const [method, tail, body] of [['GET', 'screen', undefined], ['POST', 'resume', { inputs: { comment: 'go' } }]] as const) {
+        const answer = await http(token, method, `${door}/${id}/${tail}`, body);
+        answers.push([tail, answer.status, answer.text.split(id).join('ID')]);
+      }
+      return answers;
+    };
+    const seen: Row = {};
+    // One holder, by both spellings; then the name two packages hold, by the address and bare.
+    for (const [start, ...paths] of [[PARKS, PARKS, `rrm/${PARKS}`], [`rrm/${SHARED}`, SHARED, `rrm/${SHARED}`]]) {
+      const id = await park(start);
+      const unknown = `${id.slice(0, -4)}zzzz`;
+      for (const path of paths) {
+        const door = `/automation/${path}/runs`;
+        for (const who of ['rival', 'clerk', 'moved', 'left'] as const) {
+          const answers = await ask(tokens[who], door, id);
+          expect.soft(answers, `${who}, ${door}`).toEqual(await ask(tokens[who], door, unknown));
+          seen[`${who} ${path}`] = answers.map(([, status]) => status);
+        }
+        // CONTROL: a member of the run's organization is served it.
+        expect((await http(tokens.stays, 'GET', `${door}/${id}/screen`)).status, door).toBe(200);
+      }
+      const resumed = await http(tokens.stays, 'POST', `/automation/${paths[0]}/runs/${id}/resume`, { inputs: { comment: 'go' } });
+      expect(resumed.status, `still parked for its starter: ${resumed.text}`).toBe(200);
+      // Ended now, it is as unknown to them.
+      for (const path of paths) {
+        for (const who of ['rival', 'left'] as const) {
+          expect.soft(await ask(tokens[who], `/automation/${path}/runs`, id), `${who}, ended, ${path}`)
+            .toEqual(await ask(tokens[who], `/automation/${path}/runs`, unknown));
+        }
+      }
+    }
+    expect.soft(seen).toEqual(Object.fromEntries(([['rival', 404, 404], ['clerk', 404, 404], ['moved', 404, 404], ['left', 404, 403]] as const).flatMap(
+      ([who, screen, resume]) => [PARKS, `rrm/${PARKS}`, `rrm/${SHARED}`].map((path) => [`${who} ${path}`, [screen, resume]] as const)
+        .concat([[`${who} ${SHARED}`, [409, 409]]] as never),
+    )));
   });
 
   it(`a run that names no organization is served to ${posture === 'single' ? 'a member of any' : 'nobody but platform standing'}`, async () => {
