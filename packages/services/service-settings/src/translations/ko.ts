@@ -426,7 +426,7 @@ export const ko: PlatformTranslationData = {
         },
         cloudflare: {
           title: 'Cloudflare AI Gateway',
-          description: '/compat 엔드포인트를 사용하므로 모델은 provider/model 형식으로 씁니다(예: openai/gpt-4o-mini, anthropic/claude-sonnet-4.6). 참고: Cloudflare /compat는 alibaba/qwen*을 지원하지 않으니 Qwen에는 DashScope 공급자를 쓰세요.',
+          description: '/compat 엔드포인트를 사용하므로 모델은 provider/model 형식으로 씁니다(예: openai/gpt-6-luna, anthropic/claude-sonnet-4.6). 참고: Cloudflare /compat는 alibaba/qwen*을 지원하지 않으니 Qwen에는 DashScope 공급자를 쓰세요.',
         },
         siliconflow: {
           title: '硅基流动 SiliconFlow',

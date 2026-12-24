@@ -36,7 +36,6 @@ import {
   cn,
   Button,
   Drawer,
-  DrawerContent,
   DrawerDescription,
   DrawerTitle,
   DropdownMenu,
@@ -44,6 +43,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FocusedDrawerContent,
   type FilterBuilderRowGroup,
   type SortItem,
 } from '@object-ui/components';
@@ -245,9 +245,9 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
     // The sheet follows the keyboard itself (`useKeyboardInset`), so vaul's
     // own input repositioning, which would also write its height, is off.
     <Drawer open={open} onOpenChange={onOpenChange} shouldScaleBackground={false} repositionInputs={false}>
-      <DrawerContent
+      <FocusedDrawerContent
         // Nearly the whole screen: a strip of the page stays in view above it.
-        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)] outline-none"
+        className="mt-0 h-[calc(100dvh-2.5rem)] max-h-[calc(100dvh-2.5rem)]"
         style={keyboard ? { bottom: keyboard.bottom, height: keyboardHeight, maxHeight: keyboardHeight } : undefined}
         data-keyboard-inset={keyboard ? keyboard.bottom : undefined}
         data-testid={testId}
@@ -289,7 +289,7 @@ export function PhonePanelSheet({ open, onOpenChange, title, onApply, onBack, ch
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-[max(1rem,env(safe-area-inset-bottom))]" data-testid={`${testId}-body`}>
           {children}
         </div>
-      </DrawerContent>
+      </FocusedDrawerContent>
     </Drawer>
   );
 }

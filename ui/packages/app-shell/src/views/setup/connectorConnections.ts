@@ -64,6 +64,12 @@ export interface ConnectableInstance {
    * instance whose client is declared or registered dynamically.
    */
   installerClient?: true;
+  /**
+   * The credential the declaration names (`auth.credentialRef`): its name, as
+   * the connector credentials page lists it, never its value. Absent for an
+   * instance that needs none.
+   */
+  credentialRef?: string;
 }
 
 /** The OAuth client an administrator enters for an installer-client instance. */
@@ -131,7 +137,7 @@ export function readConnectableInstances(payload: unknown): ConnectableInstance[
       name?: unknown;
       label?: unknown;
       provider?: unknown;
-      auth?: { type?: unknown; grant?: unknown; clientSource?: unknown };
+      auth?: { type?: unknown; grant?: unknown; clientSource?: unknown; credentialRef?: unknown };
     } | null;
     if (typeof i?.name !== 'string' || i.name.length === 0 || typeof i.provider !== 'string') continue;
     if (i.auth?.type !== 'oauth2' || i.auth.grant !== 'authorization_code') continue;
@@ -139,6 +145,7 @@ export function readConnectableInstances(payload: unknown): ConnectableInstance[
       name: i.name,
       label: typeof i.label === 'string' && i.label.length > 0 ? i.label : i.name,
       ...(i.auth.clientSource === 'installer' ? { installerClient: true as const } : {}),
+      ...(typeof i.auth.credentialRef === 'string' && i.auth.credentialRef.length > 0 ? { credentialRef: i.auth.credentialRef } : {}),
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

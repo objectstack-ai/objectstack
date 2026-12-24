@@ -137,10 +137,12 @@ export async function recordClaimedAction(
 /**
  * Run one door until its claim lands or it is refused. A lost claim is answered
  * from the row as it reads now: a request that left its state refuses the call
- * with 409 `INVALID_STATE`; one that is still `pending` had only its slate
- * moved, so the door starts again from its own read and judges the caller
- * anew, at most {@link CLAIM_ATTEMPTS} times. A `returned` request is never
- * tried again: its status does not say whether the other call was a resubmit.
+ * with 409 `INVALID_STATE`; one that was deleted meanwhile answers 404
+ * `REQUEST_NOT_FOUND`, as a call that comes later does; one that is still
+ * `pending` had only its slate moved, so the door starts again from its own
+ * read and judges the caller anew, at most {@link CLAIM_ATTEMPTS} times. A
+ * `returned` request is never tried again: its status does not say whether the
+ * other call was a resubmit.
  */
 async function untilClaimed<T>(host: TransitionHost, door: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
@@ -149,6 +151,7 @@ async function untilClaimed<T>(host: TransitionHost, door: () => Promise<T>): Pr
     } catch (err) {
       if (!(err instanceof LostTransitionClaim)) throw err;
       const status = await statusOf(host, err.requestId);
+      if (status === undefined) throw new Error(`REQUEST_NOT_FOUND: ${err.requestId}`);
       if (status === 'pending' && attempt < CLAIM_ATTEMPTS) continue;
       throw new Error(
         status === 'pending' || status === 'returned'
@@ -166,11 +169,11 @@ export function retriedDoor<Args extends unknown[], Result>(
   return (...args) => untilClaimed(host, () => door(...args));
 }
 
-/** The request's status as stored now. */
+/** The request's status as stored now; `undefined` when it is no longer there. */
 async function statusOf(host: TransitionHost, requestId: string): Promise<string | undefined> {
   const rows = await host.engine.find('sys_approval_request', {
     where: { id: requestId }, fields: ['id', 'status'], limit: 1, context: host.systemContext,
   });
-  const status = Array.isArray(rows) ? rows[0]?.status : undefined;
-  return typeof status === 'string' ? status : undefined;
+  const row = Array.isArray(rows) ? rows[0] : undefined;
+  return row ? String(row.status) : undefined;
 }

@@ -118,7 +118,7 @@ export function describeConditionValue(
   // A named window says what it is on its own: 「Today」, not 「between Today」.
   const window = family === 'date' && operator === 'between' ? quickDateWindowOf(value as FilterBuilderRow['value']) : undefined;
   if (window) return quickDateWindowLabel(window, t);
-  const shown = family === 'date' ? (v: unknown) => formatConditionDate(v, field?.type, locale) : String;
+  const shown = family === 'date' ? (v: unknown) => formatConditionDate(v, field?.type, locale, operator) : String;
   if (family === 'boolean') {
     text = list.map((v) => (v === true || v === 'true' ? t('listConditions.filter.yes') : t('listConditions.filter.no'))).join(joiner);
   } else if (operator === 'between') {
