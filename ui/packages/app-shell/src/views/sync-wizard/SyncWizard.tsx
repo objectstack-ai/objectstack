@@ -12,6 +12,7 @@ import { ArrowLeft, Check, Database, Loader2, Search, Table2, TriangleAlert } fr
 import {
   Button,
   Checkbox,
+  DIALOG_VIEWPORT_GUTTER,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -207,8 +208,8 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const steps = [t('engine.studio.sync.step1', locale), t('engine.studio.sync.step2', locale), t('engine.studio.sync.step3', locale)];
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="flex max-h-[min(92dvh,46rem)] flex-col gap-0 p-0 sm:max-w-2xl" data-testid="sync-wizard">
-        <DialogHeader className="border-b px-5 pb-3 pt-5 text-left sm:px-6">
+      <DialogContent className={cn('flex max-h-[min(92dvh,46rem)] flex-col gap-0 p-0 sm:max-w-2xl', DIALOG_VIEWPORT_GUTTER)} data-testid="sync-wizard">
+        <DialogHeader className="border-b px-5 pb-3 pt-5 text-start sm:px-6">
           <DialogTitle>{t('engine.studio.sync.title', locale)}</DialogTitle>
           <DialogDescription className="sr-only">{steps[step]}</DialogDescription>
           <ol className="flex items-center gap-2 pt-2 text-xs sm:gap-3 sm:text-sm">

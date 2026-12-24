@@ -40,7 +40,7 @@ import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { publishCreated, publishSavedItem } from '../studio-design/studioSaveBar.js';
 import { draftReceiptVersion, isDraftVersionConflict } from './DraftConflictDialog.js';
 import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
-import { studioItemPath } from '../studio-design/studioAddress.js';
+import { studioItemPath, studioMetadataTypePath } from '../studio-design/studioAddress.js';
 import { plainRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { addNewObjectToAppMenu } from '../studio-design/newObjectJoinsAppMenu.js';
 import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
@@ -231,7 +231,7 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
     onCreated({ name, packageId: into, tab: 'sync' });
     void joinMenu(name, label, into).catch(() => undefined);
   };
-  const toDatasources = () => { onOpenChange(false); onOpenExisting?.(`/studio/${packageId}/metadata/datasource`); };
+  const toDatasources = () => { onOpenChange(false); onOpenExisting?.(studioMetadataTypePath(packageId, 'datasource')); };
   if (syncing) {
     return (
       <React.Suspense fallback={null}>
