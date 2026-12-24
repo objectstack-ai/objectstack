@@ -653,6 +653,7 @@ const ja = {
     selectRow: "行を選択",
     selectAllRows: "すべての行を選択",
     rowActions: "行のアクション",
+    filterByColumn: "この列でフィルター",
     hideColumn: "列を非表示",
     pageInfo: "{{total}}ページ中{{current}}ページ",
     firstPage: "最初のページ",

@@ -4050,6 +4050,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "Motivo da falha"
       },
+      error_code: {
+        label: "Código da falha",
+        help: "Código ao lado do motivo da falha, definido quando a importação foi interrompida (IMPORT_JOB_INTERRUPTED)"
+      },
       results: {
         label: "Resultados por linha (amostra)",
         help: "Amostra limitada de resultados por linha (falhas primeiro) para a interface"

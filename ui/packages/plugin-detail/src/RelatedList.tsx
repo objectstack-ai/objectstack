@@ -104,7 +104,7 @@ import {
 } from '@object-ui/core';
 import { useSafeFieldLabel, useRecordContext, useRecordPagePreferences, type RelatedListPreference } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, withFollowedParent } from '@object-ui/i18n';
+import { useObjectLabel, useDisplayLocale, useLocalization, resolveFieldCurrency, recordCurrencyField, recordCurrencyPath, withFollowedParent } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment';
 import {
@@ -750,14 +750,19 @@ const ROLLED_UP_FIELD_TYPES = new Set(['currency', 'number', 'integer', 'decimal
  * `sameRows` says whether the roll-up's value IS this list's total
  * (objectstack#35597): it sums every child row through this list's foreign key
  * with no `filter` of its own. A roll-up names that key by its
- * `relationshipField`; with none, the engine takes the child's FIRST `lookup` /
- * `master_detail` field that references the parent
- * (`ObjectQL.buildSummaryIndex`), so an absent one is this list's key only when
- * this list's key is that field (`engineRollUpForeignKey`). A child with two
- * keys to the same parent otherwise draws the other key's roll-up under this
- * list. Only then may the parent's stored figure stand for the list; otherwise
+ * `relationshipField`. With none, the engine picks the key from the child's
+ * whole definition (`summaryRelationOf`), and the one served here is not whole:
+ * it leaves out the fields this reader may not see, so nothing here can say
+ * which key was picked (objectstack#44748). A child with two keys to the same
+ * parent would then draw the other key's roll-up under this list. Only for a
+ * known key may the parent's stored figure stand for the list; otherwise
  * the column is still additive, and the server aggregates it over the list's
  * own condition.
+ *
+ * One unnamed roll-up has a known key: over a `record` amount that follows its
+ * parent's currency, the engine admits a roll-up only through the
+ * `master_detail` the amount follows (ADR-0144 D6,
+ * `record-currency-aggregate-door.ts`), and the amount's own definition names it.
  */
 interface RolledUpSum {
   readonly summaryField: string;
@@ -772,33 +777,15 @@ function fieldEntriesOf(container: unknown): Array<[string | undefined, unknown]
     : Object.entries(container as Record<string, unknown>);
 }
 
-/**
- * The child's foreign key a roll-up with no `relationshipField` sums through:
- * the engine's own pick (`ObjectQL.buildSummaryIndex`, the `fkField` scan) —
- * the FIRST `lookup` / `master_detail` field, in the child's declared order,
- * whose `reference` names the parent. `undefined` when none does.
- */
-function engineRollUpForeignKey(childFields: unknown, parentObject: string | undefined): string | undefined {
-  if (!parentObject) return undefined;
-  for (const [name, def] of fieldEntriesOf(childFields)) {
-    const d = def as { type?: unknown; reference?: unknown } | null;
-    if (d?.type !== 'master_detail' && d?.type !== 'lookup') continue;
-    if (typeof name === 'string' && name !== '' && d.reference === parentObject) return name;
-  }
-  return undefined;
-}
-
 function rolledUpSums(
   parentFields: unknown,
   childObject: string | undefined,
   referenceField: string | undefined,
-  childFields: unknown,
-  parentObject: string | undefined,
+  childFields: Record<string, any>,
 ): ReadonlyMap<string, RolledUpSum> {
   const out = new Map<string, RolledUpSum>();
   if (!childObject || !parentFields || typeof parentFields !== 'object') return out;
   const entries = fieldEntriesOf(parentFields);
-  const engineKey = engineRollUpForeignKey(childFields, parentObject);
   for (const [name, def] of entries) {
     const d = def as {
       type?: unknown;
@@ -808,9 +795,8 @@ function rolledUpSums(
     if (ops?.function !== 'sum' || ops.object !== childObject || typeof ops.field !== 'string' || ops.field === '') continue;
     const sameRows =
       typeof name === 'string' && name !== ''
-      && (ops.relationshipField === undefined
-        ? referenceField !== undefined && referenceField === engineKey
-        : ops.relationshipField === referenceField)
+      && referenceField !== undefined
+      && (ops.relationshipField ?? recordCurrencyPath(childFields[ops.field])?.via) === referenceField
       && (ops.filter === undefined || ops.filter === null);
     const known = out.get(ops.field);
     if (!known || (!known.sameRows && sameRows)) out.set(ops.field, { summaryField: name ?? '', sameRows });
@@ -871,7 +857,9 @@ interface BodyTableTotalPlan {
  *    engine keeps it current inside the write that moved the rows;
  *  - otherwise one aggregate over the list's condition through the data
  *    source's spec-shape `aggregate` (`POST /data/:object/query` with
- *    `aggregations`, `engine.aggregate`). No new endpoint.
+ *    `aggregations`, `engine.aggregate`). No new endpoint. A `record` amount
+ *    is never asked for: the engine refuses that sum, so with no stored figure
+ *    its column draws no total.
  *
  * A data source with no `aggregate`, a read that fails, or a list not scoped
  * to a parent draws no totals at all rather than a client sum.
@@ -895,16 +883,13 @@ function useBodyTableTotals(opts: {
   const { currency: tenantCurrency } = useLocalization();
   // The record page's own object: the parent whose roll-ups name this child.
   const recordContext = useRecordContext();
-  const parentSchema = recordContext?.objectSchema as { name?: unknown; fields?: unknown } | undefined;
-  const parentObject = typeof parentSchema?.name === 'string' && parentSchema.name !== ''
-    ? parentSchema.name
-    : recordContext?.objectName || undefined;
+  const parentSchema = recordContext?.objectSchema as { fields?: unknown } | undefined;
   const parentRecord = recordContext?.data as Record<string, unknown> | undefined;
   const fields: Record<string, any> = (objectSchema?.fields as any) ?? {};
 
   const plans = React.useMemo<BodyTableTotalPlan[]>(() => {
     if (!enabled) return [];
-    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, objectSchema?.fields, parentObject);
+    const rolledUp = rolledUpSums(parentSchema?.fields, childObject, referenceField, fields);
     const out: BodyTableTotalPlan[] = [];
     for (const col of columns ?? []) {
       const key = col?.accessorKey || columnIdentity(col);
@@ -930,11 +915,15 @@ function useBodyTableTotals(opts: {
         const n = typeof stored === 'number' ? stored : typeof stored === 'string' && stored !== '' ? Number(stored) : NaN;
         if (Number.isFinite(n)) plan.stored = n;
       }
+      // The engine refuses an ungrouped sum of a `record` amount (ADR-0144 D6),
+      // and the refusal would cost the other columns their totals. Only the
+      // stored figure can be this column's.
+      if (plan.stored === undefined && recordCurrencyField(def) !== undefined) continue;
       out.push(plan);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, columns, objectSchema, parentSchema, parentObject, parentRecord, childObject, referenceField, tenantCurrency, filterKey]);
+  }, [enabled, columns, objectSchema, parentSchema, parentRecord, childObject, referenceField, tenantCurrency, filterKey]);
 
   const [sums, setSums] = React.useState<Record<string, { value: number; currency?: string }> | null>(null);
   const scoped = !!referenceField && parentId !== undefined && parentId !== null && parentId !== '';
