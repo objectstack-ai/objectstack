@@ -561,6 +561,7 @@ const ROSTER: Record<string, { writes: number; why: string }> = {
   'apps/console/src/pages/system/AuditLogPage.tsx': { writes: 1, why: "the audit row's own actor" },
   'packages/app-shell/src/console/connect/AuthorizedAccessList.tsx': { writes: 1, why: "the API key list's fixed fields" },
   'packages/app-shell/src/console/connect/connectedAccess.ts': { writes: 1, why: "the API key list's fixed fields" },
+  'packages/app-shell/src/console/workbench/peopleDirectory.ts': { writes: 2, why: "a person's fixed fields, in the list and on the card" },
   'packages/app-shell/src/views/RecordDetailView.tsx': { writes: 3, why: 'reader' },
   'packages/app-shell/src/views/metadata-admin/previews/PagePreview.tsx': { writes: 1, why: 'reader' },
   'packages/app-shell/src/views/record-preview/RecordPreviewCard.tsx': { writes: 1, why: 'reader' },

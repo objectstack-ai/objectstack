@@ -437,7 +437,7 @@ describe('TursoDriver Capabilities', () => {
     expect(typeof driver.syncSchemasBatch).toBe('function');
   });
 
-  it('claims batchSchemaSync, an emptied queryDateGranularity, no transactions, no measure filter, no row lock and no increment in remote mode', () => {
+  it('claims batchSchemaSync, an emptied queryDateGranularity, no transactions, no measure filter and no row lock in remote mode', () => {
     const remote = new TursoDriver({ url: 'libsql://test-db.turso.io', authToken: 'test-token' });
     expect(remote.transportMode).toBe('remote');
     // [#18063] `transactionsUnsupported` joins the remote-only diff. It is a
@@ -445,11 +445,10 @@ describe('TursoDriver Capabilities', () => {
     // bit is per-INSTANCE, and a value equal to the base's is not a claim.
     // [#33698] `aggregationFilter` likewise: off remotely, inherited locally.
     // [#34549] So is `lockRows`.
-    // [#44246] So is `atomicIncrement`: `incrementById()` answers 501 remotely.
-    expect(remote.supports.atomicIncrement).toBe(false);
+    // [#44246] `atomicIncrement` is inherited: remote mode has its own statement for it.
+    expect(remote.supports.atomicIncrement).toBe(true);
     expect(ownCapabilityClaims(remote)).toEqual([
       'aggregationFilter',
-      'atomicIncrement',
       'batchSchemaSync',
       'lockRows',
       'queryDateGranularity',

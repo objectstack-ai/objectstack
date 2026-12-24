@@ -290,11 +290,21 @@ describe('[#38174, ruling 7380917604 (A)] the fifth exemption: the organization-
 describe('[#40333, ADR-0146 D3 merge question 18] a refused create names the organization customization package only for a type it takes', () => {
     const ORG = 'com.objectstack.organization-customization';
 
-    it('a view create names the writable packages less the organization customization package', async () => {
+    it('a dashboard create names the writable packages less the organization customization package', async () => {
         const { protocol } = await boot();
         await protocol.ensureOrganizationCustomizationPackage({});
-        await expect(protocol.saveMetaItem({ type: 'view', name: 'probe_grid', item: viewBody('probe_grid', 'A') }))
+        await expect(protocol.saveMetaItem({ type: 'dashboard', name: 'probe_board', item: { name: 'probe_board', label: 'Probe board', columns: 12, widgets: [] } }))
             .rejects.toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, writablePackages: [PKG] });
+    });
+
+    it('[#42766, merge question 25] a view create names it in its ordinary place, not first', async () => {
+        const { engine, protocol } = await boot();
+        engine.registry.installPackage({ id: 'com.acme.crm', name: 'com.acme.crm', version: '1.0.0', dependencies: { [BASE_PKG]: '*' } } as any, 'authored');
+        await protocol.ensureOrganizationCustomizationPackage({});
+        const refused = await protocol.saveMetaItem({ type: 'view', name: 'probe_grid', item: viewBody('probe_grid', 'A') }).then(() => undefined, (e: any) => e);
+        expect(refused).toMatchObject({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        expect(refused.writablePackages).toEqual([ORG, 'com.acme.crm', PKG].sort());
+        expect(refused.writablePackages[0]).toBe('com.acme.crm');
     });
 
     it('a position create names it first, before the other writable packages', async () => {

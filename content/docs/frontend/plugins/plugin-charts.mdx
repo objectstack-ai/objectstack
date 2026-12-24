@@ -194,7 +194,7 @@ const schema: ChartSchema = {
 |---|---|---|
 | `field` | `string` | **Required.** The column the axis reads. On `xAxis` it names the category column (`xAxisKey` wins when both are written); on `yAxis`, when the chart has neither `series` nor `categories`, the entries' `field`s are the plotted columns. |
 | `title` | `string` or inline locale map | Axis title, resolved to the viewer's language. |
-| `format` | `string` | Tick number format, e.g. `"$0,0.00"` or `"0.0%"`. A string the renderer does not recognise keeps the default ticks. |
+| `format` | `string` | Tick number format, e.g. `"$0,0.00"` or `"0.0%"`. Decimals in brackets print only where the tick has them (`"0,0.[00]"`). A string the renderer does not recognise keeps the default ticks. |
 | `min` / `max` | `number` | Pin the ends of a numeric axis: the value axes, and the x axis of a `scatter` chart. |
 | `stepSize` | `number` | Distance between ticks on a numeric axis. |
 | `showGridLines` | `boolean` | `false` on the first `yAxis` entry hides the horizontal grid lines; `true` on `xAxis` draws vertical ones. |

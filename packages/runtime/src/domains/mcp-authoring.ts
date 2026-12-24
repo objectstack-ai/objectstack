@@ -203,7 +203,7 @@ import {
     type MetaReadGateCaller,
 } from '@objectstack/rest';
 import { MCP_OAUTH_SCOPE_DATA_READ, MCP_OAUTH_SCOPE_METADATA_WRITE } from '@objectstack/spec/ai';
-import { SEMVER_2_0_0_VERSION_PATTERN } from '@objectstack/spec/kernel';
+import { SEMVER_2_0_0_VERSION_PATTERN, isOrganizationCustomizationNamedFirst } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { ErrorCode, ListDraftsResponse, MetadataAuthoringSurface, MetadataProtocol, RuntimeAuthoringIssue } from '@objectstack/spec/api';
 import type { AIToolDefinition, ISecurityService, ObjectAccess } from '@objectstack/spec/contracts';
@@ -1929,8 +1929,8 @@ const NAMED_PACKAGES_CAP = 20;
  * packages it may name: the protocol's own writability verdict on each
  * installed package (`getMetaItems({ type: 'package' })`'s `writable`), less
  * [#40333, ADR-0146 D3 merge question 18] the organization customization
- * package for a type it does not take. Where it takes the type, it is named
- * first.
+ * package for a type it does not take. For a position or a permission set it
+ * is named first (merge question 25).
  */
 async function packageRequiredMessage(protocol: OpenAuthoringProtocol, type: string): Promise<string> {
     const admitsType = organizationCustomizationTypeRefusalMessage(type, '_', 'save') === undefined;
@@ -1942,11 +1942,12 @@ async function packageRequiredMessage(protocol: OpenAuthoringProtocol, type: str
             const offered = listed.items
                 .filter((p: any) => p?.writable === true)
                 .filter((p: any) => admitsType || !isOrganizationCustomizationManifest(p?.manifest));
-            // Where it is offered, the organization customization package is named first.
-            writable = [
-                ...offered.filter((p: any) => isOrganizationCustomizationManifest(p?.manifest)),
-                ...offered.filter((p: any) => !isOrganizationCustomizationManifest(p?.manifest)),
-            ]
+            writable = (isOrganizationCustomizationNamedFirst(type)
+                ? [
+                    ...offered.filter((p: any) => isOrganizationCustomizationManifest(p?.manifest)),
+                    ...offered.filter((p: any) => !isOrganizationCustomizationManifest(p?.manifest)),
+                ]
+                : offered)
                 .map((p: any) => p?.manifest?.id ?? p?.id)
                 .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
         }
