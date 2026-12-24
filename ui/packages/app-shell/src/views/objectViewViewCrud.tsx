@@ -37,6 +37,7 @@ import type { ConsoleObjectViewProps } from './ObjectView.js';
 import type { InPlaceViewRequest } from './CreateViewDialog.js';
 import { buildInPlaceViewConfig, type PersonalViewListState } from './personalViews.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
+import { withoutUserFilterDefaults } from './listToolbarFilterFold.js';
 
 /**
  * objectstack#37444 — the package ask's dialog, loaded the first time it is asked.
@@ -728,6 +729,23 @@ export function useObjectViewViewCrud({
 }
 
 /**
+ * Does a view open narrowed or ordered by itself: a filter or a sort of its
+ * own, or a quick filter its author turned on. The create card offers 「Include
+ * the current filters and sort」 for these as for the reader's unsaved ones,
+ * since the new view starts from the open one (objectstack#42846).
+ */
+export function viewHoldsConditions(view: Record<string, any> | undefined): boolean {
+    return [view?.filter, view?.sort].some((rules) => Array.isArray(rules) && rules.length > 0)
+        || withoutUserFilterDefaults(view?.userFilters) !== view?.userFilters;
+}
+
+/** A view without what {@link viewHoldsConditions} asks about: what a new view starts from when they are not included. */
+function withoutViewConditions(view: Record<string, any>): Record<string, any> {
+    const { filter: _filter, sort: _sort, ...rest } = view;
+    return { ...rest, userFilters: withoutUserFilterDefaults(view.userFilters) };
+}
+
+/**
  * The switcher's in-place create (the create card's `onCreate`): build the new
  * view's body from the open view ({@link buildInPlaceViewConfig}), then
  *
@@ -776,7 +794,7 @@ export function useCreateViewInPlace({
         const listState = readListState();
         const built = buildInPlaceViewConfig(
             objectName,
-            activeView ?? {},
+            includeCurrent ? activeView ?? {} : withoutViewConditions(activeView ?? {}),
             { type, ...(block && typeof block === 'object' ? { block } : {}) },
             includeCurrent ? listState : { preference: listState.preference },
         );

@@ -38,7 +38,7 @@ vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
 import { toast } from 'sonner';
 import { CreateViewCard, uniqueViewKey, type InPlaceViewRequest } from './CreateViewDialog';
 import { buildInPlaceViewConfig } from './personalViews';
-import { useCreateViewInPlace } from './objectViewViewCrud';
+import { useCreateViewInPlace, viewHoldsConditions } from './objectViewViewCrud';
 import { ObjectViewSwitcherMenu } from './objectViewSwitcherMenu';
 import type { TitleSwitcherView } from './objectViewTitleSwitcher';
 
@@ -483,5 +483,71 @@ describe('the view dropdown body', () => {
     fireEvent.click(screen.getByTestId('list-view-switcher-new'));
     fireEvent.click(await screen.findByTestId('create-view-card-back'));
     expect(screen.getByTestId('list-view-switcher-body')).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The open view's own conditions (objectstack#42846)
+// ---------------------------------------------------------------------------
+
+describe('a new view starts from the open one: its own filter and sort are offered, never copied unsaid (objectstack#42846)', () => {
+  const RULE = { field: 'stage', operator: 'equals', value: 'open' };
+  const ANY_OF = { or: [RULE, { field: 'priority', operator: 'equals', value: 'high' }] };
+  const SORT = [{ field: 'amount', order: 'desc' }];
+  const CHIPS = { element: 'dropdown', fields: [{ field: 'stage', defaultValues: ['open'] }, { field: 'priority' }] };
+  const base = { id: 'crm_deal.open', name: 'open', label: 'Open deals', type: 'grid', columns: ['name', 'stage'] };
+  const t = ((key: string) => key) as never;
+
+  it('a view holds conditions when it has a filter rule, an any-of group, a sort, or a quick filter turned on', () => {
+    for (const own of [{ filter: [RULE] }, { filter: [ANY_OF] }, { sort: SORT }, { userFilters: CHIPS }]) {
+      expect(viewHoldsConditions({ ...base, ...own })).toBe(true);
+    }
+    for (const none of [{}, { filter: [], sort: [] }, { userFilters: { element: 'dropdown', fields: [{ field: 'stage' }] } }]) {
+      expect(viewHoldsConditions({ ...base, ...none })).toBe(false);
+    }
+    expect(viewHoldsConditions(undefined)).toBe(false);
+  });
+
+  /** The body the create sends for `view`, whichever door the scope takes. */
+  async function created(view: Record<string, unknown>, scope: 'personal' | 'shared', includeCurrent: boolean) {
+    const savePersonal = vi.fn(async (_label: string, _config: Record<string, unknown>) => 'pv_9');
+    const createShared = vi.fn(async (_config: Record<string, any>) => true);
+    const { result } = renderHook(() => useCreateViewInPlace({
+      objectName: 'crm_deal', activeView: view, readListState: () => ({ url: {} }), savePersonal, openPersonal: vi.fn(), createShared, t,
+    }));
+    await expect(result.current({ config: { type: 'grid', label: 'Mine', name: 'mine' }, scope, includeCurrent })).resolves.toBe(true);
+    const sent: Record<string, any> = scope === 'personal' ? savePersonal.mock.calls[0][1] : createShared.mock.calls[0][0];
+    return sent;
+  }
+
+  for (const scope of ['personal', 'shared'] as const) {
+    it(`${scope}: included, the new view has the open view's filter (rule and any-of group) and sort`, async () => {
+      const sent = await created({ ...base, filter: [RULE, ANY_OF], sort: SORT }, scope, true);
+      expect(sent.filter).toEqual([RULE, ANY_OF]);
+      expect(sent.sort).toEqual(SORT);
+    });
+
+    it(`${scope}: not included, it has neither, and keeps the rest of the open view`, async () => {
+      const sent = await created({ ...base, filter: [RULE, ANY_OF], sort: SORT, userFilters: CHIPS }, scope, false);
+      expect(sent).not.toHaveProperty('filter');
+      expect(sent).not.toHaveProperty('sort');
+      expect(sent.columns).toEqual(['name', 'stage']);
+      // The quick filters stay on the bar; the one the author turned on is off.
+      expect(sent.userFilters).toEqual({ element: 'dropdown', fields: [{ field: 'stage' }, { field: 'priority' }] });
+    });
+  }
+
+  it('the card offers the box for them, on by default, and unticked the request leaves them out', async () => {
+    const { onCreate } = mountCard({ hasOwnConditions: true });
+    const box = screen.getByTestId('create-view-card-include-current') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(submit());
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
+    expect(onCreate.mock.calls[0][0].includeCurrent).toBe(true);
+    await settle();
+    fireEvent.click(box);
+    fireEvent.click(submit());
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+    expect(onCreate.mock.calls[1][0].includeCurrent).toBe(false);
   });
 });

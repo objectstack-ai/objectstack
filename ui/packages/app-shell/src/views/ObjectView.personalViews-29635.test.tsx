@@ -808,3 +808,45 @@ describe('objectstack#30073 — a personal view\'s conditions are Filter panel r
     expect(second.dataSource.create.mock.calls[0][1].config.rowColor).toEqual(RED);
   });
 });
+
+describe('objectstack#42846 — a view added over a view with conditions of its own says it takes them', () => {
+  const RULE = { field: 'city', operator: 'equals', value: 'Paris' };
+  const ANY_OF = { or: [RULE, { field: 'city', operator: 'equals', value: 'Rome' }] };
+  const own = (extra: Record<string, unknown>) => [{ ...OWN, config: body(extra) }];
+
+  /** Open one of the reader's views with nothing changed, and turn 「Add view」 into the card. */
+  async function addOver(personalRows: unknown[], view = 'pv_mine') {
+    const { dataSource } = mountLeads(`/apps/crm/crm_lead/view/${view}`, { personalRows });
+    await listToolbar();
+    const card = await saveAsMyView(openSwitcher(), 'Copy');
+    const create = async () => {
+      fireEvent.click(within(card).getByTestId('create-view-card-submit'));
+      await waitFor(() => expect(dataSource.create).toHaveBeenCalledTimes(1));
+      return dataSource.create.mock.calls[0][1].config as Record<string, unknown>;
+    };
+    return { card, create };
+  }
+
+  for (const [kind, key, value] of [
+    ['a filter rule', 'filter', [RULE]],
+    ['an any-of group', 'filter', [ANY_OF]],
+    ['a sort alone', 'sort', [{ field: 'city', order: 'asc' }]],
+  ] as const) {
+    it(`${kind}: the box is offered, on, and the new view has it`, async () => {
+      const { card, create } = await addOver(own({ [key]: value }));
+      expect(within(card).getByTestId('create-view-card-include-current')).toBeChecked();
+      expect((await create())[key]).toEqual(value);
+    });
+
+    it(`${kind}: with the box off the new view has none`, async () => {
+      const { card, create } = await addOver(own({ [key]: value }));
+      fireEvent.click(within(card).getByTestId('create-view-card-include-current'));
+      expect(await create()).not.toHaveProperty(key);
+    });
+  }
+
+  it('CONTROL: over a view with neither, no box is offered', async () => {
+    const { card } = await addOver([], 'v1');
+    expect(within(card).queryByTestId('create-view-card-include-current')).toBeNull();
+  });
+});
