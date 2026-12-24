@@ -202,7 +202,7 @@ async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
 /** Boot the expense app of the overview film, on the packages HotCRM has installed. */
 async function bootExpenses(hotcrm) {
   const app = join(work, 'expense-app');
-  cpSync(join(HERE, 'expense-app'), app, { recursive: true, filter: (p) => basename(p) !== 'tsconfig.json' }); // that one is this workspace's
+  cpSync(join(HERE, 'expense-app'), app, { recursive: true });
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'expense-app', private: true, type: 'module' }));
   symlinkSync(join(hotcrm, 'node_modules'), join(app, 'node_modules'));
   const port = await freePort();
