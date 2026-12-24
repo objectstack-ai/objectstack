@@ -34,7 +34,7 @@ import {
   CollapsibleTrigger,
   cn,
 } from '@object-ui/components';
-import { builtinAggregateLabels, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { builtinAggregateLabels, useObjectTranslation, useSafeFieldLabel, useSafeTranslate } from '@object-ui/i18n';
 import { referencedRecordTitle } from '@object-ui/core';
 import { useAdapter } from '@object-ui/react';
 import {
@@ -262,6 +262,102 @@ function fieldTargetOf(def: unknown): string | undefined {
   }
 }
 
+/** One step of a dotted field path: the object it is read on, the field's name and its definition there. */
+interface FieldStep {
+  object: string;
+  name: string;
+  def: unknown;
+}
+
+/**
+ * The steps of a field path (`account.region`), walking one reference at a
+ * time; `undefined` when a step before the last is not a reference field, or
+ * when a step names no field the viewer is served.
+ */
+async function fieldStepsOf(
+  reader: RecordNameReader,
+  object: string,
+  path: string,
+): Promise<FieldStep[] | undefined> {
+  const steps: FieldStep[] = [];
+  let current: string | undefined = object;
+  for (const name of path.split('.')) {
+    if (!current) return undefined;
+    const schema: unknown = await reader.getObjectSchema!(current).catch(() => null);
+    const def = fieldDefsOf(schema)[name];
+    if (!def) return undefined;
+    steps.push({ object: current, name, def });
+    current = fieldTargetOf(def);
+  }
+  return steps;
+}
+
+/** What an object query's field reads as: its label, and its options' labels by value. */
+interface FieldWords {
+  label: string;
+  options: ReadonlyMap<string, string>;
+}
+
+/** A definition's label, else the name. */
+const authoredLabel = (def: unknown, name: string): string => {
+  const label = (def as { label?: unknown } | null | undefined)?.label;
+  return typeof label === 'string' && label ? label : name;
+};
+
+/**
+ * The words of an object query's fields, by the path the query spelled, from
+ * the object definitions the viewer is served through the host's adapter, in
+ * the viewer's language as the console's own grids and forms resolve it. A
+ * dotted path reads as its steps' labels. A path that names no served field is
+ * left out, so it keeps its name; with no adapter nothing is read.
+ */
+function useFieldWords(object: string, paths: readonly string[]): ReadonlyMap<string, FieldWords> {
+  const reader = useAdapter() as RecordNameReader | null;
+  const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
+  const [steps, setSteps] = React.useState<ReadonlyMap<string, FieldStep[]>>(() => new Map());
+  // Keyed on the paths themselves, never on the list's identity.
+  const wanted = JSON.stringify([...new Set(paths)]);
+  const canRead = Boolean(reader?.getObjectSchema);
+
+  React.useEffect(() => {
+    if (!canRead || !reader) return;
+    let cancelled = false;
+    void (async () => {
+      const read = await Promise.all(
+        (JSON.parse(wanted) as string[]).map(async (path) => [path, await fieldStepsOf(reader, object, path)] as const),
+      );
+      const found = new Map<string, FieldStep[]>();
+      for (const [path, walked] of read) if (walked) found.set(path, walked);
+      if (!cancelled) setSteps(found);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canRead, object, reader, wanted]);
+
+  return React.useMemo(() => {
+    const words = new Map<string, FieldWords>();
+    for (const [path, walked] of steps) {
+      const last = walked[walked.length - 1];
+      const labels = walked.map((step) => fieldLabel(step.object, step.name, authoredLabel(step.def, step.name)));
+      const options = new Map<string, string>();
+      const declared = (last.def as { options?: unknown }).options;
+      for (const option of Array.isArray(declared) ? declared : []) {
+        const { value, label } = (option ?? {}) as { value?: unknown; label?: unknown };
+        if (typeof value !== 'string' && typeof value !== 'number') continue;
+        const text = typeof label === 'string' && label ? label : String(value);
+        options.set(String(value), fieldOptionLabel(last.object, last.name, String(value), text));
+      }
+      words.set(path, {
+        // A path none of whose steps has a label stays spelled as the query spelled it.
+        label: labels.some((label, i) => label !== walked[i].name) ? labels.join(' / ') : path,
+        options,
+      });
+    }
+    return words;
+  }, [steps, fieldLabel, fieldOptionLabel]);
+}
+
 /**
  * The object a filter field's comparands name records of, with the reference
  * field's own display field, walking a dotted path (`project.client`) one
@@ -272,20 +368,11 @@ async function comparandTargetOf(
   object: string,
   path: string,
 ): Promise<{ target: string; displayField?: string } | undefined> {
-  let current = object;
-  const segments = path.split('.');
-  for (let i = 0; i < segments.length; i++) {
-    const schema = await reader.getObjectSchema!(current).catch(() => null);
-    const def = fieldDefsOf(schema)[segments[i]];
-    const target = fieldTargetOf(def);
-    if (!target) return undefined;
-    if (i === segments.length - 1) {
-      const displayField = (def as { displayField?: unknown }).displayField;
-      return { target, displayField: typeof displayField === 'string' ? displayField : undefined };
-    }
-    current = target;
-  }
-  return undefined;
+  const last = (await fieldStepsOf(reader, object, path))?.slice(-1)[0];
+  const target = last ? fieldTargetOf(last.def) : undefined;
+  if (!last || !target) return undefined;
+  const displayField = (last.def as { displayField?: unknown }).displayField;
+  return { target, displayField: typeof displayField === 'string' ? displayField : undefined };
 }
 
 /** The key a comparand's record name is kept under: its field and its id. */
@@ -394,7 +481,8 @@ function AnswerSourceRow({ label, children }: { label: string; children: React.R
  * is already drawn above it, so the list opens with "AND"; a filter that is not
  * one flat AND is then set in, so its own logic is not read into that condition.
  * `fieldLabels` is the label a field may be shown by, by its name (a dataset
- * answer's `filterFields`); an object query's `source` carries none. A date
+ * answer's `filterFields`); an object query's `source` carries none, so its
+ * fields and select values read by `fieldWords`. A date
  * token reads in the words a date window uses, for both kinds of answer, and so
  * does a range that is a preset's.
  */
@@ -402,11 +490,13 @@ function AnswerSourceFilter({
   filter,
   object,
   fieldLabels,
+  fieldWords,
   continued = false,
 }: {
   filter: Record<string, unknown>;
   object?: string;
   fieldLabels?: ReadonlyMap<string, string>;
+  fieldWords?: ReadonlyMap<string, FieldWords>;
   continued?: boolean;
 }) {
   const { t } = useObjectTranslation();
@@ -422,13 +512,17 @@ function AnswerSourceFilter({
 
   const lowered = lowerSourceFilter(filter);
   const recordNames = useComparandRecordNames(object, lowered?.rows ?? []);
-  // A lookup comparand reads as its record's name, the id on its tooltip.
+  // A lookup comparand reads as its record's name and a select value as its
+  // option's label, each with the stored value on its tooltip.
   const comparand = (field: string, v: FilterScalar, i: number): React.ReactNode => {
     const name = typeof v === 'boolean' ? undefined : recordNames.get(comparandKey(field, v));
+    const option = typeof v === 'boolean' ? undefined : fieldWords?.get(field)?.options.get(String(v));
     const node = name ? (
       <span title={String(v)} data-testid="answer-source-filter-record">
         {name}
       </span>
+    ) : option ? (
+      <span title={option !== String(v) ? String(v) : undefined}>{option}</span>
     ) : (
       word(v)
     );
@@ -469,7 +563,7 @@ function AnswerSourceFilter({
           {i > 0 || (continued && flat) ? (
             <span className="text-muted-foreground">{i > 0 ? joiner : and} </span>
           ) : null}
-          <AnswerSourceFieldName name={row.field} label={fieldLabels?.get(row.field)} /> {condition(row)}
+          <AnswerSourceFieldName name={row.field} label={fieldLabels?.get(row.field) ?? fieldWords?.get(row.field)?.label} /> {condition(row)}
         </li>
       ))}
     </ul>
@@ -561,11 +655,11 @@ function useDateWords(): { preset: (name: string) => string; bound: (value: stri
   return { preset, bound };
 }
 
-/** A field of the Filter row by its label, the machine name on its tooltip; by its name where no label is known. */
-function AnswerSourceFieldName({ name, label }: { name: string; label?: string }) {
+/** A field by its label, the machine name on its tooltip; by its name where no label is known. */
+function AnswerSourceFieldName({ name, label, className = 'font-medium' }: { name: string; label?: string; className?: string }) {
   const labelled = Boolean(label) && label !== name;
   return (
-    <span className="font-medium" title={labelled ? name : undefined}>
+    <span className={className} title={labelled ? name : undefined}>
       {label || name}
     </span>
   );
@@ -623,6 +717,11 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
   const { t } = useObjectTranslation();
   const tt = useSafeTranslate();
   const aggregateWords = builtinAggregateLabels(tt) as Record<string, string>;
+  const fieldWords = useFieldWords(source.object, [
+    ...(source.filter === undefined ? [] : (lowerSourceFilter(source.filter)?.rows ?? []).map((row) => row.field)),
+    ...(source.groupBy ?? []),
+    ...(source.aggregations ?? []).flatMap((a) => (a.field ? [a.field] : [])),
+  ]);
 
   return (
     <dl className="space-y-1.5" data-testid="answer-source-section" data-object={source.object}>
@@ -641,12 +740,17 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
         {source.filter === undefined ? (
           t('chatbot.answerSource.allRecords', { defaultValue: 'All records' })
         ) : (
-          <AnswerSourceFilter filter={source.filter} object={source.object} />
+          <AnswerSourceFilter filter={source.filter} object={source.object} fieldWords={fieldWords} />
         )}
       </AnswerSourceRow>
       {source.groupBy?.length ? (
         <AnswerSourceRow label={t('chatbot.answerSource.groupedBy', { defaultValue: 'Grouped by' })}>
-          {source.groupBy.join(', ')}
+          {source.groupBy.map((field, i) => (
+            <React.Fragment key={field}>
+              {i > 0 ? ', ' : null}
+              <AnswerSourceFieldName name={field} label={fieldWords.get(field)?.label} className="" />
+            </React.Fragment>
+          ))}
         </AnswerSourceRow>
       ) : null}
       {source.aggregations?.length ? (
@@ -657,7 +761,12 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
             {source.aggregations.map((a, i) => (
               <li key={`${a.function}-${a.field ?? ''}-${i}`}>
                 {aggregateWords[a.function] ?? a.function}
-                {a.field ? <span className="font-medium"> {a.field}</span> : null}
+                {a.field ? (
+                  <>
+                    {' '}
+                    <AnswerSourceFieldName name={a.field} label={fieldWords.get(a.field)?.label} />
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

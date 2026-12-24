@@ -352,6 +352,76 @@ describe('objectstack#39751 — a reference comparand reads as its record`s name
   });
 });
 
+describe('an object query`s fields and select values read by their labels', () => {
+  const SCHEMAS: Record<string, unknown> = {
+    crm_opportunity: {
+      name: 'crm_opportunity',
+      fields: {
+        stage: {
+          type: 'select',
+          label: 'Stage',
+          options: [{ value: 'closed_won', label: 'Closed Won' }, { value: 'closed_lost', label: 'Closed Lost' }],
+        },
+        amount: { type: 'currency', label: 'Amount' },
+        account: { type: 'lookup', reference: 'crm_account', label: 'Account' },
+      },
+    },
+    crm_account: { name: 'crm_account', fields: { region: { type: 'text', label: 'Region' } } },
+  };
+  const ZH = {
+    crm: {
+      fields: {
+        crm_opportunity: { stage: '阶段', amount: '金额', account: '客户' },
+        crm_account: { region: '区域' },
+      },
+      fieldOptions: { crm_opportunity: { stage: { closed_won: '赢单', closed_lost: '输单' } } },
+    },
+  };
+  const source = {
+    ...REQUIRED,
+    object: 'crm_opportunity',
+    filter: { stage: { $nin: ['closed_won', 'closed_lost'] } },
+    groupBy: ['stage', 'account.region', 'unserved'],
+    aggregations: [{ function: 'sum', field: 'amount' }, { function: 'count' }],
+  };
+
+  function renderIn(language: string, withAdapter = true) {
+    const adapter = { getObjectSchema: async (object: string) => SCHEMAS[object] ?? null };
+    const chat = <ChatbotEnhanced messages={[question, turn([toolPart('t1', 'aggregate_data', wrapped({ rows: [], source }))])]} />;
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false, resources: { zh: ZH } }}>
+        {withAdapter ? <AdapterCtx.Provider value={adapter as never}>{chat}</AdapterCtx.Provider> : chat}
+      </I18nProvider>,
+    );
+    fireEvent.click(within(screen.getByTestId('answer-source')).getByRole('button'));
+    return screen.getByTestId('answer-source-section');
+  }
+
+  it('draws the filter, grouping and figures in the viewer`s language, names on the tooltips', async () => {
+    const section = renderIn('zh');
+    await waitFor(() => expect(section).toHaveTextContent('阶段, 客户 / 区域, unserved'));
+    expect(screen.getByTestId('answer-source-filter')).toHaveTextContent(/^阶段 .*赢单, 输单$/);
+    expect(section).toHaveTextContent('金额');
+    expect(section).not.toHaveTextContent(/stage|amount|closed_won/);
+    expect(within(section).getByText('金额')).toHaveAttribute('title', 'amount');
+    expect(within(section).getByText('赢单')).toHaveAttribute('title', 'closed_won');
+    expect(within(section).getByText('客户 / 区域')).toHaveAttribute('title', 'account.region');
+    expect(within(section).getByText('unserved')).not.toHaveAttribute('title');
+  });
+
+  it('draws the authored labels where the language has no translation', async () => {
+    const section = renderIn('en');
+    await waitFor(() => expect(section).toHaveTextContent('Stage, Account / Region, unserved'));
+    expect(screen.getByTestId('answer-source-filter')).toHaveTextContent(/^Stage .*Closed Won, Closed Lost$/);
+  });
+
+  it('CONTROL: a host with no adapter keeps the names', () => {
+    const section = renderIn('en', false);
+    expect(section).toHaveTextContent('stage, account.region, unserved');
+    expect(section).toHaveTextContent('amount');
+  });
+});
+
 describe('objectstack#33752 — an answer that fell back from a metric says so', () => {
   const sourceTurn = (toolCallId: string, source: Record<string, unknown>) =>
     toolPart(toolCallId, 'aggregate_data', wrapped({ rows: [], source }));
