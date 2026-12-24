@@ -61,7 +61,7 @@ async function boot() {
     return counted;
   };
   const stored = async (table: string): Promise<Row[]> =>
-    (await engine.find(table, { orderBy: [{ field: 'created_at', order: 'asc' }], limit: 5000 } as any, { context: SYS } as any)) as Row[];
+    (await engine.find(table, { orderBy: [{ field: 'created_at', order: 'asc' }], limit: 5000 }, { context: SYS })) as Row[];
   const create = (object: string, id: string, name: string, context: Row = SYS) =>
     engine.insert(object, { id, name }, { context } as any);
   return { engine, driver, errors, inserts, stored, create };
@@ -219,11 +219,11 @@ describe('#44245 — the audit rows of one unit of work', () => {
   });
 
   it.each([
-    ['find', (engine: ObjectQL, on: any) => engine.find('sys_audit_log', {}, on).then((r) => r.length)],
-    ['count', (engine: ObjectQL, on: any) => engine.count('sys_audit_log', {}, on)],
-    ['aggregate', (engine: ObjectQL, on: any) =>
-      engine.aggregate('sys_audit_log', { aggregations: [{ function: 'count', alias: 'n' }] } as any, on).then((r) => Number(r[0]!.n))],
-    ['delete', (engine: ObjectQL, on: any) => engine.delete('sys_activity', { where: { record_id: 'o1' }, multi: true, ...on }).then(() => 1)],
+    ['find', (engine: ObjectQL, on: { context: typeof SYS }) => engine.find('sys_audit_log', {}, on).then((r) => r.length)],
+    ['count', (engine: ObjectQL, on: { context: typeof SYS }) => engine.count('sys_audit_log', {}, on)],
+    ['aggregate', (engine: ObjectQL, on: { context: typeof SYS }) =>
+      engine.aggregate('sys_audit_log', { aggregations: [{ function: 'count', alias: 'n' }] }, on).then((r) => Number(r[0]!.n))],
+    ['delete', (engine: ObjectQL, on: { context: typeof SYS }) => engine.delete('sys_activity', { where: { record_id: 'o1' }, multi: true, ...on }).then(() => 1)],
   ])('%s of either table inside the unit sees the rows of the writes before it', async (kind, read) => {
     const { engine, stored, create } = await boot();
     let seen: unknown;
@@ -248,6 +248,51 @@ describe('#44245 — the audit rows of one unit of work', () => {
     expect(await stored('sys_audit_log')).toHaveLength(501);
   }, 60_000);
 
+  it('large records: no joint insert carries more than a megabyte, and every row is stored in order', async () => {
+    const { engine, driver, stored } = await boot();
+    const sizes: number[] = [];
+    (driver as any).knex.on('query', (q: { sql: string; bindings?: unknown[] }) => {
+      if (!/^insert into .?sys_(audit_log|activity)/i.test(q.sql)) return;
+      sizes.push((q.bindings ?? []).reduce<number>((sum, b) => sum + (typeof b === 'string' ? Buffer.byteLength(b) : 0), 0));
+    });
+    const ids = Array.from({ length: 7 }, (_, i) => `o${i}`);
+    await engine.transaction(async () => {
+      // Three bytes a character: the measure is bytes, as the database's is.
+      for (const id of ids) await engine.insert(ORDER, { id, name: id, note: '\u5b57'.repeat(50_000) }, { context: SYS } as any);
+    });
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(1024 * 1024);
+    expect(sizes.length).toBeGreaterThan(2);
+    expect(sizes.length).toBeLessThan(14);
+    for (const table of ['sys_audit_log', 'sys_activity']) expect((await stored(table)).map((r) => r.record_id)).toEqual(ids);
+  });
+
+  it('a record larger than that goes alone, and is stored', async () => {
+    const { engine, stored, create } = await boot();
+    await engine.transaction(async () => {
+      await create(ORDER, 'o1', 'small');
+      await engine.insert(ORDER, { id: 'o2', name: 'large', note: 'x'.repeat(1_500_000) }, { context: SYS } as any);
+      await create(ORDER, 'o3', 'small');
+    });
+    for (const table of ['sys_audit_log', 'sys_activity']) expect((await stored(table)).map((r) => r.record_id)).toEqual(['o1', 'o2', 'o3']);
+  });
+
+  it('two reads that wait for a write in progress both see the rows left meanwhile', async () => {
+    const { engine, driver, create } = await boot();
+    const real = (driver as any).create.bind(driver);
+    (driver as any).create = async (object: string, ...rest: unknown[]) => {
+      if (object === 'sys_audit_log') await new Promise((r) => setTimeout(r, 30));
+      return real(object, ...rest);
+    };
+    const count = () => engine.count('sys_audit_log', {}, { context: SYS });
+    await engine.transaction(async () => {
+      await create(ORDER, 'o1', 'first');
+      const first = count();
+      await new Promise((r) => setTimeout(r, 5));
+      await create(ORDER, 'o2', 'second');
+      expect(await Promise.all([first, count(), count()])).toEqual([expect.any(Number), 2, 2]);
+    });
+  });
+
   it('a row the ledger refuses is lost alone, with its activity row, and is reported', async () => {
     const { engine, stored, errors, create } = await boot();
     engine.registerHook('beforeInsert', async (ctx: any) => {
@@ -256,7 +301,7 @@ describe('#44245 — the audit rows of one unit of work', () => {
     await engine.transaction(async () => {
       for (const id of ['o1', 'o2', 'o3']) await create(ORDER, id, id);
     });
-    expect((await engine.find(ORDER, {}, { context: SYS } as any)).length).toBe(3);
+    expect((await engine.find(ORDER, {}, { context: SYS })).length).toBe(3);
     for (const table of ['sys_audit_log', 'sys_activity']) {
       expect((await stored(table)).map((r) => r.record_id)).toEqual(['o1', 'o3']);
     }

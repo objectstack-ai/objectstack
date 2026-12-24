@@ -4,11 +4,14 @@
 // `sys_audit_log` rows in one insert and its `sys_activity` rows in another,
 // where each write used to send two inserts of its own while the save held the
 // other writers. Counted on the showcase invoice, as shipped, over the real
-// HTTP stack with the audit plugin on.
+// HTTP stack with the audit plugin on. And through a script body's
+// `ctx.api.transaction`, whose begin and commit are two host calls.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { AuditPlugin } from '@objectstack/plugin-audit';
-import { type VerifyStack } from '@objectstack/verify';
+import { defineStack } from '@objectstack/spec';
+import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { bootShowcase } from './showcase-boot.js';
 
 const INVOICE = 'showcase_invoice';
@@ -65,5 +68,75 @@ describe('[#44245] the audit rows of one POST /batch', () => {
     expect(recorded.map((row: any) => row.record_id).sort()).toEqual(lines);
     const [header] = await stack.rows('sys_audit_log', { object_name: INVOICE, action: 'create', record_id: saved.id });
     expect(header, 'the invoice has its own create row').toBeTruthy();
+  });
+});
+
+const ITEM = 'aub_item';
+const inTransaction = (end: string) => ({
+  language: 'js',
+  capabilities: ['api.write', 'api.transaction'],
+  source: `
+    const ids = [];
+    try {
+      await ctx.api.transaction(async () => {
+        for (const title of ['one', 'two', 'three']) ids.push((await ctx.api.object('${ITEM}').insert({ title })).id);
+        ${end}
+      });
+    } catch (e) { return { ids, rolledBack: true }; }
+    return { ids, rolledBack: false };`,
+});
+const bodyStack = defineStack({
+  manifest: {
+    id: 'com.dogfood.audit-body-one-insert', namespace: 'aub', version: '0.0.0', type: 'app',
+    name: 'Audit Body One Insert Fixture', description: 'Script bodies that write several records in ctx.api.transaction.',
+  },
+  objects: [ObjectSchema.create({ name: ITEM, label: 'Item', fields: { title: Field.text({ label: 'Title', required: true }) } })],
+  actions: [
+    { name: 'aub_keep', label: 'Insert three', objectName: ITEM, type: 'script', body: inTransaction('') },
+    { name: 'aub_undo', label: 'Insert three, then give up', objectName: ITEM, type: 'script', body: inTransaction("throw new Error('the body gives up');") },
+  ],
+} as any);
+
+describe('[#44245] the audit rows of a script body\'s ctx.api.transaction', () => {
+  let stack: VerifyStack;
+  let token = '';
+  const statements: string[] = [];
+
+  const run = async (action: string): Promise<{ ids: string[]; rolledBack: boolean }> => {
+    statements.length = 0;
+    const res = await stack.apiAs(token, 'POST', `/actions/${ITEM}/${action}`, {});
+    const answer: any = await res.json();
+    expect(res.status, JSON.stringify(answer)).toBe(200);
+    return answer.data ?? answer;
+  };
+  /** The records of `ids` that `table` holds a row about. */
+  const recorded = async (table: string, ids: string[]): Promise<string[]> =>
+    (await stack.rows(table, { object_name: ITEM, record_id: { $in: ids } })).map((row: any) => row.record_id).sort();
+
+  beforeAll(async () => {
+    stack = await bootStack(bodyStack as unknown as Parameters<typeof bootStack>[0], { extraPlugins: [new AuditPlugin()] });
+    token = await stack.signIn();
+    const ql = await stack.kernel.getServiceAsync<any>('objectql');
+    ql.getDriverForObject(ITEM).knex.on('query', (q: { sql: string }) => statements.push(q.sql));
+  }, 180_000);
+
+  afterAll(async () => { await stack?.stop(); });
+
+  it('three inserts: one timeline insert, and each record has its ledger and timeline row', async () => {
+    const { ids, rolledBack } = await run('aub_keep');
+    // Counted on the timeline: the invocation itself is a ledger entry of its own.
+    const timeline = statements.filter((s) => /^insert into .?sys_activity/i.test(s)).length;
+    expect({ rolledBack, timeline }).toEqual({ rolledBack: false, timeline: 1 });
+    expect(ids).toHaveLength(3);
+    expect(await recorded('sys_audit_log', ids)).toEqual([...ids].sort());
+    expect(await recorded('sys_activity', ids)).toEqual([...ids].sort());
+  });
+
+  it('a body transaction that throws leaves no record and no row about one', async () => {
+    const { ids, rolledBack } = await run('aub_undo');
+    expect(rolledBack).toBe(true);
+    expect(await stack.rows(ITEM, { id: { $in: ids } })).toEqual([]);
+    expect(await recorded('sys_audit_log', ids)).toEqual([]);
+    expect(await recorded('sys_activity', ids)).toEqual([]);
   });
 });

@@ -16,6 +16,6 @@ With auditing on, every write in a transaction sent two inserts of its own, one 
 - **Reading the two tables inside a transaction** through the engine (`find`, `count`, `aggregate`, also an update or a delete) stores the waiting rows first. A raw SQL statement in the transaction, a query that reaches the tables through another object, and a read inside a savepoint do not see rows that still wait.
 - **A hook on `sys_audit_log` or `sys_activity`** runs once per row, as before, but at the end of the transaction and not right after the write.
 - **With a `telemetry` datasource** the two tables are in a database of their own, so nothing changes there: each row is written at once.
-- **A save outside a transaction** is unchanged. A transaction holds the rows of at most 500 writes and stores them on the way past that.
+- **A save outside a transaction** is unchanged. A transaction holds the rows of at most 500 writes and one megabyte of text, and stores them on the way past either, so no joint insert reaches the statement size a database allows.
 
 `@objectstack/objectql` exports `openUnitOfWrite(engine, object, transaction?)` for this. It answers the open transaction a write to that object is in, and `beforeCommit(run)` on the answer runs work inside it just before the commit; a throw there rolls it back.

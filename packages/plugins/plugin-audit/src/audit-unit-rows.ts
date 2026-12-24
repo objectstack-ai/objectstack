@@ -73,12 +73,14 @@ interface LedgerApi {
 interface HeldRows {
   callers: Map<string, { sys: LedgerApi; entries: AuditTrailEntry[] }>;
   count: number;
+  /** Their text, in bytes ({@link textBytes}). */
+  bytes: number;
   /** The time the last write was dated, in milliseconds. */
   last: number;
   /** The unit already has the write of these rows on its list for the commit. */
   due: boolean;
-  /** The write of rows taken from here, while it runs. */
-  writing: Promise<void> | undefined;
+  /** The writes of rows taken from here that still run: a second one starts inside the first when a hook reads a table. */
+  writing: Set<Promise<void>>;
 }
 
 /**
@@ -87,6 +89,21 @@ interface HeldRows {
  * a copy of the record before and after.
  */
 export const MAX_HELD_ENTRIES = 500;
+
+/**
+ * The most text, in bytes, one unit holds, and so the most one joint insert
+ * carries: rows are written before an entry that would pass it is held. MySQL
+ * and MariaDB close the connection on a statement above `max_allowed_packet`,
+ * which would lose the save itself where single inserts passed. The smallest
+ * default among them is 4 MB (MySQL 5.7), and quoting can double a text full
+ * of quotes, as a JSON column is; one megabyte stays under it with room to
+ * spare. An entry that is larger by itself goes alone, as it always did.
+ */
+export const MAX_HELD_BYTES = 1024 * 1024;
+
+/** The bytes of the text in `row`, which is all of its size that can grow. */
+const textBytes = (row: Row | undefined): number =>
+  Object.values(row ?? {}).reduce<number>((sum, value) => sum + (typeof value === 'string' ? Buffer.byteLength(value) : 0), 0);
 
 /**
  * Set while held rows are being written: the time of each, by its id. The
@@ -130,11 +147,13 @@ export function createAuditUnitRows(report: ReportLostAuditRow): AuditUnitRows {
   const write = async (unit: OpenUnit): Promise<void> => {
     const held = units.get(unit);
     if (!held) return;
-    if (held.writing && !writingHeldRows.getStore()) await held.writing;
+    // Asked again after each wait: another waiter may have taken what is held by then.
+    while (held.writing.size > 0 && !writingHeldRows.getStore()) await Promise.all(held.writing);
     if (held.count === 0) return;
     const callers = [...held.callers.values()];
     held.callers.clear();
     held.count = 0;
+    held.bytes = 0;
     const times = new Map<unknown, string>();
     for (const { entries } of callers) {
       for (const { auditRow, activityRow } of entries) {
@@ -145,22 +164,28 @@ export function createAuditUnitRows(report: ReportLostAuditRow): AuditUnitRows {
     const writing = writingHeldRows.run(times, async () => {
       for (const { sys, entries } of callers) await writeEntries(sys, entries, report);
     });
-    held.writing = writing;
-    await writing;
-    if (held.writing === writing) held.writing = undefined;
+    held.writing.add(writing);
+    try {
+      await writing;
+    } finally {
+      held.writing.delete(writing);
+    }
   };
 
   const hold: AuditUnitRows['hold'] = async (unit, caller, sys, entry) => {
     let held = units.get(unit);
-    if (!held) units.set(unit, (held = { callers: new Map(), count: 0, last: 0, due: false, writing: undefined }));
+    if (!held) units.set(unit, (held = { callers: new Map(), count: 0, bytes: 0, last: 0, due: false, writing: new Set() }));
     held.last = Math.max(Date.now(), held.last + 1);
     const at = new Date(held.last).toISOString();
     Object.assign(entry.auditRow, { id: newRowId(), created_at: at });
     if (entry.activityRow) Object.assign(entry.activityRow, { id: newRowId(), created_at: at, timestamp: at });
+    const bytes = textBytes(entry.auditRow) + textBytes(entry.activityRow);
+    while (held.count > 0 && (held.count >= MAX_HELD_ENTRIES || held.bytes + bytes > MAX_HELD_BYTES)) await write(unit);
     const same = held.callers.get(caller);
     if (same) same.entries.push(entry);
     else held.callers.set(caller, { sys, entries: [entry] });
     held.count += 1;
+    held.bytes += bytes;
     if (!held.due) {
       const mine = held;
       mine.due = true;
@@ -169,7 +194,6 @@ export function createAuditUnitRows(report: ReportLostAuditRow): AuditUnitRows {
         await write(unit);
       });
     }
-    if (held.count >= MAX_HELD_ENTRIES) await write(unit);
   };
 
   return { hold, write };
