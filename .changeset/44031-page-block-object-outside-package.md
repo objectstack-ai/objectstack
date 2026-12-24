@@ -8,7 +8,7 @@ feat(lint)!: a page whose block shows an object its package may not use is refus
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up #44217
+Skills-docs: updated here
 
 <!-- adr-0087: registered page-block-object-unresolved-refused -->
 
@@ -26,6 +26,6 @@ Skills-docs: follow-up #44217
 - **Not judged.** A component type the check does not know, rows written into the page or read from an API, a name filled in at render time (`{…}`), and the blocks inside a `kind: 'html'` or `kind: 'react'` page's source.
 - **Not changed.** What a package may use is the same. A customization package can name whatever its base package can. A stored page keeps loading and a draft still saves; only its next save as active or its publish is judged.
 
-**What an author does.** FROM a manifest without the dependency TO `dependencies: { 'com.example.b': '^1.0.0' }`, when the page is right to show that object. Otherwise point the block at an object the package can use.
+**What an author does.** FROM a manifest without the dependency TO `dependencies: { 'com.example.b': '^1.0.0' }`, when the page is right to show that object. Otherwise point the block at an object the package can use. In Studio, open the package's overview, its menu, "Edit package info", and add the package under "Dependencies"; then save the page again.
 
 New exports of `@objectstack/lint`: `validatePageObjectBindings`, `PAGE_OBJECT_OUTSIDE_CLOSURE`, `PAGE_OBJECT_UNKNOWN`, and the types `PageObjectFinding` and `PageObjectBindingOptions`.
