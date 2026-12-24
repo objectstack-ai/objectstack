@@ -7,8 +7,8 @@
  *
  * Rows are `sys_activity` rows as plugin-audit serves them, read by the real
  * `activityRowToActivityItem` and drawn by the real surfaces. The full-page
- * inbox draws both its places through `ActivityLineText`, so that element is
- * its case here.
+ * inbox draws its list through `ActivityLineText` and its detail header through
+ * `ActivityChangeText`, so those elements are its cases here.
  */
 
 import type { ReactNode } from 'react';
@@ -22,13 +22,14 @@ import { PermissionProvider } from '@object-ui/permissions';
 import { HomeActivity } from '../../console/home/HomeRail';
 import { ActivityFeed } from '../ActivityFeed';
 import { InboxPopover } from '../InboxPopover';
-import { ActivityLineText, glanceTitle } from '../activityLineText';
+import { ActivityChangeText, ActivityLineText, glanceTitle } from '../activityLineText';
 import { activityRowToActivityItem, type ActivityItem } from '../activityItemType';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
 
 const AT = '2026-12-07T09:00:00.000Z';
 const STATUS = { field: 'status', from: { text: 'Draft' }, to: { text: 'In review' } };
+const LONG = 'Three-year framework agreement for the Nordic region, second revision with annexes and price list';
 const AMOUNT = { field: 'amount', from: { text: '100' }, to: { text: '120' } };
 
 function row(code: Record<string, unknown>, summary: string, over: Record<string, unknown> = {}) {
@@ -104,13 +105,13 @@ describe('an activity row names the record that changed (objectstack#44765)', ()
     expect(homeWhat()).toBe('Acme renewal · Status: Draft → In review');
   });
 
-  it("the bell's Activity tab names it, a long title cut to leave its one line to the change", async () => {
+  it("the bell's Activity tab names it, a long title cut to leave room for the change", async () => {
     mount(
       <InboxPopover
         notifications={[]}
         unreadCount={0}
         pendingApprovalsCount={0}
-        activity={reading([item(changed()), item(changed({ id: 'a2', record_label: 'Framework agreement for the Nordic region' }))])}
+        activity={reading([item(changed()), item(changed({ id: 'a2', record_label: LONG }))])}
         onMarkAllRead={vi.fn()}
         onMarkRead={vi.fn()}
       />,
@@ -122,7 +123,7 @@ describe('an activity row names the record that changed (objectstack#44765)', ()
     await waitFor(() =>
       expect(screen.getAllByTestId('inbox-activity-what').map((el) => el.textContent)).toEqual([
         'Acme renewal · Status: Draft → In review',
-        'Framework agree… · Status: Draft → In review',
+        'Three-year framework agreement… · Status: Draft → In review',
       ]),
     );
   });
@@ -134,6 +135,11 @@ describe('an activity row names the record that changed (objectstack#44765)', ()
     mount(<ActivityFeed activities={[item(changed())]} />);
     fireEvent.click(screen.getByRole('button'));
     expect(screen.getByTestId('activity-feed-what').textContent).toBe('Acme renewal · Status: Draft → In review');
+  });
+
+  it("the full-page inbox's detail header, over the open record, says only what happened", () => {
+    const { container } = mount(<ActivityChangeText item={item(changed())} />);
+    expect(container.textContent).toBe('Status: Draft → In review');
   });
 
   it('two changed fields: the record is named once, before both', () => {
@@ -195,14 +201,19 @@ describe('a row whose sentence names the record does not name it twice', () => {
 });
 
 describe('the title gives way to the change, and is text', () => {
-  it('a long title is cut, the change is whole, and Home keeps the whole title in the tooltip', () => {
-    const long = 'Three-year framework agreement for the Nordic region, second revision with annexes';
-    const { container } = mount(<ActivityLineText item={item(changed({ record_label: long }))} />);
-    expect(container.textContent).toBe('Three-year framework agreem… · Status: Draft → In review');
-    cleanup();
-    mount(home(changed({ record_label: long })));
-    expect(homeWhat()).toMatch(/^Three-year framework agreement for the Nordic r… · Status: Draft → In review$/);
-    expect(screen.getByTestId('home-activity-line').getAttribute('title')).toContain(long);
+  it('a long title is cut on Home, whole in the tooltip, and the change is whole', () => {
+    mount(home(changed({ record_label: LONG })));
+    expect(homeWhat()).toMatch(/^Three-year framework agreement for the Nordic region, second .*… · Status: Draft → In review$/);
+    expect(screen.getByTestId('home-activity-line').getAttribute('title')).toContain(LONG);
+  });
+
+  it("in the inbox's list the layout cuts it: the title's box ends at one line, the change is outside it", () => {
+    const { container } = mount(<ActivityLineText item={item(changed({ record_label: LONG }))} />);
+    const title = screen.getByTestId('activity-line-title');
+    expect(title.textContent).toBe(LONG);
+    expect(title.className).toContain('truncate');
+    expect(title.parentElement!.textContent).toBe(`${LONG} · `);
+    expect(container.textContent).toBe(`${LONG} · Status: Draft → In review`);
   });
 
   it('a CJK character takes two letter widths, and a title that fits stays whole', () => {
@@ -223,11 +234,13 @@ describe("Home's title leads to the record where the reader can open it", () => 
   it('an app the reader has lists the object: a link to the record', () => {
     mount(home(changed()));
     expect(link()?.getAttribute('href')).toBe('/apps/crm/crm_quote/record/q-1');
+    expect(link()?.className).toContain('text-primary');
   });
 
   it('no app lists the object, the reader may not read it, or the record is gone: the title alone', () => {
     mount(home(changed({ object_name: 'other_object' })));
     expect(link()).toBeNull();
+    expect(screen.getByTestId('home-activity-record').className).not.toMatch(/text-(primary|foreground)|underline/);
     expect(homeWhat()).toContain('Acme renewal · ');
     cleanup();
     mount(

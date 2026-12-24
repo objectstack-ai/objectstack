@@ -21,7 +21,7 @@ import { Activity, Plus, Pencil, Trash2, MessageSquare, Filter, Info } from 'luc
 import { useObjectTranslation } from '@object-ui/i18n';
 import { UNMAPPED_ACTIVITY_ITEM_TYPE } from './activityItemType.js';
 import type { ActivityItem, ActivityItemType } from './activityItemType.js';
-import { GLANCE_TITLE_WIDTH, useActivityLineText } from './activityLineText.js';
+import { useActivityLineText } from './activityLineText.js';
 
 /**
  * The item shape and its kind union live in `activityItemType.ts` with the
@@ -113,7 +113,7 @@ function formatRelativeTime(iso: string, t: (key: string, vars?: Record<string, 
  * markdown syntax), each side cut to a glance; otherwise the server's sentence.
  */
 function ActivityFeedLine({ item }: { item: ActivityItem }) {
-  const what = useActivityLineText(item, GLANCE_TITLE_WIDTH);
+  const what = useActivityLineText(item);
   return (
     <p className="text-sm leading-snug whitespace-pre-line break-words" data-testid="activity-feed-what">
       {what}

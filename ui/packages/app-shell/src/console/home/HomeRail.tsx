@@ -27,7 +27,7 @@ import type { RecentItem } from '../../hooks/useRecentItems.js';
 import type { RecentItemLabelResolver } from '../../hooks/useRecentItemLabel.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
 import type { ActivityItem } from '../../layout/activityItemType.js';
-import { glanceTitle, RECORD_TITLE_SEPARATOR, useActivityLineParts } from '../../layout/activityLineText.js';
+import { GLANCE_TITLE_WIDTH, glanceTitle, RECORD_TITLE_SEPARATOR, useActivityLineParts } from '../../layout/activityLineText.js';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { objectHostAppSegment, type ObjectHostApp } from '../../utils/objectHostApp.js';
 import { timeAgo } from '../../utils/relativeTime.js';
@@ -735,7 +735,7 @@ function HomeActivityLine({ item }: { item: ActivityItem }) {
       <span className="text-muted-foreground" data-testid="home-activity-what">
         {title && (
           <>
-            <HomeActivityRecordTitle item={item} title={glanceTitle(title, HOME_TITLE_WIDTH)} />
+            <HomeActivityRecordTitle item={item} title={glanceTitle(title, GLANCE_TITLE_WIDTH)} />
             {RECORD_TITLE_SEPARATOR}
           </>
         )}
@@ -745,13 +745,12 @@ function HomeActivityLine({ item }: { item: ActivityItem }) {
   );
 }
 
-/** Home's line has three lines to fill, so a title keeps more of itself than in a one-line row. */
-const HOME_TITLE_WIDTH = 48;
-
 /**
  * The record's title, a link to the record where this reader can open it: an
  * app they have lists the object and they may read it. The feed serves a row
- * only to a reader who may read its record; a deleted record has no page.
+ * only to a reader who may read its record; a deleted record has no page. The
+ * link wears this page's link colour; a title that leads nowhere keeps the
+ * colour of the text around it, so neither reads as part of the actor's name.
  */
 function HomeActivityRecordTitle({ item, title }: { item: ActivityItem; title: string }) {
   const { apps } = useMetadata();
@@ -760,12 +759,12 @@ function HomeActivityRecordTitle({ item, title }: { item: ActivityItem; title: s
   const host = objectHostAppSegment(apps as readonly ObjectHostApp[] | undefined, item.objectName, undefined, { orSetup: false });
   const readable = !perms.isLoaded || perms.can(item.objectName, 'read');
   if (!inRouter || !host || !readable || !item.recordId || item.type === 'delete') {
-    return <span className="text-foreground" data-testid="home-activity-record">{title}</span>;
+    return <span data-testid="home-activity-record">{title}</span>;
   }
   return (
     <Link
       to={`/apps/${host}/${item.objectName}/record/${encodeURIComponent(item.recordId)}`}
-      className="text-foreground hover:underline"
+      className="text-primary hover:underline focus-visible:underline focus-visible:outline-none"
       data-testid="home-activity-record"
     >
       {title}

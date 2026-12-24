@@ -55,7 +55,7 @@ import { groupNotifications } from './inboxGrouping.js';
 import type { InboxNotification, NotificationGroup } from './inboxGrouping.js';
 import { openInboxNotification } from './openInboxNotification.js';
 import { ActivityObjectLabel } from './ActivityObjectLabel.js';
-import { useActivityLineText } from './activityLineText.js';
+import { glanceTitle, RECORD_TITLE_SEPARATOR, TWO_LINE_TITLE_WIDTH, useActivityLineParts } from './activityLineText.js';
 import type { ActivityItem } from './activityItemType.js';
 import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
 import { RECORD_DRAWER_PARAM } from '../urlParams.js';
@@ -203,19 +203,20 @@ export interface InboxPopoverProps {
 }
 
 /**
- * One row's line of the Activity tab: the actor, then what happened, one line
- * cut with an ellipsis, the whole text as the line's title. What happened is
- * `useActivityLineText`, the reading Home's activity card draws for the same row
+ * One row's line of the Activity tab: the actor, then what happened, at most two
+ * lines cut with an ellipsis, the whole text as the line's title. What happened
+ * is `useActivityLineParts`, the reading Home's activity card draws for the same row
  * (objectstack#40137): a field change worded as the record page's 动态 tab
  * words it, an empty side as the pack's word for empty (never `∅`) and a
  * rich-content side as plain text (never its tags or markdown syntax).
  */
 function InboxActivityLine({ item }: { item: ActivityItem }) {
-  const what = useActivityLineText(item);
+  const { title, what } = useActivityLineParts(item);
+  const line = (shown?: string) => (shown ? `${shown}${RECORD_TITLE_SEPARATOR}${what}` : what);
   return (
-    <div className="text-sm leading-tight truncate" title={`${item.user} ${what}`} data-testid="inbox-activity-line">
+    <div className="line-clamp-2 break-words text-sm leading-tight" title={`${item.user} ${line(title)}`} data-testid="inbox-activity-line">
       <span className="font-medium">{item.user}</span>{' '}
-      <span className="text-muted-foreground" data-testid="inbox-activity-what">{what}</span>
+      <span className="text-muted-foreground" data-testid="inbox-activity-what">{line(title && glanceTitle(title, TWO_LINE_TITLE_WIDTH))}</span>
     </div>
   );
 }

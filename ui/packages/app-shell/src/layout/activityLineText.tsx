@@ -27,9 +27,9 @@
  * could not tell a rich-content side from text.
  *
  * Where that line does not name the record, the record's title
- * (`ActivityItem.recordTitle`) stands before it, cut to a glance so the change
- * stays in view (objectstack#44765). The result is text: nothing
- * stored is ever rendered as markup by a surface that draws it.
+ * (`ActivityItem.recordTitle`) stands before it, cut only so far that the
+ * change stays in view (objectstack#44765). The result is text: nothing stored
+ * is ever rendered as markup by a surface that draws it.
  *
  * @module
  */
@@ -67,14 +67,15 @@ export function glanceSide(text: string): string {
 export const RECORD_TITLE_SEPARATOR = ' · ';
 
 /**
- * How much of the record's title a row of two lines or more shows, in Latin
- * letter widths (a CJK character is two), so a long title cannot push the
- * change out of it.
+ * How much of the record's title a line shows where the title runs on in the
+ * text, in Latin letter widths (a CJK character is two), so a long title cannot
+ * push the change out of it. Up to three lines (Home, the panel): on a phone
+ * about two of them, with the actor.
  */
-export const GLANCE_TITLE_WIDTH = 28;
+export const GLANCE_TITLE_WIDTH = 80;
 
-/** The same for a row of ONE line: on a phone the actor, this much title and a short change fit. */
-export const ONE_LINE_TITLE_WIDTH = 16;
+/** The same for the bell's row of up to two lines: on a phone the actor and this much title fill the first. */
+export const TWO_LINE_TITLE_WIDTH = 32;
 
 /** `title` cut to `width` Latin letter widths, `…` where more follows. */
 export function glanceTitle(title: string, width: number): string {
@@ -121,17 +122,34 @@ export function useActivityLineParts(item: ActivityItem): ActivityLineParts {
   return renamed ? { what } : { title: recordTitle, what };
 }
 
-/** {@link useActivityLineParts} as one text, the title cut to `titleWidth`: a one-line row's unless the caller has more room. */
-export function useActivityLineText(item: ActivityItem, titleWidth: number = ONE_LINE_TITLE_WIDTH): string {
+/** {@link useActivityLineParts} as one text, the title cut to `titleWidth`. */
+export function useActivityLineText(item: ActivityItem, titleWidth: number = GLANCE_TITLE_WIDTH): string {
   const { title, what } = useActivityLineParts(item);
   return title ? `${glanceTitle(title, titleWidth)}${RECORD_TITLE_SEPARATOR}${what}` : what;
 }
 
 /**
- * {@link useActivityLineText} as an element, for a surface that draws rows in a
- * loop (the full-page inbox's list and its detail header): the text alone, so
- * the caller keeps its own markup, clamp and truncation.
+ * The activity line as an element, for a list whose row gives it two lines and
+ * takes nodes, not a hook's result (the full-page inbox's list). The layout cuts
+ * the title, at one line of the row's own width, so the change always has the
+ * second; a title that fits leaves the change beside it. Text only: the caller
+ * keeps its own markup and clamp.
  */
 export function ActivityLineText({ item }: { item: ActivityItem }) {
-  return <>{useActivityLineText(item, GLANCE_TITLE_WIDTH)}</>;
+  const { title, what } = useActivityLineParts(item);
+  if (!title) return <>{what}</>;
+  return (
+    <>
+      <span className="inline-flex max-w-full align-bottom">
+        <span className="min-w-0 truncate" title={title} data-testid="activity-line-title">{title}</span>
+        <span className="shrink-0 whitespace-pre">{RECORD_TITLE_SEPARATOR}</span>
+      </span>
+      {what}
+    </>
+  );
+}
+
+/** What happened alone, for a place that already shows the record under its title (the inbox's detail header). */
+export function ActivityChangeText({ item }: { item: ActivityItem }) {
+  return <>{useActivityLineParts(item).what}</>;
 }
