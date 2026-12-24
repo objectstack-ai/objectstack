@@ -2867,6 +2867,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/reference-sites-permission-sets-44489.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/search-clone-schema-conformance.test.ts",
       "verb": "findOne",
       "pinned": 1
