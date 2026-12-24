@@ -211,13 +211,12 @@ object alone shows them an empty list, and shares do not apply there. Members of
 organization keep what the sharing model gives them.
 
 The rule is about business objects. A platform object, one whose name starts
-with `sys_` or that declares `isSystem: true`, is outside it, with an owner or
-without: its access is what the object itself and the permission sets that grant
-it say. So do not declare `isSystem: true` on a business object you show in a
-portal.
+with `sys_` or that declares `isSystem: true`, is outside it: its
+access is what the object itself and the permission sets that grant it say. So
+do not declare `isSystem: true` on a business object you show in a portal.
 
-To open such an object to a portal, declare it `public_read` and add a row rule
-to the permission set the portal users hold:
+To open a business object without an owner to a portal, declare it `public_read`
+and add a row rule to the permission set the portal users hold:
 
 ```typescript
 import { definePermissionSet } from '@objectstack/spec';

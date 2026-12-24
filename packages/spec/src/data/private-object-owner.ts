@@ -22,8 +22,8 @@
  * (`@objectstack/plugin-sharing`), per ADR-0087's "writes stay gated; reads
  * diagnose, never drop". The one spelling of the test, read by both.
  *
- * Platform objects are not asked about a missing owner: each carries its own
- * row scope or read gate.
+ * Platform objects are not asked about a missing owner: the rule is about
+ * business objects. Nothing here vouches for a row scope on a platform object.
  */
 
 import { isPlatformObjectSchema } from './field-customization';
