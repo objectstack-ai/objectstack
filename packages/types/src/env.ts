@@ -404,6 +404,10 @@ export interface ScheduledWorkPolicy {
    * leaves this unset. Set it only on a policy the HOST decided, as a whole,
    * non-empty sentence: it is shown verbatim where the deployment sentence
    * would otherwise be.
+   *
+   * It also says that the OFF is the host's: with `enabled: false` it stops a
+   * pull job a person starts by hand (`POST /automation/_sync-run`) as well,
+   * and is that refusal's sentence. The deployment's own switch does not.
    */
   readonly hostDisabledReason?: string;
 }
