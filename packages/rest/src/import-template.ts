@@ -429,6 +429,8 @@ export const TEMPLATE_READER_CLAIMS = Object.freeze({
   number: {
     thousands: [['1,000', 1000], ['12,345.67', 12345.67]] as ReadonlyArray<readonly [string, number]>,
     decimalCommaRefused: '3,14',
+    /** Three digits after the comma, but a group of thousands never begins with 0 (#44691). */
+    leadingZeroRefused: '0,755',
     decimalPoint: ['3.14', 3.14] as readonly [string, number],
     currencySymbols: ['$', '¥', '€', '£', '￥'] as readonly string[],
     percent: ['25%', 25] as readonly [string, number],
@@ -545,8 +547,8 @@ const EN: TemplateText = {
   email: 'An email address.',
   url: 'A URL.',
   phone: 'A phone number.',
-  number: `A number. Type it as a number, or as text in which a comma may only group thousands: 1 to 3 digits, then `
-    + `groups of exactly 3, and only before any "." (${THOUSANDS.join(' or ')}). Any other comma is refused, a decimal `
+  number: `A number. Type it as a number, or as text in which a comma may only group thousands: 1 to 3 digits, the first `
+    + `not 0, then groups of exactly 3, and only before any "." (${THOUSANDS.join(' or ')}; ${C.number.leadingZeroRefused} is refused). Any other comma is refused, a decimal `
     + `comma included: write ${C.number.decimalPoint[0]}, not ${C.number.decimalCommaRefused}. Also read: a leading `
     + `currency symbol (${C.number.currencySymbols.join(' ')}), a trailing % (removed, so ${C.number.percent[0]} is read `
     + `as ${C.number.percent[1]}), and parentheses for a negative (${C.number.negative[0]} is read as `
@@ -604,8 +606,8 @@ const ZH: TemplateText = {
   email: '邮箱地址。',
   url: '网址(URL)。',
   phone: '电话号码。',
-  number: `数字。可以填数值,也可以填文本;文本中的逗号只能作千分位:开头 1 到 3 位数字,之后每组恰好 3 位,且只能出现在「.」之前`
-    + `(${THOUSANDS.join(' 或 ')})。其他任何逗号都会被拒绝,包括小数逗号:请写 ${C.number.decimalPoint[0]},`
+  number: `数字。可以填数值,也可以填文本;文本中的逗号只能作千分位:开头 1 到 3 位数字且首位不为 0,之后每组恰好 3 位,且只能出现在「.」之前`
+    + `(${THOUSANDS.join(' 或 ')};${C.number.leadingZeroRefused} 会被拒绝)。其他任何逗号都会被拒绝,包括小数逗号:请写 ${C.number.decimalPoint[0]},`
     + `不要写 ${C.number.decimalCommaRefused}。另外可以识别:开头的货币符号(${C.number.currencySymbols.join(' ')})、`
     + `结尾的 %(会被去掉,${C.number.percent[0]} 读作 ${C.number.percent[1]})、表示负数的括号`
     + `(${C.number.negative[0]} 读作 ${C.number.negative[1]})。`,

@@ -770,8 +770,8 @@ function importRequiresValue(field: ImportTargetField): boolean {
   return field.required === true && !importFillsDefault(field);
 }
 
-/** The only comma a numeric cell may carry: a thousands grouping of its integer part. */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
+/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
 
 /**
  * A numeric cell read the way the server's `parseNumberCell` reads it, or
