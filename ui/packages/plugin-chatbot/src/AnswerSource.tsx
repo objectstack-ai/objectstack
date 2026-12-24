@@ -298,6 +298,8 @@ async function fieldStepsOf(
   return steps;
 }
 
+const lastStep = (steps: readonly FieldStep[] | undefined): FieldStep | undefined => steps?.[steps.length - 1];
+
 /**
  * The object a filter field's comparands name records of, with the reference
  * field's own display field; `undefined` when the path does not end on a
@@ -308,7 +310,7 @@ async function comparandTargetOf(
   object: string,
   path: string,
 ): Promise<{ target: string; displayField?: string } | undefined> {
-  const def = (await fieldStepsOf(reader, object, path))?.at(-1)?.def;
+  const def = lastStep(await fieldStepsOf(reader, object, path))?.def;
   const target = fieldTargetOf(def);
   if (!target) return undefined;
   const displayField = (def as { displayField?: unknown }).displayField;
@@ -371,7 +373,7 @@ function useObjectSourceNames(object: string, paths: readonly string[]): SourceN
         ?.map((s) => fieldLabel(s.object, s.name, nonEmpty((s.def as { label?: unknown }).label) ?? s.name))
         .join('.'),
     option: (path, value) => {
-      const last = steps.get(path)?.at(-1);
+      const last = lastStep(steps.get(path));
       const authored = last && authoredOptionLabel(last.def, String(value));
       return last && authored !== undefined
         ? fieldOptionLabel(last.object, last.name, String(value), authored)
