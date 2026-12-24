@@ -156,8 +156,8 @@ uniqueness is a unique index with its scope
 
 ### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
-Permission-set grants take `readScope` (`private` reads),
-`writeScope` (`private`, `public_read` writes): `own` (default) ·
-`own_and_reports` · `unit` · `unit_and_below` · `org`. The middle three need
-the paid `@objectstack/security-enterprise` plugin (or **fail closed to
-`own`**) and stack `requires: ['hierarchy-security']`.
+Set grants take `readScope` (`private` reads), `writeScope` (`private`,
+`public_read` writes; `public_read_write` deletes): `own` (default),
+`own_and_reports`, `unit`, `unit_and_below`, `org`. The middle three need
+paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
+and stack `requires: ['hierarchy-security']`.

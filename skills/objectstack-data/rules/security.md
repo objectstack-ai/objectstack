@@ -24,14 +24,14 @@ export const salesUser = definePermissionSet({
   object. Record scope: `viewAllRecords` (reads only) / `modifyAllRecords` bypass
   sharing; from v19 they open no field (use
   `viewAllFields`). Fields: § Field visibility.
-- **Whose rows.** On `private` / `public_read`, `allowEdit` alone edits only rows the
-  caller owns. A position the description gives work on others' rows
+- **Whose rows.** On `private` / `public_read`, `allowEdit` alone edits only the caller's
+  rows. A position the description gives work on others' rows
   (organization-wide) takes `writeScope: 'org'` beside it, with `readScope: 'org'` on
   `private`: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
-  detail follows its master's row: scopes go on the master; its verbs are its own.
+  detail follows its master's row: scopes go on the master; verbs stay its own.
 - `allowDelete` removes only the caller's rows, `public_read_write` included: ⚠️ not a
   creator no longer owning it; no `edit` share widens it. `writeScope: 'org'` beside
-  it, `readScope` as above, or `modifyAllRecords` (alone reaches ownerless rows) does.
+  it (with `readScope` as above) or `modifyAllRecords` (alone reaches ownerless rows) does.
   No owner field: only the creator (`owner_only_deletes`). An authored `delete` policy
   widens either:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
