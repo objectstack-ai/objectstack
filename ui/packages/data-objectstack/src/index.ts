@@ -8243,6 +8243,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     /** Raw grouped values per row (aligned to `rows` by index) for drill filters. */
     drillRawRows?: Array<Record<string, unknown>>;
     /**
+     * The same for `totals`: entry `[i][j]` holds the stored values behind
+     * `totals[i].rows[j]`. A grouped layout looks its totals up by these, so
+     * without them two records of one name cannot keep a total each.
+     */
+    drillRawTotals?: Array<Array<Record<string, unknown>>>;
+    /**
      * Half-open date-range drill scope per row (framework#1752), aligned to
      * `rows` by index: dimension NAME → the field and `[gte, lt)` bounds of that
      * row's time bucket. The RANGE companion to `drillRawRows`, which handles
@@ -8325,6 +8331,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
         ? ((data as any).dimensionFields as Record<string, string>)
         : undefined;
     const drillRawRows = Array.isArray((data as any)?.drillRawRows) ? (data as any).drillRawRows : undefined;
+    const drillRawTotals = Array.isArray((data as any)?.drillRawTotals) ? (data as any).drillRawTotals : undefined;
     // framework#1752 — the date-range sidecar. Dropping it here (objectui#3813)
     // made date-bucket drill-through impossible through the only real adapter:
     // a widget grouped ONLY by a date dimension gets no `dimensionFields` (the
@@ -8341,7 +8348,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, drillScopes, totals };
   }
 
   /**
