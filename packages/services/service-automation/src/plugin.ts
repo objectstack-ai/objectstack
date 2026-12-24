@@ -666,6 +666,13 @@ function objectqlRegistryOf(ctx: PluginContext): InstalledPackageSource | undefi
 const DISPATCH_REKEY_HOLD_MS = 120_000;
 
 /**
+ * The slot `@objectstack/objectql`'s `context-timezone.ts` declares
+ * (`CONTEXT_TIMEZONE_SLOT`), named by its `Symbol.for` key: a runtime import of
+ * that package is not one this plugin has.
+ */
+const CONTEXT_TIMEZONE_SLOT = Symbol.for('objectstack.objectql.contextTimezone');
+
+/**
  * [ADR-0150 D8 rows R8, R9, R10 and R11] At `kernel:bootstrapped`, once the
  * registry's bare-name holders are sealed, the automation service's stored
  * references gain the package that holds the item they name: paused runs,
@@ -2881,6 +2888,17 @@ export class AutomationServicePlugin implements Plugin {
                         throw new Error(`the localization settings${of} could not be read`);
                     }
                     return localization.currency;
+                });
+
+                // [ADR-0053 D-D1 item 16] The zone `today()` reads in a flow's
+                // CEL, through the engine's own step for a context with no zone,
+                // asked as the system for the run's organization and user: the
+                // question a data node's filter is completed by.
+                this.engine.setTimezoneResolver(async ({ tenantId, userId }) => {
+                    const complete = (engineQl as unknown as Record<symbol, unknown>)[CONTEXT_TIMEZONE_SLOT];
+                    if (typeof complete !== 'function') return undefined;
+                    const context = { isSystem: true, ...(tenantId ? { tenantId } : {}), ...(userId ? { userId } : {}) };
+                    return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
                 });
 
                 // #3475 — bridge the lookup expander for record-change flow
