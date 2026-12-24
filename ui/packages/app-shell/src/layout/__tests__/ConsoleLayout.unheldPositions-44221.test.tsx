@@ -9,7 +9,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const grants = { assign: true };
@@ -62,7 +62,11 @@ const mount = (app: Record<string, unknown>) =>
       </NavigationProvider>
     </MemoryRouter>,
   );
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 30));
+/** The notice's chunk has landed, so a shell that mounts it has drawn it. */
+const chunkLanded = () =>
+  act(async () => {
+    await import('../unheldPositions/UnheldPositionsNotice');
+  });
 
 afterEach(() => {
   cleanup();
@@ -83,19 +87,19 @@ describe('the unheld-positions notice in the shell', () => {
   it('is not mounted for a caller who may not write an assignment, without a package, in preview or before publish', async () => {
     grants.assign = false;
     mount(APP);
-    await settle();
+    await chunkLanded();
     expect(screen.queryByTestId('notice')).toBeNull();
     cleanup();
     grants.assign = true;
     for (const app of [{ ...APP, _packageId: undefined }, { ...APP, _unpublished: true }]) {
       mount(app);
-      await settle();
+      await chunkLanded();
       expect(screen.queryByTestId('notice')).toBeNull();
       cleanup();
     }
     preview.value = true;
     mount(APP);
-    await settle();
+    await chunkLanded();
     expect(screen.queryByTestId('notice')).toBeNull();
   });
 });

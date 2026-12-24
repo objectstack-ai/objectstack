@@ -20,7 +20,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DelegableScope } from '@object-ui/auth';
 
 const ERP = 'app.example.erp';
@@ -148,7 +148,14 @@ afterEach(() => {
 });
 
 const mount = () => render(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+/** The notice's reads have answered and it has drawn what they say: `count` position reads were made by now. */
+async function readsDrawn(count = 1) {
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(count));
+  await act(async () => {
+    await Promise.allSettled(list.mock.results.map((result) => result.value));
+    await Promise.allSettled(describeDelegableScope.mock.results.map((result) => result.value));
+  });
+}
 async function openDialog() {
   fireEvent.click(await screen.findByTestId('unheld-positions-assign'));
   await screen.findByTestId('unheld-positions-list');
@@ -159,9 +166,10 @@ const rowOf = (name: string) =>
 describe('the line', () => {
   it('counts the positions of the open app that nobody holds, after one read of each kind', async () => {
     const { rerender } = mount();
-    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('HotERP has 2 positions nobody holds yet.');
+    await readsDrawn();
+    expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('HotERP has 2 positions nobody holds yet.');
     rerender(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
-    await settle();
+    await readsDrawn();
     expect(list.mock.calls).toEqual([['position', { include: 'grants' }]]);
     expect(describeDelegableScope).toHaveBeenCalledTimes(1);
   });
@@ -169,8 +177,7 @@ describe('the line', () => {
   it('does not show when every position has a holder, and does not ask what the caller may assign', async () => {
     rows = [{ position: 'clerk', user_id: 'u_2' }, { position: 'erp_admin', user_id: 'u_2' }];
     mount();
-    await waitFor(() => expect(list).toHaveBeenCalled());
-    await settle();
+    await readsDrawn();
     expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
     expect(describeDelegableScope).not.toHaveBeenCalled();
   });
@@ -178,13 +185,13 @@ describe('the line', () => {
   it('does not show to a caller the server lets assign none of them, nor when a read fails', async () => {
     report = { ...tenantAdmin(), isTenantAdmin: false, assignablePositions: [] };
     mount();
-    await waitFor(() => expect(describeDelegableScope).toHaveBeenCalled());
-    await settle();
+    await readsDrawn();
+    expect(describeDelegableScope).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
     cleanup();
     list.mockRejectedValueOnce(new Error('down'));
     mount();
-    await settle();
+    await readsDrawn(2);
     expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
   });
 
@@ -195,7 +202,7 @@ describe('the line', () => {
     unmount();
 
     const again = mount();
-    await settle();
+    await readsDrawn(2);
     expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
 
     session.organizationId = 'org_2';
@@ -207,13 +214,15 @@ describe('the line', () => {
     positions.push(position('auditor', 'Auditor'));
     report = { ...tenantAdmin(), assignablePositions: ['clerk', 'erp_admin', 'auditor'] };
     mount();
-    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('3 positions');
+    await readsDrawn(4);
+    expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('3 positions');
   });
 
   it('speaks Chinese in a Chinese session', async () => {
     locale.value = 'zh-CN';
     mount();
-    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('「HotERP」有 2 个岗位还没有人担任。');
+    await readsDrawn();
+    expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('「HotERP」有 2 个岗位还没有人担任。');
   });
 });
 
@@ -222,7 +231,7 @@ describe('assigning', () => {
     mount();
     await openDialog();
     fireEvent.click(within(rowOf('erp_admin')).getByTestId('unheld-positions-assign-self'));
-    expect(await within(rowOf('erp_admin')).findByTestId('unheld-positions-held')).toHaveTextContent('Assigned to you');
+    await waitFor(() => expect(within(rowOf('erp_admin')).getByTestId('unheld-positions-held')).toHaveTextContent('Assigned to you'));
     expect(adapter.create.mock.calls).toEqual([['sys_user_position', { user_id: 'u_1', position: 'erp_admin' }]]);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByTestId('unheld-positions-reload')).toBeNull();
@@ -286,7 +295,7 @@ describe('assigning', () => {
     mount();
     await openDialog();
     fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
-    expect(await within(rowOf('clerk')).findByTestId('unheld-positions-refusal')).toHaveTextContent('not yours to give');
+    await waitFor(() => expect(within(rowOf('clerk')).getByTestId('unheld-positions-refusal')).toHaveTextContent('not yours to give'));
     expect(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self')).toBeEnabled();
     fireEvent.click(screen.getByTestId('unheld-positions-done'));
     expect(reload).not.toHaveBeenCalled();

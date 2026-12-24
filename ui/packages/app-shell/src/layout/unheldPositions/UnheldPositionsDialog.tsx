@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
   Skeleton,
+  cn,
 } from '@object-ui/components';
 import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
@@ -253,7 +254,7 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
               return (
                 <li key={row.name} className="space-y-2 px-3 py-3" data-testid="unheld-positions-row" data-position={row.name}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <div className="min-w-0 flex-1 basis-56">
+                    <div className={cn('min-w-0 flex-1', !holder && 'basis-56')}>
                       <div className="text-sm font-medium">{row.label}</div>
                       {row.description && <div className="text-xs text-muted-foreground">{row.description}</div>}
                     </div>
