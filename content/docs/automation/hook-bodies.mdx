@@ -383,6 +383,7 @@ export async function byId<O extends AppObjectName>(api: BodyApi, name: O, ids: 
 
 - **A name you only have as a `string`**, such as one read from a record or a setting: write `api.object(name as AppObjectName)`. Fields that every object has, such as `id`, are then typed. TypeScript cannot check that the object exists.
 - **In a function that is generic over the object**, TypeScript cannot check a literal `where` or row against an object it does not know yet. Write the cast in the example, or take the condition or the row as a parameter typed `AppWhere<O>` or `AppRecordWrite<O>`.
+- **The `data` of an `updateEach` entry** holds no `id`, and `AppRecordWrite` may hold one. Type a parameter or a variable for it `AppRecordWrite<O> & { id?: never }`, and the `where` of an entry `{ id: string } & AppWhere<O>`.
 - **An object of another installed app** is not in the generated file. Add it by hand, in a file of your own that imports something from `@objectstack/spec/data`, with the same `declare module` block the generated file ends with.
 
 **What is not checked:**
