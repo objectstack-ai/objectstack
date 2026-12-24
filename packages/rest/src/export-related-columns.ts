@@ -23,12 +23,26 @@
  * `@objectstack/lint`) hold the same form for their ends; neither package is
  * one this door can import.
  *
+ * ## A name this caller may not see
+ *
+ * It is answered like a name that is not there (ADR-0106 D1), for the lookup
+ * and for the related field alike:
+ *
+ *  - The door refuses a name that is not declared only to a caller who may read
+ *    every declared field of the object it is looked up on. That caller learns
+ *    nothing from the refusal. Everybody else gets an empty column.
+ *  - The empty column is headed by the caller's own words, and neither the read
+ *    nor the questions asked for it depend on which of the two it is.
+ *  - A name the caller may read, of a kind no column takes, is refused.
+ *
+ * The answers of the security service decide, and no answer counts as a no
+ * ({@link callerReads}).
+ *
  * ## What the file may say about a value it does not hold
  *
- * Nothing (ADR-0106 D1). An empty related field, no related record, a related
- * record the caller may not read and a related field the caller may not read
- * all leave the same cell: empty in csv and xlsx, `null` in json. The header is
- * the same in every case too.
+ * Nothing. An empty related field, no related record and a related record the
+ * caller may not read all leave the cell of an empty column: empty in csv and
+ * xlsx, `null` in json.
  *
  * ## Whose export the file needs
  *
@@ -36,8 +50,8 @@
  * ({@link judgeRelatedExport}). Where a direct export of the related object
  * would be refused, by its own API settings (`enable.apiEnabled`,
  * `enable.apiMethods`) or by the caller's export permission, a caller who may
- * read it is refused the whole file with that same answer. A caller who may not
- * read it is never refused: the refusal would say more than an empty cell does.
+ * read the value is refused the whole file with that same answer. An empty
+ * column reads no object, so it is never the reason of a refusal.
  */
 
 import {
@@ -73,19 +87,23 @@ export interface RelatedExportColumn {
   object: string;
 }
 
+/** Which fields of one object the caller may read. */
+export interface CallerReads {
+  field: (name: string) => boolean;
+  /** Whether that is every one of `names`. */
+  every: (names: Iterable<string>) => boolean;
+}
+
 /** What the export needs to know to write a file with related columns. */
 export interface ExportColumnPlan {
-  /** The related columns, in the order the caller named them. */
+  /** The related columns that are read, in the order the caller named them. */
   columns: readonly RelatedExportColumn[];
-  /** The object's own cell metadata, plus every related column under its dotted name. */
+  /** The object's own cell metadata, plus every dotted column under its name. */
   metaMap: Map<string, ExportCellMeta>;
   /** The expansion that reads the written references and related fields, and nothing else. */
   expand: Record<string, ExportExpansion>;
-  /**
-   * A read row with every related column's value under its dotted name, `null`
-   * when it has none and for every column of `empty`, whatever was read.
-   */
-  row: (row: Record<string, unknown>, empty: ReadonlySet<string>) => Record<string, unknown>;
+  /** A read row with every dotted column's value under its name, `null` when it has none. */
+  row: (row: Record<string, unknown>) => Record<string, unknown>;
 }
 
 /**
@@ -94,17 +112,22 @@ export interface ExportColumnPlan {
  * `undefined` when it names none, or when the object's own fields are not known
  * (the raw path, which formats and judges nothing): the export then runs
  * exactly as it does without this module. `{ refused }` names the first dotted
- * column that is no related column; the door answers it before it writes
- * anything.
+ * column the door refuses, before it writes anything. A name this caller may
+ * not see is planned as one that is not there: an empty column, which no other
+ * part of the plan knows of.
  *
  * @param fields - The columns the caller named, in order.
  * @param metaMap - The exported object's cell metadata, target titles included.
+ * @param exported - The exported object.
  * @param readTarget - Reads a related object's schema, in the request's language.
+ * @param reads - What the caller may read of an object ({@link callerReads}).
  */
 export async function planRelatedColumns(
   fields: readonly string[],
   metaMap: Map<string, ExportCellMeta>,
+  exported: string,
   readTarget: (object: string) => Promise<unknown>,
+  reads: (object: string) => Promise<CallerReads>,
 ): Promise<ExportColumnPlan | { refused: string } | undefined> {
   // A declared field may itself carry a dot; it is the object's own column.
   const dotted = [...new Set(fields)].filter((name) => name.includes('.') && !metaMap.has(name));
@@ -119,18 +142,28 @@ export async function planRelatedColumns(
 
   const out = new Map(metaMap);
   const related: RelatedExportColumn[] = [];
+  const empty: string[] = [];
+  const own = await reads(exported);
   for (const name of dotted) {
     const [lookup, field, ...rest] = name.split('.');
-    const head = metaMap.get(lookup);
+    const head = own.field(lookup) ? metaMap.get(lookup) : undefined;
+    if (!head) {
+      if (own.every(metaMap.keys())) return { refused: name };
+      empty.push(name);
+      out.set(name, { name, label: name.split('.').map(inWords).join(LABEL_SEPARATOR) });
+      continue;
+    }
     if (rest.length > 0 || !isRelatedHead(head)) return { refused: name };
     const target = await targetOf(head.reference);
-    const tail = target.get(field);
-    if (!tail || REFERENCE_VALUE_TYPES.has(tail.type ?? '')) return { refused: name };
-    related.push({ name, lookup, field, object: head.reference });
+    const its = await reads(head.reference);
+    const tail = its.field(field) ? target.get(field) : undefined;
+    if (tail ? REFERENCE_VALUE_TYPES.has(tail.type ?? '') : its.every(target.keys())) return { refused: name };
+    if (tail) related.push({ name, lookup, field, object: head.reference });
+    else empty.push(name);
     out.set(name, {
       ...tail,
       name,
-      label: `${listLabel(lookup, head)}${LABEL_SEPARATOR}${listLabel(field, tail)}`,
+      label: `${listLabel(lookup, head)}${LABEL_SEPARATOR}${tail ? listLabel(field, tail) : inWords(field)}`,
     });
   }
 
@@ -145,9 +178,10 @@ export async function planRelatedColumns(
     expand[reference] = names ? { object: reference, fields: [...new Set([...read, ...names])] } : { object: reference };
   }
 
-  const row: ExportColumnPlan['row'] = (source, empty) => {
+  const row: ExportColumnPlan['row'] = (source) => {
     const target = { ...source };
-    for (const { name, lookup, field } of related) target[name] = empty.has(name) ? null : relatedValue(source?.[lookup], field);
+    for (const { name, lookup, field } of related) target[name] = relatedValue(source?.[lookup], field);
+    for (const name of empty) target[name] = null;
     return target;
   };
   return { columns: related, metaMap: out, expand, row };
@@ -157,16 +191,12 @@ export async function planRelatedColumns(
  * Judge the related columns by what a direct export of each object they read
  * answers this caller, once per object.
  *
- * `{ refused }` is a column whose value the caller may read, with that answer:
- * the door sends it, naming the column, before it writes anything.
- * `{ empty }` holds the columns whose value the caller may do neither with.
- * They read as an empty value does, so nothing tells such an object apart from
- * one with no value to show.
+ * The answer is the first column whose object the caller may not export, with
+ * that refusal: the door sends it, naming the column, before it writes
+ * anything. The caller may read the value of every column asked here, so the
+ * refusal tells of nothing hidden.
  *
- * The export question is asked first and settles most requests alone; a refusal
- * then waits for the answer that the caller can read the value. So the file
- * holds related values only of objects the caller may export.
- *
+ * @param columns - The columns the plan reads ({@link ExportColumnPlan.columns}).
  * @param exported - The exported object, which the door judged already.
  * @param exportDenial - How a direct export of one object is refused, or `null`.
  */
@@ -174,20 +204,12 @@ export async function judgeRelatedExport<Denial>(
   columns: readonly RelatedExportColumn[],
   exported: string,
   exportDenial: (object: string) => Promise<Denial | null>,
-  security: () => Promise<Partial<ISecurityService> | undefined>,
-  context: SecurityContext | undefined,
-): Promise<{ refused: { column: RelatedExportColumn; denial: Denial } } | { empty: ReadonlySet<string> }> {
-  const empty = new Set<string>();
+): Promise<{ column: RelatedExportColumn; denial: Denial } | undefined> {
   for (const object of new Set(columns.map((column) => column.object))) {
     const denial = object === exported ? null : await exportDenial(object);
-    if (!denial) continue;
-    const reads = await readableFieldTest(await security(), object, context);
-    const read = columns.filter((column) => column.object === object);
-    const refused = read.find((column) => reads(column.field));
-    if (refused) return { refused: { column: refused, denial } };
-    for (const { name } of read) empty.add(name);
+    if (denial) return { column: columns.find((column) => column.object === object)!, denial };
   }
-  return { empty };
+  return undefined;
 }
 
 /** The sentence the door answers for a refused column. It states the form, never which part failed. */
@@ -197,48 +219,61 @@ export function relatedColumnRefusal(name: string): string {
     + 'and does not point at a user, then a declared field of that record which is not itself a reference.';
 }
 
+const READS_ALL: CallerReads = { field: () => true, every: () => true };
+const READS_NOTHING: CallerReads = { field: () => false, every: () => false };
+
 /**
- * Which fields of `object` the caller may read, by the security service's own
- * answers.
+ * What one caller may read of an object, by the security service's own answers,
+ * asked once per object however many columns ask.
  *
- * The object: only a plain yes counts. A throw is no, as the contract has it
- * for `canReadObject`, and so is a service that cannot say; the column is then
- * empty, which neither hands the value out nor tells the caller anything. A
- * service without `canReadObject` is asked `explain`, the contract's fallback.
- * With no service at all there are no permissions, and everything is readable.
- *
- * The fields of a readable object: no answer, or a throw, counts as readable.
- * The refusal names an object the caller can read, so it gives nothing away.
+ * Only a plain yes to the object and a list of its fields count. Where the
+ * service cannot say (no answer, a throw, a question it does not take), nothing
+ * is readable: the name is then answered as one that is not there, which hands
+ * nothing out. A service without `canReadObject` is asked `explain`, the
+ * contract's fallback. With no service at all there are no permissions, and
+ * everything is readable.
  */
-async function readableFieldTest(
-  security: Partial<ISecurityService> | undefined,
-  object: string,
+export function callerReads(
+  security: () => Promise<Partial<ISecurityService> | undefined>,
   context: SecurityContext | undefined,
-): Promise<(field: string) => boolean> {
-  if (!security) return () => true;
-  try {
-    const reads = typeof security.canReadObject === 'function'
-      ? await security.canReadObject(object, context)
-      : (await security.explain?.({ object, operation: 'read' }, context))?.allowed;
-    if (reads !== true) return () => false;
-  } catch {
-    return () => false;
-  }
-  try {
-    const fields = await security.getReadableFields?.(object, context);
-    return (field) => !fields || fields.includes(field);
-  } catch {
-    return () => true;
-  }
+): (object: string) => Promise<CallerReads> {
+  const asked = new Map<string, Promise<CallerReads>>();
+  const ask = async (object: string): Promise<CallerReads> => {
+    try {
+      const service = await security();
+      if (!service) return READS_ALL;
+      const reads = typeof service.canReadObject === 'function'
+        ? await service.canReadObject(object, context)
+        : (await service.explain?.({ object, operation: 'read' }, context))?.allowed;
+      const fields = reads === true ? await service.getReadableFields?.(object, context) : undefined;
+      if (!fields) return READS_NOTHING;
+      const readable = new Set(fields);
+      return {
+        field: (name) => readable.has(name),
+        every: (names) => [...names].every((name) => readable.has(name)),
+      };
+    } catch {
+      return READS_NOTHING;
+    }
+  };
+  return (object) => {
+    let answer = asked.get(object);
+    if (!answer) asked.set(object, (answer = ask(object)));
+    return answer;
+  };
 }
 
 /**
  * A field's label as the list's header writes it: a field that declares none by
- * its name read as words (`dock_no` as `Dock no`), as `relatedColumns.tsx` in
+ * its name in words (`dock_no` as `Dock no`), as `relatedColumns.tsx` in
  * `@object-ui/plugin-grid` does.
  */
 function listLabel(name: string, meta: ExportCellMeta): string {
-  return meta.label || name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+  return meta.label || inWords(name);
+}
+
+function inWords(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
 }
 
 function isRelatedHead(meta: ExportCellMeta | undefined): meta is ExportCellMeta & { reference: string } {

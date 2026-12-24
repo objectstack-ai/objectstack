@@ -13,10 +13,11 @@
  * their `door_code`, and holds no export permission on them. Two more objects
  * have their own export switched off for everyone: `erc_plan` is not on the API
  * at all, and `erc_quote` leaves `list` out of its API methods. The member reads
- * both, but not the twin of each (`*_shut`).
+ * both, but not the twin of each (`*_shut`), nor two fields of an order: the
+ * lookup `broker` and the text `margin`.
  *
- * `POST` on the same path runs the same handler; its two cases hold the dotted
- * name and the refusal through a JSON body.
+ * `POST` on the same path runs the same handler; its cases hold the dotted name
+ * and the answers through a JSON body.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest';
@@ -28,7 +29,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { RestServer } from './rest-server';
-import { judgeRelatedExport, planRelatedColumns } from './export-related-columns.js';
+import { callerReads, planRelatedColumns } from './export-related-columns.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
 
@@ -46,6 +47,8 @@ const MEMBER_SET = PermissionSetSchema.parse({
   fields: {
     'erc_account.tax_id': { readable: false, editable: false },
     'erc_site.door_code': { readable: false, editable: false },
+    'erc_order.broker': { readable: false, editable: false },
+    'erc_order.margin': { readable: false, editable: false },
   },
   rowLevelSecurity: [{ name: 'erc_account_scope', object: 'erc_account', operation: 'all', using: "record.region != 'HIDDEN'" }],
 });
@@ -74,6 +77,8 @@ const OBJECTS = [
       name: { name: 'name', type: 'text', label: 'Name' },
       ...Object.fromEntries(['plan', 'plan_shut', 'quote', 'quote_shut', 'account'].map((name) =>
         [name, { name, type: 'lookup', label: name, reference: `erc_${name}` }])),
+      broker: { name: 'broker', type: 'lookup', label: 'Middleman', reference: 'erc_account' },
+      margin: { name: 'margin', type: 'text', label: 'Our cut' },
     },
   },
   {
@@ -99,7 +104,10 @@ const OBJECTS = [
   },
   {
     name: 'erc_vault', label: 'Vault', sharingModel: 'public_read_write',
-    fields: { title: { name: 'title', type: 'text', label: 'Title' }, secret: { name: 'secret', type: 'text', label: 'Secret' } },
+    fields: {
+      title: { name: 'title', type: 'text', label: 'Title' }, secret: { name: 'secret', type: 'text', label: 'Combination' },
+      keeper: { name: 'keeper', type: 'lookup', label: 'Warden', reference: 'erc_account' },
+    },
   },
   {
     name: 'erc_site', label: 'Site', sharingModel: 'public_read_write', nameField: 'title',
@@ -107,7 +115,7 @@ const OBJECTS = [
       title: { name: 'title', type: 'text', label: 'Title' },
       city: { name: 'city', type: 'text', label: 'City' },
       dock_no: { name: 'dock_no', type: 'text' },
-      door_code: { name: 'door_code', type: 'text', label: 'Door code' },
+      door_code: { name: 'door_code', type: 'text', label: 'Gate PIN' },
     },
   },
   {
@@ -164,6 +172,7 @@ let rest: RestServer;
 let route: any;
 let postRoute: any;
 let caller: Record<string, unknown> = MEMBER_CTX;
+let protocol: any;
 let findData: ReturnType<typeof vi.spyOn>;
 /** The security service the door asks, `undefined` where none is registered. */
 let security: any;
@@ -244,12 +253,12 @@ beforeAll(async () => {
 
   for (const { name } of SWITCHED_OFF) await engine.insert(name, [{ id: 'x1', title: 'Held', tier: 'gold' }], system);
   await engine.insert('erc_order', [
-    { id: 'o1', name: 'O1', plan: 'x1', plan_shut: 'x1', quote: 'x1', quote_shut: 'x1', account: 'a_tech' },
+    { id: 'o1', name: 'O1', plan: 'x1', plan_shut: 'x1', quote: 'x1', quote_shut: 'x1', account: 'a_tech', broker: 'a_tech', margin: '40' },
     { id: 'o2', name: 'O2' },
   ], system);
 
-  const protocol = new ObjectStackProtocolImplementation(engine as any);
-  findData = vi.spyOn(protocol as any, 'findData');
+  protocol = new ObjectStackProtocolImplementation(engine as any);
+  findData = vi.spyOn(protocol, 'findData');
   const noop = () => {};
   const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
   rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
@@ -328,14 +337,14 @@ describe('[#43831] what the caller may not read leaves the same cell as an empty
     expect((await csv('name,account.industry'))[4], 'control: the record holds a value').toEqual(['D4', 'Retail']);
   });
 
-  it('a related field: as empty for every record, under the same header', async () => {
+  it('a related field: as empty for every record, headed by its name in words', async () => {
     const [header, ...rows] = await csv('account.tax_id,account.industry');
-    expect(header).toEqual(['Account › Tax ID', 'Account › Industry']);
+    expect(header).toEqual(['Account › Tax id', 'Account › Industry']);
     expect(rows.map((row) => row[0])).toEqual(['', '', '', '']);
     expect(rows[0][1], 'the readable column beside it is served').toBe('Technology');
     expect(await json('account.tax_id')).toEqual(Array(4).fill({ 'account.tax_id': null }));
     caller = SYS_CTX;
-    expect((await csv('account.tax_id'))[1], 'control: the field holds a value').toEqual(['TAX-ACME']);
+    expect((await csv('account.tax_id')).slice(0, 2), 'control: the field has a label and a value').toEqual([['Account › Tax ID'], ['TAX-ACME']]);
   });
 
   it('a related object: as a related record', async () => {
@@ -352,7 +361,7 @@ describe('[#43831] what the caller may not read leaves the same cell as an empty
 });
 
 describe('[#43831] the export permission of the related object', () => {
-  type Question = 'canExport' | 'canReadObject';
+  type Question = 'canExport' | 'canReadObject' | 'getReadableFields';
   const spies: Array<{ mockRestore: () => void }> = [];
   afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
   /** The objects one question of the security service is asked of. */
@@ -414,24 +423,31 @@ describe('[#43831] the export permission of the related object', () => {
     expect((await ask({ fields: 'site.door_code,site.title' })).body.column).toBe('site.title');
   });
 
-  it('is asked once for each related object, whatever the columns and rows', async () => {
+  it('names the column the caller may read when one that is not there stands before it', async () => {
+    expect((await ask({ fields: 'site.door_size,site.title' })).body.column).toBe('site.title');
+  });
+
+  it('is asked once for each related object, whatever the columns and rows, and so is what the caller may read', async () => {
     const exported = asked('canExport');
-    expect(await csv('name,account.industry,account.founded,partner.industry,partner.name')).toHaveLength(5);
+    const fields = 'name,account.industry,account.founded,account.tax_id,account.nope,partner.industry,partner.name';
+    expect(await csv(fields)).toHaveLength(5);
     expect(exported()).toEqual(['erc_deal', 'erc_account']);
-    // A granted export is the whole answer: the read questions are not asked.
-    const service = vi.fn();
-    const columns = ['x', 'y'].map((field) => ({ name: `a.${field}`, lookup: 'a', field, object: 't' }));
-    expect(await judgeRelatedExport(columns, 'deal', async () => null, service, undefined)).toEqual({ empty: new Set() });
-    expect(service).not.toHaveBeenCalled();
+    // One deal whose references are all readable: for a refused one the engine asks a question of its own.
+    const read = [asked('canReadObject'), asked('getReadableFields')];
+    expect((await ask({ fields, filter: '{"name":"D1"}' })).status).toBe(200);
+    for (const objects of read) expect(objects()).toEqual(['erc_deal', 'erc_account']);
   });
 
   it('is not asked when no related column is named, nor again for the exported object itself', async () => {
     const exported = asked('canExport');
-    await csv('name,account,site');
+    const fields = asked('getReadableFields');
+    await ask({ fields: 'name,account,site', filter: '{"name":"D1"}' });
     expect(exported()).toEqual(['erc_deal']);
+    expect(fields()).toEqual([]);
     const { status } = await ask({ fields: 'name,parent_account.industry' }, {}, 'erc_account');
     expect(status).toBe(200);
     expect(exported()).toEqual(['erc_deal', 'erc_account']);
+    expect(fields()).toEqual(['erc_account']);
   });
 
   it('a throw denies the export question', async () => {
@@ -454,20 +470,13 @@ describe('[#43831] the export permission of the related object', () => {
     }
   });
 
-  it('a service without `canReadObject` answers through `explain`; one that cannot say leaves the column empty', async () => {
-    const column = { name: 'a.x', lookup: 'a', field: 'x', object: 't' };
-    const refused = { refused: { column, denial: 'no' } };
-    const judge = (answers: object) => judgeRelatedExport([column], 'deal', async () => 'no', async () => answers, undefined);
+  it('a service without `canReadObject` answers through `explain`', async () => {
     const explain = (allowed: boolean) => vi.fn(async () => ({ allowed }) as never);
+    const may = async (answers: object) => (await callerReads(async () => answers, undefined)('t')).field('x');
     const yes = explain(true);
-    expect(await judge({ explain: yes, getReadableFields: async () => ['x'] })).toEqual(refused);
+    expect(await may({ explain: yes, getReadableFields: async () => ['x'] })).toBe(true);
     expect(yes).toHaveBeenCalledWith({ object: 't', operation: 'read' }, undefined);
-    expect(await judge({ explain: explain(false) })).toEqual({ empty: new Set(['a.x']) });
-    expect(await judge({})).toEqual({ empty: new Set(['a.x']) });
-    // The object is readable, so a refusal gives nothing away: no answer about the field refuses.
-    for (const getReadableFields of [undefined, async () => undefined, async () => { throw new Error('store down'); }]) {
-      expect(await judge({ canReadObject: async () => true, getReadableFields })).toEqual(refused);
-    }
+    expect(await may({ explain: explain(false), getReadableFields: async () => ['x'] })).toBe(false);
   });
 });
 
@@ -532,8 +541,12 @@ describe('[#43831] a related object whose own API settings switch its export off
     const read = vi.spyOn(rest as any, 'loadObjectItem');
     const asked = () => read.mock.calls.splice(0).map(([, , object]) => object);
     try {
-      await ask({ fields: 'name,account.industry,account.founded,plan_shut.tier,plan_shut.title' }, {}, 'erc_order');
-      expect(asked()).toEqual(['erc_order', 'erc_account', 'erc_plan_shut']);
+      caller = SYS_CTX;
+      expect((await ask({ fields: 'name,account.industry,account.founded,account.region,plan.tier,plan.title' }, {}, 'erc_order')).status).toBe(404);
+      expect(asked()).toEqual(['erc_order', 'erc_account', 'erc_plan']);
+      caller = MEMBER_CTX;
+      await ask({ fields: 'name,plan_shut.tier,plan_shut.tour' }, {}, 'erc_order');
+      expect(asked(), 'an object the caller may not read is no reason to refuse').toEqual(['erc_order']);
       await ask({ fields: 'name,account,plan' }, {}, 'erc_order');
       expect(asked()).toEqual(['erc_order']);
       await ask({ fields: 'parent_account.industry' }, {}, 'erc_account');
@@ -544,27 +557,17 @@ describe('[#43831] a related object whose own API settings switch its export off
   });
 });
 
+/** One column asked in every format, by `GET` and by `POST`. */
+const EVERY_WAY = ['csv', 'json', 'xlsx'].flatMap((format) => [
+  [`GET ${format}`, (name: string, object?: string) => ask({ format, fields: `name,${name}` }, {}, object)],
+  [`POST ${format}`, (name: string, object?: string) => post({ format, fields: ['name', name] }, object)],
+] as const);
+
 describe('[#43831] a dotted name that is no related column is a 400 before anything is written', () => {
-  it.each([
-    ['an undeclared field', 'account.industri'],
-    ['a lookup of several records', 'members.name'],
-    ['a user field', 'owner_user.name'],
-    ['a lookup at the user object', 'approver.name'],
-    ['two relationships', 'account.parent_account.name'],
-    ['a path past the related field', 'account.industry.label'],
-    ['a related reference', 'account.parent_account'],
-    ['the id of the related record', 'account.id'],
-    ['a field that is no reference', 'name.length'],
-    ['an undeclared lookup', 'acount.industry'],
-    ['no field', 'account.'],
-  ])('%s: %s', async (_what, name) => {
-    const requests = [
-      ...['csv', 'xlsx', 'json'].map((format) => () => ask({ format, fields: `name,${name}` })),
-      () => post({ format: 'csv', fields: ['name', name] }),
-    ];
-    for (const request of requests) {
-      const { status, body, headers, buffer } = await request();
-      expect({ status, code: body?.error?.code }).toEqual({ status: 400, code: 'INVALID_FIELD' });
+  const refuses = async (name: string) => {
+    for (const [way, request] of EVERY_WAY) {
+      const { status, body, headers, buffer } = await request(name);
+      expect({ status, code: body?.error?.code }, way).toEqual({ status: 400, code: 'INVALID_FIELD' });
       expect(body.error.message).toContain(JSON.stringify(name));
       expect(body.error.details, 'the column, for a client to name in its own words').toEqual({ column: name });
       expect(headers).not.toHaveProperty('Content-Disposition');
@@ -572,12 +575,164 @@ describe('[#43831] a dotted name that is no related column is a 400 before anyth
     }
     expect(findData).not.toHaveBeenCalled();
     expect(audited, 'a refused request is no export').toEqual([]);
+  };
+
+  // The member reads every field of a deal, but not every field of an account.
+  it.each([
+    ['a lookup of several records', 'members.name'],
+    ['a user field', 'owner_user.name'],
+    ['a lookup at the user object', 'approver.name'],
+    ['two relationships', 'account.parent_account.name'],
+    ['a path past the related field', 'account.industry.label'],
+    ['a related reference', 'account.parent_account'],
+    ['a field that is no reference', 'name.length'],
+    ['an undeclared lookup', 'acount.industry'],
+  ])('%s: %s', async (_what, name) => { await refuses(name); });
+
+  it.each([
+    ['an undeclared field', 'account.industri'],
+    ['the id of the related record', 'account.id'],
+    ['no field', 'account.'],
+    ['an undeclared field of an object others may not read', 'vault.nope'],
+  ])('to a caller who reads every field of the related object, %s: %s', async (_what, name) => {
+    caller = SYS_CTX;
+    await refuses(name);
   });
 
-  it('the related object the caller may not read answers no more: the refusal is the one sentence for every reason', async () => {
+  it('with no security service registered, for a wrong field and a wrong lookup', async () => {
+    const registered = security;
+    security = undefined;
+    try {
+      for (const name of ['account.nope', 'nope.industry']) await refuses(name);
+    } finally {
+      security = registered;
+    }
+  });
+
+  it('is said in one sentence for every reason', async () => {
+    caller = SYS_CTX;
     const sentence = async (name: string) => (await ask({ fields: name })).body.error.message.replace(JSON.stringify(name), 'NAME');
-    const answers = new Set(await Promise.all(['vault.nope', 'account.nope', 'members.name', 'owner_user.name'].map(sentence)));
+    const answers = new Set(await Promise.all(['vault.nope', 'account.nope', 'members.name', 'owner_user.name', 'nope.name'].map(sentence)));
     expect(answers.size).toBe(1);
+  });
+});
+
+describe('[#43831] a name this caller may not see is answered like a name that is not there', () => {
+  const words = (name: string) => name.split('.').map((part) => part.charAt(0).toUpperCase() + part.slice(1).replace(/_/g, ' '));
+  const QUESTIONS = ['canExport', 'canReadObject', 'getReadableFields'] as const;
+
+  /** The whole answer to one request and all that was asked for it, `name` replaced by a mark wherever it is written. */
+  async function answerOf(request: () => ReturnType<typeof ask>, name: string) {
+    findData.mockClear();
+    const questions = QUESTIONS.filter((question) => typeof security?.[question] === 'function').map((question) => vi.spyOn(security, question));
+    const reads = vi.spyOn(protocol, 'getMetaItem');
+    const statements = vi.spyOn((engine as any).drivers.values().next().value, 'find');
+    try {
+      const { status, body, headers, buffer } = await request();
+      const marked = (text: string) => [name, ...words(name)].reduce((rest, part, i) => (part ? rest.replaceAll(part, `MARK${i}`) : rest), text);
+      const xlsx = headers['X-Export-Format'] === 'xlsx';
+      const file = xlsx ? JSON.stringify((await loadXlsxWorkbook(buffer)).worksheets[0].getSheetValues()) : buffer.toString('utf8');
+      return {
+        status, body,
+        headers: { ...headers, 'Content-Disposition': headers['Content-Disposition']?.replace(/\d{8}-\d{6}/g, 'NOW') },
+        file: marked(file), text: file,
+        read: findData.mock.calls.map(([args]: any[]) => args.query),
+        questions: questions.map((spy) => spy.mock.calls.map(([object]: any[]) => object)),
+        reads: reads.mock.calls.map(([asked]: any[]) => asked),
+        statements: statements.mock.calls.map(([object]: any[]) => object),
+      };
+    } finally {
+      for (const spy of [...questions, reads, statements]) spy.mockRestore();
+    }
+  }
+
+  // Each: the exported object, the name the member may not see, the name that is not there, the hidden label where it differs from the name in words.
+  const PAIRS = [
+    ['a field of an object the caller may not read', 'erc_deal', 'vault.secret', 'vault.nothing', 'Combination'],
+    ['a reference of an object the caller may not read', 'erc_deal', 'vault.keeper', 'vault.nobody', 'Warden'],
+    ['one field of an object the caller may read', 'erc_deal', 'account.tax_id', 'account.tax_no', 'Tax ID'],
+    ['one field of an object the caller may read and not export', 'erc_deal', 'site.door_code', 'site.door_size', 'Gate PIN'],
+    ['a field of an unreadable object whose own export is switched off', 'erc_order', 'plan_shut.tier', 'plan_shut.tour', ''],
+    ['the lookup itself', 'erc_order', 'broker.industry', 'banker.industry', 'Middleman'],
+    ['the lookup of a longer path', 'erc_order', 'broker.parent_account.name', 'banker.parent_account.name', 'Middleman'],
+    ['a field that is no lookup', 'erc_order', 'margin.length', 'morgen.length', 'Our cut'],
+  ] as const;
+
+  it.each(PAIRS)('%s', async (_what, object, hidden, invented, label) => {
+    for (const [way, request] of EVERY_WAY) {
+      const [held, none] = [await answerOf(() => request(hidden, object), hidden), await answerOf(() => request(invented, object), invented)];
+      expect(held, way).toMatchObject({ status: 200, body: undefined });
+      const [{ text, ...alike }, { text: _other, ...twin }] = [held, none];
+      expect(alike, way).toEqual(twin);
+      expect(alike.read.map((query: any) => query.expand), 'no relation is read for it').toEqual([undefined]);
+      expect(alike.questions, 'control: the questions are seen').toEqual([[object], expect.arrayContaining([object]), expect.arrayContaining([object])]);
+      expect(alike.statements, 'control: the statements are seen').toContain(object);
+      if (label) expect(text).not.toContain(label);
+    }
+  });
+
+  it.each(PAIRS)('%s: headed by the lookup the caller may read and the name as written, over empty cells', async (_what, object, hidden, invented) => {
+    for (const name of [hidden, invented]) {
+      const [header, ...rows] = (await ask({ format: 'csv', fields: name }, {}, object)).buffer.toString('utf8').replace(/^\uFEFF/, '').split('\r\n').slice(0, -1);
+      // `plan_shut`, a lookup the caller may read, is labelled by its bare name.
+      expect(header).toBe(words(name).join(' › ').replace(/^Plan shut/, 'plan_shut'));
+      expect(new Set(rows)).toEqual(new Set(['']));
+    }
+    caller = SYS_CTX;
+    expect((await ask({ fields: invented }, {}, object)).status, 'control: a caller who reads everything is told').toBe(400);
+  });
+
+  it('beside columns the caller reads, which keep their labels and values', async () => {
+    for (const name of ['account.tax_id', 'account.tax_no']) {
+      const [header, first] = await csv(`account.industry,${name},account`);
+      expect(header).toEqual(['Account › Industry', words(name).join(' › '), 'Account']);
+      expect(first).toEqual(['Technology', '', 'Acme']);
+    }
+  });
+
+  it('takes nothing of a hidden field into the plan of the file', async () => {
+    const meta = new Map([['a', { name: 'a', type: 'lookup', reference: 't', label: 'A' }], ['h', { name: 'h', type: 'lookup', reference: 't', label: 'Hidden' }]]);
+    const target = { fields: { x: { type: 'select', label: 'Kept', options: [{ value: 'v', label: 'V' }] } } };
+    const readTarget = vi.fn(async () => target);
+    const may = callerReads(async () => ({ canReadObject: async () => true, getReadableFields: async (object) => (object === 'deal' ? ['a'] : []) }), undefined);
+    const plan: any = await planRelatedColumns(['a.x', 'h.x'], meta, 'deal', readTarget, may);
+    expect(plan.metaMap.get('a.x')).toEqual({ name: 'a.x', label: 'A › X' });
+    expect(plan.metaMap.get('h.x')).toEqual({ name: 'h.x', label: 'H › X' });
+    expect(plan).toMatchObject({ columns: [], expand: {} });
+    expect(readTarget).toHaveBeenCalledOnce();
+    expect(plan.row({ a: { x: 'v' } })).toEqual({ a: { x: 'v' }, 'a.x': null, 'h.x': null });
+  });
+
+  describe('where the security service cannot say what the caller may read', () => {
+    const down = async () => { throw new Error('store down'); };
+    it.each<[string, () => object]>([
+      ['the question about the object throws', () => ({ canReadObject: down })],
+      ['the question about the object is not answered', () => ({ canReadObject: undefined, explain: undefined })],
+      ['the question about the fields throws', () => ({ getReadableFields: down })],
+      ['the question about the fields has no answer', () => ({ getReadableFields: async () => undefined })],
+      ['the service does not take the question about the fields', () => ({ getReadableFields: undefined })],
+    ])('%s: every name is answered as one that is not there, and none is refused', async (_what, answers) => {
+      const registered = security;
+      security = { ...registered, ...answers() };
+      try {
+        // A real column, one of an object the caller may not export, and two that are not there.
+        for (const [real, invented] of [['account.industry', 'account.nothing'], ['site.city', 'site.nothing'], ['account.name', 'nothing.name']]) {
+          for (const [way, request] of EVERY_WAY) {
+            const [{ text, ...held }, { text: _other, ...none }] = [await answerOf(() => request(real), real), await answerOf(() => request(invented), invented)];
+            expect(held, `${real}, ${way}`).toMatchObject({ status: 200, body: undefined });
+            expect(held, `${real}, ${way}`).toEqual(none);
+            expect(text).not.toMatch(/Technology|Oslo/);
+          }
+        }
+      } finally {
+        security = registered;
+      }
+    });
+
+    it('the service itself cannot be asked: the same', async () => {
+      const may = await callerReads(down, undefined)('t');
+      expect([may.field('x'), may.every([])]).toEqual([false, false]);
+    });
   });
 });
 
@@ -626,7 +781,7 @@ describe('[#43831] the read', () => {
 
   it('reads a target with no known title whole, since the cell names it by whatever the record carries', async () => {
     const meta = new Map([['a', { name: 'a', type: 'lookup', reference: 't' }]]);
-    const plan = await planRelatedColumns(['a', 'a.x'], meta, async () => ({ fields: { x: { type: 'text' } } }));
+    const plan = await planRelatedColumns(['a', 'a.x'], meta, 'deal', async () => ({ fields: { x: { type: 'text' } } }), callerReads(async () => undefined, undefined));
     expect(plan).toMatchObject({ expand: { a: { object: 'a' } } });
     expect((plan as any).expand.a).not.toHaveProperty('fields');
   });
@@ -650,6 +805,6 @@ describe('[#43831] the default columns', () => {
 
   it('leave a field declared under a dotted name the object\'s own column', async () => {
     const own = new Map([['a.b', { name: 'a.b', type: 'text' }]]);
-    expect(await planRelatedColumns(['a.b'], own, async () => undefined)).toBeUndefined();
+    expect(await planRelatedColumns(['a.b'], own, 'deal', async () => undefined, callerReads(async () => undefined, undefined))).toBeUndefined();
   });
 });
