@@ -120,9 +120,10 @@ describe('§2 every replacement the prescription names parses on its block', () 
 
 describe('§3 `events` inside `properties` is answered with the retirement', () => {
   it('never tells the author to move it to the node, on a row of either guidance set', () => {
-    for (const type of ['element:text', 'record:alert'] as const) {
-      const base = type === 'element:text' ? { content: 'x' } : { title: 'x' };
-      const r = (ComponentPropsMap[type] as typeof PageComponentSchema).safeParse({ ...base, events: HANDLER });
+    for (const [type, r] of [
+      ['element:text', ComponentPropsMap['element:text'].safeParse({ content: 'x', events: HANDLER })],
+      ['record:alert', ComponentPropsMap['record:alert'].safeParse({ title: 'x', events: HANDLER })],
+    ] as const) {
       expect(r.success, type).toBe(false);
       const message = r.error!.issues.map((i) => i.message).join('\n');
       expect(message, type).toMatch(/No block runs `events`/);
