@@ -17,12 +17,13 @@
  *   - the platform administrator belongs to neither.
  *
  * The run list and the run read are asked bare and under the namespace's
- * address. The same rule with an API key is
+ * address, and the run's row through every generic door that serves a record. The same rule with an API key is
  * `organization-membership-doors.dogfood.test.ts`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { MCPServerPlugin } from '@objectstack/mcp';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { defineStack, defineFlow } from '@objectstack/spec';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -63,7 +64,7 @@ const app = defineStack({
 /** The grant the run reads ask first. */
 const reader = PermissionSetSchema.parse({
   name: 'rrm_reader', label: 'Run reader',
-  objects: { [RUNS]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false } },
+  objects: { [RUNS]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false, allowExport: true } },
 });
 
 describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a member of their organization — posture `%s`', (posture) => {
@@ -143,6 +144,7 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     stack = await bootStack(app as never, {
       automation: true,
       ...(posture === 'single' ? {} : { multiTenant: 'posture-only' }),
+      extraPlugins: [new MCPServerPlugin()],
       security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, reader] }),
     } as never);
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -270,9 +272,80 @@ describe.each(['single', 'isolated'] as const)('who reads a flow\'s runs is a me
     await expectAsUnknown(tokens.clerk, STORED, 'stored_10', 'clerk');
   });
 
-  it.runIf(posture === 'isolated')('under a wall between organizations the object read of the same rows keeps the same line', async () => {
-    const served = async (token: string, id: string) => (await http(token, 'GET', `/data/${RUNS}/run_${id}`)).status === 200;
-    expect([await served(tokens.stays, 'stored_10'), await served(tokens.stays, 'stored_11')]).toEqual([true, false]);
-    expect([await served(tokens.clerk, 'stored_10'), await served(tokens.clerk, 'stored_11')]).toEqual([false, true]);
+  /** The stored rows of an answer of the data door, by their number, highest first. */
+  const numbers = (text: string) => [...new Set([...text.matchAll(/run_stored_(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => b - a);
+  const OWN = { first: [30, 20, 10, 0], second: Array.from({ length: 40 }, (_, i) => 39 - i).filter((i) => i % 10 !== 0) };
+
+  it('the object read of the same rows keeps the same line: one row, a list, a query, a record page', async () => {
+    const at = async (token: string, id: string) => (await http(token, 'GET', `/data/${RUNS}/run_${id}`)).status;
+    const page = async (token: string, id: string) => (await http(token, 'POST', `/data/${RUNS}/run_${id}/page`, {})).status;
+    for (const [who, own, other] of [['stays', 'stored_10', 'stored_11'], ['clerk', 'stored_11', 'stored_10'], ['moved', 'stored_11', 'stored_10']] as const) {
+      expect([await at(tokens[who], own), await at(tokens[who], other)], who).toEqual([200, 404]);
+      expect([await page(tokens[who], own), await page(tokens[who], other)], who).toEqual([200, 404]);
+      const expected = who === 'stays' ? OWN.first : OWN.second;
+      const list = await http(tokens[who], 'GET', `/data/${RUNS}?flow_name=${STORED}&limit=100`);
+      expect(numbers(list.text), `${who}: ${list.status}`).toEqual(expected);
+      const query = await http(tokens[who], 'POST', `/data/${RUNS}/query`, { where: { flow_name: STORED }, limit: 100 });
+      expect(numbers(query.text), `${who}: ${query.status}`).toEqual(expected);
+    }
+    expect([await at(adminToken, 'stored_10'), await at(adminToken, 'stored_11')]).toEqual([200, 200]);
+    expect(await at(tokens.left, 'stored_10')).not.toBe(200);
+  });
+
+  it('a search and a count keep it too', async () => {
+    const counted = async (token: string) => {
+      const answer = await http(token, 'POST', '/analytics/query', { cube: RUNS, measures: ['count'], where: { flow_name: STORED } });
+      expect(answer.status, answer.text).toBe(200);
+      return Number(Object.values((answer.body.data?.rows ?? answer.body.rows)[0])[0]);
+    };
+    expect([await counted(tokens.stays), await counted(tokens.clerk)]).toEqual([OWN.first.length, OWN.second.length]);
+    for (const [who, own, organization] of [['stays', 'first', 'second'], ['clerk', 'second', 'first'], ['moved', 'second', 'first']] as const) {
+      const found = await http(tokens[who], 'GET', `/search?q=${encodeURIComponent('the topic of')}&objects=${RUNS}`);
+      expect(found.status, found.text).toBe(200);
+      expect(found.text, `${who}, their own organization's`).toContain(runs[own][PARKS]);
+      for (const flow of [FINISHES, PARKS] as const) expect(found.text, who).not.toContain(runs[organization][flow]);
+    }
+  });
+
+  it('so do the other doors onto a row: a related list, its field access, an export', async () => {
+    for (const [who, own, other] of [['stays', 10, 11], ['clerk', 11, 10]] as const) {
+      const [token, expected] = [tokens[who], who === 'stays' ? OWN.first : OWN.second];
+      const access = async (i: number) => (await http(token, 'GET', `/data/${RUNS}/run_stored_${i}/field-access`)).status;
+      expect([await access(own), await access(other)], who).toEqual([200, 404]);
+      const file = await http(token, 'GET', `/data/${RUNS}/export?format=csv`);
+      expect([file.status, numbers(file.text)], who).toEqual([200, expected]);
+      for (const organization of [first, second]) {
+        const lists = await http(token, 'POST', `/data/sys_organization/${organization}/page`, {
+          related: [{ object: RUNS, field: 'organization_id', filter: { flow_name: STORED }, sort: [{ field: 'started_at', order: 'desc' }], top: 3 }],
+        });
+        expect(numbers(lists.text), `${who}: ${lists.text.slice(0, 300)}`)
+          .toEqual(organization === (who === 'stays' ? first : second) ? expected.slice(0, 3) : []);
+      }
+    }
+  });
+
+  it('a run\'s row is written through no data door, and the MCP tools serve it to nobody', async () => {
+    const tool = async (token: string, name: string, args: Row) => {
+      const res = await stack.api('/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      });
+      return res.text();
+    };
+    for (const id of ['run_stored_10', 'run_stored_11']) {
+      for (const [method, path, body] of [
+        ['PATCH', `/data/${RUNS}/${id}`, { flow_name: 'x' }], ['DELETE', `/data/${RUNS}/${id}`, undefined],
+        ['POST', `/data/${RUNS}/batch`, { operation: 'update', records: [{ id, data: { flow_name: 'x' } }] }],
+      ] as const) {
+        const answer = await http(tokens.stays, method, path, body);
+        expect([answer.status, answer.code], `${method} ${path}`).toEqual([405, 'OBJECT_API_METHOD_NOT_ALLOWED']);
+      }
+      expect(await tool(tokens.stays, 'get_record', { objectName: RUNS, recordId: id })).toContain('PERMISSION_DENIED');
+    }
+    for (const who of ['stays', 'clerk'] as const) {
+      expect(await tool(tokens[who], 'query_records', { objectName: RUNS, limit: 40 })).toContain('PERMISSION_DENIED');
+      expect(await tool(tokens[who], 'aggregate_records', { objectName: RUNS, aggregations: [{ function: 'count', alias: 'n' }] })).toContain('PERMISSION_DENIED');
+    }
   });
 });

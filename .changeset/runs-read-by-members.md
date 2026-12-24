@@ -17,9 +17,10 @@ Skills-docs: none — no published skill states who reads a flow's runs; `conten
 
 - **The list** serves the runs of the caller's organizations and those that name no organization. They fill the page, and `hasMore` speaks of them.
 - **One run** of another organization answers `404 RUN_NOT_FOUND`, as an unknown run id does.
+- **The run's row** on the generic data door keeps the same line: `/data/sys_automation_run`, one row, a query, a record page, a related list, an export, a search and an analytics count.
 - A run that names no organization is served to a member of any organization, and to no one who is a member of none.
 
-Not asked for a membership: a platform administrator, and a system caller. In-process reads of the run history (`listRuns`, `listRunsPage`, `getRun`) are unchanged.
+Not asked for a membership: a platform administrator, and a system caller. In-process reads of the run history (`listRuns`, `listRunsPage`, `getRun`) are unchanged; a data engine read of `sys_automation_run` that carries a person's context follows the rule.
 
 What to do: a person, or a monitoring identity, that is to read an organization's runs needs a membership there beside the grant. Add them with an invitation, or `POST /api/v1/auth/organization/add-member`.
 

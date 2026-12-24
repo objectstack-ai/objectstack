@@ -2120,7 +2120,8 @@ window with the runs the caller may read, and `hasMore` speaks of those; any
 other run answers `404` `Execution not found`, as an unknown id does. With an
 automation service that cannot narrow its reads (`runReadsWithin`), only the
 system and a platform administrator are served: the list answers
-`501 NOT_IMPLEMENTED`.
+`501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line
+wherever records are read: the data API, a search, an export or a report.
 
 The screen re-fetch is deliberately **not** gated this way — it serves the end
 user the flow paused for, and its `resume` counterpart answers on the pause's
