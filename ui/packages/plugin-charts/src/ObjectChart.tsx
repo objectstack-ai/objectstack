@@ -1727,7 +1727,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               nullCategoryLabel: tt('chart.nullCategory', '(None)'),
               answer: rawData === fetchedData ? datasetDrill : undefined,
             },
-            { objectName: schema.objectName, authoredFilter: !!drillDown?.filter, dataSource },
+            { objectName: schema.objectName, authoredFilter: drillDown?.filter, dataSource },
           ).then((drill) => {
             if (!drill) return;
             setSplitFilter(drill.filter);
@@ -2010,6 +2010,6 @@ ComponentRegistry.register('object-chart', ObjectChartBlock, {
         // `view` / `sort` are gone from `DrillDownConfig` entirely
         // (objectui#3354) — no renderer ever read them, so there is no longer a
         // key to advertise or withhold.
-        { name: 'drillDown', type: 'object', description: "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category." },
+        { name: 'drillDown', type: 'object', description: "Segment drill config: { enabled?, filter?, title?, target?: 'drawer' | 'dialog', columns?, maxRows? }. Present = on; {} is enough. Clicking a segment opens the underlying records filtered by the clicked category, and on a chart split by a second dimension by the clicked series too; there ${event.series} in `filter` is the stored value of that second grouping." },
     ]
 });

@@ -45,8 +45,8 @@ export interface SplitChart {
 
 export interface SplitDrillTarget {
   objectName?: string;
-  /** The author wrote `drillDown.filter`, so the event is all the drill needs. */
-  authoredFilter: boolean;
+  /** The author's `drillDown.filter`, when there is one: the event is then all the drill needs. */
+  authoredFilter: unknown;
   dataSource: unknown;
 }
 
@@ -58,13 +58,18 @@ export interface SplitDrillTarget {
 const comparand = (stored: unknown): unknown =>
   stored === null || stored === undefined || stored === '' ? { $null: true } : stored;
 
+/** Whether an authored filter compares anything with the clicked series, by its value or its label. */
+const readsSeries = (filter: unknown): boolean => /\$\{event\.series(Label)?\}/.test(JSON.stringify(filter) ?? '');
+
 /**
  * The drill event of a clicked segment, and the filter for its records unless
  * the author wrote one.
  *
  * The event states the stored `category` and `series`, which an authored filter
  * reads, beside the `categoryLabel` and `seriesLabel` a title shows. A click
- * beside the marks names no series and stands for the whole category.
+ * beside the marks, or on a funnel stage, names no series and stands for the
+ * whole category. An authored filter that reads the series has nothing to
+ * compare then: the condition would be dropped, and every record listed.
  *
  * Answers nothing when the segment cannot be listed: a wider list would read as
  * the segment's own records.
@@ -74,6 +79,10 @@ export async function drillSplitSegment(
   chart: SplitChart,
   target: SplitDrillTarget,
 ): Promise<{ event: DrillEvent; filter?: Record<string, unknown> } | undefined> {
+  if (ev.series == null && readsSeries(target.authoredFilter)) {
+    console.warn('[ObjectChart] drill-down refused — `drillDown.filter` reads the clicked series, and this click names none.');
+    return undefined;
+  }
   const dimensions = chart.dimensions.filter(Boolean).slice(0, ev.series == null ? 1 : 2);
   const index = findChartSeriesRow(chart.rows, dimensions, chart.values, ev.category, ev.series, {
     nullCategoryLabel: chart.nullCategoryLabel,

@@ -320,6 +320,50 @@ describe('a split chart\'s own drill opens the clicked segment (objectstack#4462
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  /** The two clicks that name a stage and no customer: the plot beside the bars, and a funnel stage. */
+  const ONE_CUSTOMER: Row[] = [
+    { stage: 'won', customer: 'c1', amount: 200 },
+    { stage: 'proposal', customer: 'c1', amount: 120 },
+  ];
+  const NO_SERIES: Array<[string, (drillDown: Row) => Promise<void>]> = [
+    ['beside the bars', async (drillDown) => {
+      const { container } = await draw('bar', ['stage', 'customer'], RAW, RECT, own(drillDown), false, FIELDS);
+      // Above the shortest bar, a customer of the won stage.
+      const [shortest] = [...container.querySelectorAll(RECT)].sort((a, b) => Number(b.getAttribute('y')) - Number(a.getAttribute('y')));
+      const point = { clientX: Number(shortest.getAttribute('x')) + 1, clientY: Number(shortest.getAttribute('y')) - 20 };
+      const surface = container.querySelector('.recharts-wrapper')!;
+      fireEvent.mouseMove(surface, point);
+      await flushFrame();
+      fireEvent.click(surface, point);
+      await flushFrame();
+    }],
+    ['on a funnel stage', async (drillDown) => {
+      const { container } = await draw('funnel', ['stage', 'customer'], ONE_CUSTOMER, '.recharts-funnel-trapezoid', own(drillDown), false, FIELDS);
+      fireEvent.click(container.querySelector('.recharts-funnel-trapezoid')!);
+      await flushFrame();
+    }],
+  ];
+
+  it.each(NO_SERIES)('a click %s opens nothing when the authored filter reads the series', async (_where, click) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const filter of [
+      { buyer: '${event.series}' },
+      { phase: '${event.category}', buyer: { $in: ['${event.series}'] } },
+      { buyer_name: '${event.seriesLabel}' },
+    ]) {
+      warn.mockClear();
+      await click({ filter });
+      expect(warn.mock.calls.flat().join()).toContain('names none');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each(NO_SERIES)('a click %s opens the stage when the authored filter reads the category alone', async (_where, click) => {
+    await click({ filter: { phase: '${event.category}' } });
+    expect((await opened())[1]).toEqual({ phase: 'won' });
+  });
+
   it('a click the host owns still goes to the host alone', async () => {
     const { container, clicked } = await draw('bar', ['stage', 'customer'], RAW, RECT, own(), true, FIELDS);
     await clickRect(container.querySelectorAll(RECT)[1]);
