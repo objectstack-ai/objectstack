@@ -51,16 +51,16 @@ function fromStored<T extends { flowName: string; flowPackage?: string; flowChec
  * gains, loses or replaces later is the view's too.
  */
 export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlotRunCoordinates): SuspendedRunStore {
-    const read = <T extends SuspendedRun | RunRecord>(record: T | null): T | null =>
-        record ? fromStored(record, coordinates) : record;
-    const nameOf = (key: string): string => coordinates.stored(key, undefined).flowName;
-    const newestOfSlot = async <T extends SuspendedRun | RunRecord>(key: string, limit: number, read: (window: number) => Promise<T[]>): Promise<T[]> => {
+    const newestOfSlot = async <T extends SuspendedRun | RunRecord>(key: string, limit: number, rowsIn: (window: number) => Promise<T[]>): Promise<T[]> => {
         for (let window = limit; ; window *= 2) {
-            const rows = await read(window);
+            const rows = await rowsIn(window);
             const mine = rows.map((record) => fromStored(record, coordinates)).filter((record) => record.flowName === key);
             if (mine.length >= limit || rows.length < window || !(window > 0)) return mine.slice(0, limit);
         }
     };
+    const read = <T extends SuspendedRun | RunRecord>(record: T | null): T | null =>
+        record ? fromStored(record, coordinates) : record;
+    const nameOf = (key: string): string => coordinates.stored(key, undefined).flowName;
     const views: Partial<Record<keyof SuspendedRunStore, (store: SuspendedRunStore) => unknown>> = {
         save: (store) => (run: SuspendedRun) => store.save(toStored(run, coordinates)),
         load: (store) => async (runId: string) => read(await store.load(runId)),
