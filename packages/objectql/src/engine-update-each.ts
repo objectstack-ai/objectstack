@@ -42,7 +42,7 @@
  * entry got are not noticed: if a hook then makes the first one's condition
  * hold, the second is read before the first has written. It is left unchanged,
  * or, where its own condition holds before and after that write, it is written,
- * and its before hooks were handed the earlier row.
+ * and its hooks were handed the earlier row.
  *
  * ## A hook that writes a row of the list
  *

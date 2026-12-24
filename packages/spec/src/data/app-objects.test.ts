@@ -227,8 +227,14 @@ describe('ctx.api', () => {
       await moves.updateEach([{ where: { id: 'x' }, data: { quantty: 1 } }]);
       // @ts-expect-error a computed field is not written
       await moves.updateEach([{ where: { id: 'x' }, data: { total: 1 } }]);
+      // @ts-expect-error the record is named in `where` alone
+      await moves.updateEach([{ where: { id: 'x' }, data: { id: 'x', quantity: 1 } }]);
+      // @ts-expect-error the same, in a row that was read
+      await moves.updateEach([{ where: { id: 'x' }, data: { ...{ id: 'x', kind: 'issue' as const }, quantity: 1 } }]);
       // A platform object: its rows are untyped.
       await api.object('sys_user').updateEach([{ where: { id: 1, anything: 1 }, data: { anything: 2 } }]);
+      // @ts-expect-error the record is named in `where` alone, for an untyped object too
+      await api.object('sys_user').updateEach([{ where: { id: 1 }, data: { id: 1, anything: 2 } }]);
       await moves.delete({ where: { id: 'x' }, expect: { posted: false } });
       // @ts-expect-error no such field to compare
       await moves.delete({ where: { id: 'x' }, expect: { quantty: 1 } });

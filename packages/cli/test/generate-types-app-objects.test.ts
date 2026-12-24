@@ -106,6 +106,7 @@ export async function onMove(ctx: HookContext<'app_move', 'beforeUpdate'>) {
   if (kind === 'issue') ctx.input.quantity = -1;
   const late = await ctx.api.object('app_move').find({ where: { id, batch: { expires_on: null } }, orderBy: [{ field: 'quantity', order: 'desc' }] });
   await ctx.api.object('app_batch').update({ colour: 'red' }, { where: { code: 'B1' }, multi: true });
+  await ctx.api.object('app_move').updateEach(late.map((move) => ({ where: { id: move.id, quantity: move.quantity }, data: { quantity: 0 } })));
   return late.map((move) => move.quantity + 1);
 }
 export async function close(ctx: ActionContext<'app_move', { reason: 'sale' | 'own_use' }>) {

@@ -251,7 +251,8 @@ type UpdateOneOptions<O extends string> = UpdateOptions<O> & {
 /** One entry of an `updateEach`: the record, the condition it is changed on, and its new values. */
 interface UpdateEachEntry<O extends string> {
   where: { id: string | number } & AppWhere<O>;
-  data: AppRecordWrite<O>;
+  /** No `id`: `where` names the record, and the call refuses an entry that names one here too. */
+  data: AppRecordWrite<O> & { id?: never };
 }
 
 type DeleteOptions<O extends string> = Omit<HookDeleteOptions, 'where' | 'multi'> & { where?: AppWhere<O> } & (
