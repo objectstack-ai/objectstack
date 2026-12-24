@@ -85,6 +85,8 @@ vi.mock('sonner', () => ({ toast: toasts }));
 let data: Record<string, Record<string, unknown>[]> = {};
 /** When set, every holder read is refused with this sentence. */
 let holderRefusal: string | null = null;
+/** When set, every switch write is refused with this sentence. */
+let switchRefusal: string | null = null;
 const adapter = {
   find: vi.fn(async (object: string, query: { $filter?: Record<string, unknown> } = {}) => {
     if (holderRefusal) throw new Error(holderRefusal);
@@ -116,6 +118,7 @@ import { t, tFormat } from './i18n';
 
 beforeEach(() => {
   holderRefusal = null;
+  switchRefusal = null;
   data = {
     sys_user_permission_set: [
       { id: 'g1', permission_set: 'sales_rep', user_id: 'u1' },
@@ -144,6 +147,7 @@ beforeEach(() => {
       }
       if (method === 'POST' && String(url).startsWith('/api/v1/security/_activation/')) {
         posts.push({ url: String(url), body: init?.body as string | undefined });
+        if (switchRefusal) return json(403, { success: false, error: { message: switchRefusal } });
         const enabled = JSON.parse(String(init?.body ?? '{}')).enabled;
         return json(200, { success: true, data: { enabled } });
       }
@@ -294,5 +298,34 @@ describe('the count, read the way the holders sections read it (objectui#13338)'
       $filter: { position: { $in: ['sales_manager'] } },
       $top: 1000,
     });
+  });
+});
+
+describe('another type is opened while the list asks (objectstack#44482)', () => {
+  const at = (type: 'permission' | 'position') => (
+    <MemoryRouter initialEntries={['/apps/setup/metadata/x?scope=environment']}>
+      <MetadataResourceListPage type={type} />
+    </MemoryRouter>
+  );
+
+  it('the confirm leaves with its list, so nothing is written to the new type', async () => {
+    const view = render(at('permission'));
+    await askToSwitchOff('sales_rep');
+    view.rerender(at('position'));
+    expect(await screen.findByTestId('catalog-active-sales_manager')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-deactivate-dialog')).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it('a refused switch is not said over the new list', async () => {
+    const view = render(at('permission'));
+    await askToSwitchOff('sales_rep');
+    switchRefusal = 'The switch was refused.';
+    fireEvent.click(screen.getByTestId('catalog-deactivate-confirm'));
+    const refused = tFormat('engine.catalog.active.failed', 'en-US', { message: switchRefusal });
+    expect(await screen.findByText(refused)).toBeInTheDocument();
+    view.rerender(at('position'));
+    expect(await screen.findByTestId('catalog-active-sales_manager')).toBeInTheDocument();
+    expect(screen.queryByText(refused)).toBeNull();
   });
 });

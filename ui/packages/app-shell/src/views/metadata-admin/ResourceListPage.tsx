@@ -678,6 +678,25 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     setPendingOff(null);
   }, []);
 
+  // objectstack#44482 — one instance draws every type's list. When another list
+  // is asked for, the former one leaves in the same render, before the new
+  // read: its rows, its error, and the switch it was asking about, which would
+  // otherwise be written to the new type. A re-read of the same list keeps all.
+  const listKey = `${type}?${listInclude ?? ''}`;
+  const [shownListKey, setShownListKey] = React.useState(listKey);
+  if (shownListKey !== listKey) {
+    setShownListKey(listKey);
+    setItems([]);
+    setLoading(true);
+    setError(null);
+    setSwitchError(null);
+    setPendingOff(null);
+    setPendingPick(null);
+  }
+  React.useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -699,7 +718,6 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             diagnostics,
           };
         });
-        itemsRef.current = rows;
         setItems(rows);
         setLoading(false);
       } catch (err: any) {
