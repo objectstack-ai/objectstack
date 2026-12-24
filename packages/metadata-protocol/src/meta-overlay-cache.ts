@@ -604,6 +604,11 @@ export function writeMetaOverlayCache(
   if (bucket === undefined) {
     bucket = { epoch, entries: new Map<string, MetaOverlayCacheEntry>() };
     metaOverlayCache.set(engine as object, bucket);
+  } else if (epoch < bucket.epoch) {
+    // [#44842] A generation only grows, so these rows are dead on arrival: a
+    // read that began before a write and ended after reads that began later.
+    // Storing them would drop the live entries those reads left.
+    return;
   } else if (bucket.epoch !== epoch) {
     // ⭐ Every entry read at an older epoch is already dead by the read-side
     // rule, so keeping it costs memory and buys nothing. Without this a

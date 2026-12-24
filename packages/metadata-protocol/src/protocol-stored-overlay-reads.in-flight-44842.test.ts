@@ -1,0 +1,243 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [#44842] The two cached reads of the stored overlay rows (a type's rows, one
+// item's rows) share a read in flight, and one statement can fill the by-name
+// entries of many items ahead of their reads.
+//
+// The store double answers a read only when the test lets it, with the rows as
+// they stood when the read was sent, so a case can let a write land while an
+// older read is still under way.
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+import { META_OVERLAY_CACHE_TTL_ENV } from './meta-overlay-cache.js';
+
+type Row = Record<string, unknown>;
+type Middleware = (ctx: { object: string; operation: string }, next: () => Promise<void>) => Promise<void>;
+
+const row = (type: string, name: string, package_id: string | null = null, label = name): Row => ({
+    id: `${type}/${name}/${package_id}`, type, name, package_id, state: 'active', metadata: { name, label },
+});
+const labels = (rows: Row[]) => rows.map((r) => (r.metadata as { label: string }).label);
+
+const matches = (stored: Row, where: Row): boolean => Object.entries(where).every(([key, wanted]) => {
+    if (key.startsWith('$')) throw new Error(`store double: unsupported combinator ${key}`);
+    if (wanted === null || typeof wanted !== 'object') return stored[key] === wanted;
+    const set = (wanted as { $in?: unknown }).$in;
+    if (!Array.isArray(set)) throw new Error(`store double: unsupported operator in ${JSON.stringify(wanted)}`);
+    return set.includes(stored[key]);
+});
+
+/** One statement the store holds until the test answers it. */
+interface Pending { where: Row; answer: () => void; fail: (error: Error) => void }
+
+function harness(rows: Row[], opts: { seam?: boolean; held?: boolean } = {}) {
+    const sent: Row[] = [];
+    const pending: Pending[] = [];
+    const middlewares: Middleware[] = [];
+    const ambient: { store?: { transaction?: unknown } } = {};
+    const engine: Record<string, unknown> = {
+        txStore: { getStore: () => ambient.store },
+        find: async (table: string, query: { where: Row }) => {
+            if (table !== 'sys_metadata') return [];
+            sent.push(query.where);
+            const found = structuredClone(rows.filter((stored) => matches(stored, query.where)));
+            if (opts.held === false) return found;
+            return new Promise<Row[]>((resolve, reject) => {
+                pending.push({ where: query.where, answer: () => resolve(found), fail: reject });
+            });
+        },
+        registerMiddleware: (fn: Middleware) => { middlewares.push(fn); },
+        ...(opts.seam === false ? {} : { writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} } }),
+    };
+    const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map()) as unknown as {
+        readItemActiveRows(type: string, name: string, cached?: boolean): Promise<Row[]>;
+        readActiveOverlayRows(request: { type: string; packageId?: string }): Promise<Row[]>;
+        primeItemRows(request: { items: Array<{ type: string; name: string }> }): Promise<void>;
+    };
+    /** A `sys_metadata` write as the engine makes one: the middleware chain around the row. */
+    const write = async (apply: () => void) => {
+        const step = (i: number): Promise<void> => (i < middlewares.length
+            ? middlewares[i]!({ object: 'sys_metadata', operation: 'update' }, () => step(i + 1))
+            : Promise.resolve(apply()));
+        await step(0);
+    };
+    return { protocol, rows, sent, pending, write, ambient };
+}
+
+/** Let every step that waits for nothing but promises run. */
+const settle = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+
+afterEach(() => { vi.unstubAllEnvs(); });
+
+const READS = [
+    ['one item\'s rows', (h: ReturnType<typeof harness>) => h.protocol.readItemActiveRows('page', 'home', true)],
+    ['a type\'s rows', (h: ReturnType<typeof harness>) => h.protocol.readActiveOverlayRows({ type: 'page' })],
+] as const;
+
+describe.each(READS)('[#44842] %s: a read in flight is shared', (_label, read) => {
+    it('two identical reads at the same time send one query, and neither answer reaches the other', async () => {
+        const h = harness([row('page', 'home')]);
+        const both = Promise.all([read(h), read(h)]);
+        await settle();
+        expect(h.sent).toHaveLength(1);
+        h.pending[0]!.answer();
+        const [first, second] = await both;
+        expect(second).toEqual(first);
+        (first[0]!.metadata as { label: string }).label = 'edited by the first caller';
+        expect(labels(second)).toEqual(['home']);
+        expect(labels(await read(h))).toEqual(['home']);
+        expect(h.sent).toHaveLength(1);
+    });
+
+    it('a read that starts after a write sees the write, while an older read of the same key is still in flight', async () => {
+        const h = harness([row('page', 'home')]);
+        const before = read(h);
+        await settle();
+        await h.write(() => { h.rows[0] = row('page', 'home', null, 'renamed'); });
+        const after = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        h.pending[1]!.answer();
+        expect(labels(await after)).toEqual(['renamed']);
+        // The older read ends last. What it read answers its own caller alone.
+        h.pending[0]!.answer();
+        expect(labels(await before)).toEqual(['home']);
+        expect(labels(await read(h))).toEqual(['renamed']);
+        expect(h.sent).toHaveLength(2);
+    });
+
+    it('a failed read fails every caller that waited, and is not kept', async () => {
+        const h = harness([row('page', 'home')]);
+        const both = Promise.allSettled([read(h), read(h)]);
+        await settle();
+        h.pending[0]!.fail(new Error('connection terminated'));
+        for (const outcome of await both) expect(outcome).toMatchObject({ status: 'rejected', reason: { message: 'connection terminated' } });
+        const next = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        h.pending[1]!.answer();
+        expect(labels(await next)).toEqual(['home']);
+    });
+
+    it.each([
+        ['the cache is off', () => { vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0'); return harness([row('page', 'home')]); }],
+        ['the engine has no write epoch', () => harness([row('page', 'home')], { seam: false })],
+    ])('%s: each caller sends its own query, as before', async (_why, boot) => {
+        const h = boot();
+        const both = Promise.all([read(h), read(h)]);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        for (const each of h.pending) each.answer();
+        for (const rows of await both) expect(labels(rows)).toEqual(['home']);
+    });
+
+    it('a call inside a transaction reads for itself, and nobody waits for its read', async () => {
+        const h = harness([row('page', 'home')]);
+        const outside = read(h);
+        h.ambient.store = { transaction: {} };
+        const inside = read(h);
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        h.ambient.store = undefined;
+        h.pending[1]!.answer();
+        expect(labels(await inside)).toEqual(['home']);
+        h.pending[0]!.answer();
+        expect(labels(await outside)).toEqual(['home']);
+    });
+});
+
+describe('[#44842] an authoring read stays its own', () => {
+    it('sends its query while a served read of the item is in flight, and after it', async () => {
+        const h = harness([row('page', 'home')]);
+        const served = h.protocol.readItemActiveRows('page', 'home', true);
+        const authoring = h.protocol.readItemActiveRows('page', 'home');
+        await settle();
+        expect(h.sent).toHaveLength(2);
+        for (const each of h.pending) each.answer();
+        await Promise.all([served, authoring]);
+        const again = h.protocol.readItemActiveRows('page', 'home');
+        await settle();
+        expect(h.sent).toHaveLength(3);
+        h.pending[2]!.answer();
+        await again;
+    });
+});
+
+describe('[#44842] one statement for the rows of many items', () => {
+    const ITEMS = [
+        { type: 'page', name: 'home' }, { type: 'page', name: 'none' },
+        { type: 'dashboard', name: 'board' }, { type: 'dashboard', name: 'home' },
+    ];
+    // Both spellings of a type, several packages of a name, a name two types
+    // hold, and rows nobody asked for. Not in any key's order.
+    const STORED = [
+        row('pages', 'home', 'com.acme.z'), row('page', 'home', 'com.acme.b'), row('page', 'home'),
+        row('dashboards', 'board'), row('page', 'board'), row('view', 'home'),
+        { ...row('page', 'none'), state: 'draft' },
+    ];
+
+    it('each item then reads what its own statement returns, a name with no row included', async () => {
+        const primed = harness(STORED, { held: false });
+        await primed.protocol.primeItemRows({ items: ITEMS });
+        const alone = harness(STORED, { held: false });
+        for (const { type, name } of ITEMS) {
+            const own = await alone.protocol.readItemActiveRows(type, name, true);
+            expect(await primed.protocol.readItemActiveRows(type, name, true)).toEqual(own);
+        }
+        expect(alone.sent).toHaveLength(ITEMS.length);
+        expect(primed.sent).toEqual([{
+            type: { $in: ['dashboard', 'dashboards', 'page', 'pages'] }, name: { $in: ['board', 'home', 'none'] }, state: 'active',
+        }]);
+        // CONTROL: the fixture tells the items apart.
+        expect(await alone.protocol.readItemActiveRows('page', 'home', true)).toHaveLength(3);
+        expect(await alone.protocol.readItemActiveRows('dashboard', 'home', true)).toEqual([]);
+    });
+
+    it('two callers at the same time send it once; a repeat sends nothing', async () => {
+        const h = harness(STORED);
+        const both = Promise.all([h.protocol.primeItemRows({ items: ITEMS }), h.protocol.primeItemRows({ items: [...ITEMS].reverse() })]);
+        await settle();
+        expect(h.sent).toHaveLength(1);
+        h.pending[0]!.answer();
+        await both;
+        await h.protocol.primeItemRows({ items: ITEMS });
+        expect(h.sent).toHaveLength(1);
+    });
+
+    it('a write that lands during it leaves nothing behind: each item reads the new rows', async () => {
+        const h = harness([row('page', 'home')]);
+        const priming = h.protocol.primeItemRows({ items: ITEMS });
+        await settle();
+        await h.write(() => { h.rows[0] = row('page', 'home', null, 'renamed'); });
+        h.pending[0]!.answer();
+        await priming;
+        const read = h.protocol.readItemActiveRows('page', 'home', true);
+        await settle();
+        h.pending[1]!.answer();
+        expect(labels(await read)).toEqual(['renamed']);
+    });
+
+    it('a failure is the items\' own to report', async () => {
+        const h = harness(STORED);
+        const priming = h.protocol.primeItemRows({ items: ITEMS });
+        await settle();
+        h.pending[0]!.fail(new Error('connection terminated'));
+        await expect(priming).resolves.toBeUndefined();
+        const read = h.protocol.readItemActiveRows('page', 'home', true);
+        await settle();
+        h.pending[1]!.fail(new Error('connection terminated'));
+        await expect(read).rejects.toMatchObject({ message: 'connection terminated' });
+    });
+
+    it('sends nothing for a single item, with the cache off, or on an engine without the write epoch', async () => {
+        const one = harness(STORED, { held: false });
+        await one.protocol.primeItemRows({ items: ITEMS.slice(0, 1) });
+        const noSeam = harness(STORED, { held: false, seam: false });
+        await noSeam.protocol.primeItemRows({ items: ITEMS });
+        vi.stubEnv(META_OVERLAY_CACHE_TTL_ENV, '0');
+        const off = harness(STORED, { held: false });
+        await off.protocol.primeItemRows({ items: ITEMS });
+        expect([one.sent, noSeam.sent, off.sent]).toEqual([[], [], []]);
+    });
+});
