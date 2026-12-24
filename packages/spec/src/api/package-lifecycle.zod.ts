@@ -50,6 +50,7 @@ import { lazySchema } from '../shared/lazy-schema';
 import { MetadataLockSchema } from '../kernel/metadata-protection.zod';
 import { I18nLabelSchema } from '../ui/i18n.zod';
 import { ManifestSchema } from '../kernel/manifest.zod';
+import { TranslationConfigSchema } from '../system/translation.zod';
 import { RuntimeAuthoringIssueSchema } from './protocol.zod';
 import { CUSTOM_ARRANGEMENT_KEYS } from '../data/field-customization';
 import {
@@ -220,11 +221,19 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * admits its overrides (ADR-0146 D2). Each is written when the row declares it
  * and absent when it does not.
  *
+ * So are the other manifest keys an install reads (#43950): `type`, `scope`,
+ * `description`, `defaultDatasource`, `engines`, `engine`, `installModes`
+ * and `contributes`, each `ManifestSchema`'s own declaration, `i18n`, the
+ * stack's, and `navigationContributions`, whose entries are content and as open
+ * here as the items of a collection. A key the package holds and the export
+ * does not write is named in `leftOut`: code cannot travel, and the settings
+ * of a deployment stay with it, credentials included.
+ *
  * HONESTLY OPEN (#12038 ruling 4A). `assemblePackageManifest`
  * (`runtime/src/domains/packages.ts`) builds the key set DYNAMICALLY from the
  * metadata type registry — one plural key per type present
  * (`manifest[plural] = items.map(clean)`), partitioning `views` per #5320 —
- * plus the eight fixed keys below. Only the fixed keys are pinnable;
+ * plus the fixed keys below. Only the fixed keys are pinnable;
  * enumerating the registry here would freeze this contract against future
  * metadata types, so everything else deliberately falls to the open
  * catch-all. Freezes nothing.
@@ -248,8 +257,8 @@ export const RollbackToPackageCommitResponseSchema = lazySchema(() => z.object({
  * refusing an export that carries the key.
  *
  * `leftOut` (#43792) names what the package holds and the export does not
- * carry, one entry per metadata type and reason: every item of a package is
- * either in the export or named here. Seeds travel as `data` and translations
+ * carry, one entry per metadata type or manifest key and reason: every item
+ * and every key of a package is either in the export or named here. Seeds travel as `data` and translations
  * as `translations`, the keys a built package uses. An entry never carries a
  * value of what it names: no connection setting, credential or record. The
  * install door sets the key aside in both modes (its own `door` row).
@@ -269,6 +278,36 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + '(ADR-0141 D5), and a `.custom` pair keeps the edge to its base that admits its overrides (ADR-0146 D2).',
   ),
   label: z.string().optional().describe('Display label, when the package declares one.'),
+  type: ManifestSchema.shape.type.optional().describe(
+    'The type of the package, as its manifest declares it. An installed package of type `app` is the App that the '
+    + 'customizations of its modules belong to.',
+  ),
+  scope: ManifestSchema.shape.scope.unwrap().optional().describe('The deployment scope the manifest declares.'),
+  description: ManifestSchema.shape.description.describe('The package\'s description, when it has one.'),
+  defaultDatasource: ManifestSchema.shape.defaultDatasource.unwrap().optional().describe(
+    'The name of the datasource the package\'s objects use when they name none, as the manifest declares it. A name '
+    + 'only: the datasource itself is never exported. Where no datasource of that name is connected, the objects use '
+    + 'the default one.',
+  ),
+  engines: ManifestSchema.shape.engines.describe(
+    'The protocol and platform versions the package supports, as its manifest declares them. An install checks them '
+    + 'before it loads the package.',
+  ),
+  engine: ManifestSchema.shape.engine.describe('The older spelling of `engines`, when the manifest declares it.'),
+  installModes: ManifestSchema.shape.installModes.describe(
+    'The install modes the package permits, as its manifest declares them. Absent means `managed` only.',
+  ),
+  i18n: TranslationConfigSchema.optional().describe(
+    'The languages of the package: the default one, by which a managed install picks the starting data, and the one '
+    + 'its labels are written in.',
+  ),
+  contributes: ManifestSchema.shape.contributes.describe('The metadata kinds the package registers.'),
+  navigationContributions: z.array(z.unknown()).optional().describe(
+    'The menu entries the package adds to apps of other packages, as its manifest declares them, pruned to the '
+    + 'entries the reading account is served, as an app\'s own menu is. A managed install '
+    + 'adds them to the same apps; an entry for an app that is not installed is kept and does not show. An unmanaged '
+    + 'install refuses a package that has them.',
+  ),
   withheldMaps: z.array(z.object({
     type: z.literal('connector').describe('Metadata type of the item whose map was withheld.'),
     name: z.string().describe('Name of the item whose map was withheld.'),
@@ -287,17 +326,25 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
     + 'this key; from an exporter that writes it, absence means nothing was withheld.',
   ),
   leftOut: z.array(z.object({
-    type: z.string().min(1).describe('Metadata type of the items left out, singular (e.g. `datasource`).'),
-    count: z.number().int().positive().describe('How many items of the type were left out for this reason.'),
+    type: z.string().min(1).describe(
+      'What was left out: the metadata type of the items, singular (e.g. `datasource`), or the manifest key itself '
+      + '(e.g. `functions`).',
+    ),
+    count: z.number().int().positive().describe(
+      'How many items of the type, or entries of the key, were left out for this reason. A key that is no list counts as one.',
+    ),
     names: z.array(z.string()).optional().describe(
       'The names of those items. Absent when the reader may not read items of the type, and when no item has a '
-      + 'name; an item with no name is counted and not listed. `count` always says how many.',
+      + 'name; an item with no name is counted and not listed. `count` always says how many. For a manifest key, only '
+      + 'the names of functions and of platform capabilities are given.',
     ),
     reason: z.enum([
       'connection_details',
       'database_snapshot',
       'customization_package',
       'no_language',
+      'code',
+      'deployment_settings',
       'not_readable',
       'not_supported',
     ]).describe(
@@ -306,16 +353,22 @@ export const PackageExportManifestSchema = lazySchema(() => z.object({
       + 'connected database, read again from the database in the target environment. `customization_package`: an '
       + 'install of a customization package does not accept items of this type, so they are made again in the '
       + 'target environment. `no_language`: a translation that does not say which language it is for. '
+      + '`code`: code, or the description of a file of code; it travels in the build of the package, never in this '
+      + 'file. `deployment_settings`: a setting of the server that the package\'s own project starts, which no install '
+      + 'applies; set it on the target server. '
       + '`not_readable`: the reader may not open these items; an export made by a reader who may carries them. '
       + 'A `seed` listed so is in `data` without its records. '
-      + '`not_supported`: this version of the export cannot carry the type.',
+      + '`not_supported`: this version of the export cannot carry the type or '
+      + 'key, or the value does not match its declaration.',
     ),
   }).strict()).optional().describe(
-    'What the package holds and this export does not carry, one entry per metadata type and reason. Every other '
-    + 'item of the package is in the export. An entry never holds a connection setting, a credential or a record. '
+    'What the package holds and this export does not carry, one entry per metadata type or manifest key and reason. '
+    + 'Every other item and key of the package is in the export. An entry never holds a value: no setting, credential, '
+    + 'code or record. '
     + 'Business records, users and position assignments are not part of a package and are not listed. An install '
     + 'accepts the key and does not act on it. Absence says nothing about what was left out when the exporter '
-    + 'predates this key; from an exporter that writes it, absence means no item was left out.',
+    + 'predates this key; from an exporter that writes it, absence means no item was left out. An older exporter names items '
+    + 'only, and no manifest key.',
   ),
 }).catchall(z.unknown().describe(
   'One key per metadata type present in the package (plural spelling, e.g. '
@@ -933,13 +986,13 @@ export const EnsureCustomizationPackageResponseSchema = lazySchema(() => z.objec
  * package records none, as every package install does.
  *
  * Everything the package is made of is a FIXED CONSTANT of the spec, never
- * requested: its id, its namespace, its name and the two types it takes
+ * requested: its id, its namespace, its name and the types it takes
  * (`@objectstack/spec/kernel` `ORGANIZATION_CUSTOMIZATION_*`). A request that
  * could name them would be a second spelling of the package.
  */
 export const EnsureOrganizationCustomizationPackageRequestSchema = lazySchema(() => z.object({}).strict().describe(
   'Request of the organization customization package\'s ensure door. It takes no input: the package\'s id, '
-  + 'namespace, name and the two types it takes are fixed constants of the spec, never requested. Any key is '
+  + 'namespace, name and the types it takes are fixed constants of the spec, never requested. Any key is '
   + 'refused.',
 ));
 

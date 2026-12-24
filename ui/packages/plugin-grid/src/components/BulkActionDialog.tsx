@@ -428,10 +428,13 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
   const unconfirmedPreview = [...unconfirmedIds].slice(0, 5);
   const unconfirmedRest = unconfirmedCount - unconfirmedPreview.length;
 
+  // Every list below is a `flex flex-col` box: that is what holds the scroll
+  // area's viewport to the box's `max-h-*`, so a long list scrolls instead of
+  // being cut off (objectstack#44583).
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(result); }}>
       <DialogContent
-        className="max-w-md"
+        className="max-w-md max-sm:max-h-dvh max-sm:overflow-y-auto"
         // If the outside interaction that reached the dialog was really the user
         // dismissing an open nested popper (see popperOpenAtPointerDown above),
         // swallow it: the popper's own DismissableLayer already closed the
@@ -533,7 +536,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 })}
               </div>
             )}
-            <ScrollArea className="max-h-32 rounded border bg-muted/30 p-2">
+            <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
               <ul className="text-xs space-y-1">
                 {previewRows.map((r, i) => (
                   <li key={String(r.id ?? i)} className="break-words">
@@ -641,7 +644,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
               </span>
             </div>
             {succeededPreview.length > 0 && (
-              <ScrollArea className="max-h-32 rounded border bg-muted/30 p-2">
+              <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                 <ul
                   className="text-xs space-y-1"
                   aria-label={t('grid.bulk.succeededRecords', { defaultValue: 'Records that succeeded' })}
@@ -670,7 +673,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                     defaultValue: 'The action did not report on these records. Check their current values:',
                   })}
                 </p>
-                <ScrollArea className="max-h-32 rounded border bg-muted/30 p-2">
+                <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                   <ul className="text-xs space-y-1">
                     {unconfirmedPreview.map(id => (
                       <li key={id} className="break-words" data-testid={`bulk-unconfirmed-record-${id}`}>
@@ -695,7 +698,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                 <p className="text-xs text-muted-foreground">
                   {t('grid.bulk.refusedRecords', { defaultValue: 'The action refused these records:' })}
                 </p>
-                <ScrollArea className="max-h-48 rounded border bg-muted/30 p-2">
+                <ScrollArea className="flex max-h-48 flex-col rounded border bg-muted/30 p-2">
                   <ul className="text-xs space-y-1.5">
                     {refusedRows.map(r => (
                       <li key={r.id} className="flex items-start gap-2" data-testid={`bulk-refused-row-${r.id}`}>
@@ -721,7 +724,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                     defaultValue: 'These records are waiting for input. Their screens open one after another:',
                   })}
                 </p>
-                <ScrollArea className="max-h-32 rounded border bg-muted/30 p-2">
+                <ScrollArea className="flex max-h-32 flex-col rounded border bg-muted/30 p-2">
                   <ul className="text-xs space-y-1.5">
                     {pausedRows.map(p => (
                       <li key={p.id} className="flex items-start gap-2" data-testid={`bulk-paused-row-${p.id}`}>
@@ -735,7 +738,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
             )}
             {result.errors.length > 0 && (
               <>
-                <ScrollArea className="max-h-48 rounded border bg-destructive/5 p-2" data-testid="bulk-error-inspector">
+                <ScrollArea className="flex max-h-48 flex-col rounded border bg-destructive/5 p-2" data-testid="bulk-error-inspector">
                   <ul className="text-xs space-y-1.5">
                     {result.errors.map(e => (
                       <li
@@ -762,7 +765,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-5 px-1.5 text-xs shrink-0"
+                            className="h-5 px-1.5 text-xs shrink-0 max-sm:h-11 max-sm:min-w-11"
                             onClick={() => handleRetry(e.id)}
                             disabled={retrying === e.id}
                             data-testid={`bulk-error-retry-${e.id}`}
@@ -774,7 +777,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
                     ))}
                   </ul>
                 </ScrollArea>
-                <Button variant="outline" size="sm" onClick={downloadErrors}>
+                <Button variant="outline" size="sm" className="max-sm:h-11" onClick={downloadErrors}>
                   {t('grid.bulk.downloadErrorCsv', { defaultValue: 'Download error CSV' })}
                 </Button>
               </>
@@ -782,7 +785,7 @@ export const BulkActionDialog: React.FC<BulkActionDialogProps> = ({
           </div>
         )}
 
-        <DialogFooter>
+        <DialogFooter className="max-sm:gap-2 max-sm:[&>button]:min-h-11">
           {step === 'params' && (
             <>
               <Button variant="ghost" onClick={() => onClose()}>{t('grid.bulk.cancel', { defaultValue: 'Cancel' })}</Button>

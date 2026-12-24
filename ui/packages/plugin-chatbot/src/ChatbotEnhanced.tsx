@@ -81,6 +81,7 @@ import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { ConversationWindowLine } from './chat/conversationWindow';
 import { lastAnswerEndedOnCredits, resumableTurnOf } from './chat/resumableTurn';
+import { useEmptyConversationAtTop } from './chat/useEmptyConversationAtTop';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,
@@ -460,6 +461,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
      * — a vendored ai-elements file — untouched.
      */
     const stickToBottomRef = React.useRef<StickToBottomContext | null>(null);
+    const targetScrollTop = useEmptyConversationAtTop(messages.length === 0, stickToBottomRef);
 
     /**
      * objectui#7480 — follow the thread to the bottom because the user just
@@ -1251,7 +1253,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
           </div>
         ) : null}
 
-        <Conversation className="flex-1 min-h-0" contextRef={stickToBottomRef}>
+        <Conversation
+          className="flex-1 min-h-0"
+          contextRef={stickToBottomRef}
+          targetScrollTop={targetScrollTop}
+        >
           <ConversationContent
             className={cn(
               'space-y-4',

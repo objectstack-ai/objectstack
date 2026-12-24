@@ -69,6 +69,7 @@ import type { staticReadonlyInsertSubject } from './validation/rule-validator.js
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
+import { linkBatchRows } from './hook-stored-row.js';
 import { recordHookPayloadWrites } from './hook-write-provenance.js';
 import type { HookWriteRecording } from './hook-write-provenance.js';
 import { dispatchHooksExplainingWithheldReadonly } from './hook-withheld-readonly-fault.js';
@@ -1718,10 +1719,13 @@ export class InsertFacet {
           (plan) => this.formulaOptionLabels(schemaForValidation, plan, opCtx.context),
           (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
         );
-        for (let k = 0; k < liveIndexes.length; k++) {
-          const rowCtx = rowHookContexts[liveIndexes[k]];
+        const afterContexts = liveIndexes.map((i) => rowHookContexts[i]);
+        afterContexts.forEach((rowCtx, k) => {
           rowCtx.event = 'afterInsert';
           rowCtx.result = coerceBooleanFields(schemaForValidation as any, resultRows[k] as any);
+        });
+        linkBatchRows(afterContexts); // [#44439] every row is kept before the first one's handlers
+        for (const rowCtx of afterContexts) {
           await this.triggerHooks('afterInsert', rowCtx);
           // [#7642] The 201 create body is the surface most likely to be missed
           // on this card, and the one no read-path fix reaches: `createData`

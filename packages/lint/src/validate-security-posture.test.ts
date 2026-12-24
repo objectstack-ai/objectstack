@@ -36,6 +36,7 @@ import {
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CROSS_SET_FIELD_REOPEN,
 } from './validate-security-posture.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { lintDataModel } from './data-model-rules.js';
 import { explainRule } from './rule-explanations.js';
 import { AUTHORING_COMMANDS, runAuthoringRules, splitBySeverity } from './authoring-rules.js';
@@ -166,10 +167,16 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     });
     expect(rest).toEqual([]);
     expect(finding).toMatchObject({ severity: 'error', rule: SECURITY_OWD_UNSET, where: 'object "erp_order_copy"' });
-    expect(finding.hint).toMatch(/^declare sharingModel: 'public_read' \(recommended:/);
-    expect(finding.hint).toContain('a sharing rule that grants read');
-    expect(finding.hint).not.toContain("'private' (owner + shares; recommended)");
+    expect(finding.hint).toMatch(/^declare sharingModel: 'public_read' \(/);
+    expect(finding.hint).not.toContain("'private'");
     expect(finding.hint).not.toContain('\n');
+    // one with an owner_id field of its own may be private, with a sharing rule
+    const [owned] = validateSecurityPosture({
+      objects: [{ name: 'erp_order_copy', label: 'ERP order copy', managedBy: 'synced', fields: OWNER_FIELD }],
+    });
+    expect(owned.hint).toMatch(/^declare sharingModel: 'public_read' \(recommended:/);
+    expect(owned.hint).toContain('a sharing rule that grants read');
+    expect(owned.hint).not.toContain("'private' (owner + shares; recommended)");
     // twin: the same object unmanaged keeps the general recommendation
     const [plain] = validateSecurityPosture({ objects: [{ name: 'erp_order_copy', label: 'ERP order copy' }] });
     expect(plain.hint).toContain("'private' (owner + shares; recommended)");
@@ -179,6 +186,7 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
 
   // ── Rule: security-private-no-readable-owner (ADR-0117 D1) ───────────
   // A private object needs an owner the platform can read.
+  const OWNER_FIELD = { owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } };
   const unitOwned = (extra: Record<string, unknown> = {}) => ({ name: 'crm_asset', label: 'Asset', ownership: 'business_unit', ...extra });
 
   it('errors on a private object owned by a business unit, and names what to choose instead', () => {
@@ -199,8 +207,7 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
   });
 
   it('the pair is judged on every object that declares it, a system one and one with an owner_id field included', () => {
-    const owner = { owner_id: { type: 'lookup', label: 'Owner', reference: 'sys_user' } };
-    for (const object of [unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private' }), unitOwned({ sharingModel: 'private', fields: owner })]) {
+    for (const object of [unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private' }), unitOwned({ sharingModel: 'private', fields: OWNER_FIELD })]) {
       expect(rulesOf({ objects: [object] })).toEqual([SECURITY_PRIVATE_NO_READABLE_OWNER]);
     }
   });
@@ -210,10 +217,37 @@ describe('validateSecurityPosture (ADR-0090 D7)', () => {
     ['public_read_write, owned by a unit', unitOwned({ sharingModel: 'public_read_write' })],
     ['private, owned by a user', unitOwned({ sharingModel: 'private', ownership: 'user' })],
     ['private, ownership not declared', { name: 'crm_asset', label: 'Asset', sharingModel: 'private' }],
-    ['private, ownership org', unitOwned({ sharingModel: 'private', ownership: 'org' })],
-    ['private, ownership none', unitOwned({ sharingModel: 'private', ownership: 'none' })],
+    ['private, ownership none, with an owner_id field of its own', unitOwned({ sharingModel: 'private', ownership: 'none', fields: OWNER_FIELD })],
+    ['public_read, ownership none', unitOwned({ sharingModel: 'public_read', ownership: 'none' })],
+    ['public_read_write, ownership org', unitOwned({ sharingModel: 'public_read_write', ownership: 'org' })],
+    ['private, ownership none, a platform object', unitOwned({ name: 'sys_asset', isSystem: true, sharingModel: 'private', ownership: 'none' })],
   ])('says nothing for %s', (_label, object) => {
     expect(rulesOf({ objects: [object] })).toEqual([]);
+  });
+
+  // Each of these takes no `owner_id` from the platform and declares none.
+  it.each([
+    ['ownership org', unitOwned({ ownership: 'org' }), "ownership: 'user'"],
+    ['ownership none', unitOwned({ ownership: 'none' }), "ownership: 'user'"],
+    ['managedBy synced', { name: 'crm_asset', label: 'Asset', managedBy: 'synced' }, "'owner_id' field of its own"],
+    ['managedBy config', { name: 'crm_asset', label: 'Asset', managedBy: 'config' }, "'owner_id' field of its own"],
+    ['systemFields false', { name: 'crm_asset', label: 'Asset', systemFields: false }, "'owner_id' field of its own"],
+  ])('errors on a private object without an owner (%s), once, with the way out', (_label, object, wayOut) => {
+    const [finding, ...rest] = validateSecurityPosture({
+      objects: [{ ...object, sharingModel: 'private' }],
+      // a plain read grant adds no second finding about "records they own"
+      permissions: [{ name: 'crm_reader', label: 'Reader', objects: { crm_asset: { allowRead: true } } }],
+    });
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ severity: 'error', rule: SECURITY_PRIVATE_NO_READABLE_OWNER, path: 'objects[0].sharingModel' });
+    expect(finding.message).toContain('whose records have no owner');
+    expect(finding.hint).toContain(wayOut);
+    expect(finding.hint).toContain("'public_read'");
+    // and with no sharingModel, 'private' is not recommended
+    const [unset, ...others] = validateSecurityPosture({ objects: [object] });
+    expect(others).toEqual([]);
+    expect(unset.rule).toBe(SECURITY_OWD_UNSET);
+    expect(unset.hint).not.toContain("'private' (owner + shares; recommended)");
   });
 
   it("a unit-owned object with no sharingModel is one finding, whose fix-it offers 'private' only with ownership 'user'", () => {
@@ -2064,7 +2098,7 @@ describe('validateSecurityPosture · a hidden master reference still decides a c
 const RULE_SOURCE = readFileSync(new URL('./validate-security-posture.ts', import.meta.url), 'utf8');
 
 /** The rule's CODE — comments stripped, since the guards scan reads, not prose. */
-const RULE_CODE = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '')
+const RULE_CODE = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/\/\/[^\n]*/g, '')
   // #15552: an import SPECIFIER is a module path, not a metadata receiver. The
   // receiver-coverage scan below reads `<word>.<word>` out of this text, so

@@ -181,5 +181,365 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Creado el"
       }
     }
+  },
+  sys_automation_run: {
+    label: "Ejecución de automatización",
+    pluralLabel: "Ejecuciones de automatización",
+    description: "Ejecuciones de automatización en pausa que esperan reanudarse, y el historial reciente de las ejecuciones finalizadas.",
+    fields: {
+      id: {
+        label: "ID de ejecución"
+      },
+      display_title: {
+        label: "Título",
+        help: "Título del registro: el flujo y, si se conoce, su nodo. Se calcula al leerlo."
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización del registro que desencadenó esta ejecución. Si no hay registro, la organización en la que se inició; vacía si tampoco la hay."
+      },
+      flow_name: {
+        label: "Flujo"
+      },
+      flow_package: {
+        label: "Aplicación del flujo",
+        help: "La aplicación de la que procede el flujo. La rellena la plataforma; vacía en los flujos creados aquí."
+      },
+      flow_version: {
+        label: "Versión del flujo"
+      },
+      flow_checksum: {
+        label: "Suma de comprobación del flujo",
+        help: "Suma de comprobación de la definición del flujo con la que empezó la ejecución. Una ejecución en pausa continúa con esa definición, aunque el flujo se haya vuelto a publicar. Vacía en las ejecuciones registradas antes de guardar este dato."
+      },
+      node_id: {
+        label: "Nodo",
+        help: "En una ejecución en pausa, el nodo donde está detenida; en una finalizada, el último nodo alcanzado. Si la ejecución falló después de reanudarse, aquí se conserva el nodo de la pausa para poder restaurarla. En ese caso, el último nodo alcanzado es la última entrada de «Pasos» y la causa está en «Error»."
+      },
+      node_type: {
+        label: "Tipo de nodo",
+        help: "El tipo del nodo en el que se detuvo la ejecución, por ejemplo aprobación, pantalla o espera. Determina quién puede continuarla: una pausa de aprobación solo continúa mediante la aprobación. Vacío en las ejecuciones finalizadas, salvo si falló después de reanudarse y se puede restaurar. También vacío en los registros antiguos."
+      },
+      status: {
+        label: "Estado",
+        help: "Una ejecución «En pausa» está esperando y puede continuar. «Completada», «Falló», «Cancelada», «Tiempo agotado», «Rechazada» y «Perdida» son ejecuciones finalizadas que se conservan como historial. «Rechazada»: el flujo se ejecutó bien y respondió que no. No es un fallo; el motivo está en «Mensaje de rechazo». «Perdida»: una ejecución programada cuya hora llegó cuando el entorno no estaba funcionando. Se registra después y nunca se ejecuta: «Iniciada el» es la hora prevista y «Finalizada el», cuándo se detectó.",
+        options: {
+          running: "Ejecutando",
+          paused: "En pausa",
+          completed: "Completada",
+          failed: "Falló",
+          cancelled: "Cancelada",
+          timed_out: "Tiempo agotado",
+          refused: "Rechazada",
+          missed: "Perdida"
+        }
+      },
+      correlation: {
+        label: "Clave de correlación",
+        help: "La clave que aporta el nodo en pausa, por ejemplo el ID de la solicitud de aprobación."
+      },
+      user_id: {
+        label: "Usuario",
+        help: "El ID del usuario que desencadenó la ejecución."
+      },
+      trigger_type: {
+        label: "Desencadenante",
+        help: "El evento que desencadenó la ejecución, por ejemplo `record-after-update` (tras actualizar un registro), `schedule` (programación), `api`, `time_relative` (fecha de un registro) o `manual` (a mano). Vacío en los registros antiguos, cuando aún no se guardaba. Eso no significa que no hubiera ninguno."
+      },
+      trigger_object: {
+        label: "Objeto desencadenante",
+        help: "El objeto del registro que desencadenó la ejecución. Vacío cuando no interviene ningún registro, por ejemplo en una programación."
+      },
+      trigger_record_id: {
+        label: "Registro desencadenante",
+        help: "El ID del registro que desencadenó la ejecución. Sirve para encontrar la causa. Vacío en las ejecuciones sin registro y en los registros antiguos."
+      },
+      trigger_origin: {
+        label: "Origen del desencadenante",
+        help: "`guest` cuando la ejecución se debe a un invitado: envió un formulario público o escribió un registro por un acceso sin inicio de sesión. Vacío en las demás ejecuciones y en los registros antiguos."
+      },
+      variables_json: {
+        label: "Variables",
+        help: "Los valores de las variables del flujo en el momento de la pausa, en JSON. Entre las ejecuciones finalizadas, solo los conservan las que fallaron después de reanudarse, para poder restaurarlas. Si eran demasiado grandes para guardarlos, aquí solo hay un aviso. Se borran cuando la ejecución se restaura y finaliza, así que un campo vacío no significa que nunca hubiera una pausa."
+      },
+      steps_json: {
+        label: "Pasos",
+        help: "El registro de pasos, en JSON. En una ejecución en pausa, los pasos ejecutados hasta ahora; en una finalizada, el registro de cada nodo, con longitud limitada."
+      },
+      context_json: {
+        label: "Contexto",
+        help: "El contexto en el que se desencadenó la ejecución, en JSON."
+      },
+      screen_json: {
+        label: "Pantalla",
+        help: "La pantalla cuya entrada espera la ejecución, en JSON."
+      },
+      started_at: {
+        label: "Iniciada el"
+      },
+      start_time: {
+        label: "Hora de inicio (tiempo Unix en ms)",
+        help: "El inicio de la ejecución en tiempo Unix, en milisegundos. Se usa al reanudar para calcular la duración."
+      },
+      active_ms: {
+        label: "Tiempo de ejecución antes de la pausa (ms)",
+        help: "En una ejecución en pausa, los milisegundos que pasó realmente ejecutándose, sin contar las pausas anteriores. Al reanudar se usa para calcular el «Tiempo de espera». Si la ejecución falló después de reanudarse, se conserva para poder restaurarla. Vacío en los demás casos y en los registros antiguos."
+      },
+      finished_at: {
+        label: "Finalizada el",
+        help: "Cuándo finalizó la ejecución. Vacío mientras se está ejecutando o en pausa."
+      },
+      duration_ms: {
+        label: "Duración (ms)",
+        help: "El tiempo total de una ejecución finalizada, de principio a fin."
+      },
+      wait_ms: {
+        label: "Tiempo de espera (ms)",
+        help: "La parte de la «Duración» que pasó en pausa, por ejemplo en una pantalla, una aprobación o un nodo de espera, sumando todas las pausas. «Duración» menos este valor es el tiempo real de ejecución. 0 si nunca se detuvo. Vacío en los registros antiguos, lo que no significa 0."
+      },
+      error: {
+        label: "Error",
+        help: "Por qué falló la ejecución, para que quien diseñó el flujo pueda corregirlo."
+      },
+      refusal_message: {
+        label: "Mensaje de rechazo",
+        help: "El mensaje de una ejecución «Rechazada»: el del nodo final, con los valores que tenían las variables en ese momento. Vacío en cualquier otro estado. El motivo de un fallo está en «Error»."
+      },
+      selected_count: {
+        label: "Registros leídos",
+        help: "Cuántos registros leyó la ejecución en sus nodos de datos. Vacío en los registros antiguos, lo que no significa 0."
+      },
+      acted_count: {
+        label: "Registros procesados",
+        help: "Cuántos registros creó, actualizó y eliminó la ejecución, más las notificaciones entregadas. Si se leyeron registros pero este valor y «Acciones no contables» son ambos 0, puede haber un problema. También puede ser que ya estuvieran todos procesados. El «Resumen de la ejecución» lo aclara: si se omitieron con razón, la búsqueda de la que depende la condición se ejecutó y leyó registros; si la condición falla, no se ejecutó o no leyó nada."
+      },
+      skipped_count: {
+        label: "Omisiones por condición",
+        help: "Cuántas veces no se ejecutó un nodo porque no se cumplía una condición; en un bucle se cuenta cada iteración. Si hay muchas omisiones y ninguna escritura, revise primero la condición. El «Resumen de la ejecución» indica qué conexión se omitió y cuántas veces."
+      },
+      unmeasured_count: {
+        label: "Acciones no contables",
+        help: "Cuántas acciones no puede contar la plataforma: acciones de conector, llamadas HTTP de escritura sin respuesta recibida y notificaciones pendientes de envío. Si es mayor que 0, «Registros procesados» está incompleto y no debe leerse como 0. Vacío en los registros antiguos."
+      },
+      summary_json: {
+        label: "Resumen de la ejecución",
+        help: "El resumen en JSON: de cada nodo, su estado, sus ejecuciones, sus fallos y los registros leídos y procesados; además, qué condiciones provocaron omisiones y cuántas, y los totales de la ejecución. El número de ejecuciones de nodo que fallaron (`failed`) solo está aquí, y una ejecución completada también puede tenerlo. Si no aparece, no se contó; no significa 0. Las cifras son exactas aunque «Pasos» se haya abreviado."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Activación de flujo",
+    pluralLabel: "Activaciones de flujos",
+    description: "Registra qué desencadenantes ya iniciaron un flujo, para que no se ejecute dos veces. En los flujos que dependen de la fecha de un registro hay una entrada por flujo, registro y período; en los flujos programados, una por flujo y hora prevista. Una nueva búsqueda, un reinicio o una repetición manual no vuelven a iniciar el flujo para un período ya completado.",
+    fields: {
+      id: {
+        label: "Clave de activación"
+      },
+      dispatched_at: {
+        label: "Activado el",
+        help: "Cuándo se anotó la activación, justo antes de iniciar el flujo."
+      },
+      outcome: {
+        label: "Resultado",
+        help: "Solo para flujos programados. «Completado»: el flujo se ejecutó y el período solo se repite si se fuerza. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Vacío significa no completado: no llegó ningún resultado, la entrada es anterior a este campo o el flujo depende de la fecha de un registro y nunca tiene resultado.",
+        options: {
+          succeeded: "Completado",
+          failed: "Falló"
+        }
+      },
+      settled_at: {
+        label: "Resultado anotado el",
+        help: "Cuándo se anotó el resultado, justo después de que el flujo iniciado respondiera. Vacío mientras «Resultado» esté vacío."
+      },
+      created_at: {
+        label: "Creado el"
+      }
+    }
+  },
+  sys_sync_run: {
+    label: "Ejecución de sincronización",
+    pluralLabel: "Ejecuciones de sincronización",
+    description: "Una entrada por cada sincronización de un mapeo: desde dónde leyó, qué escribió, cómo terminó y en qué posición de lectura empieza la siguiente.",
+    fields: {
+      id: {
+        label: "ID de ejecución"
+      },
+      organization_id: {
+        label: "Organización",
+        help: "La organización en la que se ejecutó la sincronización: la de la tarea que la inició."
+      },
+      mapping: {
+        label: "Mapeo",
+        help: "El mapeo cuya fuente se sincronizó o cuyas filas se purgaron. `(no source)` en una purga de las filas que no nombran ningún mapeo; ningún mapeo puede llamarse así."
+      },
+      operation: {
+        label: "Operación",
+        help: "«Sincronización»: las filas se copiaron de la fuente. «Purga»: las filas de un mapeo se eliminaron de forma permanente. «Purga sin aplicación»: se eliminaron de forma permanente las filas con el nombre de un mapeo que no indican ninguna aplicación, escritas antes de que la plataforma guardara la aplicación del mapeo. «Purga sin mapeo»: se eliminaron de forma permanente las filas que no nombran ningún mapeo.",
+        options: {
+          pull: "Sincronización",
+          purge: "Purga",
+          purge_without_package: "Purga sin aplicación",
+          purge_without_source: "Purga sin mapeo"
+        }
+      },
+      requested_by: {
+        label: "Solicitada por",
+        help: "El usuario que pidió la purga o inició la sincronización. Vacío si la sincronización se ejecutó según su programación."
+      },
+      mapping_package: {
+        label: "Aplicación del mapeo",
+        help: "La aplicación de la que procede el mapeo. La rellena la plataforma; vacía en los mapeos creados aquí."
+      },
+      target_object: {
+        label: "Objeto de destino",
+        help: "El objeto en el que se escribieron las filas. Vacío si la sincronización se rechazó antes de leer el mapeo."
+      },
+      source_kind: {
+        label: "Tipo de fuente",
+        help: "La fuente que declara el mapeo: «Conector» (`connectorSource`) o «Fuente de datos» (`datasourceSource`). Vacío si la sincronización se rechazó antes de leer el mapeo.",
+        options: {
+          connector: "Conector",
+          datasource: "Fuente de datos"
+        }
+      },
+      source: {
+        label: "Fuente",
+        help: "De dónde vienen las filas: el objeto externo leído en una fuente de datos, o la instancia de conector."
+      },
+      datasource: {
+        label: "Fuente de datos",
+        help: "La fuente de datos en la que está el objeto externo. Vacía si la fuente es un conector."
+      },
+      read_path: {
+        label: "Modo de lectura",
+        help: "Cómo se leyó una fuente de datos. «Integrado»: tramo a tramo, completo y paginado por la clave. «Con límite de filas»: mediante un controlador de plugin, dentro del límite de filas de la plataforma. Vacío si la fuente es un conector.",
+        options: {
+          builtin: "Integrado",
+          floored: "Con límite de filas"
+        }
+      },
+      job_run_id: {
+        label: "Ejecución de tarea",
+        help: "La ejecución de la tarea en segundo plano que inició esta sincronización, con el ID del historial de ejecuciones de tareas. Vacío si no la inició ninguna ejecución de tarea, también cuando una persona inició la tarea a mano. Vacío también si el servicio que ejecutó la tarea no guarda historial."
+      },
+      trigger: {
+        label: "Desencadenante",
+        help: "Por qué empezó la sincronización. «Programación»: según la programación de la tarea. «Manual»: alguien la inició en ese momento. Vacío si no la inició ninguna tarea o si el servicio de tareas no indicó el desencadenante.",
+        options: {
+          schedule: "Programación",
+          manual: "Manual"
+        }
+      },
+      status: {
+        label: "Estado",
+        help: "«Completada»: se escribieron todas las filas leídas y no queda pendiente ninguna fila rechazada antes. «Degradada»: la sincronización terminó, pero se rechazaron algunas filas al escribirlas (véase «Rechazadas») o hay filas rechazadas antes que siguen sin escribirse (véase «Número de filas aún sin escribir»). «Falló»: la sincronización se rechazó o se detuvo (véase «Motivo del fallo»).",
+        options: {
+          running: "Ejecutando",
+          completed: "Completada",
+          degraded: "Degradada",
+          failed: "Falló"
+        }
+      },
+      started_at: {
+        label: "Iniciada el"
+      },
+      ended_at: {
+        label: "Finalizada el"
+      },
+      read_count: {
+        label: "Filas leídas",
+        help: "Filas que entregó la fuente y que se pasaron a escribir."
+      },
+      created_count: {
+        label: "Creadas"
+      },
+      updated_count: {
+        label: "Actualizadas"
+      },
+      refused_count: {
+        label: "Rechazadas",
+        help: "Filas rechazadas al escribirlas. Se refiere a cada fila y no significa que se rechazara la sincronización."
+      },
+      purged_count: {
+        label: "Purgadas",
+        help: "Cuántas filas ha eliminado la purga hasta ahora. Vacío en una sincronización."
+      },
+      left_count: {
+        label: "Sin purgar",
+        help: "Filas que la purga dejó porque ni ellas ni ninguna ejecución guardada indican la aplicación del mapeo. Para eliminarlas, purgue las filas sin aplicación. Vacío en una sincronización."
+      },
+      marked_deleted_count: {
+        label: "Marcadas como eliminadas",
+        help: "Filas que esta sincronización marcó como eliminadas en la fuente (`_sync_deleted_at`): no aparecieron en una lectura de toda la fuente que llegó hasta el final, o llevaban el valor de `deletedField` de la fuente."
+      },
+      cleared_deleted_count: {
+        label: "Marcas retiradas",
+        help: "Filas a las que esta sincronización quitó la marca de eliminada (`_sync_deleted_at`), porque las volvió a leer y la fuente no indicaba que estuvieran eliminadas."
+      },
+      deletes: {
+        label: "Tratamiento de eliminaciones",
+        help: "Qué hizo la sincronización con las filas eliminadas en la fuente. `judged`: una lectura de toda la fuente llegó hasta el final y marcó todas las filas que no leyó. `by deletedField`: una sincronización incremental marcó según el campo `deletedField` de la fuente. `ignored`: las eliminaciones se ignoran (`deletePolicy: 'ignore'`). `unjudged, …`: sin valorar, seguido del motivo por el que una sincronización completa no marcó las filas ausentes: `null watermark` (hay filas con el campo de posición vacío), `no paging declared` (no se declaró paginación) o `rows refused` (hay filas rechazadas); en los registros anteriores a que los conectores leyeran todas las páginas, también `pages not followed` (no se leyeron las páginas siguientes). `unjudged, deletedField not seen`: se declaró `deletedField`, pero ninguna fila leída lo traía, así que todas cuentan como no eliminadas (si en una sincronización completa se da además uno de los motivos anteriores, se anota ese motivo). Es normal si la fuente solo envía la marca en las filas eliminadas. Si no, puede que la fuente haya quitado el campo, sobre todo si «Marcas retiradas» no es 0. Vacío si la sincronización falló y en un conector cuyo objeto de destino no tiene columnas de procedencia, que no valora las eliminaciones."
+      },
+      skipped_null_watermark: {
+        label: "Omitidas (campo de posición vacío)",
+        help: "Filas de la fuente, en la organización de la tarea, cuyo campo de posición está vacío. No entran en ningún tramo de lectura. Se cuentan en una fuente de datos; vacío si la fuente es un conector. Con un controlador de plugin, un número superior al límite de filas se anota como el límite más 1, es decir, más que el límite."
+      },
+      refused_rows: {
+        label: "Filas rechazadas",
+        help: "Las primeras 50 filas que rechazó esta sincronización, cada una con su clave en la fuente, el código del motivo y el campo; el total está en «Rechazadas». La clave es el valor `upsertKey` de la fila y puede ser un dato personal, por lo que solo la ven los administradores. Vacío si no se rechazó ninguna."
+      },
+      open_refused_rows: {
+        label: "Filas aún sin escribir",
+        help: "Filas que rechazó esta sincronización o una anterior y que ninguna ha escrito desde entonces, 200 como máximo, cada una con su clave en la fuente, el código del motivo, el campo y la ejecución y la hora del último rechazo; `more: true` indica que había más. Solo se guardan en la ejecución que tiene la posición de lectura. Una fila sale de la lista cuando una sincronización la escribe o cuando una sincronización completa termina sin rechazarla. Las filas eliminadas en la fuente y las que no tienen clave solo salen de la segunda forma. Si una `connectorSource` no declara `paging`, una sincronización completa solo quita las filas que escribió. Una clave puede ser un dato personal, por lo que solo la ven los administradores."
+      },
+      open_refused_count: {
+        label: "Número de filas aún sin escribir",
+        help: "Cuántas filas rechazadas por esta sincronización o una anterior seguían sin escribirse cuando terminó. 200 puede significar más, y las filas sin clave cuentan una vez por motivo. Vacío si la sincronización falló."
+      },
+      drift: {
+        label: "Comprobación de campos de la fuente",
+        help: "Indica si se comprobó que la fuente aún tiene todos los campos que lee el mapeo. `judged`: están todos. `unjudged, …`: sin valorar, seguido del motivo: `incremental pull` (un conector leyó solo lo que cambió y la fuente no declara la estructura de su respuesta), `no rows read` (no se leyeron filas) o `columns not readable` (no lo aclararon ni la lectura ni la consulta de la estructura por el controlador). Cuando se pueden comprobar los campos de la fuente, también se comprueba el de `deletedField`. Vacío si la sincronización falló; si falta un campo, falla con el motivo `source_column_missing`."
+      },
+      watermark_field: {
+        label: "Campo de posición",
+        help: "El campo del que la posición de lectura es un valor: `datasourceSource.watermark.field`, o el campo de destino en el que se copia el `watermark` de un conector."
+      },
+      watermark_from: {
+        label: "Leído desde",
+        help: "Dónde empezó la lectura: en la posición que guardó la última ejecución que guardó una. Si no hay ninguna, una fuente de datos empieza en `watermark.start` (siempre, con `full: true`) y un conector lee desde el principio de la fuente y deja este campo vacío. Una fecha y hora ISO, una fecha ISO, un número o el texto del campo de destino de un conector."
+      },
+      watermark_committed: {
+        label: "Posición de lectura guardada",
+        help: "La posición de lectura que guardó esta ejecución: al terminar el último tramo leído o, en un conector, después de la última página (allí, si el destino es una fecha, nunca posterior al inicio de la lectura). La siguiente sincronización del mismo mapeo en esta organización empieza aquí si coinciden la fuente, el campo y el destino. Vacío si no se guardó ninguna: no se escribió ninguna fila, fue una sincronización completa de un conector, o el conector se detuvo antes de la última página."
+      },
+      committed_at: {
+        label: "Posición guardada el",
+        help: "Cuándo se escribió por última vez «Posición de lectura guardada». La siguiente sincronización toma la posición de la última ejecución que la guardó."
+      },
+      holds_position: {
+        label: "Tiene la posición de lectura",
+        help: "Sí en una sola ejecución por mapeo (aplicación y nombre) y organización: la siguiente sincronización empieza en su posición guardada. La limpieza de entradas antiguas nunca la elimina."
+      },
+      failure_reason: {
+        label: "Motivo del fallo",
+        help: "Por qué terminó una ejecución fallida: el motivo por el que se rechazó la sincronización (por ejemplo, `sync_bounds_not_pushed`), `interrupted` si el servidor se detuvo y quedó sin terminar, o `failed`."
+      },
+      failure: {
+        label: "Descripción del fallo",
+        help: "Lo que dice la plataforma de una ejecución fallida. Nunca el texto propio de un controlador remoto o de un servicio externo."
+      },
+      created_at: {
+        label: "Creado el"
+      },
+      updated_at: {
+        label: "Actualizado el"
+      }
+    }
   }
 };

@@ -43,6 +43,8 @@ import {
   findMisplacedFixedReadLeaf,
   misplacedFixedReadLeafMessage,
   quoteSqliteIdentifier,
+  assertIncrementChange,
+  sqliteIncrementSumSql,
   type DeclaredRenameCarry,
   type DeclaredRenamePlan,
   type DriftOp,
@@ -1104,8 +1106,8 @@ export const REMOTE_FACE_ANSWERS = {
   bulkUpdate: 'remote',
   bulkDelete: 'remote',
   updateMany: 'remote',
-  // One UPDATE with the arithmetic and the bound in it; the transport builds none yet.
-  incrementById: 'refused',
+  // One UPDATE with the arithmetic and the bound in it.
+  incrementById: 'remote',
   deleteMany: 'remote',
   count: 'remote',
   aggregate: 'remote',
@@ -2014,6 +2016,7 @@ export class TursoDriver extends SqlDriver {
       // SqlDriver's `true` promised that lock to a caller that reads the bit
       // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
       // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
+      // `incrementById()` needs no lock (one statement), so its bit stays on.
       ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
 
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
@@ -3165,12 +3168,14 @@ export class TursoDriver extends SqlDriver {
    * The remote statement moves the counter FORWARD only, in one atomic step:
    * `UPDATE … SET last_value = ? WHERE key_hash = ? AND last_value < ?` — the
    * same "never rewind" rule the inherited version applies in its transaction,
-   * without needing one.
+   * without needing one. `parentTrx` is a caller's transaction (#44558), which
+   * only the local faces accept: every remote write refuses one.
    */
   protected override async resyncSequenceToDataMax(
     reservation: Parameters<SqlDriver['resyncSequenceToDataMax']>[0],
+    parentTrx?: Parameters<SqlDriver['resyncSequenceToDataMax']>[1],
   ): Promise<void> {
-    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation);
+    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation, parentTrx);
     await this.ensureRemoteSequencesTable();
     const resolvedTenantId = this.resolveSequenceTenantId(
       reservation.tenantField,
@@ -3281,17 +3286,19 @@ export class TursoDriver extends SqlDriver {
     return super.update(object, id, data, options);
   }
 
-  /** Local and embedded-replica modes run `SqlDriver`'s statement. Remote mode has none yet and refuses. */
+  /** Local and embedded-replica modes run `SqlDriver`'s statement; remote mode sends the same sum and bounds as its own. */
   override async incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> {
-    if (this.isRemote) {
-      refuseRemoteInheritedMember(
-        '`incrementById()`',
-        'the number was not changed and nothing was sent.',
-        'The transport has no statement for it yet, and the inherited one runs on a Knex connection remote mode does not have.',
-        'Use the local or embedded-replica transport. Reading the number and writing it with `update()` does not guard against a second writer.',
-      );
-    }
-    return super.incrementById(object, id, change, options);
+    this.assertRemoteTransactionUnsupported(options, 'incrementById');
+    if (!this.isRemote) return super.incrementById(object, id, change, options);
+    assertIncrementChange(object, change, (field) => this.aggregandColumnClassOf(object, field) === 'integral');
+    const table = this.remoteTableFor(object, 'incrementById');
+    await this.assertRemoteKeys(object, [id]);
+    if (change.where) await this.primeRemoteKeys(object, change.where);
+    const sums = Object.entries(change.increment).map(([column, { by, min, max }]) => ({ column, min, max, ...sqliteIncrementSumSql(column, by) }));
+    return this.formatRemoteRow(object, await this.remoteTransport!.incrementById(
+      object, id, sums, this.toRemoteWriteForms(object, { ...change.set }), this.toRemoteWhere(object, change.where, options), table,
+      this.remoteTenantScope(object, options),
+    ));
   }
 
   // [commit be5c60291] The return is the contract's own type, and this override needs it

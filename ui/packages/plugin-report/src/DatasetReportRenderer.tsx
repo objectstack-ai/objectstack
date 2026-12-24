@@ -123,6 +123,7 @@ import {
   pivotBucketId,
   pivotDimensionValue,
   pivotCellKey,
+  chartBucketId,
   datasetBucketRows,
   // objectui#4906 — the report chart's per-category derivation, reusing the
   // exact chain `DatasetWidget` already runs (see the call site below): the
@@ -149,7 +150,7 @@ import {
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
-import { chartDrawsEmptyGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
+import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
@@ -275,6 +276,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
+   * Per block on a `joined` report. Judged by the server, which leaves the rows
+   * out of the answer: nothing here looks at a number.
+   */
+  hideZeroRows?: boolean;
   /** Click-through to underlying records (default true). */
   drilldown?: boolean;
   /** Embedded chart visualization (ADR-0021): type + xAxis/yAxis over the dataset. */
@@ -732,6 +739,8 @@ function useDatasetRows(
   order?: SelectionOrder,
   timeWindow?: ReportTimeWindow,
   compareTo?: ReportCompareTo,
+  /** The dimensions that make one drawn row, when the report leaves its zero rows out. */
+  hideZeroRowsBy?: readonly string[],
 ) {
   const [state, setState] = React.useState<{
     status: 'idle' | 'loading' | 'ok' | 'error';
@@ -772,8 +781,12 @@ function useDatasetRows(
   const windowKey = JSON.stringify(timeWindow ?? null);
   // Turning the comparison on or off is another selection too.
   const compareKey = JSON.stringify(compareTo ?? null);
+  // So does leaving the zero rows out. A selection with no dimension is one
+  // number, which has no row to leave out.
+  const zeroRowsBy = hideZeroRowsBy && hideZeroRowsBy.length > 0 ? [...hideZeroRowsBy] : undefined;
+  const zeroRowsKey = JSON.stringify(zeroRowsBy ?? null);
   const packageId = React.useContext(ReportPackageContext);
-  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}`;
+  const signature = `${packageId ?? ''}|${dataset}|${dimensions.join(',')}|${measures.join(',')}|${rfKey}|${totalsKey}|${orderKey}|${windowKey}|${compareKey}|${zeroRowsKey}`;
 
   // objectui#10814 — the data-invalidation bus (`notifyDataChanged` from
   // `@object-ui/react`), read the objectui#10623 way: the nonce moves when a
@@ -843,6 +856,9 @@ function useDatasetRows(
         // answers each measure's earlier value as `<measure>__compare`. Only
         // ever sent beside the window it shifts.
         ...(timeWindow && compareTo ? { compareTo } : {}),
+        // `ReportSchema.hideZeroRows`: the server leaves the rows out before
+        // it orders them, and answers the totals as if it had not.
+        ...(zeroRowsBy ? { hideZeroRowsBy: zeroRowsBy } : {}),
       }, ...(packageId ? [{ callerPackage: packageId }] : []))
       .then((res) => {
         if (!cancelled) {
@@ -1184,6 +1200,7 @@ function DatasetReportTable({
   withTotals,
   withSubtotals,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -1195,6 +1212,7 @@ function DatasetReportTable({
   withTotals?: boolean;
   withSubtotals?: boolean;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   const subtotalPrefixes = withTotals && withSubtotals ? summarySubtotalPrefixes(rows) : [];
   // With no grouping dimensions the single result row already IS the grand
@@ -1208,6 +1226,8 @@ function DatasetReportTable({
     withTotals && rows.length > 0 ? [...subtotalPrefixes, []] : undefined,
     order,
     timeWindow,
+    undefined,
+    hideZeroRows ? rows : undefined,
   );
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const tt = useSafeTranslate();
@@ -1724,6 +1744,7 @@ function DatasetReportChart({
   order,
   timeWindow,
   compareTo,
+  hideZeroRows,
   onDrill,
 }: {
   dataset: string;
@@ -1738,6 +1759,8 @@ function DatasetReportChart({
    * earlier window beside the current one.
    */
   compareTo?: ReportCompareTo;
+  /** The report's `hideZeroRows`: a category whose every drawn number is 0 is left out (see `chartJoinsGroups`). */
+  hideZeroRows?: boolean;
   /** The report's drill sink: a clicked mark drills like its table line (objectstack-ai/objectstack#36256). */
   onDrill?: (args: DatasetDrillArgs) => void;
 }) {
@@ -1775,6 +1798,7 @@ function DatasetReportChart({
     order,
     timeWindow,
     compareTo,
+    hideZeroRows && plan.kind === 'series' && xAxis && !chartJoinsGroups(chart.type) ? [xAxis] : undefined,
   );
   const ChartComponent = useRegistryComponent('chart');
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -2039,8 +2063,13 @@ function DatasetReportChart({
   // a value-sized chart (pie, donut, funnel, treemap, sankey) draws a zero
   // group as nothing, or worse, and scatter refuses a select axis outright.
   const chartOrder = scopeOrder(order, queryDimensions, queryMeasures);
-  const chartRows = chart.showEmptyGroups === true && !chartOrder && chartDrawsEmptyGroups(chart.type)
-    ? fillEmptyOptionGroups(state.rows, {
+  // The groups are counted on the rows the chart keys by (`datasetBucketRows`),
+  // so two customers of one name are two series and each reads the empty value
+  // at an added option. An added row then draws the label the answer gives its
+  // series; its stored value goes to the key rows below.
+  const answerKeys = datasetBucketRows({ rows: state.rows, drillRawRows: state.drillRawRows }).rows;
+  const filledKeys = chart.showEmptyGroups === true && !chartOrder && chartDrawsEmptyGroups(chart.type)
+    ? fillEmptyOptionGroups(answerKeys, {
       xAxis,
       ...(seriesBy ? { seriesBy } : {}),
       measures: compareTo && !seriesBy ? [yAxis, compareKey] : [yAxis],
@@ -2049,8 +2078,25 @@ function DatasetReportChart({
       localizedOptions: xLocalizedOptions,
       ...(state.drillRawRows ? { rawRows: state.drillRawRows } : {}),
     })
-    : state.rows;
+    : answerKeys;
+  const addedRows = filledKeys.slice(state.rows.length);
+  const seriesLabelOf = (stored: unknown): unknown => {
+    const at = answerKeys.findIndex((row) => chartBucketId(row[seriesBy]) === chartBucketId(stored));
+    return at < 0 ? stored : state.rows[at][seriesBy];
+  };
+  const chartRows = [
+    ...state.rows,
+    ...addedRows.map((row) => (seriesBy in row ? { ...row, [seriesBy]: seriesLabelOf(row[seriesBy]) } : row)),
+  ];
   const displayRows = relabelDimensions(chartRows, dimensionLabels);
+  // Index-aligned with `displayRows`, the added groups included.
+  const { rows: bucketRows } = datasetBucketRows({
+    rows: displayRows,
+    drillRawRows: state.drillRawRows && [
+      ...state.rows.map((_, i) => state.drillRawRows?.[i] ?? {}),
+      ...addedRows.map((row) => Object.fromEntries(queryDimensions.filter((dim) => dim in row).map((dim) => [dim, row[dim]]))),
+    ],
+  });
   const categoryRank = chartOrder ? null : buildCategoryRank(categoryOrder);
   const plotLayout = arrangeByDeclaredOptions(
     displayRows,
@@ -2059,6 +2105,7 @@ function DatasetReportChart({
     categoryRank ? { [xAxis]: categoryRank } : null,
   );
   const plotRows = plotLayout ? plotLayout.map((i) => displayRows[i]) : displayRows;
+  const plotBucketRows = plotLayout ? plotLayout.map((i) => bucketRows[i]) : bucketRows;
   // The null bucket's name: the dataset's declared `nullLabel` when the answer
   // carries one the chart can use (`declaredNullCategoryLabel`), else the
   // chart's own default — as the dashboard widget names it.
@@ -2072,6 +2119,7 @@ function DatasetReportChart({
     {
       nullCategoryLabel,
       builtinAggregateLabels: builtinAggregateLabels(tt),
+      bucketRows: plotBucketRows,
     },
   );
   // The split's series in its DECLARED option order, the empty group last —
@@ -2117,6 +2165,7 @@ function DatasetReportChart({
       if (ev?.series === compareKey) return;
       const at = findChartSeriesRow(plotRows, queryDimensions, [yAxis], ev?.category, ev?.series, {
         nullCategoryLabel,
+        bucketRows: plotBucketRows,
         bucketId: ev?.categoryId,
       });
       if (at < 0) return;
@@ -2140,7 +2189,14 @@ function DatasetReportChart({
     }
     : undefined;
 
-  const authoredSeries = mergeAuthoredSeries(derivedSeries, chart.series);
+  // With a `seriesBy` split an authored entry names a VALUE of that dimension,
+  // which is the text a series reads. Its key is that text only while no other
+  // series reads alike, so the entry is matched on the label and the key is put
+  // back: an entry that names two customers of one name styles both.
+  const authoredSeries = seriesBy
+    ? mergeAuthoredSeries(derivedSeries.map((s) => ({ ...s, dataKey: s.label })), chart.series)
+      .map((s, i) => ({ ...s, dataKey: derivedSeries[i].dataKey }))
+    : mergeAuthoredSeries(derivedSeries, chart.series);
   // #4020's three-level display name OUTRANKS both of the labels above: the
   // derivation's `fields[].label` (level ② without the i18n field-label
   // convention `headerLabel` applies) and `mergeAuthoredSeries`' own pick,
@@ -2157,7 +2213,7 @@ function DatasetReportChart({
   // `pickLocalized`, for the same reason as the measure's.
   const chartSeries = authoredSeries.map((s, i) =>
     seriesBy
-      ? { ...s, label: authoredSeriesLabel(chart.series, s.dataKey, language) ?? derivedSeries[i].label }
+      ? { ...s, label: authoredSeriesLabel(chart.series, derivedSeries[i].label, language) ?? derivedSeries[i].label }
       : s.dataKey === yAxis ? { ...s, label: measureLabel } : s,
   );
   // 「Compare with previous period」 (objectstack#36645): the measure's
@@ -2486,6 +2542,7 @@ function DatasetMatrixTable({
   onDrill,
   order,
   timeWindow,
+  hideZeroRows,
 }: {
   dataset: string;
   rows: string[];
@@ -2496,6 +2553,7 @@ function DatasetMatrixTable({
   onDrill?: (args: DatasetDrillArgs) => void;
   order?: SelectionOrder;
   timeWindow?: ReportTimeWindow;
+  hideZeroRows?: boolean;
 }) {
   // Row subtotals, column subtotals, and the grand total ([]), in that order.
   //
@@ -2514,6 +2572,10 @@ function DatasetMatrixTable({
     [rows, columnsAcross, []],
     order,
     timeWindow,
+    undefined,
+    // The down axis alone: a cross-tab row is left out whole, and a listed row
+    // keeps its zero cells, which would draw blank if the answer dropped them.
+    hideZeroRows ? rows : undefined,
   );
   const tt = useSafeTranslate();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
@@ -2910,6 +2972,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               dataSource={dataSource}
               onDrill={drillSink}
               order={blockOrder}
+              hideZeroRows={block.hideZeroRows === true}
             />
           ) : (
             <DatasetReportTable
@@ -2922,6 +2985,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
               withSubtotals={blockPresentation === 'summary'}
+              hideZeroRows={block.hideZeroRows === true}
             />
           );
           return (
@@ -2947,6 +3011,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
 
   const across = readNames(report.columns);
   const reportOrder = readOrder(report.order);
+  const hideZeroRows = report.hideZeroRows === true;
   // Matrix with an across dimension → true cross-tab; without one it
   // degrades to the grouped (summary) table (pre-`columns` stored JSON).
   const crossTab = presentation === 'matrix' && across.length > 0;
@@ -2982,6 +3047,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       order={reportOrder}
       timeWindow={timeWindow}
       compareTo={compareTo}
+      hideZeroRows={hideZeroRows}
       onDrill={drillSink}
     />
   ) : null;
@@ -3001,6 +3067,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   ) : (
     <DatasetReportTable
@@ -3014,6 +3081,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       withTotals={presentation === 'summary' || presentation === 'matrix'}
       withSubtotals={presentation === 'summary'}
       timeWindow={timeWindow}
+      hideZeroRows={hideZeroRows}
     />
   );
 

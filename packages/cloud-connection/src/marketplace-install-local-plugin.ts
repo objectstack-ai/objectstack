@@ -1711,6 +1711,21 @@ interface InstallStoredExpressionAdvisory {
 }
 
 /**
+ * [ADR-0078 · ADR-0164 D4] The install answer's other `advisories` element: the
+ * package delivers agents and this deployment has no AI service, so nothing
+ * here runs them. A `warning`, never a refusal: the install stands.
+ */
+const AGENT_WITHOUT_AI_SERVICE = 'agent-without-ai-service';
+interface InstallAgentAdvisory {
+    rule: typeof AGENT_WITHOUT_AI_SERVICE;
+    severity: 'warning';
+    where: string;
+    path: string;
+    message: string;
+    hint: string;
+}
+
+/**
  * [ADR-0090 D5] The rule id of one element of the install answer's
  * `pendingSuggestions`: a permission set this package declares with
  * `isDefault: true`, suggested for the `everyone` position and NOT accepted.
@@ -4700,6 +4715,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const door = described?.writable === undefined || unsetRefs.some((r) => described.writable!.has(r));
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'managed', withheldMaps));
 
+        // 7b. [ADR-0078 · ADR-0164 D4] The delivered agents nothing here runs.
+        const advisories = [
+            ...storedExpressionAdvisories,
+            ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
+        ];
+
         // 8. [ADR-0090 D5] The package's `isDefault` permission sets still
         //    waiting for an acceptance — LAST, once everything above has made
         //    the version live, so the reconcile the listing runs reads what
@@ -4755,10 +4776,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(accessAdjustments !== undefined ? { accessAdjustments } : {}),
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
-                // `advisories`, same rule ids and element shape. Omitted when
-                // the version changed none over rows, so that answer's key
-                // set is unchanged.
-                ...(storedExpressionAdvisories.length > 0 ? { advisories: storedExpressionAdvisories } : {}),
+                // `advisories`, same rule ids and element shape — and one more
+                // when the package's agents will not run here (step 7b).
+                // Omitted when there is none, so that answer's key set is
+                // unchanged.
+                ...(advisories.length > 0 ? { advisories } : {}),
                 // [ADR-0090 D5] Each `isDefault` set of this package the
                 // `everyone` position waits on: pending, never accepted by the
                 // install, with where it is accepted. Omitted when there is
@@ -6746,6 +6768,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered under '${manifestId}'; the copy follows no upgrade.`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'unmanaged', withheldMaps));
+        await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
         // [#30808] The door's record of this copy, in the same act — before
         // any row is loaded, so a load that fails partway is still purgeable —
         // tied to the base instance the package store now holds
@@ -7281,6 +7304,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
+        await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
         return c.json({
             success: true,
             data: {
@@ -7325,9 +7349,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  1. the body is converted forward and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
      *     nameless item or two items claiming one name refuse it whole;
-     *  2. THE TYPE GATE, whole body: an item of any type but a position or a
-     *     permission set refuses the body, every such item named — nothing
-     *     is written (merge question 18);
+     *  2. THE TYPE GATE, whole body: an item of a type the package does not
+     *     take refuses the body, every such item named — nothing is written
+     *     (merge question 18);
      *  3. the manifest is the export's, judged on the keys that describe the
      *     package (`organizationCustomizationManifestRefusal`, `export`
      *     shape): an export writes no `type` or `scope`;
@@ -7341,7 +7365,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     permission set, every object it grants on that is missing here
      *     (`details.refused`); no item is written;
      *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions — stating
+     *     package as its package — permission sets, then positions, then
+     *     views — stating
      *     the objects the platform's own sets grant on here
      *     (`inheritedGrantObjects`), as the check did.
      *
@@ -7396,7 +7421,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions and permission sets only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets and views only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7443,8 +7468,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         // 5. The whole package, asked of the save door before its first write.
         //    Permission sets before the positions that may name them (both
-        //    load at the same order), here and in the writes below.
-        const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        //    load at the same order), views last, here and in the writes below.
+        const writeOrder = ['permission', 'position', 'view'];
+        const items = [...plan.items].sort((a, b) => writeOrder.indexOf(a.type) - writeOrder.indexOf(b.type));
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         const check = await checkOrganizationCustomizationItems({
@@ -9177,6 +9203,47 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `[MarketplaceInstallLocal] ${manifestId} declares an isDefault permission set, and the audience-binding `
                 + 'suggestion listing could not be read, so the install answer names no pending suggestion. Members '
                 + `without a grant of that set are refused until it is accepted or granted. Cause: ${err?.message ?? err}`,
+            );
+            return [];
+        }
+    };
+
+    /**
+     * [ADR-0078 · ADR-0164 D4] Say once, for an install that succeeded, which of
+     * the agents it delivered will not run because this deployment has no AI
+     * service, at `warn` and as the advisory a managed install answers with.
+     * Nothing where something runs agents, or where no delivered agent would
+     * run anywhere (`active: false`). Which agents is the registration's answer
+     * ({@link deliveredAgents}); whether anything runs them, and the sentence,
+     * are the runtime's, the same ones its boot line uses. Never fails the
+     * install.
+     */
+    private warnAgentsWithoutAiService = async (
+        ctx: PluginContext,
+        manifestId: string,
+        body: Record<string, any>,
+    ): Promise<InstallAgentAdvisory[]> => {
+        const { agents } = deliveredAgents(body);
+        if (agents.length === 0) return [];
+        try {
+            const { deploymentRunsAgents, describeAgentsWithoutAiService, runnableAgents } = await import('@objectstack/runtime');
+            if (await deploymentRunsAgents(ctx)) return [];
+            const message = describeAgentsWithoutAiService(runnableAgents(
+                agents.map((d) => ({ ...(d.agent as Record<string, unknown>), name: d.name, _packageId: d.packageId })),
+            ));
+            if (message === null) return [];
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] installed ${manifestId}: ${message}`);
+            return [{
+                rule: AGENT_WITHOUT_AI_SERVICE,
+                severity: 'warning',
+                where: `package "${manifestId}"`,
+                path: 'agents',
+                message,
+                hint: 'Nothing to fix in the package: its agents run on a deployment that has an AI service.',
+            }];
+        } catch (err: any) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] installed ${manifestId}: whether this deployment runs its agents could not be read: ${err?.message ?? err}`,
             );
             return [];
         }

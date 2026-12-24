@@ -22,6 +22,7 @@ import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObje
 import { RestServer } from './rest-server';
 import { parseXlsxToRows } from './import-prepare.js';
 import { SysUnit } from '@objectstack/platform-objects/system';
+import { fr, zhCN, zhHant } from '@objectstack/platform-objects/apps';
 import { STANDARD_UNITS } from '@objectstack/spec/data';
 import { TEMPLATE_READER_CLAIMS, isTemplateRequired, templateInsertDefault } from './import-template.js';
 import { loadXlsxWorkbook } from './xlsx-test-loader.js';
@@ -521,6 +522,78 @@ describe('?template=true — a required field the engine fills from its option d
   });
 });
 
+describe('?template=true — the filled template imports through a saved mapping (#44464)', () => {
+  const ITEM = {
+    name: 'item', label: 'Item',
+    fields: {
+      code: { name: 'code', type: 'text', label: 'Code', required: true },
+      title: { name: 'title', type: 'text', label: 'Name', required: true },
+      brand: { name: 'brand', type: 'text', label: 'Brand' },
+    },
+  };
+  const ZH_LABELS = { objects: { item: { label: '物料', fields: { code: { label: '编码' }, title: { label: '名称' }, brand: { label: '品牌' } } } } };
+  /** The three source names a mapping reads the item's fields from. */
+  const mappingOf = (name: string, [code, title, brand]: readonly [string, string, string]) => ({
+    name, label: name, targetObject: 'item', mode: 'upsert', upsertKey: ['code'],
+    fieldMapping: [
+      { source: code, target: 'code' },
+      { source: title, target: 'title' },
+      { source: brand, target: 'brand', transform: 'uppercase' },
+    ],
+  });
+
+  /** Download the template in `locale`, fill one row, import it by `mappingName`. */
+  async function importFilled(locale: string, sources?: readonly [string, string, string]) {
+    const { engine, get, importRoute, rest } = await boot();
+    engine.registry.registerObject(ITEM as any);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    (rest as any).resolveI18nService = async () => ({
+      getLocales: () => ['en', 'zh-CN'], getDefaultLocale: () => 'en', t: (key: string) => key,
+      getTranslations: (l: string) => (l === 'zh-CN' ? ZH_LABELS : {}),
+    });
+    if (sources) engine.registry.registerItem('mapping', mappingOf('item_feed', sources) as any, 'name');
+
+    const wb = await loadXlsxWorkbook((await get({ template: 'true', locale }, 'item')).body());
+    const sheet = wb.worksheets[0];
+    const header = (sheet.getRow(1).values as unknown[]).slice(1) as string[];
+    ['a-1', 'Bracket', 'Acme'].forEach((value, i) => { sheet.getCell(2, i + 1).value = value; });
+    const report = await importRows(importRoute, 'item', {
+      format: 'xlsx', xlsxBase64: Buffer.from(await wb.xlsx.writeBuffer()).toString('base64'),
+      ...(sources ? { mappingName: 'item_feed' } : { mapping: { [header[0]]: 'code', [header[1]]: 'title', [header[2]]: 'brand' } }),
+    });
+    return { header, report, stored: await engine.find('item', {}) };
+  }
+
+  it.each([
+    ['en', ['Code', 'Name', 'Brand'], ['Code *', 'Name *', 'Brand']],
+    ['zh-CN', ['编码', '名称', '品牌'], ['编码 *', '名称 *', '品牌']],
+  ] as const)('%s: a mapping whose sources are the column labels creates the row, transforms applied', async (locale, sources, written) => {
+    const { header, report, stored } = await importFilled(locale, sources);
+    expect(header).toEqual(written);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'ACME' })]);
+  });
+
+  it.each(['en', 'zh-CN'])('%s: without a saved mapping the row is created as before', async (locale) => {
+    const { report, stored } = await importFilled(locale);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'Acme' })]);
+  });
+
+  it('a mapping whose own sources end in the mark still reads them', async () => {
+    const { report, stored } = await importFilled('en', ['Code *', 'Name *', 'Brand']);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 1, errors: 0, created: 1 });
+    expect(stored).toEqual([expect.objectContaining({ code: 'a-1', title: 'Bracket', brand: 'ACME' })]);
+  });
+
+  it('CONTROL: a mapping that names other columns is still refused, for the fields it could not fill', async () => {
+    const { report, stored } = await importFilled('en', ['Item No', 'Description', 'Maker']);
+    expect(report, JSON.stringify(report)).toMatchObject({ total: 1, ok: 0, errors: 1, created: 0 });
+    expect(stored).toEqual([]);
+  });
+});
+
 /**
  * `isTemplateRequired` mirrors the engine's insert-time default
  * (`ObjectQL.applyFieldDefaults` + `resolveOptionDefault`, both private, so
@@ -883,12 +956,13 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
   beforeEach(() => { vi.stubEnv('OS_DATA_VALUE_SHAPE_STRICT_ENABLED', '1'); });
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  async function bootParts() {
+  async function bootParts(withUnits = true) {
     const ctx = await boot();
     ctx.engine.registry.registerObject(SPARE_PART as any);
-    ctx.engine.registry.registerObject(SysUnit as any);
+    if (withUnits) ctx.engine.registry.registerObject(SysUnit as any);
     await ctx.engine.syncSchemas();
     await installDefaultOrganization(ctx.engine);
+    (ctx.rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', tenantId: DEFAULT_ORGANIZATION_ID });
     const rows = (body: Array<Record<string, unknown>>) => importRows(ctx.importRoute, 'spare_part', { format: 'json', rows: body });
     return { ...ctx, rows };
   }
@@ -910,7 +984,10 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
   });
 
   it('every code the sheet lists is stored as written; every spelling it refuses is refused', async () => {
-    const { rows } = await bootParts();
+    const { rows, engine } = await bootParts();
+    await engine.getDriverForObject('sys_unit')!.create('sys_unit', {
+      id: 'u1', organization_id: DEFAULT_ORGANIZATION_ID, code: 'SACK_50', label: 'Sack', dimension: 'mass', ratio: 50, retired: false,
+    });
     const mass = Object.keys(STANDARD_UNITS).filter((code) => STANDARD_UNITS[code].dimension === 'mass');
     const { accepted, refused } = TEMPLATE_READER_CLAIMS.currency;
     const good = await rows([
@@ -920,7 +997,7 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     expect(good, JSON.stringify(good)).toMatchObject({ ok: mass.length + accepted.length, errors: 0 });
 
     const bad = await rows([
-      { title: 'a name', base_unit: 'piece' },
+      { title: 'a name of two units', base_unit: 'sack' },
       { title: 'lower case', base_unit: 'kgm' },
       { title: 'another dimension', weight: 1, weight_unit: 'MTR' },
       { title: 'no unit', weight: 1 },
@@ -933,12 +1010,53 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     ].map((field) => [false, field]));
   });
 
-  it('the code of an organization\'s own unit is accepted, as the sheet says', async () => {
+  it('a unit\'s name, and an organization\'s own unit by code or name, are accepted, as the sheet says', async () => {
     const { rows, engine } = await bootParts();
     await engine.getDriverForObject('sys_unit')!.create('sys_unit', {
       id: 'u1', organization_id: DEFAULT_ORGANIZATION_ID, code: 'SACK_50', label: 'Sack', dimension: 'mass', ratio: 50, retired: false,
     });
-    expect(await rows([{ title: 't', weight: 1, weight_unit: 'SACK_50' }])).toMatchObject({ ok: 1, errors: 0 });
+    expect(await rows([
+      { title: 't', base_unit: 'piece' }, { title: 't', weight: 1, weight_unit: 'kg' },
+      { title: 't', weight: 1, weight_unit: 'SACK_50' }, { title: 't', weight: 1, weight_unit: 'sack' },
+    ])).toMatchObject({ ok: 4, errors: 0 });
+  });
+
+  it.each([
+    ['zh-CN', zhCN, 'KGM 或 千克'], ['zh-Hant', zhHant, 'KGM 或 公斤'], ['fr', fr, 'KGM or kilogramme'], ['zh-CN', undefined, 'KGM 或 kilogram'],
+  ] as const)('the unit name the sheet shows is one the same caller\'s import reads: %s', async (locale, bundle, shown) => {
+    const { get, rows, rest } = await bootParts();
+    (rest as any).resolveExecCtx = async () => ({ userId: 'test-user', timezone: 'UTC', tenantId: DEFAULT_ORGANIZATION_ID, locale });
+    if (bundle) {
+      const t = (key: string) => (bundle.messages as Record<string, string>)[key.replace('messages.', '')] ?? key;
+      (rest as any).resolveI18nService = async () => ({ t });
+    }
+    const wb = await readWorkbook((await get({ template: 'true', locale }, 'spare_part')).body());
+    const howTo = (wb.worksheets[1].getColumn(2).values as unknown[]).indexOf('weight_unit');
+    expect((wb.worksheets[1].getRow(howTo).values as unknown[]).join('\n')).toContain(shown);
+    expect(await rows([{ title: 't', weight: 1, weight_unit: shown.split(' ').at(-1) }])).toMatchObject({ ok: 1, errors: 0 });
+  });
+
+  it.each([
+    ['an import that names no organization', { userId: 'test-user', timezone: 'UTC' }, undefined],
+    ['a caller who may not read the units', undefined, Object.assign(new Error('refused'), { code: 'PERMISSION_DENIED', status: 403 })],
+    ['a host without sys_unit', undefined, 'unregistered'],
+  ] as const)('the sheet asks for a code only where the same caller\'s import reads no unit name: %s', async (_name, execCtx, units) => {
+    const { get, rows, rest, protocol, findData } = await bootParts(units !== 'unregistered');
+    if (execCtx) (rest as any).resolveExecCtx = async () => execCtx;
+    if (units instanceof Error) {
+      findData.mockImplementation(async (request: any) => {
+        if (request.object === 'sys_unit') throw units;
+        return ObjectStackProtocolImplementation.prototype.findData.call(protocol, request);
+      });
+    }
+    const wb = await readWorkbook((await get({ template: 'true', locale: 'en' }, 'spare_part')).body());
+    const howTo = (wb.worksheets[1].getColumn(2).values as unknown[]).indexOf('weight_unit');
+    const sentence = (wb.worksheets[1].getRow(howTo).values as unknown[]).join('\n');
+    expect(sentence).toContain("A unit code in capital letters, not the unit's name: KGM (kilogram)");
+    expect(sentence).not.toContain('symbol');
+    expect((await rows([
+      { title: 't', weight: 1, weight_unit: 'KGM' }, { title: 't', weight: 1, weight_unit: 'kilogram' }, { title: 't', weight: 1, weight_unit: 'kg' },
+    ])).results.map((r: any) => r.ok)).toEqual([true, false, false]);
   });
 
   it('an address imports in parts, through a saved mapping whose targets the sheet names', async () => {

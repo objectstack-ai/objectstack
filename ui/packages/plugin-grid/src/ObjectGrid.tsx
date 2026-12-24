@@ -89,6 +89,7 @@ import {
   fieldHistoryOffered,
   type ConcurrentUpdateConflict,
 } from '@object-ui/plugin-detail';
+import { withObjectUnitCode } from '@object-ui/core';
 import { ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Download, Rows2, Rows3, Rows4, AlignJustify, Loader2, Check } from 'lucide-react';
 import { useRowColor, rowTintClass } from './useRowColor';
 import { GroupRow } from './GroupRow';
@@ -114,7 +115,7 @@ import { pruneSelectionToRows } from './objectGridSelection';
 import { useGridTranslation } from './objectGridTranslations';
 import { inlineEditRuleRefusals, inlineRuleRefusalError } from './objectGridInlineRules';
 import { DEFAULT_DISPLAY_PAGE_SIZE, DEFAULT_SELECTION_TYPE, type RowHeightMode, resolvePageSize, resolveRowHeightMode } from './objectGridDefaults';
-import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend } from './objectGridRowVersion';
+import { type RowConflictChoice, type WrittenRowVersion, rowVersionOf, rowVersionToSend, writtenAfter } from './objectGridRowVersion';
 import { type RowPatch, mergeSavedRow, rowsAsSaved } from './objectGridRowPatch';
 import { usableGroupingFields } from './useGroupedData';
 import { type CellSaveUndo, createCellUndoStack, isCellUndoKey, undoKeyCellOf } from './objectGridCellUndo';
@@ -594,7 +595,7 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   bulkChangeOwnerOffered?: boolean;
   onCellChange?: (rowIndex: number, columnKey: string, newValue: any, row: any) => void;
-  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any) => void | Promise<void>;
+  onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   onRowSelect?: (selectedRows: any[]) => void;
   onAddRecord?: () => void;
 }
@@ -1637,7 +1638,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     translateOptions,
     optionLabel: (field, code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, field, code, fallback) : fallback),
     emptyText: t('grid.empty'),
-    save: async (row, changes) => {
+    save: async (row, changes, startedOn) => {
       const rows = loadedRowsRef.current.data;
       const id = resolveRecordId(row);
       const index = rows.findIndex((r: any) => r === row || (id != null && String(resolveRecordId(r)) === String(id)));
@@ -1645,7 +1646,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // no index to hand a host's `onRowSave`; the dialog says the save failed
       // rather than guessing one.
       if (index < 0) throw new Error(t('table.saveFailed'));
-      await (onRowSave ?? defaultRowSave)(index, changes, row);
+      await (onRowSave ?? defaultRowSave)(index, changes, row, ...(startedOn === row ? [] : [startedOn]));
     },
     // The row is the view's projection; the prompt reads the keys it lacks.
     read: dataSource && objectName && typeof dataSource.findOne === 'function'
@@ -1734,9 +1735,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // before anything is written (`./objectGridStateConfirm`). A move that
         // needs fields filled asks for them first; that dialog is the
         // confirmation, so a state-machine move does not ask twice.
-        confirmCommit: (row, columnKey, value) => {
+        confirmCommit: (row, columnKey, value, startedOn) => {
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
-          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value));
+          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
@@ -2610,7 +2611,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     );
   }
 
-  if (drawsFirstLoad) {
+  // objectstack#44583 — a bulk run that emptied the list can be followed by
+  // another read while its dialog shows the result: not a first load.
+  if (drawsFirstLoad && !activeBulkDef) {
     if (useCardView) {
       return (
         <div className="space-y-2 p-2">
@@ -3402,16 +3405,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
    * record. A result with no token clears the entry, so that save falls back
    * to the row's own token rather than to an older write's.
    */
-  const rememberRowWrite = (id: string, readVersion: string | undefined, result: unknown) => {
+  const rememberRowWrite = (id: string, readVersion: string | undefined, sentVersion: string | undefined, result: unknown) => {
     const version = rowVersionOf(result);
-    if (readVersion && version) writtenVersionsRef.current.set(id, { readVersion, version });
-    else writtenVersionsRef.current.delete(id);
+    const written = writtenVersionsRef.current;
+    if (readVersion && version) written.set(id, writtenAfter(written.get(id), readVersion, sentVersion, version));
+    else written.delete(id);
   };
 
   /**
    * One row's guarded write. Rejects with whatever the data source threw.
    * `guard` is the version to send in place of the one the row implies (an
-   * undo's: the version this grid's own write answered).
+   * undo's: the version this grid's own write answered). `startedOn` is the
+   * row the edit began on, where the table has taken a newer one since.
    */
   const writeRowGuarded = async (
     ds: DataSource,
@@ -3420,11 +3425,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     changes: Record<string, any>,
     row: any,
     guard?: string,
+    startedOn: any = row,
   ): Promise<unknown> => {
-    const readVersion = rowVersionOf(row);
+    const readVersion = rowVersionOf(startedOn);
     const ifMatch = guard ?? rowVersionToSend(writtenVersionsRef.current.get(id), readVersion);
     const result = await ds.update(resource, id, changes, ifMatch ? { ifMatch } : undefined);
-    rememberRowWrite(id, readVersion, result);
+    rememberRowWrite(id, readVersion, ifMatch, result);
     return result;
   };
 
@@ -3463,7 +3469,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     const result = await ds.update(
       resource, id, changes, currentVersion ? { ifMatch: currentVersion } : undefined,
     );
-    rememberRowWrite(id, rowVersionOf(row), result);
+    rememberRowWrite(id, rowVersionOf(row), currentVersion, result);
     return { outcome: 'saved', result };
   };
 
@@ -3502,6 +3508,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     row: any,
     shown: Record<string, any> = changes,
     guard?: string,
+    startedOn: any = row,
   ): Promise<{ outcome: 'saved'; result: unknown } | { outcome: 'reloaded' }> => {
     // A write that points the row at another record answers with that record's
     // id alone, so the columns reading its fields need the row read again: the
@@ -3511,7 +3518,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     try {
       let answer: unknown;
       try {
-        answer = await writeRowGuarded(dataSource!, objectName!, id, changes, row, guard);
+        answer = await writeRowGuarded(dataSource!, objectName!, id, changes, row, guard, startedOn);
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
         const resolved = await resolveRowConflict(dataSource!, objectName!, id, changes, row, err, releaseOwnWrite);
@@ -3624,6 +3631,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     _rowIndex: number,
     changes: Record<string, any>,
     row: any,
+    startedOn: any = row,
   ): Promise<void> => {
     if (!dataSource || !objectName) {
       throw new Error('Cannot persist inline edit: no dataSource/objectName configured on the grid.');
@@ -3645,7 +3653,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // written field the row does not carry offers no Undo at all.
       const key = String(id);
       const restore = captureUpdateUndoData(Object.keys(changes), row, objectSchema?.fields);
-      const written = await writeRowInPlace(key, changes, row);
+      const written = await writeRowInPlace(key, changes, row, changes, undefined, startedOn);
       // A reload re-reads through the bus; there is nothing of ours to show.
       if (written.outcome === 'reloaded') return;
       const feedback = claim.take(undefined);
@@ -4132,7 +4140,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // check list (`SelectField` hands it to `MultiSelectField`): each check
           // stages, and the edit is saved when the user moves on.
           const discrete = DISCRETE_EDIT_TYPES.has(fieldDef.type) && !fieldDef.multiple;
-          let field: any = { name: ctx.column.accessorKey, ...fieldDef };
+          // A text field a quantity points at edits in the unit picker, as in the form.
+          let field: any = withObjectUnitCode({ name: ctx.column.accessorKey, ...fieldDef }, ctx.column.accessorKey, (objectSchema as any).fields);
           // State-machine-aware: a field bound to a `state_machine` validation
           // only offers transitions valid from the current value, so the editor
           // can't stage an edit the server would reject (e.g. done → in_review).
@@ -5055,6 +5064,46 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     };
   };
 
+  // Rendered BulkActionDialog (shared across every layout of the loaded grid).
+  //
+  // objectstack#44583 — the card layout and the last return each draw it as a
+  // keyed sibling of the layout, inside a top-level fragment, so React keeps
+  // the one dialog (its step, its values, its result) when a run empties the
+  // list or a phone is turned and the layout under it changes. The first-load
+  // face above draws no dialog and gives way while one is open.
+  //
+  // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
+  // that non-null assertion is ALL that is erased here. It used to be an
+  // `as any`, and measured on this branch that cast was paying for two
+  // separate things at once: the optional-vs-required arm (this grid declares
+  // `dataSource?: DataSource`, the dialog demands one) AND the structural
+  // assignability of the four data-source members — which did not hold,
+  // because the executor's face still spelled the pre-objectui#9511
+  // `ReadonlyArray<string | number>` for the two bulk doors. Deriving those
+  // two doors from `DataSource` (see `BulkExecutorOptions`) makes the second
+  // one hold for real, so only the first still needs erasing, and any future
+  // drift of that face reddens HERE instead of passing silently.
+  //
+  // ⚠️ The `!` is not an idle tidy-up of the same lie: it preserves exactly
+  // today's runtime behaviour (a grid with no `dataSource` still hands the
+  // dialog `undefined`), and it is the one arm a type cannot check for us.
+  const bulkDialog = (
+    <BulkActionDialog
+      key="bulk-action-dialog"
+      def={activeBulkDef}
+      rows={activeBulkRows}
+      skippedCount={activeBulkSkipped}
+      open={!!activeBulkDef}
+      onClose={handleBulkDialogClose}
+      dataSource={dataSource!}
+      resource={schema.objectName ?? ''}
+      objectDef={objectSchema}
+      objectFields={objectSchema?.fields}
+      runAction={runBulkActionRecord}
+      runAggregate={runBulkActionAggregate}
+    />
+  );
+
   // A phone draws its own cards.
   const cardFace = useCardView;
   if (cardFace && data.length > 0 && !isGrouped) {
@@ -5110,6 +5159,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     return (
       <>
         <div
+          key="cards"
           // objectstack#35883 — the cards' root, for the list page's scope and
           // the page's 「Select」, as the table's root is below.
           ref={setGridRoot}
@@ -5138,6 +5188,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             {(record) => renderRecordDetail(record)}
           </NavigationOverlay>
         )}
+        {bulkDialog}
       </>
     );
   }
@@ -5677,41 +5728,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     />
   ) : gridContent;
 
-  // Rendered BulkActionDialog (shared across both render branches).
-  //
-  // ⭐ objectui#9722: `dataSource` reaches this hand-off through a `!`, and
-  // that non-null assertion is ALL that is erased here. It used to be an
-  // `as any`, and measured on this branch that cast was paying for two
-  // separate things at once: the optional-vs-required arm (this grid declares
-  // `dataSource?: DataSource`, the dialog demands one) AND the structural
-  // assignability of the four data-source members — which did not hold,
-  // because the executor's face still spelled the pre-objectui#9511
-  // `ReadonlyArray<string | number>` for the two bulk doors. Deriving those
-  // two doors from `DataSource` (see `BulkExecutorOptions`) makes the second
-  // one hold for real, so only the first still needs erasing, and any future
-  // drift of that face reddens HERE instead of passing silently.
-  //
-  // ⚠️ The `!` is not an idle tidy-up of the same lie: it preserves exactly
-  // today's runtime behaviour (a grid with no `dataSource` still hands the
-  // dialog `undefined`), and it is the one arm a type cannot check for us.
-  const bulkDialog = (
-    <BulkActionDialog
-      def={activeBulkDef}
-      rows={activeBulkRows}
-      skippedCount={activeBulkSkipped}
-      open={!!activeBulkDef}
-      onClose={handleBulkDialogClose}
-      dataSource={dataSource!}
-      resource={schema.objectName ?? ''}
-      objectDef={objectSchema}
-      objectFields={objectSchema?.fields}
-      runAction={runBulkActionRecord}
-      runAggregate={runBulkActionAggregate}
-    />
-  );
-
   // A row save's 409, on the record surfaces' own dialog (objectui#12292).
-  // Shared across both render branches, like the bulk dialog above.
+  // The cards edit no cell in place, so this dialog and the two after it are
+  // drawn by the last return alone.
   const rowConflictDialog = (
     <ConcurrentUpdateDialog
       open={!!rowConflict}
@@ -5747,6 +5766,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   );
 
   return (
+    <>
     <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="" onKeyDown={handleUndoKeyDown} {...gridRegionProps}>
       {/* Re-fetch indicator while existing rows remain visible (filter/sort
           change). The initial-load skeleton above handles the empty case. */}
@@ -5780,10 +5800,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           {(record) => renderRecordDetail(record)}
         </NavigationOverlay>
       )}
-      {bulkDialog}
       {rowConflictDialog}
       {stateChangeDialog}
       {requiredPrompt.renderDialog()}
     </div>
+    {bulkDialog}
+    </>
   );
 };

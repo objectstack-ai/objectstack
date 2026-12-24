@@ -294,7 +294,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-camera-button"
         >
-          <Camera className="size-4 mr-2" />
+          <Camera className="size-4 me-2" />
           {cameraEnabled === 'user'
             ? t('fields.file.takeSelfie', { defaultValue: 'Take selfie' })
             : t('fields.file.takePhoto', { defaultValue: 'Take photo' })}
@@ -313,7 +313,7 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
           }}
           data-testid="file-field-library-button"
         >
-          <Images className="size-4 mr-2" />
+          <Images className="size-4 me-2" />
           {t('fields.file.choosePhoto', { defaultValue: 'Choose photo' })}
         </Button>
       )}

@@ -494,7 +494,7 @@ export class MiddlewareAndContextFacet {
  * operation settles, as `runOpenedUnit` empties its entry, so work the
  * operation started and did not await keeps no hold on the handle.
  */
-function publishTrioHandleFor(
+export function publishTrioHandleFor(
   txStore: MiddlewareAndContextHost['txStore'],
   explicit: unknown,
   chain: () => Promise<void>,

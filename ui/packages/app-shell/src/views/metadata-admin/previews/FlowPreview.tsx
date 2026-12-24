@@ -750,7 +750,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
           <div className="flex flex-col min-w-0 min-h-0">
             <div className="rounded-none border-b bg-muted/30 px-3 py-2 text-xs flex flex-wrap items-center gap-x-4 gap-y-1">
               <FlowMetaPills draft={d} runStatus={runStatus} locale={locale} />
-              <div className="ml-auto flex items-center gap-1.5">
+              <div className="ms-auto flex items-center gap-1.5">
                 {!showDebug && !showRuns && !showProblems && (
                   <button
                     type="button"
@@ -796,7 +796,7 @@ export function FlowPreview({ packageId, draft, editing, selection, onSelectionC
                   {problems.length > 0 && (
                     <span
                       className={
-                        'ml-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold ' +
+                        'ms-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold ' +
                         (errorCount > 0 ? 'bg-destructive/15 text-destructive' : 'bg-amber-500/15 text-amber-600')
                       }
                     >
@@ -900,7 +900,7 @@ function Pill({
     <span className={compact ? 'whitespace-nowrap' : 'inline-flex items-center gap-1'} title={title}>
       {Icon && <Icon className="h-3 w-3 text-muted-foreground" />}
       <span className="text-muted-foreground">{label}:</span>
-      <span className={compact ? `ml-1 ${cls}` : `font-medium ${cls}`}>{value}</span>
+      <span className={compact ? `ms-1 [unicode-bidi:isolate] ${cls}` : `font-medium ${cls}`}>{value}</span>
     </span>
   );
 }

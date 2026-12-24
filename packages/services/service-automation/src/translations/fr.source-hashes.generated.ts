@@ -18,4 +18,6 @@
  */
 
 export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_automation_run.fields.variables_json.label": "bec6a3d74a9d2018",
+  "objects.sys_sync_run.fields.source.label": "8fe786e8e29c8cec",
 };

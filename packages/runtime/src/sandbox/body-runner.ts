@@ -85,9 +85,11 @@ import {
   resolveInProcessHookRefusal,
   type HookRefusalI18nSource,
 } from './hook-refusal-catalogue.js';
+import { bodyErrorPositionFields } from './body-error-position.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
+import { jobExecutionContext } from '../job-execution-context.js';
 import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
 
 interface FactoryOptions {
@@ -556,8 +558,13 @@ function withoutZoneWait<T>(engineCtx: any, run: () => T): T {
  * nothing for it: one refused action is one line. A relayed FAULT is still
  * logged at both catches, as before.
  */
-function logBodyThrow(opts: FactoryOptions, origin: { kind: 'hook' | 'action'; name: string }, err: any): void {
-  const subject = { appId: opts.appId, [origin.kind]: origin.name };
+function logBodyThrow(
+  opts: FactoryOptions,
+  origin: { kind: 'hook' | 'action'; name: string },
+  err: any,
+  position: ReturnType<typeof bodyErrorPositionFields>,
+): void {
+  const subject = { appId: opts.appId, [origin.kind]: origin.name, ...position };
   const { status } = mapDataError(err);
   if (status >= 500) {
     opts.logger?.error?.(`[BodyRunner] sandboxed ${origin.kind} threw`, err, subject);
@@ -676,7 +683,8 @@ export function hookBodyRunnerFactory(
         // locale, or refused loudly when the catalogue cannot answer it.
         // Everything else leaves exactly as thrown.
         const answered = resolveHookRefusal(hook, err, engineCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'hook', name: hook.name }, answered);
+        const origin = { kind: 'hook', name: hook.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
@@ -812,7 +820,8 @@ export function actionBodyRunnerFactory(
         // declared entry in the caller's locale, or refused loudly when the
         // catalogue cannot answer it. Everything else leaves as thrown.
         const answered = resolveActionRefusal(action, err, actionCtx, { i18n: opts.i18n, logger: opts.logger });
-        logBodyThrow(opts, { kind: 'action', name: action.name }, answered);
+        const origin = { kind: 'action', name: action.name } as const;
+        logBodyThrow(opts, origin, answered, bodyErrorPositionFields(err, origin, body.source));
         throw answered;
       }
     };
@@ -915,7 +924,9 @@ export function judgeJobBody(raw: unknown): JobBodyJudgement {
  * so a tenant-scoped write carries that organization the way a session write
  * does, and is no longer refused under the `group` / `isolated` postures for
  * want of one (ruling Q2-O1 on the connector-sync card). With none it stays
- * `{ isSystem: true }`.
+ * `{ isSystem: true }`. Either way the envelope carries the `'job'` provenance
+ * mark ({@link jobExecutionContext}): a scheduled job follows the same write
+ * rules as the app's other code.
  *
  * ## The time limit
  *
@@ -977,6 +988,7 @@ export function jobBodyRunnerFactory(
         opts.logger?.error?.('[BodyRunner] sandboxed job threw', err, {
           appId: opts.appId,
           job: job.name,
+          ...bodyErrorPositionFields(err, { kind: 'job', name: job.name }, body.source),
         });
         throw err;
       }
@@ -1542,19 +1554,24 @@ function refuseBodyPermanentDeletes<T>(api: T, errLabel: string): T {
 function buildSandboxApiSource(engineCtx: any, ql: any, errLabel: string) {
   const engineApi = engineCtx?.api;
   if (engineApi && typeof engineApi.object === 'function') return engineApi;
-  // [#3914] The host's own execution envelope, when it supplied one. Hooks get
-  // `api` from the engine and never reach here; actions now supply both, so
-  // this stays the fallback for hosts that predate either.
+  // [#3914] The host's own execution envelope, when it supplied one: a job's
+  // ({@link buildJobSandboxContext}), and an action's that host code dispatched
+  // without an api. Hooks, and actions through the platform's doors, bring one.
+  //
+  // [#44521] The engine's scoped context itself, never its `object()` alone:
+  // it also carries `beginTransaction` and its two closes, the seam
+  // `ctx.api.transaction` opens a transaction through. One context for the run,
+  // because it remembers the transactions it joined.
   const execCtx = engineCtx?.executionContext;
+  if (typeof ql?.createContext === 'function' && execCtx) {
+    try { return ql.createContext(execCtx); } catch { /* fall through */ }
+  }
   return {
     object: (objectName: string) => {
       if (!ql) throw new Error(`ObjectQL engine unavailable to ${errLabel}`);
-      // Prefer the engine's own ScopedContext-based `.object()` when
-      // present; otherwise synthesize a minimal repo facade against the
-      // engine's CRUD primitives (so the body can call .insert/.find/etc).
-      if (typeof ql.createContext === 'function' && execCtx) {
-        try { return ql.createContext(execCtx).object(objectName); } catch { /* fall through */ }
-      }
+      // Prefer the engine's own `.object()` when present; otherwise synthesize
+      // a minimal repo facade against the engine's CRUD primitives (so the body
+      // can call .insert/.find/etc).
       if (typeof ql.object === 'function') {
         try { return ql.object(objectName); } catch { /* fall through */ }
       }
@@ -1805,11 +1822,12 @@ function buildActionSandboxContext(
  * the surface `JobSchema.body` declares — and no input, caller or record.
  *
  * `ctx.api` is served through {@link buildSandboxApi} like every body's, under
- * a fresh `{ isSystem: true }` envelope. A job has no caller to spread first
+ * the job's own system envelope ({@link jobExecutionContext}, the builder the
+ * `handler` and `pull` forms run as too). A job has no caller to spread first
  * (an action body spreads its caller's, `buildActionExecutionContext`), and the
  * system envelope is what an action body with no caller gets, what a hook
- * body's engine api falls back to, and what a `handler` job's in-process `ql`
- * amounts to. Identity-less instead would be #3914's posture: plugin-sharing
+ * body's engine api falls back to, and what a `handler` job is handed as its
+ * `executionContext`. Identity-less instead would be #3914's posture: plugin-sharing
  * refuses an owner-scoped write that has neither a `userId` to own it nor
  * `isSystem` to bypass. Fresh per run, never a shared constant, because an
  * execution envelope is a value the engine may extend (a transaction joins it).
@@ -1817,13 +1835,12 @@ function buildActionSandboxContext(
  * `organization` — the job's declared one, which the binder resolved — joins
  * the envelope as `tenantId`, the field the tenancy guard reads
  * (`resolveSystemWriteOrganization`'s remedy: "pass it on the execution
- * context"). Absent, no `tenantId` key is written at all.
+ * context").
  */
 function buildJobSandboxContext(ql: any, log: ScriptContext['log'], organization?: string): ScriptContext {
-  const executionContext = organization ? { isSystem: true, tenantId: organization } : { isSystem: true };
   return {
     input: undefined,
-    api: buildSandboxApi({ executionContext }, ql, 'job body'),
+    api: buildSandboxApi({ executionContext: jobExecutionContext(organization) }, ql, 'job body'),
     log,
     crypto: globalThis.crypto,
   };

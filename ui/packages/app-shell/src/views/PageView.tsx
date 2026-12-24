@@ -352,7 +352,7 @@ function AppPageRecordRead({
             data-testid="page-record-load-failed-retry"
             onClick={() => setAttempt((n) => n + 1)}
           >
-            <RotateCw className="mr-1.5 h-4 w-4" />
+            <RotateCw className="me-1.5 h-4 w-4" />
             {t('common.retry', { defaultValue: 'Retry' })}
           </Button>
         </DataErrorState>

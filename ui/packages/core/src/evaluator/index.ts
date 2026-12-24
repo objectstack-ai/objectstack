@@ -13,6 +13,11 @@ export * from './declaredPredicate.js';
 export * from './fieldRules.js';
 export * from './handLock.js';
 export { planObjectFormulas, type ObjectFormulaPlan } from './formulaRecord.js';
+export {
+  evaluateExpressionDefault,
+  type ExpressionDefaultAnswer,
+  type ExpressionDefaultScope,
+} from './expressionDefault.js';
 // Named, not `export *`: `SUBJECT_PERMISSIONS`, `SUBJECT_CAPABILITIES` stay in
 // the module for its in-package readers and off the public entry
 // (objectstack#25921: zero consumers).

@@ -261,6 +261,9 @@ describe('a pull job saved through the metadata API', () => {
     const jobs = await (stack!.kernel.getService('job') as { listJobs(): Promise<string[]> }).listJobs();
     expect(jobs.filter((key) => key.endsWith(shipped)), jobs.join()).toHaveLength(1);
     expect(await scheduled()).toEqual([`runtime:${free}`]);
+    // Its bare name reads the packaged job, not the row.
+    const read = await call('GET', `/meta/job/${shipped}`);
+    expect([read.status, (read.body?.data ?? read.body).item?.label], JSON.stringify(read.body)).toEqual([200, 'Packaged']);
 
     const sealed = await call('DELETE', `/meta/job/${shipped}`);
     expect(sealed.status, JSON.stringify(sealed.body)).toBe(403);

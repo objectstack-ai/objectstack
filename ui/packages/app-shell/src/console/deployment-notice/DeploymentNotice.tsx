@@ -234,9 +234,9 @@ export function DeploymentNotice({ placement }: DeploymentNoticeProps) {
                 {variables && (
                   <Button size="sm" variant="outline" onClick={copy} data-testid="deployment-notice-copy">
                     {copied ? (
-                      <Check className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                      <Check className="me-1.5 h-4 w-4" aria-hidden="true" />
                     ) : (
-                      <Copy className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                      <Copy className="me-1.5 h-4 w-4" aria-hidden="true" />
                     )}
                     {copied
                       ? t('deploymentNotice.copied', { defaultValue: 'Copied' })

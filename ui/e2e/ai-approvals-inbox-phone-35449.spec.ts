@@ -172,7 +172,7 @@ const ROWS = [
   { id: 'a3', tool: 'action_invoice_send', action: 'send_invoice', object: 'invoice', status: 'Executed', pending: false },
 ];
 
-const icon = '<svg class="h-3.5 w-3.5 mr-1" width="14" height="14"></svg>';
+const icon = '<svg class="h-3.5 w-3.5 me-1" width="14" height="14"></svg>';
 
 /** The inbox in its card variant, inside the page's 16 px gutter. `tableAtPhone` shows the desktop face below `md` — the pre-fix arm. */
 function inbox(l: Labels, opts: { tableAtPhone?: boolean; rows?: typeof ROWS } = {}): string {
