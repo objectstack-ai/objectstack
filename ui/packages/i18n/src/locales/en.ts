@@ -3410,7 +3410,7 @@ const en = {
       connectionStalled: 'Still working…',
       connectionOffline: 'Connection lost — reconnecting…',
       unavailableTitle: 'AI assistant unavailable',
-      unavailableDescription: "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+      unavailableDescription: "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
       unavailableError: "Couldn't reach the AI service. It may be temporarily offline — try again, or head back home.",
       unavailableErrorDesktop: "Couldn't reach the AI service. It may be temporarily offline — try again, or go back to the app start page.",
       unavailableRetry: 'Try again',

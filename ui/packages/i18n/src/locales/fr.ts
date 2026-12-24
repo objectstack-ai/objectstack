@@ -2575,7 +2575,7 @@ const fr = {
       connectionStalled: "Toujours en cours…",
       connectionOffline: "Connexion perdue — reconnexion…",
       unavailableTitle: "Assistant IA non disponible",
-      unavailableDescription: "Cette instance n'a pas d'assistant IA activé. Tout le reste fonctionne normalement.",
+      unavailableDescription: "Ce compte ne peut pas utiliser l'assistant IA : un administrateur ne lui a pas encore donné accès, ou l'IA n'est pas activée sur ce système. Tout le reste fonctionne normalement.",
       unavailableError: "Impossible de joindre le service IA. Il est peut-être temporairement hors ligne — réessayez, ou retournez à l'accueil.",
       unavailableErrorDesktop: "Impossible de joindre le service IA. Il est peut-être temporairement hors ligne — réessayez, ou retournez à la page de démarrage de l'app.",
       unavailableRetry: "Réessayer",

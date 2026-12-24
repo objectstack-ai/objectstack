@@ -2879,7 +2879,7 @@ const zh = {
       connectionStalled: '仍在处理…',
       connectionOffline: '连接已断开 — 正在重新连接…',
       unavailableTitle: 'AI 助手不可用',
-      unavailableDescription: '当前部署未启用 AI 助手。其他功能一切正常。',
+      unavailableDescription: '当前账号不能使用 AI 助手：管理员尚未为此账号开通，或系统未启用 AI。其他功能一切正常。',
       unavailableError: '无法连接 AI 服务。它可能暂时离线 — 请重试，或返回首页。',
       unavailableErrorDesktop: '无法连接 AI 服务。它可能暂时离线 — 请重试，或返回应用起始页。',
       unavailableRetry: '重试',
