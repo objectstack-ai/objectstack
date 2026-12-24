@@ -3061,6 +3061,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     variant: 'danger',
   });
 
+  // objectstack#45103 — the read after a bulk run that was refused, or whose
+  // answer says nothing certain about the rows. It is declared on the
+  // data-invalidation bus, the path a successful action's refresh takes (the
+  // host's `onRefresh`; a refused action calls none): on a list page the list
+  // holds the rows, and `refreshKey` reads only where this grid loads its own.
+  const rereadAfterRefusal = () => {
+    if (objectName) notifyDataChanged({ objectName });
+  };
+
   const dispatchBulkAction = (action: string, rows: any[]) => {
     void (async () => {
       const expanded = await resolveBulkRows(rows);
@@ -3133,6 +3142,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       if (res?.success) {
         resetSelection();
         setRefreshKey(k => k + 1);
+      } else {
+        // One call for every selected record: it may have written some of them
+        // before it was refused. The selection stays, for the retry.
+        rereadAfterRefusal();
       }
     })();
   };
@@ -3319,9 +3332,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     } else if (result?.aggregateRejection || result?.aggregateUnreadable || result?.aggregateUnconfirmed?.length) {
       // A rejected or unreadable aggregate run is ONE call that may have
       // written rows nobody counted, as may one that left rows unconfirmed,
-      // so the grid re-reads them by the same path. The selection stays:
-      // re-running the whole action is the retry, as for a total failure.
-      setRefreshKey(k => k + 1);
+      // so whoever holds the rows re-reads them. The selection stays, without
+      // the rows that left the list: re-running the whole action is the retry,
+      // as for a total failure.
+      rereadAfterRefusal();
     }
   };
 
