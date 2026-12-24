@@ -4208,6 +4208,8 @@ export function registerFederationTools(
       description:
         'List the remote tables of a federated datasource — for an OData datasource, the entity sets its ' +
         '$metadata declares — with their column counts. Use import_object to turn one into an object. ' +
+        'organizationColumn, when a table has it, is its own organization column: tell the user before you ' +
+        'import that table with organizationScope "shared", which lets every organization read all its rows. ' +
         'Reads the live remote schema; requires the federation read capability.',
       inputSchema: strictToolInput(
         { surface: 'this list_remote_tables call', aliases: { name: 'datasource', datasourceName: 'datasource' } },

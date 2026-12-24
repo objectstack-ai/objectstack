@@ -209,7 +209,8 @@ ${bullets}
  */
 const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })** — the remote tables a
   federated datasource exposes (an OData datasource's entity sets), read live
-  from the remote schema.
+  from the remote schema. A table's \`organizationColumn\` is its own
+  organization column: say so before importing that table as \`"shared"\`.
 - **import_object({ datasource, remoteName, name?, writable?, organizationScope? })** —
   import one remote table as a federated object. It is saved at once, not as a
   draft, and is read-only unless \`writable: true\`. A navigation becomes a
