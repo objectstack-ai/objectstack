@@ -1464,8 +1464,9 @@ organization when the run names none; a platform administrator needs no
 membership. Read access reaches the runs it reads: under the `isolated` tenancy
 posture, those of the organization the caller is active in. The user who started
 the run needs the membership alone. With an automation service that cannot say a
-run's organization (`suspendedRunOrganization`), only the system and a platform
-administrator are admitted.
+run's organization (`suspendedRunOrganization`), nobody can be shown to be a
+member: every person but a platform administrator is refused, and the server log
+names the cause.
 
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to

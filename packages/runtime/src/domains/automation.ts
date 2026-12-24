@@ -1891,7 +1891,7 @@ async function isRunStarterOrRunStateReader(
     if (ec?.isSystem === true) return true;
 
     // ── First, for both halves: a member of the run's organization ───────────
-    if (!(await admitsPausedRunOrganization(automationService, runId, ec))) return false;
+    if (!(await admitsPausedRunOrganization(automationService, runId, ec, deps.logger))) return false;
 
     // ── Half 1: the run's own trigger identity ───────────────────────────────
     // Best-effort: `getRun` is optional on `IAutomationService`, and a service

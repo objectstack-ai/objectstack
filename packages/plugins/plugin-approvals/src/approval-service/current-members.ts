@@ -7,7 +7,7 @@
 // `../approval-service.ts` and declares no execution context of its own; its
 // reads are the system's, made with the one system context the host hands it.
 
-import { hasPlatformAdminStanding } from '@objectstack/core';
+import { hasPlatformAdminStanding, isGrantActive } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isObjectAbsentError } from '@objectstack/types';
@@ -22,13 +22,26 @@ export interface CurrentMembersDeps {
   readonly systemContext: ExecutionContext;
 }
 
+/**
+ * The columns a membership is read by. The ADR-0091 validity bounds are named
+ * as the authorization resolver names them: `sys_member` declares neither
+ * today, a read names an undeclared column to no effect, and a row without
+ * bounds is current. So the two keep one answer the day the object has them.
+ */
+const MEMBERSHIP_FIELDS = ['user_id', 'organization_id', 'valid_from', 'valid_until'];
+
+/** The organization a `sys_member` row makes its person a CURRENT member of; `''` for none. */
+function currentOrganizationOf(row: Record<string, unknown>, nowMs: number): string {
+  return isGrantActive(row, nowMs) ? String(row?.organization_id ?? '') : '';
+}
+
 /** How many platform-standing resolutions run at a time. */
 const STANDING_BATCH = 8;
 
 /**
  * [ADR-0093 D8.1, as amended] The people of `userIds` who are NOT current
- * members of `organizationId`, each with the other organizations their
- * membership rows name (empty when they hold none). Whoever decides on a
+ * members of `organizationId`, each with the other organizations they are a
+ * current member of (empty when there is none). Whoever decides on a
  * request is a member of its organization, so a slate is built from the people
  * this leaves out of its answer.
  *
@@ -72,7 +85,7 @@ export async function peopleOutsideOrganization(
   try {
     const rows = await deps.engine.find('sys_member', {
       where: { user_id: people.length === 1 ? people[0] : { $in: people } },
-      fields: ['user_id', 'organization_id'],
+      fields: MEMBERSHIP_FIELDS,
       limit: MEMBER_SCREEN_READ_LIMIT,
       context: deps.systemContext,
     } satisfies EngineQueryOptions);
@@ -88,9 +101,10 @@ export async function peopleOutsideOrganization(
       return nobody;
     }
     if (!list.length && !await deploymentKeepsMemberships(deps)) return nobody;
+    const nowMs = Date.now();
     const organizationsOf = new Map<string, string[]>();
     for (const row of list as Array<Record<string, unknown>>) {
-      const named = String(row?.organization_id ?? '');
+      const named = currentOrganizationOf(row, nowMs);
       if (!named) continue;
       const user = String(row?.user_id ?? '');
       const seen = organizationsOf.get(user);
@@ -153,9 +167,10 @@ export async function deploymentKeepsMemberships(deps: CurrentMembersDeps): Prom
 export async function holdsNoMembership(deps: CurrentMembersDeps, userId: string): Promise<boolean> {
   if (!await deploymentKeepsMemberships(deps)) return false;
   const rows = await deps.engine.find('sys_member', {
-    where: { user_id: userId }, fields: ['organization_id'], limit: MEMBER_SCREEN_READ_LIMIT, context: deps.systemContext,
+    where: { user_id: userId }, fields: MEMBERSHIP_FIELDS, limit: MEMBER_SCREEN_READ_LIMIT, context: deps.systemContext,
   } satisfies EngineQueryOptions);
-  if ((Array.isArray(rows) ? rows : []).some((row: Record<string, unknown>) => row?.organization_id)) return false;
+  const nowMs = Date.now();
+  if ((Array.isArray(rows) ? rows : []).some((row: Record<string, unknown>) => currentOrganizationOf(row, nowMs))) return false;
   return !await hasPlatformAdminStanding(deps.engine, userId);
 }
 
