@@ -25,6 +25,11 @@
  * and an auth secret, so the boot composes the platform floor the ceremony's
  * apply reads. The database is created by `os migrate apply` itself, and every
  * case after it reads the same file.
+ *
+ * `sys_activity` keeps one table per UTC day, so the whole file reads one day:
+ * `Date` is held at the moment the file starts. With a running clock, a UTC
+ * midnight between that `apply` and a later `plan` leaves the new day's table
+ * rightly pending, and the plan case fails on the calendar. Timers stay real.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -118,6 +123,8 @@ function tablesOnDisk(): string[] {
 }
 
 beforeAll(async () => {
+  // `Date` alone: with no fake timers installed, `setSystemTime` leaves every timer real.
+  vi.setSystemTime(new Date());
   savedCwd = process.cwd();
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
   for (const key of ENV_KEYS) delete process.env[key];
@@ -137,6 +144,7 @@ beforeAll(async () => {
 }, CASE_TIMEOUT_MS);
 
 afterAll(() => {
+  vi.useRealTimers();
   process.chdir(savedCwd);
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key];
