@@ -3270,7 +3270,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.skip.freePlan': '免费版不能后台运行',
   'engine.agentRun.skip.noSeat': 'AI 服务账号没有席位',
   'engine.agentRun.skip.budgetExhausted': 'AI 用量额度已用完',
-  'engine.agentRun.skip.agentCreditLimit': '已达本月积分上限',
+  'engine.agentRun.skip.agentCreditLimit': '这个 AI 员工已达本月积分上限',
   'engine.agentRun.skip.agentRunCap': '这个 AI 员工的后台运行次数暂时已达上限',
   'engine.agentRun.skip.webSearchUnavailable': '这个 AI 员工需要联网搜索，但这次运行无法使用',
   'engine.agentRun.skip.checkUnavailable': '运行前的检查读不到数据，没有运行',

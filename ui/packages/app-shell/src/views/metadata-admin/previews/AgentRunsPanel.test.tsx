@@ -441,7 +441,7 @@ describe('[#41708] every skip reason the run contract names has a sentence', () 
 describe('[#44115] a run skipped at the agent’s own monthly credit limit says so', () => {
   it.each([
     ['en', 'this agent reached its monthly credit limit'],
-    ['zh', '已达本月积分上限'],
+    ['zh', '这个 AI 员工已达本月积分上限'],
   ])('in %s, from the route’s answer to the row', async (locale, sentence) => {
     vi.stubGlobal(
       'fetch',
