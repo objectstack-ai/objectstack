@@ -18,7 +18,9 @@
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
- * re-indented one level and otherwise unedited.
+ * re-indented one level and otherwise unedited, save
+ * `runtimeViewContainerObject`, which calls the spec's
+ * `deriveViewContainerObject` where it held a copy of that chain.
  *
  * ## How the moved bodies reach the class
  *

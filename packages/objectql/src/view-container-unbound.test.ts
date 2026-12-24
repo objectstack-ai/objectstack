@@ -41,6 +41,13 @@ describe('unboundViewContainer', () => {
     expect(unboundViewContainer({ object: 'crm_lead', listViews: { a: reads() } })).toBeUndefined();
     expect(unboundViewContainer({ name: 'crm_lead.a', viewKind: 'list', config: reads() })).toBeUndefined();
     expect(unboundViewContainer({})).toBeUndefined();
+    expect(unboundViewContainer({ listViews: {} })).toBeUndefined();
+  });
+
+  it('names `list` when its empty object name is what leaves agreeing entries unbound', () => {
+    const found = unboundViewContainer({ list: reads(''), listViews: { leads: reads('crm_lead') } });
+    expect(found?.message).toContain('`list` names no object');
+    expect(found?.hint).toContain("object: 'crm_lead'");
   });
 });
 

@@ -387,31 +387,29 @@ export function authoringRuleUnionStack<T extends Bag>(stack: T): T {
 
 /**
  * The stack with each view container that binds ONLY through its `listViews`
- * to an object this stack declares carrying that object as its own `object`
+ * carrying the object they read as its own `object`
  * (`deriveViewContainerObject`, the boot's own derivation).
  *
  * The rules read a container's object from the keys an author may write it in,
  * and `listViews` is not one of them. With it stated, the rules judge the
  * container as they judge one that writes `object`: `view-ref-nav-view-missing`
  * knows the object's list views and refuses a menu entry's `viewName` that
- * names none of them. An object no entry of `objects` declares is left alone:
- * a menu entry on it carries `requiresObject`, which that rule passes over, and
- * the container never wrote the `object` a reference rule would report.
+ * names none of them, and `object-reference-unknown` refuses a name no object
+ * carries. ⛔ So it is stated whether or not `objects` declares it: a container
+ * bound to a misspelt name registers without a word at boot and serves its
+ * views to no object. That rule's own ladder admits a platform object.
  *
  * Every other container is passed as written, and a stack with none of these is
  * returned by identity.
  */
 function stateViewContainerObjects<T extends Bag>(stack: T): T {
-  if (!Array.isArray(stack.views) || !Array.isArray(stack.objects)) return stack;
-  let declared: Set<unknown> | undefined;
+  if (!Array.isArray(stack.views)) return stack;
   let stated = false;
   const views = stack.views.map((entry: unknown) => {
     if (!isAggregatedViewContainer(entry)) return entry;
     if (deriveViewContainerObject({ ...(entry as Bag), listViews: undefined }) !== undefined) return entry;
     const object = deriveViewContainerObject(entry);
     if (!object) return entry;
-    declared ??= new Set((stack.objects as unknown[]).map((o) => asBag(o)?.name));
-    if (!declared.has(object)) return entry;
     stated = true;
     return { ...(entry as Bag), object };
   });

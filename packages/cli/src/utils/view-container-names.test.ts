@@ -160,16 +160,18 @@ describe('findUnboundViewContainers — a container that binds to no object', ()
 });
 
 describe('authoringRuleUnionStack — a container bound through its `listViews` states its object to the rules', () => {
-  it('states it on that container alone, for a declared object, and returns every other stack by identity', () => {
+  it('states it on that container alone, declared object or not, and returns every other stack by identity', () => {
     const objects = [{ name: 'vcn_order' }, { name: 'vcn_order_line' }];
     const bound = { listViews: { orders: reads('vcn_order') } };
     const elsewhere = { listViews: { waiting: reads('sys_approval_request') } };
     const own = { object: 'vcn_order_line', list: reads('vcn_order_line') };
     const stack = { manifest: manifest(ID), objects, views: [own, bound, unbound, elsewhere] };
-    expect(authoringRuleUnionStack(stack).views).toEqual([own, { ...bound, object: 'vcn_order' }, unbound, elsewhere]);
+    expect(authoringRuleUnionStack(stack).views).toEqual([
+      own, { ...bound, object: 'vcn_order' }, unbound, { ...elsewhere, object: 'sys_approval_request' },
+    ]);
     expect(stack.views[1]).toBe(bound);
     expect('object' in bound).toBe(false);
-    const untouched = { manifest: manifest(ID), objects, views: [own, unbound, elsewhere] };
+    const untouched = { manifest: manifest(ID), objects, views: [own, unbound] };
     expect(authoringRuleUnionStack(untouched)).toBe(untouched);
   });
 });

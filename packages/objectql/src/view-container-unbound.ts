@@ -34,21 +34,25 @@ function readsObject(view: unknown): string | undefined {
 
 /**
  * The finding for a `views:` entry that is a container binding to no object,
- * or `undefined` for one that binds and for an entry that is no container (it
- * holds no view the server could drop).
+ * or `undefined` for one that binds and for an entry that holds no view the
+ * server could drop (no container, or one with no member).
  */
 export function unboundViewContainer(entry: unknown): UnboundViewContainer | undefined {
   if (!isAggregatedViewContainer(entry) || deriveViewContainerObject(entry)) return undefined;
   const container = entry as Record<string, unknown>;
   const listViews = isRec(container.listViews) ? Object.entries(container.listViews) : [];
+  const own = ['list', 'form'].filter((key) => container[key]).map((key) => `\`${key}\``);
   const members = [
-    ...['list', 'form'].filter((key) => container[key]).map((key) => `\`${key}\``),
+    ...own,
     ...listViews.map(([key]) => `\`listViews.${key}\``),
     ...(isRec(container.formViews) ? Object.keys(container.formViews).map((key) => `\`formViews.${key}\``) : []),
   ];
+  if (members.length === 0) return undefined;
   const read = listViews.map(([key, view]) => ({ key, object: readsObject(view) }));
   const objects = [...new Set(read.flatMap(({ object }) => (object === undefined ? [] : [object])))];
-  const silent = read.filter(({ object }) => object === undefined).map(({ key }) => `\`${key}\``);
+  const unnamed = read.filter(({ object }) => object === undefined).map(({ key }) => `\`${key}\``);
+  // Every entry agrees and still nothing bound: `list` wrote an empty name, which is read first.
+  const silent = unnamed.length > 0 ? unnamed : own;
 
   const reason = objects.length > 1
     ? `its \`listViews\` read different objects (${objects.map((object) => `'${object}'`).join(', ')})`

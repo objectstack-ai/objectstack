@@ -71,6 +71,10 @@ of them has no `data`. `os validate`, `os build` and `os lint` warn about it
 (`view-container-unbound`), and the server log names the entry. Write the
 container's `object`, or split it into one container per object.
 
+The name has to be a real object, however the container says it. One that neither
+the stack nor the platform defines is an error at the same three commands
+(`object-reference-unknown`). The usual cause is a missing namespace prefix.
+
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
