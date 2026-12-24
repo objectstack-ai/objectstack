@@ -496,7 +496,7 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
     const administrator = { ...asUser('u_admin'), permissions: ['admin_full_access'] };
     for (const reader of [asRep(), administrator, SYSTEM]) {
       expect(await activity(record.id, reader)).toEqual(served);
-      expect(await engine.count('sys_activity', { where, context: reader } as any)).toBe(served.length);
+      expect(await engine.count('sys_activity', { where, context: reader })).toBe(served.length);
     }
     // The second step's approver is served no submission, as on the approvals tab of the step.
     expect((await activity(record.id, { ...asUser('u_a2'), organizationId: ORG })).filter(([line, who]) => line === SUBMITTED && who))
