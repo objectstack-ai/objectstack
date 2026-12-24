@@ -691,6 +691,7 @@ library's own writes cannot satisfy, whichever package carries it:
 | `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
 | A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
 | `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| A validation rule that refuses the row the library writes and reads only fields your package adds, such as one that asks for a value of an optional field | A rule that lets the field be empty, `events: ['update']` on the rule, or a default the rule accepts |
 | One of the object's own fields declared again with more than its display properties changed, even where sign-ups would still work | `fieldPatches` for the display properties, or a field of your own under a new name |
 
 ```ts
@@ -702,9 +703,14 @@ employee_code: { type: 'text', label: 'Employee code', required: true, defaultVa
 ```
 
 Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
-warning that names the field and the hook, because the hook may fill it. A hook that code
-registers when the server starts is on no declaration, so these doors cannot see it: give
-the field a default too.
+warning that names the field and the hook, because the hook may fill it. The same goes for a
+validation rule over a field you add. A hook that code registers when the server starts is on
+no declaration, so these doors cannot see it: give the field a default too.
+
+A validation rule that refuses that row and also reads something that differs between new rows is
+a warning, because it may be there to decide who can sign up. The object's own fields, such as
+`email`, differ, and so do a record a field points to, the signed-in user, the time and a field
+another package adds.
 
 A server can still start with such a package, for example one that was installed before this
 check existed. The server always starts, without the settings that would stop every sign-up, and it
@@ -738,9 +744,13 @@ names both:
   the statement that removes it. On PostgreSQL it can be a constraint, and then it is
   `ALTER TABLE … DROP CONSTRAINT`.
 
-Validation rules are tried when the server starts. A package installed while it runs is judged by its
-settings at once, and its rules at the next start. A `beforeInsert` hook your code registers is
-visible to a running server, so there the field is served as written, with a warning. For
+The server tries validation rules when it starts, with the fields and hooks of every package
+together. A package installed while the server runs has its settings judged at once. Its rules are
+judged by the install door, over the package's own fields; a rule that refuses every new row only
+because of what another package brings is found at the next start.
+
+A `beforeInsert` hook your code registers is visible to a running server, so there the field is
+served as written, with a warning. For
 `required`, `requiredWhen` and `storage.notNull`, that is a hook of the package that adds the field,
 or a hook that names the object and no package. Where only another package's hook fills the field,
 the setting is ignored; the hook still fills the field.

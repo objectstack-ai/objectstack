@@ -199,6 +199,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
+  '19:object-extension-rule-stops-sign-up-refused': ['objectExtensions'],
   '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:private-object-unit-owned-refused': ['objects'],
   '19:private-object-without-owner-refused': ['objects'],
