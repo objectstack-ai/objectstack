@@ -13,6 +13,7 @@
  *  - a member reads only their own organization's rows of the walled one;
  *  - a scope naming a column the table does not have is refused, and nothing
  *    is saved;
+ *  - an import that states no scope is refused in words that name the key;
  *  - the deployment boots again on the same database. An external object that
  *    states no scope is what would stop it (ADR-0015 §10).
  */
@@ -171,6 +172,14 @@ describe('isolated: an import states whose rows the remote table holds', () => {
     expect(refused.status, JSON.stringify(refused.json)).toBe(400);
     expect(refused.json?.error?.code).toBe('EXTERNAL_IMPORT_ERROR');
     expect(refused.json?.error?.message).toContain("names column 'tenant'");
+    expect(await scopeOf(stack!, name)).toBeUndefined();
+  });
+
+  it('an import that states no scope is refused in words that name the key', async () => {
+    const name = 'showcase_custom_scope_unstated';
+    const refused = await importCustomers(name, undefined);
+    expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+    expect(refused.json?.error?.message).toContain("`organizationScope: 'shared'`");
     expect(await scopeOf(stack!, name)).toBeUndefined();
   });
 

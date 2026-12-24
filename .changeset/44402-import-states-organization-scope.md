@@ -19,4 +19,4 @@ Under the `isolated` and `group` tenancy postures every external object states i
 - **Refused, never dropped.** A column that is not among the imported ones, a `rename` that gives that column another name, and a value that is neither form answer 400 `EXTERNAL_IMPORT_ERROR`, and nothing is saved.
 - **Studio asks.** Where the deployment keeps its organizations apart, the import dialog, "Import selected" and "Sync objects" ask whose data it is, with nothing preselected, and import once it is answered. Under the `single` posture nothing is asked and the request is unchanged.
 
-An import that leaves the key out saves what it saved before.
+An import that leaves the key out saves the same definition as before. Where the server refuses it for stating no organization scope, the refusal names the key.
