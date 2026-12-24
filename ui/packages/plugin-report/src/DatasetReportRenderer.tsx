@@ -43,6 +43,11 @@
  * the field's declared `currency` (`Intl` symbol) + numeral `format`, never
  * the raw field name or a misleading "$".
  *
+ * On a phone (below 768px) the same cells are drawn by `reportPhoneLines.tsx`:
+ * the flat and grouped table as lines whose measures are never cut, the matrix
+ * with its names kept in place. The tables here are then what is printed
+ * (objectstack#44687).
+ *
  * Ordering (framework#3916): a report's `order` — a list of `{ by, direction }`
  * keys, most significant first — is lowered onto the dataset selection, so the
  * SERVER orders the whole grid (after measure-scoped filters merge and derived
@@ -148,12 +153,14 @@ import {
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
+import { useIsViewportBelow } from '@object-ui/components';
 import { useDataInvalidation, classifyLoadError } from '@object-ui/react';
 import { mergeFilters } from './mergeFilters';
 import { chartDrawsEmptyGroups, chartJoinsGroups, fillEmptyOptionGroups } from './emptyOptionGroups';
 import { measureDrillScope, sharedMeasureDrillScope, scopeDrillFilter, type MeasureDrillScope } from './measureDrillScope';
 import { useDatasetDimensionMeta, type DatasetDimensionMeta } from './useDatasetDimensionLabels';
 import { useSourceFieldHeaders, withSourceFieldHeaders } from './sourceFieldHeaders';
+import { REPORT_PHONE_WIDTH, ReportPhoneFrame, ReportPhoneLines, ReportPhoneMatrix } from './reportPhoneLines';
 import {
   ReportExportControl,
   ReportTableSnapshotContext,
@@ -1252,6 +1259,8 @@ function DatasetReportTable({
   );
   // objectstack#39427 — an unlabelled member's column reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the same rows are drawn as lines.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1405,7 +1414,7 @@ function DatasetReportTable({
         : []),
     ],
   };
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
@@ -1507,6 +1516,20 @@ function DatasetReportTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  // The drills the table's rows and cells offer, by the line they stand on.
+  const phoneDrill = (at: number, m?: number) => {
+    const line = lines[at];
+    const measure = m === undefined ? undefined : values[m];
+    if (line.kind === 'header' || !(measure === undefined ? lineDrills : cellDrills(measure))) return undefined;
+    const [dims, members] = line.kind === 'subtotal' ? [subtotalPrefixes[line.level], line.members] : [rows, undefined];
+    return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
+    </ReportPhoneFrame>
   );
 }
 
@@ -2687,6 +2710,8 @@ function DatasetMatrixTable({
   }, [state, rows, columnsAcross, dimensionLabels, dimensionRanks, orderedDimensionsKey, displayLocale]);
   // objectstack#39427 — an unlabelled member's header reads as its source field.
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...columnsAcross, ...values], React.useContext(ReportPackageContext));
+  // objectstack#44687 — on a phone the cross-tab keeps its names in place.
+  const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
 
   if (values.length === 0) return <EmptyMeasures dataset={dataset} />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -2781,7 +2806,7 @@ function DatasetMatrixTable({
     ],
   };
 
-  return (
+  const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border" data-testid="dataset-matrix">
       <PublishReportTableSnapshot snapshot={snapshot} />
       <table className="w-full text-xs">
@@ -2871,6 +2896,25 @@ function DatasetMatrixTable({
         </tbody>
       </table>
     </div>
+  );
+  if (!phone) return table;
+  const phoneDrill = (r: number, c: number) => {
+    const rh = pivot.rowHeaders[r];
+    const cc = cellCols[c];
+    const entry = rh && cc ? pivot.cells.get(pivotCellKey(rh.id, cc.col.id)) : undefined;
+    if (!canDrill || !entry || cellScope(cc.measure) === undefined) return undefined;
+    return () => drillCell(rh.key, cc.col.key, entry.index, cc.measure);
+  };
+  return (
+    <ReportPhoneFrame table={table}>
+      <ReportPhoneMatrix
+        snapshot={snapshot}
+        dimensions={rows.length}
+        totalRow={showTotalRow}
+        totalColumns={showTotalCol ? values.length : 0}
+        drillOf={phoneDrill}
+      />
+    </ReportPhoneFrame>
   );
 }
 
