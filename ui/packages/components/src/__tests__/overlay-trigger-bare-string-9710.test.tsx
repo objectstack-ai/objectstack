@@ -563,15 +563,14 @@ describe('an authored trigger hands its element to the primitive (objectstack#44
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
+  // A tap whose `touchstart` is cancelled sends no click, and a swipe scrolls nothing.
   it.each([
-    ['hover-card', 'touchstart', {}, false],
-    ['dropdown-menu', 'pointerdown', { button: 0 }, true],
-    ['dropdown-menu', 'keydown', { key: 'Enter' }, true],
-  ])('on the button of a `%s`, `%s` with %j is cancelled: %s', (type, eventName, init, takesEffect) => {
+    ['leaves', 'touchStart', 'hover-card', {}, false],
+    ['cancels', 'pointerDown', 'dropdown-menu', { button: 0 }, true],
+    ['cancels', 'keyDown', 'dropdown-menu', { key: 'Enter' }, true],
+  ] as const)('%s the `%s` on the button of a `%s`', (_verb, gesture, type, init, cancelled) => {
     render(<OpenBlock type={type} trigger={button} />);
-    const event = Object.assign(new Event(eventName, { bubbles: true, cancelable: true }), init);
-    act(() => void drawn('button').dispatchEvent(event));
-    expect(event.defaultPrevented).toBe(takesEffect);
+    expect(fireEvent[gesture](drawn('button'), init)).toBe(!cancelled);
   });
 
   it('follows a trigger whose renderer arrives late, and one that draws another element', async () => {
