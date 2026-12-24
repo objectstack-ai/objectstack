@@ -22,7 +22,8 @@ function recordingDriver() {
         async findOne() { return [...store.values()][0] ?? null; },
         async create(_o: string, data: Record<string, unknown>) { creates.push({ ...data }); const id = (data.id as string) ?? `rec_${++n}`; const row = { ...data, id }; store.set(id, row); return { ...row }; },
         async update(_o: string, id: string, data: Record<string, unknown>) { updates.push({ ...data }); const row = { ...(store.get(id) ?? { id }), ...data, id }; store.set(id, row); return { ...row }; },
-        async updateMany() { return 0; }, async delete() { return true; }, async deleteMany() { return 0; }, async count() { return store.size; },
+        async updateMany(_o: string, data: Record<string, unknown>) { updates.push({ ...data }); for (const [id, row] of store) store.set(id, { ...row, ...data }); return store.size; },
+        async delete() { return true; }, async deleteMany() { return 0; }, async count() { return store.size; },
         async bulkCreate(o: string, rows: Record<string, unknown>[]) { return Promise.all(rows.map((r) => driver.create(o, r))); },
         async bulkUpdate() { return []; }, async bulkDelete() {},
         async beginTransaction() { return { __trx: true, commit: async () => {}, rollback: async () => {} }; },
@@ -31,7 +32,7 @@ function recordingDriver() {
     return { driver, creates, updates, store };
 }
 
-const SHADOW = '__proto__';
+const RESERVED = '__proto__';
 
 describe('writePayloadOwnKeys — a row reduced to the keys that are its own', () => {
     it('leaves a plain row as the same reference', () => {
@@ -52,7 +53,7 @@ describe('writePayloadOwnKeys — a row reduced to the keys that are its own', (
 
     it('copies to own columns when the row would present a readable column that is not its own, dropping that value', () => {
         const row: Record<string, unknown> = { code: 'a' };
-        Object.setPrototypeOf(row, { owner_id: 'victim' });
+        Object.setPrototypeOf(row, { owner_id: 'x' });
         const out = writePayloadOwnKeys(row) as Record<string, unknown>;
         expect(out).not.toBe(row);
         expect(Object.getPrototypeOf(out)).toBe(Object.prototype);
@@ -63,24 +64,29 @@ describe('writePayloadOwnKeys — a row reduced to the keys that are its own', (
     it('keeps a column that is already the row\'s own, and shares nested values', () => {
         const nested = { deep: 1 };
         const row: Record<string, unknown> = {};
-        Object.defineProperty(row, SHADOW, { value: { owner_id: 'x' }, enumerable: true, writable: true, configurable: true });
+        Object.defineProperty(row, RESERVED, { value: { owner_id: 'x' }, enumerable: true, writable: true, configurable: true });
         Object.defineProperty(row, 'profile', { value: nested, enumerable: true, writable: true, configurable: true });
-        Object.setPrototypeOf(row, { owner_id: 'victim' });
+        Object.setPrototypeOf(row, { owner_id: 'x' });
         const out = writePayloadOwnKeys(row) as Record<string, unknown>;
-        expect(Object.keys(out).sort()).toEqual([SHADOW, 'profile'].sort());
+        expect(Object.keys(out).sort()).toEqual([RESERVED, 'profile'].sort());
         expect(out.profile).toBe(nested); // shallow: nested value is the same reference
     });
 
     it('writeDataOwnKeys maps a batch row by row', () => {
         const a: Record<string, unknown> = { code: 'a' };
-        Object.setPrototypeOf(a, { owner_id: 'victim' });
+        Object.setPrototypeOf(a, { owner_id: 'x' });
         const out = writeDataOwnKeys([a, { code: 'b' }]) as Record<string, unknown>[];
         expect(out[0].owner_id).toBeUndefined();
         expect(Object.keys(out[0])).toEqual(['code']);
     });
+
+    it('writeDataOwnKeys hands back the caller\'s own array when no row changed', () => {
+        const batch = [{ code: 'a' }, { code: 'b' }];
+        expect(writeDataOwnKeys(batch)).toBe(batch);
+    });
 });
 
-describe('the engine reads a written row by its own keys (red on an unprotected engine)', () => {
+describe('the engine reads a written row by its own columns', () => {
     async function engine() {
         const ql = new ObjectQL();
         const rec = recordingDriver();
@@ -98,18 +104,48 @@ describe('the engine reads a written row by its own keys (red on an unprotected 
     }
 
     // A row whose `owner_id` column is not one of its own columns.
-    const shadowed = (code: string) => { const r: Record<string, unknown> = { code }; Object.setPrototypeOf(r, { owner_id: 'victim' }); return r; };
+    const shadowed = (code: string) => { const r: Record<string, unknown> = { code }; Object.setPrototypeOf(r, { owner_id: 'x' }); return r; };
+    const SYS = { context: { isSystem: true } } as const;
+    const recordOwner = (ql: any, seen: unknown[]) => ql.registerMiddleware(async (opCtx: any, next: any) => {
+        for (const row of (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data])) seen.push(row?.owner_id);
+        await next();
+    }, { object: 'wpk_doc' });
 
-    it('the middleware reading the column, and the row the driver writes, read one image on insert', async () => {
+    it('insert: the middleware reading the column, and the row the driver writes, read one image', async () => {
         const { ql, creates } = await engine();
-        const seenByMiddleware: unknown[] = [];
-        ql.registerMiddleware(async (opCtx: any, next: any) => {
-            for (const row of (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data])) seenByMiddleware.push(row?.owner_id);
-            await next();
-        }, { object: 'wpk_doc' });
-        await ql.insert('wpk_doc', shadowed('a'), { context: { isSystem: true } });
-        expect(seenByMiddleware, 'the judge reads no column the write does not carry').toEqual([undefined]);
-        expect(creates).toHaveLength(1);
-        expect(creates[0].owner_id ?? null, 'the driver writes no owner the write did not carry').toBeNull();
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.insert('wpk_doc', shadowed('a'), SYS);
+        expect(seen, 'the judge reads no column the write does not carry').toEqual([undefined]);
+        expect((creates.at(-1) as any).owner_id ?? null, 'the driver writes no owner the write did not carry').toBeNull();
+    });
+
+    it('update by id: the middleware and the row the driver writes read one image', async () => {
+        const { ql, updates } = await engine();
+        await ql.insert('wpk_doc', { id: 'r1', code: 'a' }, SYS);
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.update('wpk_doc', shadowed('b'), { where: { id: 'r1' }, context: { isSystem: true } });
+        expect(seen).toEqual([undefined]);
+        expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
+    });
+
+    it('update with multi: the middleware and the row the driver writes read one image', async () => {
+        const { ql, updates } = await engine();
+        await ql.insert('wpk_doc', { id: 'r1', code: 'a' }, SYS);
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.update('wpk_doc', shadowed('b'), { multi: true, where: {}, context: { isSystem: true } });
+        expect(seen).toEqual([undefined]);
+        expect((updates.at(-1) as any).owner_id ?? null).toBeNull();
+    });
+
+    it('batch insert: every row the middleware and the driver read is one image', async () => {
+        const { ql, creates } = await engine();
+        const seen: unknown[] = [];
+        recordOwner(ql, seen);
+        await ql.insert('wpk_doc', [shadowed('a'), shadowed('b')], SYS);
+        expect(seen).toEqual([undefined, undefined]);
+        expect(creates.slice(-2).every((c) => ((c as any).owner_id ?? null) === null)).toBe(true);
     });
 });

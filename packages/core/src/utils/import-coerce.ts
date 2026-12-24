@@ -353,6 +353,16 @@ function coerceError(
  * request's `nullValues`. Exported for the named mapping's compound-part
  * assembly (#20149), which drops a blank part by this same rule.
  */
+export function isBlank(value: unknown, nullValues?: string[]): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === 'string') {
+    const s = value.trim();
+    if (s === '') return true;
+    if (nullValues && nullValues.some((nv) => nv === value || nv === s)) return true;
+  }
+  return false;
+}
+
 /**
  * Write `value` into `target` under `key` as an OWN enumerable property, so
  * that every cell an import names becomes one of the built row's own columns.
@@ -362,16 +372,6 @@ function coerceError(
  */
 export function defineOwnColumn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
-}
-
-export function isBlank(value: unknown, nullValues?: string[]): boolean {
-  if (value === null || value === undefined) return true;
-  if (typeof value === 'string') {
-    const s = value.trim();
-    if (s === '') return true;
-    if (nullValues && nullValues.some((nv) => nv === value || nv === s)) return true;
-  }
-  return false;
 }
 
 // ── boolean ────────────────────────────────────────────────────────

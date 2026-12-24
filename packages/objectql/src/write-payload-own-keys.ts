@@ -4,10 +4,9 @@
  * A write's row, reduced to the columns that are its own.
  *
  * A check judges the row that is written. A readable column of a row, and a
- * column the engine stores, can differ; when they do, a check could weigh a
- * value the write never keeps. This hands back a row whose every readable
- * column is one of its own, so the write chain and the stored record read one
- * image of the row.
+ * column the engine stores, can differ. This hands back a row whose every
+ * readable column is one of its own, so the write chain and the stored record
+ * read one image of the row.
  *
  * It is a no-op — the same reference, no allocation — for the rows every
  * ordinary write carries: a plain object, a null-prototype object, or a class
@@ -34,6 +33,16 @@ export function writePayloadOwnKeys<T>(row: T): T {
  * returned unchanged.
  */
 export function writeDataOwnKeys<T>(data: T): T {
-  if (Array.isArray(data)) return data.map((row) => writePayloadOwnKeys(row)) as unknown as T;
+  if (Array.isArray(data)) {
+    let changed = false;
+    const out = data.map((row) => {
+      const copy = writePayloadOwnKeys(row);
+      if (copy !== row) changed = true;
+      return copy;
+    });
+    // Hand back the caller's own array when no row changed, as the value
+    // normalisers do, so an ordinary batch is the same reference.
+    return (changed ? out : data) as T;
+  }
   return writePayloadOwnKeys(data);
 }
