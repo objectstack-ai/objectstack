@@ -35,6 +35,18 @@ before it left, so `--only <film>` still walks all of them and composes only tha
 sample data and the people; `capture-course.mjs` does the walk. The people and their passwords exist only in the throwaway
 database.
 
+The lessons after those go on from the database that lesson 4 left:
+
+```bash
+node docs/screenshots/product-demo/render-product-demo.mjs --film course-later --app ../blank --db lesson-4.sqlite --voice <recordings> --out /tmp/film
+```
+
+They are `build-permissions`, `build-history`, `build-api` and `build-as-code`, in `course-later.json` and
+`capture-course-later.mjs`. The run works on a copy of the file. In the last lesson the real Claude Code signs in to the
+app and adds a field: `claude-code.mjs` runs it in a home of its own, through the AI gateway, with the key in
+`AI_GATEWAY_API_KEY`. No key is ever on a screen: the API keys of the app are read from the server's answer, the terminal
+shows the name of a variable, and both keys are revoked at the end of their lesson.
+
 ## What the command does
 
 1. Boots the app on a new, throwaway database: a copy of the HotCRM checkout with its `demo-staff`
