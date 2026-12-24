@@ -20,12 +20,18 @@ Metadata-protocol: none
 
 - **csv and xlsx** head the column with both labels in the language of the request (`Account › Industry`) and write the value as the related field's own type is written: option labels, dates, yes / no words, and the option colour in xlsx. **json** carries it under its dotted name.
 - **A related record or field the caller may not read leaves the cell empty**, exactly as an empty value does (`null` in json).
-- **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written.
+- **Any other dotted name answers `400 INVALID_FIELD`**, as above, before any row is written, and names it in `error.details.column`. So does `<lookup>.id`, unless the related object declares an `id` field of its own.
 - **A related column needs the export permission of its own object.** A caller who may read the related object but not export it is refused the whole file, before the first byte, with the door's own `403 EXPORT_NOT_PERMITTED`; the answer names the object and the column (`object`, `column`). A caller who may not read the related object, or that field, is not refused: the cell is empty, as above. The lookup column itself, which writes the related record's name, needs nothing more than before.
 - **An object whose own API settings switch its export off gives no related column either.** With `enable.apiEnabled: false`, or `enable.apiMethods` that leave the export out, the file is refused with the answer a direct export of that object gives (`404 OBJECT_API_DISABLED`, `405 OBJECT_API_METHOD_NOT_ALLOWED`), and the answer names the column.
 
-The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. Columns of an object the user may read but not export are left out of the file, and a notice names them; so are the columns of an object whose export is switched off. When no column is left, no file is made and the list says why. An export that names no related column is unchanged.
+The export button of a list and of a grid sends the related columns the list shows; before, the file carried the lookup in their place. An export that names no related column is unchanged. These columns are left out of the file, and a notice names them:
+
+- columns of an object the user may read but not export, or whose export is switched off;
+- a column whose field the related object no longer declares, or whose field is a reference itself;
+- a dotted column that is no related one: its first half is not declared, holds several records or points at a user, or it crosses two relationships. Such a column was sent and came back empty, or was dropped without a word.
+
+When no column is left, no file is made and the list says why. A column whose related object the list has not read yet is sent, and a refusal of it is said in the reader's language.
 
 An export that fails after being run from the "Import / Export" menu of a list is now said on a toast: the menu has closed by then, so its message was not seen.
 
-`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door, and `columnsNotExportable`, the ones among them the user may read but not export, by why; `columnsLeftOutText` says that in the reader's words, and `relatedColumnRefused` reads it off the door's refusal.
+`@object-ui/core` exports `columnExportFields`, the columns a list hands the export door and the ones it leaves out, by why; `columnsLeftOutText`, which says that in the reader's words; `relatedColumnRefused`, which reads it off the door's refusal; `EXPORT_NOTICE_MS`, how long the notice stays; and the types `RelatedExportPermissions`, `RelatedFieldKnown` and `RelatedColumnsLeftOut`.
