@@ -1947,8 +1947,9 @@ platform administrator cancels the newer one's flow run
 (`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
 the request. Where nothing goes on with the newer one after its send-back or its
 resubmission, because its flow run failed there or a process stopped in it, the
-sweep closes it without that, an hour later. Where the process stopped inside a
-run that the flow called (`subflow`, `map`), the run that carries the approval
+sweep closes it without that, an hour later, or once a turn of its walk after
+that where more requests are marked than one sweep reads. Where the process
+stopped inside a run that the flow called (`subflow`, `map`), the run that carries the approval
 still stands and the sweep does not close the request: recall the request, or
 cancel that run, the one in its `root_run_id`. An operator's repair of a run
 that failed has that hour, and no limit where no older outcome waits.
