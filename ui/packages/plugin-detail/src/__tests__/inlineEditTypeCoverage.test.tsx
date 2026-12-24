@@ -47,7 +47,7 @@
  */
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { FieldType } from '@objectstack/spec/data';
 import { enumOptions } from '@object-ui/test-support';
 import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
@@ -437,8 +437,11 @@ describe('every inline editor takes its accessible name from the label beside it
   });
   const dataSource = { find: vi.fn(async () => ({ data: [], total: 0 })) };
 
+  /** Editors whose control is a button: its text (the picked record, "Upload") stays in the name. */
+  const BUTTONS = new Set(['lookup', 'master_detail', 'tree', 'user', 'image', 'avatar', 'file', 'video', 'audio']);
+
   /** The one surface the label names: a control that takes the focus, or a group of them. */
-  async function namedSurface(container: HTMLElement): Promise<HTMLElement> {
+  async function namedSurface(container: HTMLElement, type: string): Promise<HTMLElement> {
     const label = screen.getByText(LABEL);
     const found = await waitFor(() => {
       expect(label.id).not.toBe('');
@@ -449,13 +452,18 @@ describe('every inline editor takes its accessible name from the label beside it
     const focusable = found.matches('input, textarea, button, [tabindex], [contenteditable="true"]');
     expect(focusable || found.getAttribute('role') === 'group' || found.getAttribute('role') === 'radiogroup',
       `a name on a <${found.tagName.toLowerCase()} role="${found.getAttribute('role')}"> names nothing`).toBe(true);
-    expect(found).toHaveAccessibleName(LABEL);
+    expect(found).toHaveAccessibleName(BUTTONS.has(type) ? expect.stringMatching(new RegExp(`^${LABEL} \\S`)) : LABEL);
     return found;
   }
 
   function EnterEdit() {
     const inline = useInlineEdit();
-    return <button type="button" onClick={() => inline!.enter('my field')}>enter-edit</button>;
+    return (
+      <>
+        <button type="button" onClick={() => inline!.enter('my field')}>enter-edit</button>
+        <button type="button" onClick={() => inline!.setFieldErrors({ 'my field': REFUSAL })}>refuse</button>
+      </>
+    );
   }
 
   it.each(DRAWN)('`%s` in a section', async (type) => {
@@ -468,7 +476,7 @@ describe('every inline editor takes its accessible name from the label beside it
         isEditing
       />,
     );
-    await namedSurface(container);
+    await namedSurface(container, type);
   });
 
   it.each(DRAWN)('`%s` in the highlight strip', async (type) => {
@@ -484,27 +492,36 @@ describe('every inline editor takes its accessible name from the label beside it
       </InlineEditProvider>,
     );
     fireEvent.click(screen.getByText('enter-edit'));
-    await namedSurface(container);
+    await namedSurface(container, type);
   });
 
   it.each(['text', 'number', 'select', 'textarea', 'lookup'])('`%s`: a required field and a refused value say so', async (type) => {
-    const view = (refused: boolean) => (
-      <DetailSection
-        section={{ fields: [entry(type)] } as unknown as DetailViewSection}
-        data={{ 'my field': valueFor(type) }}
-        objectSchema={schemaOf(type, refused)}
-        dataSource={dataSource}
-        isEditing
-        serverFieldErrors={refused ? { 'my field': REFUSAL } : undefined}
-      />
+    const row = (required: boolean) => (
+      <InlineEditProvider canEdit>
+        <DetailSection
+          section={{ fields: [entry(type)] } as unknown as DetailViewSection}
+          data={{ 'my field': valueFor(type) }}
+          objectSchema={schemaOf(type, required)}
+          dataSource={dataSource}
+          isEditing
+        />
+        <EnterEdit />
+      </InlineEditProvider>
     );
-    const { container, rerender } = render(view(false));
-    const plain = await namedSurface(container);
-    expect(plain).not.toHaveAttribute('aria-required');
-    rerender(view(true));
-    const refused = await namedSurface(container);
+    const { container, rerender } = render(row(false));
+    expect(await namedSurface(container, type)).not.toHaveAttribute('aria-required');
+    rerender(row(true));
+    fireEvent.click(screen.getByText('refuse'));
+    const refused = await namedSurface(container, type);
     expect(refused).toHaveAttribute('aria-required', 'true');
     expect(refused).toHaveAccessibleDescription(REFUSAL);
+  });
+
+  it('the boxes of a coordinate pair keep their own names inside the named group', () => {
+    render(<DetailSection section={{ fields: [entry('location')] } as unknown as DetailViewSection} data={{ 'my field': valueFor('location') }} objectSchema={schemaOf('location')} isEditing />);
+    const group = screen.getByRole('group', { name: LABEL });
+    expect(within(group).getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual(['latitude', 'longitude']);
+    for (const box of within(group).getAllByRole('textbox')) expect(box).not.toHaveAttribute('aria-labelledby');
   });
 
   it('two sections that draw the same field give each input its own label', () => {

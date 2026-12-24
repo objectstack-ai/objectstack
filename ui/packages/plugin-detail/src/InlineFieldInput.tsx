@@ -362,6 +362,12 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     'aria-describedby': describedBy,
     'aria-required': required || undefined,
   };
+  // A button's own text says what it holds or does ("Contoso", "Upload"), so it
+  // is named by the label AND itself: the label alone would drop that text.
+  // A checkbox takes the id too: with one it leaves out its hidden label, which
+  // would be read a second time.
+  const controlId = labelledBy ? `${labelledBy}-control` : undefined;
+  const buttonAria = controlId ? { ...aria, id: controlId, 'aria-labelledby': `${labelledBy} ${controlId}` } : aria;
   const editType = field.type;
   // Per-field widget override (ADR-0056 P1) — honor a `widget` hint before the
   // type switch so a structured editor replaces the raw type in inline edit too,
@@ -444,6 +450,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
           onChange={(v) => onChange(v)}
           error={error}
           {...aria}
+          id={controlId}
         />
       </div>
     );
@@ -454,16 +461,16 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   // preview, replace, add and remove files (objectui image inline-edit showing a
   // bare URL string).
   if (editType === 'image') {
-    return <ImageField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...aria} />;
+    return <ImageField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} />;
   }
   if (editType === 'avatar') {
-    return <AvatarField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...aria} />;
+    return <AvatarField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} />;
   }
   if (editType === 'signature') {
     return <SignatureField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...aria} />;
   }
   if (editType === 'file' || editType === 'video' || editType === 'audio') {
-    const fileInput = <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...aria} compact={compact} />;
+    const fileInput = <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} {...buttonAria} compact={compact} />;
     // The compact face is one upload button, shorter than the inputs beside
     // it: drawn in the row line like the boolean above (objectstack#43162).
     // The full dropzone is taller than the line and keeps its own layout.
@@ -528,7 +535,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         onChange={(v: any) => onChange(v)}
         dataSource={dataSource}
         error={error}
-        {...aria}
+        {...buttonAria}
         dependentValues={dependentValues}
       />
     );
@@ -571,7 +578,13 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     return <AddressField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
   }
   if (editType === 'location') {
-    return <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
+    // Two boxes, each with a name of its own ("Latitude", "Longitude"), so the
+    // label names the pair, as `AddressField` and `GeolocationField` do it.
+    return (
+      <div role="group" aria-labelledby={labelledBy}>
+        <LocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} aria-labelledby={undefined} />
+      </div>
+    );
   }
   if (editType === 'geolocation') {
     return <GeolocationField field={field as any} value={value} onChange={(v: any) => onChange(v)} autoFocus={autoFocus} error={error} {...aria} />;
@@ -628,6 +641,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
         autoFocus={autoFocus}
         error={error}
         {...aria}
+        id={controlId}
         dependentValues={dependentValues}
       />
     );
