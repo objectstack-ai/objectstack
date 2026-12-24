@@ -1616,12 +1616,12 @@ through `defaultValue` is read too; to carry a record the person may not see,
 keep it in a flow variable instead of a field. The system principal is not read.
 
 While the store that holds the paused run cannot be read, no answer is taken and
-the run stays parked. A person is refused by the membership check above, which
-reads the same store first: `403` `PERMISSION_DENIED` from the resume route, and
-the `404` of a run that cannot be resumed from `resume_run`. The system and a
-platform administrator, whom that check does not judge, get `503`
-`STORE_UNAVAILABLE`, and so does a person whose check was answered before the
-store failed.
+the run stays parked. The resume route refuses a person at the membership check
+above, which reads the same store first: `403` `PERMISSION_DENIED`. The system
+and a platform administrator, whom that check does not judge, get `503`
+`STORE_UNAVAILABLE`. `resume_run` answers the `404` of a run that cannot be
+resumed whenever it cannot tell that the caller may continue the run. At both, a
+store that fails only after the caller was admitted is that `503`.
 
 An object form saves its record **before** the run resumes. When the person who
 fills it in cannot read the record it just saved (it is routed to another owner
