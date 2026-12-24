@@ -314,10 +314,11 @@
             ["@打开申请+0.5", "inbox.open"],
             ["@看清", [900, 420]],
             ["@点通过+0.2", "request.approve"],
-            ["@点通过+1.0", "requestConfirm.confirm"],
+            ["@点通过+0.65", "request.approve"],
+            ["@点通过+1.3", "requestConfirm.confirm"],
             [1, "requestConfirm.confirm"]
           ],
-          "clicks": ["@看清-0.3", "@点通过+0.3", "@点通过+1.2"],
+          "clicks": ["@看清-0.3", "@点通过+0.3", "@点通过+1.45"],
           "tail": 1.6
         },
         {
