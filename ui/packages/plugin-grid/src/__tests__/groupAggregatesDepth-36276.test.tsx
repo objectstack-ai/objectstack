@@ -183,7 +183,7 @@ function chipsOf(key: string): string[] | undefined {
   );
 }
 
-const sumChips = (chips: string[] | undefined) => (chips ?? []).filter((chip) => chip.startsWith('sum'));
+const sumChips = (chips: string[] | undefined) => (chips ?? []).filter((chip) => chip.startsWith('Sum'));
 
 describe('server grouping on two levels: each depth asks only what its own groupBy admits (objectstack#36276)', () => {
   it.each(CASES)('$name: depth 1 sends no such sum, no refused request is sent, and the deeper depth keeps it', async (c) => {
@@ -211,7 +211,7 @@ describe('server grouping on two levels: each depth asks only what its own group
     // The headers drawn: the region bands carry the count and no sum, the
     // unit bands carry their one-unit sum.
     expect(sumChips(chipsOf('0:North'))).toEqual([]);
-    expect(chipsOf('0:North')).toContain('count_distinct: 3');
+    expect(chipsOf('0:North')).toContain('Unique: 3');
     expect(sumChips(chipsOf(`0:North__1:${c.inner[0]}`))).toHaveLength(1);
     expect(sumChips(chipsOf(`0:North__1:${c.inner[0]}`))[0]).toContain(String(c.northInner[c.inner[0] as keyof typeof c.northInner]));
     expect(sumChips(chipsOf(`0:North__1:${c.inner[1]}`))[0]).toContain(String(c.northInner[c.inner[1] as keyof typeof c.northInner]));
@@ -239,7 +239,7 @@ describe('rows handed in whole, bucketed in the browser: the same per-depth rule
 
     await waitFor(() => expect(sumChips(chipsOf(`0:North__1:${c.inner[0]}`))).toHaveLength(1));
     expect(sumChips(chipsOf('0:North'))).toEqual([]);
-    expect(chipsOf('0:North')).toContain('count_distinct: 3');
+    expect(chipsOf('0:North')).toContain('Unique: 3');
     expect(sumChips(chipsOf(`0:North__1:${c.inner[0]}`))[0]).toContain(String(c.northInner[c.inner[0] as keyof typeof c.northInner]));
   });
 });

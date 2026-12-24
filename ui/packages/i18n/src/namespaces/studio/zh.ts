@@ -1517,6 +1517,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.recipients.fieldOnEmailNode': '本节点会发邮件：该字段中的地址必须属于某个用户，否则运行失败。要直接给该地址发邮件，请改用「邮箱字段」类型。',
   // objectui#11788 — 新建/更新记录节点的字段值键,从目标对象中选取。
   'engine.inspector.fieldMap.chooseObject': '请先在上方选择对象，才能列出它的字段。',
+  'engine.inspector.fieldMap.field': '字段',
+  'engine.inspector.fieldMap.missingField': '这个值没有选择字段，不会保存。请选择字段，或删除这个条目。',
+  'engine.inspector.fieldMap.duplicateField': '上面的条目已经用了这个字段，这个条目不会保存。请换一个字段，或删除这个条目。',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
   'engine.inspector.objectPicker.groupPackage': '本软件包',
   'engine.inspector.objectPicker.groupOther': '其他对象',
@@ -3597,6 +3600,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.reportPreview.empty': '绑定一个数据集以预览此报表',
   'engine.reportPreview.emptyHint': '自 9.0 单一形态切换起，报表按维度（rows）分组呈现其数据集的度量（values）。在右侧面板中选择一个数据集即可开始设计。',
   'engine.pagePreview.interfaceFailed': '界面页面引用了一个不可用的来源对象/视图。',
+  'engine.pagePreview.noSource': '还没有数据来源',
+  'engine.pagePreview.noSourceHint': '在页面属性的「数据来源」中选择一个对象，这里就会显示它的记录列表。',
   'engine.pagePreview.schemaFailed': '页面 schema 不完整，或引用了尚未注册的组件。',
   'engine.pagePreview.previewRecord': '预览记录',
   'engine.pagePreview.sampleOne': '{count} 条示例',
@@ -3740,7 +3745,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.held.pairActionRename': '操作 {name} 需保留创建时的名称',
   'engine.studio.held.line': '尚未保存：{clause}。更改已保留在此处，补全后会自动保存。',
   'engine.studio.held.publish': '未发布：{clause}，该更改尚未保存。请先补全，再发布。',
-  'engine.studio.held.inputHint': '必填。填写后才会保存更改。',
+  'engine.studio.held.inputHint': '必填。填写前不能保存。',
   'engine.studio.unpublishedDraft': '未发布草稿',
   'engine.studio.itemDraftPending': '草稿 · {count} 项未发布',
   'engine.studio.itemDraftPendingTitle': '此项有未发布的草稿。本包共有 {count} 项未发布的更改，发布时一起生效。',
