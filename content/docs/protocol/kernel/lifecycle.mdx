@@ -20,9 +20,8 @@ command, so no `objectstack upgrade …` line on this page is runnable.
 ./x.osplugin` verifies a local artifact's signature against the environment's
 trusted keys and its per-file integrity, then unpacks it, and the next
 `os serve` re-verifies it and loads it — `runtime: 'node'` only, in process;
-`sandbox` and `worker` are refused at boot until
-[ADR-0025](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0025-plugin-package-distribution.md)
-M3. `os plugin disable`, `enable` and `uninstall` act at the next boot; there
+`sandbox` and `worker` are refused at boot for now.
+`os plugin disable`, `enable` and `uninstall` act at the next boot; there
 is no `os plugin test`. See [Plugin Installation](#plugin-installation) for
 what an author does today.
 </Callout>
@@ -127,7 +126,7 @@ await kernel.bootstrap();
 both init and start order from the plugin dependency graph (topological sort;
 insertion order is kept only between plugins with no edges), and Phase 1
 (every `init()`) completes before Phase 2 (any `start()`) begins. A plugin
-that needs something another plugin sets up declares it (ADR-0116):
+that needs something another plugin sets up declares it:
 
 | Declaration | Semantics |
 | :--- | :--- |
@@ -198,9 +197,8 @@ class AppPlugin implements Plugin {
 ## Plugin Installation
 
 <Callout type="warn">
-**Partly implemented.** Installing a code plugin is a design that
-[ADR-0025](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0025-plugin-package-distribution.md)
-records and the platform ships only in part: `os plugin install ./x.osplugin`
+**Partly implemented.** Installing a code plugin is a design
+the platform ships only in part: `os plugin install ./x.osplugin`
 verifies a local artifact (its signature against the environment's trusted
 keys, its files against the manifest's `integrity` map), unpacks it and
 records the installation, writing nothing until every check passes. At the
@@ -218,7 +216,7 @@ The design is that installing a plugin is a **multi-step transaction**: if any s
 ### Installation Flow (design)
 
 ```typescript
-// Design sketch (ADR-0025). No `os` command runs this flow today.
+// Design sketch. No `os` command runs this flow today.
 
 async function installPlugin(packageName: string, version: string) {
   const transaction = await db.beginTransaction();
@@ -372,8 +370,8 @@ the place apps register action handlers — see the worked examples in
 Earlier revisions of this page documented an `onInstall` / `onEnable` /
 `onDisable` / `onUninstall` / `onUpgrade` hook family on plugins. **The kernel
 never called any of them** — code written against them silently never ran —
-and the family was retired from the protocol (#4212, ADR-0049
-enforce-or-remove). Install/uninstall/upgrade are package-registry state
+and the family was retired from the protocol.
+Install/uninstall/upgrade are package-registry state
 transitions (this page, above), not code hooks; boot-time code goes in
 `init`/`start`.
 </Callout>
@@ -580,7 +578,7 @@ version** into it (via the Cloud control plane / Marketplace, or
 equivalent of "switch back to yesterday's build"; it does not run DDL or undo
 schema migrations.
 
-> The legacy revision-activate `os rollback` CLI was removed (#2237); environment
+> The legacy revision-activate `os rollback` CLI was removed; environment
 > version management now goes through package install.
 
 For schema rollback, run the `down()` of your generated migration through
@@ -632,7 +630,7 @@ GET /ready
         (the status code never depends on it)
 ```
 
-The two probes answer deliberately different questions (#3756). `/health`
+The two probes answer deliberately different questions. `/health`
 checks nothing but the process, because a failing *liveness* probe makes the
 orchestrator restart the pod — which cannot fix an unreachable database, but
 would put every replica into a restart storm for the length of the outage.
@@ -700,7 +698,7 @@ field.
 `status` is the fixed string `"ok"`: the probe reports that the process is
 executing code and has nothing else to report. `version` is the serving
 artifact's version — the `OS_RUNTIME_VERSION` stamp when a deployment injects
-one, otherwise the resolved `@objectstack/runtime` version (#10993) — never a
+one, otherwise the resolved `@objectstack/runtime` version — never a
 hardcoded literal. `uptime` is process uptime in seconds, and is omitted
 entirely outside Node-like runtimes, where there is no `process` to read it
 from. There is no `checks` key: per-subsystem results belong to the internal
@@ -798,7 +796,7 @@ logged as `Plugin restarted`, marked `recovering`, and kept under periodic
 checks it went on passing from the grave: the default check when no
 `checkMethod` resolves is `plugin-loaded`, which a destroyed object satisfies
 forever. So the terminal report on a torn-down plugin was `healthy`. The three
-keys were removed in `@objectstack/spec` 17.3.0 under ADR-0049 enforce-or-remove;
+keys were removed in `@objectstack/spec` 17.3.0;
 `PluginHealthMonitor.registerPlugin` refuses a config that still carries one.
 
 At the default `successThreshold: 1` none of this is observable: the first
@@ -971,7 +969,7 @@ Plugin authors must document breaking changes in CHANGELOG.md.
 
 ObjectStack lifecycle management provides:
 - **Deterministic Boot:** 7-phase boot sequence with clear error handling
-- **Atomic Installations (design):** ADR-0025 calls for transactional, all-or-nothing plugin installs; `os plugin install` verifies a local artifact in full before it writes anything, and `os serve` re-verifies it before loading it
+- **Atomic Installations (design):** the design calls for transactional, all-or-nothing plugin installs; `os plugin install` verifies a local artifact in full before it writes anything, and `os serve` re-verifies it before loading it
 - **Zero-Downtime Upgrades:** Blue-green and rolling strategies for production
 - **Automatic Rollback:** Failed upgrades auto-revert to previous version
 - **Health Monitoring:** Built-in health checks validate system state

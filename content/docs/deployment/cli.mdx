@@ -1023,6 +1023,10 @@ skipped, so it is never a silent `0 collected`. Three cases lead there:
   `docs/`, such as `src/core/docs/` beside `src/packages/core/docs/` — ⛔
   neither is read and nothing is merged, and each warning names the others.
 
+When a `handler` from `logic/` was bundled, the build also writes
+`dist/body-maps/`, the source maps of those functions. The artifact does not
+need them: they are for [`os locate`](#os-locate).
+
 The resulting `dist/objectstack.json` is a **portable, self-describing deployment unit** —
 you can hand it to `os start` (locally or on a server), publish it to a CDN, or fetch it
 over HTTP from another runtime. See [`os start`](#os-start) and
@@ -3242,6 +3246,32 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os verify` | The author-time rules `validate` runs, then boot the app in-process and verify it through the real HTTP stack |
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+
+#### `os locate`
+
+A production log names a failed hook, action or job by the line of its built
+text. For a `handler` from `logic/`, `os build` keeps a source map beside the
+artifact, in `dist/body-maps/`, and `os locate` reads the two:
+
+```bash
+os locate server.log                      # A log file
+kubectl logs my-app | os locate           # Or standard input
+os locate server.log -a releases/1.4.0/objectstack.json
+```
+
+```text
+hook 'order_guard' line 12, column 9 (called from line 30, column 3)
+  src/logic/price.ts:12:9
+  called from src/logic/stock.ts:30:3
+```
+
+- `-a, --artifact <path>` — The artifact the server ran (default: `dist/objectstack.json`)
+
+Each build replaces the maps of the one before, so keep the folder with the
+release, or build that release again. The command exits 1 when the log names no
+failed body, or names one the folder has no map for. How a log line reads is in
+[Finding the line that failed](/docs/automation/hook-bodies#finding-the-line-that-failed).
 
 #### `os lint`
 
@@ -3383,13 +3413,16 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    before anything runs against it: every record the seed drops, every
    reference field it drops from a written record and every marketplace install
    that comes up empty fails the run, and the seed line names the count (the
-   run's `[Seeder]` warnings name each record and why it was refused). A seed
+   run's `[Seeder]` warnings name each record and why it was refused). The
+   accounts the stack's `demoStaff` declares exist before the seed runs, as
+   under `os dev`, so a seed record can name one of these people. A seed
    still writing when the wait ends, or one that reports no outcome, fails the
    run too; a multi-tenant boot, which replays the seed per organization
    instead, is reported as not judged. Then, for each object, a record derived
    from its fields is created, read
    back and compared (CRUD round-trip fidelity), and a create, read or
-   fidelity failure fails the run. The boot connects the datasources the app
+   fidelity failure fails the run. What the app itself declares is not a
+   failure: see **What the app declares** below. The boot connects the datasources the app
    declares, as `os dev` does, but no stage below writes to an object on an
    external datasource, even one whose write gate is open
    (`external.allowWrites` on the datasource and `external.writable` on the
@@ -3590,6 +3623,21 @@ The config is the one `--app` names, or the auto-detected one — see
 |---|---|
 | `0` | Both stages passed: no gating author-time finding, and no runtime failure |
 | `1` | The author-time stage refused the stack (the runtime stage did not run), the runtime stage found failures, or the command could not run at all (no config found, a config that does not load, a boot failure) |
+
+**What the app declares.** A sample record that is refused or changed because
+the app says so is not a failure. The object's row names the reason:
+
+| The app declares | What `os verify` reports |
+|---|---|
+| `managedBy: 'engine-owned'`, `'append-only'` or another bucket whose create the server refuses; `enable.apiEnabled: false`; `enable.apiMethods` without `create` | `skipped`, with that declaration as the reason. The create is still sent: if it is admitted, or refused with any other answer, the run fails |
+| `requiredPermissions` on a field, and the signed-in administrator holds none of them | The field is not written and the row says so. When the field is required, the object is `skipped` |
+| `refusals` on a `beforeInsert` or `afterInsert` hook, and the create is refused with one of them | `needs-fixture`, naming the hook and the code |
+| A `beforeInsert` hook that changes a value before it is stored | `verified`, naming the value written and the value stored. If the store holds a value other than the one the hooks left, the run fails |
+
+A refusal the app does not declare fails the run, whatever its status code. So
+does a refusal declared under one of the platform's own error codes, because
+the answer cannot be told from the platform's: declare it under a code of your
+own.
 
 **`--json`.** stdout carries exactly one JSON document and nothing else, so
 `os verify --json > report.json` leaves a file `JSON.parse` reads whole. Every

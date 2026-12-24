@@ -39,6 +39,23 @@
  *   name;
  * - control: a one-step approval serves its `submit` row and its decision,
  *   as before.
+ *
+ * ## The record's activity stream
+ *
+ * The same approvals write the record's activity stream (`sys_activity`,
+ * `approval-activity-feed.ts`), one entry per decision-log row, so the stream
+ * read "Submitted for approval" once per step as well. The second half of the
+ * suite pins it on the same runs, with the feed's producer and its read gate
+ * bound on the same engine:
+ *
+ * - one submission writes ONE submitted entry, whatever the steps and rounds;
+ *   a submission again after a reject or a recall writes its own;
+ * - the entries stored before that rule are left out of a read that names the
+ *   record, from its rows and its count alike, and stay stored;
+ * - a rule that cannot be read costs no entry.
+ *
+ * `sys_activity`'s definition is plugin-audit's, which this package does not
+ * depend on: the suite declares the columns the stream reads.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -47,7 +64,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
-import { ApprovalService } from './approval-service.js';
+import { ApprovalService, requestVisibilitySourceOf } from './approval-service.js';
+import { bindApprovalActivityFeed, bindApprovalActivityReadGate } from './approval-activity-feed.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -80,6 +98,20 @@ const quote = {
   fields: {
     id: { name: 'id', label: 'Id', type: 'text' as const, primaryKey: true },
     title: { name: 'title', label: 'Title', type: 'text' as const },
+  },
+};
+
+/** `sys_activity`, the stand-in (see the header): the columns the stream reads. */
+const sysActivity = {
+  name: 'sys_activity',
+  label: 'Activity Feed',
+  fields: {
+    id: { name: 'id', label: 'Id', type: 'text' as const, primaryKey: true },
+    timestamp: { name: 'timestamp', label: 'Timestamp', type: 'datetime' as const },
+    ...Object.fromEntries([
+      'type', 'summary', 'actor_id', 'actor_name', 'object_name', 'record_id', 'source_object', 'source_id',
+    ].map((name) => [name, { name, label: name, type: 'text' as const }])),
+    metadata: { name: 'metadata', label: 'Metadata', type: 'textarea' as const },
   },
 };
 
@@ -162,6 +194,9 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
   let automation: AutomationEngine;
   let svc: ApprovalService;
   let now = Date.parse('2026-12-24T09:00:00.000Z');
+  /** What the activity stream's producer and gate logged. */
+  const warned: string[] = [];
+  const warnings = { warn: (message: string) => { warned.push(message); }, error: (message: string) => { warned.push(message); } };
 
   const newQuote = async (key: string) => {
     const record = { id: `Q_${key}`, title: key, organization_id: ORG };
@@ -230,7 +265,7 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
       client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
     }), true);
     await engine.init();
-    for (const def of [sysUser, quote, ...(await packageObjects())]) {
+    for (const def of [sysUser, sysActivity, quote, ...(await packageObjects())]) {
       engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     }
     await engine.syncSchemas();
@@ -244,6 +279,8 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
       logger: silent,
     });
     svc.attachAutomation(automation as any);
+    bindApprovalActivityReadGate(engine as any, requestVisibilitySourceOf(svc), warnings);
+    bindApprovalActivityFeed(engine as any, warnings);
     registerApprovalNode(automation as any, svc, silent);
     automation.registerFlow('quote_four_steps', FOUR_STEPS as any);
     automation.registerFlow('quote_one_step', ONE_STEP as any);
@@ -359,5 +396,132 @@ describe('one press of Submit reads as one "Submitted" row on the record\'s appr
       ['submit', REP, 'regional_review'],
       ['approve', 'u_a1', 'regional_review'],
     ]);
+  });
+
+  const entries = async (where: Record<string, unknown>, context: any): Promise<Array<[string, string | null]>> => {
+    const rows: any[] = await engine.find('sys_activity', {
+      where, orderBy: [{ field: 'timestamp', order: 'asc' }], context,
+    } satisfies EngineQueryOptions);
+    return rows.map((r) => [r.summary, r.actor_id ?? null]);
+  };
+  /** The record's activity stream as its page reads it (the record named), oldest first: each line and who acted. */
+  const activity = async (recordId: string, context: any) => entries({ object_name: 'demo_quote', record_id: recordId }, context);
+  /** The entries STORED about the record: a system read that does not name its object, which the gate leaves whole. */
+  const storedActivity = async (recordId: string) => entries({ record_id: recordId }, SYSTEM);
+  const SUBMITTED = 'Submitted for approval';
+  const asRep = () => ({ ...asUser(REP), organizationId: ORG });
+
+  it('activity stream: four chained steps, submitted once, write one submitted entry and four approvals', async () => {
+    const record = await approveThroughFourSteps('stream_four');
+    const expected = [
+      [SUBMITTED, REP],
+      ['Approved · regional_review', 'u_a1'],
+      ['Approved · sales_review', 'u_a2'],
+      ['Approved · adviser_review', 'u_a3'],
+      ['Approved · general_manager_review', 'u_a4'],
+    ];
+    expect(await storedActivity(record.id)).toEqual(expected);
+    expect(await activity(record.id, asRep())).toEqual(expected);
+    // The decision log keeps every row it wrote.
+    expect(await storedSubmits(record.id)).toBe(4);
+  });
+
+  it.each(['reject', 'recall'] as const)('activity stream: a submission again after a %s keeps its own entry', async (ending) => {
+    const record = await newQuote(`stream_${ending}`);
+    const first = await submit('quote_four_steps', record);
+    await decide(first, 'approve', 'u_a1');
+    const second = await pendingOn(record.id);
+    if (ending === 'reject') await decide(second, 'reject', 'u_a2');
+    else await svc.recall(second.id, { actorId: REP }, asUser(REP));
+    const again = await submit('quote_four_steps', record);
+    await decide(again, 'approve', 'u_a1');
+
+    const expected = [
+      [SUBMITTED, REP],
+      ['Approved · regional_review', 'u_a1'],
+      ending === 'reject' ? ['Rejected · sales_review', 'u_a2'] : ['Recalled the approval request', REP],
+      [SUBMITTED, REP],
+      ['Approved · regional_review', 'u_a1'],
+    ];
+    expect(await storedActivity(record.id)).toEqual(expected);
+    expect(await activity(record.id, asRep())).toEqual(expected);
+  });
+
+  it('activity stream: a resubmit in one run writes its own entry, and the round it opens adds no submitted one', async () => {
+    const record = await newQuote('stream_revised');
+    const first = await submit('quote_revisable', record);
+    await svc.sendBack(first.id, { actorId: 'u_a1', comment: 'Attach the quote.' }, asUser('u_a1'));
+    await svc.resubmit(first.id, { actorId: REP }, asUser(REP));
+    expect(await storedActivity(record.id)).toEqual([
+      [SUBMITTED, REP],
+      ['Sent back for revision · regional_review', 'u_a1'],
+      ['Resubmitted for approval', REP],
+    ]);
+  });
+
+  /** An approval through four steps, its activity as written before the rule: a submitted entry per step. */
+  const storedBefore = async (key: string) => {
+    const record = await approveThroughFourSteps(key);
+    const [, ...later] = await requestsOf(record.id);
+    for (const [i, r] of later.entries()) {
+      await engine.insert('sys_activity', {
+        id: `act_${key}_${i}`, type: 'system', summary: SUBMITTED, actor_id: REP, timestamp: r.created_at,
+        object_name: 'demo_quote', record_id: record.id, source_object: 'sys_approval_request', source_id: r.id,
+        metadata: JSON.stringify({ kind: 'approval', action: 'submit', step_label: r.flow_node_id }),
+      }, { context: SYSTEM } as any);
+    }
+    // An entry of the CRUD mirror's, and a domain entry of an app's, neither of them an approval's.
+    await engine.insert('sys_activity', {
+      id: `act_${key}_created`, type: 'created', summary: SUBMITTED, timestamp: '2026-12-24T08:00:00.000Z',
+      object_name: 'demo_quote', record_id: record.id,
+    }, { context: SYSTEM } as any);
+    await engine.insert('sys_activity', {
+      id: `act_${key}_app`, type: 'note', summary: SUBMITTED, timestamp: '2026-12-24T08:00:01.000Z',
+      object_name: 'demo_quote', record_id: record.id, source_object: 'demo_quote', source_id: later[0].id,
+    }, { context: SYSTEM } as any);
+    return record;
+  };
+
+  it('activity stream: the entries stored before are left out of a read naming the record, its rows and its count', async () => {
+    const record = await storedBefore('stream_stored');
+    const where = { object_name: 'demo_quote', record_id: record.id };
+    const served = [
+      [SUBMITTED, null], [SUBMITTED, null],
+      [SUBMITTED, REP],
+      ['Approved · regional_review', 'u_a1'],
+      ['Approved · sales_review', 'u_a2'],
+      ['Approved · adviser_review', 'u_a3'],
+      ['Approved · general_manager_review', 'u_a4'],
+    ];
+    const administrator = { ...asUser('u_admin'), permissions: ['admin_full_access'] };
+    for (const reader of [asRep(), administrator, SYSTEM]) {
+      expect(await activity(record.id, reader)).toEqual(served);
+      expect(await engine.count('sys_activity', { where, context: reader })).toBe(served.length);
+    }
+    // The second step's approver is served no submission, as on the approvals tab of the step.
+    expect((await activity(record.id, { ...asUser('u_a2'), organizationId: ORG })).filter(([line, who]) => line === SUBMITTED && who))
+      .toEqual([]);
+    // They stay stored.
+    expect(await storedActivity(record.id)).toHaveLength(served.length + 3);
+  });
+
+  it('activity stream: a rule that cannot be read costs no entry, written or served', async () => {
+    const record = await storedBefore('stream_unread');
+    const find = engine.find.bind(engine);
+    // The rule's own reads are the ones that ask for `root_run_id` by name.
+    (engine as any).find = async (object: string, query: any) => {
+      if (object === 'sys_approval_request' && query?.fields?.includes('root_run_id')) throw new Error('store is away');
+      return find(object as any, query);
+    };
+    warned.length = 0;
+    try {
+      expect((await activity(record.id, asRep())).filter(([, who]) => who === REP)).toHaveLength(4);
+      const other = await newQuote('stream_unread_write');
+      await decide(await submit('quote_four_steps', other), 'approve', 'u_a1');
+      expect((await storedActivity(other.id)).filter(([line]) => line === SUBMITTED)).toHaveLength(2);
+    } finally {
+      (engine as any).find = find;
+    }
+    expect(warned.filter((m) => m.includes('later step')).length).toBeGreaterThanOrEqual(2);
   });
 });

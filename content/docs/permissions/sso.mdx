@@ -110,12 +110,12 @@ APPLE_CLIENT_SECRET=your-apple-private-key-jwt
 
 Admin-managed **OIDC SSO ships in the open framework**: `@objectstack/plugin-auth`
 registers external IdPs through `@better-auth/sso`, and admins add them **without
-code** from **Setup → SSO Providers** (see the ADR-0069 note below). The
+code** from **Setup → SSO Providers** (see the note below). The
 `oidcProviders` config shown here is the in-process path for framework or product
 packages that prefer wiring providers in code, or contributing them through
 `auth:configure`.
 
-> **Admin-managed external IdP (ADR-0069).** Recent releases add a
+> **Admin-managed external IdP.** Recent releases add a
 > per-environment external-IdP path built on `@better-auth/sso` and surface an
 > `sso` flag in the public `/auth/config` (`features.sso`) so a client can show
 > an enterprise-login button when SSO is configured. Admins register providers
@@ -128,7 +128,7 @@ packages that prefer wiring providers in code, or contributing them through
 `POST /api/v1/auth/admin/sso/register`, the OIDC counterpart of the SAML bridge
 [below](#enterprise-sso-saml-20). It takes the flat form fields of the
 [OIDC provider fields](#oidc-provider-fields) table, reshapes them for
-`@better-auth/sso`, and is gated on a **platform admin** (ADR-0068 D4) before it
+`@better-auth/sso`, and is gated on a **platform admin** before it
 delegates — an organization owner or admin is not sufficient, because registering
 an identity provider decides how the whole environment authenticates.
 
@@ -343,7 +343,7 @@ const oidcProviders = [
 ### Runtime provider functions (code only)
 
 A provider whose token or userinfo answer is not standard OAuth 2.0 / OIDC
-supplies functions instead of URLs (ADR-0166 D2). Functions are code: they are
+supplies functions instead of URLs. Functions are code: they are
 accepted only on an entry written in code (the plugin's `oidcProviders` option,
 or an entry an `auth:configure` handler adds), never from a settings store, an
 environment variable or metadata. `@objectstack/plugin-auth` exports the entry
@@ -432,7 +432,7 @@ export class CorpImSignInPlugin implements Plugin {
 
 A provider can claim an email **domain**, so that anyone signing in with an
 address at that domain is routed to it. Proving the claim is opt-in per
-environment (ADR-0135 D6) and off by default:
+environment and off by default:
 
 ```bash
 # Off by default. Turn on to require a DNS proof before a domain claim counts.
@@ -440,7 +440,7 @@ OS_SSO_DOMAIN_VERIFICATION=true
 ```
 
 With it on, **Setup → SSO Providers** exposes a two-step flow, one route per
-step. Both are platform-admin gated (ADR-0068 D4) and both take the provider the
+step. Both are platform-admin gated and both take the provider the
 domain is being claimed for:
 
 1. `POST /api/v1/auth/admin/sso/request-domain-verification` — returns a DNS

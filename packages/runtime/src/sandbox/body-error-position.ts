@@ -15,6 +15,7 @@
 
 import { faultCauseChain } from '@objectstack/types';
 
+import { bodyChecksum, sourcePlaces } from './body-source-map.js';
 import type { ScriptOrigin } from './script-runner.js';
 
 /** The file name a body is evaluated under, so its frames are told from the runner's own scripts. */
@@ -89,10 +90,15 @@ export function bodyErrorPositionOf(err: unknown): BodyErrorPosition | undefined
   return typeof err === 'object' && err !== null ? positions.get(err) : undefined;
 }
 
+const withCallers = ([failed, ...callers]: string[]): string =>
+  `${failed}${callers.length > 0 ? ` (called from ${callers.join('; ')})` : ''}`;
+
 /**
- * What the log line of a failed body says about the place: `at`, and in
- * development the text of that line too, because the build lifts an inline
- * handler out of its file and the body's line 3 is not the file's.
+ * What the log line of a failed body says about the place: `at`, and the start
+ * of the text's `checksum`, by which `os locate` finds the source map of a
+ * bundled body. In development also the text of that line, because the build
+ * lifts a handler out of its file and the body's line 3 is not the file's, and
+ * for a bundled body the file and line themselves, in `source`.
  *
  * Empty for an error with no position of THIS body: an engine error an outer
  * body let through still holds the place in the inner one.
@@ -101,14 +107,21 @@ export function bodyErrorPositionFields(
   err: unknown,
   origin: { kind: ScriptOrigin['kind']; name: string },
   source: string,
-): { at?: string; sourceLine?: string } {
+): { at?: string; source?: string; sourceLine?: string; checksum?: string } {
   const position = bodyErrorPositionOf(err);
   if (!position || position.kind !== origin.kind || position.name !== origin.name) return {};
-  const [failed, ...callers] = position.frames.map(({ line, column }) => `line ${line}, column ${column}`);
-  const at = `${origin.kind} '${origin.name}' ${failed}${callers.length > 0 ? ` (called from ${callers.join('; ')})` : ''}`;
-  if (process.env.NODE_ENV !== 'development') return { at };
-  const text = source.split('\n')[position.frames[0].line - 1]?.trim();
+  const { frames } = position;
+  const at = `${origin.kind} '${origin.name}' ${withCallers(frames.map(({ line, column }) => `line ${line}, column ${column}`))}`;
+  const checksum = bodyChecksum(source).slice(0, 12);
+  if (process.env.NODE_ENV !== 'development') return { at, checksum };
+  const written = sourcePlaces(source, frames);
+  const text = source.split('\n')[frames[0].line - 1]?.trim();
   // A cause's text is what the fault log prints, credentials withheld: the same rule for this text.
   const [shown] = text ? faultCauseChain({ cause: text }) : [];
-  return shown ? { at, sourceLine: shown.message.slice(0, MAX_SOURCE_LINE) } : { at };
+  return {
+    at,
+    ...(written.length > 0 ? { source: withCallers(written) } : {}),
+    ...(shown ? { sourceLine: shown.message.slice(0, MAX_SOURCE_LINE) } : {}),
+    checksum,
+  };
 }
