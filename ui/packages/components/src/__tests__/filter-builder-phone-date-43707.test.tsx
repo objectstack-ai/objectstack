@@ -121,3 +121,11 @@ describe('every control of the row is 44 px high below sm (objectstack#43709)', 
     expect(picker).toHaveFocus();
   });
 });
+
+describe('a long operator wraps below sm, and only there (objectstack#45035)', () => {
+  it('two lines on a phone, the one-line height from sm up', () => {
+    renderRow('amount', 'greater_than_or_equal', 5000);
+    const operator = screen.getByText('Greater than or equal').closest('[role="combobox"]')!;
+    expect(operator).toHaveClass('h-9', 'max-sm:min-h-11', 'max-sm:h-auto', 'max-sm:[&>span]:line-clamp-2');
+  });
+});

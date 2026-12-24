@@ -115,4 +115,10 @@ describe('edge condition rows (objectstack#34818 item 3)', () => {
     expect(at('Topicrecord.topic')).toBeGreaterThan(at('Meeting daterecord.meeting_date'));
     expect(at('Created atrecord.created_at')).toBeGreaterThan(at('Topicrecord.topic'));
   });
+
+  it('the builder opens as wide as a long operator needs, and never wider than the window (objectstack#45035)', () => {
+    renderEdge(draftWith(ROWS_GUARD));
+    fireEvent.click(screen.getByTestId('flow-edge-condition-rows'));
+    expect(screen.getByRole('dialog')).toHaveClass('w-[680px]', 'max-w-[90vw]');
+  });
 });
