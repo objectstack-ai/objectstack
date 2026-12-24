@@ -105,7 +105,7 @@ export async function handle(request, env, { now = Date.now } = {}) {
   const nowMs = now();
   const { pathname } = new URL(request.url);
   if (pathname === '/version') {
-    return request.method === 'GET' ? Response.json({ service: 'fleet-write-service', mode: writes(env) ? 'write' : 'record-only', ...STAMP }) : answer(405, 'GET only');
+    return request.method === 'GET' ? Response.json({ service: 'fleet-write-service', mode: writes(env) ? env.FLEET_WRITE_SERVICE_MODE : 'record-only', ...STAMP }) : answer(405, 'GET only');
   }
   if (pathname !== '/webhook' && pathname !== '/drain') return answer(404, 'no such door');
   if (request.method !== 'POST') return answer(405, 'POST only');

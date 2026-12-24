@@ -614,7 +614,7 @@ export function NodeCard({
         // ring when selected. The run overlay and the invalid mark keep their
         // own colors. Width and height stay the layout engine's.
         className={cn(
-          'group flex w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-left shadow-sm outline-none',
+          'group flex w-full items-center gap-2.5 rounded-lg border bg-card px-3 py-2.5 text-start shadow-sm outline-none',
           'transition-[box-shadow,border-color] duration-150 ease-out',
           'focus-visible:ring-2 focus-visible:ring-primary/40',
           editable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',

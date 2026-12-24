@@ -53,6 +53,16 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  *
  * Not vacuous: at a 700 px frame the same table is wider than its box, and
  * the overlap and overflow readings report it.
+ *
+ * ## The narrow card (objectstack#44743)
+ *
+ * A 1044 px window with the sidebar open leaves the table a 738 px card. The
+ * text columns had no minimum there, and Chinese text may break between any
+ * two characters, so Request shrank to a few characters per line and the row
+ * grew to five lines. Request and Requester now carry a minimum width like
+ * Record does. The second describe reads those minimums off the source with
+ * the same harness and holds the lines at two, the scroll sideways and the
+ * pinned cells in view.
  */
 
 const REPO_ROOT = uiRoot();
@@ -211,11 +221,17 @@ type Reading = {
   /** Right edge of each row's (and the head's) Submitted cell against the left edge of its pinned cell. */
   overlaps: { submittedRight: number; pinnedLeft: number }[];
   records: { text: string; cut: boolean; title: string | null; lines: number }[];
+  /** Laid-out widths of the Request and Requester cells, and the lines each of their texts takes. */
+  widths: { request: number; requester: number };
+  texts: { col: 'name' | 'step' | 'requester'; text: string; lines: number }[];
+  /** How far each pinned cell's right edge sits from the box's right edge. */
+  pinnedOffset: number[];
 };
 
 async function measure(page: Page, locale: typeof EN, frame: number): Promise<Reading> {
   await page.setViewportSize({ width: frame + 200, height: 900 });
-  await page.setContent(`<style>html,body{margin:0}${css}</style>${fixture(locale, frame)}`, { waitUntil: 'load' });
+  // The doctype matters: without it Chromium's quirks mode resets the font size and line height inside a table.
+  await page.setContent(`<!doctype html><style>html,body{margin:0}${css}</style>${fixture(locale, frame)}`, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts?.ready);
   return page.evaluate(() => {
     const round = (n: number) => Math.round(n * 100) / 100;
@@ -234,7 +250,32 @@ async function measure(page: Page, locale: typeof EN, frame: number): Promise<Re
         lines: Math.round(el.getBoundingClientRect().height / lh),
       };
     });
-    return { scroller: { client: scroller.clientWidth, scroll: scroller.scrollWidth }, overlaps, records };
+    const texts = (
+      [
+        ['name', '[data-col="request"] > div > div:nth-child(1)'],
+        ['step', '[data-col="request"] > div > div:nth-child(2)'],
+        ['requester', '[data-col="requester"] > div > span:last-child'],
+      ] as const
+    ).flatMap(([col, sel]) =>
+      Array.from(document.querySelectorAll<HTMLElement>(sel)).map((el) => ({
+        col,
+        text: el.textContent ?? '',
+        lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+      })),
+    );
+    const width = (col: string) => round(document.querySelector(`[data-col="${col}"]`)!.getBoundingClientRect().width);
+    const boxRight = scroller.getBoundingClientRect().right;
+    const pinnedOffset = Array.from(document.querySelectorAll('[data-col="actions"]')).map((el) =>
+      round(el.getBoundingClientRect().right - boxRight),
+    );
+    return {
+      scroller: { client: scroller.clientWidth, scroll: scroller.scrollWidth },
+      overlaps,
+      records,
+      widths: { request: width('request'), requester: width('requester') },
+      texts,
+      pinnedOffset,
+    };
   });
 }
 
@@ -273,4 +314,43 @@ test.describe('Approvals inbox desktop table at common desktop widths (objectsta
     expect(r.scroller.scroll).toBeGreaterThan(r.scroller.client);
     expect(r.overlaps.some((o) => o.pinnedLeft < o.submittedRight - 0.5)).toBe(true);
   });
+});
+
+/** The labels a real queue carries: longer process and step names, and short Chinese requester names. */
+const LONG_EN = {
+  labels: EN.labels,
+  rows: [
+    { ...EN.rows[0], process: 'Annual Procurement Contract Approval', step: 'Legal and Purchasing committee review' },
+    { ...EN.rows[1], process: 'High-Value Expense Approval', step: 'Manager and Finance joint sign-off' },
+  ],
+};
+const LONG_ZH = {
+  labels: ZH.labels,
+  rows: [
+    { ...ZH.rows[0], process: '年度框架采购合同审批', step: '法务与采购委员会终审（三选二）', requester: '欧阳静怡' },
+    { ...ZH.rows[1], process: '大额费用报销审批（总部）', step: '部门经理与财务联合会签' },
+  ],
+};
+
+test.describe('Approvals inbox desktop table in a narrow card (objectstack#44743)', () => {
+  for (const [name, locale] of [['en', LONG_EN], ['zh-CN', LONG_ZH]] as const) {
+    test(`${name} at 738 px: Request and Requester keep their minimum width and the table scrolls`, async ({ page }) => {
+      const r = await measure(page, locale, 738);
+      test.info().annotations.push({ type: 'reading', description: JSON.stringify(r) });
+      expect(r.widths.request, 'the Request column').toBeGreaterThanOrEqual(192);
+      expect(r.widths.requester, 'the Requester column').toBeGreaterThanOrEqual(112);
+      expect(r.texts.length).toBe(locale.rows.length * 3);
+      for (const t of r.texts) {
+        expect(t.lines, `the ${t.col} "${t.text}" takes ${t.lines} lines`).toBeLessThanOrEqual(2);
+      }
+      expect(r.scroller.scroll, 'the table must scroll sideways, not squeeze').toBeGreaterThan(r.scroller.client);
+      for (const offset of r.pinnedOffset) expect(offset, 'a pinned cell left the box').toBeCloseTo(0, 0);
+    });
+
+    test(`${name} at 928 px: the longer names still leave the table inside its card`, async ({ page }) => {
+      const r = await measure(page, locale, 928);
+      expect(r.scroller.scroll).toBeLessThanOrEqual(r.scroller.client);
+      for (const o of r.overlaps) expect(o.pinnedLeft).toBeGreaterThanOrEqual(o.submittedRight - 0.5);
+    });
+  }
 });

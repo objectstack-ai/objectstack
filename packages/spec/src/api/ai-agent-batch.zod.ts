@@ -5,7 +5,12 @@ import { lazySchema } from '../shared/lazy-schema';
 import { ApiErrorSchema } from './contract.zod';
 import { StandardErrorCode } from './errors.zod';
 import { DispatcherErrorCode } from './dispatcher.zod';
-import { AiAgentRunFailureReasonSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema } from './ai-agent-run.zod';
+import {
+  AiAgentRunFailureReasonSchema,
+  AiAgentRunQuerySchema,
+  AiAgentRunSkipReasonSchema,
+  AiAgentRunStatusSchema,
+} from './ai-agent-run.zod';
 import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.zod';
 
 /**
@@ -21,9 +26,12 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * | GET  | `/api/v1/ai/agents/:agentName/batches/:batchId` | none | {@link AiAgentBatchSchema} |
  * | POST | `/api/v1/ai/agents/:agentName/batches/:batchId/stop` | none | {@link AiAgentBatchSchema} |
  *
+ * Each of the five also takes the query `AiAgentBatchQuerySchema`.
+ *
  * Like the run and background routes (`./ai-agent-run.zod.ts`,
  * `./ai-agent-background.zod.ts`), these describe the wire and not a protocol
- * this repository serves. The producer is cloud's AI service (cloud#6049).
+ * this repository serves. The producer is cloud's AI service (cloud#6049, and
+ * cloud#6146 for the `package` parameter).
  * Every success body is the platform envelope `{ success: true, data }`, and
  * each response schema here is the `data` payload. A failure body is
  * `{ success: false, error }` with `error` an {@link AiAgentBatchErrorSchema}.
@@ -40,9 +48,21 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * of the five routes, judged by the host on every call; anyone else is refused
  * 403 PERMISSION_DENIED.
  *
- * **By name alone.** These routes take no `?package=`. When two packages hold an
- * agent of the name, the host runs the one it serves, and the answers name no
- * package.
+ * **Which agent a name means.** An agent's name is unique inside its package,
+ * not across packages (ADR-0150 D3/D4), so every one of the five routes takes
+ * the run routes' optional `package`. Given, the preview, the start and the list
+ * mean the agent that package holds: an unknown package, or one that holds no
+ * agent of the name, is 404 RESOURCE_NOT_FOUND. The list, the read and the stop
+ * then answer the batches started for that package's agent only, so a batch of
+ * another package's agent is 404. Absent, the bare name resolves, and the
+ * preview, the start and the list of a name two packages hold are refused 409
+ * RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
+ * batch names its package in `packageId`.
+ *
+ * **One batch at a time.** A start is refused `batch_running` while a batch of
+ * the agent runs. A host may refuse it as well while a batch of another
+ * package's agent of the same name runs; that batch is not in this package's
+ * list.
  *
  * **A preview starts nothing.** It counts the picked records and estimates the
  * time, for the administrator to confirm.
@@ -55,6 +75,23 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
 
 /** The most records one batch takes. */
 const BATCH_MAX_RECORDS = 500;
+
+// ── The query of the five routes ──────────────────────────────────────────
+
+/**
+ * The query of every batch route. The set is closed, as on the run route: the
+ * schema is strict, so a name outside it, or an empty `package`, fails the parse
+ * and the producer answers 400 VALIDATION_ERROR rather than dropping it.
+ *
+ * `package` is the run routes' parameter ({@link AiAgentRunQuerySchema}).
+ */
+export const AiAgentBatchQuerySchema = lazySchema(() => z.strictObject({
+  package: AiAgentRunQuerySchema.shape.package.describe(
+    'Id of the package that holds the agent. Given, the name resolves inside that package only, and an unknown '
+    + 'package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and the preview, the '
+    + 'start and the list of a name two packages hold are refused 409 RESOURCE_CONFLICT; retry with package',
+  ),
+}));
 
 // ── POST …/batches/preview and POST …/batches ─────────────────────────────
 
@@ -154,6 +191,10 @@ export const AiAgentBatchProblemSchema = lazySchema(() => z.object({
 export const AiAgentBatchSchema = lazySchema(() => z.object({
   id: z.string().describe('Batch id: the :batchId of the read and stop routes'),
   agentName: z.string().describe('The agent that runs'),
+  packageId: z.string().optional().describe(
+    'Id of the package that holds the agent the batch was started for; absent when the agent is bound to no package, '
+    + 'and on a batch started before the host recorded it',
+  ),
   object: z.string().describe('Object of the records'),
   fields: z.array(z.string()).min(1).describe('The writeBack fields the runs write'),
   status: AiAgentBatchStatusSchema.describe('running, completed or stopped'),
@@ -216,7 +257,7 @@ export const AiAgentBatchesResponseSchema = lazySchema(() => z.object({
  * framework door's (UNAUTHENTICATED, NOT_IMPLEMENTED, SERVICE_UNAVAILABLE, and
  * the dispatcher's ROUTE_NOT_FOUND). No code is registered for these routes; a
  * refusal of the agent's state is told apart by `details.reason`. An unknown
- * agent and an unknown batch answer 404 RESOURCE_NOT_FOUND. A failure outside
+ * agent, package or batch answers 404 RESOURCE_NOT_FOUND. A failure outside
  * the handler's own refusals (INTERNAL_ERROR), or of a limiter or gateway in
  * front of the service (RATE_LIMIT_EXCEEDED, TIMEOUT), carries a code outside
  * this set; a client shows any code it does not know as a generic failure
@@ -241,7 +282,8 @@ export const AiAgentBatchErrorCodeSchema = lazySchema(() => z.union([StandardErr
  * - `no_write_back`: the published definition declares no `writeBack`.
  * - `object_mismatch`: the `object` of the request is not the object the
  *   published definition's `writeBack` names.
- * - `batch_running`: a batch of this agent is still running.
+ * - `batch_running`: a batch of the agent is still running. A host may answer it
+ *   for a batch of another package's agent of the same name as well.
  *
  * The other words are {@link AiAgentBackgroundNotRunningReasonSchema}'s, why the
  * agent does not run in the background at all, less `no_trigger`: a batch needs
@@ -266,6 +308,7 @@ export const AiAgentBatchErrorSchema = lazySchema(() => ApiErrorSchema.extend({
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
+export type AiAgentBatchQuery = z.input<typeof AiAgentBatchQuerySchema>;
 export type AiAgentBatchRequest = z.input<typeof AiAgentBatchRequestSchema>;
 export type AiAgentBatchPreview = z.input<typeof AiAgentBatchPreviewSchema>;
 export type AiAgentBatchStatus = z.input<typeof AiAgentBatchStatusSchema>;

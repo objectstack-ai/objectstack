@@ -20,6 +20,7 @@ export const esES: TranslationData = {
         nav_workbench_tasks: { label: 'Tareas' },
         nav_workbench_notes: { label: 'Notas' },
         nav_workbench_approvals: { label: 'Aprobaciones' },
+        nav_workbench_people: { label: 'Personas' },
       },
     },
     account: {

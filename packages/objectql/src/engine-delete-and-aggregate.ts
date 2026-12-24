@@ -81,6 +81,8 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
+import { storedMatchedRow, storedPreImage } from './hook-stored-row.js';
+import { summaryKeyRows } from './summary-batch-accumulation.js';
 import { ENGINE_DELETE_REJECT_MESSAGE, resolveEngineDeleteDispatch } from './engine-delete-dispatch.js';
 import type { EngineDeleteDispatchInput } from './engine-delete-dispatch.js';
 import {
@@ -894,7 +896,8 @@ export class DeleteAndAggregateFacet {
                const plan = this.planCascadeAtomicity(object);
                if (plan === 'none') {
                  if (summaryKeyColumns.length > 0) {
-                   summaryPriorRows = predicateMatchedRows
+                   // [#44539] The keys as stored, in objects no hook holds.
+                   summaryPriorRows = (predicateMatchedRows && summaryKeyRows(predicateMatchedRows.map(storedMatchedRow), summaryKeyColumns))
                      ?? (((await driver.find(object, { ...opCtx.ast!, fields: summaryKeyColumns }, driverOptions)) ?? []) as Record<string, unknown>[]);
                  }
                  // [#27581] The handles the matched rows hold, read BEFORE the
@@ -986,6 +989,8 @@ export class DeleteAndAggregateFacet {
                isPredicateWrite = true;
           }
 
+          // [#44539] What the event names, taken before a hook can change it.
+          const deletedId = hookContext.input.id;
           hookContext.event = 'afterDelete';
           hookContext.result = result;
           if (bulkPerRowRows) {
@@ -1035,7 +1040,9 @@ export class DeleteAndAggregateFacet {
           // (it used to be its own later `findOne`), which is also what
           // `update()` passes here. [#26950] A predicate delete passes the
           // matched rows it read before the delete.
-          const summaryPrevious = priorRecord ?? summaryPriorRows;
+          // [#44539] The pre-image as stored, whatever a hook of either phase did to it.
+          const storedPrior = priorRecord && storedPreImage(hookContext, priorRecord);
+          const summaryPrevious = storedPrior ?? summaryPriorRows;
           const summaryFailures = summaryPrevious
             ? await this.recomputeSummaries(object, null, summaryPrevious, opCtx.context)
             : [];
@@ -1048,7 +1055,7 @@ export class DeleteAndAggregateFacet {
               // [ruling 6893104201 point (1)] A cascade batch keeps today's
               // events: one `data.record.deleted` per child, each scoped by its
               // own pre-image, read before the statement removed it.
-              for (const row of predicateMatchedRows) {
+              for (const row of predicateMatchedRows.map(storedMatchedRow)) {
                 await this.publishDataEvent('deleted', object, {
                   recordId: row.id,
                   organizationRow: row,
@@ -1065,13 +1072,13 @@ export class DeleteAndAggregateFacet {
             } else {
               const resultId = (typeof result === 'object' && result && 'id' in result) ? (result as any).id : undefined;
               await this.publishDataEvent('deleted', object, {
-                recordId: hookContext.input.id ?? resultId,
+                recordId: deletedId ?? resultId,
                 // [#14970] The pre-image — a delete has no post-state, and
                 // this branch is the by-id one, where `priorRecord` was read
                 // unconditionally by #7867's existence gate and proven
                 // non-null before `beforeDelete` ever fired. So the row is
                 // already in hand and NO new read is bought here.
-                organizationRow: priorRecord,
+                organizationRow: storedPrior,
                 context: opCtx.context,
               });
             }

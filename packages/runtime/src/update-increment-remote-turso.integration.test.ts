@@ -149,8 +149,11 @@ describe('[#44246] by-id update `increment` on a remote Turso database', () => {
         return statement(...args);
       };
       await expect(hit(context), 'another writer came between the read and the statement').rejects.toMatchObject({ code: 'CONCURRENT_UPDATE', status: 409 });
+      // The increment's own number is the last one written.
+      remote.incrementById = statement;
+      await expect(hit(context)).resolves.toMatchObject({ hits: 8 });
       throw new Error('undo');
     }, SYSTEM as never)).rejects.toThrow('undo');
-    expect(await engine.findOne(LOG, { where: { id: 'l1' }, context: SYSTEM } as never), 'not undone with the transaction').toMatchObject({ hits: 7 });
+    expect(await engine.findOne(LOG, { where: { id: 'l1' }, context: SYSTEM } as never), 'not undone with the transaction').toMatchObject({ hits: 8 });
   }, 30_000);
 });

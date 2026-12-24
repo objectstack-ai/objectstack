@@ -184,12 +184,17 @@ async function openFlow(flow: Exclude<RecordFlow, 'view'>) {
 
 const lastModal = () => probe.modalSchemas[probe.modalSchemas.length - 1];
 
-/** The rendered dialog, once its fields are drawn. */
+/**
+ * The rendered dialog, once its fields are drawn. The form's dialog is the one
+ * that is not busy: a slow form first shows the console's loading dialog
+ * (`RecordFormOpening`, `aria-busy`), and the form opens in a dialog of its own.
+ */
 async function dialogOnScreen(): Promise<HTMLElement> {
-  await waitFor(() => {
-    if (!document.body.querySelector('[role="dialog"] [name="f0"]')) throw new Error('form not drawn yet');
+  return waitFor(() => {
+    const dialog = screen.getByRole('dialog', { busy: false });
+    if (!dialog.querySelector('[name="f0"]')) throw new Error('form not drawn yet');
+    return dialog;
   }, { timeout: 5000 });
-  return screen.getByRole('dialog');
 }
 
 /** Render the real `ModalForm` with a schema of the cell's own, and return its dialog. */
@@ -249,7 +254,8 @@ describe('objectui#12521 — a desktop task flow on a field-heavy object opens b
       });
       try {
         await openFlow(flow);
-        const opening = await screen.findByRole('dialog');
+        // The form's own dialog, not the console's busy loading dialog.
+        const opening = await screen.findByRole('dialog', { busy: false });
         expect(opening.querySelector('[name="f0"]')).toBeNull();
         expect(opening.className).toContain('sm:max-w-5xl');
         release();
