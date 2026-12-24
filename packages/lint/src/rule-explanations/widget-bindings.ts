@@ -105,7 +105,7 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`text` field that holds fixed-width ISO date text (`2026-09-19`) counts the right rows today, ' +
       'because that text orders like the calendar; the rule reads the declared type, not the stored ' +
       'values, so it is refused from this release as well. The same rule refuses every declared type ' +
-      'other than `date` or `datetime`: publish answers `422 INVALID_METADATA`, while a draft still ' +
+      'other than `date` or `datetime`, except a `formula`, which is `dashboard-filter-field-virtual`: publish answers `422 INVALID_METADATA`, while a draft still ' +
       'saves and its `_diagnostics` report the same verdict. The fix: point the binding (or ' +
       '`dateRange.field`) at a `date` or `datetime` field; or, for a `text` field holding ISO date ' +
       'text, re-type it to `date` (or `datetime`; saving the object answers 409 `destructive_change` until the ' +
@@ -120,8 +120,8 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`INVALID_FILTER` on a field that holds no text (numeric, boolean, date, datetime, time, ' +
       'structured JSON), so the widget fails to load whenever the filter holds a value; a text, option, ' +
       'reference, autonumber or file field passes. The fix: point the binding at a field of the right ' +
-      'type, give the filter the type that compares its field, or opt the widget out. A `formula` field, ' +
-      'a field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not ' +
+      'type, give the filter the type that compares its field, or opt the widget out. A `formula` field ' +
+      'is `dashboard-filter-field-virtual`. A field with no declared type, a `select` or `lookup` filter and a filter with no `type` are not ' +
       'judged.',
   ],
 };
@@ -204,6 +204,40 @@ export const WIDGET_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'derives every join from the object graph), and the prefix must be declared in the dataset\'s ' +
       '`include` (`widget-filter-field-not-included` otherwise). The verdict\'s "Did you mean" names ' +
       'the nearest field of the object the miss landed on.',
+  ],
+};
+
+export const WIDGET_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'widget-filter-field-virtual',
+  covers: 'why a widget cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column, so the dataset query ' +
+      'refuses a filter that names one (`400 INVALID_FIELD`). A widget\'s own `filter` is part of that query ' +
+      'every time the dashboard opens, so the widget shows the error and no number.',
+    'An error at `os validate`, `os build` and the runtime publish door. Judged on a key that resolves: a ' +
+      'bare key, and a dotted path ending on a related object\'s formula. A bare key names the object\'s ' +
+      'field first, so a dimension of the same name does not make it filterable. An object of another ' +
+      'package that this stack does not carry is not judged.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that. When a dimension of the same name reads a stored field, ' +
+      'write that field\'s path as the key (`batch.expires_on`).',
+  ],
+};
+
+export const DASHBOARD_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'dashboard-filter-field-virtual',
+  covers: 'why a dashboard filter cannot use a formula field',
+  paragraphs: [
+    'A dashboard-level filter, the built-in `dateRange` or a `globalFilters` entry, is added to the query ' +
+      'of every widget bound to it, on that widget\'s effective field: the filter\'s own field, or the one ' +
+      '`filterBindings` names. A `formula` field is computed when a record is read and has no stored column, ' +
+      'so the dataset query refuses such a filter (`400 INVALID_FIELD`) and the widget fails to load ' +
+      'whenever the filter holds a value.',
+    'An error at `os validate`, `os build` and the runtime publish door, whatever the filter\'s type and the ' +
+      'formula\'s return type. An object of another package that this stack does not carry is not judged.',
+    'To fix it, bind the widget to a stored field with `filterBindings: { NAME: \'FIELD\' }` (a dotted path ' +
+      'such as `batch.expires_on` works when the dataset includes `batch`), keep the value in a stored field ' +
+      'written when its sources change, or opt the widget out with `filterBindings: { NAME: false }`.',
   ],
 };
 

@@ -71,6 +71,7 @@ import {
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
 import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
 import { readTemplateMode, templateFieldDefs, templateText } from './import-template.js';
+import { callerReads, judgeRelatedExport, planRelatedColumns, relatedColumnRefusal } from './export-related-columns.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { applyDroppedFieldsHeader, handleRouteError, logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
@@ -259,6 +260,7 @@ export interface DataActionRouteHost {
     enforceApiAccess: RestServer['enforceApiAccess'];
     enforceImportTemplateGates: RestServer['enforceImportTemplateGates'];
     enforceExportPermission: RestServer['enforceExportPermission'];
+    exportDenial: RestServer['exportDenial'];
     translateMetaItem: RestServer['translateMetaItem'];
     resolveMessageTranslator: RestServer['resolveMessageTranslator'];
     resolveSecurityService: RestServer['resolveSecurityService'];
@@ -1214,6 +1216,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //   fields=a,b,c        (every format. csv / xlsx write exactly these columns and
     //                        json rows carry exactly these keys, in list order; a key
     //                        the read did not return is absent from a json row.
+    //                        `<lookup>.<field>` is one field of the related record,
+    //                        see `./export-related-columns.ts`; a dotted name that is
+    //                        no such column is a 400, or an empty column where the
+    //                        caller may not read every field it is looked up among.
     //                        Default for csv / xlsx: the object schema's fields minus
     //                        those declared `hidden`; falls back to keys of the first
     //                        row. Without it json writes each row as the read returns it.)
@@ -1574,7 +1580,32 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Expand reference fields so lookup/user ids resolve to their record
                 // (and thus a name). Batched $in inside findData — no N+1.
-                const expandFields = referenceFieldNames(metaMap);
+                let expandFields = referenceFieldNames(metaMap);
+
+                // [#43831] The caller's `<lookup>.<field>` columns. A list that
+                // names none leaves everything below as it was.
+                const related = fieldsExplicit
+                    ? await planRelatedColumns(fields!, metaMap, objectName,
+                        async (target) => this.translateMetaItem(req, 'object', environmentId, await readObjectSchema(target), i18n),
+                        callerReads(() => this.resolveSecurityService(environmentId, req), context))
+                    : undefined;
+                if (related && 'refused' in related) {
+                    sendEnvelopeError(res, 400, 'INVALID_FIELD', relatedColumnRefusal(related.refused), { details: { column: related.refused } });
+                    return;
+                }
+                // What a direct export of each object those columns read answers this caller.
+                const denied = related && await judgeRelatedExport(
+                    related.columns, objectName,
+                    (target) => this.exportDenial(req, p, environmentId, target, context),
+                );
+                if (denied) {
+                    denied.denial(res, denied.column.name);
+                    return;
+                }
+                if (related) {
+                    metaMap = related.metaMap;
+                    expandFields = Object.keys(related.expand);
+                }
 
                 // [#8373] The clock every `datetime` cell below renders in.
                 // The business timezone is ALREADY on the context resolved
@@ -1681,7 +1712,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             ...(expandFields.length > 0
                                 ? {
                                     expand: Object.fromEntries(
-                                        expandFields.map((rel): [string, { object: string }] => [rel, { object: rel }]),
+                                        expandFields.map((rel): [string, { object: string; fields?: string[] }] =>
+                                            [rel, related?.expand[rel] ?? { object: rel }]),
                                     ),
                                 }
                                 : {}),
@@ -1698,10 +1730,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // `findData` returns `{ object, records, total, hasMore }`;
                     // accept the legacy `data` / `rows` aliases and a bare array
                     // so test doubles and alternate protocols keep working.
-                    const rows: any[] = Array.isArray(result?.records) ? result.records
+                    const read: any[] = Array.isArray(result?.records) ? result.records
                         : Array.isArray(result?.data) ? result.data
                             : Array.isArray(result?.rows) ? result.rows
                                 : Array.isArray(result) ? result : [];
+                    const rows = related ? read.map((row) => related.row(row)) : read;
 
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the

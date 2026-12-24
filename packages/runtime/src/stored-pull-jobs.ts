@@ -53,7 +53,7 @@ import {
     resolvePackageScopedName,
     type PackageScopedRegistry,
 } from '@objectstack/objectql';
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { storedInEnvironment, type Plugin, type PluginContext } from '@objectstack/core';
 import { readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type {
     MetadataAuthoringGateContext,
@@ -339,6 +339,7 @@ export class StoredPullJobsPlugin implements Plugin {
                     mapping,
                     organization,
                     ...(packageId !== undefined ? { callerPackageId: packageId } : {}),
+                    owner: storedInEnvironment(packageId),
                 }),
                 job.retryPolicy || job.timeoutMs ? { retryPolicy: job.retryPolicy, timeoutMs: job.timeoutMs } : undefined,
             );

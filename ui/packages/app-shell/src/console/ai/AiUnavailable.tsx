@@ -4,15 +4,19 @@
  * AiUnavailable — what `/ai` shows where no AI assistant answers.
  *
  * Two hosts render it. `RequireAiSurface` (`ConsoleShell.tsx`) renders it at
- * the route itself when the runtime serves no agent at all, the Community
- * Edition shape: the route used to redirect home there, so a stale bookmark
+ * the route itself when the runtime serves this person no agent: the
+ * Community Edition shape, or a person without an AI seat. The route used to redirect home there, so a stale bookmark
  * or an external link to `/ai` landed on Home with no word of why
  * (objectstack#26614). `AiChatPage` renders it inside its own frame when the
  * catalog resolves empty after the gate let it through: a transient `/agents`
  * failure, or an external AI server that lists nothing.
  *
- * `hasError` tells "AI is not enabled on this deployment" apart from "couldn't
- * reach the AI service"; only the latter offers a retry. Either way there is a
+ * `hasError` tells "no assistant answers this account" apart from "couldn't
+ * reach the AI service"; only the latter offers a retry. The first names both
+ * reasons it can have, no access for this person or no AI on the system: the
+ * catalog is filtered per person and answers the same empty list for either,
+ * and the sentence used to claim the second to a person whose colleagues were
+ * using the assistant (objectstack#44698). Either way there is a
  * way home, so the route never dead-ends. Where AI is simply not enabled,
  * Studio is the other way to build, so a session that may author is offered
  * the new-package flow beside it (Setup → Packages with New Package open,
@@ -72,7 +76,7 @@ export function AiUnavailable({
                 })
             : t('console.ai.unavailableDescription', {
                 defaultValue:
-                  "This deployment doesn't have an AI assistant enabled. Everything else works as usual.",
+                  "This account can't use the AI assistant: an administrator hasn't given it access, or AI isn't enabled on this system. Everything else works as usual.",
               })}
         </EmptyDescription>
         <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row">

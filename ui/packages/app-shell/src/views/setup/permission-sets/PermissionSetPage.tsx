@@ -64,6 +64,7 @@ import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { definitionOf, holderCountOf, isEditableSource } from '../positions/positionsModel.js';
 import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@object-ui/fields';
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
+import { HeaderAssistantGroup } from '../HeaderAssistantGroup.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
 import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
@@ -517,6 +518,7 @@ export function PermissionSetPage(): React.ReactElement {
             </Link>
             <span className="text-muted-foreground"> /</span>
           </nav>
+          <HeaderAssistantGroup className="ms-auto shrink-0" />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-semibold" data-testid="permission-set-page-title">
@@ -533,7 +535,7 @@ export function PermissionSetPage(): React.ReactElement {
             </Badge>
           )}
           {isHighPrivilege(base, declared) && <HighPrivilegeTag />}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ms-auto flex items-center gap-1.5">
             {canAdjust && !adjusting && (
               <Button size="sm" onClick={() => setAdjusting(true)} data-testid="permission-set-adjust">
                 {c('adj.adjust')}
@@ -558,7 +560,7 @@ export function PermissionSetPage(): React.ReactElement {
                   <DropdownMenuTrigger asChild>
                     <Button size="sm" variant="outline" data-testid="permission-set-more">
                       {c('page.more')}
-                      <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                      <ChevronDown className="ms-1 h-3.5 w-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -696,7 +698,7 @@ export function PermissionSetPage(): React.ReactElement {
               <>
                 {people === null ? c('save.dirtyNoCount') : c(oneOrganization ? 'save.dirty' : 'save.dirtyHere', { n: people })}
                 {becameHighBit && (
-                  <b className="ml-1 text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
+                  <b className="ms-1 [unicode-bidi:isolate] text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
                     {c('save.becameHigh', { what: bitWords(becameHighBit, c, objectLabel) })}
                   </b>
                 )}
