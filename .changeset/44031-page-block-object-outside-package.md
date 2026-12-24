@@ -1,0 +1,31 @@
+---
+'@objectstack/lint': minor
+'@objectstack/metadata-protocol': patch
+'@objectstack/spec': patch
+---
+
+feat(lint)!: a page whose block shows an object its package may not use is refused at the page save, and an object that exists nowhere is refused by `os validate` too (`page-object-outside-closure`, `page-object-unknown`)
+
+Clause-②: yes (narrowing)
+Metadata-protocol: narrowed
+Skills-docs: follow-up #44217
+
+<!-- adr-0087: registered page-block-object-unresolved-refused -->
+
+**BREAKING** accept-set narrowing at the page save (Studio, REST `PUT /api/v1/meta/page/NAME`, MCP) and in `os validate` / `os build` / `os lint`.
+
+- **Before.** A page in package A with a grid on an object of package B, which A does not declare, saved without a word, and none of the grid's columns, filters or sorts were checked. A wrong sort on it then failed each time the page was opened. A list view, a form, a flow trigger and a dataset were already refused for the same reference.
+- **Refused now at the save** (`422 INVALID_METADATA`):
+  - a save or publish into a package, when the object is not the package's own, not from a package its manifest declares in `dependencies`, and not a platform object: `page-object-outside-closure`. The message says which dependency to declare.
+  - a save that names no package, when the object exists nowhere in the deployment: `page-object-unknown`.
+- **`os validate`, `os build` and `os lint`** report:
+  - an error for an object that neither the stack, the platform nor any declared package can hold;
+  - a warning when another package of the same artifact holds the object and the page's package does not declare it;
+  - information only when the object may come from a package or plugin the command does not load. That never fails `--strict`.
+- **Which names are checked.** The object of each block the field check knows; a line panel's `childObject` and `parentObject`; the Add picker's `object`; a related list's `parentDataSource.object`; a reference rail's entries; the page's own `object`; a list page's `interfaceConfig.source`; an app page's `record.object`. Each block gets one message for an object, and its fields are checked once the object is right.
+- **Not judged.** A component type the check does not know, rows written into the page or read from an API, a name filled in at render time (`{…}`), and the blocks inside a `kind: 'html'` or `kind: 'react'` page's source.
+- **Not changed.** What a package may use is the same. A customization package can name whatever its base package can. A stored page keeps loading and a draft still saves; only its next save as active or its publish is judged.
+
+**What an author does.** FROM a manifest without the dependency TO `dependencies: { 'com.example.b': '^1.0.0' }`, when the page is right to show that object. Otherwise point the block at an object the package can use.
+
+New exports of `@objectstack/lint`: `validatePageObjectBindings`, `PAGE_OBJECT_OUTSIDE_CLOSURE`, `PAGE_OBJECT_UNKNOWN`, and the types `PageObjectFinding` and `PageObjectBindingOptions`.
