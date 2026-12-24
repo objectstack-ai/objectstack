@@ -57,7 +57,7 @@ import type { OptionalSharingLogger } from './logger-shapes.js';
 import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import type { RuleSelection } from './sharing-rule-service.js';
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
 import { QUEUE_NAME_PATTERN } from './objects/sys-queue.object.js';
 import {
   QUEUE_ACTIVATION_TYPE,
@@ -321,11 +321,12 @@ export async function recomputeRuleRecipients(
   return failures;
 }
 
-/** The queue names a `sys_queue` / `sys_queue_member` hook context touches, before and after. */
+/** The queue names a `sys_queue` / `sys_queue_member` write touches, before and after: as stored, and as it was sent. */
 function queueNamesOf(object: string, hookCtx: any): Set<string> {
   const column = object === QUEUE_OBJECT ? 'name' : 'queue';
   const out = new Set<string>();
-  for (const row of [hookCtx?.previous, hookCtx?.result, hookCtx?.input?.data]) {
+  const { previous, result } = storedHookRow(hookCtx);
+  for (const row of [previous, result, hookCtx?.input?.data]) {
     if (!isRecord(row)) continue;
     const name = present(row[column]);
     if (name) out.add(name);
@@ -389,8 +390,9 @@ export function bindQueueRecipientRecompute(
       event,
       async (hookCtx: any) => {
         // The update patch carries `{ id, active, … }`; type and name come from
-        // the pre-image, an insert's from the row itself.
-        const row = { ...(hookCtx?.previous ?? {}), ...(hookCtx?.result ?? hookCtx?.input?.data ?? {}) };
+        // the pre-image, an insert's from the row itself. Both as stored.
+        const { previous, result } = storedHookRow(hookCtx) as { previous: any; result: any };
+        const row = { ...(previous ?? {}), ...(result ?? hookCtx?.input?.data ?? {}) };
         if (row.metadata_type !== QUEUE_ACTIVATION_TYPE) return;
         const name = present(row.name);
         if (!name) return;

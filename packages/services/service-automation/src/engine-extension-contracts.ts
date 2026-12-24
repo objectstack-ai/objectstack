@@ -424,6 +424,19 @@ export type FlowTenantCurrencyResolver = (
 ) => Promise<string | undefined> | string | undefined;
 
 /**
+ * Resolves the time zone a run's CEL names days in
+ * ({@link AutomationContext.timezone}), from the organization and the user the
+ * run names; a run may name neither. Injected by the host: the automation
+ * plugin bridges it to the data engine's own step for a context with no zone
+ * (ADR-0053 D-D1 item 16), so `today()` and a filter of the same run name one
+ * day. `undefined` is UTC. When unwired, a run keeps the zone its caller
+ * handed, else UTC.
+ */
+export type FlowTimezoneResolver = (
+  run: { readonly tenantId?: string; readonly userId?: string },
+) => Promise<string | undefined> | string | undefined;
+
+/**
  * Resolves the language of a run's ORGANIZATION — the language a sentence the
  * flow writes into a record is picked in (ruling 6913660232 on
  * objectstack#34062, letter B): the organization's Localization setting when
