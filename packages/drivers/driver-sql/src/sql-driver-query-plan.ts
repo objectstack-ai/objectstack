@@ -65,8 +65,10 @@ export class QueryPlanFacet {
     // its window change which index the planner picks. Without the row lock of
     // `lockRows`: the plan runs on a connection of its own, so on PostgreSQL,
     // where ANALYZE executes the statement, it would wait for the caller's own
-    // transaction once that holds the rows.
-    const { builder } = await readStatement.call(this.readHost, object, query, options?.lockRows ? { ...options, lockRows: false } : options);
+    // transaction once that holds the rows. [#39764] Only the lock is left out:
+    // the order `lockRows` asks for (the whole read, on a page sorted by an
+    // instant) is the order `find` runs, so the plan keeps it.
+    const { builder } = await readStatement.call(this.readHost, object, query, options, false, true);
 
     const sql = builder.toSQL();
     const client = (this.config as any).client;

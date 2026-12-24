@@ -547,7 +547,6 @@ export const de: PlatformTranslationData = {
           title: 'Standardwerte für die Generierung',
           description: 'Gelten, wenn eine Agent- oder Chat-Anfrage keinen eigenen Wert angibt.',
         },
-        observability: { title: 'Beobachtbarkeit' },
         embedder: {
           title: 'Embedder',
           description:
@@ -640,17 +639,13 @@ export const de: PlatformTranslationData = {
           label: 'Max. Titellänge (Zeichen)',
           help: 'Harte Obergrenze für den erzeugten Titel. Längeres wird serverseitig abgeschnitten.',
         },
-        temperature: { label: 'Temperatur', help: '0 = deterministisch, 2 = sehr kreativ.' },
-        max_tokens: { label: 'Max. Ausgabe-Tokens', help: 'Harte Obergrenze für die pro Antwort erzeugten Tokens.' },
-        request_timeout_ms: { label: 'Anfrage-Timeout (ms)' },
-        trace_enabled: {
-          label: 'Traces aufzeichnen',
-          help: 'Zeichnet jede KI-Anfrage samt Antwort auf, damit sich ein Gespräch bei Problemen prüfen und wiedergeben lässt.',
+        temperature: {
+          label: 'Temperatur',
+          help: '0 = deterministisch, 2 = sehr kreativ. Der integrierte Assistent verwendet 0.2, bis dieser Wert geändert wird. Ein Agent oder eine Anfrage mit eigener Temperatur behält diese. Manche Modelle ignorieren die Einstellung, vor allem solche, die vor der Antwort nachdenken.',
         },
-        log_prompts: {
-          label: 'Vollständige Prompts protokollieren',
-          help: 'Nimmt die gerenderten Prompts (nicht nur Metadaten) in die Trace-Zeilen auf.',
-        },
+        max_tokens: { label: 'Max. Ausgabe-Tokens', help: 'So viele Tokens darf das Modell in einem Aufruf höchstens ausgeben, sein Nachdenken eingeschlossen. Ein niedriger Wert schneidet Antworten ab. Leer lassen, um das eigene Limit des Modells zu verwenden. Ein Agent oder eine Anfrage mit eigenem Limit behält dieses.' },
+        request_timeout_ms: { label: 'Anfrage-Timeout (ms)',
+          help: 'So lange darf ein Aufruf des Modells höchstens dauern, bevor er abgebrochen wird. Eine Antwort kann mehrere Aufrufe brauchen. Leer lassen, um das eigene Limit des KI-Dienstes zu verwenden.' },
         default_model: { label: 'Standardmodell', help: 'Eines der Modelle des Standardanbieters. Leer lassen, um sein erstes Modell zu verwenden.' },
         gateway_enabled: { label: 'Vercel AI Gateway' },
         openai_enabled: { label: 'OpenAI' },
@@ -722,12 +717,6 @@ export const de: PlatformTranslationData = {
         test_openrouter: { label: 'Verbindung testen' },
         test_embedder: { label: 'Embedder testen' },
         reset: { label: 'Auf Umgebungsstandards zurücksetzen' },
-      },
-      banners: {
-        log_prompts_warning: {
-          title: 'Prompts können personenbezogene Daten enthalten',
-          text: 'Kann personenbezogene Daten preisgeben — in regulierten Umgebungen abschalten.',
-        },
       },
     },
     knowledge: {

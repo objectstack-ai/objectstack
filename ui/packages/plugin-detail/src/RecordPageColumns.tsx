@@ -443,6 +443,9 @@ function usePinnedHeight(grid: HTMLElement | null, frame: HTMLElement | null): n
   return height;
 }
 
+/** +1 where a move to the right widens the details column, -1 in a right-to-left page, where it stands on the right. */
+const widerToward = (handle: Element): 1 | -1 => (getComputedStyle(handle).direction === 'rtl' ? -1 : 1);
+
 /** How far one arrow-key press moves the pinned left column's edge. */
 const DETAILS_WIDTH_KEY_STEP = 16;
 
@@ -462,7 +465,7 @@ const DetailsWidthHandle: React.FC<{
   onCommit: (width: number) => void;
 }> = ({ width, max, onPreview, onCommit }) => {
   const { t } = useDetailTranslation();
-  const drag = React.useRef<{ x: number; width: number; last: number } | null>(null);
+  const drag = React.useRef<{ x: number; width: number; last: number; toward: 1 | -1 } | null>(null);
   const clamp = (w: number) => Math.round(Math.max(RECORD_PAGE_DETAILS_MIN_WIDTH, Math.min(w, max)));
   return (
     <div
@@ -479,12 +482,12 @@ const DetailsWidthHandle: React.FC<{
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture?.(event.pointerId);
-        drag.current = { x: event.clientX, width, last: width };
+        drag.current = { x: event.clientX, width, last: width, toward: widerToward(event.currentTarget) };
       }}
       onPointerMove={(event) => {
         const start = drag.current;
         if (!start) return;
-        start.last = clamp(start.width + event.clientX - start.x);
+        start.last = clamp(start.width + start.toward * (event.clientX - start.x));
         onPreview(start.last);
       }}
       onPointerUp={(event) => {
@@ -504,9 +507,10 @@ const DetailsWidthHandle: React.FC<{
         onCommit(RECORD_PAGE_DETAILS_WIDTH);
       }}
       onKeyDown={(event) => {
+        const step = widerToward(event.currentTarget) * DETAILS_WIDTH_KEY_STEP;
         const next =
-          event.key === 'ArrowLeft' ? width - DETAILS_WIDTH_KEY_STEP
-          : event.key === 'ArrowRight' ? width + DETAILS_WIDTH_KEY_STEP
+          event.key === 'ArrowLeft' ? width - step
+          : event.key === 'ArrowRight' ? width + step
           : event.key === 'Home' ? RECORD_PAGE_DETAILS_MIN_WIDTH
           : event.key === 'End' ? max
           : null;

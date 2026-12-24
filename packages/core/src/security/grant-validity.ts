@@ -58,6 +58,34 @@ export function isGrantActive(row: GrantValidityWindow | null | undefined, nowMs
   return true;
 }
 
+/** The two dates of a `sys_business_unit_member` row. */
+export interface UnitMembershipDates {
+  effective_from?: unknown;
+  effective_to?: unknown;
+}
+
+/**
+ * The columns {@link isUnitMembershipActive} judges. A reader of
+ * `sys_business_unit_member` projects them beside the column it wants: a row
+ * read without its dates reads as open-ended.
+ */
+export const UNIT_MEMBERSHIP_DATE_COLUMNS = ['effective_from', 'effective_to'] as const;
+
+/**
+ * True when a business unit membership counts at `nowMs`: a membership counts
+ * within its dates, and outside them it counts as if the row did not exist.
+ *
+ * The membership stores its window under its own column names; the rule is
+ * {@link isGrantActive}'s — half-open `[effective_from, effective_to)`, an
+ * absent or cleared (`null` or `''`) date is open, a date that cannot be read
+ * fails closed. Every platform reader of `sys_business_unit_member` that asks
+ * who is in a unit, or which units a person is in, asks this one function.
+ */
+export function isUnitMembershipActive(row: UnitMembershipDates | null | undefined, nowMs: number): boolean {
+  if (!row) return false;
+  return isGrantActive({ valid_from: row.effective_from, valid_until: row.effective_to }, nowMs);
+}
+
 /**
  * The earliest FUTURE validity boundary among `rows`, in epoch ms — or
  * `undefined` when no consulted row can change its `isGrantActive` verdict by

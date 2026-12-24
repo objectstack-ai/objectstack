@@ -1671,7 +1671,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               {/* 「Create more」 (objectstack-ai/objectstack#35980): at the
                   footer's start, away from the buttons. */}
               {createMoreOffered && showSubmit && (
-                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:mr-auto sm:min-h-0">
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:me-auto sm:min-h-0">
                   <Switch
                     checked={createMore}
                     onCheckedChange={setCreateMore}
@@ -1714,14 +1714,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   aria-keyshortcuts="Meta+Enter Control+Enter"
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                   {/* The save shortcut's keycaps (objectstack-ai/objectstack#35980);
                       the phone sheet has no keyboard to show them for. */}
                   <kbd
                     aria-hidden="true"
                     data-testid="modal-form-submit-shortcut"
-                    className="ml-2 hidden rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
+                    className="ms-2 hidden [unicode-bidi:isolate] rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
                   >
                     {submitShortcutLabel()}
                   </kbd>

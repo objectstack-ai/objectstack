@@ -346,8 +346,8 @@ export interface IDataDriver {
    *   passes `min: 0`. A database that stores a float (SQLite) is exact while
    *   the stored number, the amount and the result have at most 15 digits,
    *   counted at the longer scale: 12.5 less 0.0000001 has 9.
-   * - **The number written is the number judged.** A driver refuses a column
-   *   it knows would round the result away (`NOT_IMPLEMENTED` / 501), such as a
+   * - **A change is not rounded away unseen.** A driver refuses a column
+   *   whose type it finds would do that (`NOT_IMPLEMENTED` / 501), such as a
    *   4-byte float, which stores 20000000 less 1 as 20000000. Past 2^53
    *   (9007199254740992) a JavaScript number, and an 8-byte float column, no
    *   longer hold every whole number, so an amount can be lost there: adding 1

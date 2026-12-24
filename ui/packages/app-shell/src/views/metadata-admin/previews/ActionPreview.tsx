@@ -460,7 +460,7 @@ function DialogMock({
               <label className="text-xs flex items-center gap-1">
                 {fieldLabel}
                 {p.required && <span className="text-red-600 text-[10px]">*</span>}
-                <span className="ml-1 font-mono text-[9px] text-muted-foreground">{fieldName}</span>
+                <span className="ms-1 font-mono text-[9px] text-muted-foreground">{fieldName}</span>
                 {p.type && <span className="font-mono text-[9px] text-muted-foreground">{p.type}</span>}
               </label>
               {renderFieldMock(p, fieldLabel, locale)}
@@ -758,7 +758,7 @@ function ResultDialogMock({ dialog, locale }: { dialog: ResultDialogSpec; locale
                 <div className="flex items-baseline gap-2">
                   <span className="font-medium">{localize(f.label) || f.path}</span>
                   <span className="font-mono text-[9px] text-muted-foreground">{f.path}</span>
-                  <span className="ml-auto font-mono text-[9px] uppercase text-muted-foreground">
+                  <span className="ms-auto font-mono text-[9px] uppercase text-muted-foreground">
                     {f.format ?? dialog.format ?? 'json'}
                   </span>
                 </div>

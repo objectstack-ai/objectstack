@@ -65,11 +65,11 @@ import {
   type RegistryAndDataValueSource,
 } from '../../../utils/approverValueSources.js';
 import { isStudioHiddenSystemField } from '../../studio-design/studioHiddenSystemField.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** Context the reference picker needs to resolve dynamic option sources. */

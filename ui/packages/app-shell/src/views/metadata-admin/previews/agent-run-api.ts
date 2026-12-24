@@ -71,7 +71,7 @@ import {
   type AiAgentWebSearchAvailability,
   type AiAgentWebSearchUnavailableCause,
 } from '@objectstack/spec/api';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 import { apiBase } from '../../../utils/apiBase.js';
 export {
   AGENT_RUNS_FILTERS,
@@ -146,9 +146,9 @@ interface ParseableSchema {
   safeParse(value: unknown): { success: boolean };
 }
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export function agentPath(agentName: string): string {
