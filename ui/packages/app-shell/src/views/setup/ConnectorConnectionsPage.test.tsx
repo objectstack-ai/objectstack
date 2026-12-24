@@ -28,6 +28,9 @@
  *      begin that has no body, and replacing it sends the new client; a
  *      disconnect re-reads the status, so the next Connect still shows the
  *      URI; no other instance shows the form.
+ *   6. **who connected it** (objectstack#44277) — the stored user id is shown
+ *      as the user's name; while the name is being read, when it cannot be
+ *      told, and when nobody is recorded, the line says only when.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -36,6 +39,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalizationProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
 import type { ConnectorConnectionState } from '@objectstack/spec/contracts';
 
 import { ConnectorConnectionsPage } from './ConnectorConnectionsPage';
@@ -46,6 +50,14 @@ const door = (name: string) => `/api/v1/automation/connectors/${name}/connection
 /** What a begin answers. Its `state` value must never reach the page's text. */
 const AUTH_URL = 'https://vendor.example.test/authorize?client_id=c1&state=STATE-NEVER-RENDERED&code_challenge=x';
 const REASON = "connector instance 'hubspot' needs to be reconnected for organization 'org_1': the refresh token was refused";
+
+/**
+ * The directory both pages name a person with: one `sys_user` read per set of
+ * ids. A failure or an unanswered read is a test's own `find`.
+ */
+const ADA = 'usr_ada_7f3kQ9';
+const GONE = 'usr_gone_2mXw8P';
+const directory = (rows: unknown[] = [{ id: ADA, name: 'Ada Lovelace' }]) => vi.fn(async () => ({ data: rows }));
 
 const declared = [
   { name: 'hubspot', label: 'HubSpot', provider: 'mcp', auth: { type: 'oauth2', grant: 'authorization_code' } },
@@ -89,7 +101,7 @@ beforeEach(() => {
       total: 2,
     }),
   });
-  answer('GET', door('hubspot'), { status: 200, body: envelope(state('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: '2026-10-30T08:00:00.000Z', connectedBy: 'ada@acme.test' })) });
+  answer('GET', door('hubspot'), { status: 200, body: envelope(state('hubspot', { status: 'reconnect_required', statusReason: REASON, connectedAt: '2026-10-30T08:00:00.000Z', connectedBy: ADA })) });
   answer('GET', door('notion'), { status: 200, body: envelope(state('notion')) });
   vi.stubGlobal(
     'fetch',
@@ -112,11 +124,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
+function renderPage(find: (...args: never[]) => Promise<unknown> = directory()) {
   return render(
-    <MemoryRouter>
-      <ConnectorConnectionsPage pollMs={10} />
-    </MemoryRouter>,
+    <AdapterCtx.Provider value={{ find } as never}>
+      <MemoryRouter>
+        <ConnectorConnectionsPage pollMs={10} />
+      </MemoryRouter>
+    </AdapterCtx.Provider>,
   );
 }
 
@@ -137,7 +151,7 @@ describe('the status view', () => {
 
     expect(within(row('hubspot')).getByText('Reconnect required')).toBeInTheDocument();
     expect(screen.getByTestId('connection-reason-hubspot')).toHaveTextContent(REASON);
-    expect(within(row('hubspot')).getByText(/by ada@acme\.test$/)).toBeInTheDocument();
+    expect(await within(row('hubspot')).findByText(/by Ada Lovelace$/)).toBeInTheDocument();
     expect(within(row('hubspot')).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
   });
 
@@ -166,6 +180,69 @@ describe('the status view', () => {
   });
 });
 
+describe('who connected an instance (objectstack#44277)', () => {
+  const connected = (name: string, connectedBy?: string) =>
+    answer('GET', door(name), {
+      status: 200,
+      body: envelope(state(name, { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z', ...(connectedBy ? { connectedBy } : {}) })),
+    });
+  const DATE_ONLY = 'Connected 11/1/2026, 10:00:00 AM';
+  const line = (name: string) => within(row(name)).getByText(/^Connected \d/).textContent;
+
+  it('names the person, and one read asks for every person on the page', async () => {
+    connected('hubspot', ADA);
+    connected('notion', GONE);
+    const find = directory();
+    const { container } = renderPage(find);
+    await waitFor(() => expect(line('hubspot')).toBe(`${DATE_ONLY} by Ada Lovelace`));
+    expect(container).not.toHaveTextContent(ADA);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledWith('sys_user', expect.objectContaining({ $filter: { id: { $in: [ADA, GONE] } } }));
+  });
+
+  it('a person the directory answers no row for (deleted, or not this reader\'s to see) says only when', async () => {
+    connected('hubspot', ADA);
+    connected('notion', GONE);
+    const { container } = renderPage();
+    await screen.findByTestId('connection-row-notion');
+    await waitFor(() => expect(line('notion')).toBe(DATE_ONLY));
+    await waitFor(() => expect(container).toHaveTextContent('Ada Lovelace'));
+    expect(line('notion')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(GONE);
+  });
+
+  it('a failed read of the names says only when', async () => {
+    connected('hubspot', ADA);
+    const find = vi.fn(async () => { throw new Error('403'); });
+    const { container } = renderPage(find);
+    await screen.findByTestId('connection-row-hubspot');
+    await waitFor(() => expect(find).toHaveBeenCalledTimes(1));
+    await Promise.allSettled(find.mock.results.map((r) => r.value));
+    expect(line('hubspot')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(ADA);
+  });
+
+  it('says only when while the name is being read, then names the person', async () => {
+    connected('hubspot', ADA);
+    let land!: (v: unknown) => void;
+    const { container } = renderPage(vi.fn(() => new Promise((resolve) => { land = resolve; })));
+    await screen.findByTestId('connection-row-hubspot');
+    expect(line('hubspot')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(ADA);
+    land({ data: [{ id: ADA, name: 'Ada Lovelace' }] });
+    await waitFor(() => expect(line('hubspot')).toBe(`${DATE_ONLY} by Ada Lovelace`));
+  });
+
+  it('a connection that records nobody says only when, and nothing is asked', async () => {
+    connected('hubspot');
+    const find = directory();
+    renderPage(find);
+    await screen.findByTestId('connection-row-hubspot');
+    expect(line('hubspot')).toBe(DATE_ONLY);
+    expect(find).not.toHaveBeenCalled();
+  });
+});
+
 describe('connect', () => {
   it('opens a detached window on the click, sends it to the begun URL, and shows the connect once it lands', async () => {
     answer('POST', door('notion'), { status: 200, body: envelope({ connector: 'notion', organizationId: 'org_1', authorizationUrl: AUTH_URL, expiresAt: new Date(Date.now() + 600_000).toISOString() }) });
@@ -173,7 +250,7 @@ describe('connect', () => {
     await screen.findByTestId('connection-row-notion');
     answer('GET', door('notion'),
       { status: 200, body: envelope(state('notion')) },
-      { status: 200, body: envelope(state('notion', { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z', connectedBy: 'ada@acme.test', scopes: 'read write' })) });
+      { status: 200, body: envelope(state('notion', { status: 'connected', connectedAt: '2026-11-01T10:00:00.000Z', connectedBy: ADA, scopes: 'read write' })) });
 
     fireEvent.click(within(row('notion')).getByRole('button', { name: 'Connect' }));
     expect(openSpy).toHaveBeenCalledTimes(1);

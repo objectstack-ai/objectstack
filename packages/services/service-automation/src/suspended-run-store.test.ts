@@ -1966,3 +1966,42 @@ describe('ObjectStoreSuspendedRunStore — a terminal row carries the body the r
         expect(await third.getRunFlowChecksum(runId)).toBeUndefined();
     });
 });
+
+describe('[ADR-0093 D8.1] suspendedRunOrganization — the organization a paused run is stored under', () => {
+    const schemas = { crm_deal: { fields: { organization_id: { type: 'lookup' } } } };
+    const pausedWith = async (context: Record<string, unknown>, store?: ObjectStoreSuspendedRunStore) => {
+        const engine = pausableEngine(store);
+        const { runId } = await engine.execute('approval_flow', context as never);
+        return { engine, runId: runId! };
+    };
+
+    it('names the organization stamped on the run\'s own row: the record\'s first, then the acting tenant', async () => {
+        for (const [context, organizationId] of [
+            [{ object: 'crm_deal', userId: 'u1', tenantId: 'org_1', record: { id: 'd1', organization_id: 'org_2' } }, 'org_2'],
+            [{ object: 'crm_deal', userId: 'u1', tenantId: 'org_1', record: { id: 'd1' } }, 'org_1'],
+            [{ userId: 'u1' }, null],
+        ] as const) {
+            const table = createFakeEngine(schemas);
+            const store = new ObjectStoreSuspendedRunStore(table, createTestLogger());
+            const { engine, runId } = await pausedWith(context, store);
+            expect(await engine.suspendedRunOrganization(runId)).toEqual({ organizationId });
+            expect([...table.rows.values()][0].organization_id ?? null).toBe(organizationId);
+            // Another replica, and a restart, read the same answer from the store.
+            expect(await pausableEngine(store).suspendedRunOrganization(runId)).toEqual({ organizationId });
+        }
+    });
+
+    it('names the acting tenant where the store stamps none, or there is no store', async () => {
+        const { engine, runId } = await pausedWith({ userId: 'u1', tenantId: 'org_1' });
+        expect(await engine.suspendedRunOrganization(runId)).toEqual({ organizationId: 'org_1' });
+        expect((await engine.resume(runId)).success, 'the read consumed nothing').toBe(true);
+    });
+
+    it('answers null for a run that is not suspended, and throws on a store that cannot be read', async () => {
+        const store = new ObjectStoreSuspendedRunStore(createFakeEngine(schemas), createTestLogger());
+        const { engine, runId } = await pausedWith({ userId: 'u1', tenantId: 'org_1' }, store);
+        expect(await engine.suspendedRunOrganization('run_unknown')).toBeNull();
+        store.load = async () => { throw new Error('store down'); };
+        await expect(pausableEngine(store).suspendedRunOrganization(runId)).rejects.toThrow('store down');
+    });
+});

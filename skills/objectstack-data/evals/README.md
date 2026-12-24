@@ -1,7 +1,10 @@
 # Evaluation Tests (evals/)
 
 JSON fixtures in the objectui shape (`skill_name`, `evals[]`: `prompt`,
-`expected_output`, `assertions.must_contain` / `must_not_contain`):
+`expected_output`, `assertions`). The four assertion keys: `must_contain` (every
+token is in the answer), `must_contain_any` (each group has at least one of its
+tokens in it), `must_not_contain` (no token is anywhere in it) and
+`must_not_contain_in_code` (no token is inside its fenced code). The files:
 
 - `objects-fields-relationships.json` — naming, field types (`secret` vs
   `password`), relationships (junction vs multi-value lookup,

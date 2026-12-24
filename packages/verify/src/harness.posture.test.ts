@@ -17,12 +17,14 @@
 // multi-org integration test.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-automation';
 import { bootStack } from './harness.js';
 
 class FakeOrganizationsPlugin {
   readonly name = 'fake-organizations';
   readonly version = '0.0.0';
-  readonly supportedPostures = ['group', 'isolated'] as const;
+  readonly supportedPostures = ['isolated'] as const;
   async init(ctx: any): Promise<void> {
     ctx.registerService('org-scoping', this);
   }
@@ -84,16 +86,16 @@ describe('bootStack multiTenant — tenancy posture request (ADR-0105 D1)', () =
   it(
     'never overrides an explicit caller-provided OS_TENANCY_POSTURE',
     async () => {
-      process.env.OS_TENANCY_POSTURE = 'group';
+      process.env.OS_TENANCY_POSTURE = 'single';
       const stack = await bootStack(app, { multiTenant: true });
       try {
         const tenancy = await stack.kernel.getServiceAsync<TenancyShape>('tenancy');
-        expect(tenancy.requestedPosture).toBe('group');
+        expect(tenancy.requestedPosture).toBe('single');
       } finally {
         await stack.stop();
       }
       // stop() must not clear a posture the harness did not set.
-      expect(process.env.OS_TENANCY_POSTURE).toBe('group');
+      expect(process.env.OS_TENANCY_POSTURE).toBe('single');
     },
     BOOT_TIMEOUT,
   );

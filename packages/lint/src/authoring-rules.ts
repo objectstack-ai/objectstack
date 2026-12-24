@@ -165,6 +165,7 @@ import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
 import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
+import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -177,6 +178,7 @@ import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-g
 import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
+import { validateFlowVariableNames } from './validate-flow-variable-names.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
 import { lintFlowPatterns } from './lint-flow-patterns.js';
 import { lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
@@ -1049,9 +1051,14 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // 0 refusals / 75 real object declarations (authored config-file metadata,
     // so a lower bound — see RUNTIME_OBJECT_ADVISORY_VOLUME's note); the six
     // advisory-tier object rules deliberately do NOT ride.
+    //
+    // [#43823] And the WEBHOOK write door: an active webhook with no
+    // `triggers` saves, looks armed and never fires. A switched-off one is
+    // judged by the commands only: at the door it is a finished edit, while a
+    // declared one can still be switched on in Setup with nobody editing it.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['object'],
-    run: (stack) => validateFunctionalCompleteness(stack),
+    runtimeTypes: ['object', 'webhook'],
+    run: (stack, ctx) => validateFunctionalCompleteness(stack, { activeWebhooksOnly: ctx?.runtimeWriteType === 'webhook' }),
   },
   // [#7521, via cloud#1225] A managed object advertising a generic write verb
   // in `enable.apiMethods` that its own resolved affordances refuse. Every key
@@ -2726,6 +2733,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['flow'],
     run: (stack, ctx) => validateFlowNotifyChannels(stack, ctx.notifyChannelRoster),
   },
+  // [#43647] A flow that binds a variable under a name no `{{ }}` hole can read
+  // (`金额`, `a b`): refused where the name is written, at every authoring door,
+  // by the hole's own reading (`isTemplateReadableName`). Not in `FlowSchema`:
+  // a stored flow may read such a name through CEL `vars["…"]` or a script, and
+  // has to keep loading. The publish gate reports the names the live flow already
+  // binds as advisories (`heldFlowVariableNames`), so a flow in use stays editable.
+  {
+    name: 'validateFlowVariableNames',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-flow-variable-names.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack) => validateFlowVariableNames(stack),
+  },
   // A credential typed as a LITERAL into a flow position every flow reader is
   // served — an `http` node's `headers` or `url` query, a node's
   // `connectorConfig.input` — named at every authoring door, with the
@@ -3714,6 +3737,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyDeleteOptions(stack),
+  },
+  // A `ctx.api` write method no script can run (`body-unrunnable-write`):
+  // `upsert`, `updateMany`, `deleteMany`, `deleteById`. Gating, read and
+  // dispatched as the two rows above, for the same reasons.
+  {
+    name: 'validateBodyUnrunnableWrites',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-unrunnable-writes.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUnrunnableWrites(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

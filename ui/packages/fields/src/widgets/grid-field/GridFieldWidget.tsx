@@ -46,10 +46,12 @@ import { MultiSelectField } from '../MultiSelectField.js';
 import { TagsField } from '../TagsField.js';
 import { UserField } from '../UserField.js';
 import { RatingField } from '../RatingField.js';
+import { UnitCodeField } from '../UnitCodeField.js';
 import { useBooleanValueLabel } from '../booleanValueLabel.js';
 import { isImeKey } from '../imeKey.js';
 import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredKey } from '@object-ui/types';
 import { SchemaRendererContext } from '@object-ui/react';
+import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
 // The grid's pure half: the column type, the computed-cell evaluator, the
@@ -312,7 +314,7 @@ function CellAdornment({
   return (
     <div className="relative">
       {adornment && (
-        <span ref={inset.ref} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
+        <span ref={inset.ref} dir="auto" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{adornment}</span>
       )}
       {children(inset.insetClass)}
     </div>
@@ -831,11 +833,15 @@ function GridFieldBody({
   const cellSource = lineReferenceSource(React.useContext(SchemaRendererContext)?.dataSource);
   /**
    * The read-only face of a cell that is not text (objectstack#36043): people
-   * by name, a rating as its stars; `null` for every other cell, which reads
-   * through `displayText`. Shared by the read-only table and list mode.
+   * by name, a rating as its stars, a unit code by its unit's name
+   * (objectstack#44333; `row` picks the organization's own unit); `null` for
+   * every other cell, which reads through `displayText`. Shared by the
+   * read-only table and list mode.
    */
-  const readOnlyFace = (c: GridColumn, value: any): React.ReactNode | null => {
+  const readOnlyFace = (c: GridColumn, value: any, row: Row): React.ReactNode | null => {
     if (isEmptyCell(value)) return null;
+    const unitField = unitCodeFieldOf(c);
+    if (unitField) return <UnitCodeField value={value} onChange={() => {}} readonly field={unitField as any} dependentValues={row} />;
     if (c.type === 'user') {
       return <UserField value={value} onChange={() => {}} readonly field={{ type: 'user', multiple: c.multiple } as any} dataSource={cellSource} />;
     }
@@ -1318,7 +1324,7 @@ function GridFieldBody({
                   style={{ minWidth: minWidthFor(c) }}
                   className={cn(
                     'px-3 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
-                    isNumeric(c.type) ? 'text-right' : 'text-left',
+                    isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
                 >
                   {c.label || c.name}
@@ -1364,7 +1370,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name]) ?? displayText(c, row[c.name], displayLocale, currencyOf(c))
+                        readOnlyFace(c, row[c.name], row) ?? displayText(c, row[c.name], displayLocale, currencyOf(c))
                       )}
                     </td>
                   ))}
@@ -1471,7 +1477,7 @@ function GridFieldBody({
             dataSource={cellSource} />
         );
       }
-      const face = readOnlyFace(c, val);
+      const face = readOnlyFace(c, val, row);
       if (face) return face;
       return (
         // Muted exactly when the text is the em dash an empty cell reads as,
@@ -1485,7 +1491,7 @@ function GridFieldBody({
     if (c.computed) {
       return (
         <span
-          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-left', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
+          className={cn('block px-2 text-sm tabular-nums', isNumeric(c.type) ? 'text-right' : 'text-start', (val == null || val === '') ? 'text-muted-foreground' : 'text-foreground')}
           title={t('fields.grid.computed', { defaultValue: 'Computed' })}
           data-computed={c.name}
         >
@@ -1596,7 +1602,7 @@ function GridFieldBody({
         <GridPanelCell<any>
           value={val ?? null}
           onWrite={(next) => setCellValue(rowIdx, c.name, emptyListAsNull(next))}
-          display={readOnlyFace(c, val) ?? <span className="text-muted-foreground">—</span>}
+          display={readOnlyFace(c, val, row) ?? <span className="text-muted-foreground">—</span>}
           disabled={locked}
           invalid={invalid}
           label={c.label || c.name}
@@ -1608,6 +1614,24 @@ function GridFieldBody({
             <UserField inCell value={draft} onChange={(next: any) => setDraft(next)} onCommit={commit} field={field} dataSource={cellSource} />
           )}
         </GridPanelCell>
+      );
+    }
+    // A unit code is chosen, not typed: the record form's unit list, in a panel
+    // under the cell (objectstack#44333).
+    const unitField = unitCodeFieldOf(c);
+    if (unitField) {
+      return (
+        <GridUnitCell
+          field={unitField}
+          value={val}
+          row={row}
+          onWrite={(code) => setCellValue(rowIdx, c.name, code)}
+          disabled={locked}
+          invalid={invalid}
+          label={c.label || c.name}
+          onNavKeyDown={(e) => onCellKeyDown(e, rowIdx, colIdx)}
+          data-cell={`${rowIdx}-${colIdx}`}
+        />
       );
     }
     // A check cell is a checkbox: a click or Space toggles it (objectstack#36043).
@@ -1765,7 +1789,7 @@ function GridFieldBody({
                   key={c.name}
                   className={cn(
                     'px-2 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap',
-                    isNumeric(c.type) ? 'text-right' : 'text-left',
+                    isNumeric(c.type) ? 'text-right' : 'text-start',
                   )}
                   style={widthStyle(c)}
                 >

@@ -495,6 +495,7 @@ export {
   validateSecurityRoleWord,
   SECURITY_OWD_UNSET,
   SECURITY_OWD_ALIAS,
+  SECURITY_PRIVATE_NO_READABLE_OWNER,
   SECURITY_WILDCARD_VAMA,
   SECURITY_MODIFY_ALL_DELETE_WITHHELD,
   SECURITY_ANCHOR_HIGH_PRIVILEGE,
@@ -857,6 +858,14 @@ export {
   type UnregisteredNotifyChannel,
   type NotifyChannelEntry,
 } from './validate-flow-notify-channels.js';
+export {
+  validateFlowVariableNames,
+  flowVariableNameSites,
+  unreadableFlowVariableNameSites,
+  FLOW_VARIABLE_NAME_UNREADABLE,
+  type FlowVariableNameFinding,
+  type FlowVariableNameSite,
+} from './validate-flow-variable-names.js';
 export type { FlowNodeExecutorFinding } from './validate-flow-node-executors.js';
 export {
   validateInertObjectDeclarations,
@@ -1271,6 +1280,7 @@ export {
 } from './validate-action-body-capabilities.js';
 export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
+export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
@@ -1400,6 +1410,8 @@ export {
   FLOW_APPROVAL_RESTORE_CANNOT_ACT,
   FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
 } from './lint-flow-approval-restore.js';
+// A screen field whose option values its `type` refuses on resume, reported by `lintFlowPatterns`.
+export { FLOW_SCREEN_OPTION_TYPE_MISMATCH } from './lint-flow-screen-options.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that

@@ -425,7 +425,7 @@ export async function pullDatasourceSource(
     const runStartedAt = new Date().toISOString();
     const marker = new SyncDeleteMarker({
         protocol, ...(environmentId ? { environmentId } : {}), rows: syncSourceRowsOf(run), targetObject, policy: deletePolicy,
-        readContext, writeContext, runStartedAt,
+        readContext, writeContext, runStartedAt, exclusively: run.exclusively,
     });
     // Invariant 7 at the write: the number fields that hold the source's key, or that a copy is matched by.
     const keyCopies = artifact.fieldMapping
@@ -461,35 +461,41 @@ export async function pullDatasourceSource(
         const stamped = stampsProvenance
             ? stampSyncProvenance(applied.rows, matchFields, { source: syncSourceOf(mapping, run.scope.mappingPackage), runId: run.id, pulledAt: new Date().toISOString() })
             : applied.rows;
-        const ran = await runImport({
-            p: protocol,
-            objectName: targetObject,
-            environmentId,
-            context: writeContext,
-            rows: stamped as Array<Record<string, any>>,
-            metaMap,
-            writeMode: 'upsert',
-            matchFields,
-            dryRun: false,
-            runAutomations: true,
-            treatAsHistorical: false,
-            trimWhitespace,
-            createMissingOptions: false,
-            skipBlankMatchKey: true,
+        return run.exclusively(async () => {
+            const ran = await runImport({
+                p: protocol,
+                objectName: targetObject,
+                environmentId,
+                context: writeContext,
+                rows: stamped as Array<Record<string, any>>,
+                metaMap,
+                writeMode: 'upsert',
+                matchFields,
+                dryRun: false,
+                runAutomations: true,
+                treatAsHistorical: false,
+                trimWhitespace,
+                createMissingOptions: false,
+                skipBlankMatchKey: true,
+            });
+            const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
+            addBatch(summary, batch);
+            run.refused.add(stamped, matchFields, batch.results);
+            const written = rows.map((_, i) => isWritten(batch.results[i]));
+            // [D7] What a run that stops part-way is closed with.
+            run.progress.read += rows.length;
+            run.progress.created = summary.created;
+            run.progress.updated = summary.updated;
+            run.progress.refused = summary.errors;
+            // [D3] `deletedField` marks and clears, row by row.
+            try {
+                await marker.afterBatch(rows, stamped, written);
+            } finally {
+                // Counted also where the marking stopped part-way: those rows stay marked.
+                run.progress.marked = marker.marked;
+            }
+            return written;
         });
-        const batch = refuseBlankMatchKeys(ran, mapping, matchFields).summary;
-        addBatch(summary, batch);
-        run.refused.add(stamped, matchFields, batch.results);
-        const written = rows.map((_, i) => isWritten(batch.results[i]));
-        // [D3] `deletedField` marks and clears, row by row.
-        await marker.afterBatch(rows, stamped, written);
-        // [D7] What a run that stops part-way is closed with.
-        run.progress.read += rows.length;
-        run.progress.created = summary.created;
-        run.progress.updated = summary.updated;
-        run.progress.refused = summary.errors;
-        run.progress.marked = marker.marked;
-        return written;
     };
     // [D7, invariant 8] Called only at a window's end: the position is stored
     // before the next window is read, so a run that stops keeps it.
@@ -519,10 +525,14 @@ export async function pullDatasourceSource(
     else if (skippedNullWatermark > 0) note = 'unjudged, null watermark';
     else if (!marker.canMarkAbsent()) note = 'unjudged, rows refused';
     else {
-        await marker.markAbsent({ field: copied, start: spellCanon(kind, start) });
+        try {
+            await marker.markAbsent({ field: copied, start: spellCanon(kind, start) });
+        } finally {
+            // Counted also where the marking stopped part-way: those rows stay marked.
+            run.progress.marked = marker.marked;
+        }
         note = 'judged';
     }
-    run.progress.marked = marker.marked;
 
     return {
         source: 'datasource',

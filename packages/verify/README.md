@@ -73,7 +73,8 @@ don't exercise, silently breaks at runtime." Point this at *your* app.
 
 > Posture: development / in-memory. The harness forces `NODE_ENV=development` to
 > provision a known dev admin, and its own database is an in-memory one it
-> creates for the run. Datasources the app declares are connected the way
+> creates for the run, or a schema it creates and drops on the PostgreSQL
+> server a test names ([below](#several-users-at-once-postgresql)). Datasources the app declares are connected the way
 > `objectstack dev` connects them, so reads of an object bound to one reach that
 > datasource. Verify's own writes never reach an object on an EXTERNAL
 > datasource: every derived write family leaves it out, even one whose write
@@ -646,13 +647,54 @@ for owner-scoped fixtures), `multiTenant` (also what decides the posture
 `tenancy()` reports), `automation` (register the automation service so
 `flows.*` and `automation.evaluateCondition` have something to drive; an app
 that declares `requires: ['automation']` gets it without this), `orgContext`,
-`databaseFile`, `extraPlugins`, `artifact` (boot the compiled artifact as the
-app, so hooks and actions run their lowered `body`).
+`databaseFile`, `databaseDriver` and `databaseUrl` (the next section),
+`extraPlugins`, `artifact` (boot the compiled artifact as the app, so hooks and
+actions run their lowered `body`).
 
 The `config` `bootStack` takes is `defineStack` output, as every example above
 passes it: a raw object literal registers its fields as authored, without the
 spec's parse defaults, so an `autonumber` that authors no `unique` gets no
 unique scope and no index.
+
+### Several users at once: PostgreSQL
+
+The default in-memory engine runs writers one after another, so a test for
+overselling a balance, a quota or a seat count passes on it whether the app is
+right or wrong. Boot that test on PostgreSQL:
+
+```ts
+const stack = await bootStack(config, {
+  databaseDriver: 'postgres',
+  databaseUrl: 'postgres://postgres:test@localhost:5433/app_tests',
+});
+const tokens = await Promise.all(names.map((name) => stack.signUp(`${name}@example.com`)));
+const answers = await Promise.all(
+  tokens.map((token) =>
+    stack.apiAs(token, 'POST', '/actions/shop_stock/shop_issue', { params: { stock: id, quantity: 3 } }),
+  ),
+);
+```
+
+With 50 in stock and 40 users taking 3 each, an action that reads the quantity
+and then writes it serves more than the 16 the stock allows. One that updates
+only where the quantity still is what it read, and reads again when it is not,
+serves 16.
+
+- **The database must be empty.** One that holds a table, view or sequence is
+  refused with `RESOURCE_CONFLICT` (409), so a URL that names a real database by
+  mistake is never written to. The role needs the right to create a schema.
+- **The URL is the only source.** It must name the host and the database. No
+  environment variable is read in its place.
+- **Each boot has a schema of its own**, `os_verify_…`, and `stop()` drops it, as
+  a failed boot does. Many test files can share one database; their boots take
+  turns while they create tables. Call `stop()`: a process that ends without it,
+  a `bootStackOnce` boot nobody stops included, leaves its schema behind, and
+  `DROP SCHEMA "os_verify_…" CASCADE` removes it.
+- **The rest of the stack is as on the default engine**: the same handle, and
+  in-memory stand-ins for the managed datasources the app declares and for the
+  knowledge store.
+- 40 requests at once are not 40 open transactions: the stack shares 5 database
+  connections among them, or the number `OS_DATABASE_POOL_MAX` sets.
 
 ## Known limitations
 

@@ -103,6 +103,8 @@ export interface ApprovalResumeSurface {
   resume?(runId: string, signal?: {
     output?: Record<string, unknown>;
     branchLabel?: string;
+    /** The pause the signal answers (`ResumeSignal.correlation`): the engine takes no other. */
+    correlation?: string;
     /**
      * The person whose approve / reject decision this resume carries
      * (`ResumeSignal.resumedBy`, ruling A on `FlowSchema.runAs`): the same

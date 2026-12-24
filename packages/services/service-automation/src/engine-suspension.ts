@@ -158,6 +158,7 @@ export class SuspensionModule {
             () => this.resuming,
             (...a) => this.parked.loadSuspendedRunStrict(...a),
             (...a) => this.parked.persistSuspendedRun(...a),
+            (...a) => this.parked.parkSuspendedRunIfAbsent(...a),
             getRun,
             recordLog,
         );
@@ -478,6 +479,11 @@ export class SuspensionModule {
     /** `SuspendedRunsModule#suspendedRunDelegation`; the method's docblock there is its contract. */
     suspendedRunDelegation(runId: string): Promise<SuspendedRunDelegation | null> {
         return this.parked.suspendedRunDelegation(runId);
+    }
+
+    /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
+    suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
+        return this.parked.suspendedRunOrganization(runId);
     }
 
     /** `SuspendedRunsModule#getSuspendedScreen`; the method's docblock there is its contract. */

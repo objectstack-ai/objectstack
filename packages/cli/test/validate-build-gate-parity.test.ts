@@ -304,6 +304,10 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // `checkProtocolVersionGap` advisory, which reads the same range and still
   // never refuses.
   'findProtocolRangeRefusal',
+  // A file under `src` named as metadata that no import of the config reaches.
+  // Reports, never refuses. Not a registry rule: it reads the filesystem and
+  // the bundler's list of loaded files, neither of which is in the stack.
+  'findUnloadedMetadataFiles',
 ];
 
 /**

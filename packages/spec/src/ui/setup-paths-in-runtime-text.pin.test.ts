@@ -36,6 +36,10 @@ import { describe, expect, it } from 'vitest';
 //      is the whole path: app, group, entry. One correct occurrence does not
 //      cover a second one that drops the app or the group.
 //
+// The Account app's menu has one such text: the calendar subscription dialog
+// sends a person to "Account → Calendar Subscriptions". Its own block at the
+// end holds that path to the Account block of each locale's bundle (#43954).
+//
 // A row with `only` is read at the lines that contain that text and nowhere
 // else: the file names other Setup paths this table does not carry yet.
 //
@@ -53,6 +57,7 @@ const SETUP_APP = 'packages/platform-objects/src/apps/setup.app.ts';
 const BUNDLE_DIR = 'packages/platform-objects/src/apps/translations';
 const OBJECTS_BUNDLE = (locale: string) => `${BUNDLE_DIR}/${locale}.objects.generated.ts`;
 const UI_PACK = (pack: string) => `ui/packages/i18n/src/locales/${pack}.ts`;
+const CALENDAR_DIALOG_PACK = (pack: string) => `ui/packages/i18n/src/namespaces/calendar-subscription/${pack}.ts`;
 const PLATFORM_NAV = 'packages/platform-objects/src/apps/setup-nav.contributions.ts';
 const CONNECTOR_NAV = 'packages/services/service-automation/src/connector-credentials-ui.ts';
 
@@ -237,15 +242,15 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
 ];
 
 /**
- * A locale's labels of the Setup app, its groups and its entries, keyed by id
- * (`app` for the app itself). Read from the `setup:` app block only: the
- * Account and Studio blocks beside it carry groups such as "Developer" and
- * "AI" that are not Setup's.
+ * A locale's labels of one app (Setup unless named), its groups and its
+ * entries, keyed by id (`app` for the app itself). Read from that app's block
+ * only: the Account and Studio blocks beside Setup's carry groups such as
+ * "Developer" and "AI" that are not Setup's.
  */
-function liveLabels(locale = 'en'): Map<string, string> {
+function liveLabels(locale = 'en', app = 'setup'): Map<string, string> {
   const bundle = read(`${BUNDLE_DIR}/${locale}.ts`);
-  const start = bundle.indexOf('\n    setup: {');
-  expect(start, `${locale}.ts must carry a setup app block`).toBeGreaterThan(-1);
+  const start = bundle.indexOf(`\n    ${app}: {`);
+  expect(start, `${locale}.ts must carry a ${app} app block`).toBeGreaterThan(-1);
   const next = bundle.slice(start + 1).search(/\n {4}\w+: \{/);
   const block = next === -1 ? bundle.slice(start) : bundle.slice(start, start + 1 + next);
   const labels = new Map<string, string>([['app', /label: '([^']+)'/.exec(block)![1]]]);
@@ -493,5 +498,19 @@ describe('runtime text names the Setup path Setup shows', () => {
     expect(partialPaths('在“系统设置 → 用户与组织 → 用户”中', '系统设置', '用户与组织', '用户')).toEqual([]);
     expect(partialPaths('在“设置 → 用户”中', '系统设置', '用户与组织', '用户')).toHaveLength(1);
     expect(partialPaths('в разделе «Пользователи и организация → Пользователи»', 'Настройка', 'Пользователи и организация', 'Пользователи')).toHaveLength(1);
+  });
+});
+
+describe('the calendar subscription dialog names the Account page the menu shows (objectstack#43954)', () => {
+  it.each(UI_PACK_LOCALES)('%s: the dialog and the menu say the same two names', (pack, locale = 'en') => {
+    const menu = liveLabels(locale, 'account');
+    const arrow = arrowOf(locale);
+    const page = menu.get('nav_account_calendar_feeds');
+    expect(page, `${locale} labels nav_account_calendar_feeds`).toBeTruthy();
+
+    // The dialog's one sentence with a path, between the quotes or the words around it.
+    const warning = read(CALENDAR_DIALOG_PACK(pack)).split('\n').filter((line) => line.includes(` ${arrow} `));
+    expect(warning, `${pack} names one path`).toHaveLength(1);
+    expect(warning[0]).toContain(`${menu.get('app')} ${arrow} ${page}`);
   });
 });

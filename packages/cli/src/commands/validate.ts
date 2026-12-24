@@ -15,6 +15,7 @@ import {
 } from '@objectstack/spec';
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
+import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 // [#18677] The per-package half of the author-time rule run, shared with
@@ -257,6 +258,9 @@ export default class Validate extends Command {
     // only a running server can evaluate. A member of `warningsSoFar()`: it
     // reports without refusing. Appended LAST.
     let extensionSignUpWarnings: ExtensionSignUpRow[] = [];
+    // Files under `src` named as metadata that the config's imports never reach.
+    // A member of `warningsSoFar()`: it reports, never refuses. Appended LAST.
+    let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -283,6 +287,8 @@ export default class Validate extends Command {
       ...targetVersionWarnings,
       // APPENDED for the same reason, one member later again.
       ...extensionSignUpWarnings,
+      // APPENDED for the same reason, one member later again.
+      ...unloadedMetadataFiles,
     ];
     // [commit 79cf692b0] The ADR-0087 D2 conversion notices, hoisted for the SAME reason
     // and under the SAME ruling as the five lists above — one field over. The
@@ -354,6 +360,9 @@ export default class Validate extends Command {
       //     never recomputed: a second conversion pass here would disagree with
       //     what was loaded. After 1a, so a refused export reports none.
       conversionNotices.push(...loaded.stackConversions);
+      // 1c. A metadata file no import reaches. Read right after the load, so
+      //     every later exit carries it.
+      unloadedMetadataFiles = findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles);
 
       if (!flags.json) {
         printKV('Config', absolutePath);
@@ -1588,6 +1597,9 @@ export default class Validate extends Command {
         if (f.severity === 'info') infoFindings++;
       }
       for (const w of docWarnings) {
+        warnings.push(`${w.path}: ${w.message}`);
+      }
+      for (const w of unloadedMetadataFiles) {
         warnings.push(`${w.path}: ${w.message}`);
       }
 

@@ -62,6 +62,7 @@ import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
 import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
+import { isMadeOnExtendedItem } from '../metadata-admin/extensionDoor.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
@@ -370,7 +371,8 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
   const { search } = useLocation();
   const host = useMetadataAreaHost();
   if (host?.readOnly) {
-    if (customization && host.pairCreate) {
+    // objectstack#43585 — a type made on the item it extends has no create, so no pair is asked for one.
+    if (customization && host.pairCreate && !isMadeOnExtendedItem(type)) {
       return <AreaPairedCreate type={type} search={search} customization={customization} />;
     }
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;

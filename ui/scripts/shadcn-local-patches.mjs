@@ -749,6 +749,9 @@ const sheetHideOverlayPatches = [
  * sidebar offcanvas family gives. One anchor, the button's own line, written
  * from `scripts/__tests__/fixtures/shadcn-registry/sheet.registry.txt`.
  *
+ * The corner is the END of the title's line (`end-*`), not the right: see
+ * `titleLinePatches` below (objectstack#43896).
+ *
  * @type {LocalPatch[]}
  */
 const SHEET_CLOSE_UPSTREAM_CLASSES =
@@ -756,7 +759,7 @@ const SHEET_CLOSE_UPSTREAM_CLASSES =
   'focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none ' +
   'data-[state=open]:bg-secondary';
 const SHEET_CLOSE_PHONE_CLASSES =
-  'max-sm:right-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
+  'max-sm:end-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
 const sheetCloseTouchTargetPatches = [
   {
     id: 'sheet-close-phone-touch-target',
@@ -767,7 +770,7 @@ const sheetCloseTouchTargetPatches = [
       'glyph; a sync that dropped this would shrink every drawer close back ' +
       'to 16 px at phone width, silently and compilably.',
     find: `      <SheetPrimitive.Close className="${SHEET_CLOSE_UPSTREAM_CLASSES}">`,
-    replace: `      <SheetPrimitive.Close className="${SHEET_CLOSE_UPSTREAM_CLASSES} ${SHEET_CLOSE_PHONE_CLASSES}">`,
+    replace: `      <SheetPrimitive.Close className="${atLineEnd(SHEET_CLOSE_UPSTREAM_CLASSES)} ${SHEET_CLOSE_PHONE_CLASSES}">`,
     marker: SHEET_CLOSE_PHONE_CLASSES,
     occurrences: 1,
   },
@@ -858,7 +861,7 @@ const calendarDisplayLocalePatches = [
 
 /** The phone-only classes the close-touch-target family adds (objectstack#29107). */
 const PHONE_CLOSE_TOUCH_TARGET =
-  'max-sm:right-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
+  'max-sm:end-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
 
 /**
  * The phone-width close-button touch-target patch (objectstack#29107).
@@ -882,13 +885,15 @@ const PHONE_CLOSE_TOUCH_TARGET =
  * (`scripts/__tests__/fixtures/shadcn-registry/dialog.registry.txt`): the
  * opening of the Close element's class list, which names the element and its
  * desktop placement and nothing incidental. The phone classes sit right after
- * the placement they override.
+ * the placement they override. That placement is patched to the END of the
+ * title's line (`end-4`), for the reason `titleLinePatches` gives.
  *
  * @param {string} primitive Radix namespace prefix, e.g. `Dialog`.
  * @returns {LocalPatch[]}
  */
 function phoneCloseTouchTargetPatches(primitive) {
   const anchor = `<${primitive}Primitive.Close className="absolute right-4 top-4 `;
+  const patched = `${atLineEnd(anchor)}${PHONE_CLOSE_TOUCH_TARGET} `;
   return [
     {
       id: `${primitive.toLowerCase()}-phone-close-touch-target`,
@@ -899,8 +904,8 @@ function phoneCloseTouchTargetPatches(primitive) {
         '44 px box with the glyph centred; from `sm` up upstream classes apply ' +
         'unchanged, so the desktop header does not grow.',
       find: anchor,
-      replace: `${anchor}${PHONE_CLOSE_TOUCH_TARGET} `,
-      marker: `${anchor}${PHONE_CLOSE_TOUCH_TARGET} `,
+      replace: patched,
+      marker: patched,
       occurrences: 1,
     },
   ];
@@ -1438,6 +1443,93 @@ const dropdownMenuShadowPatches = [
 ];
 
 /**
+ * A close button's corner, moved from the right to the end of the title's line.
+ *
+ * @param {string} classes Class text holding upstream's `right-4`.
+ * @returns {string}
+ */
+function atLineEnd(classes) {
+  return classes.replace('absolute right-4 top-4', 'absolute end-4 top-4');
+}
+
+/**
+ * The title of a dialog and a side sheet starts at the start of its line
+ * (objectstack#43896).
+ *
+ * Upstream places the close button at `right-4` and aligns the header's text
+ * `sm:text-left`. In a right-to-left page the title starts on the right, so the
+ * button was drawn over its first word (measured in Arabic at 390 px: the
+ * button at x 330..374 over a title at 259..374). The close button's two
+ * placements are logical in the touch-target families above; this is the
+ * header's half, without which the title would sit under the moved button from
+ * `sm` up. In a left-to-right page each class computes to the one it replaces.
+ *
+ * A confirmation (`alert-dialog`) has no close button, but its title and text
+ * start at the start of the line for the same reader (objectstack#44066).
+ *
+ * @param {string} name     Component name, e.g. `dialog`.
+ * @param {string} upstream The header's class list in the registry bytes.
+ * @returns {LocalPatch[]}
+ */
+function titleLinePatches(name, upstream) {
+  const patched = upstream.replace('sm:text-left', 'sm:text-start');
+  return [
+    {
+      id: `${name}-header-text-start`,
+      issue: 'objectstack#43896',
+      reason:
+        'Aligns the header to the start of its line instead of the left, so in a ' +
+        'right-to-left page the title starts where the reader starts and keeps ' +
+        'clear of a close button at the end.',
+      find: `"${upstream}",`,
+      replace: `"${patched}",`,
+      marker: `"${patched}",`,
+      occurrences: 1,
+    },
+  ];
+}
+
+/**
+ * A menu row's sub-menu arrow and shortcut sit at the end of the row, and the
+ * arrow points where the sub-menu opens (objectstack#43897).
+ *
+ * Upstream pushes both with `ml-auto`, which in a right-to-left menu leaves them
+ * against the label, and its arrow points right while the sub-menu opens to the
+ * left. In a left-to-right menu nothing changes.
+ *
+ * @param {string} name     Component name, e.g. `dropdown-menu`.
+ * @param {string} arrow    The arrow element in the registry bytes.
+ * @param {string} shortcut The opening of the shortcut's class list there.
+ * @returns {LocalPatch[]}
+ */
+function menuRowEndPatches(name, arrow, shortcut) {
+  const patchedArrow = arrow.replace('ml-auto', 'ms-auto rtl:rotate-180');
+  const patchedShortcut = shortcut.replace('ml-auto', 'ms-auto');
+  return [
+    {
+      id: `${name}-sub-trigger-arrow-direction`,
+      issue: 'objectstack#43897',
+      reason:
+        "Puts the sub-menu arrow at the row's end and points it at the side the " +
+        'sub-menu opens on, in a right-to-left menu too.',
+      find: arrow,
+      replace: patchedArrow,
+      marker: patchedArrow,
+      occurrences: 1,
+    },
+    {
+      id: `${name}-shortcut-row-end`,
+      issue: 'objectstack#43897',
+      reason: "Puts the shortcut at the row's end in a right-to-left menu too.",
+      find: shortcut,
+      replace: patchedShortcut,
+      marker: patchedShortcut,
+      occurrences: 1,
+    },
+  ];
+}
+
+/**
  * Component name (as tracked in `shadcn-components.json`) → patches it needs.
  *
  * @type {Record<string, LocalPatch[]>}
@@ -1447,11 +1539,13 @@ export const LOCAL_PATCHES = {
     ...i18nCloseLabelPatches('Sheet'),
     ...sheetHideOverlayPatches,
     ...sheetCloseTouchTargetPatches,
+    ...titleLinePatches('sheet', 'flex flex-col space-y-2 text-center sm:text-left'),
     ...sheetOverlaySurfacePatches,
   ],
   dialog: [
     ...i18nCloseLabelPatches('Dialog'),
     ...phoneCloseTouchTargetPatches('Dialog'),
+    ...titleLinePatches('dialog', 'flex flex-col space-y-1.5 text-center sm:text-left'),
     ...dialogSurfacePatches('Dialog', 'import { X } from "lucide-react"'),
   ],
   'alert-dialog': [
@@ -1460,6 +1554,7 @@ export const LOCAL_PATCHES = {
       'import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"',
     ),
     ...alertDialogLongTokenPatches,
+    ...titleLinePatches('alert-dialog', 'flex flex-col space-y-2 text-center sm:text-left'),
   ],
   sidebar: [
     ...sidebarCookieNamePatches,
@@ -1475,6 +1570,7 @@ export const LOCAL_PATCHES = {
     ...dropdownMenuRowTouchTargetPatches,
     ...dropdownMenuLabelWeightPatches,
     ...dropdownMenuShadowPatches,
+    ...menuRowEndPatches('dropdown-menu', '<ChevronRight className="ml-auto" />', '"ml-auto text-xs tracking-widest'),
   ],
   tabs: tabsTouchTargetPatches,
   badge: [...badgeWeightPatches, ...badgeTonePatches],
@@ -1483,7 +1579,14 @@ export const LOCAL_PATCHES = {
   popover: popoverShadowPatches,
   'hover-card': hoverCardShadowPatches,
   select: selectShadowPatches,
-  'context-menu': contextMenuShadowPatches,
+  'context-menu': [
+    ...contextMenuShadowPatches,
+    ...menuRowEndPatches(
+      'context-menu',
+      '<ChevronRight className="ml-auto h-4 w-4" />',
+      '"ml-auto text-xs tracking-widest',
+    ),
+  ],
 };
 
 /** Components that carry at least one declared patch. */

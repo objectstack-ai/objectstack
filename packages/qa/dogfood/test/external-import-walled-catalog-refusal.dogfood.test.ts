@@ -14,8 +14,8 @@
 // Each door reads the walled-catalog verdict (`walledCatalogWriteVerdict`,
 // `@objectstack/metadata-core`) the metadata save door reads, after the
 // federation family's capability rule and before the federation service is
-// looked up. Pinned here under `group`, the posture where every organization
-// shares the environment's catalog: an organization's administrator, holding
+// looked up. Pinned here under `isolated`, where every organization shares the
+// environment's catalog: an organization's administrator, holding
 // both federation capabilities inside that organization and below the platform
 // operator, is refused at each door with `403 PERMISSION_DENIED` and the save
 // door's own sentence for the type written, and nothing is saved. CONTROLS: the
@@ -157,7 +157,7 @@ async function mintAgentToken(
   return String(tj.access_token);
 }
 
-async function boot(posture: 'group' | 'single'): Promise<Harness> {
+async function boot(posture: 'isolated' | 'single'): Promise<Harness> {
   const walled = posture !== 'single';
   if (walled) process.env.OS_TENANCY_POSTURE = posture;
   else delete process.env.OS_TENANCY_POSTURE;
@@ -280,11 +280,11 @@ async function storedStatus(h: Harness, name: string): Promise<number> {
  */
 const SLOW_CASE_LIMIT_MS = 60_000;
 
-describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are writes to the environment\'s catalog, and they are the platform operator\'s at every door', () => {
+describe('[ADR-0131 D12 items 7–8] isolated: an import and a catalog refresh are writes to the environment\'s catalog, and they are the platform operator\'s at every door', () => {
   let h: Harness;
   const previous = snapshotEnv();
 
-  beforeAll(async () => { h = await boot('group'); }, 180_000);
+  beforeAll(async () => { h = await boot('isolated'); }, 180_000);
   afterAll(async () => {
     await h?.stack?.stop?.();
     restoreEnv(previous);
@@ -292,7 +292,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
 
   it('guard the guard: a real walled posture; A holds both federation capabilities in org A and is not the platform operator', async () => {
     const tenancy = await h.stack.kernel.getServiceAsync<{ posture: string; degraded: boolean }>('tenancy');
-    expect(tenancy.posture).toBe('group');
+    expect(tenancy.posture).toBe('isolated');
     expect(tenancy.degraded).toBe(false);
     const a = await resolveUserAuthzGrants(h.ql as never, h.userA, { tenantId: h.orgA });
     expect(a.systemPermissions).toEqual(expect.arrayContaining(IMPORTER_CAPABILITIES));
@@ -303,7 +303,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
     const name = 'showcase_custom_wall_rest_cust';
     const imported = await importOverRest(h, h.tokA, 'customers', name);
     expect({ status: imported.status, code: imported.code }, JSON.stringify(imported.json)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(imported.message).toContain('\'group\' tenancy posture');
+    expect(imported.message).toContain('\'isolated\' tenancy posture');
     expect(imported.message).toContain('ADR-0131 D3, D12 items 7–8, D11');
     expect(imported.data, 'a refused import answers no definition').toBeUndefined();
 
@@ -335,7 +335,7 @@ describe('[ADR-0131 D12 items 7–8] group: an import and a catalog refresh are 
 
     const refreshed = await refreshOverRest(h, h.tokA);
     expect({ status: refreshed.status, code: refreshed.code }, JSON.stringify(refreshed.json)).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
-    expect(refreshed.message).toContain('\'group\' tenancy posture');
+    expect(refreshed.message).toContain('\'isolated\' tenancy posture');
     expect(refreshed.message).toContain('ADR-0131 D3, D12 items 7–8, D11');
     expect(refreshed.data, 'a refused refresh answers no snapshot').toBeUndefined();
 

@@ -24,6 +24,7 @@
 
 import type { RunRecord, SuspendedRun, SuspendedRunStore } from './engine.js';
 import { bindCalledRunMarks, calledRunMarksOf } from './called-run-mark.js';
+import type { ParksSuspensionIfAbsent } from './suspension-park-if-absent.js';
 
 /** How the view maps a key to the stored pair and back. */
 export interface FlowSlotRunCoordinates {
@@ -54,8 +55,11 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
     const read = <T extends SuspendedRun | RunRecord>(record: T | null): T | null =>
         record ? fromStored(record, coordinates) : record;
     const nameOf = (key: string): string => coordinates.stored(key, undefined).flowName;
-    const views: Partial<Record<keyof SuspendedRunStore, (store: SuspendedRunStore) => unknown>> = {
+    type Viewed = SuspendedRunStore & Partial<ParksSuspensionIfAbsent>;
+    const views: Partial<Record<keyof Viewed, (store: Viewed) => unknown>> = {
         save: (store) => (run: SuspendedRun) => store.save(toStored(run, coordinates)),
+        // [#43798] The only-if-absent park writes the row `save` writes, so it is handed the stored pair too.
+        parkIfAbsent: (store) => (run: SuspendedRun) => store.parkIfAbsent!(toStored(run, coordinates)),
         load: (store) => async (runId: string) => read(await store.load(runId)),
         loadMany: (store) => async (runIds: readonly string[]) =>
             (await store.loadMany!(runIds)).map((run) => fromStored(run, coordinates)),
@@ -82,7 +86,7 @@ export function flowSlotRunStore(inner: SuspendedRunStore, coordinates: FlowSlot
     const view = new Proxy(inner, {
         get(target, property, receiver) {
             const value = Reflect.get(target, property, receiver);
-            const member = views[property as keyof SuspendedRunStore];
+            const member = views[property as keyof Viewed];
             if (member === undefined || typeof value !== 'function') {
                 return typeof value === 'function' ? value.bind(target) : value;
             }
