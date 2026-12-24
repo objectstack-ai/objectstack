@@ -89,7 +89,7 @@ const type = (el: Element, value: string) => act(async () => { fireEvent.change(
 
 /** The first read failed: the notice stands alone, and nothing can be added or saved. */
 async function expectNothingToEdit(dataSource: { batchTransaction: unknown }) {
-  await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+  await waitFor(() => expect(notice() ?? add()).not.toBeNull());
   expect(add(), 'a line could be added over lines that were not read').toBeNull();
   expect(notice()).not.toBeNull();
   expect(document.querySelector('table')).toBeNull();
