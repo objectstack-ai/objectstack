@@ -254,11 +254,13 @@ function ScopeBadge({ pkg }: { pkg: InstalledPackageRow }) {
       </Badge>
     );
   }
+  // objectstack#44751 — "· code" names an origin, so it is drawn only on a row
+  // served `source: 'code'`: a marketplace install may be `project`-scoped too.
   const scope = pkg.manifest.scope;
   const variant =
     scope === 'system' ? 'secondary' : scope === 'cloud' ? 'outline' : 'default';
   const labelKey =
-    scope === 'project'
+    scope === 'project' && pkg.source === 'code'
       ? 'engine.packages.scope.project'
       : scope === 'system'
         ? 'engine.packages.scope.system'
@@ -822,8 +824,13 @@ export function PackageDetailSheet({
             </p>
           ) : pkg.writable === false ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
-              {/* "…but you can disable it" is said only to a caller who can. */}
-              {pkg.manifest.scope === 'project'
+              {/* "…but you can disable it" is said only to a caller who can.
+                  objectstack#44751 — a marketplace install is told apart by
+                  the row's served `source`, never by `scope`: its reader has
+                  no source code to change. */}
+              {pkg.source === 'marketplace'
+                ? t(disableable && canManage ? 'engine.packages.detail.marketplaceReadOnlyDisableable' : 'engine.packages.detail.marketplaceReadOnly', locale)
+                : pkg.source === 'code' && pkg.manifest.scope === 'project'
                 ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
                 : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
             </p>

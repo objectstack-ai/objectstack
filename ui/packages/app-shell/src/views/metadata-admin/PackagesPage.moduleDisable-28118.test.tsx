@@ -55,7 +55,7 @@ const OTHER_WRITES = ['edit', 'publish', 'revert', 'duplicate', 'deletePackage']
 const MODULE_ID = 'com.acme.suite.orders';
 
 function moduleRow(
-  extra: { enabled?: boolean; scope?: 'project'; disableable?: unknown; type?: string } = {},
+  extra: { enabled?: boolean; scope?: 'project'; disableable?: unknown; type?: string; source?: InstalledPackageRow['source'] } = {},
 ): InstalledPackageRow {
   return {
     manifest: {
@@ -66,7 +66,7 @@ function moduleRow(
       ...(extra.scope ? { scope: extra.scope } : {}),
     },
     enabled: extra.enabled ?? true,
-    source: 'marketplace',
+    source: extra.source ?? 'marketplace',
     writable: false,
     // `disableable: undefined` stands for a row that carries no such key.
     ...(!('disableable' in extra)
@@ -164,8 +164,8 @@ describe('PackageDetailSheet — a module row with the served verdict (objectsta
   });
 
   it.each([
-    ['a scope-less module (installed from the marketplace)', moduleRow(), 'readOnlyDisableable'],
-    ['a project-scoped module (booted from code)', moduleRow({ scope: 'project' }), 'codeReadOnlyDisableable'],
+    ['a scope-less module (installed from the marketplace)', moduleRow(), 'marketplaceReadOnlyDisableable'],
+    ['a project-scoped module (booted from code)', moduleRow({ scope: 'project', source: 'code' }), 'codeReadOnlyDisableable'],
   ])('(2) %s states that it is read-only and can be disabled', async (_name, pkg, key) => {
     await renderSheet(pkg);
     expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label(key));
@@ -191,7 +191,7 @@ describe('PackageDetailSheet — a read-only row without the verdict (objectstac
     await renderSheet(pkg);
     expect(screen.queryByRole('button', { name: label('disable') })).toBeNull();
     expect(screen.queryByRole('button', { name: label('enable') })).toBeNull();
-    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('readOnly'));
+    expect(screen.getByTestId('pkg-detail-readonly-reason')).toHaveTextContent(label('marketplaceReadOnly'));
   });
 
   it('(5) the verdict decides, not manifest.type: a non-module row served disableable offers Disable', async () => {
