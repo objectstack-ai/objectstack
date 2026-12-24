@@ -1,0 +1,316 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#44221 — the notice and its dialog, rendered together against a
+ * fake server:
+ *
+ *  - the line counts the open app's unheld positions, and the second read is
+ *    made only when there is one;
+ *  - two clicks assign a position to the caller, as one `sys_user_position`
+ *    row that names nothing but the person and the position;
+ *  - no assignment is offered before the permission sets are read, and a
+ *    position that makes its holder an administrator says so before the click;
+ *  - a refusal is said on the row, and the row stays assignable;
+ *  - after a self-assignment, closing reloads the page, unless the page holds
+ *    unsaved edits: then a Reload button is offered;
+ *  - a delegated administrator is offered only the choice of people, with a
+ *    department inside their own;
+ *  - 「Don't show again」 takes one click and is kept.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DelegableScope } from '@object-ui/auth';
+
+const ERP = 'app.example.erp';
+
+const session = { userId: 'u_1' as string | null, organizationId: 'org_1' };
+let report: DelegableScope | null;
+const describeDelegableScope = vi.fn(async () => report);
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({
+    user: session.userId ? { id: session.userId, name: 'Admin Lin', email: 'lin@example.com' } : null,
+    activeOrganization: { id: session.organizationId },
+    describeDelegableScope,
+  }),
+}));
+
+const locale = { value: 'en' };
+vi.mock('../../views/metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => locale.value,
+}));
+vi.mock('@object-ui/i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useLocalization: () => ({ timezone: 'UTC' }),
+}));
+const toasts: string[] = [];
+vi.mock('sonner', () => ({ toast: { success: (m: string) => toasts.push(m), error: (m: string) => toasts.push(m) } }));
+
+type Row = Record<string, unknown>;
+let rows: Row[] = [];
+let positions: Row[] = [];
+let setsRead: () => Promise<Row[]>;
+const list = vi.fn(async (type: string): Promise<Row[]> => {
+  if (type === 'permission') return setsRead();
+  return positions.map((p) => ({
+    ...p,
+    _holderCount: p._holderCount === null ? null : rows.filter((r) => r.position === p.name).length,
+  }));
+});
+// A fresh client per render: nothing here may key on its identity.
+vi.mock('../../views/metadata-admin/useMetadata.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => ({ list }),
+}));
+
+const people = [
+  { id: 'u_1', name: 'Admin Lin', email: 'lin@example.com' },
+  { id: 'u_2', name: 'Li Na', email: 'lina@example.com' },
+];
+let refusal: Error | null = null;
+const adapter = {
+  find: vi.fn(async (object: string, query: any) => {
+    if (object === 'sys_user_position') return { data: rows.filter((r) => r.position === query.$filter.position) };
+    if (object === 'sys_user') {
+      const ids: string[] | undefined = query?.$filter?.id?.$in;
+      return { data: ids ? people.filter((p) => ids.includes(p.id)) : people };
+    }
+    if (object === 'sys_member') return { data: people.map((p) => ({ user_id: p.id })).slice(query.$skip) };
+    if (object === 'sys_business_unit') return { data: [{ id: 'bu_1', name: 'Warehouse East' }] };
+    return { data: [] };
+  }),
+  create: vi.fn(async (_object: string, body: Row) => {
+    if (refusal) throw refusal;
+    rows.push({ id: `up_${rows.length}`, organization_id: 'org_1', ...body });
+    return body;
+  }),
+  batchTransaction: vi.fn(),
+};
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => adapter,
+  useMetadata: () => ({ objects: [{ name: 'sys_member' }, { name: 'sys_business_unit' }] }),
+}));
+
+import { registerUnsavedEdits } from '../../chrome/unsavedEdits';
+import { UnheldPositionsNotice } from './UnheldPositionsNotice';
+
+const position = (name: string, label: string, over: Row = {}): Row => ({
+  name,
+  label,
+  description: `${label} work`,
+  permissionSets: [`${name}_set`],
+  _grantedPermissionSets: [{ name: `${name}_set`, via: 'position' }],
+  _packageId: ERP,
+  ...over,
+});
+const tenantAdmin = (): DelegableScope =>
+  ({
+    isTenantAdmin: true,
+    scopes: [],
+    placeableBusinessUnitIds: [],
+    assignablePositions: ['clerk', 'erp_admin'],
+  }) as unknown as DelegableScope;
+
+const reload = vi.fn();
+let releases: Array<() => void> = [];
+
+beforeEach(() => {
+  session.userId = 'u_1';
+  session.organizationId = 'org_1';
+  locale.value = 'en';
+  report = tenantAdmin();
+  rows = [];
+  refusal = null;
+  positions = [
+    position('clerk', 'Stock clerk'),
+    position('erp_admin', 'ERP administrator'),
+    position('other', 'Other app', { _packageId: 'app.example.crm' }),
+  ];
+  setsRead = async () => [
+    { name: 'clerk_set', systemPermissions: [] },
+    { name: 'erp_admin_set', systemPermissions: ['manage_metadata'] },
+  ];
+  toasts.length = 0;
+  localStorage.clear();
+  vi.spyOn(window.location, 'reload').mockImplementation(reload);
+});
+afterEach(() => {
+  cleanup();
+  for (const release of releases) release();
+  releases = [];
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+const mount = () => render(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 20));
+async function openDialog() {
+  fireEvent.click(await screen.findByTestId('unheld-positions-assign'));
+  await screen.findByTestId('unheld-positions-list');
+}
+const rowOf = (name: string) =>
+  screen.getAllByTestId('unheld-positions-row').find((r) => r.getAttribute('data-position') === name)!;
+
+describe('the line', () => {
+  it('counts the positions of the open app that nobody holds, after one read of each kind', async () => {
+    const { rerender } = mount();
+    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('HotERP has 2 positions nobody holds yet.');
+    rerender(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
+    await settle();
+    expect(list.mock.calls).toEqual([['position', { include: 'grants' }]]);
+    expect(describeDelegableScope).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show when every position has a holder, and does not ask what the caller may assign', async () => {
+    rows = [{ position: 'clerk', user_id: 'u_2' }, { position: 'erp_admin', user_id: 'u_2' }];
+    mount();
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await settle();
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+    expect(describeDelegableScope).not.toHaveBeenCalled();
+  });
+
+  it('does not show to a caller the server lets assign none of them, nor when a read fails', async () => {
+    report = { ...tenantAdmin(), isTenantAdmin: false, assignablePositions: [] };
+    mount();
+    await waitFor(() => expect(describeDelegableScope).toHaveBeenCalled());
+    await settle();
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+    cleanup();
+    list.mockRejectedValueOnce(new Error('down'));
+    mount();
+    await settle();
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+  });
+
+  it('goes away with one click, stays away, and comes back in another organization or for a new position', async () => {
+    const { unmount } = mount();
+    fireEvent.click(await screen.findByTestId('unheld-positions-put-away'));
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+    unmount();
+
+    const again = mount();
+    await settle();
+    expect(screen.queryByTestId('unheld-positions-notice')).toBeNull();
+
+    session.organizationId = 'org_2';
+    again.rerender(<UnheldPositionsNotice packageId={ERP} appLabel="HotERP" />);
+    expect(await screen.findByTestId('unheld-positions-notice')).toBeInTheDocument();
+    again.unmount();
+
+    session.organizationId = 'org_1';
+    positions.push(position('auditor', 'Auditor'));
+    report = { ...tenantAdmin(), assignablePositions: ['clerk', 'erp_admin', 'auditor'] };
+    mount();
+    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('3 positions');
+  });
+
+  it('speaks Chinese in a Chinese session', async () => {
+    locale.value = 'zh-CN';
+    mount();
+    expect(await screen.findByTestId('unheld-positions-notice')).toHaveTextContent('「HotERP」有 2 个岗位还没有人担任。');
+  });
+});
+
+describe('assigning', () => {
+  it('two clicks give the caller the position, and closing reloads the page', async () => {
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('erp_admin')).getByTestId('unheld-positions-assign-self'));
+    expect(await within(rowOf('erp_admin')).findByTestId('unheld-positions-held')).toHaveTextContent('Assigned to you');
+    expect(adapter.create.mock.calls).toEqual([['sys_user_position', { user_id: 'u_1', position: 'erp_admin' }]]);
+    expect(toasts).toEqual(['Added 1 person, effective now']);
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('unheld-positions-reload')).toBeNull();
+    fireEvent.click(screen.getByTestId('unheld-positions-done'));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('with unsaved edits on the page, closing keeps the page and Reload is offered', async () => {
+    releases.push(registerUnsavedEdits('Leave?'));
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
+    const button = await screen.findByTestId('unheld-positions-reload');
+    expect(screen.getByTestId('unheld-positions-reload-line')).toHaveTextContent('unsaved changes');
+    fireEvent.click(screen.getByTestId('unheld-positions-done'));
+    expect(reload).not.toHaveBeenCalled();
+    expect(button).not.toBeInTheDocument();
+    // The line reads the counts again: one position is left.
+    await waitFor(() => expect(screen.getByTestId('unheld-positions-notice')).toHaveTextContent('1 position nobody'));
+  });
+
+  it('offers no assignment until the permission sets are read, and says which position makes an administrator', async () => {
+    let answer: (sets: Row[]) => void = () => {};
+    setsRead = () => new Promise((resolve) => { answer = resolve; });
+    mount();
+    fireEvent.click(await screen.findByTestId('unheld-positions-assign'));
+    await screen.findByTestId('unheld-positions-loading');
+    expect(screen.queryByTestId('unheld-positions-assign-self')).toBeNull();
+    answer([{ name: 'erp_admin_set', systemPermissions: ['manage_metadata'] }]);
+    await screen.findByTestId('unheld-positions-list');
+    expect(within(rowOf('erp_admin')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(within(rowOf('clerk')).queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('says a failed read, offers no assignment, and reads again on Try again', async () => {
+    setsRead = async () => { throw new Error('gateway down'); };
+    mount();
+    fireEvent.click(await screen.findByTestId('unheld-positions-assign'));
+    const failed = await screen.findByTestId('unheld-positions-read-failed');
+    expect(failed).toHaveTextContent('gateway down');
+    setsRead = async () => [];
+    fireEvent.click(within(failed).getByRole('button'));
+    expect(await screen.findByTestId('unheld-positions-list')).toBeInTheDocument();
+  });
+
+  it('says the server’s refusal on the row, which stays assignable, and reloads nothing', async () => {
+    refusal = Object.assign(new Error('not yours to give'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self'));
+    expect(await within(rowOf('clerk')).findByTestId('unheld-positions-refusal')).toHaveTextContent('not yours to give');
+    expect(within(rowOf('clerk')).getByTestId('unheld-positions-assign-self')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('unheld-positions-done'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('assigns a colleague through the Members tab’s dialog, and closing does not reload', async () => {
+    mount();
+    await openDialog();
+    fireEvent.click(within(rowOf('clerk')).getByTestId('unheld-positions-choose'));
+    const options = await screen.findAllByTestId('position-members-add-option');
+    fireEvent.click(within(options.find((o) => o.getAttribute('data-user') === 'u_2')!).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    await screen.findByTestId('unheld-positions-list');
+    expect(adapter.create.mock.calls).toEqual([['sys_user_position', { user_id: 'u_2', position: 'clerk' }]]);
+    expect(within(rowOf('clerk')).getByTestId('unheld-positions-held')).toHaveTextContent('Assigned');
+    fireEvent.click(screen.getByTestId('unheld-positions-done'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a delegated administrator is offered only people, inside a department of their own', async () => {
+    report = {
+      isTenantAdmin: false,
+      scopes: [{ manageAssignments: true }],
+      placeableBusinessUnitIds: ['bu_1'],
+      assignablePositions: ['clerk'],
+    } as unknown as DelegableScope;
+    mount();
+    await openDialog();
+    expect(screen.getAllByTestId('unheld-positions-row')).toHaveLength(1);
+    expect(screen.queryByTestId('unheld-positions-assign-self')).toBeNull();
+    fireEvent.click(screen.getByTestId('unheld-positions-choose'));
+    const options = await screen.findAllByTestId('position-members-add-option');
+    expect(screen.queryByTestId('position-members-add-follow')).toBeNull();
+    fireEvent.click(within(options[0]!).getByRole('checkbox'));
+    await waitFor(() => expect(screen.getByTestId('position-members-add-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    await screen.findByTestId('unheld-positions-list');
+    expect(adapter.create.mock.calls[0]![1]).toMatchObject({ position: 'clerk', business_unit_id: 'bu_1' });
+  });
+});
