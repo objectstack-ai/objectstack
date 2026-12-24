@@ -124,6 +124,37 @@ describe('action-delete-unconfirmed', () => {
     expect(validateActionDeleteConfirmation({ actions: [parsed.data as AnyRec] })).toHaveLength(1);
   });
 
+  const toolRecord = (over: AnyRec = {}): AnyRec => ({
+    name: 'delete_line_tool',
+    label: 'Delete invoice line',
+    description: 'Deletes one line of a draft invoice.',
+    parameters: { type: 'object', properties: {} },
+    binding: { type: 'action', objectName: 'invoice_line', name: 'delete_line' },
+    ...over,
+  });
+
+  it('warns when a tool record binds a deleting action that does not expose itself, naming the record', () => {
+    const findings = validateActionDeleteConfirmation({
+      objects: [line(deleteLine({ ai: undefined }))],
+      tools: [toolRecord()],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'warning',
+      rule: ACTION_DELETE_UNCONFIRMED,
+      where: 'action "delete_line" on object "invoice_line"',
+      path: 'tools[0]',
+    });
+    expect(findings[0]!.message).toContain('delete_line_tool');
+  });
+
+  it('is silent when the tool record binding the deleting action declares `requiresConfirmation: true`', () => {
+    expect(validateActionDeleteConfirmation({
+      objects: [line(deleteLine({ ai: undefined }))],
+      tools: [toolRecord({ requiresConfirmation: true })],
+    })).toEqual([]);
+  });
+
   it('runs on all three commands and never gates one', () => {
     const entry = AUTHORING_RULES.find((r) => r.name === 'validateActionDeleteConfirmation');
     expect(entry).toMatchObject({ tier: 'advisory', commands: ['validate', 'build', 'lint'] });

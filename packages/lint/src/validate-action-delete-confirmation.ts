@@ -20,6 +20,11 @@
  * ({@link hasHeadlessInvocationPath}). A `url`, `modal` or `form` action, and
  * an `api` action on another origin, is never run for an agent.
  *
+ * A tool record of the same stack that binds the action (`binding.type:
+ * 'action'`, same `objectName` and `name`) opens it to AI too, and the record's
+ * own `requiresConfirmation: true` confirms calls through that door. The finding
+ * names the tool record when that is the route.
+ *
  * ## What counts as deleting
  *
  * What the action's own declaration says, one of:
@@ -59,7 +64,7 @@ export interface ActionDeleteConfirmationFinding {
   rule: string;
   /** Human-readable location, e.g. `action "delete_line" on object "invoice"`. */
   where: string;
-  /** Config path of the action's AI block, e.g. `objects[0].actions[1].ai`. */
+  /** Config path of the action's AI block, or of the tool record that binds it. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -78,6 +83,16 @@ function strName(v: unknown): string | undefined {
 /** The write leaves that remove records, a subset of the recogniser's `SANDBOX_API_WRITE_METHODS`. */
 const DELETE_LEAVES: ReadonlySet<string> = new Set(['delete', 'deleteMany']);
 
+/** Whether `tool` binds the action named `name` on `objectName` (`binding.type: 'action'`). */
+function bindsAction(tool: AnyRec, name: string | undefined, objectName: string | undefined): boolean {
+  if (name === undefined) return false;
+  const binding = isRec(tool.binding) ? tool.binding : undefined;
+  if (!binding || binding.type !== 'action' || strName(binding.name) !== name) return false;
+  const boundObject = strName(binding.objectName);
+  if (boundObject === undefined) return objectName === undefined || objectName === 'global' || objectName === '*';
+  return (objectName ?? 'global') === boundObject;
+}
+
 /** What in the action's own declaration deletes, as the predicate of "the action …"; `undefined` when nothing does. */
 function deletesBy(action: AnyRec): string | undefined {
   const type = strName(action.type) ?? 'script';
@@ -95,46 +110,91 @@ function deletesBy(action: AnyRec): string | undefined {
 
 /**
  * Flag each action that deletes and is open to AI without
- * `ai.requiresConfirmation: true`. Pure `(stack) => Finding[]`; reads nothing
- * but the actions, so the runtime `action` and `object` doors run it as the
- * CLI does. Returns findings (empty = clean).
+ * `ai.requiresConfirmation: true`. Open to AI by `ai.exposed: true` or by a
+ * tool record of the stack that binds the action and does not declare
+ * `requiresConfirmation: true`. Pure `(stack) => Finding[]`; reads the actions
+ * and the tool records' action bindings, so the runtime `action` and `object`
+ * doors run it as the CLI does. Returns findings (empty = clean).
  */
 export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteConfirmationFinding[] {
   const findings: ActionDeleteConfirmationFinding[] = [];
   if (!isRec(stack)) return findings;
 
+  const tools = recordsOf(stack.tools).map((tool, i) => ({
+    tool,
+    name: strName(tool.name) ?? `#${i}`,
+    path: `tools[${i}]`,
+  }));
+
   // `defineStack` merges a bound top-level action onto its object AND keeps it
   // top-level, so one declaration can be met twice; the authored one is first.
   const reported = new Set<string>();
   const check = (action: AnyRec, path: string, index: number, owner?: string): void => {
-    const ai = action.ai;
-    if (!isRec(ai) || ai.exposed !== true || ai.requiresConfirmation === true) return;
+    const ai = isRec(action.ai) ? action.ai : undefined;
+    if (ai?.requiresConfirmation === true) return;
+    const exposed = ai?.exposed === true;
+
+    const declaredName = strName(action.name);
+    const name = declaredName ?? `#${index}`;
+    const objectName = owner ?? strName(action.objectName);
+    const boundBy = tools.filter(({ tool }) => tool.requiresConfirmation !== true && bindsAction(tool, declaredName, objectName));
+    if (!exposed && boundBy.length === 0) return;
     if (!hasHeadlessInvocationPath(action)) return;
     const how = deletesBy(action);
     if (!how) return;
 
-    const name = strName(action.name) ?? `#${index}`;
-    const objectName = owner ?? strName(action.objectName);
     const key = `${objectName ?? ''}:${name}`;
     if (reported.has(key)) return;
     reported.add(key);
 
-    const declaredSafe = ai.requiresConfirmation === false;
+    const declaredSafe = ai?.requiresConfirmation === false;
+    const where = `action "${name}"${objectName ? ` on object "${objectName}"` : ''}`;
+    const hint = declaredSafe
+      ? 'If a person should confirm it, write `requiresConfirmation: true` in the action\'s `ai` block; ' +
+        'if it is safe without one, nothing needs to change.'
+      : 'Add `requiresConfirmation: true` to the action\'s `ai` block; `confirmText` asks in the console only.';
+
+    if (!exposed) {
+      const tool = boundBy[0]!;
+      const recordWord = boundBy.length === 1 ? 'tool record' : 'tool records';
+      const against = boundBy.length === 1 ? `tool record "${tool.name}"` : `${recordWord} ${boundBy.map((t) => `"${t.name}"`).join(', ')}`;
+      const recordRef = boundBy.length === 1 ? 'the tool record' : 'the tool records';
+      const recordVerb = boundBy.length === 1 ? 'declares' : 'declare';
+      findings.push({
+        severity: declaredSafe ? 'info' : 'warning',
+        rule: ACTION_DELETE_UNCONFIRMED,
+        where,
+        path: tool.path,
+        message:
+          `Action "${name}" is open to AI through ${against} and deletes (${how}), and ` +
+          (declaredSafe
+            ? 'declares `ai.requiresConfirmation: false`'
+            : `neither the action nor ${recordRef} ${recordVerb} \`requiresConfirmation: true\``) +
+          ': the tool-record door runs it for an agent without holding the call for a person to confirm.',
+        hint: declaredSafe
+          ? 'If a person should confirm it, write `requiresConfirmation: true` on the tool record or in the action\'s `ai` block; ' +
+            'if it is safe without one, nothing needs to change.'
+          : 'Add `requiresConfirmation: true` to the tool record or to the action\'s `ai` block; ' +
+            '`confirmText` asks in the console only.',
+      });
+      return;
+    }
+
+    const alsoBound = boundBy.length > 0
+      ? ` (also bound by ${boundBy.length === 1 ? 'tool record' : 'tool records'} ${boundBy.map((t) => `"${t.name}"`).join(', ')})`
+      : '';
     findings.push({
       severity: declaredSafe ? 'info' : 'warning',
       rule: ACTION_DELETE_UNCONFIRMED,
-      where: `action "${name}"${objectName ? ` on object "${objectName}"` : ''}`,
+      where,
       path: `${path}.ai${declaredSafe ? '.requiresConfirmation' : ''}`,
       message:
-        `Action "${name}" is open to AI and deletes (${how}), and ` +
+        `Action "${name}" is open to AI${alsoBound} and deletes (${how}), and ` +
         (declaredSafe
           ? 'declares `ai.requiresConfirmation: false`'
           : 'does not declare `ai.requiresConfirmation: true`') +
         ': `run_action` runs it for an agent without holding the call for a person to confirm.',
-      hint: declaredSafe
-        ? 'If a person should confirm it, write `requiresConfirmation: true` in the action\'s `ai` block; ' +
-          'if it is safe without one, nothing needs to change.'
-        : 'Add `requiresConfirmation: true` to the action\'s `ai` block; `confirmText` asks in the console only.',
+      hint,
     });
   };
 

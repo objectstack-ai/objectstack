@@ -4087,10 +4087,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
   // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
   // runs it without holding the call for a person. ADVISORY: a delete that
-  // needs no person is legitimate. Reads nothing but the actions,
-  // so it runs on the runtime `action` door and on the `object` door, whose
-  // write carries inline `actions[]`; that is what puts it in a draft's publish
-  // verdict, the one an agent building over MCP reads.
+  // needs no person is legitimate. Reads the actions and the tool records'
+  // action bindings, so it runs on the runtime `action` door and on the
+  // `object` door, whose write carries inline `actions[]`; that is what puts
+  // it in a draft's publish verdict, the one an agent building over MCP reads.
   {
     name: 'validateActionDeleteConfirmation',
     tier: 'advisory',

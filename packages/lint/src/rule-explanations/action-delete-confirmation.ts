@@ -15,8 +15,11 @@ export const ACTION_DELETE_UNCONFIRMED_EXPLANATION: RuleExplanation = {
       'call whether the client asked or not.',
     'The rule reports an action that is open to AI and deletes. Open to AI: `ai.exposed: true` on an ' +
       'action the server can run (a script with a body or a target, a flow, an api action on this origin, ' +
-      '`operation: \'update\'`). Deletes: its script body calls `delete` or `deleteMany` on ' +
-      '`ctx.api.object(…)`, it is an `api` action with `method: \'DELETE\'`, or it declares `mode: \'delete\'`.',
+      '`operation: \'update\'`), or a tool record of the same stack that binds the action ' +
+      '(`binding.type: \'action\'`, same `objectName` and `name`) without declaring ' +
+      '`requiresConfirmation: true` on the record. Deletes: its script body calls `delete` or ' +
+      '`deleteMany` on `ctx.api.object(…)`, it is an `api` action with `method: \'DELETE\'`, or it ' +
+      'declares `mode: \'delete\'`.',
     'It does not cover a cancel, a void or a close by status change: whether that can be taken back is ' +
       'something only the app\'s author knows, so set `ai.requiresConfirmation: true` on those yourself. It ' +
       'does not read a flow the action starts, an endpoint that deletes on a `POST`, or a named handler ' +
