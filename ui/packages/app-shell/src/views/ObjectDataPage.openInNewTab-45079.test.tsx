@@ -97,11 +97,13 @@ function mount(basename: string, apiOperations?: string[]) {
 
 const WAIT = { timeout: 5000 };
 const nameLink = () => screen.findByTestId('primary-field-link', undefined, WAIT);
-/** The gallery, through the page's own view switcher. */
+/** The gallery, chosen in the page's own 「View settings」. */
 async function galleryCard(): Promise<HTMLElement> {
   await nameLink();
-  fireEvent.click(await screen.findByRole('button', { name: /gallery/i }, WAIT));
-  return waitFor(() => screen.getByText(ROW.name).closest('[role="listitem"]') as HTMLElement, WAIT);
+  fireEvent.click(screen.getByTestId('toolbar-display-trigger'));
+  fireEvent.click(await screen.findByTestId('options-row-layout', undefined, WAIT));
+  fireEvent.click(await screen.findByTestId('view-switcher-list-gallery', undefined, WAIT));
+  return screen.findByRole('listitem', undefined, WAIT);
 }
 
 let open: ReturnType<typeof vi.fn>;
