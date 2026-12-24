@@ -135,7 +135,7 @@ describe('a dashboard widget draws its own `emptyState` (#44680)', () => {
     const box = await panel();
     expect(box).toHaveTextContent('Nothing to show');
     expect(box.querySelector('svg.lucide-inbox')).not.toBeNull();
-    expect(await screen.findByTestId('widget-empty-source')).toHaveTextContent('Source: Counts');
+    await waitFor(() => expect(screen.getByTestId('widget-empty-source')).toHaveTextContent('Source: Counts'));
   });
 });
 
