@@ -211,5 +211,5 @@ export function leftRefusedSentence(left: { rows: number; atLeast: boolean }): s
     const what = left.rows === 0
         ? 'rows that an earlier pull refused may still not be written (there were more than the run record lists)'
         : `${left.atLeast ? 'at least ' : ''}${left.rows} row(s) an earlier pull refused are still not written`;
-    return `${what}. Fix the cause, then change the row at the source or run a full pull`;
+    return `${what}. Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)`;
 }

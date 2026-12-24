@@ -151,7 +151,7 @@ describe('the history and rollback doors take `?package=`, the `/layers` spellin
     for (const { door, method, path, body } of DOORS) {
         it(`${door}: REFUSAL — \`?package=\` on a type not stored per package is a 400 naming the parameter`, async () => {
             const { drive } = boot({ real: true });
-            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'view', name: 'shared_view' });
+            const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type: 'capability', name: 'shared_capability' });
             expect(answer.status, JSON.stringify(answer.body)).toBe(400);
             expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
             expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
@@ -222,7 +222,7 @@ describe('the diff door takes `?package=`, the `/layers` spelling (#33308)', () 
 
     it('REFUSAL — `?package=` on a type not stored per package is a 400 naming the parameter', async () => {
         const { drive } = boot({ real: true });
-        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'view', name: 'shared_view' });
+        const answer = await drive('GET', DIFF, { package: 'com.acme.alpha' }, {}, { type: 'capability', name: 'shared_capability' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(400);
         expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
         expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
@@ -241,15 +241,16 @@ describe('the diff door takes `?package=`, the `/layers` spelling (#33308)', () 
  * holder's document, which the per-caller gate then judges. The `?package=`
  * VERSIONS read keeps the selector (the holder whose log is served). So:
  *
- *  - (a) a `dashboard`, `app`, `book` or `doc` — a package-addressed history
- *    type — whose named package stored then deleted the name while another
+ *  - (a) a `dashboard`, `app`, `book`, `doc` or `view` (since #43742) — a
+ *    package-addressed history type — whose named package stored then deleted the name while another
  *    ships it in code: the by-name current read finds the other holder's
  *    document, the gate serves it, and the versions read (`historyMetaItem` /
  *    `diffMetaItem`, which take `?package=`) answers the named holder's log —
  *    `main`'s answer again, not `409`. `doc` is the N1 reach: same path;
- *  - (b) a `view` — gated per caller but NOT package-addressed — answered `409`
- *    before its own `400` ("drop the `package` selector") was reached; it now
- *    reaches that `400`, `main`'s answer.
+ *  - (b) a type that is NOT package-addressed answers its own `400` ("drop the
+ *    `package` selector"), never that `409`. It was a `view` until #43742 gave
+ *    views versions per package; every type gated per caller is
+ *    package-addressed since, so a `capability` stands here.
  *
  * The by-name read's OWN refusals stand: when it too refuses the caller (a bare
  * name of two OTHER holders is still ambiguous), both doors answer that refusal
@@ -290,7 +291,7 @@ describe('a named-package current read that refuses `not-held-by-qualifier` re-r
     }
 
     // (a) The package-addressed, gated-per-caller history types — `doc` is N1.
-    for (const type of ['dashboard', 'app', 'book', 'doc']) {
+    for (const type of ['dashboard', 'app', 'book', 'doc', 'view']) {
         it(`(a) GET /history: a ${type} the named package no longer holds is judged by the other holder's document and answers its versions, not 409`, async () => {
             const { protocol, drive } = boot();
             protocol.getMetaItem.mockImplementation(currentReadByName(type, 'shared_item',
@@ -320,25 +321,23 @@ describe('a named-package current read that refuses `not-held-by-qualifier` re-r
         });
     }
 
-    // (b) A view is gated per caller but takes no `?package=`: the 409 the
-    // current read would throw hid the 400 its own versions read answers.
-    // The precise current read refuses the view; the by-name re-read finds it,
-    // so the door reaches its own versions read, where the REAL protocol answers
-    // a view's `?package=` with the `400` selector refusal — `main`'s answer.
-    const viewByName = () => Promise.resolve({ type: 'view', name: 'shared_view', item: { name: 'shared_view' }, lock: 'none' });
-    it('(b) GET /history: a view addressed with `?package=` reaches its own 400, never 409', async () => {
+    // (b) A capability takes no `?package=`: whatever a current read naming the
+    // package would refuse, the door reaches its own versions read, where the
+    // REAL protocol answers the `400` selector refusal.
+    const capabilityByName = () => Promise.resolve({ type: 'capability', name: 'shared_capability', item: { name: 'shared_capability' }, lock: 'none' });
+    it('(b) GET /history: a capability addressed with `?package=` reaches its own 400, never 409', async () => {
         const { protocol, drive } = boot({ real: true });
-        protocol.getMetaItem.mockImplementation(currentReadByName('view', 'shared_view', viewByName));
-        const answer = await drive('GET', `${ITEM}/history`, { package: NAMED }, {}, { type: 'view', name: 'shared_view' });
+        protocol.getMetaItem.mockImplementation(currentReadByName('capability', 'shared_capability', capabilityByName));
+        const answer = await drive('GET', `${ITEM}/history`, { package: NAMED }, {}, { type: 'capability', name: 'shared_capability' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(400);
         expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
         expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
     });
 
-    it('(b) GET /diff: a view addressed with `?package=` reaches its own 400, never 409', async () => {
+    it('(b) GET /diff: a capability addressed with `?package=` reaches its own 400, never 409', async () => {
         const { protocol, drive } = boot({ real: true });
-        protocol.getMetaItem.mockImplementation(currentReadByName('view', 'shared_view', viewByName));
-        const answer = await drive('GET', `${ITEM}/diff`, { package: NAMED }, {}, { type: 'view', name: 'shared_view' });
+        protocol.getMetaItem.mockImplementation(currentReadByName('capability', 'shared_capability', capabilityByName));
+        const answer = await drive('GET', `${ITEM}/diff`, { package: NAMED }, {}, { type: 'capability', name: 'shared_capability' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(400);
         expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
         expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');

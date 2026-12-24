@@ -65,7 +65,9 @@
 
 import { FieldSchema, REFERENCE_VALUE_TYPES, isMultiValueField, referenceTargetOf } from '@objectstack/spec/data';
 import { declaredCollection } from './artifact-collections.js';
-import { deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, laterBy, uniqueFields, type CrudCase } from './derive.js';
+import {
+  createdIdsFor, deriveCrudCases, fillRelationalRefs, fixtureUnitCodes, laterBy, requiredWhenNote, uniqueFields, withRequiredWhen, type CrudCase,
+} from './derive.js';
 import type { VerifyStack } from './harness.js';
 
 /** A behaviour a declaration can state (`FieldSchema.deleteBehavior`). */
@@ -261,8 +263,9 @@ function references(value: unknown, id: string): boolean {
 
 /**
  * The smallest record of `objectDef` the CRUD derivation can offer: the values
- * `deriveCrudCases` synthesized for the fields the object REQUIRES (its
- * required relations already filled), and nothing else, so every optional
+ * `deriveCrudCases` synthesized for the fields the object REQUIRES, always or
+ * in the state this record is in ({@link withRequiredWhen}; its required
+ * relations already filled), and nothing else, so every other
  * field takes the app's own default instead of a synthesized value that some
  * rule of the app may refuse. Two adjustments keep fixtures from colliding with
  * each other and with the commonest record rules, and decide nothing about the
@@ -278,8 +281,13 @@ function references(value: unknown, id: string): boolean {
  * Unit codes are the shared {@link fixtureUnitCodes}'s: a `-n` makes one no unit.
  */
 function fixtureBody(body: Record<string, unknown>, objectDef: any, n: number): Record<string, unknown> {
+  return withRequiredWhen(body, objectDef, (also) => fixtureRow(body, objectDef, n, also));
+}
+
+/** {@link fixtureBody}'s record of the required fields and `also`. */
+function fixtureRow(body: Record<string, unknown>, objectDef: any, n: number, also: ReadonlySet<string>): Record<string, unknown> {
   const unique = uniqueFields(objectDef);
-  const unitCodes = fixtureUnitCodes(body, objectDef, n);
+  const unitCodes = fixtureUnitCodes(body, objectDef, n, also);
   const out: Record<string, unknown> = {};
   let dates = 0;
   for (const [name, def] of Object.entries<any>(objectDef?.fields ?? {})) {
@@ -287,7 +295,7 @@ function fixtureBody(body: Record<string, unknown>, objectDef: any, n: number): 
       out[name] = unitCodes.get(name);
       continue;
     }
-    if (def?.required !== true || !(name in body)) continue;
+    if ((def?.required !== true && !also.has(name)) || !(name in body)) continue;
     let value = body[name];
     if (def?.type === 'date' || def?.type === 'datetime') value = laterBy(value, dates++);
     if (unique.has(name)) {
@@ -446,9 +454,11 @@ export async function runDeleteBehaviorProofs(
   for (const o of declaredCollection(config, 'objects')) if (o?.name) objectDefs.set(o.name, o);
 
   // One base record per object a fixture's REQUIRED relations reach, created
-  // on first need, so a fixture's other references point at real records.
-  const createdIds = new Map<string, string>();
-  const bases = new Map<string, { id?: string; reason?: string }>();
+  // on first need, so a fixture's other references point at real records. The
+  // user the token signs in as is there from the start: a reference to a user
+  // takes it, and no fixture creates one.
+  const createdIds = await createdIdsFor(stack, token);
+  const bases = new Map<string, { id?: string; reason?: string }>([...createdIds].map(([object, id]) => [object, { id }]));
   let variant = 0;
 
   async function create(object: string, overrides: Record<string, unknown>): Promise<{ id?: string; reason?: string }> {
@@ -469,7 +479,7 @@ export async function runDeleteBehaviorProofs(
       return { reason: `create ${object} threw: ${clip((e as Error)?.message ?? e)}` };
     }
     const text = await res.text();
-    if (res.status >= 300) return { reason: `create ${object} refused (${res.status}): ${clip(text)}` };
+    if (res.status >= 300) return { reason: `create ${object} refused (${res.status}): ${requiredWhenNote(objectDefs.get(object), text) ?? clip(text)}` };
     let id: unknown;
     try {
       const parsed = JSON.parse(text) as { id?: unknown; record?: { id?: unknown } };

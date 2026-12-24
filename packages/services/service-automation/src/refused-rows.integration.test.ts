@@ -132,7 +132,7 @@ describe('[ADR-0153 D2] a refused row older than a written one stays visible', (
         expect(second.result.openRefused).toEqual({ rows: 1, atLeast: false });
         expect(keysOf(second.open)).toEqual(['old']);
         expect(e.lines[e.lines.length - 1]).toContain('1 row(s) an earlier pull refused are still not written. '
-            + 'Fix the cause, then change the row at the source or run a full pull');
+            + 'Fix the cause, then change the row at the source or run a full pull (of a connectorSource, one that declares paging)');
 
         e.source.rows = [rec('old', 3, 5), rec('new', 2)];
         const third = await e.pull();

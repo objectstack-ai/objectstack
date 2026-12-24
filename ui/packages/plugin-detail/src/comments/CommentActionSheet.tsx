@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { Drawer, DrawerContent, DrawerDescription, DrawerTitle, cn } from '@object-ui/components';
+import { Drawer, DrawerDescription, DrawerTitle, FocusedDrawerContent, cn } from '@object-ui/components';
 import { Check, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { DEFAULT_EMOJI_OPTIONS } from '../ReactionPicker';
@@ -45,7 +45,7 @@ export const CommentActionSheet: React.FC<CommentActionSheetProps> = ({ actions,
   const title = t('detail.commentActions');
   return (
     <Drawer open={open} onOpenChange={(next) => !next && onClose()} shouldScaleBackground={false}>
-      <DrawerContent className="outline-none" data-comment-action-sheet="">
+      <FocusedDrawerContent data-comment-action-sheet="">
         <DrawerTitle className="sr-only">{title}</DrawerTitle>
         <DrawerDescription className="sr-only">{title}</DrawerDescription>
         <div className="px-3 pb-[max(env(safe-area-inset-bottom),1rem)] pt-2">
@@ -107,7 +107,7 @@ export const CommentActionSheet: React.FC<CommentActionSheetProps> = ({ actions,
             </button>
           )}
         </div>
-      </DrawerContent>
+      </FocusedDrawerContent>
     </Drawer>
   );
 };

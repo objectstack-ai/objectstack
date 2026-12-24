@@ -298,7 +298,7 @@ function SettingsPageBody() {
                 >
                   {t('organization.settings.slugLockedNote', {
                     defaultValue:
-                      'This organization has active environments, so its slug can’t be changed here: renaming it also moves their subdomains.',
+                      'This organization has an active system, so its slug can’t be changed here: renaming it also moves the system’s subdomain.',
                   })}
                 </p>
               )}

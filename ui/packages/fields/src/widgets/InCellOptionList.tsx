@@ -40,7 +40,7 @@ const ADD_TEXT_SLOT = '\uE000';
  *   the list on a typed letter, which becomes the first letter of the search.
  *
  * Each row draws its option as the read face's badge ({@link OptionBadge}),
- * with the check on the right of a selected row (objectstack#40007). With
+ * with the check at the end of a selected row (objectstack#40007). With
  * `multiple: true` the options chosen when the list opens come first, then a
  * separator, then the rest; that order is taken once, on open, so a toggle
  * moves no row. A single choice keeps the declared order.
@@ -158,7 +158,7 @@ export function InCellOptionList({
     <div className="flex w-full flex-col gap-1" data-slot="in-cell-options" data-testid={testId}>
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
           aria-hidden="true"
         />
         <input
@@ -179,7 +179,7 @@ export function InCellOptionList({
           onKeyDown={onKeyDown}
           // A borderless row over the list (objectstack#40007): the line under
           // it is the only edge, the search icon leads.
-          className="h-8 w-full rounded-none border-0 border-b border-input bg-transparent pl-7 pr-2 text-sm outline-none"
+          className="h-8 w-full rounded-none border-0 border-b border-input bg-transparent ps-7 pe-2 text-sm outline-none"
         />
       </div>
       <ul
@@ -236,7 +236,7 @@ export function InCellOptionList({
                   popover, sized to its widest row, never clips a check. */}
               <Check
                 data-slot="in-cell-option-check"
-                className={cn('ml-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
+                className={cn('ms-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
                 aria-hidden="true"
               />
             </li>

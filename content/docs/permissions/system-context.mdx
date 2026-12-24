@@ -218,6 +218,7 @@ One of the largest consumers of the flag;
 | 52 | Anonymous-deny seam satisfied on the domain dispatchers and the package/federation routes | runtime, rest | Get: passes with no `userId` | `handleActionsRequest`, `dispatchActionRequest`, `dispatchToolRecordRequest`, `resumeActionRunRequest`, `handleAIRequest`, `handleAutomationRequest`, `handleMetadataRequest`, `handleSecurityRequest`, `handlePackagesRequest`, `handleAnalyticsRequest`, `handleI18nRequest`, `registerExternalDatasourceRoutes`, `refusePackageRequest` |
 | 53 | MCP principal check satisfied | runtime | Get: MCP surface reachable with no user | `handleMcpRequest` |
 | 54 | Package REST route capability gate bypassed | rest | Get: a marketplace publish over REST (`POST /packages/publish`, the one route the REST registrar mounts since #14503) without `manage_metadata`; the package read cohort (`studio.access` / `setup.access`) is enforced by the dispatcher `/packages` domain's own read gate, where the reads are served | `refusePackageRequest` |
+| 54b | A package answer keeps every item | rest | Get: each part of an installed package a door answers (`/packages`, its exports, `GET /meta/package`), an item its own door would refuse this caller included. Credentials stay withheld: the package redactor runs for the system too | `packageAnswerOf` |
 | 55 | Package domain capability gates bypassed | runtime | Get: package management and package-inventory reads without the capability; and a write to a package that holds a knowledge source (the twelve doors that write an existing package) without `manage_knowledge_sources` beside it (ADR-0161 K4); and, on the move-in door, a selected `datasource` or `knowledge_source` moved without the capability its `/meta` write asks (`manage_platform_settings`, `manage_knowledge_sources`) | `requireManageMetadata`, `requireReadCapability`, `refuseKnowledgeSourcePackageWrite`, `handlePackagesRequest` |
 | 56 | Activation write / authoring refusals do not fire | runtime | Get: activation artifacts writable and authorable without the activation-authoring capability | `refuseUngrantedActivationWrite`, `refuseUngrantedActivationAuthoring` |
 | 55b | Walled environment-metadata refusal does not fire | metadata-core, rest, runtime | Get: under `isolated` / `group`, a write of the environment's metadata, of any type, at the `/meta` write doors (save, reset, publish, rollback) and `POST /meta/_migrate-stored` on both transports, at every `/packages` write door (create, the manifest `PATCH`, enable, disable, publish, `publish-drafts`, `discard-drafts`, `revert`, `rollback`, `commits/:commitId/revert`, `duplicate`, `move-in`, delete) and `POST /packages/publish`, at the `/automation` definition writes (create, update, delete, clone), at the permission-set clone door, at the object default visibility door, at the import of a remote table as an object (the REST import route and the MCP `import_object` tool), at the open MCP server's draft save and discard (`save_metadata_draft`, `delete_metadata_draft`), and at the refresh of a federated datasource's cached catalog. Every other caller below the platform-operator rung is refused `403` there (ADR-0131 D3, D12 items 7–8, D11), because one organization's write would change what every organization resolves. The seeders, the package door and migrations write the environment's metadata this way. Under `single` the refusal is inert for every caller | `walledCatalogWriteVerdict`, `walledCatalogRefusal`, `refuseWalledCatalogPackageWrite`, `refuseWalledFlowDefinitionWrite`, `refusePackageRequest`, `registerExternalDatasourceRoutes`, `federationService`, `openWriter` |
@@ -235,6 +236,7 @@ One of the largest consumers of the flag;
 | 61d | A read of `sys_user` can answer the same request's `GET /auth/me/localization`, instead of a second read of the row | plugin-hono-server | Get: nothing a caller could not read. While that request resolves who its caller is, the language on each `sys_user` row a system read answers is noted, and the route answers the caller's own from it. Every other caller's read is not noted, because it may answer a masked row, and the route then reads the caller's row itself. The note ends with the identity resolution | `roundsOf` |
 | 62 | **`organization_id` is not auto-stamped on INSERT** — the organization-axis twin of the `owner_id` gap above | organizations | Get: an elevated write may name another organization deliberately, which is what the per-organization seed replay, the orphan-row claim, imports and migrations all rely on. Lose: the fill-only stamp, so an elevated insert that names no organization lands `organization_id = NULL` and the wall hides it. ⛔ Neither path rewrites a supplied `organization_id`: the non-elevated path fills only an absent one, and a supplied value meets the Layer 0 write wall, which refuses a forged one `403 PERMISSION_DENIED` exactly as it refuses an update re-pointing a row. Elevation skips the stamp and the wall alike, which is why it is the seam the legitimate cross-organization writers use | `packages/plugins/organizations/src/organizations-plugin.ts#start` |
 | 62b | **MCP `list_actions` asks no membership-grade mark of a system caller** — an organization action whose endpoint (`/organization/...`) the caller's membership grade does not reach is listed without `unavailable` | runtime | Get: nothing a run would not give. The mark is a courtesy reading of the caller's own `positions` (ruling record 6812625052, letter E: list and mark, do not hide), and a system context carries no person's grades, so it is left unmarked, as a delegated agent's envelope is. Every other caller whose positions name none of the grades the `MEMBERSHIP_REACH` rows for that endpoint list sees the row marked `PERMISSION_DENIED`. Lose: nothing — neither run door reads the mark, and the organization endpoint still judges the call | `membershipReachRefusal` |
+| 62c | **A context with no time zone takes the organization's, a system context included** — the engine reads the organization's `localization` setting, then the deployment's default, when a filter names a day; an operation that is not the system's also takes it at the head of its middleware chain. A hook, action or job body reads the same zone as `ctx.timezone` | objectql, runtime | Get: a bare day in the platform's own work (a flow as the system, a sharing rule) is the same day a signed-in member's list reads. A context that names neither a user nor the system stays on UTC. Lose: nothing — a zone the context already carries is never replaced, and no permission is read or granted | `completeContextTimezone`, `executeWithMiddleware`, `bodyTimezone` |
 
 ### 6. Reads that only carry the flag onward
 
@@ -564,6 +566,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/metadata-core/src/meta-write-capability.ts#walledCatalogWriteVerdict` | 1 | 55b |
 | `packages/metadata-core/src/object-schema-fls.ts#isObjectSchemaMaskExempt` | 1 | 8 |
 | `packages/objectql/src/closed-state-lock.ts#boundByClosedStates` | 1 | 29h |
+| `packages/objectql/src/context-timezone.ts#completeContextTimezone` | 1 | 62c |
 | `packages/objectql/src/credential-evaluation-guard.ts#rejectCredentialEvaluation` | 1 | 18c |
 | `packages/objectql/src/engine-cascade-planning.ts#dependentCountIsDisclosable` | 1 | 28 |
 | `packages/objectql/src/engine-delete-cascade.ts#recordReferenceCheckElevation` | 1 | 29 |
@@ -572,6 +575,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/objectql/src/engine-execution-plumbing.ts#buildSession` | 1 | 63 |
 | `packages/objectql/src/engine-insert.ts#insert` | 3 | 21, 22 |
 | `packages/objectql/src/engine-master-detail-related.ts#resolveOneHopRelated` | 1 | 29b |
+| `packages/objectql/src/engine-middleware-and-context.ts#executeWithMiddleware` | 1 | 62c |
 | `packages/objectql/src/engine-referential-integrity.ts#assertReferencesResolve` | 1 | 23 |
 | `packages/objectql/src/engine-referential-integrity.ts#masterDetailHeadersCallerReads` | 1 | 29c |
 | `packages/objectql/src/engine-referential-integrity.ts#referencesCheckedBeforeRules` | 1 | 23 |
@@ -689,6 +693,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/rest/src/meta-item-write-routes.ts#registerMetaItemWriteRoutes` | 1 | 50 |
 | `packages/rest/src/meta-record-currency-backfill-route.ts#registerMetaRecordCurrencyBackfillRoute` | 1 | 50b |
 | `packages/rest/src/meta-unit-code-backfill-route.ts#registerMetaUnitCodeBackfillRoute` | 1 | 50c |
+| `packages/rest/src/package-answer.ts#packageAnswerOf` | 1 | 54b |
 | `packages/rest/src/package-routes.ts#refusePackageRequest` | 3 | 52, 54, 55b |
 | `packages/rest/src/rest-server.ts#enforceAuth` | 1 | 18 |
 | `packages/rest/src/rest-server.ts#mayReadAuthoringTrail` | 1 | 8b |
@@ -741,6 +746,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/runtime/src/flow-start-admission.ts#systemStartMark` | 1 | 65c |
 | `packages/runtime/src/in-process-authoring.ts#inProcessAuthoringRegistryRequest` | 1 | 61c |
 | `packages/runtime/src/sandbox/body-doors.ts#callerScopeOf` | 1 | 65b |
+| `packages/runtime/src/sandbox/body-runner.ts#bodyTimezone` | 1 | 62c |
 | `packages/runtime/src/sandbox/body-runner.ts#executionContextFromHook` | 1 | 65 |
 | `packages/runtime/src/tool-record-door.ts#dispatchToolRecordRequest` | 1 | 52 |
 | `packages/services/service-automation/src/runtime-identity.ts#stampSystemInsertOwner` | 1 | 60 |

@@ -1661,7 +1661,7 @@ export class ObjectStackProtocolImplementation implements
      *    here. A version restored after another owner took the name — its set
      *    deleted, then a package declaring the name installed — is refused
      *    rather than made a second holder;
-     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal});
+     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal}), a job that cannot run (`runtimeJobRefusal`);
      *  - a second default record page of an object
      *    ({@link defaultRecordPageSaveRefusal});
      *  - an `external` object binding on a datasource this environment holds as
@@ -1745,7 +1745,7 @@ export class ObjectStackProtocolImplementation implements
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
         };
-        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source);
+        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
 
     /**
@@ -9604,7 +9604,7 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today those are the code-only types, `job` and `api` among them (see
+     *   Today those are the code-only types, `queue` and `api` among them (see
      *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
      *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
      *   now have the ordinary write path and migrate like any
@@ -9700,8 +9700,8 @@ export class ObjectStackProtocolImplementation implements
      *
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold, or one the bare plain read refuses, is refused `409` naming
-     * every holder when no package is named (but the row-held base the bare read serves is
-     * read as named, #34681), and `packageId` reads that holder's versions alone: its own,
+     * every holder when no package is named (but the row-held base, #34681, or the declared
+     * override, #43742, the bare read serves is read as named), and `packageId` reads that holder's versions alone: its own,
      * plus those attributed to no package or to the environment while it is the name's
      * only slot (`protocol-history-slots.ts`). A name one holder holds reads as before.
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`.
@@ -10523,8 +10523,8 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`; a copied webhook names the original's
-     * receiver, so it is stored with `isActive: false`. Both are in `copied[]`,
+     * form carries no `sharing.publicLink`. A copied webhook, and a copied flow that
+     * starts on a record or a schedule, are stored switched off. All are in `copied[]`,
      * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
      * source holds one app and the caller names the copy, that app takes the name.
      */
@@ -11005,7 +11005,7 @@ export class ObjectStackProtocolImplementation implements
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold is refused `409` naming every holder when no package is
      * named, with nothing written (so is a name the bare plain read refuses), but the
-     * row-held base the bare read serves is restored as named (#34681); `packageId`
+     * row-held base (#34681) or declared override (#43742) the bare read serves is restored as named; `packageId`
      * restores into that holder's row (its own, its pair's declared override, or the
      * package-less row its read falls back to), and the version must be that
      * holder's: another holder's, or one attributed to no package or to the

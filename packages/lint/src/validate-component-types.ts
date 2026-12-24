@@ -26,12 +26,34 @@
  * ledger entry. Anything else is refused with `severity: 'error'` and the
  * closest declared spellings.
  *
- * Types OUTSIDE the reserved namespaces are untouched — plugin widgets
+ * Types OUTSIDE the reserved namespaces are never refused — plugin widgets
  * (`mcp:connect-agent`), kebab SDUI blocks (`flex`, `object-chart`,
  * `page-header`), dot shapes (`custom.widget`) all keep the open-arm contract.
  * This rule closes nothing the extension story declares open; it closes the
  * spec's own vocabulary, which nothing ever declared open — it was merely
  * unchecked.
+ *
+ * ## The NEAR-MISS arm: a warning on a name without a namespace (#43572)
+ *
+ * `object-metirc` is in the open arm, so nothing may refuse it, and it is also
+ * one slip away from `object-metric`: saved and published, every user of the
+ * page met a hole where the metric belongs. So a type WITHOUT a namespace that
+ * no known list carries and that {@link isNearMiss} reads as a slip of a known
+ * one draws a `warning` naming that one. A name that resembles nothing known is
+ * a custom component and stays silent, and so does every namespaced name.
+ *
+ * The known names are the SDUI component manifest's (`ctx.sduiManifest`), which
+ * is what the served console registers for authors; the spec's own list holds
+ * only a few of the names without a namespace. With no manifest the arm says
+ * nothing: a name cannot be called unknown against a list nobody handed over.
+ *
+ * The measure is strict on short names because short real names sit close
+ * together (`card` / `mark`, `tabs` / `table`): below
+ * {@link NEAR_MISS_MIN_LENGTH} characters only a swap of two adjacent letters
+ * or a case or separator difference counts. Two tests hold the number of false
+ * warnings at zero: the one beside this file over the shipped manifest's names,
+ * and `blockTypeNearMiss.registeredNames.test.ts` in `ui/packages/app-shell`
+ * over every name without a namespace that the repository registers.
  *
  * ## Why `error` from birth (contrast #5068's warning-first)
  *
@@ -96,15 +118,20 @@ import {
   KNOWN_COMPONENT_TYPE_CANDIDATES,
   RETIRED_PAGE_COMPONENT_TYPES,
 } from '@objectstack/spec/ui';
-import { findClosestMatches, formatSuggestion } from '@objectstack/spec/shared';
+import { findClosestMatches, formatSuggestion, levenshteinDistance } from '@objectstack/spec/shared';
+import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
 import { recordsOf } from './object-graph.js';
 
-/** A component `type` inside a spec-reserved namespace that the vocabulary does not declare. */
+/**
+ * A component `type` the platform does not know: an `error` inside a
+ * spec-reserved namespace, a `warning` on a name without a namespace that is a
+ * near miss of a known one.
+ */
 export const COMPONENT_TYPE_UNKNOWN = 'component-type-unknown';
 
 export interface ComponentTypeFinding {
-  severity: 'error';
+  severity: 'error' | 'warning';
   /** Diagnostic rule id. */
   rule: string;
   /** Human-readable location, e.g. `page "app_launcher" · global:serch`. */
@@ -115,6 +142,12 @@ export interface ComponentTypeFinding {
   message: string;
   /** How to fix it. */
   hint: string;
+  /**
+   * What the finding's user sentence interpolates; the sentence is
+   * `validate-component-types.user-text.ts`'s. The near-miss warning alone
+   * carries it: it is the one finding of this rule a save returns as advice.
+   */
+  userTextParams?: UserTextParams;
 }
 
 function isRec(v: unknown): v is AnyRec {
@@ -167,9 +200,69 @@ export function retiredTypeRemedy(prescription: string): string {
   return remedy.charAt(0).toUpperCase() + remedy.slice(1);
 }
 
-export function validateComponentTypes(stack: AnyRec): ComponentTypeFinding[] {
+/** A shorter swap is another word (`dt` / `td`). */
+const NEAR_MISS_SWAP_MIN_LENGTH = 4;
+
+/** Below this many characters, two edits is another word: only a swap or a case or separator slip counts. */
+const NEAR_MISS_MIN_LENGTH = 8;
+
+/** A differing part at least this long may hold two edits; a shorter one (`object-tile` / `object-tree`) one. */
+const NEAR_MISS_TWO_EDIT_LENGTH = 5;
+
+/** Case and the dash, space and underscore spellings of a separator are never what tells two names apart. */
+const foldName = (name: string): string => name.toLowerCase().replace(/[\s_]/g, '-');
+
+/** Are the two one swap of two adjacent letters apart (`metirc` / `metric`)? */
+function isAdjacentSwap(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length < NEAR_MISS_SWAP_MIN_LENGTH) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+}
+
+/** The dash-separated parts of two names that differ, the parts they share at either end left out. */
+function differingParts(a: string, b: string): [string, string] {
+  const [x, y] = [a.split('-'), b.split('-')];
+  while (x.length > 1 && y.length > 1 && x[0] === y[0]) { x.shift(); y.shift(); }
+  while (x.length > 1 && y.length > 1 && x[x.length - 1] === y[y.length - 1]) { x.pop(); y.pop(); }
+  return [x.join('-'), y.join('-')];
+}
+
+/**
+ * Is `type` a slip of the known name `known`: a case or separator difference, a
+ * swap of two adjacent letters, or — for a name long enough that the slip is
+ * not another word — at most two edits. The edits are allowed for by the part
+ * that differs, so the shared `object-` prefix of a block family does not make
+ * two short words behind it look alike.
+ */
+export function isNearMiss(type: string, known: string): boolean {
+  const [a, b] = [foldName(type), foldName(known)];
+  if (a === b || isAdjacentSwap(a, b)) return true;
+  if (a.length < NEAR_MISS_MIN_LENGTH) return false;
+  const [x, y] = differingParts(a, b);
+  return levenshteinDistance(a, b) <= (Math.min(x.length, y.length) >= NEAR_MISS_TWO_EDIT_LENGTH ? 2 : 1);
+}
+
+/** The names without a namespace an SDUI component manifest carries; none when no usable manifest is given. */
+function manifestNamesWithoutNamespace(sduiManifest: unknown): string[] {
+  if (!isRec(sduiManifest) || !isRec(sduiManifest.components)) return [];
+  return Object.keys(sduiManifest.components).filter((name) => !name.includes(':'));
+}
+
+/** What the author calls a block: its own title, label or id, the first that is plain text. */
+function blockName(component: AnyRec): string | undefined {
+  const props = isRec(component.properties) ? component.properties : {};
+  return [props.title, props.label, component.label, component.id].map(strName).find((v) => v?.trim());
+}
+
+/**
+ * `sduiManifest` is the host's SDUI component manifest
+ * (`AuthoringRuleContext.sduiManifest`). Only the near-miss warning reads it.
+ */
+export function validateComponentTypes(stack: AnyRec, sduiManifest?: unknown): ComponentTypeFinding[] {
   const findings: ComponentTypeFinding[] = [];
   if (!isRec(stack)) return findings;
+  const known = manifestNamesWithoutNamespace(sduiManifest);
 
   const pages = recordsOf(stack.pages);
   for (let pi = 0; pi < pages.length; pi++) {
@@ -199,8 +292,34 @@ export function validateComponentTypes(stack: AnyRec): ComponentTypeFinding[] {
         continue;
       }
 
-      if (!hasReservedComponentNamespace(type)) continue; // the open arm's half — deliberately untouched
       if (isKnownComponentType(type)) continue;
+      if (!hasReservedComponentNamespace(type)) {
+        // The open arm's half: never refused, and warned about only on a near miss.
+        if (type.includes(':') || known.includes(type)) continue;
+        const near = known.filter((name) => isNearMiss(type, name));
+        const nearest = findClosestMatches(type, near, Number.POSITIVE_INFINITY, 1)[0];
+        if (nearest === undefined) continue;
+        const named = blockName(component);
+        findings.push({
+          severity: 'warning',
+          rule: COMPONENT_TYPE_UNKNOWN,
+          where: `page "${pageName}" · ${named === undefined ? '' : `block "${named}" · `}${type}`,
+          path: `${path}.type`,
+          message:
+            `\`${type}\` is not a component the console knows, so the page shows a notice in its place. ` +
+            `Did you mean '${nearest}'?`,
+          hint:
+            `Rename \`${type}\` → \`${nearest}\`. For a component your own plugin registers, a name with a ` +
+            `namespace (e.g. \`my-plugin:${type}\`) is never compared`,
+          userTextParams: {
+            page: strName(page.label)?.trim() ? strName(page.label)! : pageName,
+            block: named ?? '',
+            type,
+            suggestion: nearest,
+          },
+        });
+        continue;
+      }
 
       const suggestions = findClosestMatches(type, KNOWN_COMPONENT_TYPE_CANDIDATES);
       const suggestion = formatSuggestion(suggestions);

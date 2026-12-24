@@ -440,6 +440,33 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Assignment Cursor",
+    pluralLabel: "Assignment Cursors",
+    description: "Where round-robin assignment last left off, per assignment rule entry.",
+    fields: {
+      rule: {
+        label: "Assignment Rule",
+        help: "The name of the assignment rule."
+      },
+      rule_package: {
+        label: "Assignment Rule Package",
+        help: "The app the assignment rule comes from."
+      },
+      entry: {
+        label: "Entry",
+        help: "The name of the rule entry whose rotation this is."
+      },
+      last_user_id: {
+        label: "Last Assigned User",
+        help: "The member this entry assigned a record to most recently."
+      },
+      version: {
+        label: "Version",
+        help: "Advanced by one on every assignment; a concurrent advance that read an older value retries."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",
