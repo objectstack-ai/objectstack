@@ -14,6 +14,7 @@ import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
   AiAgentBackgroundUpdateRequestSchema,
+  AiAgentRunQuerySchema,
   type AiAgentBackground,
 } from '@objectstack/spec/api';
 import {
@@ -1235,6 +1236,84 @@ describe('#43422 AgentBackgroundPanel — a name two packages hold', () => {
       expect(before(inDialog()!, alert)).toBe(true);
       expect(descriptionOf(dialog)).toContain(NOTICE.en);
     });
+  });
+});
+
+// #44632 — the host refuses a name two packages hold unless the call names one of them.
+describe('#44632 the background calls name the package holding the agent', () => {
+  const SHARED =
+    'The agent "ticket_summarizer" is held by 2 packages in this environment and the caller names no package: package "app.support"; package "app.sales". Nothing picks one of them: address it by its package.';
+  /** The two routes, faked as the host answers a name `app.support` and `app.sales` both hold. */
+  function stubHost() {
+    const calls: Array<{ method: string; package?: string }> = [];
+    const runs: Record<string, number> = { 'app.support': 5, 'app.sales': 0 };
+    let enabled = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        const query = AiAgentRunQuerySchema.parse(Object.fromEntries(new URL(String(input), 'http://x').searchParams));
+        calls.push({ method, ...query });
+        if (!query.package) {
+          return new Response(JSON.stringify(refusal({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: SHARED })), { status: 409 });
+        }
+        if (method === 'PUT') enabled = AiAgentBackgroundUpdateRequestSchema.parse(JSON.parse(String(init?.body))).enabled ?? enabled;
+        const data = background({
+          switch: { enabled },
+          runsLast24Hours: runs[query.package],
+          ...(enabled ? {} : { notRunningReason: 'paused' as const }),
+        });
+        return new Response(JSON.stringify(ok(data)), { status: 200 });
+      }),
+    );
+    return calls;
+  }
+
+  /** The hook and the panel wired as the agent's page wires them. */
+  function Tab({ packageId }: { packageId?: string }) {
+    const { state, replace } = useAgentBackground('ticket_summarizer', true, 0, packageId);
+    return (
+      <AgentBackgroundPanel agentName="ticket_summarizer" agentLabel="T" packageId={packageId} writeBack={WRITE_BACK} state={state} onChanged={replace} />
+    );
+  }
+
+  it('reads and switches the agent of the package the page shows', async () => {
+    const calls = stubHost();
+    render(<Tab packageId="app.sales" />);
+    expect((await screen.findByTestId('agent-background-running-meta')).textContent).toContain('0');
+    fireEvent.click(switchEl());
+    expect(await screen.findByTestId('agent-background-reason-paused')).toBeTruthy();
+    expect(calls).toEqual([
+      { method: 'GET', package: 'app.sales' },
+      { method: 'PUT', package: 'app.sales' },
+    ]);
+  });
+
+  it('names no package for an agent that none holds, and says why when the host refuses the shared name', async () => {
+    const calls = stubHost();
+    render(<Tab />);
+    expect((await screen.findByTestId('agent-background-unreadable')).textContent).toBe(`The background status could not be read: ${SHARED}`);
+    expect(calls).toEqual([{ method: 'GET' }]);
+  });
+
+  it('a refused write says so in the host’s words', async () => {
+    stubHost();
+    renderPanel(ready(background()));
+    fireEvent.click(switchEl());
+    expect((await screen.findByTestId('agent-background-write-error')).textContent).toBe(SHARED);
+  });
+
+  it('never shows one package’s state for the other: the state is dropped, and a late write answer is not installed', async () => {
+    stubHost();
+    const { result, rerender } = renderHook(({ pkg }) => useAgentBackground('ticket_summarizer', true, 0, pkg), {
+      initialProps: { pkg: 'app.support' },
+    });
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 5 } }));
+    const replaceSupport = result.current.replace;
+    rerender({ pkg: 'app.sales' });
+    expect(result.current.state).toEqual({ status: 'loading' });
+    act(() => replaceSupport(background({ runsLast24Hours: 5 })));
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 0 } }));
   });
 });
 
