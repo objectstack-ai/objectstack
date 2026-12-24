@@ -25,6 +25,13 @@
       "evidence": "packages/objectql/src/hook-wrappers.ts",
       "note": "body.{language,source,capabilities,timeoutMs} wired (L1/L2); body.memoryMb is advisory/soft under QuickJS."
     },
+    "capabilities": {
+      "status": "live",
+      "verifiedAt": "2026-12-24",
+      "evidenceScope": "in-repo",
+      "evidence": "packages/cli/src/utils/bundle-handlers.ts#bundleHandlers (moved into `body.capabilities`, the grant the sandbox enforces; a use of the context that needs a token the list has not is refused); packages/spec/src/data/handler-function.ts#refuseHandlerFunctionContradictions (refused without a `handler` function)",
+      "note": "Authoring only, beside a `handler` function: no artifact carries it on the definition (#13718). On a hook it is also what makes a function the bundled form; a function without it is lowered from its text."
+    },
     "handler": {
       "status": "live",
       "verifiedAt": "2026-08-28",

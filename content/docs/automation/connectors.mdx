@@ -9,7 +9,7 @@ description: Call external systems from flows with plugin connectors or declarat
 >
 > **TL;DR** — A connector packages an external system behind named **actions**
 > that flows dispatch with the `connector_action` node. You get one in two
-> ways: a **plugin** registers it from host code, or — since ADR-0097 — you
+> ways: a **plugin** registers it from host code, or you
 > **declare** it as pure metadata: a `connectors:` entry naming a `provider`
 > (`rest`, `openapi`, or `mcp`) is materialized into a live connector at boot,
 > no plugin code required. Credentials are **references** (`credentialRef`),
@@ -21,7 +21,7 @@ system and exposes that system as a set of dispatchable actions. The runtime
 keeps a **connector registry** — `GET /api/v1/automation/connectors` lists it,
 the Studio flow palette browses it, and a flow's
 [`connector_action` node](/docs/automation/flows#node-types) dispatches against
-it. Connectors are *not* messaging channels (ADR-0022): "send a Slack message"
+it. Connectors are *not* messaging channels: "send a Slack message"
 is a connector action; routing, templating, and user notification preferences
 live in the messaging layer.
 
@@ -30,7 +30,7 @@ live in the messaging layer.
 | Shape | Behavior comes from | When to use |
 |:---|:---|:---|
 | **Plugin-registered connector** | Host code: a plugin calls `engine.registerConnector(def, handlers)` (brand connectors like Slack, or the executors' hand-wired instance options) | The integration needs custom logic, or ships as an installable plugin |
-| **Provider-bound instance** (ADR-0097) | An installed **generic executor** (`rest` / `openapi` / `mcp`) materializes the entry at boot | The upstream is an HTTP API, an OpenAPI document, or an MCP server — declare it as metadata, write no code |
+| **Provider-bound instance** | An installed **generic executor** (`rest` / `openapi` / `mcp`) materializes the entry at boot | The upstream is an HTTP API, an OpenAPI document, or an MCP server — declare it as metadata, write no code |
 | **Catalog descriptor** | Nothing — the entry is inert documentation | Cataloguing a planned or externally-managed integration ([below](#catalog-descriptors-entries-without-a-provider)) |
 
 The first shape is code and belongs to [plugin development](/docs/plugins).
@@ -96,15 +96,14 @@ Three authoring rules are enforced when the stack is validated:
   (the runtime auth shape) — see [Authentication](#authentication).
 - A provider-bound instance must **not** author `actions` or `triggers` — the
   provider derives actions from the upstream at boot; authoring both the
-  instance and its actions would let them drift apart (ADR-0097 §5).
+  instance and its actions would let them drift apart.
 
 ## Provider config contracts
 
 <Callout type="warn">
 `providerConfig` is deliberately **not** validated by the stack schema — each
-provider factory validates its own config **at boot** (re-modelling an OpenAPI
-document or an MCP transport inside the stack schema is exactly what ADR-0023
-rejected). A wrong or missing key is therefore *not* flagged by `os validate`;
+provider factory validates its own config **at boot** (the stack schema deliberately does not re-model an OpenAPI
+document or an MCP transport). A wrong or missing key is therefore *not* flagged by `os validate`;
 it surfaces as a **hard boot error** naming the connector. Check the contracts
 below against what you wrote.
 </Callout>
@@ -423,7 +422,7 @@ in:
 ### Declarative instances: references, never secrets
 
 Stack metadata is authored, versioned, and shipped — a raw token must never
-live in it (ADR-0097 §3). The `auth` field on a provider-bound instance
+live in it. The `auth` field on a provider-bound instance
 therefore has **no field that can hold a secret**. Its secret-bearing variants
 carry a **`credentialRef`** instead, resolved at materialization:
 
@@ -577,7 +576,7 @@ legal shape (the declarative union has no `token` field to put a secret in).
 
 Some upstreams take no static credential: the token is obtained from a token
 endpoint and refreshed as it expires. Two more `auth` kinds declare that, in
-the open tier (ADR-0143). They are **grant-bearing**: the metadata carries the
+the open tier. They are **grant-bearing**: the metadata carries the
 endpoints, the client id and a `credentialRef` for the client or app secret,
 never a token. Access and refresh tokens are runtime state and have no key here.
 
@@ -817,7 +816,7 @@ behind a `bearer` ref.
 
 Some upstreams take no token at all: every request carries a signature over its
 own method, path, query, headers and body, computed with a key the caller never
-sends. The `signed` kind declares that (ADR-0143 D2.3). The metadata names the
+sends. The `signed` kind declares that. The metadata names the
 **scheme** and the public **key id**; the signing key itself is a
 `credentialRef`, resolved through the same chain as every other kind. A scheme
 whose vendor signs its responses also names the vendor's public key, as a
@@ -924,8 +923,8 @@ leave `authentication` alone — provider-bound instances must use `auth`, and
 catalog descriptors documenting a planned integration must still never carry a
 live secret value.
 
-The runtime shape's `oauth2` variant was removed in `@objectstack/spec` 18
-(ADR-0143 D7): it held a client secret and a refresh token inline and nothing
+The runtime shape's `oauth2` variant was removed in `@objectstack/spec` 18:
+it held a client secret and a refresh token inline and nothing
 ran its lifecycle. `authentication: { type: 'oauth2' }` is refused with that
 prescription; declare the grant on an instance's `auth` instead, as above.
 
