@@ -2039,6 +2039,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "Description du widget"
       },
+      "widgets.emptyState": {
+        label: "État vide",
+        helpText: "Ce qu’affiche une liste ou un graphique sans aucune ligne : un titre, un message, une icône et un lien. Laissez vide pour garder le texte standard. Un widget qui affiche un seul nombre ne l’accepte pas."
+      },
       "widgets.type": {
         label: "Type de visualisation"
       },

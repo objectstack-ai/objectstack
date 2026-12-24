@@ -2039,6 +2039,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "描述"
       },
+      "widgets.emptyState": {
+        label: "空状态",
+        helpText: "列表或图表没有数据行时显示的内容：标题、说明、图标和一个链接。留空则显示标准文字。只显示一个数字的组件不支持此项。"
+      },
       "widgets.type": {
         label: "可视化类型"
       },

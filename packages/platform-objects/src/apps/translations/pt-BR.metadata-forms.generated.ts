@@ -2039,6 +2039,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "widgets.description": {
         label: "Descrição do widget"
       },
+      "widgets.emptyState": {
+        label: "Estado vazio",
+        helpText: "O que uma lista ou um gráfico mostra quando não tem linhas: um título, uma mensagem, um ícone e um link. Deixe vazio para usar o texto padrão. Um widget que mostra um único número não o aceita."
+      },
       "widgets.type": {
         label: "Tipo de visualização"
       },

@@ -2039,6 +2039,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "widgets.description": {
         label: "Описание виджета"
       },
+      "widgets.emptyState": {
+        label: "Пустое состояние",
+        helpText: "Что показывает список или диаграмма без строк: заголовок, сообщение, значок и одна ссылка. Оставьте пустым, чтобы показывался стандартный текст. Виджет, который показывает одно число, его не принимает."
+      },
       "widgets.type": {
         label: "Тип визуализации"
       },

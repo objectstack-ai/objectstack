@@ -417,8 +417,8 @@ import {
     type InstallRenameRefusal,
     type InstallRenameTable,
 } from './marketplace-install-declared-renames.js';
-// [#42788] The insert path's verdict on supplied values, for the sign-up judge.
-import { validateInsertValues } from '@objectstack/objectql';
+// [#42788, #44447] The insert path's verdict on supplied values and on the rules, for the sign-up judge.
+import { evaluateValidationRules, validateInsertValues } from '@objectstack/objectql';
 // [#35390] The engine's capture of one object's stored computed fields, and
 // the report of its fill — the walk `os migrate stored-expressions` runs.
 // Types only: the door asks the data engine it is handed, by member.
@@ -6354,7 +6354,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         converted: Record<string, any>,
         manifestId: string,
     ): ExtensionSignUpFinding[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => {
-        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues });
+        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues, checkRules: evaluateValidationRules });
         for (const warning of warnings) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${warning.path}: ${warning.message}`);
         }

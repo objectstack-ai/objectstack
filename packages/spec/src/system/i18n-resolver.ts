@@ -2515,27 +2515,76 @@ function lookupDashboardAttr(
   return undefined;
 }
 
-function lookupWidgetAttr(
+/** One widget's entry in one locale's catalog, `dashboards.<name>.widgets.<id>`. */
+type WidgetCatalogEntry = NonNullable<NonNullable<NonNullable<TranslationData['dashboards']>[string]['widgets']>[string]>;
+
+function lookupWidgetText(
   bundle: TranslationBundle | undefined,
   dashboardName: string,
   widgetId: string,
-  attr: 'title' | 'description',
+  read: (entry: WidgetCatalogEntry) => unknown,
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
   for (const code of localeChain(opts)) {
-    const candidate =
-      pickData(bundle, code)?.dashboards?.[dashboardName]?.widgets?.[widgetId]?.[attr];
+    const entry = pickData(bundle, code)?.dashboards?.[dashboardName]?.widgets?.[widgetId];
+    const candidate = entry && read(entry);
     if (typeof candidate === 'string' && candidate.length > 0) return candidate;
   }
   return undefined;
 }
 
 /**
+ * Overlay `dashboards.<name>.widgets.<id>.emptyState.{title,message,link.label}`
+ * onto one widget's authored `emptyState`. Only a text the author wrote is
+ * translated: an entry never adds a heading, a message or a link the document
+ * does not carry. Each of the three is judged against its own packaged
+ * counterpart and read as a widget title is ({@link slotRead}). Returns the
+ * input itself when nothing resolved.
+ */
+function translateWidgetEmptyState(
+  emptyState: unknown,
+  catalogs: LabelCatalogs,
+  dashboardName: string,
+  widgetId: string,
+  opts: TranslateDocumentOptions | undefined,
+  packagedWidget: Record<string, unknown> | undefined,
+): unknown {
+  const authored = asRecord(emptyState);
+  if (authored === undefined) return emptyState;
+  // `{}` for a base that is known and carries no such part: it was authored later.
+  const packaged = packagedWidget && (asRecord(packagedWidget.emptyState) ?? {});
+  const read = (
+    base: Record<string, unknown> | undefined,
+    owner: Record<string, unknown>,
+    key: string,
+    entryOf: (entry: WidgetCatalogEntry) => unknown,
+  ): string | undefined => {
+    if (owner[key] === undefined || owner[key] === '') return undefined;
+    const slot = slotRead(catalogs, base, key, owner[key], opts);
+    return lookupWidgetText(slot.bundle, dashboardName, widgetId, entryOf, slot.opts);
+  };
+
+  const title = read(packaged, authored, 'title', (entry) => entry.emptyState?.title);
+  const message = read(packaged, authored, 'message', (entry) => entry.emptyState?.message);
+  const link = asRecord(authored.link);
+  const linkLabel = link && read(
+    packaged && (asRecord(packaged.link) ?? {}), link, 'label', (entry) => entry.emptyState?.link?.label,
+  );
+  if (title === undefined && message === undefined && linkLabel === undefined) return emptyState;
+  return {
+    ...authored,
+    ...(title !== undefined ? { title } : {}),
+    ...(message !== undefined ? { message } : {}),
+    ...(linkLabel !== undefined ? { link: { ...link, label: linkLabel } } : {}),
+  };
+}
+
+/**
  * Apply the active locale to a dashboard metadata document — translates the
  * dashboard's `label` / `description` and each widget's `title` /
- * `description` against `dashboards.<name>.widgets.<id>.*`. The input
- * document is not mutated.
+ * `description` / `emptyState` against `dashboards.<name>.widgets.<id>.*`.
+ * The input document is not mutated.
  *
  * A widget's `options` bag is carried through untouched: nothing here writes
  * into it. The metric sub-caption — a `subCaption` bundle entry overlaid onto
@@ -2631,13 +2680,16 @@ export function translateDashboard<T extends DashboardLike>(
         // the pair's translation for that locale still answers first, the
         // base's never.
         const titleRead = slotRead(catalogs, packagedWidget, 'title', w.title, opts);
-        const title = lookupWidgetAttr(titleRead.bundle, name, w.id, 'title', titleRead.opts);
+        const title = lookupWidgetText(titleRead.bundle, name, w.id, (entry) => entry.title, titleRead.opts);
         if (title) next.title = title;
-        const desc = lookupWidgetAttr(
+        const desc = lookupWidgetText(
           catalogFor(catalogs, valueOverridesPackagedBase(packagedWidget, 'description', w.description)),
-          name, w.id, 'description', opts,
+          name, w.id, (entry) => entry.description, opts,
         );
         if (desc) next.description = desc;
+        if (w.emptyState !== undefined) {
+          next.emptyState = translateWidgetEmptyState(w.emptyState, catalogs, name, w.id, opts, packagedWidget);
+        }
         return next;
       })
     : doc.widgets;
@@ -5134,8 +5186,8 @@ function inlineEntryKeyFor(
  * language still reads its bundle translation, never another locale's entry.
  *
  * Read through {@link slotRead} by {@link translateReport} (name,
- * description) and {@link translateDashboard} (a widget's title), the label
- * slots the console's report and dashboard panels edit in the current
+ * description) and {@link translateDashboard} (a widget's title and its
+ * `emptyState` texts), the label slots the console's report and dashboard panels edit in the current
  * language.
  */
 function inlineEntryOverridesPackagedBase(
@@ -5151,8 +5203,8 @@ function inlineEntryOverridesPackagedBase(
 }
 
 /**
- * [#36373] What a report `label` / `description` or a widget `title` is read
- * from, and along which locales:
+ * [#36373] What a report `label` / `description`, a widget `title` or a text of
+ * its `emptyState` is read from, and along which locales:
  *
  *  - a plain string the override changed ({@link valueOverridesPackagedBase}):
  *    the pair's own translations along the whole locale chain, as every

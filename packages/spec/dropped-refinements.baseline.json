@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 296,
-    "droppedRefinementSites": 1305,
+    "droppedRefinementSites": 1307,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -2058,6 +2058,7 @@
         "header.actions.element",
         "widgets",
         "widgets.element",
+        "widgets.element.emptyState.link.url",
         "widgets.element.filter",
         "widgets.element.filter.lazy"
       ]
@@ -2075,6 +2076,7 @@
     "ui/DashboardWidget": {
       "sites": [
         "",
+        "emptyState.link.url",
         "filter",
         "filter.lazy"
       ]

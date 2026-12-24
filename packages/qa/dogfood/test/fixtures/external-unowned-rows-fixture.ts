@@ -41,6 +41,10 @@ const rowFields = () => ({
 });
 
 export const OWNED = 'eur_owned';
+/** The control for each sharing model: an object whose records have an owner. */
+export const OWNED_BY_MODEL: Record<Model, string> = {
+  private: 'eur_owned_private', public_read: 'eur_owned_public_read', public_read_write: OWNED,
+};
 export const MASTER = 'eur_catalog';
 export const DETAIL = 'eur_catalog_line';
 export const ORDER = 'eur_order';
@@ -63,7 +67,8 @@ export const externalUnownedStack = defineStack({
   },
   objects: [
     ...unownedObjects,
-    ObjectSchema.create({ name: OWNED, label: 'Owned', sharingModel: 'public_read_write', fields: rowFields() }),
+    ...MODELS.map((model) =>
+      ObjectSchema.create({ name: OWNED_BY_MODEL[model], label: `Owned ${model}`, sharingModel: model, fields: rowFields() })),
     ObjectSchema.create({ name: MASTER, label: 'Catalog', sharingModel: 'public_read_write', ownership: 'none', fields: rowFields() }),
     ObjectSchema.create({
       name: DETAIL,
@@ -104,7 +109,7 @@ export const externalUnownedStack = defineStack({
   ],
 } as never);
 
-const ALL_OBJECTS = [...UNOWNED.map((o) => o.name), OWNED, MASTER, DETAIL, ORDER];
+const ALL_OBJECTS = [...UNOWNED.map((o) => o.name), ...Object.values(OWNED_BY_MODEL), MASTER, DETAIL, ORDER];
 
 const crud = (extra: Record<string, unknown> = {}) =>
   Object.fromEntries(
@@ -119,7 +124,7 @@ export const ruleSet = PermissionSetSchema.parse({
   name: 'eur_rule',
   label: 'Row rule',
   objects: crud(),
-  rowLevelSecurity: [...UNOWNED.map((o) => o.name), MASTER].map((object) => ({
+  rowLevelSecurity: [...UNOWNED.map((o) => o.name), ...Object.values(OWNED_BY_MODEL), MASTER].map((object) => ({
     name: `${object}_open`, object, operation: 'select', using: "region == 'open'",
   })),
 });
