@@ -91,6 +91,7 @@ import {
   getRecordDisplayName,
   resolveFieldAffordance,
   stateMachineNextValues,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   collectRequiredWhenPromptFields,
@@ -392,7 +393,8 @@ export function useStageChange(
     const label = (f: RequiredWhenPromptField): RequiredFieldsDialogField => {
       const opts = f.def.options;
       const localized = objectKey && Array.isArray(opts) ? translateOptions(objectKey, f.name, opts) : opts;
-      return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: labelOf(f.name) };
+      const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+      return { ...f, def, label: labelOf(f.name) };
     };
     const exclude = [statusField];
     // What the record as it stands needs. After a 409 re-read this is the

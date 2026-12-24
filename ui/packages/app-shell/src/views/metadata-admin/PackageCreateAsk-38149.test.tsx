@@ -73,7 +73,7 @@ describe('packageAskOptions: the server verdict, kernel packages out, by name (o
 
 describe('packageAskOptions: a package serving admittedTypes (objectstack#40333, ruling 7867403089 Q2 A)', () => {
   const ORG = entry('com.objectstack.organization-customization', 'Organization customization', {
-    admittedTypes: ['position', 'permission'],
+    admittedTypes: ['position', 'permission', 'view'],
   });
   const WITH_ORG = [...LIST, ORG];
 
@@ -83,7 +83,11 @@ describe('packageAskOptions: a package serving admittedTypes (objectstack#40333,
   });
 
   it('is left out for a type it does not admit, which the server would refuse', () => {
-    expect(packageAskOptions(WITH_ORG, 'view').map((p) => p.id)).toEqual(['app.alpha', 'app.zulu']);
+    expect(packageAskOptions(WITH_ORG, 'dashboard').map((p) => p.id)).toEqual(['app.alpha', 'app.zulu']);
+  });
+
+  it('is offered for a view in its place by name, not first (objectstack#42766, merge question 25)', () => {
+    expect(packageAskOptions(WITH_ORG, 'view').map((p) => p.id)).toEqual(['app.alpha', ORG.id, 'app.zulu']);
   });
 
   it('CONTROL: an ask naming no type keeps the name order, as before', () => {

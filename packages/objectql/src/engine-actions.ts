@@ -33,6 +33,7 @@
 
 import type { ActionActivationRow, ActionActivationStore, ActionActivationWriteOptions } from './action-activation.js';
 import type { ObjectQL } from './engine.js';
+import { isCodeArtifactBody } from '@objectstack/metadata-core';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { actionHandlerCoordinate, ENVIRONMENT_ACTION_COORDINATE, HOST_ACTION_COORDINATE, isSharedHandlerCoordinate } from './action-handler-coordinate.js';
 
@@ -268,7 +269,8 @@ export class ActionsFacet {
    * the declared base's own handler: the registry's code artifact of the
    * action (`getArtifactItem`, which a package's items are registered in
    * before its handlers are bound) belongs to the package the override
-   * declares, on this object — the judgement the authored-action resync
+   * declares, on this object (that package's own, one per object, where it
+   * ships the name on several) — the judgement the authored-action resync
    * binds the override by once that artifact is registered. A registration
    * with no package is no package's. An override bound with no declared base
    * keeps taking any package's handler beneath it.
@@ -276,8 +278,10 @@ export class ActionsFacet {
   static arrivesAsDeclaredBase(this: Pick<ActionsHost, 'registry'>, override: ActionHandlerEntry, objectName: string, actionName: string, packageName: string | undefined): boolean {
     if (packageName === undefined) return false;
     if (override.base === undefined) return true;
-    const artifact: any = this.registry?.getArtifactItem?.('action', actionName);
-    return artifact?._packageId === override.base && standaloneActionOwnerKey(artifact) === objectName;
+    const base = override.base;
+    const isBases = (item: any): boolean => item?._packageId === base && standaloneActionOwnerKey(item) === objectName;
+    return isBases(this.registry?.getArtifactItem?.('action', actionName))
+      || (this.registry?.getPackageOwnActions?.(actionName, base) ?? []).some((own: unknown) => isCodeArtifactBody(own) && isBases(own));
   }
 
   /** The body of `ObjectQL#registerActionOverride`; the method's docblock there is its contract. */
