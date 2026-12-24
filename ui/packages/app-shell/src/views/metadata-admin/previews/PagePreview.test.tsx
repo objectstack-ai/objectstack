@@ -28,6 +28,9 @@ vi.mock('./PageBlockCanvas', () => ({
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { PagePreview } from './PagePreview';
 import { ZH_CN_SPEC_FORMS } from '../metadata-form-zh-cn';
