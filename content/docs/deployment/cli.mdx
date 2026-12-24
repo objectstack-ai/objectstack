@@ -4717,10 +4717,10 @@ checked.
 
 **The organization customization package installs from its own export.** An export
 of `com.objectstack.organization-customization`, the deployment's one package for the
-positions and permission sets its administrators create (ADR-0146 D3,
+positions, permission sets and shared views its administrators create (ADR-0146 D3,
 `GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
 into the target's package of that id, which the install creates when absent, and saves
-each item through the save door. It takes positions and permission sets only: a body
+each item through the save door. It takes positions, permission sets and views only: a body
 carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
 manifest other than the one its ensure door writes is refused
 `400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
