@@ -536,6 +536,21 @@ describe('hr switched off: the read naming no package gives the version of the r
           await save('draft', { packageId: CRM });
           expect(await rowsOf(p, 'draft')).toEqual([`crm: ${EDITED}`]);
         }, 60_000);
+
+        // A first write: `parentVersion: null` is `If-None-Match: *` over REST.
+        for (const [pin, first] of [['parentVersion: null', { parentVersion: null }], ['createOnly', { createOnly: true }]] as const) {
+          it(`${type} · ${kernel} · ${order} · a first write (${pin}) is refused over the environment's row, and accepted where none is stored`, async () => {
+            const cell = { type, environmentId, ships: [[CRM, order]], disabled: [HR] } as const;
+            const save = (p: Awaited<ReturnType<typeof compose>>) => p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, EDITED), ...first });
+            const customized = await compose({ ...cell, rows: ACTIVE });
+            const stored = await rowsOf(customized, 'active');
+            await expect(save(customized)).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+            expect(await rowsOf(customized, 'active')).toEqual(stored);
+            const plain = await compose({ ...cell, rows: [HR_ROW] });
+            await save(plain);
+            expect(await rowsOf(plain, 'active')).toEqual(after([HR_ROW], CRM_ROW, EDITED));
+          }, 60_000);
+        }
       }
 
       for (const order of ORDERS) {
