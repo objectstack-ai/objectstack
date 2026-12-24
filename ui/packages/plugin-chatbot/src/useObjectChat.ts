@@ -20,7 +20,14 @@ import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type In
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import { userTurnHasExtras, userTurnParts, userTurnPartsOf, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import { withoutNarration } from './chat/roundNarration';
-import { useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
+import {
+  markWindowStart,
+  takeRowIds,
+  useStreamedWindow,
+  windowInForce,
+  type ConversationRead,
+} from './chat/conversationWindow';
+import { sentTurnOf, useReportStoppedTurn, useStoppedTurn, type StoppedTurn } from './chat/stoppedTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -242,6 +249,16 @@ export interface UseObjectChatOptions {
    * Conversation ID for multi-turn context.
    */
   conversationId?: string;
+  /**
+   * API mode: the host's last read of the conversation
+   * (`GET /api/v1/ai/conversations/:id`), a new one after each read. It says
+   * from which message on the assistant sees the conversation
+   * (`AiConversationSchema.conversationWindow`), until a later turn's stream
+   * says it anew; what that turn said then stands until a read holds the turn's
+   * end. Without it the stream alone says it. The message is marked
+   * `windowStart`, and `<ChatbotEnhanced>` draws a line above it.
+   */
+  conversationRead?: ConversationRead;
   /**
    * ADR-0057 P4 / cloud#817 — id of the source `ask` conversation handed off to
    * the Builder ("Open in Builder →"). Sent as `context.parentConversationId` on
@@ -750,6 +767,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     api,
     initialMessages,
     conversationId,
+    conversationRead,
     parentConversationId,
     turnStopApiBase,
     systemPrompt,
@@ -874,6 +892,15 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       ),
   );
 
+  // The stored rows each restored message was folded from (`rowIds`), by the id
+  // it enters the store with: read here once, and again on every `setMessages`.
+  const [rowIds, setRowIds] = useState<ReadonlyMap<string, readonly string[]>>(
+    () => new Map((initialMessages ?? []).flatMap((msg, idx) => (msg.rowIds ? [[msg.id || `msg-${idx}`, msg.rowIds] as const] : []))),
+  );
+  // From which message on the assistant sees the conversation, as the turns
+  // streamed here said it (see `chat/conversationWindow`).
+  const { said: streamedWindow, recordSent: recordWindowTurn, noteTurnEnds, onData: onStreamedData } = useStreamedWindow();
+
   // ADR-0028: the AI SDK caches the transport from the first render, so a
   // mid-session model switch in the picker would never reach the static
   // `body.model` below. Keep the live model in a ref and inject it per-send in
@@ -979,6 +1006,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
         stoppedTurn.recordSent(req.body);
+        recordWindowTurn(sentTurnOf(req.body));
         // ADR-0028: always send the CURRENTLY selected model (see modelRef above)
         // so a mid-session picker switch routes, despite the cached transport.
         if (modelRef.current) (req.body as Record<string, unknown>).model = modelRef.current;
@@ -1017,6 +1045,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     // caused it is named.
     messages: isApiMode && aiInitialMessages.length > 0 ? aiInitialMessages : undefined,
     onFinish: isApiMode ? stoppedTurn.onFinish : undefined,
+    onData: isApiMode ? onStreamedData : undefined,
     onError: isApiMode
       ? (err: Error) => {
           // The POST was rejected before any reply streamed (see sendAwareFetch).
@@ -1128,18 +1157,26 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // with the turn id its history carried, a live one from the user message
   // that started its turn.
   // A turn the person stopped is marked on its last message (`stopTurn.ts`).
-  const apiMessages: ObjectChatMessage[] = markStoppedTurns(
-    assignTurnIds(
-      uiMessagesToChatMessages(aiMessages, {
-        isStreaming: isLoading,
-      }),
-      restoredTurnIds,
+  // The message the assistant's view starts at is marked too.
+  const apiMessages: ObjectChatMessage[] = markWindowStart(
+    markStoppedTurns(
+      assignTurnIds(
+        uiMessagesToChatMessages(aiMessages, {
+          isStreaming: isLoading,
+        }),
+        restoredTurnIds,
+      ),
+      stoppedTurnIds,
     ),
-    stoppedTurnIds,
+    windowInForce(streamedWindow, conversationRead),
+    rowIds,
   ).map((m, idx) => ({
     ...m,
     metadata: (aiMessages[idx] as any)?.metadata,
   }));
+  // The ends the thread and the last read show, before a Retry drops one.
+  useEffect(() => noteTurnEnds(apiMessages));
+  useEffect(() => noteTurnEnds(conversationRead?.messages), [conversationRead, noteTurnEnds]);
 
   const sendMessage = useCallback(
     (content: string, _files?: File[], fileParts?: readonly ChatFilePart[], extras?: ChatTurnExtras) => {
@@ -1178,7 +1215,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // the implementation keeps.
   const setMessages = useCallback(
     (messages: unknown[]) => {
-      aiSetMessages(narrowToSdkChatMessages(messages));
+      const taken = takeRowIds(narrowToSdkChatMessages(messages));
+      if (taken.rowIds.size > 0) setRowIds((held) => new Map([...held, ...taken.rowIds]));
+      aiSetMessages(taken.messages);
     },
     [aiSetMessages],
   );

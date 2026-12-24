@@ -499,14 +499,14 @@ function ObjectSelectionStep({
       {/* Toolbar */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             data-testid="object-search"
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={t('appDesigner.searchObjects')}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
           />
         </div>
         <button
@@ -741,7 +741,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.logoUrl')}
         </label>
         <div className="relative">
-          <Image className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Image className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-logo"
             data-testid="branding-logo-input"
@@ -750,7 +750,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ logo: e.target.value })}
             placeholder="https://example.com/logo.svg"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>
@@ -761,7 +761,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.primaryColor')}
         </label>
         <div className="relative">
-          <Palette className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Palette className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-color"
             data-testid="branding-color-input"
@@ -770,7 +770,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ primaryColor: e.target.value })}
             placeholder="#3b82f6"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>
@@ -781,7 +781,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
           {t('appDesigner.faviconUrl')}
         </label>
         <div className="relative">
-          <Globe className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+          <Globe className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-400" />
           <input
             id="branding-favicon"
             data-testid="branding-favicon-input"
@@ -790,7 +790,7 @@ function BrandingStep({ branding, title, readOnly, onChange, t }: BrandingStepPr
             onChange={(e) => onChange({ favicon: e.target.value })}
             placeholder="https://example.com/favicon.ico"
             disabled={readOnly}
-            className="block w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
+            className="block w-full rounded-md border border-gray-300 py-2 ps-9 pe-3 text-sm shadow-sm outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50"
           />
         </div>
       </div>

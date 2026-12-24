@@ -908,7 +908,7 @@ export function LoginForm({
                 required
                 autoComplete="current-password"
                 disabled={busy}
-                className={`${AUTH_INPUT_CLASS} pr-12 sm:pr-10`}
+                className={`${AUTH_INPUT_CLASS} pe-12 sm:pe-10`}
               />
               <button
                 type="button"
@@ -919,7 +919,7 @@ export function LoginForm({
                 aria-label={passwordVisible ? l.hidePasswordText : l.showPasswordText}
                 aria-controls="login-password"
                 disabled={busy}
-                className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 sm:right-1.5 sm:size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50"
+                className="absolute end-0 top-1/2 inline-flex size-11 -translate-y-1/2 sm:end-1.5 sm:size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50"
               >
                 {passwordVisible ? <EyeOffIcon /> : <EyeIcon />}
               </button>

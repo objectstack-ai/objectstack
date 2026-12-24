@@ -125,6 +125,28 @@ describe('rows a customer edited that the seed replay overwrites', () => {
     ]);
   });
 
+  it('a seeded parent of a tree field is no edit: the seed names it, the row holds its id (#44373)', async () => {
+    const GROUP = { name: 'acme_group', fields: { name: { type: 'text' }, label: { type: 'text' }, parent: { type: 'tree', reference: 'acme_group' } } };
+    const body = {
+      objects: [GROUP],
+      data: [{ object: 'acme_group', mode: 'upsert', records: [
+        { name: 'Materials', label: 'Materials' },
+        { name: 'Boards', label: 'Boards', parent: 'Materials' },
+        { name: 'Panels', label: 'Panels', parent: 'Materials' },
+      ] }],
+    };
+    const engine = await makeEngine([GROUP], {
+      acme_group: [
+        { id: 'g1', name: 'Materials', label: 'Materials', parent: null },
+        { id: 'g2', name: 'Boards', label: 'Boards', parent: 'g1' },
+        // CONTROL: an edit of a compared column on such a row still counts.
+        { id: 'g3', name: 'Panels', label: 'Wall panels', parent: 'g1' },
+      ],
+    });
+    const { environment } = await planPackageUpgrade(engine, body, structuredClone(body), { getObject: (n) => engine.registry.getObject(n) });
+    expect(environment.seeds).toEqual([expect.objectContaining({ matchedRows: 3, editedRows: 1, editedKeys: ['Panels'] })]);
+  });
+
   it('a reading that fails is null, never zero, and is told', async () => {
     const warn = vi.fn();
     const body = { objects: [STAGE], data: [{ object: 'acme_stage', mode: 'upsert', records: stages({ won: 'Won' }) }] };

@@ -18,7 +18,7 @@ import {
   isPlaceholderEmail,
 } from '@object-ui/components';
 import type { HighlightField } from '@object-ui/types';
-import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled } from '@object-ui/core';
+import { EXPANDABLE_FIELD_TYPES, fieldReadOnlyByHand, resolveFieldAffordance, isDeadlineSettled, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { getCellRenderer, resolveCellRendererType, useBooleanValueLabel } from '@object-ui/fields';
 import { useSafeFieldLabel, useInlineEdit, usePredicateScope } from '@object-ui/react';
@@ -497,7 +497,9 @@ export const HeaderHighlight: React.FC<HeaderHighlightProps> = ({
                         >
                           <CellRenderer
                             value={value}
-                            field={enrichedField as any}
+                            // A unit code field a quantity points at reads by its
+                            // unit's name; the editor keeps `enrichedField`.
+                            field={withObjectUnitCode(enrichedField, field.name, objectSchema?.fields) as any}
                             // The record, as a grid cell gets its row: a face
                             // whose value means something only beside a
                             // sibling (`recipient-picker` reads
