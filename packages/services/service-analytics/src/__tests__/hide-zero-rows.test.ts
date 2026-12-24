@@ -35,6 +35,7 @@ const MOVE_OBJECT = {
     qty: { name: 'qty', type: 'number' as const, scale: 0 },
     cost: { name: 'cost', type: 'number' as const, scale: 2 },
     weight: { name: 'weight', type: 'number' as const },
+    scrap: { name: 'scrap', type: 'number' as const, scale: 2 },
     code: { name: 'code', type: 'text' as const, valueDomain: 'iso_4217_currency' },
     paid: { name: 'paid', type: 'currency' as const, currencyConfig: { currencyMode: 'record' as const, currencyField: 'code' } },
   },
@@ -49,17 +50,17 @@ const MOVE_OBJECT = {
  * - `tape`: a record with no numbers at all.
  */
 const ROWS = [
-  { id: 'm01', item: 'bolt', site: 'east', moved_on: '2026-01-10', qty: 5, cost: 10, weight: 1.5, code: 'KWD', paid: 0.004 },
-  { id: 'm02', item: 'bolt', site: 'east', moved_on: '2026-02-10', qty: -5, cost: -10, weight: -1.5, code: 'KWD', paid: 0 },
-  { id: 'm03', item: 'gear', site: 'east', moved_on: '2026-01-11', qty: 5, cost: 50, weight: 2, code: 'USD', paid: 0.004 },
-  { id: 'm04', item: 'gear', site: 'west', moved_on: '2026-01-12', qty: -3, cost: -30, weight: -1, code: 'USD', paid: 0 },
-  { id: 'm05', item: 'glue', site: 'east', moved_on: '2026-01-13', qty: 0, cost: 0.1, weight: 0.1, code: 'USD', paid: 0 },
-  { id: 'm06', item: 'glue', site: 'east', moved_on: '2026-01-14', qty: 0, cost: 0.2, weight: 0.2, code: 'USD', paid: 0 },
-  { id: 'm07', item: 'glue', site: 'east', moved_on: '2026-01-15', qty: 0, cost: -0.3, weight: -0.3, code: 'USD', paid: 0 },
-  { id: 'm08', item: 'nail', site: 'east', moved_on: '2026-02-01', qty: 5, cost: 1, weight: 1, code: 'USD', paid: 0 },
-  { id: 'm09', item: 'nail', site: 'west', moved_on: '2026-02-02', qty: -5, cost: -1, weight: -1, code: 'USD', paid: 0 },
-  { id: 'm10', item: 'pipe', site: 'west', moved_on: '2026-02-03', qty: 0, cost: 0.01, weight: 0, code: 'USD', paid: 0 },
-  { id: 'm11', item: 'tape', site: 'west', moved_on: '2026-02-04', qty: null, cost: null, weight: null, code: 'USD', paid: null },
+  { id: 'm01', item: 'bolt', site: 'east', moved_on: '2026-01-10', qty: 5, cost: 10, weight: 1.5, scrap: 0.00499, code: 'KWD', paid: 0.004 },
+  { id: 'm02', item: 'bolt', site: 'east', moved_on: '2026-02-10', qty: -5, cost: -10, weight: -1.5, scrap: 0, code: 'KWD', paid: 0 },
+  { id: 'm03', item: 'gear', site: 'east', moved_on: '2026-01-11', qty: 5, cost: 50, weight: 2, scrap: 0.00501, code: 'USD', paid: 0.004 },
+  { id: 'm04', item: 'gear', site: 'west', moved_on: '2026-01-12', qty: -3, cost: -30, weight: -1, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm05', item: 'glue', site: 'east', moved_on: '2026-01-13', qty: 0, cost: 0.1, weight: 0.1, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm06', item: 'glue', site: 'east', moved_on: '2026-01-14', qty: 0, cost: 0.2, weight: 0.2, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm07', item: 'glue', site: 'east', moved_on: '2026-01-15', qty: 0, cost: -0.3, weight: -0.3, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm08', item: 'nail', site: 'east', moved_on: '2026-02-01', qty: 5, cost: 1, weight: 1, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm09', item: 'nail', site: 'west', moved_on: '2026-02-02', qty: -5, cost: -1, weight: -1, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm10', item: 'pipe', site: 'west', moved_on: '2026-02-03', qty: 0, cost: 0.01, weight: 0, scrap: 0, code: 'USD', paid: 0 },
+  { id: 'm11', item: 'tape', site: 'west', moved_on: '2026-02-04', qty: null, cost: null, weight: null, scrap: 0, code: 'USD', paid: null },
 ] as const;
 
 const DATASET = DatasetSchema.parse({
@@ -76,6 +77,7 @@ const DATASET = DatasetSchema.parse({
     { name: 'on_hand', aggregate: 'sum', field: 'qty' },
     { name: 'value', aggregate: 'sum', field: 'cost' },
     { name: 'weight', aggregate: 'sum', field: 'weight' },
+    { name: 'scrap', aggregate: 'sum', field: 'scrap' },
     { name: 'moves', aggregate: 'count' },
     { name: 'average', aggregate: 'avg', field: 'qty' },
     { name: 'last_move', aggregate: 'max', field: 'moved_on' },
@@ -128,7 +130,9 @@ for (const cell of CELLS) {
       engine.registry.registerObject(MOVE_OBJECT as never);
       await engine.syncSchemas();
       await installDefaultOrganization(engine as never);
-      for (const row of ROWS) await engine.insert(MOVE, { ...row } as never);
+      for (const row of ROWS) await engine.insert(MOVE, { ...row, scrap: 0 } as never);
+      // The engine refuses more decimals than the field declares; a sum of older or imported records can still hold them.
+      for (const row of ROWS) if (row.scrap) await driver.execute(`update ${MOVE} set scrap = ${row.scrap} where id = '${row.id}'`);
 
       for (const [face, caps] of [
         ['native', undefined],
@@ -232,6 +236,8 @@ for (const cell of CELLS) {
             ({ dimensions, measures, order: { item: 'asc' }, hideZeroRowsBy: ['item'] });
           // A field with no declared decimals: 0.1 + 0.2 - 0.3 is noise, 1 is not.
           expect(names((await ask(by(['weight']))).rows)).toEqual(['gear']);
+          // Two declared decimals: 0.00499 is under half of the last place, 0.00501 over it.
+          expect(names((await ask(by(['scrap']))).rows)).toEqual(['gear']);
           // A count of records is 0 for no listed group, and a date is not a zero.
           expect((await ask(by(['on_hand', 'moves']))).rows).toHaveLength(6);
           expect((await ask(by(['last_move']))).rows).toHaveLength(6);
