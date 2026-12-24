@@ -30,18 +30,18 @@ metadata:
    serves the parsed shape (`GET /api/v1/meta/types`): a defaulted key reads
    as required.
 4. **Verify before reporting done.** `os validate`; CEL checks:
-   **objectstack-formula** § Verify your work. Most traps below pass it.
+   **objectstack-formula** § Verify your work.
 
 **Nothing to read yet?** Say so in a line, then still give the whole
 definition as code.
 
 ## Where to go
 
-Open the file for what you are writing before you write it.
+Open the file before you write.
 
-- Flow types, control-flow nodes, triggers (schedule, date sweep, inbound
-  webhook) and `requires` capabilities, an installed package's flow, the rest
-  of each section below: [examples-flows.md](./references/examples-flows.md)
+- Flow types, control-flow nodes, triggers and `requires` capabilities, an
+  installed package's flow, the rest of each section below:
+  [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
   — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state`
@@ -103,10 +103,11 @@ A human sign-off is a `type: 'approval'` node.
   `org:members`).
 - `title` is inline XOR `template`. With no `sourceObject` + `sourceId` and no
   `actionUrl` the notice links to the trigger record.
-- `dedupKey` — optional text slot, one send per key, where a flow runs again
-  on the same record (a second save, an hourly schedule): no "already sent"
-  field. Key on the record's id and what makes a notice new (a date, a status).
-  A repeat skips the whole step, changed recipients too.
+- `dedupKey` — optional text slot: one send per key in this organization, flow
+  and step, so a flow that runs again on the same record (a second save, an
+  hourly schedule) needs no "already sent" field. Key on the record's id and
+  what makes a notice new (a date, a status). A repeat skips the step on every
+  channel, with a step warning.
 
 An option label in a notice: `{{ stage | option:opportunity.stage }}` in the mail
 `template` (each recipient's language; refused in inline `title` / `message`) — never `label()` in `templateData`, evaluated once per run, before
@@ -188,5 +189,5 @@ An approval for the same people is an `approval` node with
 
 ## Integrations are declared, not coded
 
-A vendor system reachable over HTTP is a `connectors:` entry inside the app.
-Never a plugin.
+A vendor system reachable over HTTP is a `connectors:` entry inside the app
+(`provider: 'openapi' | 'mcp' | 'rest'`). Never a plugin.
