@@ -92,6 +92,7 @@ import type { NodeExecutionResult } from './engine-node-contract.js';
 import type { AutomationEngine } from './engine.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
+import type { RunUnderWay } from './parent-run-mark.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ResumeGate } from './late-branch-watch.js';
@@ -541,7 +542,7 @@ export class RunModule {
             // records one, so neither names a run here ({@link DispatchModule.runStartedFor}).
             this.noteRunStarted(context, runId);
             // Until the `finally` below: its first pause is stored by then, or it has ended.
-            this.firstRuns.add(runId);
+            this.beginFirstRun({ runId, flowName, flowVersion: flow.version, startedAt, startTime, context: runContext });
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be
@@ -1005,7 +1006,7 @@ export class RunModule {
                 ...readCarriedRefusal(err),
             };
         } finally {
-            this.firstRuns.delete(runId);
+            const firstRunEnded = this.endFirstRun(runId);
             // Release the re-entrancy guard for this (flow, record). Runs before
             // the returned promise settles, so an error-retry re-run (whose inner
             // execute happens after its own await) is not falsely blocked.
@@ -1016,7 +1017,20 @@ export class RunModule {
             // breaker, and a condition-not-met skip. Deleting then would release
             // the OUTER run's key and disarm the breaker mid-cascade.
             if (reentryHeld && reentryKey) this.activeRecordFlows.delete(reentryKey);
+            await firstRunEnded;
         }
+    }
+
+    /** `run` starts: until {@link RunModule.endFirstRun}, what a run it started ends with waits for it, here and in other processes. */
+    private beginFirstRun(run: RunUnderWay): void {
+        this.firstRuns.add(run.runId);
+        this.collaborators.firstRunMarks.begin(run);
+    }
+
+    /** The first run of `runId` has stored its pause, or ended. Lets go of it at once; resolves when its mark is gone too. */
+    private endFirstRun(runId: string): Promise<void> {
+        this.firstRuns.delete(runId);
+        return this.collaborators.firstRunMarks.end(runId);
     }
 
     /** `AutomationEngine#runRegion`; the method's docblock there is its contract. */
@@ -1654,7 +1668,11 @@ export class RunModule {
             noteRunStarted: (startedFor, runId) => {
                 this.noteRunStarted(startedFor, runId);
                 started = runId;
-                this.firstRuns.add(runId);
+                const now = Date.now();
+                this.beginFirstRun({
+                    runId, flowName, flowVersion: this.flows.get(flowName)?.version,
+                    startedAt: new Date(now).toISOString(), startTime: now, context: startedFor ?? {},
+                });
             },
             seedRunVariables: this.seedRunVariables,
             resolveRunContext: this.resolveRunContext,
@@ -1670,8 +1688,8 @@ export class RunModule {
             renderFlowTerminalMessage: this.renderFlowTerminalMessage,
             flowSlotPackage: this.flowSlotPackage,
         };
-        return executeWithoutRetry.call(host, flowName, context, dispatched).finally(() => {
-            if (started !== undefined) this.firstRuns.delete(started);
+        return executeWithoutRetry.call(host, flowName, context, dispatched).finally(async () => {
+            if (started !== undefined) await this.endFirstRun(started);
         });
     }
 }

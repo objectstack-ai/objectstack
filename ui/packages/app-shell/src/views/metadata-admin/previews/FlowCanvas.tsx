@@ -36,6 +36,7 @@
 import * as React from 'react';
 import { AlertCircle, AlertTriangle, Maximize2, Plus, ZoomIn, ZoomOut } from 'lucide-react';
 import { cn } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { APPROVAL_BRANCH_LABELS, APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { uniqueId, appendArray, spliceArray } from '../inspectors/_shared.js';
 import { t as tr, tFormat } from '../i18n.js';
@@ -220,6 +221,7 @@ export function FlowCanvas({
   // has an index signature). Same reference when nothing needed migrating, so
   // the memos keyed on `nodes` are unaffected.
   const nodes = React.useMemo(() => withCanonicalGeometry(storedNodes), [storedNodes]);
+  const { direction } = useObjectTranslation();
   // An approval step's label in the viewer's language, where the package translates it.
   const labelTranslations = useFlowLabelTranslationsContext();
 
@@ -1034,6 +1036,9 @@ export function FlowCanvas({
       {/* Viewport */}
       <div
         ref={viewportRef}
+        // objectstack#44843 — pan, fit and drag all measure from the left, so the
+        // layer's own origin stays at the left in a right-to-left page too.
+        dir="ltr"
         tabIndex={0}
         role="application"
         aria-label={tr('engine.flowCanvas.canvas', locale)}
@@ -1060,6 +1065,8 @@ export function FlowCanvas({
         }}
       >
         <div
+          // What is written on the canvas still reads the way the page does.
+          dir={direction}
           className="relative origin-top-left"
           style={{
             width: size.width,

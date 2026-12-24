@@ -65,6 +65,7 @@ import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { hostElementProps, usePressHandlers } from './as-trigger';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
 
@@ -332,7 +333,7 @@ const SHADCN_BUTTON_SIZE: Record<string, string> = {
 };
 
 
-function ElementButtonRenderer({ schema }: { schema: any }) {
+function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: string]: unknown }) {
   const props = readProps<{
     label?: unknown;
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'link';
@@ -495,14 +496,20 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
   );
   useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
 
+  // This button may be the trigger of a menu, popover, tooltip or hover card:
+  // what that block puts on its trigger goes on the element drawn here.
+  const { onClick: hostClick, ...elementProps } = hostElementProps(hostProps);
+  const pressHandlers = usePressHandlers(declaredAction && !props.disabled ? handleClick : undefined, hostClick);
+
   return (
     <Button
+      {...elementProps}
       type="button"
       variant={variant}
       size={size}
       disabled={props.disabled || running}
       className={cn(schema?.className)}
-      onClick={declaredAction ? handleClick : undefined}
+      {...pressHandlers}
       {...resolveInlineAriaProps(props.aria, locale)}
     >
       {iconPosition === 'left' && icon}

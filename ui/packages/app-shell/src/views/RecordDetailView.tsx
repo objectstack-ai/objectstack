@@ -29,7 +29,7 @@ import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, Ro
 import { checkPageRecordPlacesComponent } from '@objectstack/spec/browser-safe';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { SkeletonDetail } from '../skeletons/index.js';
-import { ManagedByBadge, useManagedByNote } from '../components/ManagedByBadge.js';
+import { ManagedByBadge, SyncedRecordNote, useManagedByNote } from '../components/ManagedByBadge.js';
 import { isSetupAppSegment } from '../console/setupApp.js';
 import { authoredBodyTableIds, deriveRelatedLists } from '../utils/deriveRelatedLists.js';
 import { useRecordTabsConfig } from './RecordTabsConfig.js';
@@ -5218,7 +5218,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {recordPresence.length > 0 && (
         <PresenceAvatars users={recordPresence} size="sm" maxVisible={3} showStatus />
       )}
-      {!inSetupApp && <ManagedByBadge object={objectDef as any} />}
+      {!inSetupApp && (objectDef as any)?.managedBy !== 'synced' && <ManagedByBadge object={objectDef as any} />}
     </>
   );
   const pageRecordRow = embedded || phonePage ? undefined : (
@@ -5554,6 +5554,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           {sharedChrome}
         </div>
       )}
+      <SyncedRecordNote managedBy={(objectDef as any)?.managedBy} />
 
       <RecordContextProvider
         objectName={objectName!}

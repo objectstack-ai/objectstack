@@ -349,6 +349,7 @@ const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/app-shell/src/views/FlowRunner.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/metadata-admin/CelTestRunDialog.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustmentUi.tsx', ['DialogContent']],
+  ['packages/app-shell/src/views/sync-wizard/SyncWizard.tsx', ['DialogContent']],
   ['packages/components/src/custom/fullscreen-editor.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/ImageLightbox.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/RecordPickerDialog.tsx', ['DialogContent']],

@@ -29,7 +29,7 @@ import {
 } from '../item-tools/ItemToolTabs.js';
 
 /** A view of the designer's own (the buffer it edits is the same object for all of them). */
-export type ObjectDesignerView = 'grid' | 'form' | 'rules' | 'actions' | 'settings' | 'hooks' | 'api';
+export type ObjectDesignerView = 'grid' | 'form' | 'rules' | 'actions' | 'settings' | 'hooks' | 'api' | 'sync';
 
 /** The designer's views in #36513's order, each with its address value and label key. */
 export const OBJECT_DESIGNER_VIEWS: ReadonlyArray<{ view: ObjectDesignerView; address: string; label: string }> = [
@@ -40,10 +40,12 @@ export const OBJECT_DESIGNER_VIEWS: ReadonlyArray<{ view: ObjectDesignerView; ad
   { view: 'settings', address: 'settings', label: 'engine.studio.data.tab.settings' },
   { view: 'hooks', address: 'hooks', label: 'engine.studio.data.tab.hooks' },
   { view: 'api', address: 'api', label: 'engine.studio.data.tab.api' },
+  // A `synced` object's own tab (objectstack#32064); no other object offers it.
+  { view: 'sync', address: 'sync', label: 'engine.studio.sync.tab' },
 ];
 
 /** The views that are always flat; the rest fold (`dataTabsFold.ts`). */
-export const OBJECT_DESIGNER_ALWAYS_FLAT: readonly ObjectDesignerView[] = ['grid', 'form'];
+export const OBJECT_DESIGNER_ALWAYS_FLAT: readonly ObjectDesignerView[] = ['grid', 'form', 'sync'];
 
 /** The views folded first at a narrow width: the technical two. */
 export const OBJECT_DESIGNER_FOLD_FIRST: readonly ObjectDesignerView[] = ['hooks', 'api'];

@@ -51,7 +51,15 @@
  * grows with the rule's holders, not with its records
  * (`declared-rule-recipient-check.ts`).
  *
- * There is no every-boot reconcile of a declared rule's records. Records written
+ * ## A pass a stopped process owed
+ *
+ * `sys_sharing_rule_pass` (`rule-pass-progress.ts`) says which rules were owed a
+ * whole pass when the last process ended: a bulk write took their grants away
+ * and the queued re-grant did not run, or a pass was cut short. Such a rule runs
+ * both halves as a changed one does, its recorded version left in place, and
+ * the grant half goes on from the record the stopped pass had reached.
+ *
+ * Otherwise there is no every-boot reconcile of a declared rule's records. Records written
  * while the server runs are reconciled by the write hooks, and an organization
  * created after boot is served by the same hooks (`addDeclaredRuleScope`). A
  * declared rule switched off or on through the activation ledger is reconciled
@@ -74,6 +82,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { DeclaredRuleReconcileHalf } from './declared-rule-reconcile.js';
+import type { RulePassProgress, RulePassRow } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult } from './sharing-rule-service.js';
 import { normalizeStoredAccessLevel } from './access-level.js';
 import { criteriaReadsADay } from './rule-criteria.js';
@@ -82,6 +91,9 @@ import { criteriaReadsADay } from './rule-criteria.js';
 export const DECLARED_RULE_BACKFILL_OBJECT = 'sys_sharing_rule_backfill';
 
 const SYSTEM_CTX = { isSystem: true } as const;
+
+/** Ids in one `$in` list. */
+const ID_CHUNK = 200;
 
 /** Marker rows read at once. The table holds one row per declared rule. */
 const MARKER_READ_LIMIT = 10_000;
@@ -96,6 +108,11 @@ function canonical(value: unknown): string {
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
   }
   return JSON.stringify(value ?? null);
+}
+
+/** The hash of `value`, equal for equal values whatever order their keys were written in. */
+export function canonicalHash(value: unknown): string {
+  return bytesToHex(sha256(utf8ToBytes(canonical(value))));
 }
 
 /**
@@ -117,7 +134,7 @@ const DAY_READING = 'organization';
  * changed are owed one pass, and no other rule's version moves.
  */
 export function declaredRuleVersion(rule: DeclaredSharingRule): string {
-  return bytesToHex(sha256(utf8ToBytes(canonical({
+  return canonicalHash({
     object: rule.object,
     criteria: rule.criteria,
     recipientType: rule.recipientType,
@@ -125,7 +142,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule): string {
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
-  }))));
+  });
 }
 
 export interface DeclaredRuleBackfillEngine {
@@ -139,7 +156,7 @@ export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
   reconcileDeclaredRule(
     name: string,
-    options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean },
+    options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
   ): Promise<DeclaredRulePassResult | null>;
   withdrawDeclaredRuleGrantsFromRetiredRecipients(
     name: string,
@@ -230,6 +247,8 @@ export async function withdrawDeclaredRuleVersions(
 export async function prepareDeclaredRuleBackfill(deps: {
   engine: DeclaredRuleBackfillEngine;
   rules: DeclaredRuleBackfillRules;
+  /** Which rules are owed a pass a stopped process did not run (`rule-pass-progress.ts`). */
+  passes?: RulePassProgress;
   logger?: DeclaredRuleBackfillLogger;
   shouldStop?: () => boolean;
 }): Promise<DeclaredRuleBackfillPlan> {
@@ -239,7 +258,7 @@ export async function prepareDeclaredRuleBackfill(deps: {
     grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, recipientsRetired: 0, preListenMs: 0, ms: 0,
   };
   const plan: DeclaredRuleBackfillPlan = { pending: [], report };
-  const { engine, rules, logger, shouldStop } = deps;
+  const { engine, rules, passes, logger, shouldStop } = deps;
   const declared = await rules.listDeclaredRules();
   // No declaration source answers nothing about any name: no marker is judged.
   if (declared === null) return plan;
@@ -262,10 +281,16 @@ export async function prepareDeclaredRuleBackfill(deps: {
     }
   }
 
+  const standing = passes ? await standingPasses(engine, passes, names, logger) : new Map<string, RulePassRow>();
+
   for (const rule of declared) {
     const version = declaredRuleVersion(rule);
     const marker = recorded.get(rule.name);
-    if (marker?.version === version) {
+    // A recorded version says the pass for this declaration completed once. A
+    // write since then may have taken the grants away and been stopped before
+    // it gave them back: such a rule is owed a pass whatever its version.
+    const owed = standing.get(rule.name)?.owed === true;
+    if (marker?.version === version && !owed) {
       report.current.push(rule.name);
       if (shouldStop?.()) continue;
       try {
@@ -289,8 +314,8 @@ export async function prepareDeclaredRuleBackfill(deps: {
       // The recorded version no longer describes the grants once this pass
       // starts writing: it goes first, and the new one is recorded only when
       // the pass completes.
-      if (marker) await deleteMarker(engine, marker.id);
-      const pass = await rules.reconcileDeclaredRule(rule.name, { half: 'revoke', shouldStop });
+      if (marker && marker.version !== version) await deleteMarker(engine, marker.id);
+      const pass = await rules.reconcileDeclaredRule(rule.name, { half: 'revoke', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(rule.name);
         continue;
@@ -312,9 +337,44 @@ export async function prepareDeclaredRuleBackfill(deps: {
 }
 
 /**
+ * The stored passes of the declared rules, a row added for each rule that has
+ * none, and the rows of rules that exist no more removed. Empty when they
+ * cannot be read: a rule with a recorded version then runs no pass this boot.
+ */
+async function standingPasses(
+  engine: DeclaredRuleBackfillEngine,
+  passes: RulePassProgress,
+  declared: ReadonlySet<string>,
+  logger?: DeclaredRuleBackfillLogger,
+): Promise<ReadonlyMap<string, RulePassRow>> {
+  try {
+    const rows = await passes.rows();
+    const others = [...rows.keys()].filter((rule) => !declared.has(rule));
+    const stored = new Set<string>();
+    for (let i = 0; i < others.length; i += ID_CHUNK) {
+      const chunk = others.slice(i, i + ID_CHUNK);
+      const found = await engine.find('sys_sharing_rule', {
+        where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length, context: SYSTEM_CTX,
+      });
+      for (const row of Array.isArray(found) ? found : []) stored.add(String((row as Record<string, unknown>).id));
+    }
+    await passes.forget(others.filter((rule) => !stored.has(rule)));
+    await passes.ensure([...declared], rows);
+    return rows;
+  } catch (err: any) {
+    logger?.warn?.(
+      'SharingServicePlugin: could not read which declared rules are owed a recompute a stopped process did not run — ' +
+        'the next boot looks again; until then records of such a rule may hold no grant from it',
+      { error: err?.message },
+    );
+    return new Map();
+  }
+}
+
+/**
  * After the server listens: the grant half of every rule {@link prepareDeclaredRuleBackfill}
- * left pending. Records a rule's version when both halves completed with no
- * record changing under them. Never throws. `shouldStop` is asked between
+ * left pending, from the place a stopped pass reached. Records a rule's version
+ * when both halves completed with no record changing under them. Never throws. `shouldStop` is asked between
  * rules, pages and organizations; a stopped pass records nothing.
  */
 export async function runDeclaredRuleBackfill(deps: {
@@ -333,7 +393,7 @@ export async function runDeclaredRuleBackfill(deps: {
       continue;
     }
     try {
-      const pass = await rules.reconcileDeclaredRule(name, { half: 'grant', shouldStop });
+      const pass = await rules.reconcileDeclaredRule(name, { half: 'grant', shouldStop, resume: true });
       if (!pass) {
         report.unserved.push(name);
         continue;
