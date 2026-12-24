@@ -729,6 +729,7 @@
     "api/DatasetSelection:compareTo",
     "api/DatasetSelection:dateGranularity",
     "api/DatasetSelection:dimensions",
+    "api/DatasetSelection:hideZeroRowsBy",
     "api/DatasetSelection:limit",
     "api/DatasetSelection:measures",
     "api/DatasetSelection:offset",
