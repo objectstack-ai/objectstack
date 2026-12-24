@@ -311,8 +311,8 @@ type HolderNamespaceRegistry = PackageClosureRegistry & {
  * no record, the one the stack holding its own items under that id declares:
  * the reading the install's bare-name rule judges by
  * (`BareNamesFacet.bareNameHolderOrStackNamespace`, `@objectstack/objectql`),
- * so for the types of that rule an item the install admits beside a stack's
- * own is one the seal admits. The install judges `page`, `app`, `hook`, `book`,
+ * so for the types of that rule, `permission` and `action` apart (below), an
+ * item the install admits beside a stack's own is one the seal admits. The install judges `page`, `app`, `hook`, `book`,
  * `analytics_cube`, `ai_context` and `knowledge_source` by its co-owner rule
  * alone (`namespace-co-owner-names.ts`, the same package), which passes over a
  * holder with no namespace; the seal refuses beside one, a stack's or an

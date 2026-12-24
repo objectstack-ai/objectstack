@@ -72,9 +72,9 @@ const TYPES = [
 ] as const;
 /**
  * The types the second kernel and the refused writers are run for: each case is up to four boots, and the verdict is one for every type.
- * These are the eight the sample held before `action` was taken out of this change ([#44079 M2]), less `action`: `hook` sat at the next index and is left unsampled, as it was, so this rework adds no type to the refused-writer cases. (A rotation of `hook` into the customization-pair case shows its pair's row laid over, unlike flow/page/mapping/dataset — a gap for #44079's owner to judge, not this rework.)
+ * Eight, as before `action` was taken out of this change ([#44079 M2]): action's slot is filled by `hook`, which rotated in from the next index. A hook's own customization pair lays its row over, like skill/agent/webhook, so `hook` joins `laidOver` below.
  */
-const SAMPLED = TYPES.slice(0, 7);
+const SAMPLED = TYPES.slice(0, 8);
 /** The types whose history doors ask which package, once two hold a name; the others answer the one row there is. */
 const HISTORY_BY_PACKAGE: readonly string[] = [
   'skill', 'agent', 'flow', 'webhook', 'mapping', 'dataset', 'connector', 'tool', 'ai_context', 'knowledge_source',
@@ -285,7 +285,7 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
       }, 60_000);
 
       /**
-       * FROM (measured on both kernels, for all sixteen): the reads and
+       * FROM (measured on both kernels, for all fifteen): the reads and
        * `/layers` answered the stack's item, the draft read the package's draft.
        * Accepted too: the history and the diff, and, for the types outside
        * {@link DELETE_SEALED_BY_TYPE}, the delete and the draft discard, which
@@ -387,7 +387,7 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
       it.each(SAMPLED)('%s: the stack\'s own customization package is refused, its earlier row stays no item of its own', async (type) => {
         const pair = `${SUITE}.custom`;
         // A customization's row of these types is laid over the item it customizes (measured FROM and TO).
-        const laidOver = ['skill', 'agent', 'webhook'].includes(type);
+        const laidOver = ['skill', 'agent', 'webhook', 'hook'].includes(type);
         await expectRefusedAndDeclined(type, manifestOf(pair, 'suitex', onSuite), {}, false, laidOver ? `${pair} item` : 'suite item');
       }, 60_000);
 
