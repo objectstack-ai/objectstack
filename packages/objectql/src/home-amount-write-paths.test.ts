@@ -275,9 +275,11 @@ describe('import and REST writes convert through the same engine path', () => {
       });
     }
 
-    it('is judged by the organization the row names, for a system write', async () => {
-      const context = { isSystem: true };
-      objectql.setTenancyPostureProvider(() => 'isolated');
+    it.each([
+      ['a system write under isolated', 'isolated', { isSystem: true }],
+      ['a caller active in another organization, under single', 'single', CALLER],
+    ])('is judged by the organization the row names, for %s', async (_who, posture, context) => {
+      objectql.setTenancyPostureProvider(() => posture);
       homeOf = { org_b: 'EUR' };
       await create({ currency: 'CNY', organization_id: 'org_b' }, context);
       await expect(create({ currency: 'EUR', organization_id: 'org_b' }, context)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });

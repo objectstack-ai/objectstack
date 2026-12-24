@@ -14,9 +14,9 @@
  * Every writer is judged, system writes included, by the organization the row
  * names, else by the caller's. Under `isolated` the security layer
  * refuses a caller's row that names another organization before a hook runs.
- * One write is not judged: a system create that names no organization, outside
- * the `single` posture. The deployment's own setting may not be that
- * organization's.
+ * Outside the `single` posture, a write is not judged when neither the row nor
+ * the caller names an organization. The deployment's own setting may not be
+ * that organization's.
  *
  * An update is judged when it writes the currency, the rate or the date
  * ({@link RATE_FIELDS}), so a row stored before this rule can still be deleted,
