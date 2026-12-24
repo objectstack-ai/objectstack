@@ -998,12 +998,12 @@
             {
               "box": "home.trend",
               "from": "@Revenue by month",
-              "to": "@revenue by industry-0.1",
+              "to": "@revenue by industry+0.3",
               "scale": 1.08
             },
             {
               "box": "home.industries",
-              "from": "@revenue by industry",
+              "from": "@revenue by industry+0.4",
               "to": 0.985,
               "scale": 1.12,
               "dx": -40
@@ -1024,12 +1024,15 @@
           "enter": "whip",
           "states": [
             [0, "overview"],
-            ["@Change+0.35", "periods"],
+            ["@next quarter+0.35", "periods"],
             ["@Ten open-0.3", "nextQuarter"]
           ],
           "camera": [
             [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 5}],
-            ["@Change", {"on": [640, 330], "zoom": 1.3, "ry": 3, "rx": 3}],
+            [
+              "@next quarter",
+              {"on": [640, 330], "zoom": 1.3, "ry": 3, "rx": 3}
+            ],
             ["@Ten open", {"on": [780, 330], "zoom": 1.2, "ry": 3, "rx": 3}],
             [1, {"on": [760, 470], "zoom": 1.22, "ry": -4, "rx": 3}]
           ],
@@ -1053,13 +1056,13 @@
           ],
           "cursor": [
             [0, [900, 300]],
-            ["@Change+0.1", "overview.period"],
-            ["@Change+0.4", "overview.period"],
+            ["@next quarter+0.1", "overview.period"],
+            ["@next quarter+0.4", "overview.period"],
             ["@Ten open-0.6", "periods.next"],
             ["@Ten open-0.2", "periods.next"],
             ["@Ten open+0.5", [700, 560]]
           ],
-          "clicks": ["@Change+0.25", "@Ten open-0.45"],
+          "clicks": ["@next quarter+0.25", "@Ten open-0.45"],
           "tail": 1.0,
           "text": {
             "en": {
@@ -1321,13 +1324,13 @@
           "enter": "dive",
           "states": [
             [0, "lead"],
-            ["@the system-0.3", "leadMenu"],
+            ["@anything-0.3", "leadMenu"],
             ["@warns-0.1", "leadConfirm"]
           ],
           "camera": [
             [0, {"on": "full", "zoom": 1, "ry": -7, "rx": 6}],
             [
-              "@the system-0.4",
+              "@anything-0.4",
               {"on": [1150, 260], "zoom": 1.25, "ry": 3, "rx": 3}
             ],
             ["@warns", {"on": [830, 430], "zoom": 1.3, "ry": 3, "rx": 3}],
@@ -1343,13 +1346,13 @@
           ],
           "cursor": [
             [0, [1200, 420]],
-            ["@the system-0.5", "lead.more"],
-            ["@the system-0.15", "lead.more"],
+            ["@anything-0.5", "lead.more"],
+            ["@anything-0.15", "lead.more"],
             ["@warns-0.3", "leadMenu.remove"],
             ["@warns+0.1", "leadMenu.remove"],
             ["@which+0.4", [1200, 480]]
           ],
-          "clicks": ["@the system-0.4", "@warns-0.2"],
+          "clicks": ["@anything-0.4", "@warns-0.2"],
           "tail": 1.4,
           "text": {
             "en": {
@@ -1398,7 +1401,7 @@
           "states": [
             [0, "bin"],
             ["@Restore+0.3", "binRestored"],
-            ["@together-0.2", "leadBack"]
+            ["@with its-0.2", "leadBack"]
           ],
           "camera": [
             [0, {"on": [1150, 220], "zoom": 1.3, "ry": -3, "rx": 3}],
@@ -1407,7 +1410,7 @@
               {"on": [800, 200], "zoom": 1.2, "ry": 3, "rx": 3}
             ],
             [
-              "@together",
+              "@with its",
               {"on": [920, 280], "zoom": 1.15, "ry": 3, "rx": 3}
             ],
             [1, {"on": [980, 270], "zoom": 1.24, "ry": 4, "rx": 3}]
@@ -1416,7 +1419,7 @@
             {
               "box": "binRestored.toast",
               "from": "@Restore+0.4",
-              "to": "@together-0.3",
+              "to": "@with its-0.3",
               "scale": 1.6,
               "dx": 60,
               "dy": 50
@@ -1424,7 +1427,7 @@
             {
               "box": "leadBack.related",
               "pad": [37, 0, 0, 0],
-              "from": "@together+0.4",
+              "from": "@with its+0.4",
               "to": 0.985,
               "scale": 1.1,
               "dy": 20
@@ -1434,7 +1437,7 @@
             [0, [1300, 330]],
             ["@Restore", "bin.restore"],
             ["@Restore+0.45", "bin.restore"],
-            ["@together", [1300, 420]]
+            ["@with its", [1300, 420]]
           ],
           "clicks": ["@Restore+0.15"],
           "tail": 1.3,
@@ -1638,7 +1641,7 @@
             ["@five new+0.5", [1000, 560]]
           ],
           "clicks": ["@Import+0.1"],
-          "tail": 1.5,
+          "tail": 2.2,
           "text": {
             "en": {
               "say": "Click Import, and five new leads are in.",
@@ -1654,13 +1657,13 @@
           "states": [
             [0, "importHistory"],
             ["@whole import+0.45", "importUndone"],
-            ["@the list is back+0.6", "importListAfter"]
+            ["@the list is back+1.1", "importListAfter"]
           ],
           "camera": [
             [0, {"on": "full", "zoom": 1, "ry": 8, "rx": 5}],
             ["@Undo", {"on": [900, 470], "zoom": 1.35, "ry": 2, "rx": 3}],
             [
-              "@the list is back+0.6",
+              "@the list is back+1.1",
               {"on": [860, 330], "zoom": 1.1, "ry": -3, "rx": 3}
             ],
             [1, {"on": [860, 330], "zoom": 1.16, "ry": -4, "rx": 3}]
@@ -1669,14 +1672,14 @@
             [0, [800, 640]],
             ["@whole import-0.1", "importHistory.undo"],
             ["@whole import+0.4", "importHistory.undo"],
-            ["@the list is back+0.6", [1200, 600]]
+            ["@the list is back+1.1", [1200, 600]]
           ],
           "clicks": ["@whole import+0.1"],
           "lifts": [
             {
               "box": "importUndone.row",
               "from": "@whole import+0.6",
-              "to": "@the list is back+0.5",
+              "to": "@the list is back+1.0",
               "scale": 1.2,
               "dy": -20
             }
