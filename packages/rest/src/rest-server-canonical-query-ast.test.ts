@@ -478,10 +478,11 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
         // [#30237] The sum unchanged by the recycle-bin doors (no slot).
         // [#35402] The sum unchanged by the Change Owner doors (no slot).
         // [#42690] The sum unchanged by the loose-item counts read (no slot).
+        // [#44861] The sum 6 → 7: the import undo's existence read of an unconfirmed record.
         expect(Object.keys(REGISTRAR_QUERY_SLOT_FLOORS).sort()).toEqual([...REST_SERVER_REGISTRAR_FILES].sort());
         expect(CENSUS.filter(({ file }) => REGISTRAR_SOURCES.has(file)).map(({ file }) => file))
             .toEqual([...REST_SERVER_REGISTRAR_FILES]);
-        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(6);
+        expect([...REGISTRAR_SOURCES.values()].reduce((n, source) => n + querySlots(source).length, 0)).toBe(7);
     });
 
     it('dropping comment lines leaves the code that is being censused', () => {
