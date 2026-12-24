@@ -71,16 +71,23 @@ function cellUnder(label: string): HTMLElement {
   return cell!;
 }
 
+/** The hint under the mouse: the cell is entered first, for the hint is read then (objectstack#44685). */
+function hintOf(cell: HTMLElement): string | null {
+  const shown = cell.querySelector('[data-slot="cell-display"]')!;
+  fireEvent.mouseEnter(shown);
+  return shown.getAttribute('title');
+}
+
 describe('data-table — `foreignKey: true` draws no tooltip carrying the raw id (objectui#13377)', () => {
   it('the foreign-key cell has no `title`; the ordinary cell keeps its value as its tooltip', () => {
     renderTable(true);
     expect(
-      cellUnder('Title').querySelector('[title]')?.getAttribute('title'),
+      hintOf(cellUnder('Title')),
       'CONTROL: an ordinary cell keeps its tooltip',
     ).toBe(CONTROL);
     const ref = cellUnder('Source Case');
     expect(ref.textContent, 'CONTROL: the producer drew the name').toContain(DRAWN);
-    expect(ref.querySelector('[title]'), 'the foreign-key cell carries no tooltip').toBeNull();
+    expect(hintOf(ref), 'the foreign-key cell carries no tooltip').toBeNull();
     expect(document.body.innerHTML, 'the raw id is nowhere in the DOM').not.toContain(RAW_ID);
   });
 
@@ -94,14 +101,14 @@ describe('data-table — `foreignKey: true` draws no tooltip carrying the raw id
 });
 
 describe('data-table — the flag ABSENT keeps the tooltip (objectui#13377 control)', () => {
-  it('absent: the cell carries the raw value as its tooltip, as before', () => {
+  it('absent: the cell carries the text it draws as its tooltip, never the raw value', () => {
     renderTable(undefined);
-    expect(cellUnder('Source Case').querySelector('[title]')?.getAttribute('title')).toBe(RAW_ID);
+    expect(hintOf(cellUnder('Source Case'))).toBe(DRAWN);
   });
 
   it('`foreignKey: false` is the same as absent', () => {
     renderTable(false);
-    expect(cellUnder('Source Case').querySelector('[title]')?.getAttribute('title')).toBe(RAW_ID);
+    expect(hintOf(cellUnder('Source Case'))).toBe(DRAWN);
   });
 });
 

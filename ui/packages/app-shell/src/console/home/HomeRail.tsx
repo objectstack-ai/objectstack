@@ -17,7 +17,9 @@ import {
   ArrowRight, Bell, Check,
   FileText, Database, LayoutDashboard, File, List, CircleAlert, Rocket, Lock,
 } from 'lucide-react';
+import { Link, useInRouterContext } from 'react-router-dom';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { usePermissions } from '@object-ui/permissions';
 import { Button, cn, NeutralIconTile, ObjectIconTile, Skeleton } from '@object-ui/components';
 import type { ActivityFeedReading } from '../../hooks/sharedUserFeeds.js';
 import type { HomeInboxStatus, HomeNotification, PendingApprovalRequest } from '../../hooks/useHomeInbox.js';
@@ -25,7 +27,9 @@ import type { RecentItem } from '../../hooks/useRecentItems.js';
 import type { RecentItemLabelResolver } from '../../hooks/useRecentItemLabel.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
 import type { ActivityItem } from '../../layout/activityItemType.js';
-import { useActivityLineText } from '../../layout/activityLineText.js';
+import { GLANCE_TITLE_WIDTH, glanceTitle, RECORD_TITLE_SEPARATOR, useActivityLineParts } from '../../layout/activityLineText.js';
+import { useMetadata } from '../../providers/MetadataProvider.js';
+import { objectHostAppSegment, type ObjectHostApp } from '../../utils/objectHostApp.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { getIcon } from '../../utils/getIcon.js';
 
@@ -713,21 +717,58 @@ export function HomeContinue({
  * One row's line of Home's activity card: the actor, then what happened, at
  * most three lines tall with the whole text as the line's title.
  *
- * What happened is `useActivityLineText` (`layout/activityLineText.ts`), the
+ * What happened is `useActivityLineParts` (`layout/activityLineText.tsx`), the
  * one reading Home, the bell's Activity tab and the `ActivityFeed` panel share
  * (objectstack#40112, objectstack#40137): a field change worded as the record
  * page's 动态 tab words it, an empty side as the pack's word for empty and a
  * rich-content side as plain text cut to a glance; otherwise the server's
  * sentence. Drawn as text either way: nothing stored is ever rendered as
- * markup here.
+ * markup here. A line that does not name its record names it first, by its
+ * title (objectstack#44765), which leads to the record.
  */
 function HomeActivityLine({ item }: { item: ActivityItem }) {
-  const what = useActivityLineText(item);
+  const { title, what } = useActivityLineParts(item);
+  const whole = title ? `${title}${RECORD_TITLE_SEPARATOR}${what}` : what;
   return (
-    <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${what}`} data-testid="home-activity-line">
+    <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${whole}`} data-testid="home-activity-line">
       <span className="font-medium">{item.user}</span>{' '}
-      <span className="text-muted-foreground" data-testid="home-activity-what">{what}</span>
+      <span className="text-muted-foreground" data-testid="home-activity-what">
+        {title && (
+          <>
+            <HomeActivityRecordTitle item={item} title={glanceTitle(title, GLANCE_TITLE_WIDTH)} />
+            {RECORD_TITLE_SEPARATOR}
+          </>
+        )}
+        {what}
+      </span>
     </p>
+  );
+}
+
+/**
+ * The record's title, a link to the record where this reader can open it: an
+ * app they have lists the object and they may read it. The feed serves a row
+ * only to a reader who may read its record; a deleted record has no page. The
+ * link wears this page's link colour; a title that leads nowhere keeps the
+ * colour of the text around it, so neither reads as part of the actor's name.
+ */
+function HomeActivityRecordTitle({ item, title }: { item: ActivityItem; title: string }) {
+  const { apps } = useMetadata();
+  const perms = usePermissions();
+  const inRouter = useInRouterContext();
+  const host = objectHostAppSegment(apps as readonly ObjectHostApp[] | undefined, item.objectName, undefined, { orSetup: false });
+  const readable = !perms.isLoaded || perms.can(item.objectName, 'read');
+  if (!inRouter || !host || !readable || !item.recordId || item.type === 'delete') {
+    return <span data-testid="home-activity-record">{title}</span>;
+  }
+  return (
+    <Link
+      to={`/apps/${host}/${item.objectName}/record/${encodeURIComponent(item.recordId)}`}
+      className="text-primary hover:underline focus-visible:underline focus-visible:outline-none"
+      data-testid="home-activity-record"
+    >
+      {title}
+    </Link>
   );
 }
 

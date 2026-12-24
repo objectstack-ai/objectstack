@@ -477,10 +477,10 @@ branch with no code of its own gets a `StandardErrorCode` derived from the
 status.
 
 <Callout type="info">
-Before [#3842](https://github.com/objectstack-ai/objectstack/issues/3842) this
+Earlier releases of this
 envelope put the HTTP status in `error.code` and the real code in
 `error.details.code`, `error.details.type` or `error.type`. `ObjectStackClient`
-no longer reads those legacy spots (#4007 — servers and SDKs ship as one
+no longer reads those legacy spots (servers and SDKs ship as one
 release group); any code reading them directly should move to `error.code`.
 </Callout>
 
