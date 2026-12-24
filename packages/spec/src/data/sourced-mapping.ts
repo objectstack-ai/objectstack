@@ -38,8 +38,10 @@ const isRecord = (v: unknown): v is Rec => v !== null && typeof v === 'object' &
  *   object may be published later or sit in a package it does not see.
  * - `notice`: every run is refused, and only the door says so. The build
  *   accepts it.
+ * - `unmarked`: every run writes its rows and marks no deletion, though the
+ *   delete policy asks for it. Only the door says so.
  */
-export type SourcedMappingFindingKind = 'refused' | 'unresolved' | 'notice';
+export type SourcedMappingFindingKind = 'refused' | 'unresolved' | 'notice' | 'unmarked';
 
 /** One finding of {@link sourcedMappingFindings}. */
 export interface SourcedMappingFinding {
@@ -112,9 +114,9 @@ export function externalPullTargetRefusal(targetObject: string, target: Readonly
  * never fill a key: `_sync_external_id` is spelled FROM the key, and
  * `_sync_deleted_at` is left to the delete marking.
  *
- * Not refused, and not advised: such a key is spelled before the columns are
- * filled, so its rows carry no `_sync_external_id` and no deletion is marked.
- * `content/docs/automation/jobs.mdx` says so to the author.
+ * Such a key has a cost: `_sync_external_id` is spelled before the columns are
+ * filled, so the rows carry none and no deletion is marked. Under a delete
+ * mark that is the `unmarked` finding.
  */
 const SYNC_COLUMNS_FILLED_BEFORE_MATCH: ReadonlySet<string> = new Set<SyncProvenanceColumn>([
   '_sync_source', '_sync_source_package', '_sync_pulled_at', '_sync_run_id',
@@ -189,6 +191,7 @@ function fieldOf(object: Readonly<Rec>, name: string): Rec | undefined {
  * Three more are `notice`: a connector watermark no entry copies, an entry
  * that writes a `_sync_` column, and a target without those columns under a
  * delete mark. Each run is refused for them; the build does not judge them.
+ * One is `unmarked`: a delete mark whose `upsertKey` names a `_sync_` column.
  *
  * @param mapping The mapping as declared or as stored.
  * @param objectNamed The caller's objects, by name; `undefined` for one it
@@ -232,7 +235,8 @@ export function sourcedMappingFindings(
   if (target === undefined || resolveInjectedSystemColumns(target).sync) {
     for (const column of SYNC_COLUMNS_FILLED_BEFORE_MATCH) written.add(column);
   }
-  const unwritten = (Array.isArray(m.upsertKey) ? listOf(m.upsertKey) : []).filter((key) => !written.has(key.split('.')[0]!));
+  const keys = Array.isArray(m.upsertKey) ? listOf(m.upsertKey) : [];
+  const unwritten = keys.filter((key) => !written.has(key.split('.')[0]!));
   if (unwritten.length > 0) {
     const named = unwritten.map((key) => `'${key}'`).join(', ');
     refuse(['upsertKey'],
@@ -242,6 +246,16 @@ export function sourcedMappingFindings(
         (unwritten.some((key) => key.startsWith(SYNC_PROVENANCE_PREFIX))
           ? `Name the field the source's key is copied onto.`
           : `Copy the source's key onto ${unwritten.length === 1 ? 'that field' : 'those fields'}, or name the field it is copied onto.`));
+  }
+
+  const block = isRecord(m[source]) ? m[source] : undefined;
+  const marksDeletions = block !== undefined && (block.deletePolicy === undefined || block.deletePolicy === 'mark');
+  const filled = keys.find((key) => SYNC_COLUMNS_FILLED_BEFORE_MATCH.has(key));
+  if (marksDeletions && filled !== undefined && unwritten.length === 0) {
+    add('unmarked', ['upsertKey'],
+      `${subject} matches rows on '${filled}', a column the pull fills itself. A row's _sync_external_id is spelled ` +
+        `from the key before that, so it stays empty, and no record the source deleted is marked. Write ` +
+        `deletePolicy: 'ignore' on the ${source}, or match on fields that fieldMapping writes.`);
   }
 
   entries.forEach((entry, i) => {
@@ -284,9 +298,7 @@ export function sourcedMappingFindings(
   const external = target === undefined ? undefined : externalPullTargetRefusal(String(m.targetObject), target);
   if (external !== undefined) refuse(['targetObject'], `${subject}: ${external}`);
   if (target !== undefined && target.managedBy === 'synced' && external === undefined && !resolveInjectedSystemColumns(target).sync) {
-    const block = m[source];
-    const policy = isRecord(block) ? block.deletePolicy : undefined;
-    if (policy === undefined || policy === 'mark') {
+    if (marksDeletions) {
       add('notice', ['targetObject'],
         `${subject} pulls into object '${String(m.targetObject)}', which carries no sync-in provenance columns (it ` +
           `declares systemFields: false), so no row of it can be marked deleted and every run is refused. Let the ` +

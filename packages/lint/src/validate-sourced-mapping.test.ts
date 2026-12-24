@@ -12,6 +12,7 @@ import { defineStack } from '@objectstack/spec';
 
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import {
+  SOURCED_MAPPING_DELETIONS_UNMARKED,
   SOURCED_MAPPING_OVERRIDE_NOT_PULLED,
   SOURCED_MAPPING_REFUSED,
   SOURCED_MAPPING_RUN_REFUSED,
@@ -161,12 +162,18 @@ describe('the edges', () => {
     expect(door({ ...base, fieldMapping })).toEqual({ errors: [], advisories: [] });
   });
 
-  it('a column the pull fills itself may be part of the upsertKey', () => {
+  it('a column the pull fills itself may be part of the upsertKey, and a delete mark is told it marks nothing', () => {
     for (const own of [['_sync_source'], ['_sync_source', '_sync_source_package'], ['_sync_pulled_at'], ['_sync_run_id']]) {
       for (const mapping of [connector, datasource]) {
         const keyed = mapping({ upsertKey: ['external_id', ...own] });
         expect(build(keyed)).toBe('');
-        expect(door(keyed)).toEqual({ errors: [], advisories: [] });
+        expect(door(keyed)).toEqual({
+          errors: [],
+          advisories: [expect.objectContaining({ rule: SOURCED_MAPPING_DELETIONS_UNMARKED, message: expect.stringContaining(`matches rows on '${own[0]}'`) })],
+        });
+        const ignoring = mapping({ upsertKey: ['external_id', ...own] }, { deletePolicy: 'ignore' });
+        expect(build(ignoring)).toBe('');
+        expect(door(ignoring)).toEqual({ errors: [], advisories: [] });
       }
     }
   });

@@ -425,9 +425,10 @@ export const OrdersPullJob = defineJob({
   lists them, such as `["10","A-1"]`), `_sync_pulled_at` (when it was written)
   and `_sync_run_id` (the pull's `sys_sync_run` row; not written when no run
   record is kept). `_sync_deleted_at` is the delete mark (above). An `upsertKey`
-  that names one of these columns, such as `_sync_source`, matches rows, but
+  that also names `_sync_source` or `_sync_source_package` matches rows, but
   leaves `_sync_external_id` empty and marks no deletion: write
-  `deletePolicy: 'ignore'` on such a mapping. Nothing else writes these columns: a write that
+  `deletePolicy: 'ignore'` on such a mapping (saving it says so).
+  Nothing else writes these columns: a write that
   names a `_sync_` column is refused with `400
   ERR_SYNC_PROVENANCE_WRITE_REFUSED`, a system-context one included, and so is
   a write whose `beforeInsert` or `beforeUpdate` hook assigns, changes or

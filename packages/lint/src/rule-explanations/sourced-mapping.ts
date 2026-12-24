@@ -39,6 +39,19 @@ export const SOURCED_MAPPING_RUN_REFUSED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const SOURCED_MAPPING_DELETIONS_UNMARKED_EXPLANATION: RuleExplanation = {
+  rule: 'sourced-mapping-deletions-unmarked',
+  covers: 'why a mapping keyed on a `_sync_` column marks no deletion',
+  paragraphs: [
+    'A warning at the metadata door only: the mapping is stored and its pulls write their rows, but a record the ' +
+      'source deleted is never marked, although `deletePolicy` is `mark` (the default).',
+    'The delete mark compares `_sync_external_id`, the text of the `upsertKey` values. The pull spells it before it ' +
+      'fills its own columns, so a key that names one of them (`_sync_source`, `_sync_source_package`, ' +
+      '`_sync_pulled_at`, `_sync_run_id`) leaves it empty on every row.',
+    'Write `deletePolicy: \'ignore\'` on the source, or name in `upsertKey` only fields a `fieldMapping` entry writes.',
+  ],
+};
+
 export const SOURCED_MAPPING_OVERRIDE_NOT_PULLED_EXPLANATION: RuleExplanation = {
   rule: 'sourced-mapping-override-not-pulled',
   covers: 'why customizing a packaged mapping does not change its pull',

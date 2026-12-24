@@ -21,6 +21,8 @@
  *   An object the snapshot does not hold is one: it may be published later,
  *   and under a package closure it may exist outside it. The build refuses
  *   that name itself, holding every object of the stack.
+ * - `sourced-mapping-deletions-unmarked` (`warning`, door only): every run
+ *   writes its rows and marks no deletion, though the delete policy asks for it.
  * - `sourced-mapping-override-not-pulled` (`warning`, door only): the item
  *   declares `overrides`, and the pull of a packaged job reads the packaged
  *   mapping, never the customization.
@@ -44,6 +46,8 @@ import { validateMappingTargetFields } from './validate-mapping-target-fields.js
 export const SOURCED_MAPPING_REFUSED = 'sourced-mapping-refused';
 /** A mapping with a source whose every run is refused as things stand. */
 export const SOURCED_MAPPING_RUN_REFUSED = 'sourced-mapping-run-refused';
+/** A mapping with a source whose pulls mark no deletion, though its delete policy asks for it. */
+export const SOURCED_MAPPING_DELETIONS_UNMARKED = 'sourced-mapping-deletions-unmarked';
 /** A customization of a packaged mapping, which a packaged job's pull does not read. */
 export const SOURCED_MAPPING_OVERRIDE_NOT_PULLED = 'sourced-mapping-override-not-pulled';
 
@@ -124,6 +128,17 @@ export function validateSourcedMapping(
           path: at,
           message: finding.message,
           hint: 'Correct it before a job pulls this mapping',
+        });
+        continue;
+      }
+      if (finding.kind === 'unmarked') {
+        out.push({
+          severity: 'warning',
+          rule: SOURCED_MAPPING_DELETIONS_UNMARKED,
+          where,
+          path: at,
+          message: finding.message,
+          hint: 'Choose one before you rely on the copy to show what the source deleted',
         });
         continue;
       }

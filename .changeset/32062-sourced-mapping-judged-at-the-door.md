@@ -22,6 +22,6 @@ Skills-docs: none owed — no skill states the rule; `content/docs/automation/jo
 
 A stored mapping is not rewritten, and a package built before this still boots and installs. No switch restores the old behaviour.
 
-A door answers an advisory, not a refusal, for what it cannot settle: a target or source object that is not published yet or is outside the package's dependencies, and three declarations the build accepts and every run refuses. Saving a customization of a packaged mapping says that the package's own job keeps pulling through the packaged mapping. Saving a `job` names what is wrong with the mapping it pulls, a connector nothing registers included.
+A door answers an advisory, not a refusal, for what it cannot settle: a target or source object that is not published yet or is outside the package's dependencies, and three declarations the build accepts and every run refuses. It also says when a delete mark cannot work because the `upsertKey` names a `_sync_` column. Saving a customization of a packaged mapping says that the package's own job keeps pulling through the packaged mapping. Saving a `job` names what is wrong with the mapping it pulls, a connector nothing registers included.
 
-`@objectstack/spec/data` exports `sourcedMappingFindings`, `sourcedMappingShapeRefusals` and `externalPullTargetRefusal`; `@objectstack/lint` exports `validateSourcedMapping` and its three rule ids.
+`@objectstack/spec/data` exports `sourcedMappingFindings`, `sourcedMappingShapeRefusals` and `externalPullTargetRefusal`; `@objectstack/lint` exports `validateSourcedMapping` and its four rule ids.
