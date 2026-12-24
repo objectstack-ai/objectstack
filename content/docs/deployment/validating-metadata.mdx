@@ -195,7 +195,7 @@ it is published.
 | `record:related_list` | `columns`, `filter`, `relationshipField`, `add.picker.filter`, `parentDataSource.filter` | `relationshipValueField`, `add.linkField`, the picker's `valueField` and `labelField`, `redactFields` |
 | `record:line_items` | `filter`, `relationshipField` | `columns`, `amountField`, `totalField` |
 | `record:reference_rail` | `relationshipField` | `displayField` |
-| `element:number` | `field` | `field` of a `count` |
+| `element:number` | `field` | `field` of a `count`, or of a block that names no object |
 | `object-form`, `object-master-detail-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
 | `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
 | A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
@@ -240,14 +240,26 @@ A related list's `columns` and `filter` therefore name fields of the **related**
 object, not of the page's object. Its picker is checked against `add.picker.object`,
 and its `relationshipValueField` against the parent record's object.
 
+An `element:*` block that names no object is checked less. The `field` of an
+`element:number` and the `labelField` of an `element:record_picker` are checked
+against the object of the container around the block, then the page's `object`,
+and a miss only warns. Once the `element:number` names its object, an unknown
+`field` is an error, unless it belongs to a `count`.
+
 At the page save, a field of a package that is switched off still counts as a
 field, as it does when you save a view. A misspelled name is refused either way.
 
 Skipped, to keep false positives at zero: relationship paths (`account.name`,
 resolved by the query engine), registry-injected system fields (`created_at`,
 `owner_id`, …), rows written into the page or read from an API, a control that a
-form defines inline, components bound to an object another package defines, an
-object that declares no field list, and unregistered component types.
+form defines inline, components bound to an object another package defines, and
+unregistered component types.
+
+An object that declares no field list is skipped as well, but not for every block.
+`record:highlights`, `record:path` and `record:details` are still checked: on a
+page whose object declares no `fields`, each field name in them gets the warning,
+and a section's `count.field` is an error in the three commands. An `element:*`
+block that names no object warns there too.
 
 A `kind:'react'` page has grades of its own: see §10.
 
