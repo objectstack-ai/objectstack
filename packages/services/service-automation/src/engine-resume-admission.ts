@@ -299,12 +299,17 @@ export class ResumeAdmissionModule {
      * - `unknown`: the attached store keeps no marks and no history row says
      *   the run ended.
      *
-     * Throws when the store cannot be read.
+     * Throws when the store cannot be read, or when this process still holds the
+     * run in memory only: the read that found no pause then failed, and the
+     * absence of a stored pause says nothing about such a run.
      */
     async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
         if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
         const store = this.store;
         if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
+        if (this.cacheOnlySuspensions.has(runId)) {
+            throw new Error(`run '${runId}' is held in memory, and the store could not say whether it has ended`);
+        }
         const marks = calledRunMarksOf(store);
         if (marks) {
             const rows = await marks.read(runId);

@@ -1199,7 +1199,10 @@ export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' |
         // Unless its history says it has ended: then the save did land, and
         // another process ended the run. `failed` does not say so, since a
         // run put back by an operator keeps that record while it waits again.
-        const ended = await this.store.loadTerminal?.(runId).catch(() => null);
+        // A history that cannot be read says neither, so its error is thrown
+        // as the read above throws its own, and the held pause and its mark
+        // stay for the next read.
+        const ended = await this.store.loadTerminal?.(runId);
         if (!ended || ended.status === 'failed') return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
         this.cacheOnlySuspensions.delete(runId);
     }
