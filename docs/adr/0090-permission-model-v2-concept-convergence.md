@@ -12,6 +12,7 @@
 · **Amended** (2026-11-08, [ADR-0151](./0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md), proposed, adopted by its merge) — D10 gains a second provenance for an agent principal: a registered **AI service account**, a `sys_user` row of kind `agent` that is its own authorization subject. It holds its own grants under rule 2's ceiling, enforced at evaluation, and authenticates with its own API keys; rule 1's intersection does not apply because it acts for nobody; rule 4 records it as `user_id` and leaves `performedBy` to the OAuth client. The 2026-09-16 note stands: a person's key stays that person's credential. See the note under D10.
 · **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) — dated notes under D9 (the platform baseline contribution channel is for always-on platform services only) and under D10 (`performedBy` has a second producer, the in-product AI path). D9 and D10 are left as written.
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
+· **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry; `allowDelete` stays refused there. D5 is left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
 **Deciders**: ObjectStack Protocol Architects
@@ -327,6 +328,54 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > it is refused on an `everyone` or `guest` binding, exactly as a set that carries `viewAllRecords`
 > is (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). The bullet is left
 > as written; read its list with this note.
+
+> **Note (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — a member's own-row delete may be
+> granted, by its own bit.** The maintainer, 2026-12-09, verbatim: 「认所有者，配套恢复」: "own" is the
+> record's owner, and the grant is paired with restoring what one deleted. The rest of this note is the
+> design that carries those words, accepted when this note lands.
+>
+> `allowDeleteOwn` admits a by-id delete of a row whose `owner_id` names the caller and nothing else: no
+> write depth, share or queue; nothing on a `controlled_by_parent` detail or an object without an owner
+> column; into the recycle bin. It is not a high-privilege bit on `everyone` (refused on `guest`), and
+> `allowDelete` implies it.
+>
+> This note declares the key and implements nothing. The key ships with its reader (ADR-0049), under the
+> same card.
+>
+> What it changes in this record:
+>
+> - **The lint bullet above.** Its list keeps every entry. `allowDelete` stays refused on `everyone`,
+>   because its reach follows the widest write depth a member holds across all their sets, which a check
+>   of one set cannot see. `allowDeleteOwn` does not join the list.
+> - **The note of 2026-11-14.** An own-row delete door is no longer the only route. The doors it names
+>   stay, and stay the route for an object whose owner column is not `owner_id`. Its "not by
+>   `allowDelete` on a set bound to `everyone`" stands.
+>
+> D9's `guest` tier, D10's agent rules and the non-goal "Per-privilege depth" stand as written:
+> `allowDeleteOwn` is one fixed reach, not a depth for delete.
+>
+> How to read the bit:
+>
+> - **The owner is judged on the stored row, on every `sharingModel`.** A public object, a row rule or
+>   View All widens nothing, and a row without an owner is nobody's own.
+> - **By id only, and per object.** A delete by filter is refused through it, and a set that writes it on a
+>   `'*'` entry is refused.
+> - **It opens the grant and nothing past it.** Whatever refuses the delete to a holder of `allowDelete`
+>   refuses it here too: the organization wall, row rules, required permissions, a closed record or a
+>   locked line, a `restrict` reference.
+> - **A cascade is not widened.** A row that a delete takes along is judged, as today, by the caller's own
+>   right to delete it, and this bit is no such right. So this bit alone does not delete a record while
+>   a cascade would take other rows with it.
+> - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
+>   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5)
+>   it admits nothing.
+> - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
+>   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
+>   answers "may delete" for this bit only when that row's owner is the caller. A reader that would answer
+>   it for another person's row is a fault to close before the key ships, never an accepted gap.
+>
+> The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
+> deleted the row, not who owns it (ADR-0148 D2).
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 
