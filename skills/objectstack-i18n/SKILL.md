@@ -21,15 +21,15 @@ metadata:
 ## First checks
 
 1. **Read first**: the stack's `i18n` block and `translations`, the declared names a key
-   must match, and the contract for any shape,
-   `node_modules/@objectstack/spec/src/system/translation.zod.ts`
+   must match, and the contract, `node_modules/@objectstack/spec/src/system/translation.zod.ts`
    ([references/_index.md](./references/_index.md)). Never recall a key.
 2. **Which language is which.** `defaultLocale` is what a user who has not chosen gets;
    `sourceLocale` (defaults to it) is the language inline labels are written in,
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
-   write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias);
-   `fallbackLocale` serves a missing translation. An app authored in English for Chinese
-   users declares `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
+   write a table language's tag (`zh-Hans`, `ja`; `zh-CN` is a read alias).
+   `fallbackLocale` serves a missing translation only in a package declaring `i18n`;
+   with no block, untranslated text reads as authored. English-authored for Chinese
+   users: `defaultLocale: 'zh-Hans', sourceLocale: 'en'`.
 3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-Hans`; CI:
    `--strict --threshold=95`); `os validate` refuses a key naming nothing the metadata
    declares, except a platform app's (`translation-target-unknown`).
@@ -65,7 +65,7 @@ export default defineStack({
 
 With no redeploy, the same groups plus a required `locale` are a **`translation` metadata
 item**, in Studio or the metadata API: author with `defineTranslation`
-(`TranslationItemSchema`). It loads at boot and on every publish, layered over the file
+(`TranslationItemSchema`). It loads at boot and on every publish, over the file
 bundles; delete it and the shipped value returns.
 
 ## Key map
@@ -131,20 +131,20 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 1. **An option key is the stored `value`, never the label.** For
    `{ value: 'direct_mail', label: 'Direct Mail' }` write `options: { direct_mail: '直邮' }`;
    `'Direct Mail'` and `'direct-mail'` resolve to nothing, only warn.
-2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` is left
-   as written (a milestone `summary` keeps its `{field}` tokens). No ICU
-   MessageFormat: pick the plural form in code before `t()`.
+2. **Double braces only.** `t()` fills `{{variable}}`; a single `{variable}` stays as
+   written (a milestone `summary` keeps its `{field}` tokens). No ICU MessageFormat: pick
+   the plural form in code before `t()`.
 3. **`os i18n extract --locales=ja --out=./src/translations` writes `objects` /
-   `globalActions` only** (`--objects-only` defaults on) while `os i18n check` asks for
-   every group: pass `--no-objects-only` and author `messages` by hand.
+   `globalActions` only** while `os i18n check` asks for every group: pass
+   `--no-objects-only` and author `messages` by hand.
 4. **Coverage is not freshness.** A renamed label leaves `os i18n check` at 100% while a committed
    `*.generated.ts` goes stale; `os i18n extract … --out=… --check` only names stale files.
 5. **A generated module exports an `objects` subtree, not a `TranslationData`**: wrap it,
    and pass `withSourceFallback` (`@objectstack/platform-objects/apps`) the `--source-hashes`
-   companion 4th, or a leaf whose source moved serves the superseded fill under a green check.
+   companion 4th, or a leaf whose source moved serves the old fill under a green check.
    With `enSource = { objects: enObjects }`:
    `defineTranslationBundle({ en: enSource, 'zh-Hans': withSourceFallback({ objects: zhHansObjects }, enSource, undefined, zhHansGeneratedSourceHashes) })`.
-   A plugin that owns its objects loads its bundle from its own `kernel:ready` hook,
+   A plugin that owns its objects loads its bundle from its `kernel:ready` hook,
    `i18n.loadTranslations(locale, data)`, not on the stack.
 6. **Text the server writes is in the organization's language, never the caller's**: a
    `ctx.text` sentence (`texts`) and a flow field marked `{ dialect: 'template', source }`
