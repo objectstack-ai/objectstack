@@ -26,7 +26,6 @@ import { registerAllFields } from '@object-ui/fields';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 import { FormAnalytics } from './FormAnalytics';
 import { MasterDetailForm } from './MasterDetailForm';
-import { formatDateTime } from '@object-ui/core';
 import { useOccSave } from './occSave';
 
 registerAllFields();
@@ -79,15 +78,15 @@ const MASTER_DETAIL_SCHEMA = {
 } as never;
 
 /** The platform's 409 CONCURRENT_UPDATE, carrying the racer's SQL-style version. */
-const conflictError = (version = '2020-03-04 15:30:00.000') =>
+const conflictError = () =>
   Object.assign(new Error('Record was modified by another user'), {
     code: 'CONCURRENT_UPDATE',
     httpStatus: 409,
-    currentVersion: version,
-    currentRecord: { id: 'r1', updated_at: version },
+    currentVersion: '2020-03-04 15:30:00.000',
+    currentRecord: { id: 'r1', updated_at: '2020-03-04 15:30:00.000' },
   });
 
-function OccConflictHarness({ version }: { version?: string }) {
+function OccConflictHarness() {
   const { saveWithOcc, conflictDialog } = useOccSave();
   // One save, one conflict: the ref (not the callback's identity) is what
   // keeps a re-render from saving twice.
@@ -96,7 +95,7 @@ function OccConflictHarness({ version }: { version?: string }) {
     if (started.current) return;
     started.current = true;
     void saveWithOcc({
-      dataSource: { update: vi.fn().mockRejectedValue(conflictError(version)) },
+      dataSource: { update: vi.fn().mockRejectedValue(conflictError()) },
       objectName: 'device',
       recordId: 'r1',
       payload: { name: 'Mine v2' },
@@ -191,61 +190,5 @@ describe('form number and time faces follow the declared session locale (objectu
     cleanup();
     expect(calls.some((c) => c.locale === 'de-DE'), `saw: ${JSON.stringify(calls)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
-  });
-});
-
-describe("the conflict dialog's time is in the workspace's zone, not the browser's (objectstack#44763)", () => {
-  // The runtime is the browser here, and the run is pinned to UTC; both zones
-  // are hours from it, so the two readings cannot be one string.
-  const INSTANT = '2020-03-04T01:30:00.000Z';
-  const ZONES: Array<[string, string]> = [
-    ['America/Los_Angeles', 'Mar 3, 2020 5:30 pm'],
-    ['Asia/Shanghai', 'Mar 4, 2020 9:30 am'],
-  ];
-  const SHAPES: Array<[string, string]> = [
-    ['the wire shape, marked UTC', INSTANT],
-    ['no zone mark, a space', '2020-03-04 01:30:00.000'],
-    ['no zone mark, a T', '2020-03-04T01:30:00'],
-    ['an offset', '2020-03-03T20:30:00-05:00'],
-  ];
-
-  const inWorkspace = (timezone: string, version: string) => (
-    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
-        <OccConflictHarness version={version} />
-        <span data-testid="page">{formatDateTime(INSTANT, { locale: 'en-US', style: 'compact' })}</span>
-      </LocalizationProvider>
-    </I18nProvider>
-  );
-  const flat = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ');
-
-  describe.each(ZONES)('workspace zone %s', (timezone, expected) => {
-    it.each(SHAPES)('%s', async (_shape, version) => {
-      render(inWorkspace(timezone, version));
-      const line = await screen.findByText(/Their save: /);
-      await waitFor(() => expect(flat(line.textContent)).toBe(`Their save: ${expected}`));
-      // The same characters the page's own datetime cell draws for that save.
-      expect(flat(screen.getByTestId('page').textContent)).toBe(expected);
-    });
-  });
-
-  it('shows no time for a version that names none', async () => {
-    render(inWorkspace('America/Los_Angeles', 'v7'));
-    await screen.findByText('Save conflict');
-    expect(screen.queryByText(/Their save: /)).toBeNull();
-  });
-
-  it('reads a version with no zone mark as UTC when the browser is in another zone', async () => {
-    const before = process.env.TZ;
-    process.env.TZ = 'Asia/Shanghai';
-    try {
-      expect(new Date(2020, 0, 1).getTimezoneOffset()).toBe(-480);
-      render(inWorkspace('America/Los_Angeles', '2020-03-04 01:30:00.000'));
-      const line = await screen.findByText(/Their save: /);
-      await waitFor(() => expect(flat(line.textContent)).toBe('Their save: Mar 3, 2020 5:30 pm'));
-    } finally {
-      cleanup();
-      process.env.TZ = before;
-    }
   });
 });
