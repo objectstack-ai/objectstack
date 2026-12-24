@@ -279,7 +279,7 @@ describe('dogfood: the organization customization package\'s export installs int
   it('target: the package row stays writable, serves the types it takes, and is never uninstallable', () => {
     expect(targetRow.status, JSON.stringify(targetRow.body)).toBe(200);
     expect(targetRow.body?.data).toMatchObject({ writable: true, disableable: false, uninstallable: false });
-    expect(targetRow.body?.data?.admittedTypes).toEqual(['position', 'permission']);
+    expect(targetRow.body?.data?.admittedTypes).toEqual(['position', 'permission', 'view']);
   });
 
   it('target: both exported items are served, and its own position the body did not carry is kept', () => {

@@ -218,7 +218,7 @@ may call it.
 **Response**: `{ packageId: "com.objectstack.organization-customization", namespace: "org_customization", created: true, writable: true }`
 
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
-`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission"]`,
+`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission", "view"]`,
 the types it takes; no other row carries `admittedTypes`. Read those verdicts from the row,
 never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
 uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,
