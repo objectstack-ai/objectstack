@@ -56,8 +56,24 @@ const SUITE_CORE = 'com.acme.suite.core';
 const OTHER = 'com.qa.other';
 const NAME = 'suite_welcome';
 
-/** Every sealed package-scoped type the stack can hold at its top level and a package can author at runtime here. */
-const TYPES = ['skill', 'agent', 'flow', 'action', 'page', 'webhook', 'mapping', 'dataset'] as const;
+/**
+ * Every type a package's own item is judged for (`OWN_PACKAGE_ITEM_TYPES`) and
+ * the registry holds at a stack's top level: `permission` has its own case, and
+ * a `job` there reaches no registry (`ARTIFACT_FIELD_TO_TYPE`,
+ * `@objectstack/metadata`), so no save was refused beside one.
+ */
+const TYPES = [
+  'skill', 'agent', 'flow', 'action', 'page', 'webhook', 'mapping', 'dataset',
+  'hook', 'connector', 'app', 'analytics_cube', 'book', 'tool', 'ai_context', 'knowledge_source',
+] as const;
+/** The types the second kernel and the refused writers are run for: each case is up to four boots, and the verdict is one for every type. */
+const SAMPLED = TYPES.slice(0, 8);
+/** The types whose history doors ask which package, once two hold a name; the others answer the one row there is. */
+const HISTORY_BY_PACKAGE: readonly string[] = [
+  'skill', 'agent', 'flow', 'webhook', 'mapping', 'dataset', 'connector', 'tool', 'ai_context', 'knowledge_source',
+];
+/** The types whose delete a kernel bound to an environment refuses `403` by type, beside any package's item. */
+const DELETE_SEALED_BY_TYPE: readonly string[] = ['agent', 'flow', 'action', 'webhook', 'mapping', 'hook', 'connector', 'analytics_cube'];
 const KERNELS: ReadonlyArray<readonly [string, string | undefined]> = [['environment kernel', 'env_qa'], ['kernel with no environment', undefined]];
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
@@ -92,7 +108,7 @@ function newDir() {
 
 /** A valid body of `type`, captioned by whose it is. */
 const item = (type: string, whose: string): Row => {
-  const base = { name: NAME, label: `${whose} item` };
+  const base = { name: NAME, [type === 'analytics_cube' ? 'title' : 'label']: `${whose} item` };
   switch (type) {
     case 'agent': return { ...base, role: whose, instructions: whose };
     case 'skill': return { ...base, description: whose, instructions: whose, tools: [] };
@@ -102,6 +118,14 @@ const item = (type: string, whose: string): Row => {
     case 'webhook': return { ...base, url: `https://hooks.example/${whose}`, method: 'POST', isActive: false };
     case 'mapping': return { ...base, sourceFormat: 'csv', targetObject: ACCOUNT, fieldMapping: [{ source: 'Name', target: 'name' }] };
     case 'dataset': return { ...base, object: ACCOUNT, dimensions: [{ name: 'note', label: 'Note', field: 'name', type: 'string' }], measures: [{ name: 'count', label: 'Count', aggregate: 'count' }] };
+    case 'hook': return { ...base, object: ACCOUNT, events: ['beforeInsert'], body: { language: 'js', source: 'return;' } };
+    case 'connector': return { ...base, type: 'api', authentication: { type: 'none' } };
+    case 'app': return { ...base, navigation: [] };
+    case 'analytics_cube': return { ...base, sql: ACCOUNT, measures: { n: { label: 'N', type: 'count', sql: 'id' } }, dimensions: { d: { label: 'D', type: 'string', sql: 'id' } } };
+    case 'book': return { ...base, groups: [] };
+    case 'tool': return { ...base, description: whose, parameters: { type: 'object', properties: {} }, binding: { type: 'action', objectName: ACCOUNT, name: 'do_it' } };
+    case 'ai_context': return { ...base, object: ACCOUNT };
+    case 'knowledge_source': return { ...base, source: { kind: 'object', object: ACCOUNT, content: ['name'] } };
     case 'email_template': return { ...base, locale: 'en-US', subject: whose, bodyHtml: `<p>${whose}</p>` };
     case 'permission': return { ...base, objects: {} };
     default: throw new Error(`no body for ${type}`);
@@ -187,13 +211,15 @@ const install = (p: Booted, id: string, namespace: string, dependencies: Row = {
 const save = (p: Booted, type: string, packageId: string): Promise<string> => p.protocol
   .saveMetaItem({ type, name: NAME, item: item(type, packageId === OTHER ? 'other' : packageId), packageId })
   .then((r: any) => (r?.success === true ? 'saved' : JSON.stringify(r)), (e: any) => `${e?.status} ${e?.code}`);
+/** The caption an item shows: a cube's is its `title`. */
+const caption = (i: any): string | undefined => i?.label ?? i?.title;
 /** What the read naming `packageId` answers: the item's `PACKAGE: LABEL`, or `STATUS CODE`. */
 const read = (p: Booted, type: string, packageId: string): Promise<string> => p.protocol
   .getMetaItem({ type, name: NAME, packageId })
-  .then((r: any) => `${r?.item?._packageId}: ${r?.item?.label}`, (e: any) => `${e?.status} ${e?.code}`);
+  .then((r: any) => `${r?.item?._packageId}: ${caption(r?.item)}`, (e: any) => `${e?.status} ${e?.code}`);
 /** The items of the name `packageId`'s own list holds. */
 const list = async (p: Booted, type: string, packageId: string): Promise<string[]> =>
-  ((await p.protocol.getMetaItems({ type, packageId })).items as any[]).filter((i) => i.name === NAME).map((i) => i.label);
+  ((await p.protocol.getMetaItems({ type, packageId })).items as any[]).filter((i) => i.name === NAME).map(caption);
 const storedRows = async (p: Booted): Promise<string[]> =>
   (await p.engine.find('sys_metadata', { where: { name: NAME }, context: { isSystem: true } } as never)).map((r: any) => `${r.package_id}:${r.state}`);
 
@@ -211,7 +237,8 @@ async function expectBothServed(p: Booted, type: string) {
 describe('a package\'s own item beside one a stack holds at its top level (#44079)', () => {
   for (const [kernel, environmentId] of KERNELS) {
     describe(kernel, () => {
-      it.each(TYPES)('%s: another namespace\'s save is stored in its own package, and both are served, also after a restart', async (type) => {
+      const served = environmentId === undefined ? SAMPLED : TYPES;
+      it.each(served)('%s: another namespace\'s save is stored in its own package, and both are served, also after a restart', async (type) => {
         const p = await boot(newDir(), { environmentId, holds: type });
         expect(p.engine.registry.getPackage(SUITE), 'the stack\'s own id has no package record').toBeUndefined();
         await install(p, OTHER, 'other');
@@ -224,7 +251,7 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
         await expectBothServed(q, type);
       }, 60_000);
 
-      it.each(TYPES)('%s: a row saved before the stack shipped the name is still served after the restart that brings it', async (type) => {
+      it.each(served)('%s: a row saved before the stack shipped the name is still served after the restart that brings it', async (type) => {
         const p = await boot(newDir(), { environmentId });
         await install(p, OTHER, 'other');
         expect(await save(p, type, OTHER)).toBe('saved');
@@ -234,7 +261,7 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
         await expectBothServed(q, type);
       }, 60_000);
 
-      it.each(TYPES)('%s: once both are held, a request naming no package chooses neither, and the package\'s delete removes its own', async (type) => {
+      it.each(served)('%s: once both are held, a request naming no package chooses neither, and the package\'s delete removes its own', async (type) => {
         const p = await boot(newDir(), { environmentId, holds: type });
         await install(p, OTHER, 'other');
         expect(await save(p, type, OTHER)).toBe('saved');
@@ -248,6 +275,54 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
         expect(await answer(p.protocol.deleteMetaItem({ type, name: NAME, packageId: OTHER }))).toBe('accepted');
         expect(await storedRows(p)).toEqual([]);
         expect(await read(p, type, SUITE)).toBe(`${SUITE}: suite item`);
+      }, 60_000);
+
+      /**
+       * FROM (measured on both kernels, for all sixteen): the reads and
+       * `/layers` answered the stack's item, the draft read the package's draft.
+       * Accepted too: the history and the diff, and, for the types outside
+       * {@link DELETE_SEALED_BY_TYPE}, the delete and the draft discard, which
+       * removed the package's row. The rest answered `403`, as did the publish
+       * and the rollback naming the package.
+       */
+      it.each(served)('%s: beside a row saved before the stack shipped the name, each door naming no package refuses, and the package\'s own doors reach it', async (type) => {
+        const p = await boot(newDir(), { environmentId });
+        await install(p, OTHER, 'other');
+        const at = { type, name: NAME };
+        for (const [version, mode] of [['one'], ['two'], ['three', 'draft']]) {
+          await p.protocol.saveMetaItem({ ...at, item: item(type, version!), packageId: OTHER, ...(mode === undefined ? {} : { mode }) });
+        }
+        await p.destroy();
+        const q = await boot(p.dir, { environmentId, holds: type });
+        const rows = await storedRows(q);
+        const answer = (request: Promise<unknown>) => request.then(() => 'accepted', (e: any) => `${e?.status} ${e?.code}`);
+        const refused = '409 RESOURCE_CONFLICT';
+        const removal = environmentId !== undefined && DELETE_SEALED_BY_TYPE.includes(type) ? '403 NOT_OVERRIDABLE' : refused;
+        const history = HISTORY_BY_PACKAGE.includes(type) ? refused : 'accepted';
+        expect({
+          read: await answer(q.protocol.getMetaItem(at)),
+          executionRead: await answer(q.protocol.getMetaItemForExecution(at)),
+          cachedRead: await answer(q.protocol.getMetaItemCached(at)),
+          draftRead: await answer(q.protocol.getMetaItem({ ...at, state: 'draft' })),
+          layers: await answer(q.protocol.getMetaItemLayered(at)),
+          history: await answer(q.protocol.historyMetaItem(at)),
+          diff: await answer(q.protocol.diffMetaItem(at)),
+          publish: await answer(q.protocol.publishMetaItem(at)),
+          rollback: await answer(q.protocol.rollbackMetaItem({ ...at, toVersion: 1 })),
+          discard: await answer(q.protocol.deleteMetaItem({ ...at, state: 'draft' })),
+          delete: await answer(q.protocol.deleteMetaItem(at)),
+          save: await answer(q.protocol.saveMetaItem({ ...at, item: item(type, 'loose') })),
+        }).toEqual({
+          read: refused, executionRead: refused, cachedRead: refused, draftRead: refused, layers: refused, history, diff: history,
+          publish: refused, rollback: refused, discard: removal, delete: removal, save: '403 NOT_OVERRIDABLE',
+        });
+        expect(await storedRows(q)).toEqual(rows);
+
+        expect(await answer(q.protocol.publishMetaItem({ ...at, packageId: OTHER }))).toBe('accepted');
+        expect(await read(q, type, OTHER)).toBe(`${OTHER}: three item`);
+        expect(await answer(q.protocol.rollbackMetaItem({ ...at, packageId: OTHER, toVersion: 1 }))).toBe('accepted');
+        expect(await read(q, type, OTHER)).toBe(`${OTHER}: one item`);
+        expect(await read(q, type, SUITE)).toBe(`${SUITE}: suite item`);
       }, 60_000);
 
       it('email_template: its saves were never refused, and every answer beside the stack\'s item stays', async () => {
@@ -290,26 +365,26 @@ describe('a package\'s own item beside one a stack holds at its top level (#4407
       const onCrm = { dependencies: { [CRM]: '*' } };
       const onSuite = { dependencies: { [CRM]: '*', [SUITE]: '*' } };
 
-      it.each(TYPES)('%s: a package of the stack\'s own namespace is refused, its earlier row declined', async (type) => {
+      it.each(SAMPLED)('%s: a package of the stack\'s own namespace is refused, its earlier row declined', async (type) => {
         await expectRefusedAndDeclined(type, manifestOf('com.qa.suite-two', 'suite', onCrm), {}, true);
       }, 60_000);
 
-      it.each(TYPES)('%s: a package with no namespace is refused, its earlier row declined', async (type) => {
+      it.each(SAMPLED)('%s: a package with no namespace is refused, its earlier row declined', async (type) => {
         await expectRefusedAndDeclined(type, manifestOf('com.qa.nons', undefined, onCrm));
       }, 60_000);
 
-      it.each(TYPES)('%s: beside a stack that declares no namespace, a package of another one is refused, its earlier row declined', async (type) => {
+      it.each(SAMPLED)('%s: beside a stack that declares no namespace, a package of another one is refused, its earlier row declined', async (type) => {
         await expectRefusedAndDeclined(type, manifestOf(OTHER, 'other', onCrm), { stackNamespace: undefined }, true);
       }, 60_000);
 
-      it.each(TYPES)('%s: the stack\'s own customization package is refused, its earlier row stays no item of its own', async (type) => {
+      it.each(SAMPLED)('%s: the stack\'s own customization package is refused, its earlier row stays no item of its own', async (type) => {
         const pair = `${SUITE}.custom`;
         // A customization's row of these types is laid over the item it customizes (measured FROM and TO).
         const laidOver = ['skill', 'agent', 'action', 'webhook'].includes(type);
         await expectRefusedAndDeclined(type, manifestOf(pair, 'suitex', onSuite), {}, false, laidOver ? `${pair} item` : 'suite item');
       }, 60_000);
 
-      it.each(TYPES.filter((type) => getOverrideTypeClassification(type)?.disposition === 'overridable'))('%s: a package that depends on the stack is refused, its earlier row declined', async (type) => {
+      it.each(SAMPLED.filter((type) => getOverrideTypeClassification(type)?.disposition === 'overridable'))('%s: a package that depends on the stack is refused, its earlier row declined', async (type) => {
         await expectRefusedAndDeclined(type, manifestOf('com.qa.dependent', 'dependent', onSuite));
       }, 60_000);
 
