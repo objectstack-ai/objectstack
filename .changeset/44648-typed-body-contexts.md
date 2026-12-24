@@ -1,6 +1,6 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/cli': minor
+'@objectstack/spec': patch
+'@objectstack/cli': patch
 ---
 
 feat(spec,cli): a wrong object, field or option name in hook, action and job code is a type error
