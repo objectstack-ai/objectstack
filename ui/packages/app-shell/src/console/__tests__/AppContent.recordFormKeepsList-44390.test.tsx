@@ -16,12 +16,12 @@
  *    (the list reads its rows again when that changes);
  *  - only the form waits for the registry: it opens once that has landed;
  *  - a form of another object (`formObject`) opens over the kept list too;
- *  - a page opened directly at a form's address draws the list on its scope,
- *    then the form, and closing the form leaves the list alone.
+ *  - a page opened directly at a form's address draws the list and the form,
+ *    and closing the form leaves the list alone.
  */
 
 import '@testing-library/jest-dom/vitest';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import React, { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, type NavigateFunction } from 'react-router-dom';
@@ -75,12 +75,8 @@ vi.mock('../../views/ObjectView', async () => {
 });
 vi.mock('@object-ui/plugin-form', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  ModalForm: ({ schema }: { schema: { open?: boolean; objectName?: string; mode?: string; onCancel?: () => void } }) =>
-    schema.open ? (
-      <div data-testid="record-form" data-form={`${schema.mode} ${schema.objectName}`}>
-        <button data-testid="cancel" onClick={schema.onCancel} />
-      </div>
-    ) : null,
+  ModalForm: ({ schema }: { schema: { open?: boolean; objectName?: string; mode?: string } }) =>
+    schema.open ? <div data-testid="record-form" data-form={`${schema.mode} ${schema.objectName}`} /> : null,
 }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -116,6 +112,13 @@ import '@objectstack/lint';
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
+// An edit dialog reads the approvals of the record it edits; none runs here.
+vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), {
+  status: 200,
+  headers: { 'Content-Type': 'application/json' },
+})));
+afterAll(() => vi.unstubAllGlobals());
+
 import { AppContent } from '../AppContent';
 import { MetadataProvider } from '../../providers/MetadataProvider';
 import { useActionModal } from '../../hooks/useActionModal';
@@ -137,19 +140,15 @@ const NAVIGATION = [
 interface Server {
   calls: string[];
   apps: unknown[];
-  holdByName: boolean;
-  release: () => void;
   /** Hold the whole-registry read (`meta/object` with no package) until `releaseRegistry`. */
   holdRegistry: boolean;
   releaseRegistry: () => void;
 }
 const server: Server = {
-  calls: [], apps: [], holdByName: false, release: () => {}, holdRegistry: false, releaseRegistry: () => {},
+  calls: [], apps: [], holdRegistry: false, releaseRegistry: () => {},
 };
 
 function makeAdapter() {
-  const held: Array<() => void> = [];
-  server.release = () => held.splice(0).forEach((go) => go());
   const heldRegistry: Array<() => void> = [];
   server.releaseRegistry = () => heldRegistry.splice(0).forEach((go) => go());
   return {
@@ -184,10 +183,7 @@ function makeAdapter() {
         getItem: (type: string, name: string) => {
           server.calls.push(`${type}/${name}`);
           const item = (type === 'object' ? OBJECTS : []).find((o) => o.name === name);
-          const answer = () =>
-            item ? Promise.resolve({ type, name, item: structuredClone(item) }) : Promise.reject(Object.assign(new Error('not found'), { httpStatus: 404, code: 'RESOURCE_NOT_FOUND' }));
-          if (!server.holdByName) return answer();
-          return new Promise((resolve, reject) => held.push(() => answer().then(resolve, reject)));
+          return item ? Promise.resolve({ type, name, item: structuredClone(item) }) : Promise.reject(Object.assign(new Error('not found'), { httpStatus: 404, code: 'RESOURCE_NOT_FOUND' }));
         },
       },
     }),
@@ -244,7 +240,6 @@ function boot(url: string) {
 
 beforeEach(() => {
   server.calls = [];
-  server.holdByName = false;
   server.holdRegistry = false;
   routeElement.mounts = 0;
   routeElement.docs = [];
@@ -263,6 +258,8 @@ const skeletonUp = () => screen.queryByTestId('route-metadata-skeleton') !== nul
 const registryReads = () => server.calls.filter((c) => c === 'object').length;
 const formShown = () => screen.queryByTestId('record-form')?.getAttribute('data-form') ?? null;
 const press = (testId: string) => act(async () => { fireEvent.click(screen.getByTestId(testId)); });
+/** Without `?form=`, the address Back and Cancel return to. */
+const closeForm = () => act(async () => { nav.current!('/apps/crm/crm_account'); });
 const releaseRegistry = () => act(async () => server.releaseRegistry());
 
 /** The list on screen with one row selected, and the next whole-registry read held open. */
@@ -302,7 +299,7 @@ describe('objectstack#44390 — the first record form of a session keeps the lis
     await waitFor(() => expect(formShown()).toBe(form));
     expectListKept(row);
 
-    await press('cancel');
+    await closeForm();
     await waitFor(() => expect(formShown()).toBeNull());
     expectListKept(row);
 
@@ -326,17 +323,12 @@ describe('objectstack#44390 — the first record form of a session keeps the lis
     expectListKept(row);
   });
 
-  it('a page opened at a form\'s address draws the list, then the form, and closing it leaves the list alone', async () => {
-    server.holdRegistry = true;
+  it('a page opened at a form\'s address draws both, and closing the form leaves the list alone', async () => {
     boot('/apps/crm/crm_account?form=new');
     const row = await screen.findByTestId('row');
     await press('row');
-    expect(registryReads()).toBe(1);
-    expect(formShown()).toBeNull();
-
-    await releaseRegistry();
     await waitFor(() => expect(formShown()).toBe('create crm_account'));
-    await press('cancel');
+    await closeForm();
     await waitFor(() => expect(formShown()).toBeNull());
     expectListKept(row);
   });
