@@ -32,6 +32,8 @@ const CHANGES: string[] = [
   `const first = ctx.result.find((r) => r.id === 'a'); first.label = 'x';`,
   `Object.assign(ctx.result, { label: 'x' });`,
   `if (ctx.result) { (ctx.result as any).label = 'x'; }`,
+  `const copy = ctx.result.map((r) => ({ ...r })); copy.forEach((r) => { r.seen = true; }); ctx.result.forEach((r) => { r.label = 'x'; });`,
+  `const rows = ctx.result; [1].forEach(() => { rows[0].label = 'x'; });`,
 ];
 
 const LEAVES: string[] = [
@@ -43,6 +45,9 @@ const LEAVES: string[] = [
   `const out = {}; out.result = 'x';`,
   `ctx.input.result = 'x';`,
   `const r = ctx.result; if (r.label === 'x') return;`,
+  `const copy = ctx.result.map((r) => ({ ...r })); copy.forEach((r) => { r.label = 'x'; });`,
+  `const copy = ctx.result.map((r) => ({ ...r })); for (const r of copy) r.label = 'x';`,
+  `const r = ctx.result; const log = (r) => { r.label = 'x'; }; log({ id: r.id });`,
 ];
 
 describe('bodyChangesResult', () => {

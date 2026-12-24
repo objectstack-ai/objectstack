@@ -401,7 +401,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             faultMark: SANDBOX_FAULT_PROP,
             refusal: (reason) => new SandboxError(
               `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
-                + 'The operation is refused rather than answered without the change.',
+                + 'The caller gets this error rather than an answer without the change.',
             ),
           });
         } finally {

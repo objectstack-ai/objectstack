@@ -82,16 +82,28 @@ export function bodyChangesResult(source: string): boolean {
   const tsc = loadTypeScript();
   const { sourceFile } = createSourceFileChecked(tsc, 'hook-body.ts', `async function __body(ctx) {\n${source}\n}`, {
     target: tsc.ScriptTarget.Latest,
-    setParentNodes: false,
+    setParentNodes: true,
     scriptKind: tsc.ScriptKind.TS,
     synthesizedLinesBefore: 1,
   });
 
-  // By name, over the whole body: a name bound to the result anywhere is read
-  // as it everywhere, unless another binding gives the name something else.
-  const names = new Map<string, Reach>([['ctx', 'ctx']]);
+  // By name, within the function that binds it: a name bound to the result
+  // anywhere in a function is read as it everywhere there, unless another
+  // binding in the same function gives the name something else.
+  const scopes = new Map<ts.Node, Map<string, Reach>>();
+  const scopeOf = (node: ts.Node): ts.Node => tsc.findAncestor(node, (n) => tsc.isFunctionLike(n) || tsc.isSourceFile(n))!;
+  const nameReach = (name: ts.Identifier): Reach => {
+    for (let scope: ts.Node | undefined = scopeOf(name); scope; scope = scope.parent && scopeOf(scope.parent)) {
+      const names = scopes.get(scope);
+      if (names?.has(name.text)) return names.get(name.text);
+    }
+    return undefined;
+  };
   const bind = (name: ts.BindingName, reach: Reach): void => {
     if (tsc.isIdentifier(name)) {
+      const scope = scopeOf(name);
+      const names = scopes.get(scope) ?? new Map<string, Reach>();
+      scopes.set(scope, names);
       names.set(name.text, names.has(name.text) && names.get(name.text) !== reach ? undefined : reach);
       return;
     }
@@ -104,7 +116,7 @@ export function bodyChangesResult(source: string): boolean {
   };
 
   const reachOf = (node: ts.Expression): Reach => {
-    if (tsc.isIdentifier(node)) return names.get(node.text);
+    if (tsc.isIdentifier(node)) return nameReach(node);
     if (
       tsc.isParenthesizedExpression(node) || tsc.isNonNullExpression(node)
       || tsc.isAsExpression(node) || tsc.isSatisfiesExpression(node)
@@ -145,6 +157,7 @@ export function bodyChangesResult(source: string): boolean {
     return of === 'ctx' ? reachOf(node) === 'part' : of === 'part';
   };
 
+  const recordsHandedTo = new Set<ts.Node>();
   const visitBindings = (node: ts.Node): void => {
     if (tsc.isVariableDeclaration(node) && node.initializer) bind(node.name, reachOf(node.initializer));
     if (tsc.isForOfStatement(node) && tsc.isVariableDeclarationList(node.initializer)) {
@@ -153,10 +166,13 @@ export function bodyChangesResult(source: string): boolean {
     if (tsc.isCallExpression(node) && tsc.isPropertyAccessExpression(node.expression) && CALLBACK_METHODS.has(node.expression.name.text)) {
       const of = reachOf(node.expression.expression);
       const callback = node.arguments[0];
-      if ((of === 'part' || of === 'list') && callback && (tsc.isArrowFunction(callback) || tsc.isFunctionExpression(callback))) {
-        const first = callback.parameters[0];
-        if (first) bind(first.name, 'part');
-      }
+      if ((of === 'part' || of === 'list') && callback) recordsHandedTo.add(callback);
+    }
+    if (tsc.isFunctionLike(node)) {
+      node.parameters.forEach((p, i) => {
+        if (node.parent === sourceFile) bind(p.name, 'ctx');
+        else bind(p.name, i === 0 && recordsHandedTo.has(node) ? 'part' : undefined);
+      });
     }
     tsc.forEachChild(node, visitBindings);
   };

@@ -455,11 +455,20 @@ function refused(host: HookResultCarryHost, reason: string): Error {
   return err;
 }
 
+/** The refusal for whatever `close` stopped at: its own words, or an unforeseen error kept as the `cause`. */
+function refusedFor(host: HookResultCarryHost, stopped: unknown): Error {
+  if (stopped instanceof CarryRefusal) return refused(host, stopped.message);
+  const err = refused(host, 'working it out failed');
+  Object.defineProperty(err, 'cause', { value: stopped, configurable: true, writable: true });
+  return err;
+}
+
 export interface HookResultCarry {
   /**
    * Compare after the body has settled. `undefined` when it changed nothing;
    * otherwise the change, worked out in full. Throws the refusal when the
-   * result changed and the change cannot be carried.
+   * result changed and the change cannot be carried, and nothing but a refusal
+   * whatever goes wrong here: the body ran, so its change would be missing.
    */
   close(): HookResultChange | undefined;
   /** `close`, asked only whether the body changed the result. Never throws. */
@@ -550,8 +559,7 @@ export function openHookResultCarry(
         }
         return planChange(shown, parsed, host);
       } catch (err) {
-        if (err instanceof CarryRefusal) throw refused(host, err.message);
-        throw err;
+        throw refusedFor(host, err);
       }
     },
     changed() {
@@ -698,7 +706,10 @@ function planChange(shown: ShownResult, diff: Difference, host: HookResultCarryH
         /* a setter or a frozen value refused the edit: undone and refused below */
       }
       if (done) return root;
-      for (const back of undo.reverse()) back();
+      // Each on its own, so one that fails does not keep the others from being undone.
+      for (const back of undo.reverse()) {
+        try { back(); } catch { /* the refusal below is what the caller gets */ }
+      }
       throw refused(host, 'a record of the result does not accept the edit');
     },
   };

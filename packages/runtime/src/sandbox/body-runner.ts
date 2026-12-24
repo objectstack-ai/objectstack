@@ -85,6 +85,7 @@ import {
 } from './hook-refusal-catalogue.js';
 import { isRelayedSandboxRefusal } from './quickjs-runner.js';
 import { isHookResultNotCarried } from './hook-result-carry.js';
+import { sayWriteIsStored } from './hook-result-stored.js';
 import { buildActionTextSurface, buildHookTextSurface } from './hook-text.js';
 import { buildBodyDoors, callerScopeOf, type BodyDoorCaller } from './body-doors.js';
 import { deriveHookApi, openTransactionKind, seedHookUnreadMembership, seedHookUserGrants } from '@objectstack/objectql';
@@ -461,6 +462,13 @@ function executionContextFromHook(engineCtx: any): any {
 const HOOK_RESULT_NOT_CARRIED = Symbol.for('objectstack.hookResultNotCarried');
 
 /**
+ * Where `wrapDeclarativeHook` puts, for the synchronous start of a run, the
+ * object that says whether the hook still waits for it (`{ over }`; same file,
+ * same registered symbol). Absent for a hook with no `timeoutMs` of its own.
+ */
+const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
  * [#26153] The one log line for a sandboxed hook's or action's throw, written
  * by both catches below before they rethrow.
  *
@@ -561,6 +569,7 @@ export function hookBodyRunnerFactory(
       // run on a stored-metadata table's event, so it never receives that row
       // as its input or writes it back.
       if (typeof engineCtx?.object === 'string' && isStoredMetadataBodyObject(engineCtx.object)) return;
+      const wait = engineCtx?.[HOOK_RUN_WAIT] as { readonly over: boolean } | undefined;
       const sandboxCtx = buildSandboxContext(
         engineCtx,
         opts.ql,
@@ -598,7 +607,9 @@ export function hookBodyRunnerFactory(
           resultChange,
         });
         if (result.resultChange) {
-          engineCtx.result = result.resultChange.commit();
+          // A run its hook gave up on (`timeoutMs`) has nothing left to change:
+          // by now the caller, a later hook or a retry has the result.
+          if (!wait?.over) engineCtx.result = result.resultChange.commit();
         } else if (result.resultChanged && !toldUnusedResultChange) {
           toldUnusedResultChange = true;
           opts.logger?.warn?.(
@@ -614,6 +625,7 @@ export function hookBodyRunnerFactory(
         // not run again: the policy wrapper reads this mark (`hook-wrappers.ts`).
         if (isHookResultNotCarried(err)) {
           Object.defineProperty(err, HOOK_RESULT_NOT_CARRIED, { value: engineCtx, configurable: true });
+          sayWriteIsStored(err, engineCtx, opts);
         }
         // [#26170] A hook that declares `refusals` refuses by code only: the
         // body's throw is answered with the declared entry in the caller's

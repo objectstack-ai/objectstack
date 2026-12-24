@@ -322,13 +322,24 @@ for (const r of ctx.result) {
 }
 ```
 
-`afterFind` runs for a list, for a single record (where `ctx.result` is that record, not a list) and for the records a lookup expands. The engine still checks the shape of what a hook leaves: a list read must be answered with a list. When several hooks run on one event, each sees what the one before it left.
+`afterFind` runs for a list, for a single record (where `ctx.result` is that record, not a list) and for the records a lookup expands. The engine still checks the shape of what a hook leaves, and refuses what the operation cannot answer with:
+
+| Operation | What a hook may leave | Refused with |
+|---|---|---|
+| list read | a list | `FIND_HOOK_RESULT_NOT_ARRAY` |
+| single read | a record or `null` | `FIND_ONE_HOOK_RESULT_NOT_RECORD` |
+| update | a record, `null` or a count | `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` |
+| delete | `true`, `false` or a count | `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` |
+
+When several hooks run on one event, each sees what the one before it left.
 
 A body works on a JSON copy of the result, and only its changes are carried back:
 
-- **A value the body did not change keeps the engine's own type.** A date, bytes, a `bigint` or a key holding `undefined` reads as its JSON form inside the body, and is untouched after it. That holds in a rebuilt record as well (`{ ...r, title }`), as long as the value stays under its own key. Copied to another key, it arrives as the text the body read.
-- **All of the change arrives, or the operation fails.** A result that holds a function, a symbol, a cycle, a promise that was not awaited or a class instance cannot be carried back, and neither can an edit made inside bytes. The read or write is then refused with an error that names the hook and the key, under `onError: 'log'` too, and `retryPolicy` does not run the body again. A write refused under `'log'` keeps its stored row: the write door opens its own transaction only for a hook that can abort the operation. A plain value, a list, an object, a `Date` and a `bigint` can all be assigned.
-- **A body that throws, or runs out of time, changes nothing.** Under `onError: 'log'` the caller is then answered with the result as it was before that hook. Keep the default, `'abort'`, for a hook whose change the answer must not go without.
+- **A value the body did not change keeps the engine's own type.** A date, bytes or a `bigint` reads as its JSON form inside the body, and is untouched after it. A key holding `undefined` is there in the body as well, holding `undefined`. That holds in a rebuilt record as well (`{ ...r, title }`), as long as the value stays under its own key. Copied to another key, it arrives as the text the body read.
+- **All of the change arrives, or the hook's operation fails.** A result that holds a function, a symbol, a cycle, a promise that was not awaited or a class instance cannot be carried back, and neither can an edit made inside bytes. The read or write is then refused with an error that names the hook and the key, under `onError: 'log'` too, and `retryPolicy` does not run the body again. The one exception is a lookup: when the refused read is the one a lookup expands, the field keeps its bare ids, as after any failed expansion, and the read around it answers. A plain value, a list, an object, a `Date` and a `bigint` can all be assigned.
+- **A refused write says whether it is stored.** The write is rolled back when its unit can be: under `'abort'`, beside another hook on the operation that can abort it (a `condition` or a `before*` hook counts as one), and inside a transaction that the caller opened and rolls back. Otherwise, as for an object whose one hook declares `onError: 'log'`, and for an object outside the default datasource or on a driver without transactions, the record is already stored. The error then says so in its message and in `userMessage`, which the HTTP answer carries, so that the caller does not send the write again.
+- **Other readers of a written record.** After an insert or update, the roll-up recompute and the realtime event read the record the hook was given, so a change made in place can reach them too: a parent lookup emptied after an insert leaves that parent's total without the new record, and the event carries the changed record. The stored row is not changed. Assign a new record (`ctx.result = { ...ctx.result, title }`) to shape the answer alone.
+- **A body that throws, or runs out of time, changes nothing.** That holds for the hook's own `timeoutMs` as well: a run that the hook no longer waits for changes nothing when it ends later. Under `onError: 'log'` the caller is then answered with the result as it was before that hook. Keep the default, `'abort'`, for a hook whose change the answer must not go without.
 - **An `async: true` hook does not change the result.** The caller does not wait for it. `hook-async-result-write` reports one at build time, and the runtime logs one warning per hook when a run did change `ctx.result`.
 - **On a `before*` event there is no result yet.** What a hook assigns there is not used: the operation sets its own.
 

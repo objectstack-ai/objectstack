@@ -282,6 +282,17 @@ function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
 }
 
 /**
+ * Where a handler's run finds out whether its hook still waits for it: an
+ * `{ over }` object, on the context for the synchronous start of the call only.
+ * A handler that goes on after its hook's `timeoutMs` ran out reads `over` and
+ * leaves the result alone: the caller, a later hook or a retry has it by then.
+ * Read by `packages/runtime/src/sandbox/body-runner.ts`, which spells the same
+ * registered symbol; an in-process handler edits the engine's own objects and
+ * cannot be held back this way.
+ */
+const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
+
+/**
  * Wrap a hook handler so it honours the declarative fields defined on
  * `HookSchema`. The wrapping order, from outermost to innermost, is:
  *
@@ -418,16 +429,29 @@ export function wrapDeclarativeHook(
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // One per attempt. Set in the timer itself, so a handler that finishes in
+    // the same tick already reads it, and again however else the wait ends.
+    const wait = { over: false };
+    const start = () => {
+      Reflect.defineProperty(ctx, HOOK_RUN_WAIT, { value: wait, configurable: true });
+      try {
+        return handler(ctx);
+      } finally {
+        Reflect.deleteProperty(ctx, HOOK_RUN_WAIT);
+      }
+    };
     try {
       await Promise.race([
-        Promise.resolve().then(() => handler(ctx)),
+        Promise.resolve().then(start),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
+            wait.over = true;
             reject(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`));
           }, timeoutMs);
         }),
       ]);
     } finally {
+      wait.over = true;
       if (timer) clearTimeout(timer);
     }
   };

@@ -812,6 +812,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
   });
 });
 
+describe('operation message catalog — a write that is stored and could not be answered', () => {
+  const NAMED = ['record_saved_unanswered', 'record_deleted_unanswered'] as const;
+
+  it('every locale says it, the named form with {{object}} alone and the opaque form with nothing', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of NAMED) {
+        expect(catalog[key]?.match(/\{\{\w+\}\}/g), `${locale}.${key}`).toEqual(['{{object}}']);
+        const opaque = catalog[`${key}_opaque`];
+        expect(opaque, `${locale}.${key}_opaque`).toBeTypeOf('string');
+        expect(opaque, locale).not.toContain('{{');
+        if (locale !== 'en') expect(opaque, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en[`${key}_opaque`]);
+        // It is a hook's doing, which is nothing the reader can act on.
+        expect(catalog[key] + opaque, locale).not.toMatch(/hook|ctx\.|result\b.*cannot be carried/i);
+      }
+      expect(catalog.record_saved_unanswered, locale).not.toBe(catalog.record_deleted_unanswered);
+    }
+  });
+});
+
 /**
  * #34699 — the user's half of three platform refusals whose `message` stays the
  * developer sentence: the by-id not-found, the filter-oracle guard and the

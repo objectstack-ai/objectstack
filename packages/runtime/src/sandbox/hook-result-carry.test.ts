@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { wrapDeclarativeHook } from '@objectstack/objectql';
 import { hookBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
@@ -41,6 +42,13 @@ async function asBody(source: string, result: unknown, opts: { event?: string; h
   } as any)!;
   await handler(ctx);
   return ctx;
+}
+
+/** Bind `source` with the hook's own declared policy around it, as the engine runs it. */
+function declared(name: string, source: string, policy: Row = {}, log = logger()): (ctx: Row) => Promise<void> {
+  const hook = { name, object: 'thing', events: ['afterFind'], body: { language: 'js', source, capabilities: ['api.read', 'log'] }, ...policy } as any;
+  const handler = hookBodyRunnerFactory(runner, { ql: {}, appId: 'app', logger: log } as any)(hook)!;
+  return wrapDeclarativeHook(hook, handler as any, { logger: logger() as any }) as any;
 }
 
 /** Run the same source in process. */
@@ -211,6 +219,27 @@ describe('a change that cannot be carried back fails the operation', () => {
     expect(live.map((r) => r.label)).toEqual(['one', 'two', 'three']);
   });
 
+  // The error a hook policy cannot turn into a log line is the one marked as this change's own.
+  it('an engine value that fails while the change is worked out is that failure, with its cause', async () => {
+    const broken = new Error('gone');
+    let armed = false;
+    const tags = Object.defineProperty(['x', 'y'], '0', { enumerable: true, configurable: true, get: () => { if (armed) throw broken; return 'x'; } });
+    const live = [{ id: 'a', label: 'one', tags }];
+    const run = declared('worked_out', `ctx.log.info('now'); ctx.result[0].label = 'x'; ctx.result[0].tags.push('z');`, { onError: 'log' }, { ...logger(), info: vi.fn(() => { armed = true; }) });
+    const err = (await run({ event: 'afterFind', object: 'thing', input: {}, result: live }).then(() => undefined, (e: Error) => e)) as Error;
+    expect(err?.message).toMatch(/changed ctx\.result, but the change cannot be carried back: working it out failed/);
+    expect(err.cause).toBe(broken);
+    expect(live[0].label).toBe('one');
+  });
+
+  it('an engine row that can be neither edited nor put back is that failure too, and the rest is put back', async () => {
+    const stuck = new Proxy({ id: 'b', label: 'two' }, { set: () => false, defineProperty: () => { throw new Error('no'); } });
+    const live = [{ id: 'a', label: 'one' }, stuck];
+    const run = declared('stuck', `for (const r of ctx.result) r.label = 'x';`, { onError: 'log' });
+    await expect(run({ event: 'afterFind', object: 'thing', input: {}, result: live })).rejects.toThrow(/does not accept the edit/);
+    expect(live[0].label).toBe('one');
+  });
+
   it('a body that throws changes nothing', async () => {
     const live = rows();
     await expect(asBody(`ctx.result[0].label = 'x'; throw new Error('stop');`, live)).rejects.toThrow('stop');
@@ -285,5 +314,67 @@ describe('which events, and async', () => {
     expect(live[0].label).toBe('one');
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0][0]).toContain(`hook 'late' is declared 'async: true' and changed ctx.result`);
+  });
+});
+
+describe('a run its hook no longer waits for', () => {
+  const later = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** A `ctx.api` whose nth read answers after the nth wait. */
+  const api = (...waits: number[]) => ({ object: () => ({ findOne: async () => { await later(waits.shift() ?? 0); return null; } }) });
+  const READS = `await ctx.api.object('other').findOne({ where: { id: 'x' } });`;
+  const context = (over: Row = {}): Row => ({ event: 'afterFind', object: 'thing', input: {}, result: rows(), ...over });
+
+  it('changes nothing after the wait ended, also not over what a later hook left', async () => {
+    const ctx = context({ api: api(300) });
+    await declared('slow', `const mine = ctx.result.slice(); ${READS} mine[0].label = 'late'; ctx.result = mine;`, { onError: 'log', timeoutMs: 100 })(ctx);
+    await declared('next', `ctx.result = ctx.result.map((r) => ({ ...r, label: 'next' }));`)(ctx);
+    const left = ctx.result;
+    await later(500);
+    expect(ctx.result).toBe(left);
+    expect(left.map((r: Row) => r.label)).toEqual(['next', 'next', 'next']);
+  });
+
+  it('changes nothing while a retry waits, nor after the retry has answered', async () => {
+    const ctx = context({ api: api(600, 0) });
+    const source = `const n = ctx.result[0].label; ${READS} ctx.result[0].label = n + '!'; ctx.result.push({ id: 'n' });`;
+    const run = declared('retried', source, { timeoutMs: 400, retryPolicy: { maxRetries: 1, backoffMs: 500 } })(ctx);
+    await later(750);
+    expect(ctx.result.map((r: Row) => r.label), 'the first run ended between the two').toEqual(['one', 'two', 'three']);
+    await run;
+    await later(300);
+    expect(ctx.result.map((r: Row) => r.label)).toEqual(['one!', 'two', 'three', undefined]);
+  });
+
+  // Both timers fire before anything else runs, so nothing but the end of the wait itself decides.
+  it.each(['before', 'after'])('changes nothing when it finishes in the tick the wait ends in, just %s it', async (order) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const commit = vi.fn(() => []);
+      let finish!: (result: unknown) => void;
+      const finished = new Promise((resolve) => { finish = resolve; });
+      const finishAtTheEnd = () => setTimeout(() => finish({ value: undefined, resultChange: { commit } }), 100);
+      if (order === 'before') finishAtTheEnd();
+      const hook = { name: 'tied', object: 'thing', events: ['afterFind'], onError: 'log', timeoutMs: 100, body: { language: 'js', source: 'void 0;' } } as any;
+      const handler = hookBodyRunnerFactory({ run: () => finished } as any, { ql: {}, appId: 'app' } as any)(hook)!;
+      const ctx = context();
+      const run = wrapDeclarativeHook(hook, handler as any, { logger: logger() as any })(ctx as any);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      if (order === 'after') finishAtTheEnd();
+      expect(vi.getTimerCount()).toBe(2);
+      vi.advanceTimersByTime(100);
+      await run;
+      await finished;
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(commit).not.toHaveBeenCalled();
+      expect(ctx.result).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('CONTROL: a run that finishes in time changes the result', async () => {
+    const ctx = context({ api: api(20) });
+    await declared('timely', `${READS} ctx.result = [];`, { timeoutMs: 5_000 })(ctx);
+    expect(ctx.result).toEqual([]);
   });
 });

@@ -52,6 +52,8 @@ const FORMS: Array<{ name: string; built: 'lowered' | 'kept' | 'authored'; hook:
 const OBJECTS = [
   { name: 'par_item', fields: { label: { type: 'text' }, note: { type: 'text' }, due: { type: 'datetime' }, done: { type: 'boolean' }, meta: { type: 'json' } } },
   { name: 'par_line', fields: { title: { type: 'text' }, item: { type: 'lookup', reference: 'par_item' } } },
+  { name: 'par_order', fields: { name: { type: 'text' }, total: { type: 'summary', summaryOperations: { object: 'par_entry', field: 'amount', function: 'sum' } } } },
+  { name: 'par_entry', fields: { title: { type: 'text' }, amount: { type: 'number' }, order: { type: 'lookup', reference: 'par_order' } } },
 ];
 const DUE = '2026-03-01T10:00:00.000Z';
 
@@ -146,6 +148,40 @@ describe('a hook that changes ctx.result answers the same from source and built'
   }, 60_000);
 });
 
+describe('what else reads the record an insert or update hook was given', () => {
+  // A hook that leaves the answer alone in every other way: the parent and the title are the two it changes.
+  const IN_PLACE: Hook['handler'] = async (ctx: Ctx) => { ctx.result.title = 'answered'; ctx.result.order = null; };
+  const REBUILT: Hook['handler'] = async (ctx: Ctx) => { ctx.result = { ...ctx.result, title: 'answered', order: null }; };
+
+  it.each([
+    ['a change in place reaches the roll-up and the realtime event', IN_PLACE, { totals: [0, 7], told: [['answered', null], ['answered', null]] }],
+    ['a new record is the answer alone', REBUILT, { totals: [5, 7], told: [['new', 'o1'], ['stored', 'o1']] }],
+  ] as const)('%s', async (_name, handler, seen) => {
+    for (const surface of ['source', 'built'] as const) {
+      const ql = await boot(surface, [{ name: 'shape', object: 'par_entry', events: ['afterInsert', 'afterUpdate'], handler }]);
+      const publish = vi.fn(async (_event: { object?: string; payload: { after: any } }) => {});
+      ql.setRealtimeService({ publish } as any);
+      await ql.insert('par_order', { id: 'o1', name: 'order' }, SYS);
+      const total = async () => ((await ql.findOne('par_order', { where: { id: 'o1' }, ...SYS })) as any).total;
+      const answered: any[] = [];
+      const totals: number[] = [];
+      for (const write of [
+        () => ql.insert('par_entry', { id: 'e1', title: 'new', amount: 5, order: 'o1' }, SYS),
+        // The row before the update names the parent too, so its total is worked out again.
+        () => ql.update('par_entry', { id: 'e1', title: 'stored', amount: 7 }, SYS),
+      ]) {
+        answered.push(await write());
+        totals.push(await total());
+      }
+      expect(answered.map((r) => [r.title, r.order]), surface).toEqual([['answered', null], ['answered', null]]);
+      expect(await ql.findOne('par_entry', { where: { id: 'e1' }, ...SYS }), surface).toMatchObject({ title: 'stored', order: 'o1' });
+      const told = publish.mock.calls.filter(([e]) => e.object === 'par_entry').map(([e]) => [e.payload.after.title, e.payload.after.order]);
+      expect({ totals, told }, surface).toEqual(seen);
+      await ql.destroy();
+    }
+  }, 60_000);
+});
+
 describe('a hook that fails', () => {
   const THROWS = `ctx.result = null; throw new Error('stop');`;
   const RUNS_OUT = `ctx.result = null; for (;;) {}`;
@@ -179,4 +215,12 @@ describe('a hook that fails', () => {
       await ql.destroy();
     }
   }, 60_000);
+
+  it.each(['abort', 'log'])('a refusal while a lookup expands leaves the ids, and the read answers (`%s`)', async (onError) => {
+    const ql = await boot('built', [{ name: 'fails', events: ['afterFind'], onError, body: { language: 'js', source: UNCARRIED } } as unknown as Hook]);
+    const read = { expand: { item: { object: 'par_item' } }, orderBy: [{ field: 'id', order: 'asc' as const }], ...SYS };
+    expect(((await ql.find('par_line', read)) as any[]).map((r) => [r.id, r.item])).toEqual([['l1', 'i1'], ['l2', 'i1']]);
+    expect(((await ql.findOne('par_line', { ...read, where: { id: 'l1' } })) as any).item).toBe('i1');
+    await expect(ql.findOne('par_item', { where: { id: 'i1' }, ...SYS })).rejects.toThrow(/cannot be carried back/);
+  });
 });

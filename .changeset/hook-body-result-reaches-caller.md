@@ -2,6 +2,7 @@
 '@objectstack/runtime': patch
 '@objectstack/objectql': patch
 '@objectstack/lint': patch
+'@objectstack/spec': patch
 ---
 
 fix(runtime): a hook body's change to `ctx.result` reaches the caller
@@ -12,11 +13,15 @@ Skills-docs: none — #44334 edits the one page of the data skill that speaks of
 
 A hook on an `after*` event may change `ctx.result`: edit a record in place, drop or add rows, remove a key, assign a new list or record, answer `null`, or answer `false` on a delete. The change reaches the caller from a `body` as it does from source. It applies to every body: lowered by the build, or authored as `body`. An app built before this release needs no rebuild.
 
-**What a built app answers changes.** Before you upgrade, look for hooks on `afterFind`, `afterInsert`, `afterUpdate` or `afterDelete` that change `ctx.result`. Check that the change each of them makes is the one you want in the answer. `afterFind` also runs for a single record, where `ctx.result` is that record and not a list, and for the records a lookup expands. A list read whose hook leaves something other than a list is refused (`FIND_HOOK_RESULT_NOT_ARRAY`), as it is from source.
+**What a built app answers changes.** Before you upgrade, look for hooks on `afterFind`, `afterInsert`, `afterUpdate` or `afterDelete` that change `ctx.result`. Check that the change each of them makes is the one you want in the answer. `afterFind` also runs for a single record, where `ctx.result` is that record and not a list, and for the records a lookup expands. What a hook leaves is checked against what the operation can answer with, as it is from source: `FIND_HOOK_RESULT_NOT_ARRAY` on a list read, `FIND_ONE_HOOK_RESULT_NOT_RECORD` on a single read, `UPDATE_HOOK_RESULT_NOT_WRITE_SHAPE` and `DELETE_HOOK_RESULT_NOT_WRITE_SHAPE` on an update and a delete.
 
 - A value the body did not change keeps the engine's own type: a date stays a date, bytes stay bytes. That holds in a rebuilt record (`{ ...row, title }`) for every value left under its own key.
-- All of the change arrives, or the read or write fails. A result that holds a function, a symbol, a cycle, an un-awaited promise or a class instance is refused with an error that names the hook and the key, under `onError: 'log'` too, and it is not retried. A write refused under `'log'` keeps its stored row, because the write door opens its own transaction only for a hook that can abort the operation.
-- A body that throws or runs out of time changes nothing. Under `onError: 'log'` the caller is answered with the result as it was before that hook.
+- All of the change arrives, or the hook's read or write fails. A result that holds a function, a symbol, a cycle, an un-awaited promise or a class instance is refused with an error that names the hook and the key, under `onError: 'log'` too, and it is not retried. When the refused read is the one a lookup expands, the field keeps its bare ids and the read around it answers.
+- A write refused that way is rolled back where it can be: under `'abort'`, beside another hook that can abort the operation (one with a `condition` and a `before*` hook count), and inside a transaction its caller rolls back. Where nothing rolls it back, as for an object whose one hook declares `onError: 'log'`, the record is stored, and the error says so in its message and in `userMessage`, which the HTTP answer carries: do not send the write again. The code is `INTERNAL_ERROR` and the status 500.
+- After an insert or update, a change made in place can also reach the roll-up recompute and the realtime event, which read the record the hook was given. The stored row is not changed. Assign a new record to shape the answer alone.
+- A body that throws or runs out of time changes nothing, also when it ends after the hook's own `timeoutMs`. Under `onError: 'log'` the caller is answered with the result as it was before that hook.
 - A key that holds `undefined`, and an object the result holds in two places (one related record under two rows), are visible to the body as they are to a handler.
 - The change of an `async: true` hook is not used, because the caller does not wait for it. `os validate`, `os build` and `os lint` warn about one with the new rule `hook-async-result-write`, and the runtime logs one warning per hook when a run did change the result.
 - On a `before*` event nothing changes: the operation sets its own result.
+
+New exports: `HOOK_ASYNC_RESULT_WRITE` (`@objectstack/lint`), and three optional members on the script-runner types of `@objectstack/runtime`: `ScriptRunOptions.resultChange`, `ScriptResult.resultChange` and `ScriptResult.resultChanged`. The operation-message catalog of `@objectstack/spec` has four new keys an app can translate: `record_saved_unanswered`, `record_saved_unanswered_opaque`, `record_deleted_unanswered` and `record_deleted_unanswered_opaque`.
