@@ -326,6 +326,8 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       '`address` or `vector` field, the population `isMultiValueField` and `STRUCTURED_JSON_TYPES` ' +
       'define — is refused with `400 INVALID_REQUEST` before any row is matched or written, on a dry run ' +
       'as on the import, naming each such field (match on single-value fields: a code, a name, an email); ' +
+      'a key naming no such field but a declared part of an address field (`mailing_address.street`) is ' +
+      'refused the same way, naming the first such part; ' +
       'a caller that hands rows to ' +
       'the import runner without this door (a mapping\'s connector pull) gets every row failed with ' +
       '`VALIDATION_ERROR` instead, its `error` the `import_multi_value_match_key` catalog sentence ' +

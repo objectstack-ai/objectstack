@@ -268,6 +268,14 @@ export interface RunImportOptions {
    */
   matchFields: string[] | string[][];
   /**
+   * [#44912] The fields of the one key set a row may leave blank: the row is
+   * then matched to a record where that field is empty too, instead of having
+   * no key (a saved mapping's `blankKeyFields`). A row blank on every field of
+   * the key still has none. Not read with ordered key sets, where a blank
+   * field means the next set.
+   */
+  blankKeyFields?: string[];
+  /**
    * Target fields written only when a row is created (`FieldMappingEntry.applyOn:
    * 'create'`): an update leaves them out of its patch, except the fields of
    * the key set the row was matched by.
@@ -990,6 +998,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // blank on it: only the ordered form reports that row as an error.
   const blankKeyIsRowError = isMatchKeySets(matchFields);
   const keySets: string[][] = matchKeySetsOf(matchFields);
+  const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
   const createOnly = new Set(createOnlyFields ?? []);
   // The patch an update writes: the row minus its create-only columns. The
   // key set the row was matched by stays, as the value it was found by.
@@ -1149,7 +1158,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // rule (`match-key.ts`), read through this import's own `findData`, as the
   // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'inexact',
   // 'none', 'ambiguous') and the key set the row was matched by.
-  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
+  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data, blankKeyFields);
   // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
@@ -1161,6 +1170,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       keySets,
       data,
       inexactFields,
+      blankKeyFields,
       scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
       read: async (where, limit) => findRows(await p.findData(findArgsBase({
         object: objectName,
@@ -1312,7 +1322,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    return rowsSharingKeyOf(keyed, keySets, inexact);
+    return rowsSharingKeyOf(keyed, keySets, inexact, blankKeyFields);
   };
 
   const writeCtx = {

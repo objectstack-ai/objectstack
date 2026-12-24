@@ -414,9 +414,10 @@ export function incrementalSourceDeleteRefusal(
 /**
  * [ADR-0153 D1, D3, D4] What the parse of a sourced mapping refuses: two
  * sources, an incremental source that could mark nothing, a `mode` that is not
- * `upsert`, no `upsertKey`. {@link MappingSchema} raises each at parse, and
- * the metadata door asks again (`sourced-mapping.ts`), because a rollback
- * activates a stored version without parsing it. Tolerant of an unparsed body.
+ * `upsert`, no `upsertKey`, a `blankKeyFields` (#44912). {@link MappingSchema}
+ * raises each at parse, and the metadata door asks again
+ * (`sourced-mapping.ts`), because a rollback activates a stored version without
+ * parsing it. Tolerant of an unparsed body.
  */
 export function sourcedMappingShapeRefusals(
   mapping: Readonly<Record<string, unknown>>,
@@ -441,6 +442,16 @@ export function sourcedMappingShapeRefusals(
       message: `A mapping with a \`${sources[0]}\` writes in \`mode: 'upsert'\`, which needs \`upsertKey\`: the `
         + 'target fields a pulled row is matched on, so a row the source sends again updates its copy '
         + 'instead of adding a second one. Name the field the source key is copied onto.',
+    });
+  }
+  // [#44912] The source key a pull stamps on its rows is spelled from every key
+  // value, and the delete mark finds a row by that spelling.
+  if (mapping.blankKeyFields !== undefined) {
+    out.push({
+      path: ['blankKeyFields'],
+      message: `A mapping with a \`${sources[0]}\` takes no \`blankKeyFields\`: a pull knows each row again by the values of `
+        + 'all its key fields, and one left blank names no record of the source. Remove the key, and match on fields the '
+        + 'source always fills.',
     });
   }
   return out;
@@ -470,6 +481,7 @@ export const MappingSchema = lazySchema(() => strictObject({
     format: 'sourceFormat', source: 'sourceFormat', sourceType: 'sourceFormat',
     mappings: 'fieldMapping', fields: 'fieldMapping', columns: 'fieldMapping', fieldMappings: 'fieldMapping',
     key: 'upsertKey', matchOn: 'upsertKey', externalId: 'upsertKey', externalIdField: 'upsertKey',
+    blankFields: 'blankKeyFields', optionalKeyFields: 'blankKeyFields', nullableKeyFields: 'blankKeyFields',
     // NOTE: `query` / `onError` / `errorHandling` / `errorMode` / `batch` /
     // `chunkSize` were aliases onto `extractQuery` / `errorPolicy` /
     // `batchSize`, all three removed in 17.0.0 (#4509). An alias pointing at a
@@ -498,6 +510,11 @@ export const MappingSchema = lazySchema(() => strictObject({
   /** Upsert Logic */
   mode: z.enum(['insert', 'update', 'upsert']).default('insert'),
   upsertKey: z.array(z.string()).optional().describe('Fields to match for upsert (e.g. email)'),
+  blankKeyFields: z.array(z.string()).optional().describe(
+    'Fields of `upsertKey` a row may leave blank: such a row matches only a record where the field is empty too '
+    + '(a price without a customer beside the prices of single customers). Absent, a row blank in one key field has no '
+    + 'key: an upsert creates it, an update skips it. A row blank in every key field has no key either way',
+  ),
 
   /**
    * Connector source — the pull binding (ADR-0049 ENFORCE route for
@@ -777,6 +794,16 @@ export const MappingSchema = lazySchema(() => strictObject({
 // `dropped-refinements.baseline.json`.
 }).superRefine((mapping, ctx) => {
   for (const { path, message } of sourcedMappingShapeRefusals(mapping)) ctx.addIssue({ code: 'custom', path, message });
+  // [#44912] A name outside the key would be read by nothing.
+  mapping.blankKeyFields?.forEach((field, i) => {
+    if (mapping.upsertKey?.includes(field)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['blankKeyFields', i],
+      message: `\`blankKeyFields\` names '${field}', which is not in \`upsertKey\`. It lists the fields of the key a row may `
+        + 'leave blank: add the field to `upsertKey`, or remove it here.',
+    });
+  });
 }));
 
 export type Mapping = z.input<typeof MappingSchema>;
