@@ -1220,6 +1220,15 @@ export default class Lint extends Command {
       // `os validate` and `os build` make.
       issues.push(...findUnloadedMetadataFiles(absolutePath, loaded.loadedFiles));
 
+      // ── [#13718] `handler` functions of `logic/` ── the loader bundled each
+      // into a `body`, which the rules above judged; what it refused, `os build`
+      // refuses too.
+      const { refusals, warnings: remarks } = loaded.handlerBundling;
+      issues.push(
+        ...refusals.map((r) => ({ severity: 'error' as const, rule: 'handler-not-bundled', message: r.message, path: `${r.slot}s` })),
+        ...remarks.map((r) => ({ severity: 'warning' as const, rule: 'handler-bundle', message: r.message, path: `${r.slot}s` })),
+      );
+
       // ── Translation coverage ──
       // No locale is forced here: `computeI18nCoverage` falls back to the
       // stack's own `i18n` block and, failing that, to the locales its bundles

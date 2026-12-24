@@ -15,6 +15,7 @@ import { temporalCellText, temporalExtreme, temporalInstant, type TemporalCellFa
 import { useGridTranslation } from './objectGridTranslations';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { groupingLevelEmptyLabel } from './objectGridGroupingText';
+import { isEmptyValue } from './useColumnSummary';
 
 /** Supported aggregation function types. */
 export type AggregationType = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'count_distinct';
@@ -43,8 +44,8 @@ export interface AggregationResult {
   /** The aggregation function used. */
   type: AggregationType;
   /**
-   * The computed value. `null` only on a server-grouped grid, where it is what
-   * the aggregate itself answered (`avg` / `min` / `max` over no values) —
+   * The computed value. `null` when the group holds no value to compute it
+   * from (`sum` / `avg` / `min` / `max` over empty cells) —
    * shown as a dash rather than invented as `0`. For a `min` / `max` over a
    * `date` / `datetime` field it is the extreme's instant in epoch
    * milliseconds, and {@link AggregationResult.display} carries the text.
@@ -58,6 +59,34 @@ export interface AggregationResult {
    */
   display?: string;
 }
+
+/**
+ * An aggregation with its chip's whole text: the calculation's word and the
+ * figure, as the column's footer writes the two (#42846).
+ *
+ * A package-internal hand-off from the grid, which knows the column, to
+ * `GroupRow`, which does not. The published {@link AggregationResult} carries
+ * no text, and a result without one is drawn from its number.
+ */
+export interface LabelledAggregationResult extends AggregationResult {
+  label: string;
+}
+
+/** The chip text the grid wrote on `result`, or `undefined` when it wrote none. */
+export function aggregationLabelOf(result: AggregationResult): string | undefined {
+  return (result as Partial<LabelledAggregationResult>).label;
+}
+
+/**
+ * Writes one result's chip text. `keyValues` is the group's key at every
+ * level; `rows` are the rows the figure was computed from, `undefined` when
+ * the server answered it.
+ */
+export type AggregationLabeller = (
+  result: AggregationResult,
+  keyValues: Readonly<Record<string, unknown>>,
+  rows: any[] | undefined,
+) => string;
 
 export interface GroupEntry {
   /** Composite key identifying this group (unique across all levels) */
@@ -234,6 +263,10 @@ function temporalAggregateOf(
  * instant, drawn as the cell draws it, and `null` over a group with no time
  * in it (objectstack#32119); read as numbers, every stored time is dropped
  * as non-finite and the group drew `0`.
+ *
+ * An empty cell is no value, as in the footer and in the server's aggregate:
+ * it neither lowers an `avg` nor wins a `min`, and a group with no number in
+ * it answers `null`.
  */
 function computeAggregations(
   rows: any[],
@@ -261,8 +294,11 @@ function computeAggregations(
       return result ? [result] : [];
     }
     const nums = rows
-      .map((r) => Number(r[field]))
+      .map((r) => r[field])
+      .filter((v) => !isEmptyValue(v))
+      .map(Number)
       .filter((n) => Number.isFinite(n));
+    if (nums.length === 0) return [{ field, type, value: null }];
 
     let value: number;
     switch (type) {
@@ -270,13 +306,13 @@ function computeAggregations(
         value = nums.reduce((a, b) => a + b, 0);
         break;
       case 'avg':
-        value = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+        value = nums.reduce((a, b) => a + b, 0) / nums.length;
         break;
       case 'min':
-        value = nums.length > 0 ? Math.min(...nums) : 0;
+        value = Math.min(...nums);
         break;
       case 'max':
-        value = nums.length > 0 ? Math.max(...nums) : 0;
+        value = Math.max(...nums);
         break;
       default:
         value = 0;
@@ -646,6 +682,8 @@ export function useGroupedData(
  *   measure aggregate over a `record`-mode amount or quantity stands only from
  *   the depth that groups by its unit or currency field down
  *   (`honestGroupAggregationsByDepth`, objectstack#36276)
+ * @param labelAggregation - writes each result's chip text as the column's
+ *   footer writes the same figure (#42846); absent, results carry none
  */
 export function useGroupedDataInOptionOrder(
   config: GroupingConfig | undefined,
@@ -656,6 +694,7 @@ export function useGroupedDataInOptionOrder(
   optionRanks: GroupOptionRanks | undefined,
   temporalAggregates?: TemporalAggregateFaces,
   aggregationsByDepth?: ReadonlyArray<GroupAggregationConfig[] | undefined>,
+  labelAggregation?: AggregationLabeller,
 ): UseGroupedDataResult {
   // [objectui#7217] The SAME normalized list `ObjectGrid`'s formatter memo
   // reads. Memoized on the raw array rather than on `config`: hosts rebuild
@@ -678,6 +717,13 @@ export function useGroupedDataInOptionOrder(
     if (!isGrouped) return [];
     const aggregationsAt = (depth: number): GroupAggregationConfig[] | undefined =>
       (aggregationsByDepth ? aggregationsByDepth[depth] : aggregations);
+    const labelled = (
+      results: AggregationResult[],
+      keyValues: Record<string, unknown>,
+      rows: any[] | undefined,
+    ): AggregationResult[] => (labelAggregation
+      ? results.map((result): LabelledAggregationResult => ({ ...result, label: labelAggregation(result, keyValues, rows) }))
+      : results);
 
     if (server) {
       /**
@@ -735,7 +781,7 @@ export function useGroupedDataInOptionOrder(
             count: Number.isFinite(count) ? count : 0,
             keyValues,
             collapsed,
-            aggregations: readServerAggregations(row, aggregationsAt(depth), temporalAggregates),
+            aggregations: labelled(readServerAggregations(row, aggregationsAt(depth), temporalAggregates), keyValues, undefined),
             subgroups: isLeaf ? [] : buildServerLevel(depth + 1, compositeKey, keyValues),
           };
         });
@@ -797,10 +843,10 @@ export function useGroupedDataInOptionOrder(
         const collapsed =
           compositeKey in toggledKeys ? toggledKeys[compositeKey] : collapsedDefault;
         const levelAggregations = aggregationsAt(depth);
-        const agg = levelAggregations && levelAggregations.length > 0
-          ? computeAggregations(entry.rows, levelAggregations, temporalAggregates)
-          : [];
         const keyValues = { ...prefix, [f.field]: entry.rows[0]?.[f.field] ?? null };
+        const agg = levelAggregations && levelAggregations.length > 0
+          ? labelled(computeAggregations(entry.rows, levelAggregations, temporalAggregates), keyValues, entry.rows)
+          : [];
         const subgroups = depth + 1 < fields.length
           ? buildLevel(entry.rows, depth + 1, compositeKey, keyValues)
           : [];
@@ -820,7 +866,7 @@ export function useGroupedDataInOptionOrder(
     };
 
     return buildLevel(data, 0, '', {});
-  }, [data, fields, isGrouped, toggledKeys, aggregations, aggregationsByDepth, formatValue, server, optionRanks, temporalAggregates, emptyLabel, displayLocale]);
+  }, [data, fields, isGrouped, toggledKeys, aggregations, aggregationsByDepth, formatValue, server, optionRanks, temporalAggregates, labelAggregation, emptyLabel, displayLocale]);
 
   const toggleGroup = useCallback((key: string) => {
     setToggledKeys((prev) => {

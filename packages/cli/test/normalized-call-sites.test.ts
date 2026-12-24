@@ -474,6 +474,11 @@ const READS: Readonly<Record<string, ReadRow>> = {
     evidence: [{ code: 'const stack = authoringRuleUnionStack(config) as any;' }],
     why: 'the types, client and migration generators fold the loaded config on entry; `stackBindingCandidates` binds its own `stack` to the fold too.',
   },
+  'utils/app-object-types.ts :: stack': {
+    reads: 'resolved',
+    evidence: [{ in: 'commands/generate.ts', code: 'lines.push(...appObjectTypeLines(stack, objects, recordTypeName, {' }],
+    why: 'its one caller is the types generator, which hands it the stack it folded on entry. Pinned on a two-package stack in `generate-types-app-objects.test.ts`.',
+  },
   'utils/scaffold-permission-note.ts :: stack': {
     reads: 'resolved',
     evidence: [{ code: 'const stack = authoringRuleUnionStack(config as Record<string, unknown>) as Record<string, unknown>;' }],

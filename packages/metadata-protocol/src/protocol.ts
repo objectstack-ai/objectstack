@@ -10524,8 +10524,8 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`. A copied webhook, and a copied flow that
-     * starts on a record or a schedule, are stored switched off. All are in `copied[]`,
+     * form carries no `sharing.publicLink`. A copied webhook, a copied flow that starts
+     * on a record or a schedule, and a copied job are stored switched off. All are in `copied[]`,
      * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
      * source holds one app and the caller names the copy, that app takes the name.
      */

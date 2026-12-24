@@ -129,6 +129,7 @@
  *       (#24993; see `navigationContributionsOf`)
  *   dashboards.<dash>.label / .description
  *   dashboards.<dash>.widgets.<w>.title / .description
+ *   dashboards.<dash>.widgets.<w>.emptyState.title / .message / .link.label
  *   datasets.<dataset>.label / .description
  *   datasets.<dataset>.dimensions.<dim>.label
  *   datasets.<dataset>.measures.<measure>.label
@@ -2016,6 +2017,13 @@ export function collectExpectedEntries(
       if (w.title) pushEntry(out, ['dashboards', name, 'widgets', wid, 'title'], w.title, 'widget');
       if (w.description) {
         pushEntry(out, ['dashboards', name, 'widgets', wid, 'description'], w.description, 'widget');
+      }
+      const empty = w.emptyState;
+      if (empty && typeof empty === 'object') {
+        const at = ['dashboards', name, 'widgets', wid, 'emptyState'];
+        if (empty.title) pushEntry(out, [...at, 'title'], empty.title, 'widget');
+        if (empty.message) pushEntry(out, [...at, 'message'], empty.message, 'widget');
+        if (empty.link?.label) pushEntry(out, [...at, 'link', 'label'], empty.link.label, 'widget');
       }
     }
     // Global-filter copy (#16772) — `dashboards.<name>.globalFilters.<key>`,

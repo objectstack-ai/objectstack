@@ -497,8 +497,11 @@ The split pane beside an open record keeps the same switcher.
   (`PUT /api/v1/meta/view/:name`) asks, so the server refuses everyone else whatever the
   Console shows. For that administrator **Add view** offers **Shared** beside **My view**
   (**My view** stays the default). A view created shared is published at once: there is no
-  draft to publish first. A user who opens a view that has since been deleted is told so, and
-  the list shows its default view.
+  draft to publish first. It is saved in the app's package, or in the app's customization
+  package when the app is an installed one. In an app the platform ships (Setup › Users, for
+  example) it is saved in the organization customization package, so one export carries it.
+  A user who opens a view that has since been deleted is told so, and the list shows its
+  default view.
 
 ## Forms
 
