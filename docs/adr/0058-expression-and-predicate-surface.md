@@ -645,6 +645,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   ([#40216](https://github.com/objectstack-ai/objectstack/issues/40216)).** A row an `edit` share or
 >   the record's queue gives that holder gets no stand-in. This bullet is kept in place, not rewritten,
 >   as the dated record; the note below says where it still holds.
+>   ⚠️ **Amended by the Note (2026-12-23) below
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** A row that holder owns
+>   gets no stand-in either, so the transfer this bullet says is refused is admitted, and the question
+>   it leaves open is ruled.
 >   That holder is kept out of the `allow` term and is admitted by the platform floor, an
 >   authored `using` or the owner term (`owner_id == current_user.id`). With no declared `check`, the
 >   holder's post-image is checked against the same three, floor OR authored `using` OR owner term: the
@@ -678,13 +682,22 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 >   is not held to a policy's `using`, as for a member holding that share or sitting in that queue, and
 >   as the first bullet above says of a row record access admitted. A declared `check` still bounds every
 >   row written.
-> - **The holder's other rows keep the stand-in that carries the owner term.** Any other update by that
+> - **The holder's other rows keep the stand-in that carries the owner term.** ⚠️ **Amended by the Note
+>   (2026-12-23) below ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** A row the
+>   holder owns is no longer one of these rows: it gets no stand-in. This bullet is kept in place, not
+>   rewritten, as the dated record; it still holds of a row the holder does not own.
+>   Any other update by that
 >   holder (a row they own or created, or one only the policy admits) is checked as the second bullet
 >   above says: with no declared `check`, the stored image must match a policy's `using` or remain a row
 >   the holder owns or created. A row the holder owns keeps the rule it had, so the boundary that bullet
 >   names for a transfer of such a row, and the open question on it
 >   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)), stay as written.
-> - **An owner or queue change.** On a row only the share or the queue gives the holder, changing its
+> - **An owner or queue change.** ⚠️ **Amended by the Note (2026-12-23) below
+>   ([#40217](https://github.com/objectstack-ai/objectstack/issues/40217)).** On a row the holder owns, an
+>   owner change made under the transfer `modifyAllRecords` implies is no longer judged by the stand-in.
+>   This bullet is kept in place, not rewritten, as the dated record; it still holds of a row the holder
+>   does not own.
+>   On a row only the share or the queue gives the holder, changing its
 >   owner or its queue takes an explicit transfer grant (`allowTransfer`), as for the member. On a row
 >   the policy admits anyway, an owner or queue change made under the transfer `modifyAllRecords` implies
 >   is judged as before, the stand-in included.
@@ -694,6 +707,43 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > `packages/plugins/plugin-security/src/record-access-beside-authored-update.ts#writeAllowAdmitsRow`.
 > Unchanged: insert, a `public_read_write` object, and a delegated write made for a holder, which gains
 > nothing from the share or the queue.
+>
+> **Note (2026-12-23, [#40217](https://github.com/objectstack-ai/objectstack/issues/40217); built by
+> [#42719](https://github.com/objectstack-ai/objectstack/pull/42719)) — a row a `modifyAllRecords` holder
+> owns gets no stand-in, so the holder may hand it to someone else, whoever created it.** D4 is left as
+> written, and so are the two notes above: the second bullet of the 2026-12-07 note and the second and
+> third bullets of the 2026-12-08 note are amended here by addition, and each carries a pointer to this
+> note. The question those bullets left open is ruled: record
+> [7879726543](https://github.com/objectstack-ai/objectstack/issues/40217#issuecomment-7879726543) on
+> #40217, maintainer sunhaolin, 2026-12-20, verbatim 「都按你的推荐」. The answer the record states: "A
+> Modify All holder may transfer a row they own but did not create, on an object with an authored
+> `update` policy and no check."
+>
+> - **A row the holder owns gets no stand-in.** On an `update` of a `private` or `public_read` object,
+>   the owner term still admits a row whose stored `owner_id` is the holder, as the 2026-12-07 note
+>   says. What changes is the check on its new image: it is no longer held to a policy's `using`, as for
+>   a plain owner and as the 2026-12-08 note says of a row a share or the queue gives the holder.
+> - **So the holder may hand that row to someone else.** The new image names another owner and need not
+>   match any `using`, and the transfer `modifyAllRecords` implies is enough: no explicit `allowTransfer`.
+>   Who created the row does not matter. Once it is handed over, the holder no longer owns it and writes
+>   it again only where something else admits them.
+> - **The holder's other rows keep the stand-in that carries the owner term.** A row they created and no
+>   longer own, or one only the policy admits: with no declared `check`, the stored image must match a
+>   policy's `using` or remain a row the holder owns or created, an owner or queue change included.
+>
+> Unchanged: a declared `check` still bounds every row written, an owned one included. A row only an
+> `edit` share or the queue gives the holder still takes an explicit `allowTransfer` for a change of
+> owner or queue. A row someone else owns, which nothing else admits the holder to, is still refused,
+> taken or handed on. A delegated write keeps the stand-in, whichever side the holder is on. `delete`
+> and insert are as they were. On an object whose declaration does not prove its owner column
+> (`packages/spec/src/data/injected-system-column-provenance.ts#isOwnerAnchorUnprovable`), no row counts
+> as owned here, and the holder keeps the stand-in.
+>
+> By id and by filter alike. Code:
+> `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`
+> (by id), `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#modifyAllRecordAccessIds`
+> (by filter), `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
+> `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`.
 
 ### D5 — One fail-policy matrix for the whole expression surface
 

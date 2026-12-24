@@ -440,6 +440,33 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Position de l’attribution à tour de rôle",
+    pluralLabel: "Positions de l’attribution à tour de rôle",
+    description: "Le membre auquel l’attribution à tour de rôle s’est arrêtée, pour chaque entrée de règle d’attribution.",
+    fields: {
+      rule: {
+        label: "Règle d’attribution",
+        help: "Le nom de la règle d’attribution."
+      },
+      rule_package: {
+        label: "Application de la règle d’attribution",
+        help: "L’application d’où vient la règle d’attribution."
+      },
+      entry: {
+        label: "Entrée de la règle",
+        help: "Le nom de l’entrée de règle à laquelle appartient ce tour de rôle."
+      },
+      last_user_id: {
+        label: "Dernier utilisateur attribué",
+        help: "Le membre auquel cette entrée a attribué un enregistrement en dernier."
+      },
+      version: {
+        label: "Version",
+        help: "Augmente de un à chaque attribution ; une attribution simultanée qui a lu une valeur plus ancienne est retentée."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",

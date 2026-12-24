@@ -17,7 +17,8 @@
  * ## Once per version, not once per boot
  *
  * The version is a hash of what decides the rule's grants: its object,
- * criteria, recipient, access level (normalised) and whether it is active
+ * criteria, recipient, access level (normalised), whether it is active and,
+ * for a criteria that names a day, how that day is read
  * ({@link declaredRuleVersion}). It is recorded in `sys_sharing_rule_backfill`,
  * one row per rule, keyed by the rule's name. A boot whose declaration hashes
  * to the recorded version reads none of the records that rule matches; it only
@@ -73,6 +74,7 @@ import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { DeclaredRuleReconcileHalf } from './declared-rule-reconcile.js';
 import type { DeclaredRulePassResult } from './sharing-rule-service.js';
 import { normalizeStoredAccessLevel } from './access-level.js';
+import { criteriaReadsADay } from './rule-criteria.js';
 
 /** The object the completed versions are recorded in. */
 export const DECLARED_RULE_BACKFILL_OBJECT = 'sys_sharing_rule_backfill';
@@ -95,11 +97,22 @@ function canonical(value: unknown): string {
 }
 
 /**
+ * [ADR-0053 D-D1 items 11-18] How a day in a rule's criteria is read: as the
+ * day of the record's organization. Part of {@link declaredRuleVersion} for the
+ * rules that name one; ⛔ change it only when the reading changes.
+ */
+const DAY_READING = 'organization';
+
+/**
  * The version of a declared rule: a hash of every part of the declaration
  * that decides which grants it materialises. The name is the marker's key, so
  * it is not hashed; a label or a description decides nothing, so editing one
  * does not re-run the pass. The access level is hashed as the projection
  * serves it, so two spellings of one level are one version.
+ *
+ * A criteria that names a day also hashes how that day is read
+ * ({@link DAY_READING}): the grants such a rule holds from before the reading
+ * changed are owed one pass, and no other rule's version moves.
  */
 export function declaredRuleVersion(rule: DeclaredSharingRule): string {
   return bytesToHex(sha256(utf8ToBytes(canonical({
@@ -109,6 +122,7 @@ export function declaredRuleVersion(rule: DeclaredSharingRule): string {
     recipientId: rule.recipientId,
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
+    ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
   }))));
 }
 
