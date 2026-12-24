@@ -519,8 +519,8 @@ batches of a dry run both preview valid, while the import refuses the second.
 recomputes the parents' summaries once, when the batch ends, unless a rule
 reads one of the summaries that child object rolls up: a validation rule of any
 object reading it one hop through a reference, a detail object's
-`requiredWhen` / `readonlyWhen` reading it on `parent`, or a rule of the parent
-object itself reading its own summary (a cap such as `record.line_count <= 5`,
+`requiredWhen` / `readonlyWhen`, or the `visibleWhen` of its `required` field,
+reading it on `parent`, or a rule of the parent object itself reading its own summary (a cap such as `record.line_count <= 5`,
 or a declared bound such as `min` / `max` / `precision` / `unique` on the
 summary, a declared unique index naming it, or any stored computed field of the
 parent calculated from it, whose value the recompute's write judges whatever it
@@ -555,6 +555,12 @@ itself judges the summary once, after the write.
 **Hooks and flow steps read the value from before the batch:** inside one bulk
 create or bulk update, a hook or flow step that reads a parent's summary reads
 it as stored before the batch, on create and update alike.
+A `POST /api/v1/batch` request, which can write a parent and its children
+together, is different: a hook in it reads the summary the earlier operations
+leave, and each parent is still recomputed once for a run of children that
+nothing reads in between. Deleting a parent inside a bulk update recomputes what
+is waiting first, so a hook that runs after the delete reads the summary as of
+that moment.
 **Concurrent writes are not guaranteed (并发不保证):** two writes in flight at
 the same time each read the summary they started from, so a guard like the one
 above can still admit one row from each.

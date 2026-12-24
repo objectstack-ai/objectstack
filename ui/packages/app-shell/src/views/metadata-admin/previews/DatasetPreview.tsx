@@ -312,7 +312,7 @@ export function DatasetPreview({ draft, locale }: MetadataPreviewProps) {
               <thead className="bg-muted/40">
                 <tr>
                   {columns.map((c) => (
-                    <th key={c} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">{headerLabel(c)}</th>
+                    <th key={c} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">{headerLabel(c)}</th>
                   ))}
                 </tr>
               </thead>
