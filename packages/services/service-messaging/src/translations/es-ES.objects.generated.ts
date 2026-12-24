@@ -109,7 +109,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       at: {
-        label: "At",
+        label: "Fecha del estado",
         help: "Cuándo alcanzó el acuse su estado actual"
       },
       created_at: {
@@ -159,7 +159,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Estado",
         options: {
           pending: "Pendiente",
-          in_flight: "in_flight",
+          in_flight: "Enviando",
           success: "Correcta",
           failed: "Fallida",
           dead: "No entregable",
@@ -215,7 +215,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     description: "Qué temas y canales recibe cada usuario; los administradores fijan los valores predeterminados.",
     fields: {
       id: {
-        label: "ID de la preferencia"
+        label: "ID de preferencia"
       },
       display_title: {
         label: "Título",

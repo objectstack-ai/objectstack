@@ -485,7 +485,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "El número de secuencia, en esta cadena, del punto de control que selló la fila"
       },
       row_id: {
-        label: "ID de la fila"
+        label: "ID de fila"
       },
       column_name: {
         label: "Columna"

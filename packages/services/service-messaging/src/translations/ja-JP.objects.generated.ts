@@ -109,7 +109,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       at: {
-        label: "At",
+        label: "状態日時",
         help: "受領記録が現在の状態になった日時"
       },
       created_at: {
@@ -159,7 +159,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "ステータス",
         options: {
           pending: "保留中",
-          in_flight: "in_flight",
+          in_flight: "送信中",
           success: "成功",
           failed: "失敗",
           dead: "配信不能",
@@ -375,7 +375,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       url: {
-        label: "送信先 URL",
+        label: "ターゲット URL",
         help: "キューへの登録時に記録されるため、設定を変更しても処理中の行は書き換わりません"
       },
       method: {

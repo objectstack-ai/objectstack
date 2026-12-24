@@ -485,7 +485,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Le numéro d’ordre, dans cette chaîne, du point de contrôle qui a scellé la ligne"
       },
       row_id: {
-        label: "ID de la ligne"
+        label: "ID de ligne"
       },
       column_name: {
         label: "Colonne"

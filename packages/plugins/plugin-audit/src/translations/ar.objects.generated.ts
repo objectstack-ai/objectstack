@@ -198,7 +198,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "سياق إضافي مُسلسَل بصيغة JSON"
       },
       origin: {
-        label: "الشيفرة المصدر",
+        label: "شيفرة المنشأ",
         help: "شيفرة التطبيق التي أضافت هذا الإدخال عبر مسار كتابة النشاط، بصيغة \"<package>/<kind>:<name>\" (مثل \"com.acme.crm/action:send_email\"). يكون فارغًا في الإدخال الذي لم يُكتب عبر هذا المسار."
       },
       changed_fields: {
