@@ -19,6 +19,7 @@ vi.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams('recordId=p1'), vi.fn()],
   useNavigate: () => vi.fn(),
   useParams: () => ({}),
+  useHref: (to: string) => to,
 }));
 
 vi.mock('@object-ui/auth', async (importOriginal) => {

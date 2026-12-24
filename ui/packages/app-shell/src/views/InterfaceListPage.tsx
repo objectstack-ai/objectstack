@@ -28,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { useSearchParams, useNavigate, useParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
 import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
@@ -45,7 +45,8 @@ import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
-import { matchAppBySegment } from '../utils/index.js';
+import { matchAppBySegment, resolveHostAppSegment } from '../utils/index.js';
+import { documentHref } from './documentHref.js';
 import { parseUserFilterParams, applyUserFilterParams } from './userFilterUrlState.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { useRecordFormOpener } from './useRecordFormOpener.js';
@@ -297,10 +298,12 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   // reused rather than asked again; outside one it is the names-only scope. A
   // hand-rolled metadata context has no scope, and is read as it is.
   const metadata = useMetadata();
-  const { appName } = useParams();
+  const { appName, packageId } = useParams();
   const { currentAppName } = useNavigationContext();
   const dataSource = useAdapter();
   const navigate = useNavigate();
+  // The router's root href, basename included (`documentHref`).
+  const routerRootHref = useHref('/');
   const [searchParams, setSearchParams] = useSearchParams();
   // ADR-0105: group posture appends a trailing organization_id attribution
   // column to the object-derived default column set (reads span all orgs).
@@ -389,13 +392,14 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
     : cfg.recordAction === 'page' || cfg.recordAction === 'none'
       ? cfg.recordAction
       : 'drawer';
+  // The router path of a record: `navigate` adds the basename itself, a new tab
+  // needs `documentHref`. Studio's preview has no app route; there the app of
+  // the edited package hosts the record, else the app last open.
+  const recordAppSegment = appName ?? resolveHostAppSegment(metadata.apps as any[], packageId ?? currentAppName);
   const recordUrl = React.useCallback(
-    (id: string | number) => {
-      const seg = window.location.pathname.split('/');
-      const appSeg = seg[2] || '';
-      return `/apps/${appSeg}/${cfg.source}/record/${encodeURIComponent(String(id))}`;
-    },
-    [cfg.source],
+    (id: string | number) =>
+      `/apps/${recordAppSegment}/${cfg.source}/record/${encodeURIComponent(String(id))}`,
+    [recordAppSegment, cfg.source],
   );
   const navOverlay = useNavigationOverlay({
     navigation: { mode: recordAction === 'none' ? 'none' : recordAction },
@@ -408,7 +412,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       if (recordAction === 'none') return;
       const id = record?.id ?? record?._id;
       const isMod = !!(event && (event.metaKey || event.ctrlKey || event.button === 1));
-      if (isMod && id != null) { window.open(recordUrl(id), '_blank'); return; }
+      if (isMod && id != null) { window.open(documentHref(routerRootHref, recordUrl(id)), '_blank'); return; }
       // The drawer is URL-driven (?recordId=…) so it is shareable and
       // survives refresh — same convention as ObjectView.
       if (recordAction === 'drawer' && id != null) {
@@ -417,7 +421,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       }
       navOverlay.handleClick(record, event);
     },
-    [recordAction, recordUrl, navOverlay, setSearchParams],
+    [recordAction, recordUrl, routerRootHref, navOverlay, setSearchParams],
   );
   const closeRecordDrawer = React.useCallback(() => {
     setSearchParams((prev) => { const n = new URLSearchParams(prev); n.delete('recordId'); return n; });

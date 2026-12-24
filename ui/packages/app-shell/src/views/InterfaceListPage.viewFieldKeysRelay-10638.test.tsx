@@ -59,6 +59,7 @@ vi.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams(), vi.fn()],
   useNavigate: () => vi.fn(),
   useParams: () => ({}),
+  useHref: (to: string) => to,
 }));
 
 vi.mock('@object-ui/i18n', async (importOriginal) => {
