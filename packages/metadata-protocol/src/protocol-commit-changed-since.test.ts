@@ -48,6 +48,8 @@ describe('judgeChangedSince — what is no change since', () => {
         ['deleted by a revert and put back by reverting that revert', edited, live('two'),
             [row(1, 'one'), row(2, 'two'), row(3, null, { source: 'protocol.revertCommit' }), row(4, 'two', { source: 'protocol.revertCommit' })]],
         ['rewritten only by the platform\'s stored-form migration', edited, live('two migrated'), [row(1, 'one'), row(2, 'two'), row(3, 'two migrated', { source: 'migrate-stored' })]],
+        ['edited, put back to the commit\'s content, then migrated', edited, live('two migrated'),
+            [row(1, 'one'), row(2, 'two'), row(3, 'later'), row(4, 'two'), row(5, 'two migrated', { source: 'migrate-stored' })]],
         ['an item with no version to restore: the walk writes nothing for it', { ...edited, prevVersion: null }, live('other'), [row(2, 'two')]],
         ['a commit that left no row, and none stands', { ...edited, writtenVersion: null }, null, [row(1, 'one'), row(2, null)]],
     ])('%s', (_what, item, liveRow, history) => {
@@ -60,6 +62,15 @@ describe('judgeChangedSince — what is no change since', () => {
         const liveApp = { hash: hashSpec(body('two', { _unpublished: false }), 'app'), body: body('two', { _unpublished: false }) };
         expect(judge(item, liveApp, history)).toBeUndefined();
         expect(judge({ ...item, type: 'dashboard' }, liveApp, history)?.change).toBe('edited');
+        // The publish door's own second save, then the stored-form migration: still no person's change.
+        const marked = body('two', { _unpublished: false });
+        const migrated = body('two migrated', { _unpublished: false });
+        const since = [
+            ...history,
+            row(3, 'two', { checksum: hashSpec(marked, 'app'), metadata: JSON.stringify(marked) }),
+            row(4, 'two', { checksum: hashSpec(migrated, 'app'), metadata: JSON.stringify(migrated), source: 'migrate-stored' }),
+        ];
+        expect(judge(item, { hash: hashSpec(migrated, 'app'), body: migrated }, since)).toBeUndefined();
     });
 });
 
@@ -73,6 +84,7 @@ describe('judgeChangedSince — what is changed since, with who and when', () =>
         ['deleted and created again with the same content', edited, live('two'), [row(1, 'one'), row(2, 'two'), row(3, null), row(4, 'two')], 'recreated', 'u_v4'],
         ['a row standing where the commit left none', { ...edited, writtenVersion: null }, live('again'), [row(1, 'one'), row(2, null), row(3, 'again')], 'recreated', 'u_live'],
         ['a rewrite without the platform\'s mark and no history row', edited, live('raw'), [row(1, 'one'), row(2, 'two')], 'edited', 'u_live'],
+        ['a rewrite without the mark after a migration', edited, live('raw'), [row(1, 'one'), row(2, 'two'), row(3, 'two migrated', { source: 'migrate-stored' })], 'edited', 'u_live'],
         ['a commit that records no written version and no range', { ...edited, writtenVersion: undefined }, live('two'), [row(1, 'one'), row(2, 'two')], 'unknown', 'u_live'],
         ['a written version whose history row is gone', edited, live('two'), [row(1, 'one')], 'unknown', 'u_live'],
     ])('%s', (_what, item, liveRow, history, change, by) => {

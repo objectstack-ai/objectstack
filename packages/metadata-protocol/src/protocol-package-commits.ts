@@ -120,8 +120,13 @@ import {
     refuseRowCreatedSinceComparison,
     REVERT_COMMIT_SOURCE,
     type ChangedSinceItem,
-    type LaterEdits,
+    type RevertCommitChangedSince,
+    type RevertCommitChoice,
+    type RollbackReplacedLaterEdits,
 } from './protocol-commit-changed-since.js';
+// [ADR-0067 D3] The members `revertCommit` and `rollbackToPackageCommit` gained for items changed since a
+// commit: declared beside the rule, and named here for the facade's own signatures (`protocol.ts`).
+export type { RevertCommitChangedSince, RevertCommitChoice, RollbackReplacedLaterEdits } from './protocol-commit-changed-since.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1323,7 +1328,7 @@ export class ProtocolPackageCommitsFacet {
 
     /**
      * The body of `ObjectStackProtocolImplementation#revertCommit`; the
-     * method's docblock there is its contract, and two of its rules are
+     * method's docblock there is its contract, and three of its rules are
      * stated here, where they run:
      *
      * - **The walk order** ({@link revertWalkOrder}): the plan's items newest
@@ -1335,7 +1340,26 @@ export class ProtocolPackageCommitsFacet {
      *   item is taken back only once every `view` row the commit edited stands
      *   again. While one is in `failed[]`, the form goes into `failed[]` too,
      *   nothing written, and stays as published; the commit's other items,
-     *   of every other type, are still reverted.
+     *   of every other type, are still reverted. A `view` row the caller kept
+     *   (below) is such a row.
+     * - **The question** (ADR-0067 D3, amendment of 2026-12-24): the revert
+     *   compares every item with the version the commit wrote before it
+     *   writes anything (`protocol-commit-changed-since.ts` holds the rule).
+     *   When an item was edited, deleted or created again since, or the
+     *   commit does not say which version it wrote, and the request carries
+     *   no `laterEdits`, the revert is refused `409
+     *   COMMIT_REVERT_CONFIRMATION_REQUIRED` with nothing written:
+     *   `details.findings` names each such item (what, who, when),
+     *   `details.findingSet` is the token of that set and
+     *   `details.confirmWith` names the member that answers it. `laterEdits:
+     *   'keep'` leaves those items as they are and reverts the rest
+     *   (`kept[]`); `'replace'` reverts them too (`replaced[]`). A
+     *   `findingSet` that is not the set standing now is refused the same
+     *   way. When every item is kept, nothing is written, no revert commit is
+     *   recorded and `success` is true. Each write is pinned to the row
+     *   version that was compared: a save that lands in between is reported
+     *   in `failed[]` (`METADATA_CONFLICT`) and is not overwritten. The items
+     *   of one revert are still not one transaction.
      */
     static async revertCommit(host: Pick<ProtocolHost, 'authoringChannel' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
@@ -1346,21 +1370,15 @@ export class ProtocolPackageCommitsFacet {
              */
             packageId?: string;
             actor?: string;
-            /** [ADR-0067 D3] The caller's choice for the items changed since the commit; see the method's docblock. */
-            laterEdits?: LaterEdits;
-            /** [ADR-0067 D3] The `findingSet` of the refusal the caller answers: another set standing now asks again. */
-            findingSet?: string;
-        }): Promise<{
+        } & RevertCommitChoice): Promise<{
             success: boolean;
             revertedCount: number;
             failedCount: number;
             reverted: Array<{ type: string; name: string; action: 'removed' | 'restored' }>;
             failed: Array<{ type: string; name: string; error: string; code?: string }>;
-            kept?: ChangedSinceItem[];
-            replaced?: ChangedSinceItem[];
             revertCommitId?: string;
             advisories?: RuntimeAuthoringIssue[];
-        }> {
+        } & RevertCommitChangedSince> {
         // [ADR-0131 D6] FIRST: an organization-scoped revert is refused.
         host.refuseOrganizationScopedWrite(
             `Commit '${request.commitId}'`, request,
@@ -2213,7 +2231,19 @@ export class ProtocolPackageCommitsFacet {
         };
     }
 
-    /** The body of `ObjectStackProtocolImplementation#rollbackToPackageCommit`; the method's docblock there is its contract. */
+    /**
+     * The body of `ObjectStackProtocolImplementation#rollbackToPackageCommit`;
+     * the method's docblock there is its contract, and one of its rules is
+     * stated here, where it runs:
+     *
+     * - **Later edits** (ADR-0067 D3, amendment of 2026-12-24): a rollback
+     *   takes later edits back. Each step reverts with `laterEdits:
+     *   'replace'`, which this method states itself, so its callers send
+     *   nothing new. `replaced[]` names every item whose later edit a step
+     *   replaced, with the step's commit; omitted when none. An item saved
+     *   without a commit, and in no commit newer than the target, is not
+     *   reached.
+     */
     static async rollbackToPackageCommit(host: Pick<ProtocolHost, 'listCommits' | 'readRevertableCommit' | 'refuseOrganizationScopedWrite' | 'revertCommit'>, request: {
             commitId: string;
             /**
@@ -2227,9 +2257,8 @@ export class ProtocolPackageCommitsFacet {
             success: boolean;
             revertedCommits: string[];
             failed: Array<{ commitId: string; error: string }>;
-            replaced?: Array<ChangedSinceItem & { commitId: string }>;
             advisories?: RuntimeAuthoringIssue[];
-        }> {
+        } & RollbackReplacedLaterEdits> {
         // [ADR-0131 D6] FIRST: an organization-scoped rollback is refused.
         host.refuseOrganizationScopedWrite(
             `Commit '${request.commitId}'`, request,

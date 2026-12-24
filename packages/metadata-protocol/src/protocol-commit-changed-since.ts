@@ -25,7 +25,9 @@
  * - Nothing to lose is no question: the commit created the item and it is
  *   gone, or the item already has its content from before the commit.
  * - A rewrite that carries the platform's own mark ({@link PLATFORM_REWRITE_SOURCES})
- *   is no change since; beside a person's write, or without the mark, it is.
+ *   is no change since, when the item held the commit's content right before
+ *   it and the live row is what it wrote; beside a person's write that left
+ *   other content, or without the mark, it is.
  * - A history row of a type stored per name carries no package. There a delete
  *   counts only when the live row is also younger than the commit.
  *
@@ -80,6 +82,25 @@ export interface ChangedSinceFinding {
 /** An item named on `kept[]` or `replaced[]`. */
 export interface ChangedSinceItem { type: string; name: string; member?: string; change: ChangedSince }
 
+/** The members of a `revertCommit` request that answer for the items changed since the commit. */
+export interface RevertCommitChoice {
+    /** What to do with the items changed since the commit; without it a revert of a commit that holds one is refused and asks. */
+    laterEdits?: LaterEdits;
+    /** The `findingSet` of the refusal this call answers; another set standing now asks again. */
+    findingSet?: string;
+}
+
+/** What a `revertCommit` answer names of the items changed since the commit; each omitted when none. */
+export interface RevertCommitChangedSince {
+    /** The items changed since that `laterEdits: 'keep'` left as they are. */
+    kept?: ChangedSinceItem[];
+    /** The items changed since that `laterEdits: 'replace'` reverted with the rest. */
+    replaced?: ChangedSinceItem[];
+}
+
+/** What a `rollbackToPackageCommit` answer names: every item whose later edit a step replaced, with the step's commit; omitted when none. */
+export interface RollbackReplacedLaterEdits { replaced?: Array<ChangedSinceItem & { commitId: string }> }
+
 type HistoryRow = Record<string, unknown>;
 
 /** The live row of an item as the comparison read it. */
@@ -121,6 +142,28 @@ function sameContent(type: string, live: ComparedLiveRow, snapshot: HistoryRow):
     if (live.hash === snapshot.checksum) return true;
     if (singular(type) !== 'app') return false;
     return hashSpec(withoutPublishedMark(live.body), 'app') === hashSpec(withoutPublishedMark(storedBody(snapshot)), 'app');
+}
+
+/** Does history row `row` hold the content of history row `snapshot`? */
+function sameRowContent(type: string, row: HistoryRow, snapshot: HistoryRow): boolean {
+    if (typeof row.checksum !== 'string') return false;
+    if (row.checksum === snapshot.checksum) return true;
+    return singular(type) === 'app' && sameContent(type, { hash: row.checksum, body: storedBody(row) }, snapshot);
+}
+
+/**
+ * Whether everything that separates the live row from `snapshot`, the version
+ * the commit wrote, is the platform's own rewriting: the newest rows since
+ * carry the platform's mark, the live row is what the newest of them wrote,
+ * and the newest row before them (if any) still held the commit's content.
+ * `writes` is every row newer than the snapshot that is no delete, oldest
+ * first.
+ */
+function onlyRewrittenByPlatform(type: string, live: ComparedLiveRow, snapshot: HistoryRow, writes: readonly HistoryRow[]): boolean {
+    let before = writes.length;
+    while (before > 0 && PLATFORM_REWRITE_SOURCES.has(String(writes[before - 1]!.source))) before--;
+    if (before === writes.length || writes[writes.length - 1]!.checksum !== live.hash) return false;
+    return before === 0 || sameRowContent(type, writes[before - 1]!, snapshot);
 }
 
 /**
@@ -200,7 +243,8 @@ export function judgeChangedSince(input: {
     if (written === null) return live ? finding('recreated') : undefined;
 
     const newer = history.filter((row) => (versionOf(row) ?? 0) > written);
-    const byPeople = newer.filter((row) => row.operation_type !== 'delete' && !PLATFORM_REWRITE_SOURCES.has(String(row.source)));
+    const writes = newer.filter((row) => row.operation_type !== 'delete');
+    const byPeople = writes.filter((row) => !PLATFORM_REWRITE_SOURCES.has(String(row.source)));
     if (!live) return finding('deleted', newer.filter((row) => row.operation_type === 'delete').pop());
 
     const snapshot = snapshotAt(written);
@@ -210,8 +254,9 @@ export function judgeChangedSince(input: {
         && (historyRowAttribution(row) === commit.packageId || youngerThanCommit));
     if (deletedSince) return finding('recreated', byPeople[byPeople.length - 1]);
     if (sameContent(item.type, live, snapshot)) return undefined;
-    // Only the platform's own rewrites since: no change a person made.
-    if (newer.length > 0 && byPeople.length === 0) return undefined;
+    // Only the platform's own rewrites since the item last held the commit's
+    // content: no change a person made.
+    if (onlyRewrittenByPlatform(item.type, live, snapshot, writes)) return undefined;
     return finding('edited', [...byPeople].reverse().find((row) => row.checksum === live.hash) ?? byPeople[byPeople.length - 1]);
 }
 
