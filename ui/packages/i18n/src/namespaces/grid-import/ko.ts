@@ -64,6 +64,7 @@ const ko = {
       validateHint: "가져오기 전에 모든 행을 서버에서 검사합니다.",
       validatePassed: "{{ok}}행 모두 유효합니다.",
       validateFailed: "유효 {{ok}}행, 오류 {{errors}}행.",
+      validateAppMayFill: "다음 빈 필드는 저장할 때 앱이 채울 수 있습니다: {{fields}}. 계속 비어 있는 행은 가져오지 않습니다.",
       errorRowPrefix: "{{row}}행: ",
       referenceNotFound: "\"{{value}}\"과(와) 일치하는 레코드가 없습니다",
       referenceAmbiguous: "\"{{value}}\"이(가) 여러 레코드와 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",

@@ -51,6 +51,7 @@ const FULLY_LOADED = {
   offset: 0,
   compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
   totals: { groupings: [['region'], []] },
+  hideZeroRowsBy: ['region'],
   timezone: 'Asia/Shanghai',
 } as const;
 
@@ -81,7 +82,7 @@ const SHARED_WITH_ANALYTICS_QUERY = [
   'timezone',
 ] as const;
 
-const DATASET_ONLY = ['runtimeFilter', 'dateGranularity', 'compareTo', 'totals'] as const;
+const DATASET_ONLY = ['runtimeFilter', 'dateGranularity', 'compareTo', 'totals', 'hideZeroRowsBy'] as const;
 
 describe('§1 — a transcription of published text, not a new contract', () => {
   it('the seven shared members ARE `AnalyticsQuery`’s declarations, by identity', () => {
@@ -96,7 +97,7 @@ describe('§1 — a transcription of published text, not a new contract', () => 
     }
   });
 
-  it('the four dataset-only members are declared here and on no sibling', () => {
+  it('the dataset-only members are declared here and on no sibling', () => {
     const selection = DatasetSelectionSchema.shape as Record<string, unknown>;
     const query = Object.keys(AnalyticsQuerySchema.shape as Record<string, unknown>);
     for (const member of DATASET_ONLY) {
@@ -105,7 +106,7 @@ describe('§1 — a transcription of published text, not a new contract', () => 
     }
   });
 
-  it('eleven members, no more — the interface published exactly these', () => {
+  it('no other member — the shape is exactly these two lists', () => {
     expect(Object.keys(DatasetSelectionSchema.shape as Record<string, unknown>).sort()).toEqual(
       [...SHARED_WITH_ANALYTICS_QUERY, ...DATASET_ONLY].sort(),
     );
@@ -230,6 +231,18 @@ describe('§3 — `runtimeFilter` / `dateGranularity` / `totals`', () => {
     }
   });
 
+  it('`hideZeroRowsBy` names the dimensions of one drawn row; an empty list names none and is refused', () => {
+    expect(DatasetSelectionSchema.safeParse({ dimensions: ['region'], measures: ['revenue'], hideZeroRowsBy: ['region'] }).success)
+      .toBe(true);
+    for (const hideZeroRowsBy of [[], true, 'region']) {
+      const parsed = DatasetSelectionSchema.safeParse({ dimensions: ['region'], measures: ['revenue'], hideZeroRowsBy });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map((i) => i.path.join('.'))).toEqual(['hideZeroRowsBy']);
+    }
+    // The report's own spelling is answered with this one.
+    expect(refusalText({ dimensions: ['region'], measures: ['revenue'], hideZeroRows: true })).toContain('`hideZeroRowsBy: ');
+  });
+
   it('the two nested directives are closed too — an unknown key is named, not dropped', () => {
     expect(DatasetCompareToSchema.safeParse({ kind: 'previousPeriod', dimensoin: 'x' }).success).toBe(false);
     expect(DatasetTotalsSchema.safeParse({ groupings: [[]], grandTotal: true }).success).toBe(false);
@@ -265,7 +278,7 @@ describe('§4 — the selection is `.strict()`, like every other analytics door'
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('§5 — a valid selection still passes, and the parse adds nothing', () => {
-  it('the fully-loaded eleven-member selection parses', () => {
+  it('the fully-loaded selection parses', () => {
     const parsed = DatasetSelectionSchema.safeParse(FULLY_LOADED);
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
   });

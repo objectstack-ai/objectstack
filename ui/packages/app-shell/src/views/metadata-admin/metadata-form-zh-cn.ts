@@ -324,6 +324,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       order: { label: '排序', helpText: '排序依据，最重要的在前（某个分组或指标）。时间分组默认按时间先后排列。' },
       'order.by': { label: '排序依据' },
       'order.direction': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
+      hideZeroRows: { label: '不列全为 0 的行', helpText: '一行里所有数字都是 0 时不列出这一行，合计不变' },
       drilldown: { label: '下钻', helpText: '点击汇总后的行或单元格，打开其中的记录' },
       // ⟨36373⟩ blocks.*
       blocks: { label: '分块', helpText: '各有数据来源的子报表（仅联合报表）' },
@@ -337,6 +338,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'blocks.values': { label: '指标' },
       'blocks.runtimeFilter': { label: '运行时筛选', helpText: '在数据来源之上进一步缩小此分块显示的行。' },
       'blocks.order': { label: '排序' },
+      'blocks.hideZeroRows': { label: '不列全为 0 的行', helpText: '此分块的一行里所有数字都是 0 时不列出这一行，合计不变' },
       // ⟨36373⟩ follows the English (objectstack#36838); the platform's zh-CN row is
       // the ledger-pinned rendering of the older render-time / AND sentence.
       runtimeFilter: { label: '运行时筛选', helpText: '每次显示报表时都会应用的筛选，叠加在数据来源自身的条件之上' },
