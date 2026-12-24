@@ -285,6 +285,10 @@ Prefer: odata.maxpagesize=500
   translated, so the service never returns fewer rows than match. This is also why a
   service that compares text case-insensitively still answers correctly.
 - **`$orderby`** carries the sort, then the entity key, so pages partition the result.
+  A service can only sort an option field by its stored code, so the engine puts those
+  rows in [the order of the options](/docs/data-modeling/queries#sorting-by-an-option-field)
+  itself. It does so under `schemaMode: 'external'`. Without it, a sort by an option field
+  is `400 INVALID_SORT`.
 - **Paging** follows `@odata.nextLink` until the cap plus one row is read (`$top=1001`
   above, at the default cap). A link to another origin is refused, so the credential
   never goes to a host you did not configure.
