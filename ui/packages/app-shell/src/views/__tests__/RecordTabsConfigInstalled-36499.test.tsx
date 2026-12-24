@@ -210,7 +210,7 @@ describe('「Configure tabs」 on an installed object (objectstack#36499)', () =
     expect(tab('sys_activity').querySelector('[data-record-tabs-hide]')).toBeNull();
     expect(tab('contact.lead').querySelector('[data-record-tabs-source="base"]')).toHaveTextContent('Original package');
     expect(tab('campaign_member.lead').querySelector('[data-record-tabs-source="package"]')).toHaveTextContent('From Marketing');
-    expect(tab('survey.lead').querySelector('[data-record-tabs-source="environment"]')).toHaveTextContent('This environment');
+    expect(tab('survey.lead').querySelector('[data-record-tabs-source="environment"]')).toHaveTextContent('This system');
   });
 });
 

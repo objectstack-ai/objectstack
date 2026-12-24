@@ -68,6 +68,7 @@ import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
 import type { EXPLAIN_BATCH_MAX_RECORD_IDS, ExplainDecision, ExplainOperation, ExplainRequest } from '../security/explain.zod.js';
 import type { EffectiveObjectPermission, ObjectAccessScope, PermissionSet } from '../security/permission.zod.js';
+import type { RecordDepth } from './sharing-service.js';
 
 /**
  * The context shape these methods accept.
@@ -306,7 +307,12 @@ export interface PositionObjectAccessEntry {
    * own default record visibility decides.
    */
   readScope: ObjectAccessScope | null;
-  /** The same for writing (`org` on `modifyAllRecords`); `null` with no edit or delete. */
+  /**
+   * The same for writing (`org` on `modifyAllRecords`); `null` with no edit or
+   * delete. A write depth counts beside a write grant of its own post, of the
+   * `everyone` anchor or of the member baseline: the position's own sets are
+   * one post, the anchor's and the baseline's each another.
+   */
   writeScope: ObjectAccessScope | null;
   /**
    * The sets in {@link PositionObjectAccess.permissionSets} that, each on its
@@ -1667,7 +1673,10 @@ export interface ISecurityService {
    * [ADR-0111 D1 DEPTH] The caller's effective WRITE scope on `object` —
    * `own` / `own_and_reports` / `unit` / `unit_and_below` / `org` — resolved
    * from their permission sets exactly as the CRUD middleware's write path
-   * resolves it (`getEffectiveScope('write', …)`).
+   * resolves it: the scope of {@link resolveWriteDepth}, which reads the depth
+   * post by post and counts a post's write depth when the post's sets, together
+   * with the direct grants and the `everyone` baseline, grant a write on the
+   * object.
    *
    * The sharing layer's management gate (`ISharingService.canManageShares`)
    * uses this to let a HIERARCHY MANAGER manage shares on records within their
@@ -1686,6 +1695,24 @@ export interface ISecurityService {
   ): Promise<ObjectAccessScope>;
 
   /**
+   * [ADR-0111 D1 DEPTH, ADR-0057 D1] The whole write depth
+   * {@link resolveWriteScope} names the scope of: the same scope, plus the
+   * legs of a `unit` / `unit_and_below` depth ({@link RecordDepth.legs}), as
+   * the CRUD write path carries them. A caller that turns the depth into an
+   * owner set asks this one, so the set is the one the write path uses.
+   *
+   * **Fails CLOSED** to `{ scope: 'own' }` where `resolveWriteScope` answers
+   * `own`. A caller reads `org` here with the same care as there.
+   *
+   * **OPTIONAL**, for a security service that predates it: a caller asks
+   * `resolveWriteScope` where this is absent.
+   */
+  resolveWriteDepth?(
+    object: string,
+    context?: SecurityContext,
+  ): Promise<RecordDepth>;
+
+  /**
    * [ADR-0090 D10 — maintainer ruling 2026-09-08] Did the D10 intersection
    * NARROW what this delegated context can read on `object`, and if so, what
    * should the caller be told?
@@ -1701,8 +1728,8 @@ export interface ISecurityService {
    *
    * `narrowed: true` iff the delegated principal's OWN sets declare a record
    * DEPTH narrower than the delegator's for a read on `object` — the axis the
-   * ruling widened and the only axis this reports. It is resolved from the same
-   * evaluator calls the CRUD middleware stashes as `__readScope`, so it cannot
+   * ruling widened and the only axis this reports. It is resolved as the CRUD
+   * middleware resolves the depths it stashes for a read, so it cannot
    * claim a narrowing the query did not have, nor miss one it did.
    *
    * ⛔ What it deliberately does NOT report, because these are refusals rather

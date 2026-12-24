@@ -1897,7 +1897,7 @@ describe('SecurityPlugin', () => {
 
         expect(capture.buildReadFilter).toHaveBeenCalledWith(
           'task',
-          expect.objectContaining({ __readScope: 'unit', userId: 'u1' }),
+          expect.objectContaining({ __readScope: { scope: 'unit', legs: [{ scope: 'unit', units: null }] }, userId: 'u1' }),
         );
       });
 
@@ -2323,7 +2323,7 @@ describe('SecurityPlugin', () => {
         const sharing = { byIdWriteGateInstalled: true, admitsByIdWrite };
         const { plugin } = await bootRows({ inWriteScope: true, sharing });
         await expect(plugin.getRecordFieldAccess('task', 'r1', whenCtx)).resolves.toMatchObject({ writable: false });
-        expect(admitsByIdWrite).toHaveBeenCalledWith('task', 'r1', 'update', expect.objectContaining({ userId: 'u1', __writeScope: expect.any(String) }));
+        expect(admitsByIdWrite).toHaveBeenCalledWith('task', 'r1', 'update', expect.objectContaining({ userId: 'u1', __writeScope: { scope: 'own' } }));
         admitsByIdWrite.mockResolvedValue(true);
         await expect(plugin.getRecordFieldAccess('task', 'r1', whenCtx)).resolves.toMatchObject({ writable: true });
         // A sharing service whose middleware is not installed imposes nothing, as on the write.
@@ -4221,8 +4221,8 @@ describe('SecurityPlugin — ADR-0090 D10 agent intersection', () => {
     // The agent keeps its own (org-wide) depth so plugin-sharing scopes the
     // AGENT identity correctly; the delegator's narrower depth is stashed apart
     // so plugin-sharing can re-run the owner-match under the DELEGATOR identity.
-    expect(opCtx.context.__readScope).toBe('org');
-    expect(opCtx.context.__delegatorReadScope).toBe('own');
+    expect(opCtx.context.__readScope).toEqual({ scope: 'org' });
+    expect(opCtx.context.__delegatorReadScope).toEqual({ scope: 'own' });
     // [#33051] …on the OPERATION's own envelope: the caller's is never written,
     // so a concurrent sibling operation sharing it cannot overwrite the depth
     // between this stamp and plugin-sharing's read of it.
@@ -4264,8 +4264,8 @@ describe('SecurityPlugin — ADR-0090 D10 agent intersection', () => {
     // `crm_opportunity: 0`. Both legs now say 'org', so plugin-sharing's
     // `buildReadFilter` returns null on each and the agent reads exactly the
     // rows the human reads. THIS is pin 1: equal, not merely closer.
-    expect(opCtx.context.__readScope).toBe('org');
-    expect(opCtx.context.__delegatorReadScope).toBe('org');
+    expect(opCtx.context.__readScope).toEqual({ scope: 'org' });
+    expect(opCtx.context.__delegatorReadScope).toEqual({ scope: 'org' });
   });
 
   it('[#16549] NEGATIVE CONTROL: a delegator WITHOUT viewAllRecords is unchanged — the delegator leg still bounds the read', async () => {
@@ -4282,8 +4282,8 @@ describe('SecurityPlugin — ADR-0090 D10 agent intersection', () => {
     // depth is untouched and still AND-s in, so a user with no viewAllRecords
     // sees exactly what she saw before: own + shares. ⛔ The fix widens the
     // manager's view, not everyone's.
-    expect(opCtx.context.__readScope).toBe('org');
-    expect(opCtx.context.__delegatorReadScope).toBe('own');
+    expect(opCtx.context.__readScope).toEqual({ scope: 'org' });
+    expect(opCtx.context.__delegatorReadScope).toEqual({ scope: 'own' });
   });
 
   it('[#16549] NEGATIVE CONTROL: a ceiling that DOES declare a depth keeps its full subtractive force', async () => {
@@ -4297,8 +4297,8 @@ describe('SecurityPlugin — ADR-0090 D10 agent intersection', () => {
     const opCtx: any = { object: 'task', operation: 'find', ast: { where: undefined }, context: ctx };
     await h.run(opCtx);
     // Silence is "no opinion"; a DECLARATION is an opinion and still narrows.
-    expect(opCtx.context.__readScope).toBe('own');
-    expect(opCtx.context.__delegatorReadScope).toBe('org');
+    expect(opCtx.context.__readScope).toEqual({ scope: 'own' });
+    expect(opCtx.context.__delegatorReadScope).toEqual({ scope: 'org' });
   });
 
   it('[#16549] the write leg follows the same rule — a silent write ceiling takes the delegator\'s modifyAllRecords depth', async () => {
@@ -4318,8 +4318,8 @@ describe('SecurityPlugin — ADR-0090 D10 agent intersection', () => {
     const ctx: any = agentCtx();
     const opCtx: any = { object: 'task', operation: 'update', data: { id: 'r1', name: 'x' }, options: { where: { id: 'r1' } }, context: ctx };
     await h.run(opCtx);
-    expect(opCtx.context.__writeScope).toBe('org');
-    expect(opCtx.context.__delegatorWriteScope).toBe('org');
+    expect(opCtx.context.__writeScope).toEqual({ scope: 'org' });
+    expect(opCtx.context.__delegatorWriteScope).toEqual({ scope: 'org' });
   });
 
   it('[#16549] NEGATIVE CONTROL: the read-only ceiling still cannot WRITE, whatever the delegator holds', async () => {
