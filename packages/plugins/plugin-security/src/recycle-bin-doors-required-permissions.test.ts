@@ -1,17 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * The engine's recycle-bin doors on an object that declares
- * `requiredPermissions` (ADR-0066 D3/⑤), through a real `ObjectQL`, the real
- * `sys_recycle_bin` object and the real `SecurityPlugin`.
- *
- * The permission map `/auth/me/permissions` serves withholds what a capability
- * refuses the caller. The bin's doors do not decide on that answer: they judge
- * `manageRecycleBin` as a grant of its own (ADR-0148 D5), and the capability of
- * a `restore` or a `purge` is the middleware's to ask. So the served map moves
- * and no door does. Every answer in `DOORS` was read on the tree before the map
- * knew the capability, for the same callers.
- */
+// The recycle bin's doors answer as before while the served permission map
+// withholds what an object's `requiredPermissions` refuse the caller.
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
@@ -50,7 +40,7 @@ interface Doors { list: unknown; restore: unknown; purge: unknown }
 const SERVED: Doors = { list: true, restore: true, purge: true };
 const NO = 'PERMISSION_DENIED';
 
-/** Caller, then object: the listing, the restore and the purge of an entry someone else deleted. */
+/** The unchanged answers, by caller, then object. */
 const DOORS: Record<string, Record<string, Doors>> = {
   qa_modify_all: {
     qa_open: SERVED,
@@ -64,13 +54,13 @@ const DOORS: Record<string, Record<string, Doors>> = {
     qa_read_gated: SERVED,
     qa_list_gated: { list: true, restore: NO, purge: NO },
   },
-  // CONTROL: no bin grant, so every door refuses, gated object or not.
+  // CONTROL: a caller without the grant.
   qa_reader: Object.fromEntries(OBJECTS.map((o) => [o.name, { list: NO, restore: NO, purge: NO }])),
-  // CONTROL: the capability is held, so every door serves.
+  // CONTROL: a caller with the capability.
   qa_modify_all_capable: Object.fromEntries(OBJECTS.map((o) => [o.name, SERVED])),
 };
 
-describe('the recycle-bin doors on an object that requires a capability', () => {
+describe('the recycle bin\'s doors are unchanged', () => {
   let engine: ObjectQL;
   let security: { getEffectiveObjectPermissions(context: unknown): Promise<Record<string, any>> };
 
@@ -122,7 +112,7 @@ describe('the recycle-bin doors on an object that requires a capability', () => 
   };
 
   for (const [caller, objects] of Object.entries(DOORS)) {
-    it(`${caller}: the listing, the restore and the purge answer as before the map knew the capability`, async () => {
+    it(`${caller}: the doors answer as before`, async () => {
       const read: Record<string, Doors> = {};
       for (const object of Object.keys(objects)) {
         const entry = await entryOf(object);
@@ -135,7 +125,7 @@ describe('the recycle-bin doors on an object that requires a capability', () => 
     });
   }
 
-  it('the overview holds every object whose bin the caller is granted, gated or not', async () => {
+  it('the overview answers as before', async () => {
     for (const { name } of OBJECTS) await entryOf(name);
     const all = OBJECTS.map((o) => o.name).sort();
     for (const [caller, expected] of [
@@ -147,7 +137,7 @@ describe('the recycle-bin doors on an object that requires a capability', () => 
     }
   });
 
-  it('the served map: a refused delete leaves the bin grants and withholds purge; a refused read takes them', async () => {
+  it('the served map withholds what the capability refuses', async () => {
     for (const caller of ['qa_modify_all', 'qa_bin_manager']) {
       const map = await security.getEffectiveObjectPermissions((as(caller) as any).context);
       const grants = (object: string) =>

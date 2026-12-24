@@ -142,8 +142,8 @@ export interface RecycleBinRestoreHost {
   readonly approvalCancelledRestoreJudge: ApprovalCancelledRestoreJudge | undefined;
   /**
    * The registered effective object-permission resolver
-   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`), asked for the
-   * GRANTS alone; `undefined` when none is registered.
+   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`); `undefined` when
+   * none is registered.
    */
   readonly effectiveObjectPermissionsResolver: EffectiveObjectPermissionsResolver | undefined;
   getDriver(object: string): any;
@@ -431,9 +431,9 @@ function notOwnEntryRefusal(entryId: string, object: string, unanswered: boolean
  *     (`attributedUserId` is attribution only and authorizes nothing);
  *   - any other entry needs `manageRecycleBin` on the entry's object, folded
  *     by the spec's `objectPermissionGrants` over the caller's effective
- *     permission, as the registered resolver answers it (the grants
- *     alone, {@link callerRecycleBinManagement}). No resolver registered, a resolver that
- *     throws, or a map with no entry for the object: refused. Fail closed.
+ *     permission, as the registered resolver answers it. No resolver
+ *     registered, a resolver that throws, or a map with no entry for the
+ *     object: refused. Fail closed.
  */
 export async function assertCallerMayRestoreEntry(
   this: Pick<RecycleBinRestoreHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
@@ -451,12 +451,6 @@ export async function assertCallerMayRestoreEntry(
  * [#30237, ADR-0148 D5] Whether the caller's effective permissions grant
  * `manageRecycleBin` on `object`, folded by the spec's
  * `objectPermissionGrants` over the map the registered resolver answers.
- *
- * It asks for the GRANTS alone (`grantsOnly`). The map `/me/permissions` serves
- * also withholds what an object's own `requiredPermissions` (ADR-0066 D3)
- * refuse the caller; `manageRecycleBin` is judged here as a grant of its own,
- * and the capability of an operation is the middleware's to ask.
- *
  * `'unanswered'` when no resolver is registered or it throws, which every
  * caller refuses: fail closed. Asks nothing about the system; each caller
  * answers the system first.

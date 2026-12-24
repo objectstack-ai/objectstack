@@ -323,8 +323,8 @@ function overviewUnansweredRefusal(): Error {
  *
  * - The system manages every bin: every registered object the bin takes.
  * - Any other caller: each entry of its effective-permission map (one
- *   resolver call for the grants alone, the map the per-object listing
- *   folds) that names an object the bin takes and grants
+ *   resolver call, the map the per-object listing folds) that names an
+ *   object the bin takes and grants
  *   `manageRecycleBin` by the spec's fold (`read` bounds it, so an object the
  *   caller cannot read is never in the set). A key that is not an object name
  *   (a `'*'` wildcard) is not an object: the per-object listing reads the

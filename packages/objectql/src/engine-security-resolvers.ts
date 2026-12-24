@@ -54,12 +54,9 @@ import type {
 import type { ObjectQL } from './engine.js';
 
 /**
- * Answers a caller's effective object permissions, object name to entry. Asked
- * plainly it is the map `current_user.can()` reads, which withholds what an
- * object's own `requiredPermissions` (ADR-0066 D3) refuse the caller. With
- * `grantsOnly` it is what the caller's permission sets grant, before that
- * step: the recycle-bin doors decide on it (`recycle-bin/restore.ts`). A
- * resolver that ignores the option answers its one map to both.
+ * Answers a caller's effective object permissions, object name to entry.
+ * `grantsOnly` asks for what the caller's permission sets grant, before an
+ * object's own `requiredPermissions` are applied; a resolver may ignore it.
  */
 export type EffectiveObjectPermissionsResolver = (
   context: unknown,

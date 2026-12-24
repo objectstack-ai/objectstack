@@ -4211,10 +4211,8 @@ export class SecurityPlugin implements Plugin {
    * (`toEvalPermissions` copies it again on the way into a predicate), and no
    * entry aliases a permission set.
    *
-   * `grantsOnly` leaves the capability step out: what the sets grant, before an
-   * object's own `requiredPermissions` are asked. The engine's recycle-bin
-   * doors decide on that answer (`manageRecycleBin`, ADR-0148 D5); the service
-   * member and `can()` never ask for it.
+   * `grantsOnly` answers what the sets grant, before an object's own
+   * `requiredPermissions` are applied.
    */
   private async getEffectiveObjectPermissions(
     context?: any,
