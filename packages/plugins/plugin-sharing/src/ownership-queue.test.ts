@@ -495,9 +495,25 @@ describe('[ADR-0142 D2 as amended] OwnershipQueueService — onFailedRead \'refu
   });
 
   it('a caller that asks for it is refused when the activation ledger cannot be read, whatever onFailedRead says', async () => {
-    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    // A declared queue: whether it is itself switched on is the first thing the
+    // ledger is asked. An organization's own queue has no switch, so there the
+    // first question is the position among its members.
+    const declared = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    const authored = service(makeEngine({
+      tables: {
+        ...BASE_TABLES(),
+        sys_queue: [{ id: 'q_own', name: 'own_queue', label: 'Own', organization_id: 'org_a' }],
+        sys_queue_member: [{ id: 'qm_own', queue: 'own_queue', recipient_type: 'position', recipient_id: 'support_agent', organization_id: 'org_a' }],
+      },
+      failOn: [METADATA_ACTIVATION_TABLE],
+    }), { warn: vi.fn() });
     for (const options of [{ onFailedLedgerRead: 'refuse' }, { ...REFUSE, onFailedLedgerRead: 'refuse' }] as const) {
-      await expect(svc.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(/position 'support_agent' is switched on could not be read from sys_metadata_activation/);
+      const queueUnread = /queue 'support_tier1' is switched on could not be read from sys_metadata_activation/;
+      await expect(declared.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(queueUnread);
+      await expect(declared.isMember('nobody', 'support_tier1', 'org_a', options)).rejects.toThrow(queueUnread);
+      const positionUnread = /position 'support_agent' is switched on could not be read from sys_metadata_activation/;
+      await expect(authored.expandMembers('own_queue', 'org_a', options)).rejects.toThrow(positionUnread);
+      await expect(authored.isMember('nobody', 'own_queue', 'org_a', options)).rejects.toThrow(positionUnread);
     }
   });
 

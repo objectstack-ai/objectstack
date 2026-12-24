@@ -281,6 +281,7 @@ function RichTextEditorSurface({
               maxLength={maxLength}
               testId={textareaTestId}
               className={className}
+              cornerButton={Boolean(overlay)}
               onFocus={domProps?.onFocus as React.FocusEventHandler<HTMLElement> | undefined}
               onBlur={domProps?.onBlur as React.FocusEventHandler<HTMLElement> | undefined}
               editableAttributes={editableAttributesFor({ domProps, error, describedBy, editorAria, label })}
@@ -612,6 +613,7 @@ function RichTextFieldBody({
             onCommit={onChange}
             label={richField?.label}
             testIdPrefix="richtext"
+            inHeaderRow={formatted === 'markdown'}
             disabled={disabled}
             /*
               The validation channel the dialog rendering never had
