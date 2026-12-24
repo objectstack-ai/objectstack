@@ -20,8 +20,8 @@ export interface QuietRead {
   rows: readonly unknown[];
   /** The records that came, went or changed. */
   changed: string[];
-  /** A row that changed or left was kept as it was because a cell of it is being edited. */
-  kept: boolean;
+  /** The records that changed or left, kept as they were because a cell of theirs is being edited. */
+  kept: string[];
 }
 
 /**
@@ -40,7 +40,7 @@ export function settleQuietRead(
     if (id !== undefined) heldById.set(id, row);
   }
   const changed: string[] = [];
-  let kept = false;
+  const kept: string[] = [];
   const rows = answer.map((row) => {
     const id = idOf(row);
     if (id === undefined) return row;
@@ -48,7 +48,7 @@ export function settleQuietRead(
     heldById.delete(id);
     if (before !== undefined && sameRows([before], [row])) return before;
     if (before !== undefined && isEdited(id)) {
-      kept = true;
+      kept.push(id);
       return before;
     }
     changed.push(id);
@@ -58,7 +58,7 @@ export function settleQuietRead(
     const id = idOf(row);
     if (id === undefined || heldById.get(id) !== row) return;
     if (isEdited(id)) {
-      kept = true;
+      kept.push(id);
       rows.splice(at, 0, row);
     } else changed.push(id);
   });

@@ -11,10 +11,9 @@
  * over, and which rows count as being edited.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, renderHook } from '@testing-library/react';
-import React from 'react';
+import { cleanup, renderHook } from '@testing-library/react';
 import { announceActionWrite } from '@object-ui/core';
-import { OpenRowEdit, OpenRowEditsContext, createOpenRowEdits } from '../openRowEdits';
+import { createOpenRowEdits } from '../openRowEdits';
 import { useRereadAsked } from '../useRereadAsked';
 
 let visibility: DocumentVisibilityState;
@@ -63,28 +62,24 @@ describe('useRereadAsked', () => {
   });
 });
 
-describe('OpenRowEdit', () => {
-  it('counts its record as edited until the last editor on it closes', () => {
+describe('createOpenRowEdits', () => {
+  it('counts a record as edited until the last edit of it is over', () => {
     const edits = createOpenRowEdits();
-    const closed = vi.fn();
-    const stop = edits.onClose(closed);
-    const draw = (cells: string[]) => (
-      <OpenRowEditsContext.Provider value={edits}>
-        {cells.map((cell) => <OpenRowEdit key={cell} recordId="r1"><input aria-label={cell} /></OpenRowEdit>)}
-      </OpenRowEditsContext.Provider>
-    );
-    const { rerender } = render(draw(['a', 'b']));
+    const over = vi.fn();
+    const stop = edits.onClose(over);
+    const first = edits.open('r1');
+    const second = edits.open('r1');
     expect(edits.has('r1')).toBe(true);
     expect(edits.has('r2')).toBe(false);
-    rerender(draw(['a']));
+    expect(edits.has()).toBe(true);
+    first();
     expect(edits.has('r1')).toBe(true);
-    rerender(draw([]));
+    second();
     expect(edits.has('r1')).toBe(false);
-    expect(closed).toHaveBeenCalledTimes(2);
+    expect(edits.has()).toBe(false);
+    expect(over).toHaveBeenCalledTimes(2);
     stop();
-  });
-
-  it('draws its editor outside a list too', () => {
-    expect(render(<OpenRowEdit recordId="r1"><input aria-label="cell" /></OpenRowEdit>).getByLabelText('cell')).toBeTruthy();
+    edits.open('r1')();
+    expect(over).toHaveBeenCalledTimes(2);
   });
 });

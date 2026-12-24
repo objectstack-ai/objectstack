@@ -12,7 +12,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { ComponentRegistry, announceActionWrite } from '@object-ui/core';
-import { OpenRowEdit, SchemaRendererProvider, subscribeDataChanges } from '@object-ui/react';
+import { OpenRowEditsContext, SchemaRendererProvider, subscribeDataChanges } from '@object-ui/react';
 import { ListView } from '../ListView';
 
 const OBJECT = 'crm_lead';
@@ -30,7 +30,9 @@ function GridStub(props: any) {
     setEdited = set;
     grid = props;
   });
-  return <div data-testid="object-grid-stub">{edited && <OpenRowEdit recordId={edited}><input /></OpenRowEdit>}</div>;
+  const rowEdits = React.useContext(OpenRowEditsContext);
+  React.useEffect(() => (edited ? rowEdits?.open(edited) : undefined), [edited, rowEdits]);
+  return <div data-testid="object-grid-stub" />;
 }
 let previous: unknown;
 beforeAll(() => {

@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, OpenRowEdit } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -1637,7 +1637,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     translateOptions,
     optionLabel: (field, code, fallback) => (objectName ? resolveFieldOptionLabel(objectName, field, code, fallback) : fallback),
     emptyText: t('grid.empty'),
-    save: async (row, changes) => {
+    save: async (row, changes, startedOn) => {
       const rows = loadedRowsRef.current.data;
       const id = resolveRecordId(row);
       const index = rows.findIndex((r: any) => r === row || (id != null && String(resolveRecordId(r)) === String(id)));
@@ -1645,7 +1645,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // no index to hand a host's `onRowSave`; the dialog says the save failed
       // rather than guessing one.
       if (index < 0) throw new Error(t('table.saveFailed'));
-      await (onRowSave ?? defaultRowSave)(index, changes, row);
+      await (onRowSave ?? defaultRowSave)(index, changes, row, ...(startedOn === row ? [] : [startedOn]));
     },
     // The row is the view's projection; the prompt reads the keys it lacks.
     read: dataSource && objectName && typeof dataSource.findOne === 'function'
@@ -1734,9 +1734,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // before anything is written (`./objectGridStateConfirm`). A move that
         // needs fields filled asks for them first; that dialog is the
         // confirmation, so a state-machine move does not ask twice.
-        confirmCommit: (row, columnKey, value) => {
+        confirmCommit: (row, columnKey, value, startedOn) => {
           const { requiredPrompt: prompt, askStateMove: askMove } = latestCellHooks.current;
-          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value));
+          return prompt.ask(row, columnKey, value, () => askMove(row, columnKey, value), startedOn);
         },
         // objectstack#36015 — a lookup cell's chip opens its record in place.
         ...(opensReferencedRecords
@@ -4151,7 +4151,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           return (
             // objectstack#35688 — the editor draws on a layer over the cell; this
             // sets how wide the layer starts for the field's type.
-            <OpenRowEdit recordId={resolveRecordId(ctx.row)}>
             <div className={cellEditorWidthClass(fieldDef.type)}>
             <FieldEditWidget
               field={field}
@@ -4197,7 +4196,6 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               onCommit={() => ctx.commit()}
             />
             </div>
-            </OpenRowEdit>
           );
         }
       : undefined,

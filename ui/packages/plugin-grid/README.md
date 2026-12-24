@@ -1210,6 +1210,9 @@ or drop it and let the grid write through its data source.
   when no column shows it. A row someone else saved after it was read answers
   `409`, which opens the record page's conflict dialog (Reload latest, Overwrite
   anyway, Cancel).
+- **An `onRowSave` of your own guards its write itself**: send the version of
+  `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
+  edit began on, handed over only when the grid has read a newer one since.
 - **Each edit stays on its record**: edits are kept by the record's `id`, not by row
   position, so a re-read in a new order draws and saves every edit on the record it
   was typed on.

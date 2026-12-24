@@ -736,6 +736,9 @@ through its data source.
   when no column shows it. A row someone else saved after it was read answers
   `409`, which opens the record page's conflict dialog (Reload latest, Overwrite
   anyway, Cancel).
+- **An `onRowSave` of your own guards its write itself**: send the version of
+  `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
+  edit began on, handed over only when the grid has read a newer one since.
 
 ## TypeScript Support
 

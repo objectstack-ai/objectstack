@@ -4266,19 +4266,23 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     setQuietNonce((n) => n + 1);
   };
   const rowEdits = React.useMemo(createOpenRowEdits, []);
-  const rowKeptRef = React.useRef(false);
+  // What waits for an edit to be over, its save included: the rows a quiet read
+  // kept as they were, or a surface that takes its rows whole and so is told
+  // only once no cell of it is being edited.
+  const keptRowsRef = React.useRef<readonly string[]>([]);
+  const surfaceWaitsRef = React.useRef(false);
   const reread = () => {
     if (surfaceDrawsFetchedRows) rereadQuietly();
-    // A surface that reads for itself takes its rows whole, so it is told once
-    // no cell of it is being edited.
-    else if (rowEdits.has()) rowKeptRef.current = true;
+    else if (rowEdits.has()) surfaceWaitsRef.current = true;
     else notifyDataChanged({ objectName: schema.objectName! });
   };
   const rereadRef = React.useRef(reread);
   React.useEffect(() => { rereadRef.current = reread; });
   React.useEffect(() => rowEdits.onClose(() => {
-    if (!rowKeptRef.current) return;
-    rowKeptRef.current = false;
+    const due = keptRowsRef.current.some((id) => !rowEdits.has(id)) || (surfaceWaitsRef.current && !rowEdits.has());
+    if (!due) return;
+    keptRowsRef.current = [];
+    surfaceWaitsRef.current = false;
     rereadRef.current();
   }), [rowEdits]);
   useRereadAsked(reread, listFetchesForItself && !!schema.objectName);
@@ -5169,7 +5173,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         const quietly = quiet ? settleQuietRead(data, items, rowEdits.has) : undefined;
         if (appendWindow) setData((held) => [...held, ...items]);
         else if (quietly) {
-          rowKeptRef.current = quietly.kept;
+          keptRowsRef.current = quietly.kept;
           setData(quietly.rows as any[]);
         }
         else if (!shown || !sameRows(shown, items)) setData(items);

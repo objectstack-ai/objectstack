@@ -6,19 +6,20 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext } from 'react';
 
 /**
- * The records with a cell editor open on their row (objectstack#44385). A list
- * that reads its rows again on its own leaves such a row as it is until the
- * editor closes, so the edit is saved against the version it was started on.
+ * The records with a cell edit under way (objectstack#44385): from the editor's
+ * opening until the save has settled, a question or a conflict dialog on the
+ * way included. A list that reads its rows again on its own leaves such a row
+ * as it is until then.
  */
 export interface OpenRowEdits {
-  /** Say that an editor is open on a record; call the result when it closes. */
+  /** Say that an edit of a record is under way; call the result when it is over. */
   open(recordId: string): () => void;
-  /** Is an editor open on the record, or with no record named, on any? */
+  /** Is an edit of the record under way, or with no record named, of any? */
   has(recordId?: string): boolean;
-  /** Hear of every editor that closed. Answers the unsubscribe. */
+  /** Hear of every edit that is over. Answers the unsubscribe. */
   onClose(hear: () => void): () => void;
 }
 
@@ -46,13 +47,5 @@ export function createOpenRowEdits(): OpenRowEdits {
   };
 }
 
-/** The registry of the list a grid draws into. Null outside such a list. */
+/** The registry of the list a table draws into. Null outside such a list. */
 export const OpenRowEditsContext = createContext<OpenRowEdits | null>(null);
-
-/** Wraps a cell editor: its record counts as being edited while this is mounted. */
-export function OpenRowEdit({ recordId, children }: { recordId?: string | number | null; children: ReactNode }): ReactNode {
-  const edits = useContext(OpenRowEditsContext);
-  const id = recordId === undefined || recordId === null ? undefined : String(recordId);
-  useEffect(() => (edits && id !== undefined ? edits.open(id) : undefined), [edits, id]);
-  return children;
-}

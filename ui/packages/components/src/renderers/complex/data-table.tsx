@@ -7,7 +7,7 @@
  */
 
 // Enterprise-level DataTable Component (Airtable-like)
-import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { isPlaceholderEmail } from '../../lib/placeholder-email';
 import { resolveIcon } from '../action/resolve-icon';
@@ -26,7 +26,7 @@ import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize }
 import { ComponentRegistry, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
-import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRenderer, toRenderableSchema, useCapabilityGate, useRowPredicate, usePredicateScope, extractFieldErrors, notExecutedSaveMessage, unmarkedRefusalLines, OpenRowEditsContext } from '@object-ui/react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { 
   Table, 
@@ -2223,6 +2223,37 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const saveAgainRef = useRef<Set<PendingRowKey>>(new Set());
   const autosaveDueRef = useRef<Set<PendingRowKey>>(new Set());
   const [autosaveTick, setAutosaveTick] = useState(0);
+  // objectstack#44385 — the list around the table hears which records have an
+  // edit under way: from the editor's opening until its save has settled, the
+  // host's question and its conflict dialog included.
+  const rowEdits = useContext(OpenRowEditsContext);
+  const editHoldsRef = useRef<Set<() => void>>(new Set());
+  const saveHoldsRef = useRef<Map<PendingRowKey, () => void>>(new Map());
+  /** Count a record as being edited; call the answer when that is over. */
+  const holdRowEdit = (rowKey: PendingRowKey): (() => void) => {
+    if (!rowEdits || rowKey === null || typeof rowKey === 'object') return () => {};
+    const close = rowEdits.open(String(rowKey));
+    const release = () => {
+      if (editHoldsRef.current.delete(release)) close();
+    };
+    editHoldsRef.current.add(release);
+    return release;
+  };
+  const endSaveHold = (rowKey: PendingRowKey) => {
+    const release = saveHoldsRef.current.get(rowKey);
+    saveHoldsRef.current.delete(rowKey);
+    release?.();
+  };
+  useEffect(() => {
+    const holds = editHoldsRef.current;
+    return () => { for (const release of Array.from(holds)) release(); };
+  }, []);
+  const editingRowKey = editingCell?.rowKey;
+  useEffect(
+    () => (editingRowKey === undefined ? undefined : holdRowEdit(editingRowKey)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the hold follows the record being edited alone
+    [editingRowKey, rowEdits],
+  );
   const savedTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   // A commit the host confirmed is written by the newest `commitCellValue`,
   // and its answer re-renders so focus goes back to the selected cell.
@@ -3033,7 +3064,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     // objectstack#35685 — a value the host asks to confirm first: the editor
     // closes with nothing of this session staged, and the value is written
     // only once the host says yes (a no leaves the cell as it was).
-    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage);
+    const asked = commitConfirmationOf(rowKey, row, columnKey, valueToStage, editingCell.row);
     if (asked) {
       revertEditSession(editingCell, editRevertRef.current);
       editRevertRef.current = null;
@@ -3133,12 +3164,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     row: any,
     columnKey: string,
     value: unknown,
+    startedOn: any,
   ): Promise<boolean> | null => {
     if (!autosaves || typeof cellSelection?.confirmCommit !== 'function') return null;
     const staged = pendingChanges.get(rowKey)?.changes;
     const shown = staged && columnKey in staged ? staged[columnKey] : row?.[columnKey];
     if (isUnchangedCellValue(value, shown)) return null;
-    return cellSelection.confirmCommit(row, columnKey, value) ?? null;
+    return cellSelection.confirmCommit(row, columnKey, value, startedOn) ?? null;
   };
 
   /**
@@ -3146,15 +3178,18 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * to the selected cell either way (the host's dialog had it meanwhile).
    */
   const settleCommitConfirmation = (asked: Promise<boolean>, row: any, columnKey: string, value: unknown, startedOn: any) => {
+    const release = holdRowEdit(pendingRowKeyOf(row));
     void asked.then(
       (confirmed) => {
         if (confirmed) commitCellValueRef.current(row, columnKey, value, startedOn);
         focusSelectionRef.current = true;
         bumpConfirmSettled();
+        release();
       },
       () => {
         focusSelectionRef.current = true;
         bumpConfirmSettled();
+        release();
       },
     );
   };
@@ -3264,6 +3299,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   const requestAutosave = (rowKey: PendingRowKey) => {
     if (!autosaves) return;
     autosaveDueRef.current.add(rowKey);
+    if (!saveHoldsRef.current.has(rowKey)) saveHoldsRef.current.set(rowKey, holdRowEdit(rowKey));
     setAutosaveTick((tick) => tick + 1);
   };
 
@@ -3274,7 +3310,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
    * sends what is left.
    */
   const autosaveRow = async (rowKey: PendingRowKey, pending: PendingRow | undefined) => {
-    if (!pending || Object.keys(pending.changes).length === 0 || !schema.onRowSave) return;
+    if (!pending || Object.keys(pending.changes).length === 0 || !schema.onRowSave) {
+      if (!runningSavesRef.current.has(rowKey)) endSaveHold(rowKey);
+      return;
+    }
     if (runningSavesRef.current.has(rowKey)) {
       saveAgainRef.current.add(rowKey);
       return;
@@ -3348,6 +3387,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     } finally {
       runningSavesRef.current.delete(rowKey);
       if (saveAgainRef.current.delete(rowKey)) requestAutosave(rowKey);
+      else if (!autosaveDueRef.current.has(rowKey)) endSaveHold(rowKey);
     }
   };
 
@@ -3781,7 +3821,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     const rowKey = pendingRowKeyOf(row);
     const held = heldRowOf(rowKey) ?? row;
     // objectstack#35685 — a toggle or a paste is asked about as an editor's commit is.
-    const asked = confirmedOn !== undefined ? null : commitConfirmationOf(rowKey, held, columnKey, value);
+    const asked = confirmedOn !== undefined ? null : commitConfirmationOf(rowKey, held, columnKey, value, held);
     if (asked) {
       settleCommitConfirmation(asked, held, columnKey, value, held);
       return;
