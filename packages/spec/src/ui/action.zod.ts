@@ -659,7 +659,7 @@ export const ActionParamSchema = lazySchema(() => strictObject(
    * hiding that param would withdraw the read it asks about. The server never
    * evaluates this predicate, so a param the answer may hide is not `required`.
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param the answer may hide optional.').meta({ title: 'Visible When' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Param visibility predicate (CEL); omits the param when false. On an action that declares a `preflight`, it also reads `preflight`: the answer the read selected, null until it arrives and when the read fails (`has(preflight.x)` is false then). Not bound for a param that a `${param.NAME}` hole of the read names. The server checks `required` and never evaluates this predicate, so leave a param this predicate may hide optional.').meta({ title: 'Visible When' }),
   /**
    * Declarative capability gate (#2874): name a public auth feature flag
    * (see `PUBLIC_AUTH_FEATURES` in `@objectstack/spec/kernel`) and the schema
@@ -2453,11 +2453,10 @@ const actionObject = () => strictObject({
    * one is gone entirely.
    *
    * ⚠️ UX, not authorization, like `visible`: no server door reads this key, so
-   * an API or agent call runs the action whatever it says. A rule that must hold
-   * there goes in a validation, a hook, `requiredPermissions` or the action's
-   * own body.
+   * it stops no call from the API or an agent. A rule that must hold there goes
+   * in a validation, a hook, `requiredPermissions` or the action itself.
    */
-  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. While it evaluates TRUE the console shows the action greyed and does not run it. The server does not read it: a call from the API or an agent is refused only by the validations, hooks, `requiredPermissions` or the action itself. Omit = never disabled.'),
+  disabled: ActionConditionInputSchema.optional().describe('Disabled predicate — `true`/`false` literal, CEL string, or `{dialect, source}` envelope. While it evaluates TRUE the console shows the action greyed and does not run it. The server does not read it, so it stops no call from the API or an agent: put a rule that must hold there in a validation, a hook, `requiredPermissions` or the action itself. Omit = never disabled.'),
   /**
    * Why the action is greyed — the reason `disabled` gives the user. Display
    * only; the contract is on {@link actionDisabledReason}.
