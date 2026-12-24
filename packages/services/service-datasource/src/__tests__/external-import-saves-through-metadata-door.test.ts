@@ -45,6 +45,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import type { IntrospectedSchema, IExternalDatasourceService } from '@objectstack/spec/contracts';
 import { ExternalDatasourceServicePlugin } from '../plugin.js';
+// Pays the driver's first load at collection, never inside a clocked case.
+import '@objectstack/driver-sql';
 
 const remoteSchema = (): IntrospectedSchema =>
   ({
