@@ -283,6 +283,7 @@ describe('objectui#11318 — the guide teaches the doors that work', () => {
   it('the retirement is EXPLAINED where it was taught, not silently dropped', () => {
     expect(guide).toContain('`maxWidth` on a `page` node is refused by name');
     expect(guide).toContain('`padding` on a `page` node is refused by name');
-    expect(guide).toContain('objectui#11318');
+    // The two sentences are the explanation. The guide is a public page, so it
+    // is not asked to carry the issue number as well.
   });
 });

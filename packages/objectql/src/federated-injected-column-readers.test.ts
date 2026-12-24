@@ -146,11 +146,16 @@ const SEAM_CALLS = new Set([
   'referenceCarrierOf',
   'referenceTargetOf',
   'resolveTenantFieldName',
+  'summaryRelationOf',
 ]);
 
 const VOCABULARY = 'names the column in a name vocabulary; it reads no row';
 const SYNC_ROUTE = 'routes a federated object to the DDL-free binding; it reads no row';
 const PLATFORM_ROW = 'stamps a row of a platform table the engine itself writes';
+const UNNAMED_ROLL_UP =
+  "infers the foreign key of a roll-up an author declared with no relationshipField, from the child's links to the " +
+  'parent. It answers an injected anchor only for a roll-up on sys_organization, sys_business_unit or sys_user over ' +
+  'a child with no link of its own to it, which the publish check warns about';
 const VALIDATION_RULE = "a validation rule's own relation path, which the author wrote";
 const VALIDATION_FORMULA = "a validation rule's or a formula field's own relation path, which the author wrote";
 
@@ -430,12 +435,13 @@ const READERS: Record<string, Row> = {
   // [#44353] The stamps a recompute writes, held against what a grant depends on.
   'summary-batch-current-reads.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'summary-batch-current-reads.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
-  'engine-summaries-and-expansion.ts#buildSummaryIndex :: referenceCarrierOf()': {
+  'engine-summaries-and-expansion.ts#buildSummaryIndex :: summaryRelationOf()': {
     disposition: 'author-declared',
-    why:
-      "infers the foreign key of a roll-up an author declared, from the child's first relation to the " +
-      'parent. Injected anchors point only at sys_organization, sys_business_unit and sys_user, so it can ' +
-      'meet one only for a roll-up declared on one of those over a federated child with no relationshipField',
+    why: UNNAMED_ROLL_UP,
+  },
+  'record-currency-aggregate-door.ts#rollupRelationOf :: summaryRelationOf()': {
+    disposition: 'author-declared',
+    why: UNNAMED_ROLL_UP,
   },
   'lifecycle/lifecycle-service.ts#reapObject :: created_at': {
     disposition: 'policy-subject',
@@ -721,6 +727,20 @@ const READERS: Record<string, Row> = {
     disposition: 'definition',
     why: '[#42787] the write-side question: the general predicate, or a columnMap entry that names the remote column',
   },
+
+  // [#44613] The upgrade plan resolves the references of a seed's match key.
+  'package-upgrade-seed-keys.ts#readSeedKeyReferences :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "answers the target of a relation the seed dataset's own externalId names, from the field declaration; it reads no row",
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the plan never reads an injected organization column a federated target does not provision',
+  },
+  'package-upgrade-seed-keys.ts#readTargets :: resolveTenantFieldName()': {
+    disposition: 'skips',
+    why: 'the organization column of a target row is read only where the platform provisions it',
+  },
 };
 
 // ── The scan ─────────────────────────────────────────────────────────────
@@ -923,7 +943,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
@@ -935,6 +955,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
       'engine-cascade-planning.ts#planCascadeAtomicity',
       'home-amount-recompute.ts#recomputeHomeAmounts',
       'lifecycle/lifecycle-service.ts#tenantWindowsFor',
+      'package-upgrade-seed-keys.ts#readTargets',
       'record-currency-backfill.ts#resolveScope',
       'stored-expression-backfill.ts#backfillStoredExpressions',
       'unit-code-backfill.ts#resolveScope',

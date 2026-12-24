@@ -651,6 +651,10 @@ describe('GridField / LineItemsField — editable line items', () => {
     expect(sumColumn([{ amount: 1 }, { amount: 2 }, { amount: null }], 'amount')).toBe(3);
   });
 
+  it('sumColumn adds exactly, as the save does (objectstack#45063)', () => {
+    expect(sumColumn([{ amount: 71.05 }, { amount: 720 }, { amount: 1451851.84 }], 'amount')).toBe(1452642.89);
+  });
+
   it('sumColumn skips a line still marked untouched, as the save does (objectstack#41424)', () => {
     const rows = [
       { amount: 10, [UNTOUCHED_NEW_ROW]: true },

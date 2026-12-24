@@ -1,0 +1,365 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The sync wizard (objectstack#32064, ADR-0153 D11): pick a table of a
+ * connected database, check the fields it proposes, say how the sync runs.
+ * Creating writes four items (`syncItems`), publishes them and starts the first
+ * copy (`createSync`, `startSync`).
+ */
+
+import * as React from 'react';
+import { ArrowLeft, Check, Database, Loader2, Search, Table2, TriangleAlert } from 'lucide-react';
+import {
+  Button,
+  Checkbox,
+  DIALOG_VIEWPORT_GUTTER,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Label,
+  cn,
+} from '@object-ui/components';
+import { usePermissions } from '@object-ui/permissions';
+import type { ObjectDraft, RemoteTable } from '@objectstack/spec/contracts';
+import { resolveDriverId } from '@objectstack/spec/data';
+import { toast } from 'sonner';
+
+import { StudioPicker } from '../studio-design/StudioPicker.js';
+import { plainRefusal } from '../studio-design/metadataError.js';
+import { prefixObjectName } from '../studio-design/packages-io.js';
+import { useMetadataClient } from '../metadata-admin/useMetadata.js';
+import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
+import { postureHasOrgWall, useTenancyPosture } from '../../hooks/useTenancyPosture.js';
+import { createSync, type CreateSyncRefusal } from './createSync.js';
+import { readSchedule, startSync, SYNC_START_CAPABILITY, useSyncApi, type ScheduleState } from './syncDoors.js';
+import {
+  canBeChange,
+  canBeKey,
+  canBeSteady,
+  canSync,
+  draftColumns,
+  proposeSource,
+  stepOfRefusal,
+  syncItems,
+  syncNames,
+  watermarkColumnOf,
+  type Cadence,
+  type RemoteBinding,
+  type SourceProposal,
+} from './syncWizardModel.js';
+
+interface DatasourceRow { name: string; label?: string; schemaMode?: string; driver?: string }
+interface ObjectDraftAnswer extends Pick<ObjectDraft, 'primaryKey' | 'digits' | 'lowest'> {
+  definition: { label?: string; fields: Parameters<typeof draftColumns>[0]; external: RemoteBinding };
+}
+/** A table as it is listed and told from one of the same name in another schema. */
+const tableId = (r: RemoteTable) => (r.schema ? `${r.schema}.${r.name}` : r.name);
+
+/** The part of an object's name after the package's prefix. */
+const IDENTIFIER = /^[a-z][a-z0-9_]*$/;
+const PICKER = 'h-10 w-full rounded-md px-3 text-sm sm:h-9';
+/** The change picker's own entry: no column says when a record changed. */
+const READ_ALL = ' full';
+const CADENCES = { quarter: 'engine.studio.sync.quarter', hour: 'engine.studio.sync.hour', day: 'engine.studio.sync.day' } as const;
+
+export interface SyncWizardProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Back to the choice of how to create. */
+  onBack: () => void;
+  onConnect: () => void;
+  /** The package it is created in; while it holds unpublished changes, nothing is created. */
+  packageId: string;
+  /** Where the items are written, asked for when they are: the pair of a read-only base, else the package. */
+  target: () => Promise<{ packageId: string; namespace: string | null }>;
+  /** The namespace that names are shown with until then. */
+  namespace: string | null;
+  locale: SupportedLocale;
+  onCreated: (created: { name: string; packageId: string; label: string }) => void;
+}
+
+export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, target, namespace, locale, onCreated }: SyncWizardProps) {
+  const client = useMetadataClient();
+  const api = useSyncApi();
+  // Unread, it lets nothing through either: what the wizard writes cannot run behind an organization wall.
+  const posture = useTenancyPosture();
+  const walled = postureHasOrgWall(posture);
+  const supported = posture !== undefined && !walled;
+  const mayStart = usePermissions().hasCapabilities([SYNC_START_CAPABILITY]);
+  const [schedule, setSchedule] = React.useState<ScheduleState>({});
+  const canStart = mayStart && !schedule.hostOff;
+
+  const [step, setStep] = React.useState<0 | 1 | 2>(0);
+  const [sources, setSources] = React.useState<DatasourceRow[] | null>(null);
+  const [datasource, setDatasource] = React.useState('');
+  const [tables, setTables] = React.useState<RemoteTable[] | null>(null);
+  const [query, setQuery] = React.useState('');
+  const [table, setTable] = React.useState('');
+  const [external, setExternal] = React.useState<RemoteBinding | null>(null);
+  const [proposal, setProposal] = React.useState<SourceProposal | null>(null);
+  const [label, setLabel] = React.useState('');
+  const [name, setName] = React.useState('');
+  const [otherDrafts, setOtherDrafts] = React.useState(0);
+  const [cadence, setCadence] = React.useState<Cadence>('hour');
+  const [deleted, setDeleted] = React.useState<'keep' | 'mark'>('keep');
+  const [sharing, setSharing] = React.useState('public_read');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<{ step: 0 | 1 | 2; text: string } | null>(null);
+
+  const fail = (at: 0 | 1 | 2) => (e: unknown) => setError({ step: at, text: plainRefusal(e).message });
+
+  React.useEffect(() => {
+    if (!open) return;
+    api<{ datasources: DatasourceRow[] }>('/datasources').then((d) => {
+      // Databases only: a driver the platform ships no contract for is a plugin's, as an OData source is, whatever its name.
+      const rows = d.datasources.filter((r) => r.name !== 'default' && r.schemaMode && r.schemaMode !== 'managed' && resolveDriverId(r.driver));
+      setSources(rows);
+      if (rows.length === 1) setDatasource(rows[0].name);
+    }, fail(0));
+    void readSchedule(api).then(setSchedule);
+    client.listDrafts({ packageId }).then((rows) => setOtherDrafts(rows.length), () => undefined);
+  }, [open, api, client, packageId]);
+
+  /** The table whose draft was asked for last: an earlier one's answer is dropped. */
+  const asked = React.useRef('');
+  React.useEffect(() => {
+    if (!datasource) return;
+    let stale = false;
+    asked.current = '';
+    setTables(null); setTable(''); setProposal(null); setError(null);
+    api<{ tables: RemoteTable[] }>(`/datasources/${encodeURIComponent(datasource)}/remote-tables`)
+      .then((d) => { if (!stale) setTables(d.tables); }, (e) => { if (!stale) fail(0)(e); });
+    return () => { stale = true; };
+  }, [datasource, api]);
+
+  const pickTable = async (row: RemoteTable) => {
+    const next = tableId(row);
+    asked.current = next;
+    setTable(next); setProposal(null); setError(null);
+    try {
+      const { draft } = await api<{ draft: ObjectDraftAnswer }>(`/datasources/${encodeURIComponent(datasource)}/object-draft`, { method: 'POST', body: { table: row.name, ...(row.schema ? { remoteSchema: row.schema } : {}) } });
+      if (asked.current !== next) return;
+      setExternal(draft.definition.external);
+      setProposal(proposeSource(draftColumns(draft.definition.fields, draft.definition.external.columnMap, draft), draft.primaryKey ?? []));
+      setLabel(draft.definition.label ?? row.name);
+      setName(row.name.replace(/[^a-z0-9_]/gi, '_').toLowerCase().replace(/^[^a-z]+/, ''));
+    } catch (e) { if (asked.current === next) fail(0)(e); }
+  };
+
+  const labelOf = (column: string | null) => proposal?.fields.find((f) => f.column === column)?.label ?? '';
+  const sourceLabel = sources?.find((r) => r.name === datasource)?.label ?? datasource;
+  const shown = (tables ?? []).filter((r) => tableId(r).toLowerCase().includes(query.trim().toLowerCase()));
+  const watermark = proposal && watermarkColumnOf(proposal);
+  const possible = !!proposal && canSync(proposal);
+  const ready = [
+    possible && supported && otherDrafts === 0,
+    !!proposal?.keyColumn && !!watermark,
+    !!label.trim() && IDENTIFIER.test(name),
+  ][step];
+  const columnsThat = (fits: (c: SourceProposal['fields'][number]) => boolean) =>
+    (proposal?.fields ?? []).filter(fits).map((f) => ({ value: f.column, label: f.label }));
+  const readsAll = !!proposal?.full || (deleted === 'mark' && !proposal?.deletedColumn);
+
+  const refused = (refusal: CreateSyncRefusal) => {
+    if (refusal.kind === 'drafts') { setOtherDrafts(refusal.count); return setStep(0); }
+    if (refusal.kind === 'taken') return setError({ step: 2, text: tFormat('engine.studio.sync.nameTaken', locale, { name: refusal.name }) });
+    const { message } = plainRefusal(refusal.error);
+    if (refusal.kind === 'other') return setError({ step: 2, text: tFormat('engine.studio.sync.otherRefused', locale, { name: refusal.name, message }) });
+    setError({ step: stepOfRefusal(refusal.type, refusal.path), text: message });
+  };
+
+  const create = async () => {
+    if (!proposal?.keyColumn || !watermark || !external || !supported) return;
+    setBusy(true); setError(null);
+    try {
+      const into = await target();
+      const stored = prefixObjectName(name, into.namespace);
+      const items = syncItems({
+        datasource, external, fields: proposal.fields, keyColumn: proposal.keyColumn, watermarkColumn: watermark, full: proposal.full,
+        deletedColumn: proposal.deletedColumn, label: label.trim(), name: stored, sourceLabel: `${label.trim()} (${sourceLabel})`,
+        cadence, timezone: Intl.DateTimeFormat(locale).resolvedOptions().timeZone, deleted, sharingModel: sharing,
+      });
+      const { job } = syncNames(stored);
+      // That the job is not scheduled here is said on this step already, in the reader's language.
+      const made = await withHeldSaveAdvisories(
+        { type: 'job', name: job }, () => createSync(client, into.packageId, stored, items, locale), (result) => result.ok,
+        { resolves: ({ rule }) => rule === 'job-schedule-notice' && schedule.on === false },
+      );
+      if (!made.ok) return refused(made.refusal);
+      if (!canStart || !made.served) toast.success(t('engine.studio.sync.created', locale));
+      else {
+        await startSync(api, into.packageId, job).then(
+          () => toast.success(t('engine.studio.sync.createdStarted', locale)),
+          (e) => toast.warning(tFormat('engine.studio.sync.createdNotStarted', locale, { message: plainRefusal(e).message })),
+        );
+      }
+      onCreated({ name: stored, packageId: into.packageId, label: label.trim() });
+    } catch (e) {
+      setError({ step: 2, text: plainRefusal(e).message });
+    } finally { setBusy(false); }
+  };
+  React.useEffect(() => { if (error) setStep(error.step); }, [error]);
+
+  const steps = [t('engine.studio.sync.step1', locale), t('engine.studio.sync.step2', locale), t('engine.studio.sync.step3', locale)];
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
+      <DialogContent className={cn('flex max-h-[min(92dvh,46rem)] flex-col gap-0 p-0 sm:max-w-2xl', DIALOG_VIEWPORT_GUTTER)} data-testid="sync-wizard">
+        <DialogHeader className="border-b px-5 pb-3 pt-5 text-start sm:px-6">
+          <DialogTitle>{t('engine.studio.sync.title', locale)}</DialogTitle>
+          <DialogDescription className="sr-only">{steps[step]}</DialogDescription>
+          <ol className="flex items-center gap-2 pt-2 text-xs sm:gap-3 sm:text-sm">
+            {steps.map((text, i) => (
+              <li key={text} aria-current={i === step ? 'step' : undefined} className={cn('flex items-center gap-1.5', i === step ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                <span className={cn('flex h-5 w-5 items-center justify-center rounded-full border text-2xs', i === step && 'border-primary bg-primary text-primary-foreground', i < step && 'border-primary text-primary')}>
+                  {i < step ? <Check className="h-3 w-3" /> : i + 1}
+                </span>
+                {text}
+                {i < 2 && <span aria-hidden className="ml-1 h-px w-4 bg-border sm:ml-2 sm:w-10" />}
+              </li>
+            ))}
+          </ol>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:min-h-[24rem] sm:px-6">
+          {error && error.step === step && (
+            <p role="alert" className="flex gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error.text}</p>
+          )}
+
+          {step === 0 && proposal && posture === undefined && <Warn>{t('engine.studio.sync.postureUnread', locale)}</Warn>}
+          {step === 0 && !walled && otherDrafts > 0 && <Warn>{tFormat('engine.studio.sync.otherDrafts', locale, { n: otherDrafts })}</Warn>}
+          {step === 0 && (walled ? (
+            <div className="flex flex-col items-center gap-3 py-14 text-center text-sm text-muted-foreground" role="status"><Database className="h-7 w-7" />{t('engine.studio.sync.walled', locale)}</div>
+          ) : sources?.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-14 text-sm text-muted-foreground"><Database className="h-7 w-7" />{t('engine.studio.sync.noSource', locale)}<Button variant="outline" onClick={onConnect}>{t('engine.studio.sync.connect', locale)}</Button></div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="sync-source">{t('engine.studio.sync.source', locale)}</Label>
+                <StudioPicker id="sync-source" value={datasource} options={[...(datasource ? [] : [{ value: '', label: t('engine.studio.sync.choose', locale) }]), ...(sources ?? []).map((r) => ({ value: r.name, label: r.label ?? r.name }))]} onPick={setDatasource} className={PICKER} />
+              </div>
+              {datasource && <div className="space-y-1.5">
+                <Label htmlFor="sync-table-search">{t('engine.studio.sync.table', locale)}</Label>
+                {(tables?.length ?? 0) > 6 && <div className="relative"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input id="sync-table-search" className="pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('engine.studio.sync.search', locale)} /></div>}
+                <div role="radiogroup" aria-label={t('engine.studio.sync.table', locale)} className="divide-y overflow-hidden rounded-md border">
+                  {!tables && !error && <p className="flex items-center gap-2 p-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
+                  {tables && !shown.length && <p className="p-3 text-sm text-muted-foreground">{t('engine.studio.sync.noTable', locale)}</p>}
+                  {shown.map((r) => {
+                    const id = tableId(r);
+                    return (
+                    <button key={id} type="button" role="radio" aria-checked={table === id} onClick={() => void pickTable(r)} className={cn('flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm hover:bg-muted/60', table === id && 'bg-primary/5')}>
+                      <Table2 className={cn('h-4 w-4 shrink-0', table === id ? 'text-primary' : 'text-muted-foreground')} />
+                      <span className={cn('min-w-0 flex-1 truncate', table === id && 'font-medium')}>{id}</span>
+                      <span className="text-xs text-muted-foreground">{tFormat('engine.studio.sync.columns', locale, { n: r.columnCount })}</span>
+                      <Check className={cn('h-4 w-4 text-primary', table !== id && 'invisible')} />
+                    </button>
+                    );
+                  })}
+                </div>
+              </div>}
+              {table && !proposal && !error && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{t('engine.studio.sync.reading', locale)}</p>}
+              {proposal && (
+                <p className={cn('rounded-md p-3 text-sm', possible ? 'bg-muted/60 text-muted-foreground' : 'border border-warning/40 bg-warning-subtle text-warning-subtle-foreground')}>
+                  {!possible ? t('engine.studio.sync.cannot', locale)
+                    : !proposal.keyColumn || !watermark ? t('engine.studio.sync.pickNext', locale)
+                      : proposal.full ? t('engine.studio.sync.readyFull', locale)
+                        : tFormat('engine.studio.sync.ready', locale, { key: labelOf(proposal.keyColumn), change: labelOf(watermark) })}
+                </p>
+              )}
+            </>
+          ))}
+
+          {step === 1 && proposal && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <ColumnPicker
+                  id="sync-key" title={t('engine.studio.sync.key', locale)} hint={t('engine.studio.sync.keyHint', locale)} choose={t('engine.studio.sync.choose', locale)}
+                  value={proposal.keyColumn} options={columnsThat(canBeKey)} onPick={(keyColumn) => setProposal({ ...proposal, keyColumn })}
+                />
+                <ColumnPicker
+                  id="sync-change" title={t('engine.studio.sync.change', locale)} choose={t('engine.studio.sync.choose', locale)}
+                  hint={proposal.full ? t('engine.studio.sync.changeFullHint', locale) : t('engine.studio.sync.changeHint', locale)}
+                  value={proposal.full ? READ_ALL : proposal.changeColumn}
+                  options={[...columnsThat(canBeChange), ...(proposal.fields.some(canBeSteady) ? [{ value: READ_ALL, label: t('engine.studio.sync.changeFull', locale) }] : [])]}
+                  onPick={(v) => setProposal(v === READ_ALL ? { ...proposal, full: true } : { ...proposal, full: false, changeColumn: v })}
+                />
+                {proposal.full && (
+                  <ColumnPicker
+                    id="sync-steady" title={t('engine.studio.sync.steady', locale)} hint={t('engine.studio.sync.steadyHint', locale)} choose={t('engine.studio.sync.choose', locale)}
+                    value={proposal.steadyColumn} options={columnsThat(canBeSteady)} onPick={(steadyColumn) => setProposal({ ...proposal, steadyColumn })}
+                  />
+                )}
+              </div>
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between text-sm font-medium">{t('engine.studio.sync.fields', locale)}<span className="text-xs font-normal text-muted-foreground">{tFormat('engine.studio.sync.fieldsCount', locale, { n: proposal.fields.filter((f) => f.include).length, all: proposal.fields.length })}</span></div>
+                <div className="divide-y rounded-md border">
+                  <div className="hidden grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem] gap-3 bg-muted/40 px-3 py-2 text-xs text-muted-foreground sm:grid"><span />{t('engine.studio.sync.colSource', locale)}<span>{t('engine.studio.sync.colName', locale)}</span><span>{t('engine.studio.sync.colType', locale)}</span></div>
+                  {proposal.fields.map((f, i) => {
+                    const needed = f.column === proposal.keyColumn || f.column === watermark;
+                    const set = (patch: Partial<typeof f>) => setProposal({ ...proposal, fields: proposal.fields.map((g, j) => (j === i ? { ...g, ...patch } : g)) });
+                    return (
+                      <div key={f.column} className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,1.2fr)_6.5rem]">
+                        <Checkbox checked={f.include || needed} disabled={needed} onCheckedChange={(v) => set({ include: v === true })} aria-label={f.remote} />
+                        <span className="truncate font-mono text-xs">{f.remote}{needed && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 font-sans text-2xs text-primary">{t('engine.studio.sync.needed', locale)}</span>}</span>
+                        <Input className="order-last col-span-2 col-start-2 h-10 sm:order-none sm:col-span-1 sm:col-start-auto sm:h-8" value={f.label} disabled={!f.include && !needed} onChange={(e) => set({ label: e.target.value })} aria-label={`${t('engine.studio.sync.colName', locale)}: ${f.remote}`} />
+                        <span className="text-xs text-muted-foreground">{t(`engine.fieldType.${f.type}`, locale)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 2 && proposal && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5"><Label htmlFor="sync-name">{t('engine.studio.sync.name', locale)}</Label><Input id="sync-name" className="h-10 sm:h-9" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
+                <div className="space-y-1.5"><Label htmlFor="sync-id">{t('engine.studio.sync.identifier', locale)}</Label><Input id="sync-id" className="h-10 font-mono sm:h-9" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />{!IDENTIFIER.test(name)
+                  ? <p className="text-xs text-muted-foreground">{t('engine.studio.sync.identifierRule', locale)}</p>
+                  : namespace && <p className="truncate text-xs text-muted-foreground">{tFormat('engine.studio.sync.storedAs', locale, { name: prefixObjectName(name, namespace) })}</p>}</div>
+                <div className="space-y-1.5"><Label htmlFor="sync-cadence">{t('engine.studio.sync.cadence', locale)}</Label><StudioPicker id="sync-cadence" value={cadence} options={(['quarter', 'hour', 'day'] as const).map((value) => ({ value, label: t(CADENCES[value], locale) }))} onPick={(v) => setCadence(v as Cadence)} className={PICKER} /></div>
+                <div className="space-y-1.5"><Label htmlFor="sync-who">{t('engine.studio.sync.who', locale)}</Label><StudioPicker id="sync-who" value={sharing} options={[{ value: 'public_read', label: t('engine.studio.sync.whoAll', locale) }, { value: 'private', label: t('engine.studio.sync.whoPrivate', locale) }]} onPick={setSharing} className={PICKER} /></div>
+                <div className="space-y-1.5"><Label htmlFor="sync-deleted">{t('engine.studio.sync.deleted', locale)}</Label><StudioPicker id="sync-deleted" value={deleted} options={[{ value: 'keep', label: t('engine.studio.sync.keep', locale) }, { value: 'mark', label: t('engine.studio.sync.mark', locale) }]} onPick={(v) => setDeleted(v as 'keep' | 'mark')} className={PICKER} />{readsAll && !proposal.full && <p className="text-xs text-muted-foreground">{t('engine.studio.sync.markFullHint', locale)}</p>}</div>
+              </div>
+              <p className="rounded-md bg-muted/60 p-3 text-sm leading-relaxed">
+                {tFormat(readsAll ? 'engine.studio.sync.summaryFull' : 'engine.studio.sync.summary', locale, { cadence: t(CADENCES[cadence], locale), table, source: sourceLabel, name: label })}
+              </p>
+              {schedule.on === false && <Warn>{schedule.hostOff ?? t('engine.studio.sync.schedulesOff', locale)}</Warn>}
+              {!mayStart && !schedule.hostOff && <Warn>{tFormat('engine.studio.sync.noStart', locale, { capability: SYNC_START_CAPABILITY })}</Warn>}
+            </>
+          )}
+        </div>
+
+        <DialogFooter className="flex-row justify-between gap-2 border-t px-5 py-3 sm:justify-between sm:px-6">
+          <Button variant="ghost" disabled={busy} onClick={() => (step === 0 ? onBack() : setStep((step - 1) as 0 | 1))}><ArrowLeft className="mr-1.5 h-4 w-4" />{t('engine.studio.sync.back', locale)}</Button>
+          {step < 2
+            ? <Button disabled={!ready} onClick={() => { setError(null); setStep((step + 1) as 1 | 2); }}>{t('engine.studio.sync.next', locale)}</Button>
+            : <Button disabled={!ready || busy} onClick={() => void create()}>{busy ? t('engine.studio.sync.creating', locale) : canStart ? t('engine.studio.sync.create', locale) : t('engine.studio.sync.createOnly', locale)}</Button>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Warn({ children }: { children: React.ReactNode }) {
+  return <p className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle text-warning-subtle-foreground p-3 text-sm"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{children}</p>;
+}
+
+/** One of the table's columns, or `null` while none is chosen. */
+function ColumnPicker({ id, title, hint, choose, value, options, onPick }: {
+  id: string; title: string; hint: string; choose: string; value: string | null;
+  options: Array<{ value: string; label: string }>; onPick: (column: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{title}</Label>
+      <StudioPicker id={id} value={value ?? ''} options={[...(value ? [] : [{ value: '', label: choose }]), ...options]} onPick={(v) => { if (v) onPick(v); }} className={PICKER} />
+      <p className="text-xs text-muted-foreground">{hint}</p>
+    </div>
+  );
+}

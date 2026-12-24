@@ -308,10 +308,10 @@ it says **No changes recorded** only once every row has been read.
 
 On the desktop console, a record's comments live in a panel of their own,
 opened from the comments icon in the record page's header, and no longer inside
-the 动态 (Activity) tab (objectstack#36075). The record drawer (the side
+the 动态 (Activity) tab. The record drawer (the side
 preview a list or a record page opens) has no icon and no panel, and its 动态
 tab shows no comments either: the comments are the full page's, one
-「Open as full page」 away (objectstack#36225).
+「Open as full page」 away.
 
 
 - **The icon** shows how many unresolved threads the record holds (a comment
@@ -356,7 +356,7 @@ with `enable.feeds: false` shows no icon.
 
 On a phone the same icon sits at the right of the record page's top bar, with
 the same number, and opens the record's comments as a page of their own over
-the record (objectstack#36076). The record stays where it was under it: 「‹」
+the record. The record stays where it was under it: 「‹」
 and the browser's Back return to it as it was scrolled.
 
 - **Two levels.** The page lists each thread's first comment, with the faces of
@@ -387,7 +387,7 @@ The components are exported from `@object-ui/plugin-detail` (`CommentsPanel`,
 ## The list page's comments column
 
 An object's list page carries the same comments icon, without a number, in its
-header's button group, on a grid and on a board (objectstack#39085). It is
+header's button group, on a grid and on a board. It is
 there only on the desktop, on an object whose discussion is on
 (`enable.feeds` not `false`), against a server that answers the threads read
 (`POST /api/v1/comments/threads/query`). A press opens a 380 px column at the
@@ -420,7 +420,7 @@ record drawer still shows no comments.
   comments, the read failed (with a retry), or the server does not list a
   view's comments.
 
-On a phone (objectstack#39086) the icon sits in the list's top bar, before ⋮,
+On a phone the icon sits in the list's top bar, before ⋮,
 on the same lists, and opens the same threads as a page over the list,
 addressed in the URL (`?comments=`), so Back returns to the list where it was
 scrolled and a reload reopens the page. The first level is the column's cards
@@ -428,7 +428,7 @@ with its filter menu and no comment box; a card opens its thread as the
 record's phone comment page shows one, with the reply box docked above the
 keyboard and a long press for the comment's actions, and 「‹」 returns to the
 cards. The record's name on a card opens the record's page. A thread's header
-reads its record's name (objectstack#39171); a tap on it opens the record's
+reads its record's name; a tap on it opens the record's
 page, and Back returns to the thread. A thread opened from a link before its
 card is read keeps the generic header.
 
@@ -477,8 +477,8 @@ Three sources, in precedence order:
    record body in one, carrying the merged `sys_comment` + `sys_activity` feed
    *and* the comment / reply / reaction handlers. When it is present the block
    presents that feed instead of fetching a second, poorer copy. The record page
-   hands each handler over only where the caller may make that write
-   (objectui#12082): the composer and the reply input need the **create** grant
+   hands each handler over only where the caller may make that write:
+  the composer and the reply input need the **create** grant
    on `sys_comment`; the reaction control needs the **create** grant on
    `sys_comment_reaction`, and taking the caller's own reaction back needs the
    same grant: it goes through the unreact door
@@ -530,8 +530,8 @@ resolved" on a case, and a task's own "Task completed" on that task's page. A
 `completed` row without the marker is still a `task` item. It is hidden by
 default unless it is a logged interaction: a call, meeting or email an app logs
 on the record writes the record it logged first (an event, a `sys_email` row)
-and points at it from the activity row through `source_object` / `source_id`
-(ADR-0052). A `task` item that carries that pointer shows whatever
+and points at it from the activity row through `source_object` / `source_id`.
+A `task` item that carries that pointer shows whatever
 `showCompleted` says, and it is the same item the timeline gives a **View
 source** link. It stays a `task` item, so a `types` list that names `task`
 and `filterMode: 'tasks_only'` still list it. A `completed` row with neither the
@@ -604,7 +604,7 @@ edited (`is_edited` on the row).
 > it, and the platform has no record-subscription object to read or write one
 > from. The input stays declared only because `@objectstack/spec` declares it —
 > it is recorded as a known gap here and in the block's registration rather than
-> left looking configurable (objectui#3165).
+> left looking configurable.
 
 ### Feed kinds with no producer
 
@@ -622,7 +622,7 @@ edited (`is_edited` on the row).
 The other seven — `email`, `call`, `note`, `file`, `record_create`,
 `record_delete`, `sharing` — have no producer on any ObjectUI
 surface. A `types` list of only such kinds renders a **permanently empty**
-timeline. Since objectui#5877 it also emits one `console.warn` per distinct
+timeline. It also emits one `console.warn` per distinct
 kind, so the emptiness is diagnosable instead of looking like "a working
 feature with no data yet".
 
@@ -672,15 +672,15 @@ decision as a defect is how a warning channel gets ignored:
 
 <Callout type="info">
   `feed` is the **same shape as `record:activity`** — `@objectstack/spec`
-  declares `RecordChatterProps.feed` as `RecordActivityProps` — and since
-  objectui#8934 an **authored `record:chatter` / `record:discussion` block**,
+  declares `RecordChatterProps.feed` as `RecordActivityProps` — and
+  an **authored `record:chatter` / `record:discussion` block**,
   and every synthesized default page (which emits `record:discussion`), applies
   it with the same pipeline `record:activity` uses. Its **defaults** come with
   it: `showCompleted` is `false`, so completed activities other than logged
   interactions are hidden unless asked for, and an unauthored `limit` is `20`,
   so a longer feed pages with **Load more** rather than rendering whole.
 
-  Since objectui#8968 the remaining two members are read here too.
+  The remaining two members are read here too.
   `filterMode` seeds which slice the panel opens on, normalized by the same
   function `record:activity` uses, so an unrecognised value opens on `all`
   rather than on a filter nothing matches; it seeds component **state**, so the
@@ -696,13 +696,13 @@ decision as a defect is how a warning channel gets ignored:
   everything, and the dropdown that would widen it is not on screen.
 
   There is no third path left to disagree with: the host used to auto-append a
-  panel below any page that omitted a discussion block, and objectui#7298
-  retired that append — a record page shows a discussion panel if and only if it
+  panel below any page that omitted a discussion block, and
+  that append is retired — a record page shows a discussion panel if and only if it
   composes one. Every panel a user sees is therefore an authored or synthesized
   block running this pipeline. The object's `enable.feeds: false` still
   outranks the page and suppresses the panel either way.
 
-  `feed.aria` is read too (objectui#11083), the way `record:activity` reads its
+  `feed.aria` is read too, the way `record:activity` reads its
   own `aria`: it lands on a `div` around the embedded timeline, and a declared
   `ariaLabel` (a plain string or an inline locale map) names that `div` as a
   `region`. The timeline keeps its heading as its own name, and the block's

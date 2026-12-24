@@ -330,4 +330,21 @@ describe('import: each new record gets its own copy of a field\'s default value'
     expect(await run({ mapping, csv: csv('edit1', 'b') })).toMatchObject({ ok: 2, created: 2 });
     expect(await column('extra')).toEqual({ edit1: { list: [1, 2] }, b: { list: [1] } });
   });
+
+  it('each imported row gets its own copy of a mapping\'s value: a constant, and a value of its value map', async () => {
+    const declared = (): any => ({
+      name: 'preset_feed', label: 'Preset feed', sourceFormat: 'csv', targetObject: 'preset_doc',
+      fieldMapping: [
+        { source: 'Code', target: 'code', transform: 'none' },
+        { source: 'Code', target: 'settings', transform: 'constant', params: { value: { steps: [1] } } },
+        { source: 'Kind', target: 'extra', transform: 'map', params: { valueMap: { x: { list: [1] } } } },
+      ],
+    });
+    engine.registry.registerItem('mapping', declared(), 'name');
+    const feed = (...codes: string[]) => run({ mappingName: 'preset_feed', csv: `Code,Kind\n${codes.map((c) => `${c},x`).join('\n')}\n` });
+    expect(await feed('edit1', 'b')).toMatchObject({ ok: 2, created: 2 });
+    expect(await feed('c')).toMatchObject({ ok: 1, created: 1 });
+    expect(await column('settings')).toEqual({ edit1: { steps: [1, 2] }, b: { steps: [1] }, c: { steps: [1] } });
+    expect(await column('extra')).toEqual({ edit1: { list: [1, 2] }, b: { list: [1] }, c: { list: [1] } });
+  });
 });

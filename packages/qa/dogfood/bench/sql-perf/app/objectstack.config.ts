@@ -26,12 +26,18 @@
  * difference between the pairs is the number of roll-ups a child write
  * recomputes. They are a fixed size (not `--scale`): see `../README.md`.
  *
+ * With `OS_TEST_BENCH_UNIT_RULES` set (the unit-rule leg, `../unit-rules.mjs`)
+ * the app also has `bench_policy`, a private object, and the sharing rules the
+ * variable lists. Without it the app declares neither, so the baseline is
+ * measured on the app it always had.
+ *
  * Rows are NOT seeded here: `../bench.mjs` bulk-loads them straight into the
  * tables after schema sync, because a million rows through the API would take
  * hours. See `../README.md`.
  */
 import { defineStack } from '@objectstack/spec';
 import type { Field, ServiceObject } from '@objectstack/spec/data';
+import type { SharingRule } from '@objectstack/spec/security';
 
 const readWrite = { allowRead: true, allowCreate: true, allowEdit: true };
 
@@ -77,6 +83,30 @@ function rollupPair(n: 0 | 1 | 2): ServiceObject[] {
     },
   ];
 }
+
+/** The rules the unit-rule leg asks for: each shares one segment of the policies with one business unit. */
+const unitRules: { name: string; segment: string; unit: string }[] = JSON.parse(process.env.OS_TEST_BENCH_UNIT_RULES ?? '[]');
+const policies: ServiceObject[] = [
+  {
+    name: 'bench_policy',
+    label: 'Policy',
+    sharingModel: 'private',
+    fields: {
+      name: { type: 'text', label: 'Name', required: true },
+      segment: { type: 'text', label: 'Segment', maxLength: 40 },
+      amount: { type: 'number', label: 'Amount' },
+    },
+  },
+];
+const sharingRules = unitRules.map((rule): SharingRule => ({
+  type: 'criteria',
+  name: rule.name,
+  label: rule.name,
+  object: 'bench_policy',
+  condition: `record.segment == '${rule.segment}'`,
+  accessLevel: 'read',
+  sharedWith: { type: 'unit_and_subordinates', value: rule.unit },
+}));
 
 export default defineStack({
   manifest: {
@@ -197,7 +227,9 @@ export default defineStack({
     ...rollupPair(0),
     ...rollupPair(1),
     ...rollupPair(2),
+    ...(unitRules.length ? policies : []),
   ],
+  ...(unitRules.length ? { sharingRules } : {}),
 
   permissions: [
     {
@@ -218,6 +250,7 @@ export default defineStack({
         bench_roll1_item: readWrite,
         bench_roll2: readWrite,
         bench_roll2_item: readWrite,
+        ...(unitRules.length ? { bench_policy: { ...readWrite, readScope: 'own' as const } } : {}),
       },
     },
   ],

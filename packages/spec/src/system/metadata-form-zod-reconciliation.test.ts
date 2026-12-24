@@ -374,6 +374,20 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     ['surface', "the agent form no longer offers the product-surface pick (cloud#5023 slice 1, the card's item 3): an administrator's agent takes the schema default 'ask'. The key stays declared and authorable in source or through the metadata API"],
   ] as const).map(([key, why]): OmitEntry => ({ kind: 'omit', type: 'agent', path: ROOT_PATH, key, why })),
 
+  // [#13718] The three keys of a bundled `handler`: they exist in source only.
+  ...([
+    ['hook', 'capabilities'],
+    ['action', 'handler'],
+    ['action', 'capabilities'],
+    ['action', 'timeoutMs'],
+  ] as const).map(([type, key]): OmitEntry => ({
+    kind: 'omit',
+    type,
+    path: ROOT_PATH,
+    key,
+    why: 'authored in source beside (or as) a `handler` function, which a form cannot hold: the build moves it into `body`, whose own control the form offers, so no stored row and no artifact carries the key, and the parse refuses it without the function',
+  })),
+
   // Platform-written, never authored.
   {
     kind: 'omit',
