@@ -158,13 +158,8 @@ describe.each([['/_console'], ['']])('objectstack#44724 — record address, cons
     const link = await nameLink();
     expect(link.getAttribute('href')).toBe(`${basename}${RECORD}`);
     expect(link.getAttribute('href')).toBe(screen.getByTestId('oracle').getAttribute('href'));
-    // Read last, where the browser would act on the click; then stop it.
-    let prevented: boolean | undefined;
-    const last = (e: Event) => { prevented = e.defaultPrevented; e.preventDefault(); };
-    window.addEventListener('click', last);
-    fireEvent.click(link, init);
-    window.removeEventListener('click', last);
-    expect(prevented).toBe(false);
+    // `true`: nothing prevented the browser's own answer, a new tab.
+    expect(fireEvent.click(link, init)).toBe(true);
     expect(location()).toBe(PAGE);
     expect(open).not.toHaveBeenCalled();
   });
