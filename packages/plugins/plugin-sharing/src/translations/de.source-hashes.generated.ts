@@ -28,4 +28,5 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_sharing_rule.fields.recipient_type.options.position": "9a24c02e441eb0b4",
   "objects.sys_sharing_rule.fields.recipient_type.options.team": "42b87165ac826b2b",
   "objects.sys_sharing_rule_backfill.fields.version.label": "b74a37c0879ec50e",
+  "objects.sys_sharing_rule_pass.fields.version.label": "b74a37c0879ec50e",
 };

@@ -485,5 +485,40 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Quando a concessão retroativa desta versão foi concluída."
       }
     }
+  },
+  sys_sharing_rule_pass: {
+    label: "Recálculo de regra de compartilhamento",
+    pluralLabel: "Recálculos de regras de compartilhamento",
+    description: "Indica se ainda falta um recálculo completo de cada regra de compartilhamento e até onde chegou um que foi interrompido.",
+    fields: {
+      rule: {
+        label: "Regra de compartilhamento",
+        help: "O ID da regra de compartilhamento armazenada, ou o nome da declarada."
+      },
+      owed: {
+        label: "Pendente",
+        help: "Indica se um recálculo completo da regra está em andamento, interrompido ou aguardando."
+      },
+      pass: {
+        label: "Passagem",
+        help: "A passagem que pode registrar aqui o seu progresso. Cada nova passagem, e cada gravação que exige uma, a substitui."
+      },
+      version: {
+        label: "Versão",
+        help: "O hash da regra para a qual este ponto foi alcançado. Um ponto alcançado para outra versão não é usado."
+      },
+      settled_through: {
+        label: "Processado até",
+        help: "O ID do último registro cujos acessos a passagem processou. Vazio quando ela começa pelo primeiro registro."
+      },
+      records_changed: {
+        label: "Registros alterados",
+        help: "Registros que mudaram durante a passagem até este ponto."
+      },
+      finished_at: {
+        label: "Concluído em",
+        help: "Quando o último recálculo completo da regra foi concluído."
+      }
+    }
   }
 };

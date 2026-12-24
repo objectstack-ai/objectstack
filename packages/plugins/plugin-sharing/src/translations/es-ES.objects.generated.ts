@@ -485,5 +485,40 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Cuándo se completó la concesión retroactiva de esta versión."
       }
     }
+  },
+  sys_sharing_rule_pass: {
+    label: "Recálculo de regla de compartición",
+    pluralLabel: "Recálculos de reglas de compartición",
+    description: "Indica si queda pendiente un recálculo completo de cada regla de compartición y hasta dónde llegó uno interrumpido.",
+    fields: {
+      rule: {
+        label: "Regla de compartición",
+        help: "El ID de la regla de compartición guardada, o el nombre de la declarada."
+      },
+      owed: {
+        label: "Pendiente",
+        help: "Indica si un recálculo completo de la regla está en curso, interrumpido o a la espera."
+      },
+      pass: {
+        label: "Pasada",
+        help: "La pasada que puede anotar aquí su avance. Cada pasada nueva, y cada escritura que requiere una, la sustituye."
+      },
+      version: {
+        label: "Versión",
+        help: "El hash de la regla para la que se alcanzó este punto. No se usa un punto alcanzado para otra versión."
+      },
+      settled_through: {
+        label: "Procesado hasta",
+        help: "El ID del último registro cuyos accesos procesó la pasada. Vacío cuando empieza por el primer registro."
+      },
+      records_changed: {
+        label: "Registros modificados",
+        help: "Registros que cambiaron durante la pasada hasta este punto."
+      },
+      finished_at: {
+        label: "Finalizado el",
+        help: "Cuándo terminó el último recálculo completo de la regla."
+      }
+    }
   }
 };

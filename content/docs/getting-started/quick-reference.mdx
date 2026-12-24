@@ -51,7 +51,7 @@ Presentation layer - views, forms, dashboards, and app branding.
 | **[Page](/docs/references/ui/page)** | `page.zod.ts` | Page, PageComponent | FlexiPage layouts |
 | **[App](/docs/references/ui/app)** | `app.zod.ts` | App, NavigationItem | Application navigation structure |
 | **[Dashboard](/docs/references/ui/dashboard)** | `dashboard.zod.ts` | Dashboard, DashboardWidget | Dashboard layouts and widgets |
-| **[Dataset](/docs/references/ui/dataset)** | `dataset.zod.ts` | Dataset, DatasetDimension, DatasetMeasure | Semantic-layer datasets for dashboards (ADR-0021) |
+| **[Dataset](/docs/references/ui/dataset)** | `dataset.zod.ts` | Dataset, DatasetDimension, DatasetMeasure | Semantic-layer datasets for dashboards |
 | **[Report](/docs/references/ui/report)** | `report.zod.ts` | Report, ReportType | Report definitions |
 | **[Action](/docs/references/ui/action)** | `action.zod.ts` | Action, ActionType | UI button actions |
 | **[Component](/docs/references/ui/component)** | `component.zod.ts` | PageComponent variants | Reusable UI components |
@@ -174,7 +174,7 @@ User identity, organizations, and position management.
 |:---------|:-----------|:------------|:--------|
 | **[Identity](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/identity.md)** | `identity.zod.ts` | Identity, User | User identity management |
 | **[Organization](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/organization.md)** | `organization.zod.ts` | Organization | Multi-organization support |
-| **[Position](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/position.md)** | `position.zod.ts` | Position | Permission-set distribution (岗位, ADR-0090) |
+| **[Position](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/position.md)** | `position.zod.ts` | Position | Permission-set distribution (岗位) |
 | **[SCIM](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/identity/scim.md)** | `scim.zod.ts` | SCIMUser, SCIMGroup | SCIM 2.0 provisioning |
 
 ## Marketplace Protocol
@@ -192,11 +192,11 @@ cloud repo beside their producer.)
 
 ## Integration Protocol
 
-External system connectors — one protocol (ADR-0097): a connector entry is
+External system connectors — one protocol: a connector entry is
 either a catalog descriptor or a provider-bound instance that a generic
 executor (connector-openapi / connector-mcp) materializes at boot. The
 per-provider schema "templates" (SaaS / database / file-storage /
-message-queue / GitHub / Vercel) were removed in #4480: provider shapes come
+message-queue / GitHub / Vercel) were removed: provider shapes come
 from the provider itself, not from hand-written spec files.
 
 | Protocol | Source File | Key Schemas | Purpose |
@@ -213,7 +213,7 @@ Common utilities used across all protocols.
 | **[HTTP](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/http.md)** | `http.zod.ts` | HttpRequest, HttpMethod, CorsConfig | HTTP utilities |
 | **[Identifiers](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/identifiers.md)** | `identifiers.zod.ts` | SystemIdentifier, SnakeCaseIdentifier | Standard ID patterns |
 | **[Mapping](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/shared/mapping.md)** | `mapping.zod.ts` | FieldMapping | Field mapping utilities |
-| **[Connector Auth](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/integration/connector.md)** ↗ | `connector-auth.zod.ts` | ConnectorInstanceAuth | Declarative connector auth (ADR-0097). The file sits in `src/shared/` but `@objectstack/spec/shared` does not publish it — it reaches consumers through `@objectstack/spec/integration`, so it is documented on the Connector page |
+| **[Connector Auth](https://github.com/objectstack-ai/objectstack/blob/main/packages/spec/docs/references/integration/connector.md)** ↗ | `connector-auth.zod.ts` | ConnectorInstanceAuth | Declarative connector auth. The file sits in `src/shared/` but `@objectstack/spec/shared` does not publish it — it reaches consumers through `@objectstack/spec/integration`, so it is documented on the Connector page |
 
 ## QA Protocol
 
@@ -301,11 +301,11 @@ is gated at publish and, once it passes, serves real traffic. Full contract:
 
 | Rule | Value |
 |:---|:---|
-| **Path shape** | `/api/v1/apps/<manifest.namespace>/<subpath>` — only the subpath is yours (ADR-0121 D1) |
-| **Namespace** | must be declared **explicitly** as `manifest.namespace`; never derived from `manifest.id` (D2) |
+| **Path shape** | `/api/v1/apps/<manifest.namespace>/<subpath>` — only the subpath is yours |
+| **Namespace** | must be declared **explicitly** as `manifest.namespace`; never derived from `manifest.id` |
 | **Types that execute** | `object_operation` (needs `objectParams.object` + `.operation`) and `flow` (needs `target`). `script` / `proxy` are rejected at publish |
 | **`authRequired`** | defaults to `true` — **omitting it is safe**. An explicit `false` is the only thing that opens anonymous access |
-| **`authRequired: false`** | REQUIRES an armed budget, `rateLimit: { enabled: true, windowMs, maxRequests }` (ADR-0121 D6) — `enabled` itself defaults to `false`, so a budget without it meters nothing |
+| **`authRequired: false`** | REQUIRES an armed budget, `rateLimit: { enabled: true, windowMs, maxRequests }` — `enabled` itself defaults to `false`, so a budget without it meters nothing |
 | **`cacheTtlSeconds`** | GET-only, applied to successful answers only (`Cache-Control: private, max-age=<ttl>`) |
 
 {/* os:check */}

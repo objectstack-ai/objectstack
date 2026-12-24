@@ -485,5 +485,40 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Wann die nachträgliche Freigabe für diese Version abgeschlossen wurde."
       }
     }
+  },
+  sys_sharing_rule_pass: {
+    label: "Neuberechnung einer Freigaberegel",
+    pluralLabel: "Neuberechnungen von Freigaberegeln",
+    description: "Zeigt, ob für eine Freigaberegel noch eine vollständige Neuberechnung aussteht und wie weit eine angehaltene gekommen ist.",
+    fields: {
+      rule: {
+        label: "Freigaberegel",
+        help: "Die ID der gespeicherten Freigaberegel oder der Name der deklarierten."
+      },
+      owed: {
+        label: "Ausstehend",
+        help: "Ob eine vollständige Neuberechnung der Regel läuft, angehalten wurde oder auf ihren Start wartet."
+      },
+      pass: {
+        label: "Durchlauf",
+        help: "Der Durchlauf, der seinen Stand hier eintragen darf. Jeder neue Durchlauf und jeder Schreibvorgang, der einen erfordert, ersetzt ihn."
+      },
+      version: {
+        label: "Version",
+        help: "Der Hash der Regel, für die dieser Stand erreicht wurde. Ein für eine andere Version erreichter Stand wird nicht verwendet."
+      },
+      settled_through: {
+        label: "Bearbeitet bis",
+        help: "Die ID des letzten Datensatzes, dessen Zugriffsrechte der Durchlauf bearbeitet hat. Leer, wenn er beim ersten Datensatz beginnt."
+      },
+      records_changed: {
+        label: "Geänderte Datensätze",
+        help: "Datensätze, die sich während des Durchlaufs bis zu diesem Stand geändert haben."
+      },
+      finished_at: {
+        label: "Abgeschlossen am",
+        help: "Wann die letzte vollständige Neuberechnung der Regel abgeschlossen wurde."
+      }
+    }
   }
 };
