@@ -1131,6 +1131,9 @@ export async function resolveDelegatorContext(
   // back on a walled posture ({@link delegatedOrganizationRefusal}).
   if (context?.tenantId != null) dctx.tenantId = context.tenantId;
   if (context?.org_user_ids != null) dctx.org_user_ids = context.org_user_ids;
+  // [ADR-0053 D-D1 item 14] ...with that organization's zone, so the two legs
+  // of one delegated read put a bare day of one rule at the same instant.
+  if (context?.timezone != null) dctx.timezone = context.timezone;
   // [ADR-0105 D2] The delegator's own org access set is NOT inherited — it is
   // the delegator's membership that bounds a delegated read, and
   // `buildContextForUser` resolves it for them. Inheriting the live principal's

@@ -20,6 +20,8 @@
  * [#43328] The per-item publish is refused `409` in the second and the third
  * state too, and where it would promote a package-unbound draft into the
  * disabled package's published row. FROM (`main` 9ff8a754): it promoted each.
+ *
+ * [#44182] The rollback naming no package never writes a row a disable hides.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -171,9 +173,10 @@ async function arrange(type: string, seeds: readonly Seed[], shipper?: string, r
         .map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
     const at = { type, name: NAME };
     return {
-        engine, rows, stored,
+        engine, rows, stored, stores,
         save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
         put: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), ...(packageId ? { packageId } : {}) }),
+        rollback: (toVersion: number, packageId?: string) => protocol.rollbackMetaItem({ ...at, toVersion, ...(packageId ? { packageId } : {}) }),
         read: () => protocol.getMetaItem(at),
         publish: (packageId?: string) => protocol.publishMetaItem({ ...at, ...(packageId ? { packageId } : {}) }),
         discard: (packageId?: string) => protocol.deleteMetaItem({ ...at, state: 'draft', ...(packageId ? { packageId } : {}) }),
@@ -586,4 +589,147 @@ describe('[#42953] the publish-mode save naming no package never writes a publis
         await d.put();
         expect(d.stored()).toEqual([`active:new@${OFF}`]);
     });
+});
+
+describe('[#44182] the rollback naming no package never writes a published row a disable hides', () => {
+    const live: Seed = ['liveOff', 'active', OFF];
+    const own: Seed = ['live', 'active', null];
+    const VERSION = 7;
+    /** The rollback door takes `?package=` for these two… */
+    const BY_PACKAGE = ['action', 'doc'];
+    /** …and answers it `400` for these. */
+    const BY_NAME = ['object', 'view', 'position', 'translation', 'form', 'capability'];
+
+    /** {@link arrange}, plus one stored version, `old`, which `holder` wrote and could write again. */
+    async function arrangeVersion(type: string, holder: string | null, ...args: [readonly Seed[], string?, string?]) {
+        const d = await arrange(type, ...args);
+        const objectName = holder === null ? 'acmeoff_task' : `${holder === OFF ? 'acmeoff' : 'acmeon'}_own`;
+        if (holder !== null) {
+            d.engine.registry.registerObject({ name: objectName, label: 'Own', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } } as any, holder);
+        }
+        const fits: Row = type === 'view' ? { object: objectName }
+            : type === 'action' ? { objectName }
+                : type === 'object' ? { sharingModel: 'private' } : {};
+        d.stores.set('sys_metadata_history', new Map([['v', {
+            id: 'v', type, name: NAME, version: VERSION, event_seq: VERSION, operation_type: 'update', bundle_member: null,
+            package_id: holder, metadata: JSON.stringify({ ...BODIES[type]('old'), ...fits }), checksum: 'sha-old',
+            organization_id: null, environment_id: null,
+        }]]));
+        return d;
+    }
+
+    async function expectRollbackRefusal(d: Awaited<ReturnType<typeof arrange>>): Promise<string> {
+        const before = d.stored();
+        const error = await refused(() => d.rollback(VERSION));
+        expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(error.message).not.toContain(OFF);
+        // The REST door cuts a client message at 500 characters.
+        expect(error.message.length).toBeLessThan(500);
+        expect(d.stored()).toEqual(before);
+        expect(d.stores.get('sys_metadata_history')?.size).toBe(1);
+        return error.message;
+    }
+
+    it.each(BY_PACKAGE)('%s, the disabled package\'s own row: 409 with the ?package= remedy, nothing written; that rollback restores the row', async (type) => {
+        const d = await arrangeVersion(type, OFF, [live]);
+        expect(await expectRollbackRefusal(d)).toContain('?package=');
+        await d.rollback(VERSION, OFF);
+        expect(d.stored()).toEqual([`active:old@${OFF}`]);
+    });
+
+    it.each(BY_NAME)('%s, the disabled package\'s own row: 409 with the enable as the remedy, never ?package=, which the door refuses; enabled, the same rollback restores the row', async (type) => {
+        for (const seeds of [[live], [own, live], [live, own]]) {
+            const d = await arrangeVersion(type, OFF, seeds);
+            const before = d.stored();
+            const message = await expectRollbackRefusal(d);
+            expect(message).toContain('Enable the disabled package');
+            expect(message).not.toContain('?package=');
+            expect(await refused(() => d.rollback(VERSION, OFF))).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+            expect(d.stored()).toEqual(before);
+            d.engine.registry.enablePackage(OFF);
+            await d.rollback(VERSION);
+            expect(d.stored()).toEqual(before.map((row) => row.replace('liveOff', 'old')));
+        }
+    });
+
+    // Read by package, and an enabled package ships the name: `packagelessHolderRefusal` finds a holder and answers nothing.
+    it.each(['app', 'skill', 'action'])('%s, an enabled package shipping the name in code: 409 with the ?package= remedy, which works', async (type) => {
+        const d = await arrangeVersion(type, OFF, [live], ON);
+        expect(await expectRollbackRefusal(d)).toContain('?package=');
+        await d.rollback(VERSION, OFF);
+        expect(d.stored()).toEqual([`active:old@${OFF}`]);
+    });
+
+    // Rows of two packages leave the row of no package as the address.
+    it.each(['view', 'position', 'translation', 'form'])('%s, a row of no package beside the rows of two disabled packages: 409 with the enable as the remedy, which works', async (type) => {
+        const d = await arrangeVersion(type, null, [own, live, ['liveOn', 'active', ON]]);
+        d.engine.registry.disablePackage(ON);
+        // The save of the same address answers the same.
+        await expect(d.put()).rejects.toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(await expectRollbackRefusal(d)).toContain('Enable the package');
+        d.engine.registry.enablePackage(OFF);
+        d.engine.registry.enablePackage(ON);
+        await d.rollback(VERSION);
+        expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:liveOn@${ON}`, 'active:old@null']);
+    });
+
+    it.each(['object', 'view', 'position', 'translation', 'form'])('CONTROL: %s, an enabled package\'s row beside it takes the rollback, whichever row was stored first', async (type) => {
+        const on: Seed = ['liveOn', 'active', ON];
+        for (const seeds of [[live, on], [on, live]]) {
+            const d = await arrangeVersion(type, ON, seeds);
+            await d.rollback(VERSION);
+            expect(d.stored()).toEqual([`active:liveOff@${OFF}`, `active:old@${ON}`]);
+        }
+    });
+
+    it.each(['view', 'translation'])('CONTROL: %s, a row of no package while an enabled package holds the name: the rollback writes the row the read serves', async (type) => {
+        const d = await arrangeVersion(type, null, [live, own], undefined, ON);
+        await d.rollback(VERSION);
+        expect(d.stored()).toEqual([`active:liveOff@${OFF}`, 'active:old@null']);
+        expect((await d.read())?.item).toMatchObject({ label: 'old' });
+    });
+
+    it.each([...BY_PACKAGE, ...BY_NAME])('CONTROL: %s, the environment\'s own row alone, or the package enabled again: restored as before', async (type) => {
+        const alone = await arrangeVersion(type, null, [own]);
+        await alone.rollback(VERSION);
+        expect(alone.stored()).toEqual(['active:old@null']);
+        const again = await arrangeVersion(type, OFF, [live]);
+        again.engine.registry.enablePackage(OFF);
+        await again.rollback(VERSION);
+        expect(again.stored()).toEqual([`active:old@${OFF}`]);
+    });
+
+    it('CONTROL: a deleted item is restored as before: into the enabled package its version records, into none where that package is disabled', async () => {
+        for (const [type, holder, into] of [['doc', ON, ON], ['doc', OFF, 'null'], ['position', OFF, 'null']] as const) {
+            const d = await arrangeVersion(type, holder, []);
+            await d.rollback(VERSION);
+            expect(d.stored()).toEqual([`active:old@${into}`]);
+        }
+    });
+
+    it('CONTROL: package, which a disable never hides: the rollback writes its row', async () => {
+        const d = await arrangeVersion('package', OFF, [live]);
+        await d.rollback(VERSION);
+        expect(d.stored()).toEqual([`active:old@${OFF}`]);
+    });
+
+    it('a rollback refused for another reason keeps that answer', async () => {
+        const answers = async (d: Awaited<ReturnType<typeof arrange>>, expected: object, toVersion = VERSION) => {
+            const before = d.stored();
+            expect(await refused(() => d.rollback(toVersion))).toMatchObject(expected);
+            expect(d.stored()).toEqual(before);
+        };
+        const on: Seed = ['liveOn', 'active', ON];
+        // An item an enabled package ships in code, or the disabled one does, is sealed.
+        for (const type of ['object', 'position', 'form', 'doc']) await answers(await arrangeVersion(type, OFF, [live], ON), { status: 403, code: 'NOT_OVERRIDABLE' });
+        await answers(await arrangeVersion('doc', OFF, [live], OFF), { status: 403, code: 'ITEM_LOCKED' });
+        // Two rows of a type the door addresses by package: refused naming both holders.
+        for (const type of BY_PACKAGE) {
+            for (const beside of [on, own]) await answers(await arrangeVersion(type, OFF, [live, beside]), { status: 409, refusal: { reason: 'ambiguous-in-environment' } });
+        }
+        // A security catalog name another package holds, a body its own check refuses, and no such version.
+        await answers(await arrangeVersion('capability', OFF, [live], ON), { status: 422, code: 'NAMESPACE_CONFLICT' });
+        await answers(await arrangeVersion('view', ON, [live]), { status: 422, code: 'INVALID_METADATA' });
+        for (const type of [...BY_PACKAGE, ...BY_NAME]) await answers(await arrangeVersion(type, OFF, [live]), { status: 404, code: 'VERSION_NOT_FOUND' }, 99);
+    }, 20_000);
 });
