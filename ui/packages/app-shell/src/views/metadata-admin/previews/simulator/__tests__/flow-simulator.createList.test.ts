@@ -9,6 +9,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// Paid while the file loads: the source under test imports it inside a function.
+import '@objectstack/formula/eval-permissions';
 import { FlowSimulator } from '../flow-simulator';
 import type { SimNode } from '../flow-sim-types';
 
