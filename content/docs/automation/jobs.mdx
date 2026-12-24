@@ -656,7 +656,7 @@ export const OrdersPullJob = defineJob({
   run see the counts and the status. No other source value is stored: the reason is
   a code and a field, not the message.
 - **Which mapping a name reads.** The pull reads its mapping from the package
-  that declares the job (ADR-0150 D3): that package's own mapping, else the one
+  that declares the job: that package's own mapping, else the one
   package that holds the name among the packages it depends on, directly or
   through their own dependencies, and `sys`. In an artifact of several packages
   a job a package body declares reads from that body, not from the artifact's
@@ -682,7 +682,10 @@ export const OrdersPullJob = defineJob({
 ## Adding a pull job to a running system
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
-as can the [mapping](#pulling-a-mapping) it names:
+as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
+external data** makes the external object, the synced object, the mapping and the
+job for one table of a connected database, publishes them and starts the first
+copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \

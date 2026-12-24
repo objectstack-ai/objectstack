@@ -315,6 +315,29 @@ describe('a re-sync leaves an unchanged flow registered and armed as it is', () 
         await kernel.shutdown();
     });
 
+    it('re-arms an unchanged flow whose trigger throws when asked, and does not call the flow failed', async () => {
+        const sched = answeringScheduleTrigger();
+        const { kernel, engine } = await boot([scheduledFlow('sweep', 'user', 1000)], sched.trigger);
+        const held = engine.getHeldFlow('sweep');
+        const warned: Array<{ message: string; meta?: unknown }> = [];
+        const logger = (kernel as any).context.logger;
+        const warn = logger.warn.bind(logger);
+        logger.warn = (message: string, meta?: unknown) => { warned.push({ message, meta }); warn(message, meta); };
+
+        sched.events.length = 0;
+        sched.trigger.isArmed = () => { throw new Error('qa: state unreadable'); };
+        await reload(kernel);
+        await flush();
+        expect(sched.events).toEqual([{ op: 'stop', flow: 'sweep' }, { op: 'start', flow: 'sweep' }]);
+        expect(sched.has('sweep')).toBe(true);
+        expect(engine.getHeldFlow('sweep'), 'the registration is kept').toBe(held);
+        expect(warned).toEqual([{
+            message: expect.stringContaining("Trigger 'schedule' isArmed('sweep') failed"),
+            meta: expect.objectContaining({ error: 'qa: state unreadable' }),
+        }]);
+        await kernel.shutdown();
+    });
+
     it('asks the arming gate again: scheduled work switched off since disarms an unchanged flow', async () => {
         const sched = answeringScheduleTrigger();
         const { kernel } = await boot([scheduledFlow('sweep', 'user', 1000)], sched.trigger);

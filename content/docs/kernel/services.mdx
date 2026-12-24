@@ -91,7 +91,7 @@ if (ctx.getServices().has('search')) {
 or an outright stub — the kernel auto-injects in-memory fallbacks into the
 `metadata`, `cache`, `queue`, `job`, and `i18n` slots when no plugin provides
 them, and those occupy the real slot. They say so with the `__serviceInfo`
-descriptor (ADR-0076 D12), and consumers are expected to read it rather than
+descriptor, and consumers are expected to read it rather than
 trust mere registration:
 
 ```typescript
@@ -115,8 +115,7 @@ handler serves it.
 Dev mode adds no fakes here: `@objectstack/plugin-dev` registers no
 implementations of its own — it composes the same real plugins (ObjectQL, the
 in-memory driver, auth, security, the HTTP server, REST) you would compose in
-production — so a slot no plugin fills is empty in dev exactly as in production
-(ADR-0115).
+production — so a slot no plugin fills is empty in dev exactly as in production.
 
 ## Standard Services
 
@@ -128,7 +127,7 @@ The core ecosystem defines several standard service contracts:
 | `data` | `IDataEngine` | `@objectstack/objectql` (drivers implement `IDataDriver`) |
 | `auth` | `IAuthService` | `plugin-auth` |
 | `cache` | `ICacheService` | `@objectstack/service-cache` (memory adapter; its Redis adapter is still a skeleton that throws) — otherwise the kernel's in-memory fallback |
-| `lifecycle` | `LifecycleService` (`@objectstack/objectql`) | Registered by `ObjectQLPlugin` — enforces object `lifecycle` declarations (ADR-0057 retention/rotation/archival); call `sweep()` for an on-demand pass |
+| `lifecycle` | `LifecycleService` (`@objectstack/objectql`) | Registered by `ObjectQLPlugin` — enforces object `lifecycle` declarations (retention/rotation/archival); call `sweep()` for an on-demand pass |
 
 The logger is not a registered service — it is exposed directly as `ctx.logger`
 (the `Logger` contract). Inter-plugin events also do not go through a service:

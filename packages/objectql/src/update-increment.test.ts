@@ -68,6 +68,33 @@ describe('judgeCallerIncrement', () => {
     expect(() => judge(increment, data ?? { id: 'i1' }, byId ?? true)).toThrow(why);
   });
 
+  // The projection's number would be left out of the statement, and the amount added to the old one.
+  it.each([
+    ['a home amount', 'amount_home'], ['the rate of a home amount', 'amount_rate'],
+    ['a base quantity', 'base_qty'], ['the factor of a base quantity', 'base_factor'],
+  ])('refuses %s, which the engine calculates, and takes the number it is calculated from', (_name, output) => {
+    const schema = { name: 'line', fields: {
+      code: { type: 'text' }, day: { type: 'date' }, unit: { type: 'text' }, per_pack: { type: 'number' },
+      amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'code', homeAmount: { field: 'amount_home', rateDate: 'day', rateField: 'amount_rate' } } },
+      amount_home: { type: 'currency', readonly: true },
+      amount_rate: { type: 'number', scale: 12, readonly: true },
+      qty: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'base_qty', factorField: 'per_pack', factorUsedField: 'base_factor' } } },
+      base_qty: { type: 'number', scale: 3, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'H87' } },
+      base_factor: { type: 'number', scale: 12, readonly: true },
+    } };
+    const on = (field: string) => () => judgeCallerIncrement('line', { [field]: { by: 1 } }, true, { id: 'l1' }, schema, ABLE);
+    expect(on(output)).toThrow(`names '${output}', which is not a stored number the caller may write (computed).`);
+    for (const input of ['amount', 'qty', 'per_pack']) expect(on(input)).not.toThrow();
+  });
+
+  it('takes a field that a refused `baseQuantity` declaration names, which the engine does not calculate', () => {
+    const schema = { name: 'line', fields: {
+      crates: { type: 'number' }, factor: { type: 'number' },
+      returned: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'crates', factorUsedField: 'factor' } } },
+    } };
+    expect(judgeCallerIncrement('line', { crates: { by: 1 }, factor: { by: 1 } }, true, { id: 'l1' }, schema, ABLE)).toBeDefined();
+  });
+
   it('refuses an object with no field list, where the column might hold text', () => {
     for (const schema of [undefined, { name: 'item' }]) {
       expect(() => judgeCallerIncrement('item', { qty: { by: 1 } }, true, { id: 'i1' }, schema, ABLE)).toThrow(/does not declare/);

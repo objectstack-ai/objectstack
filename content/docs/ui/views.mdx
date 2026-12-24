@@ -115,7 +115,7 @@ A List View controls how a collection of records is presented. It supports multi
 | `data` | `ViewData` | optional | Data source configuration (defaults to the `object` provider) |
 | `filter` | `array` | optional | Base filter: rules that all must match, any of which may be an any-of group `{ or: [...] }` — see [Base filter](#base-filter-filter) below |
 | `sort` | `array` | optional | Sort configuration |
-| `searchableFields` | `string[]` | optional | Fields the toolbar search scans — **narrows** the set the object allows, never widens it (ADR-0061). Every entry must be in that allowed set, or every toolbar search on the list returns `400 INVALID_FIELD` (#4254) — see [Toolbar search](#toolbar-search-searchablefields) below |
+| `searchableFields` | `string[]` | optional | Fields the toolbar search scans — **narrows** the set the object allows, never widens it. Every entry must be in that allowed set, or every toolbar search on the list returns `400 INVALID_FIELD` — see [Toolbar search](#toolbar-search-searchablefields) below |
 | `grouping` | `object` | optional | Row grouping configuration |
 | `pagination` | `object` | optional | Pagination settings |
 | `selection` | `object` | optional | Row selection mode |
@@ -158,7 +158,7 @@ builder shows it read-only, because it edits one AND or OR over flat rows.
 The toolbar's search box scans a set the **object** owns. A list view's
 `searchableFields` **narrows** that set for this one list — it can never widen
 it, and the runtime enforces that by **refusing the request**, not by quietly
-dropping the extra name (ADR-0061, #4254).
+dropping the extra name.
 
 **What the object allows** is resolved server-side, and it is the whole rule:
 
@@ -195,7 +195,7 @@ all.
 | key omitted, or `searchableFields: []` | clean | scans the object's full allowed set — `400 INVALID_FIELD` when that set is empty |
 | a renamed / mistyped column, or a dotted path | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
-| a virtual `formula` column — no stored column to scan (#6674) | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
+| a virtual `formula` column — no stored column to scan | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
 Both diagnostics are **errors**, not warnings — `os validate` fails the build.
 The object's own set, and the stored-mirror prescription, are covered under
@@ -621,14 +621,14 @@ fields: [
 | `readonly` | `boolean` | Read-only override |
 | `required` | `boolean` | Required override |
 | `hidden` | `boolean` | Hidden override |
-| `span` | `'auto' \| 'full'` | Relative width — `'full'` resolves to the form grid's full column count; which container-query tiers emit the span is the renderer's (widest tier only at objectui `53ded82bf7`, per objectstack#17328; one clamped class per tier since objectui#9253) |
+| `span` | `'auto' \| 'full'` | Relative width — `'full'` resolves to the form grid's full column count; which container-query tiers emit the span is the renderer's (one clamped class per tier) |
 | `colSpan` | `1-4` | Absolute column span, clamped by the renderer to the current column count — grid-aligned at every surface width |
 | `widget` | `string` | Custom widget/component name |
 | `dependsOn` | `string` | Parent field for cascading |
-| `visibleWhen` | `string` | Visibility predicate (CEL); runtime form fields bind `record` (+ `previous`, `parent`) and, since objectui#6010, `current_user` — the identity scope page components and per-option predicates already bound (ADR-0089 D1). Form **sections** bind the same scope since objectui#6110 + objectui#6111. One surface still evaluates it unbound, where the predicate faults open: the public `/f/:slug` route, mounted outside any provider on purpose because an anonymous visitor has no principal — the authed `/forms/:name` publishes the session principal and binds normally. ⚠️ Either way the binding is **client-side only**: nothing on the write path evaluates a form field or section `visibleWhen`, so a `current_user.positions` test here hides controls and protects no data — declare permission-set [field-level security](/docs/permissions/field-level-security) for that. No `features.*` on any form predicate — refused at parse, see the boundary note below. (was `visibleOn`, ADR-0089) |
+| `visibleWhen` | `string` | Visibility predicate (CEL); runtime form fields bind `record` (+ `previous`, `parent`) and `current_user` — the identity scope page components and per-option predicates already bound. Form **sections** bind the same scope. One surface still evaluates it unbound, where the predicate faults open: the public `/f/:slug` route, mounted outside any provider on purpose because an anonymous visitor has no principal — the authed `/forms/:name` publishes the session principal and binds normally. ⚠️ Either way the binding is **client-side only**: nothing on the write path evaluates a form field or section `visibleWhen`, so a `current_user.positions` test here hides controls and protects no data — declare permission-set [field-level security](/docs/permissions/field-level-security) for that. No `features.*` on any form predicate — refused at parse, see the boundary note below. (was `visibleOn`) |
 
 <Callout type="warn">
-**Form predicates may not name the `features.*` scope root** (ruled 2026-08-27, objectui#6262).
+**Form predicates may not name the `features.*` scope root**.
 A form also renders on routes with no app context — the console's standalone `/forms/:name`
 and the public `/f/:slug` — where `features` is unbound: the predicate faults and `visibleWhen`
 fails **open**, so the field or section a feature flag was meant to hide is shown to everyone.
@@ -654,7 +654,7 @@ the page. A ⌘/Ctrl or middle click on the name opens the page in a new tab.
 `page` and `new_window` still parse and change nothing, so a view that declares one behaves as
 one that declares nothing. `none` keeps its meaning, the rows open nothing; prefer
 `navigation: { preventNavigation: true }` for that. Omit the key. `modal`, `split` and `popover`
-were removed in @objectstack/spec 18.3.0 (ADR-0087 D2): a stored value is refused with its fix,
+were removed in @objectstack/spec 18.3.0: a stored value is refused with its fix,
 and `os migrate meta --from 18.2` lists the edit that drops it from your sources (from 17 for
 an app still on 17.x). `none` and `preventNavigation` hold on a phone too,
 where a list draws each row as a card showing only some of its columns, so the columns a card
