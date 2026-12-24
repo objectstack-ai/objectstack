@@ -76,13 +76,13 @@ export function endedWithCalledRun(answer: AutomationResult, durationMs: number)
  * may judge it.
  */
 export async function askResumeJudges(
-    this: { readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>; readonly nodeTypesComplete: boolean; readonly logger: Logger },
+    this: { readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>; readonly nodeTypeVocabularySealed: boolean; readonly logger: Logger },
     run: SuspendedRun,
     nodeType: string,
     context: AutomationContext,
     signal: ResumeSignal,
 ): Promise<{ refused: AutomationResult } | { run: SuspendedRun; context: AutomationContext }> {
-    if (!this.nodeTypesComplete && !passedOnlyRegisteredTypes(run, [...this.nodeExecutors.keys()])) {
+    if (!this.nodeTypeVocabularySealed && !passedOnlyRegisteredTypes(run, [...this.nodeExecutors.keys()])) {
         return {
             refused: {
                 success: false,
