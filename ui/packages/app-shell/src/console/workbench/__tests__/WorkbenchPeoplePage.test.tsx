@@ -140,6 +140,16 @@ describe('finding a colleague', () => {
     expect(field).toHaveValue('');
   });
 
+  it('keeps the space at the end of what is typed, and asks for the words alone', async () => {
+    open();
+    await screen.findAllByTestId('workbench-people-row');
+    const field = screen.getByTestId('workbench-people-search');
+    fireEvent.change(field, { target: { value: 'ann ' } });
+    await waitFor(() => expect(address().get('q')).toBe('ann'));
+    await waitFor(() => expect(listed()).toEqual(['ann']));
+    expect(field).toHaveValue('ann ');
+  });
+
   it('asks nothing half-way through an input method composition', async () => {
     open();
     await screen.findAllByTestId('workbench-people-row');

@@ -215,12 +215,19 @@ export async function readDirectoryScope(
   return { operator: opts.servedEveryone ? 'in' : 'nin', ids: [...ids].sort() };
 }
 
-/** Every department, by name. */
-export async function readUnits(source: PeopleSource): Promise<DirectoryUnit[]> {
+/**
+ * The departments of `organizationId`, by name. A platform administrator is
+ * served those of every organization, so the page names the one it is about. A
+ * deployment of one organization may leave the column empty: those stay.
+ */
+export async function readUnits(source: PeopleSource, organizationId: string | null): Promise<DirectoryUnit[]> {
   const rows = await readAll(
     source,
     UNIT_OBJECT,
     {
+      ...(organizationId
+        ? { $filter: ['or', ['organization_id', '=', organizationId], ['organization_id', 'is_null', true]] }
+        : {}),
       $select: ['id', 'name', 'parent_business_unit_id', 'active'],
       $orderby: { name: 'asc', id: 'asc' },
     },

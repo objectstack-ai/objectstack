@@ -87,10 +87,12 @@ function PeopleSearch({ value, onSearch }: { value: string; onSearch: (term: str
     setDraft(value);
   }, [value]);
   useEffect(() => {
-    if (composing || draft === asked.current) return;
+    // The address holds the words alone, so a space typed before the next word is not a new search.
+    const term = draft.trim();
+    if (composing || term === asked.current) return;
     const id = setTimeout(() => {
-      asked.current = draft;
-      search.current(draft);
+      asked.current = term;
+      search.current(term);
     }, SEARCH_PAUSE_MS);
     return () => clearTimeout(id);
   }, [draft, composing]);
@@ -291,7 +293,7 @@ function PeopleDirectory({ directory }: { directory: Directory }) {
       },
       { replace },
     );
-  const search = (value: string) => write(PEOPLE_SEARCH_PARAM, value.trim(), true);
+  const search = (value: string) => write(PEOPLE_SEARCH_PARAM, value, true);
   const open = (id: string) => {
     lastOpened.current = id;
     // The first card is a step Back closes; the next ones swap it in place.

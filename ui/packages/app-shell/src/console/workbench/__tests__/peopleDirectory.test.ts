@@ -196,7 +196,18 @@ describe('departments', () => {
       data: [{ id: 'a', name: 'A', parent_business_unit_id: 'b', active: false }, { id: 'x', name: '' }],
       total: 2,
     });
-    expect(await readUnits(s)).toEqual([{ id: 'a', name: 'A', parentId: 'b', active: false }]);
+    expect(await readUnits(s, null)).toEqual([{ id: 'a', name: 'A', parentId: 'b', active: false }]);
+    expect(asked(s)).not.toHaveProperty('$filter');
+  });
+
+  it("are the active organization's, with those that name none", async () => {
+    const s = source();
+    await readUnits(s, 'org1');
+    expect(asked(s).$filter).toEqual([
+      'or',
+      ['organization_id', '=', 'org1'],
+      ['organization_id', 'is_null', true],
+    ]);
   });
 
   it('offers the open ones as a tree, losing none to a closed or missing parent', () => {

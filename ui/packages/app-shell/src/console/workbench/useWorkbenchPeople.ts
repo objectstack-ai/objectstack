@@ -73,7 +73,7 @@ export function useDirectory(): { directory: Directory | null; failed: boolean; 
     let live = true;
     Promise.all([
       readDirectoryScope(source, { organizationId, servedEveryone }),
-      readUnits(source).catch((): DirectoryUnit[] => []),
+      readUnits(source, organizationId).catch((): DirectoryUnit[] => []),
     ]).then(
       ([scope, units]) => live && setState({ directory: { source, scope, units }, failed: false }),
       () => live && setState({ directory: null, failed: true }),
