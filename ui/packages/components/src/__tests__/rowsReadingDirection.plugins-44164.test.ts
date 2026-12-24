@@ -11,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
+
 const PACKAGES = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string) => readFileSync(path.join(PACKAGES, file), 'utf-8');
 
 /** A side in a class list, comments left out. `left-1/2` centres a box. */
 const PHYSICAL_SIDE = /(?<![\w-])(?:m[lr]|p[lr]|left|right)-(?!1\/2)(?:\d[\w.]*|auto)|(?<![\w-])text-(?:left|right)\b/g;
-const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
 
 describe('the rows of the plugin packages read with the page (objectstack#44164)', () => {
   it.each([
@@ -31,7 +32,7 @@ describe('the rows of the plugin packages read with the page (objectstack#44164)
     'plugin-view/src/ManageViewsDialog.tsx',
     'plugin-view/src/ViewTabBar.tsx',
   ])('%s', (file) => {
-    const src = code(read(file));
+    const src = stripComments(read(file));
     expect(src).toMatch(/(?<![\w-])m[se]-(?:\d|auto)/);
     expect(src.match(PHYSICAL_SIDE) ?? []).toEqual([]);
   });

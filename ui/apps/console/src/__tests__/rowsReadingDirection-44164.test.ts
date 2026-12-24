@@ -7,11 +7,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { stripComments } from '../../../../scripts/js-comment-mask.mjs';
+
 const SRC = path.resolve(import.meta.dirname, '..');
 
 /** The code without its comments, which may name the old spelling. */
 const code = (file: string) =>
-  readFileSync(path.join(SRC, file), 'utf-8').replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, '');
+  stripComments(readFileSync(path.join(SRC, file), 'utf-8'));
 
 const MARGIN_PADDING_TEXT = /(?<=[\s"'`:])(?:-?[mp][lr]-(?:\d[\w.]*|auto)|text-(?:left|right))(?=[\s"'`])/g;
 /** `left-1/2` centres a box and has no reading direction. */
