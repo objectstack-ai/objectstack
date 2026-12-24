@@ -1,5 +1,5 @@
 ---
-'@objectstack/driver-turso': minor
+'@objectstack/driver-turso': patch
 ---
 
 feat(driver-turso): short transactions on a remote database
