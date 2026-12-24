@@ -187,16 +187,19 @@ describe.each<Source>(['client', 'server'])('a %s-grouped header reads as the fo
 
   it('takes the reader\'s language and number format', async () => {
     const draw = { language: 'zh', locale: 'de-DE' };
+    // Asked before the wait: each answer mounts and unmounts a tree, which a
+    // wait would take for a change and ask again, without end.
+    const expected = [
+      footerOf(OPEN, 'done', 'avg', draw),
+      footerOf(OPEN, 'budget', 'sum', draw),
+      footerOf(OPEN, 'start', 'min', draw),
+    ];
     renderGrouped(source, [
       { field: 'done', type: 'avg' },
       { field: 'budget', type: 'sum' },
       { field: 'start', type: 'min' },
     ], draw);
-    await waitFor(() => expect(chipsOf('0:open')).toEqual([
-      footerOf(OPEN, 'done', 'avg', draw),
-      footerOf(OPEN, 'budget', 'sum', draw),
-      footerOf(OPEN, 'start', 'min', draw),
-    ]));
+    await waitFor(() => expect(chipsOf('0:open')).toEqual(expected));
     expect(chipsOf('0:open')[1]).toContain('合计');
     expect(chipsOf('0:open')[1]).toContain('200.000,50');
     expect(chipsOf('0:open')[2]).toContain('最早');
