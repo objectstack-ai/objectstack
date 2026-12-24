@@ -6,8 +6,8 @@
  * copied position gets what the copied set grants, a change to the copy's set
  * reaches them, and a change to the original's set does not.
  *
- * Also the neighbours of that rule: a position whose name a duplicate keeps is
- * left as it was, two names that would become one refuse that one position, what
+ * Also the neighbours of that rule: a set whose name a duplicate keeps goes on
+ * naming the sets it named, two names that would become one refuse that one position, what
  * names a set the duplicate could not copy is not copied either, and
  * an import under another namespace rewrites the sets of both positions.
  *
@@ -107,13 +107,19 @@ describe('duplicating a package with positions', () => {
         expect(await reads('dps_other_ticket'), 'a change to the copy\'s set').toBe(200);
     }, CASE_LIMIT);
 
-    it('a position whose name the duplicate keeps is left as it was', async () => {
-        const source = await packageWith('dps_c', { dps_c_set: {} }, { desk_lead_c: ['dps_c_set', 'member_default'] });
+    it('a set whose name the duplicate keeps goes on naming the sets it named', async () => {
+        const source = await packageWith('dps_c', { dps_c_set: {} }, {});
+        await ok('PUT', `/meta/permission/desk_delegate_c?package=${source}`, {
+            name: 'desk_delegate_c', label: 'Delegate', objects: {},
+            adminScope: { businessUnit: 'emea', assignablePermissionSets: ['dps_c_set', 'member_default'] },
+        });
         const answer = await duplicate(source, 'dps_d');
+        expect(answer, JSON.stringify(answer)).toMatchObject({ success: true, failed: [] });
         expect(answer.copied).toEqual(expect.arrayContaining([
-            { type: 'permission', name: 'dps_d_set' }, { type: 'position', name: 'desk_lead_c' },
+            { type: 'permission', name: 'dps_d_set' }, { type: 'permission', name: 'desk_delegate_c' },
         ]));
-        expect(await setsOf('dps_d', 'desk_lead_c')).toEqual(['dps_c_set', 'member_default']);
+        const kept = (await ok('GET', `/meta/permission/desk_delegate_c?package=${idOf('dps_d')}`)).item;
+        expect(kept.adminScope.assignablePermissionSets).toEqual(['dps_c_set', 'member_default']);
     }, CASE_LIMIT);
 
     it('two sets that would become one refuse that position alone', async () => {

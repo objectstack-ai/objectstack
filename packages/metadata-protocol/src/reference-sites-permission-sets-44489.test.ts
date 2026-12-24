@@ -118,12 +118,18 @@ describe('[#44489] a namespace copy renames the sets its items name', () => {
     });
 
     it.each([
-        ['position', { ...POSITION, name: 'desk_lead' }, { permissionSets: COPIED_SETS }],
         ['permission', { ...DELEGATE, name: 'desk_delegate' }, { adminScope: { businessUnit: 'emea', assignablePermissionSets: COPIED_SETS } }],
         ['book', { ...BOOK, name: 'desk_manual' }, { audience: { permissionSet: 'crm2_sales' } }],
     ])('a duplicate leaves a %s whose name it keeps as it was; the import rewrites the sets it names', (type, kept, rewritten) => {
         expect(planFor('duplicate').rewrite(type, kept.name, kept)).toEqual({ item: kept });
         expect(planFor('install').rewrite(type, kept.name, kept)).toEqual({ item: { ...kept, ...rewritten } });
+    });
+
+    it('a position whose name the copy keeps: the import rewrites its sets, and a duplicate does not copy it', () => {
+        const kept = { ...POSITION, name: 'desk_lead' };
+        expect(planFor('install').rewrite('position', 'desk_lead', kept)).toEqual({ item: { ...kept, permissionSets: COPIED_SETS } });
+        // ADR-0150 D7: the copy would be a second definition of the name.
+        expect((planFor('duplicate').rewrite('position', 'desk_lead', kept) as { refusal?: string }).refusal).toContain("Position 'desk_lead' is not copied");
     });
 
     it('a book whose name a duplicate keeps still names the copied docs', () => {

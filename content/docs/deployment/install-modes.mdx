@@ -263,8 +263,10 @@ The copy is renamed by the same rules as duplicating a package:
   `audience.permissionSet`: a position that names `crm_sales` names
   `acme_sales` in the copy. A set the copy does not rename keeps its name there,
   as a platform set, a set of another package and a set whose name lacks the
-  package's prefix do. A duplicate does this in each item it renames; an
-  item whose name it keeps goes on naming the sets it named. Where a
+  package's prefix do. A duplicate does this in each item it renames; a set
+  or book whose name it keeps goes on naming the sets it named, and a position
+  whose name it cannot change is
+  [not copied](/docs/permissions/positions#a-positions-name-has-one-definition). Where a
   duplicate could not copy a set, it does not copy the items it renames that
   name that set either, and lists them under `failed`.
 - **Translations are named `acme_<locale>`**, with the object keys inside them
