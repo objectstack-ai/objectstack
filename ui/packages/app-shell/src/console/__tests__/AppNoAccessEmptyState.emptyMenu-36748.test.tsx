@@ -34,6 +34,9 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   useCanAuthorMetadata: () => viewer.canAuthor,
 }));
 
+// Pay the source's dynamic import at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { AppNoAccessEmptyState, storedMenuIsEmpty } from '../AppNoAccessEmptyState';
 
 const PKG = 'com.example.visits';

@@ -50,7 +50,6 @@ export default {
   "packages/app-shell/src/console/__tests__/AppContent.setupObjectListVerdict-28988.test.tsx": ["3e268ec86c","3e268ec86c","8319d31864","d7f360d5b3","e12bcfe26a"],
   "packages/app-shell/src/console/__tests__/AppContent.studioRootLanding-12113.test.tsx": ["13fa559715","16d1aa3441","87abbf87a2","c3d335ac18"],
   "packages/app-shell/src/console/__tests__/AppContent.unresolvedAdmin-5619.test.tsx": ["2ae5dbda14"],
-  "packages/app-shell/src/console/__tests__/AppNoAccessEmptyState.emptyMenu-36748.test.tsx": ["bd7cb3cb0e"],
   "packages/app-shell/src/console/__tests__/ConsoleShell.aiStoppedBanner-43224.test.tsx": ["2eecce2176","732094ed35","81942fc8fa","a53999c550","f33398fd01"],
   "packages/app-shell/src/console/__tests__/hostMenuTarget-40181.test.tsx": ["0f8b4cf1d7","0f8b4cf1d7","5a44df0fa6","e6580a7d2f"],
   "packages/app-shell/src/console/__tests__/hostMenuTarget-41305.test.tsx": ["311382a1ee","8d11c86497","8d11c86497","cb109c49dc","cb109c49dc"],

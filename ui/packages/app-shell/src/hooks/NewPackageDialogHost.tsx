@@ -60,22 +60,24 @@ function RoutedNewPackageDialogHost({ children }: { children: React.ReactNode })
     setMounted(true);
     setOpen(true);
   }, []);
-  // The way to a created app: where it left from, and what to call once its
-  // route has drawn. `null` when no app is on its way.
-  const [opening, setOpening] = React.useState<{ from: string; opened: () => void } | null>(null);
+  // The way to a created app: the location it left from, and what to call once
+  // its route has drawn. `null` when no app is on its way.
+  const openingRef = React.useRef<{ from: string; opened: () => void } | null>(null);
   const locationKeyRef = React.useRef(locationKey);
   React.useEffect(() => {
     locationKeyRef.current = locationKey;
+    const opening = openingRef.current;
     if (!opening || opening.from === locationKey || isBootShellOnScreen()) return;
-    setOpening(null);
+    openingRef.current = null;
     opening.opened();
-  }, [opening, locationKey, bootShellOnScreen]);
+  }, [locationKey, bootShellOnScreen]);
   const onCreated = React.useCallback(
     async ({ packageId, app }: BlankAppCreated) => {
       forgetPackageListReads();
       if (app) {
-        const from = locationKeyRef.current;
-        const opened = new Promise<void>((resolve) => setOpening({ from, opened: resolve }));
+        const opened = new Promise<void>((resolve) => {
+          openingRef.current = { from: locationKeyRef.current, opened: resolve };
+        });
         navigate(`/apps/${encodeURIComponent(app)}`);
         await opened;
       } else {

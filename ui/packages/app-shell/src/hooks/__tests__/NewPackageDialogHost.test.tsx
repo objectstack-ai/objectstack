@@ -141,10 +141,13 @@ describe('「新建空白应用」 opens the name-only dialog in place (ruling r
 describe('the dialog stays on screen until the new app has drawn (objectstack#44777)', () => {
   /** The app route: one gate's frame, then the next gate's, then the app. */
   function renderApp() {
-    let advance: () => void = () => {};
     function AppRoute() {
       const [step, setStep] = React.useState(0);
-      advance = () => setStep((n) => n + 1);
+      React.useEffect(() => {
+        const next = () => setStep((n) => n + 1);
+        window.addEventListener('test:next-gate', next);
+        return () => window.removeEventListener('test:next-gate', next);
+      }, []);
       if (step === 0) return <ConsoleBootShell key="app-list" />;
       if (step === 1) return <ConsoleBootShell key="permissions" />;
       return <main data-testid="the-app" />;
@@ -160,7 +163,7 @@ describe('the dialog stays on screen until the new app has drawn (objectstack#44
         </NewPackageDialogHost>
       </MemoryRouter>,
     );
-    return { advance: () => act(async () => advance()) };
+    return { advance: () => act(async () => void window.dispatchEvent(new Event('test:next-gate'))) };
   }
 
   it('no moment between Create and the app has the empty frame without the dialog over it', async () => {
