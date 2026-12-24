@@ -2152,8 +2152,9 @@ there is no form to show and the answer is **404**; the parent is still waiting.
 When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
-**A child that ended with no result gives none.** When the child was cancelled, a
-resume of the parent moves it on along the way the flow has for no result.
+**A child that ended with no result gives none.** A child that was cancelled is the
+usual case; one that failed while the parent still waits is another. A resume of
+the parent then moves it on along the way the flow has for no result.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
@@ -2161,7 +2162,9 @@ earlier step set. With no `defaultValue` it has no value, and a condition that
 reads it ends the parent as failed. So declare one that no real result equals, and
 let the next condition compare with it: for a child whose output `decision` is
 `approved` or `rejected`, give the output variable `signoff` the default
-`{ decision: 'none' }` and test `signoff.decision == 'none'`. A form the call first
+`{ decision: 'none' }` and test `signoff.decision == 'none'`. An edge with no
+condition is followed after no result too, so put that condition before any step
+that cannot be undone. A form the call first
 paused at is still checked: its required fields are sent, and are not taken either.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
@@ -2219,7 +2222,28 @@ of #15556 an approval `decide()` also reports the stranded parent on
 `resumeFailure` (`{ code: 'RESUME_FAILED', runId: '<parent>', status:
 'stranded', repairable: true }`). Repair it the same way: the same
 `restore-suspension` verb (`restoreConsumedSuspension` underneath), issued on
-the parent's run id — the `runId` `resumeFailure` names, not the child's.
+the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
+resume the parent with nothing in the request: the child's result was kept with
+the parent's pause, and the parent goes on with it. Nothing the resume sends
+(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+only a name reserved to the engine is still refused. A batch is repaired the
+same way when a step after the `map` node fails: the last item's output was kept,
+and the batch records it and goes on.
+
+A result is kept only of a child that completed. When the platform reads that the
+child completed, the parent goes on only with the result that was kept. If that
+result is not there, a resume of the parent is refused **409
+`RESUME_CHILD_PENDING`** and the parent stays parked. That is so for a pause kept
+before results were, for a store of your own that does not return the result, and
+for a child that ended before its parent's pause was stored. End the parent with
+`POST …/runs/{runId}/cancel` and start it again.
+
+A pause kept for a restore, with its variables and that result, is stored up to
+256 KB. A larger one is not stored: the server log says so at `warn`, with the
+size, and only the process whose resume failed can restore the run, while it is
+running. Anywhere else, and after a restart, `restore-suspension` is refused with
+`NO_CONSUMED_SUSPENSION` and a message that names the size and the limit. Start the
+flow again then.
 
 See the worked example pair in the showcase app:
 `showcase_project_closure` invokes the reusable `showcase_closure_signoff`

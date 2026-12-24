@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, type Options } from 'tsup';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { bodyErrorPositionOf } from './body-error-position.js';
 import { configureJobWorkerEntry, jobWorkersStarted, type JobWorkerEntry } from './quickjs-job-worker-host.js';
 import { QuickJSScriptRunner, SandboxError, isHostRelayedSandboxError, sandboxRefusalAddressOf } from './quickjs-runner.js';
 import type { ScriptContext, ScriptResult } from './script-runner.js';
@@ -172,6 +173,7 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
           message: err.message,
           fromHost: isHostRelayedSandboxError(err),
           address: sandboxRefusalAddressOf(err),
+          position: bodyErrorPositionOf(err),
         }),
       );
 
@@ -184,6 +186,9 @@ describe('a job body runs on a worker thread of its own', { timeout: 60_000 }, (
     const inProcess = await Promise.all(bodies.map(outcomeOf));
 
     expect(relayed).toBe(duplicate);
+    const place = { kind: 'job', name: 'nightly', frames: [{ line: 1, column: 36 }] };
+    expect(bodyErrorPositionOf(relayed)).toEqual(place);
+    expect(onWorker[1]).toMatchObject({ position: place });
     expect(onWorker).toEqual(inProcess);
     // Not equal by both being wrong: the refusals above did reach the body, with their fields.
     expect((onWorker[0] as { value: unknown[] }).value).toHaveLength(refusedCalls.length + 2);

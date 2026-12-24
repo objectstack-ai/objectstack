@@ -4530,6 +4530,7 @@ const ko = {
         placeholder: "필드 선택",
         addLayer: "한 단계 더 그룹화",
         removeLayer: "이 단계 제거",
+        hideZeroRows: "모든 숫자가 0인 행 숨기기",
       },
       chart: {
         label: "차트",

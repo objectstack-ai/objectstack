@@ -59,7 +59,7 @@ import {
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
 import { besideOriginal, copiedAppNaming, type DuplicatePackageNote } from './package-duplicate-notes.js';
-import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
+import { flowReferencesOf, permissionSetReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
     canJudgeBatchObjects,
@@ -243,7 +243,7 @@ export class ProtocolPackageCommitsFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#duplicatePackage`; the method's docblock there is its contract. */
-    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'saveMetaItem'>, request: {
+    static async duplicatePackage(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItem' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'findEnvironmentRows' | 'getOverlayRepo' | 'installPackage' | 'isArtifactBacked' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'runMutationProjector' | 'saveMetaItem'>, request: {
             sourcePackageId: string;
             targetPackageId: string;
             targetName?: string;
@@ -534,6 +534,15 @@ export class ProtocolPackageCommitsFacet {
             planFlowSources.set(rename.copyName(String(r.type), r.name), r.name);
         }
         const copyPlanFlowNames = [...planFlowSources.keys()];
+        // [#44489] The same plan for the permission sets this copy renames:
+        // a copied position, allowlist or book audience names the planned
+        // set, so it is taken back too when that set is not written.
+        const planSetSources = new Map<string, string>();
+        for (const r of rows) {
+            if ((PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) !== 'permission' || typeof r?.name !== 'string') continue;
+            const copyName = rename.copyName(String(r.type), r.name);
+            if (copyName !== r.name) planSetSources.set(copyName, r.name);
+        }
         // The planned flows a copied body calls through a `subflow` / `map`
         // step, at any depth of its regions (the publish gate's walk, over the
         // spec's region table), other than itself.
@@ -571,7 +580,7 @@ export class ProtocolPackageCommitsFacet {
         // `action:button` whose `actionType` is `'flow'`, at any depth
         // (`flowReferencesOf`, the rename's own site answer). A flow's own
         // name is never its callee.
-        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site'; at: string };
+        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site' | 'set'; at: string };
         const plannedCallsOf = (singular: string, body: unknown, ownName: string): PlannedCall[] => {
             const calls = new Map<string, PlannedCall>();
             if (singular === 'flow') {
@@ -585,6 +594,12 @@ export class ProtocolPackageCommitsFacet {
             }
             return [...calls.values()];
         };
+        // [#44489] The planned sets a renamed item names, read off the SOURCE
+        // body, so a name the rename did not write is never one of them.
+        const plannedSetsOf = (rawType: string, sourceBody: unknown): PlannedCall[] => permissionSetReferencesOf(rawType, sourceBody)
+            .map((ref) => ({ ...ref, copy: rename.copyName('permission', ref.set) }))
+            .filter((ref) => planSetSources.get(ref.copy) === ref.set)
+            .map((ref) => ({ flow: ref.copy, via: 'set', at: ref.at }));
         // The copied items that name a planned flow, with how to take each back.
         const writtenCallers: Array<{
             name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
@@ -708,7 +723,10 @@ export class ProtocolPackageCommitsFacet {
                 // flow calling it, an action running it — is withdrawn by the
                 // close below if that flow is not written, so its address is
                 // read for the same undo.
-                const calls = plannedCallsOf(singular, rewritten, newName);
+                const calls = [
+                    ...plannedCallsOf(singular, rewritten, newName),
+                    ...(newName === row.name ? [] : plannedSetsOf(rawType, item)),
+                ];
                 const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
                     : null;
@@ -756,11 +774,34 @@ export class ProtocolPackageCommitsFacet {
                     };
                     writtenCallers.push({
                         name: newName, source: { type: row.type, name: row.name }, calls,
-                        undo: () => undoBatchRowWrite(host, address, {
-                            ...(request.actor ? { actor: request.actor } : {}),
-                            source: 'protocol.duplicatePackage',
-                            message: `undo the copy of ${row.type}/${row.name}: a flow it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
-                        }),
+                        undo: async () => {
+                            let healError: BatchRowHealError | undefined;
+                            try {
+                                await undoBatchRowWrite(host, address, {
+                                    ...(request.actor ? { actor: request.actor } : {}),
+                                    source: 'protocol.duplicatePackage',
+                                    message: `undo the copy of ${row.type}/${row.name}: ${calls.every((c) => c.via === 'set') ? 'a permission set' : 'a flow'} it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                                });
+                            } catch (e) {
+                                if (!(e instanceof BatchRowHealError)) throw e;
+                                healError = e;
+                            }
+                            // [#44489] The save ran the mutation projector and the signal for this
+                            // address, and an undo rolls neither back: on an environment kernel the
+                            // security catalog serves a position or a set from the projector's echo
+                            // alone, and would go on resolving the copy. Told as a revert tells them.
+                            if (singular !== 'position' && singular !== 'permission') {
+                                if (healError) throw healError;
+                                return;
+                            }
+                            const event = {
+                                type: singular, name: newName, state: address.prevVersion === null ? 'deleted' as const : 'active' as const, organizationId: null,
+                            };
+                            const projection = await host.runMutationProjector({ ...event, ...projectorEventPackage(singular, request.targetPackageId) });
+                            host.emitMetadataMutation({ ...event, ...mutationEventPackage(request.targetPackageId) });
+                            if (healError) throw healError;
+                            if (projection && !projection.success) throw new BatchRowHealError(new Error(projection.error ?? 'the projector failed'));
+                        },
                     });
                 }
                 // [#32369] Read back BEFORE the row is answered copied: a read
@@ -833,23 +874,33 @@ export class ProtocolPackageCommitsFacet {
         // flow that exists nowhere, and answered 404 "flow not found" at run
         // time. Only a withdrawn FLOW makes its own callers go; a withdrawn
         // action names no flow anyone calls.
+        //
+        // [#44489] The permission sets the copy renames, settled the same way:
+        // an item that names a set this copy did not write is taken back, or
+        // it would hand out whatever set another owner holds under that name.
+        // A withdrawn set (its allowlist named one) makes its own namers go.
         {
-            const writtenFlows = new Set(copied
-                .filter((c) => (PLURAL_TO_SINGULAR[c.type] ?? c.type) === 'flow')
-                .map((c) => c.name));
+            // A flow and a set may share a name, so each is kept under its type.
+            const keyOf = (type: string, name: string) => `${type}/${name}`;
+            const calledKey = (c: PlannedCall) => keyOf(c.via === 'set' ? 'permission' : 'flow', c.flow);
+            const written = new Set(copied.map((c) => keyOf(PLURAL_TO_SINGULAR[c.type] ?? c.type, c.name)));
             const notWritten = new Map<string, string>();
-            for (const [copyName, sourceName] of planFlowSources) {
-                if (!writtenFlows.has(copyName)) notWritten.set(copyName, `the copy of flow '${sourceName}' is in failed[]`);
+            for (const [type, noun, plan] of [['flow', 'flow', planFlowSources], ['permission', 'permission set', planSetSources]] as const) {
+                for (const [copyName, sourceName] of plan) {
+                    if (!written.has(keyOf(type, copyName))) notWritten.set(keyOf(type, copyName), `the copy of ${noun} '${sourceName}' is in failed[]`);
+                }
             }
             let live = writtenCallers;
             for (;;) {
-                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c.flow)));
+                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(calledKey(c))));
                 if (withdrawn.length === 0) break;
                 live = live.filter((w) => !withdrawn.includes(w));
                 for (const w of withdrawn) {
-                    const call = w.calls.find((c) => notWritten.has(c.flow))!;
+                    const call = w.calls.find((c) => notWritten.has(calledKey(c)))!;
                     const callee = call.flow;
-                    const isFlow = (PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type) === 'flow';
+                    const sourceType = PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type;
+                    const isFlow = sourceType === 'flow';
+                    const calledNoun = call.via === 'set' ? 'permission set' : 'flow';
                     const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
                     if (at !== -1) copied.splice(at, 1);
                     // Taken back here, so the object settle below never judges or undoes it again.
@@ -859,10 +910,12 @@ export class ProtocolPackageCommitsFacet {
                         ? `calls flow '${callee}' through a subflow or map step`
                         : call.via === 'target'
                             ? `runs flow '${callee}' through its flow action \`${call.at}\``
-                            : `names flow '${callee}' at its flow reference \`${call.at}\``;
+                            : call.via === 'set'
+                                ? `names permission set '${callee}' at \`${call.at}\``
+                                : `names flow '${callee}' at its flow reference \`${call.at}\``;
                     const reason = `the copy '${w.name}' ${names}, but this `
-                        + `duplicate did not write '${callee}' (${notWritten.get(callee)}), so the copy was withdrawn with it; `
-                        + 'fix that flow, then copy again.';
+                        + `duplicate did not write '${callee}' (${notWritten.get(calledKey(call))}), so the copy was withdrawn with it; `
+                        + `fix that ${calledNoun}, then copy again.`;
                     let undoError: unknown;
                     try {
                         await w.undo();
@@ -878,7 +931,7 @@ export class ProtocolPackageCommitsFacet {
                                 ? `${reason} The copy '${w.name}' was taken back, but the registry could not be put back `
                                     + `(${clientFacingFailureText(undoError.healError, 'heal failed')}) and may serve it until the server restarts.`
                                 : `${reason} The copy '${w.name}' could not be taken back `
-                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a flow that was not copied; `
+                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a ${calledNoun} that was not copied; `
                                     + 'delete it, then copy the corrected source again.',
                     });
                     console.warn(
@@ -886,7 +939,8 @@ export class ProtocolPackageCommitsFacet {
                         + `'${request.targetPackageId}' ${isFlow ? 'calls' : 'names'} '${callee}', which was not copied, and `
                         + `${undoOutcomeForLog(undoError)}`,
                     );
-                    if (isFlow) notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
+                    if (isFlow) notWritten.set(keyOf('flow', w.name), `the copy of flow '${w.source.name}' was withdrawn`);
+                    if (sourceType === 'permission') notWritten.set(keyOf('permission', w.name), `the copy of permission set '${w.source.name}' was withdrawn`);
                 }
             }
         }

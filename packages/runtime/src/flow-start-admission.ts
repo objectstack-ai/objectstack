@@ -785,8 +785,8 @@ export async function flowStartRefusal(
  * caller is the system principal — `isSystem: true`, never set on inbound
  * HTTP — that names no user, no principal kind, no `guest` position and no
  * flow run, and carries no app-automation elevation mark (an app's hook or
- * action body elevated for its caller is that caller's, not the system's, and
- * a flow run's own context is that run's); `{}` for every other caller. ONE
+ * action body elevated for its caller is that caller's, not the system's, an
+ * app's job is the app's, and a flow run's own context is that run's); `{}` for every other caller. ONE
  * reading, asked by the trigger and declared-endpoint doors
  * (`buildAutomationContext`) and the action door (`dispatchFlowAction`).
  * Nothing in the request is read: the mark comes from the server-built

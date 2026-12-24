@@ -901,7 +901,11 @@ function RuleTypeFields({
               disabled={disabled}
               onPick={(v) => patch({ format: v || undefined })}
               className={PICKER_FULL}
-              options={BUILTIN_FORMATS.map((f) => ({ value: f, label: f || t('engine.studio.rules.formatNone', locale) }))}
+              options={BUILTIN_FORMATS.map((f) => ({
+                value: f,
+                // A built-in format is the field type of the same name, so it wears that type's words.
+                label: t(f ? `engine.fieldType.${f}` : 'engine.studio.rules.formatNone', locale),
+              }))}
             />
           </label>
           <PatternField
@@ -1688,8 +1692,8 @@ export function ObjectValidationsPanel({
                   className="h-6 w-auto gap-1.5 px-1.5 py-0.5 text-[12px]"
                   options={[
                     { value: 'error', label: t('engine.studio.rules.severityError', locale) },
-                    { value: 'warning', label: 'warning' },
-                    { value: 'info', label: 'info' },
+                    { value: 'warning', label: t('engine.inspector.pageBlock.option.severity.warning', locale) },
+                    { value: 'info', label: t('engine.inspector.pageBlock.option.severity.info', locale) },
                   ]}
                 />
               </label>

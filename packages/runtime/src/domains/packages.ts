@@ -182,6 +182,7 @@ import { setPackageDisabled } from '../package-state-store.js';
 import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTALL_CLEANUP } from '../package-state-host-store.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
+import { announceMovedPositions, type MoveInAnswer } from './package-move-in-announce.js';
 import { answerPackageSummaries } from './package-summary-read.js';
 import {
     declaredPicklistExtensionsOf, PACKAGE_EXPORT_PLAIN_KEYS, readContentBesideCollections, readDeclaredManifestKeys,
@@ -4399,7 +4400,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     items: declared.data.items,
                     ...(declared.data.dryRun ? { dryRun: true } : {}),
                     ...(actor !== undefined ? { actor } : {}),
-                }) as { outcome?: string; refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
+                }) as MoveInAnswer & { refused?: ReadonlyArray<{ type: string; name: string; code: string; error: string }> };
                 // A refused move left every item loose (what had moved was
                 // moved back), and answers as the save door answers the same refusal: 422 with the first item's own code
                 // in `error.code`. `error.details` is the whole move answer
@@ -4418,6 +4419,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         ),
                     };
                 }
+                // Once for the whole move, now that its transaction has closed.
+                await announceMovedPositions(deps, _context, id, result);
                 return { handled: true, response: deps.success(result) };
             } catch (e: any) {
                 return { handled: true, response: deps.errorFromThrown(e, 500) };
