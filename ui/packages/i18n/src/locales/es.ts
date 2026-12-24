@@ -5908,9 +5908,9 @@ const es = {
       revertedKept: 'Deshecho — se conservaron los cambios posteriores.',
       keptAll: 'No se deshizo nada — se conservaron los cambios posteriores.',
       changedSince: {
-        title: 'Modificado desde este paso',
+        title: 'Podrían perderse cambios posteriores',
         description:
-          'Estos elementos se modificaron después de este paso. Al deshacerlos se restaura lo que había antes del paso y se pierde el cambio posterior.',
+          'Estos elementos se modificaron después de este paso, o no se puede saber si se modificaron. Al deshacerlos se restaura lo que había antes del paso y se pierde cualquier cambio posterior.',
         edited: 'Editado',
         deleted: 'Eliminado',
         recreated: 'Eliminado y creado de nuevo',

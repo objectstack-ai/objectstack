@@ -5759,9 +5759,9 @@ const de = {
       revertedKept: 'Rückgängig gemacht — die späteren Änderungen wurden beibehalten.',
       keptAll: 'Nichts wurde rückgängig gemacht — die späteren Änderungen wurden beibehalten.',
       changedSince: {
-        title: 'Seit diesem Schritt geändert',
+        title: 'Spätere Änderungen könnten verloren gehen',
         description:
-          'Diese Elemente wurden nach diesem Schritt geändert. Beim Rückgängigmachen wird der Stand vor dem Schritt wiederhergestellt und die spätere Änderung geht verloren.',
+          'Diese Elemente wurden nach diesem Schritt geändert, oder es lässt sich nicht feststellen, ob sie geändert wurden. Beim Rückgängigmachen wird der Stand vor dem Schritt wiederhergestellt und eine spätere Änderung geht verloren.',
         edited: 'Bearbeitet',
         deleted: 'Gelöscht',
         recreated: 'Gelöscht und neu erstellt',

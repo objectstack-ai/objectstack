@@ -5903,9 +5903,9 @@ const pt = {
       revertedKept: 'Desfeito — as alterações posteriores foram mantidas.',
       keptAll: 'Nada foi desfeito — as alterações posteriores foram mantidas.',
       changedSince: {
-        title: 'Alterado desde esta etapa',
+        title: 'Alterações posteriores podem ser perdidas',
         description:
-          'Estes itens foram alterados depois desta etapa. Desfazê-los restaura o que havia antes da etapa e remove a alteração posterior.',
+          'Estes itens foram alterados depois desta etapa, ou não é possível saber se foram. Desfazê-los restaura o que havia antes da etapa e remove qualquer alteração posterior.',
         edited: 'Editado',
         deleted: 'Excluído',
         recreated: 'Excluído e criado novamente',

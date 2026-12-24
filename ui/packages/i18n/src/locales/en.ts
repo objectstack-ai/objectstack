@@ -5403,9 +5403,9 @@ const en = {
       revertedKept: 'Reverted — the later edits were kept.',
       keptAll: 'Nothing was reverted — the later edits were kept.',
       changedSince: {
-        title: 'Changed since this step',
+        title: 'Later changes could be lost',
         description:
-          'These items were changed after this step. Reverting them puts back what was there before the step and takes the later change away.',
+          'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
         edited: 'Edited',
         deleted: 'Deleted',
         recreated: 'Deleted and created again',

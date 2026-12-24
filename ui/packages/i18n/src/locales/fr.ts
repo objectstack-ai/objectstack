@@ -5904,9 +5904,9 @@ const fr = {
       revertedKept: 'Annulé — les modifications ultérieures ont été conservées.',
       keptAll: 'Rien n\'a été annulé — les modifications ultérieures ont été conservées.',
       changedSince: {
-        title: 'Modifié depuis cette étape',
+        title: 'Des modifications ultérieures pourraient être perdues',
         description:
-          'Ces éléments ont été modifiés après cette étape. Les annuler rétablit ce qui existait avant l\'étape et supprime la modification ultérieure.',
+          'Ces éléments ont été modifiés après cette étape, ou il est impossible de savoir s\'ils l\'ont été. Les annuler rétablit ce qui existait avant l\'étape et supprime toute modification ultérieure.',
         edited: 'Modifié',
         deleted: 'Supprimé',
         recreated: 'Supprimé puis recréé',

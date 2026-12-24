@@ -83,10 +83,10 @@ interface PendingRevert {
 }
 
 /**
- * The one question a revert can ask: these items were changed after the
- * commit, by whom and when; keep those edits, or revert everything. When every
- * item of the commit was changed since, keeping them would revert nothing, so
- * only "revert everything" and cancel are offered.
+ * The one question a revert can ask: these items were changed after the commit
+ * (by whom and when) or the server cannot tell whether they were; keep them as
+ * they are, or revert everything. When every item of the commit is listed,
+ * keeping them would revert nothing: only "revert everything" and cancel show.
  */
 function ChangedSinceDialog({
   pending,
@@ -114,11 +114,11 @@ function ChangedSinceDialog({
       {pending ? (
         <DialogContent data-testid="commit-changed-since">
           <DialogHeader>
-            <DialogTitle>{t('preview.history.changedSince.title', { defaultValue: 'Changed since this step' })}</DialogTitle>
+            <DialogTitle>{t('preview.history.changedSince.title', { defaultValue: 'Later changes could be lost' })}</DialogTitle>
             <DialogDescription>
               {t('preview.history.changedSince.description', {
                 defaultValue:
-                  'These items were changed after this step. Reverting them puts back what was there before the step and takes the later change away.',
+                  'These items were changed after this step, or it cannot be told whether they were. Reverting them puts back what was there before the step and takes any later change away.',
               })}
             </DialogDescription>
           </DialogHeader>
