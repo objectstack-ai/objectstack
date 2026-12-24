@@ -971,6 +971,18 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
         }
     });
 
+    // The save door accepts these keys and refuses the last one: `sourcedMappingFindings` (`@objectstack/spec/data`).
+    it('[#32062] an upsertKey on a column the pull fills itself writes the row; one on _sync_external_id is blank, so none is written', async () => {
+        for (const column of ['_sync_source', '_sync_source_package', '_sync_pulled_at']) {
+            const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', column] }), result: { status: 200, ok: true, body } });
+            const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+            expect({ column, written: h.writes.length, errors: pulled.summary.errors }).toEqual({ column, written: 2, errors: 0 });
+        }
+        const h = harness({ mapping: baseMapping({ upsertKey: ['external_id', '_sync_external_id'] }), result: { status: 200, ok: true, body } });
+        const pulled = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
+        expect({ written: h.writes.length, errors: pulled.summary.errors }).toEqual({ written: 0, errors: 2 });
+    });
+
     it('a pull with no context writes as the system, so the read-only stamps are kept', async () => {
         const h = harness({ result: { status: 200, ok: true, body: body.slice(0, 1) } });
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });

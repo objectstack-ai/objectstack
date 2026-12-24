@@ -22,7 +22,8 @@
  * Tolerant of an unparsed body: the door reads a stored one.
  */
 
-import { resolveInjectedSystemColumns, SYNC_PROVENANCE_PREFIX } from './injected-system-columns';
+import { platformProvisionsStorage } from './injected-system-column-provenance';
+import { resolveInjectedSystemColumns, SYNC_PROVENANCE_PREFIX, type SyncProvenanceColumn } from './injected-system-columns';
 import { sourcedMappingShapeRefusals } from './mapping.zod';
 
 type Rec = Record<string, unknown>;
@@ -98,11 +99,23 @@ function inexactIntegerReason(field: Record<string, unknown>): string | undefine
  * door and the pull itself say it with this sentence.
  */
 export function externalPullTargetRefusal(targetObject: string, target: Readonly<Rec>): string | undefined {
-  if (!isRecord(target.external)) return undefined;
+  if (platformProvisionsStorage(target)) return undefined;
   return `targetObject '${targetObject}' is an external object (it declares an external binding), so a pull would ` +
     `write its copy into another system's database, where the platform adds no provenance column. Pull into an ` +
     `object the platform stores: one managedBy: 'synced' with no external binding.`;
 }
+
+/**
+ * The `_sync_` columns a pull fills on every row before the row is matched, so
+ * an `upsertKey` that names one is not blank for want of a `fieldMapping`
+ * entry: two mappings that copy into one object may each key on
+ * `_sync_source` to keep their own rows. `_sync_run_id` is filled where a
+ * ledger keeps the run. The other two never fill a key: `_sync_external_id` is
+ * spelled FROM the key, and `_sync_deleted_at` is left to the delete marking.
+ */
+const SYNC_COLUMNS_FILLED_BEFORE_MATCH: ReadonlySet<string> = new Set<SyncProvenanceColumn>([
+  '_sync_source', '_sync_source_package', '_sync_pulled_at', '_sync_run_id',
+]);
 
 /** The members of a `fieldMapping` list that are entries at all. */
 const entriesOf = (mapping: Readonly<Rec>): Rec[] =>
@@ -142,7 +155,8 @@ function fieldOf(object: Readonly<Rec>, name: string): Rec | undefined {
  *  - **One query parameter for two values**: `connectorSource.watermark.param`
  *    and `connectorSource.paging.param` are the same name, so each page would
  *    be asked for in place of the starting point.
- *  - **An `upsertKey` no `fieldMapping` entry writes**: the key of every row
+ *  - **An `upsertKey` neither a `fieldMapping` entry nor the pull itself
+ *    writes** ({@link SYNC_COLUMNS_FILLED_BEFORE_MATCH}): the key of every row
  *    is blank, and every row is refused (#31810).
  *  - **A source that is the target**: each run would copy the table into itself.
  *  - **A `javascript` transform**, which no pull executes.
@@ -193,6 +207,8 @@ export function sourcedMappingFindings(
   const refuse = (path: string[], message: string) => add('refused', path, message);
   const subject = `Mapping '${String(m.name)}'`;
   const entries = entriesOf(m);
+  const targetObject = typeof m.targetObject === 'string' && m.targetObject !== '' ? m.targetObject : undefined;
+  const target = targetObject === undefined ? undefined : objectNamed(targetObject);
 
   for (const { path, message } of sourcedMappingShapeRefusals(m)) refuse(path, message);
 
@@ -207,8 +223,12 @@ export function sourcedMappingFindings(
         `receives each on.`);
   }
 
-  // A part of a compound field (`address.city`) writes its field.
-  const written = new Set(entries.flatMap((entry) => listOf(entry.target)).map((target) => target.split('.')[0]!));
+  // A part of a compound field (`address.city`) writes its field. A target the caller cannot see is
+  // taken to carry the `_sync_` columns, as every `synced` object does unless it opts out of them.
+  const written = new Set(entries.flatMap((entry) => listOf(entry.target)).map((name) => name.split('.')[0]!));
+  if (target === undefined || resolveInjectedSystemColumns(target).sync) {
+    for (const column of SYNC_COLUMNS_FILLED_BEFORE_MATCH) written.add(column);
+  }
   const unwritten = (Array.isArray(m.upsertKey) ? listOf(m.upsertKey) : []).filter((key) => !written.has(key.split('.')[0]!));
   if (unwritten.length > 0) {
     const named = unwritten.map((key) => `'${key}'`).join(', ');
@@ -244,8 +264,6 @@ export function sourcedMappingFindings(
   }
 
   // ── What needs the target ───────────────────────────────────────────────
-  const targetObject = typeof m.targetObject === 'string' && m.targetObject !== '' ? m.targetObject : undefined;
-  const target = targetObject === undefined ? undefined : objectNamed(targetObject);
   if (targetObject !== undefined && target === undefined) {
     add('unresolved', ['targetObject'],
       `${subject} targets object '${targetObject}' which is not defined in objects.`);

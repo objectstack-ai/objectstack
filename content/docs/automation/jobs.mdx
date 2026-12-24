@@ -283,9 +283,9 @@ export const OrdersPullJob = defineJob({
   and every metadata write that makes a mapping active (a save, a publish, a
   rollback, a move into a package) refuse the same mapping in the same words, the
   write with `422 INVALID_METADATA`: a target that is not `managedBy: 'synced'` or
-  that has an `external` binding, an `upsertKey` no `fieldMapping` entry writes,
-  one query parameter for both the watermark and the page, a source that is the
-  target, and a federated source whose key or watermark cannot be read exactly. An
+  that has an `external` binding, an `upsertKey` field that neither a
+  `fieldMapping` entry nor the pull itself (`_sync_source`) writes, one query
+  parameter for both the watermark and the page, a source that is the target, and a federated source whose key or watermark cannot be read exactly. An
   `id` or watermark field of type `number` declares `scale: 0` and a `precision` of
   15 or fewer. What a write cannot see yet, such as a target object nobody has
   published, comes back on the `200` as an advisory. A mapping stored before a

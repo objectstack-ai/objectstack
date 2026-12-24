@@ -12,10 +12,10 @@ export const SOURCED_MAPPING_REFUSED_EXPLANATION: RuleExplanation = {
       'when no run of it could be honoured, in the same words by `defineStack` (so `os validate` and `os build`) ' +
       'and by every metadata door: save, publish, package publish, rollback and move-in.',
     'What the mapping alone decides: one source; `mode: \'upsert\'` with an `upsertKey` that a `fieldMapping` ' +
-      'entry writes; a delete policy the source can honour; no `javascript` transform; two different query ' +
-      'parameters for the connector\'s watermark and its paging; a source object that is not the target.',
-    'What its objects decide: the target is `managedBy: \'synced\'`. A `datasourceSource` names a federated ' +
-      'object (one with an `external` binding) whose `columnMap` maps a column onto `id`, of a string type or ' +
+      'entry, or the pull itself, writes; a delete policy the source can honour; no `javascript` transform; two ' +
+      'different query parameters for the connector\'s watermark and its paging; a source object that is not the target.',
+    'What its objects decide: the target is `managedBy: \'synced\'` and has no `external` binding. A ' +
+      '`datasourceSource` names a federated object (one with an `external` binding) whose `columnMap` maps a column onto `id`, of a string type or ' +
       'an exact integer one; its `watermark.field` is a `datetime`, a `date` or an exact integer; and an entry ' +
       'copies that field unchanged onto a target field of the same type.',
     'An exact integer is a `number` field with `scale: 0` and a `precision` of 15 or fewer digits. A number that ' +

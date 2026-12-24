@@ -11,8 +11,8 @@ export const entry: SemanticMigration = {
   id: 'sourced-mapping-judged-at-the-door',
   surface:
     'data.Mapping with a connectorSource or a datasourceSource. (1) New at defineStack, os validate, os build and '
-    + 'the metadata door: an upsertKey no fieldMapping entry writes; connectorSource.watermark.param and '
-    + 'connectorSource.paging.param of one name; a datasourceSource.object that is the targetObject; a targetObject '
+    + 'the metadata door: an upsertKey neither a fieldMapping entry nor the pull itself writes; '
+    + 'connectorSource.watermark.param and connectorSource.paging.param of one name; a datasourceSource.object that is the targetObject; a targetObject '
     + 'with an external binding (the pull refuses this one too, mapping_target_refused). (2) New at the metadata door '
     + 'only (save, publish, package publish, rollback, move-in), refused by the build already: a target that is not '
     + 'managedBy synced, a source object that is not federated, source_key_missing, source_key_not_exact, a watermark '
