@@ -6,48 +6,18 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import * as React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { DrawerSchema } from '@object-ui/types';
 import { 
   Drawer, 
   DrawerTrigger, 
-  DrawerContent, 
   DrawerHeader, 
   DrawerTitle, 
   DrawerDescription
 } from '../../ui';
-import { cn, renderChildren, renderTriggerSlot } from '../../lib/utils';
+import { FocusedDrawerContent } from '../../custom/focused-drawer-content';
+import { renderChildren, renderTriggerSlot } from '../../lib/utils';
 import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
-
-/**
- * The drawer's content, and the keyboard focus it takes (objectstack#44072).
- *
- * vaul lets a drawer take no focus when it opens, so Tab walked the page behind
- * it. The drawer's own element takes it, and not its first control as in a
- * dialog: on a phone a focused field raises the keyboard over the drawer.
- *
- * On close the focus goes back to where it was. The primitive would give it to
- * its trigger, but an authored trigger is drawn by `SchemaRenderer`, which
- * passes no ref on, so the primitive knows none.
- */
-function FocusedDrawerContent({ className, ...props }: React.ComponentProps<typeof DrawerContent>) {
-  const opener = React.useRef<Element | null>(null);
-  return (
-    <DrawerContent
-      {...props}
-      className={cn('outline-none', className)}
-      onOpenAutoFocus={(event) => {
-        opener.current = document.activeElement;
-        (event.currentTarget as HTMLElement).focus({ preventScroll: true });
-      }}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        (opener.current as HTMLElement | null)?.focus({ preventScroll: true });
-      }}
-    />
-  );
-}
 
 ComponentRegistry.register('drawer', 
   ({ schema, className, ...props }: { schema: DrawerSchema; className?: string; [key: string]: unknown }) => (

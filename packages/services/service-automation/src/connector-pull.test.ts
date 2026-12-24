@@ -11,7 +11,7 @@
  * a real `rest` connector lives in `connector-pull.integration.test.ts`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { buildFieldMetaMap, runImport } from '@objectstack/core';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { ObjectQL, SchemaRegistry } from '@objectstack/objectql';
@@ -695,20 +695,26 @@ describe('[#32071] connector pull — a package caller reads the mapping from it
         expect(pathPulled(h)).toBe('alpha');
     });
 
-    it('CONTROL: a runtime row over the package\'s mapping is its overlay (ADR-0005), served to both callers alike', async () => {
-        // A package-less row of a name a package ships is no second holder:
-        // the registry files it as that package's overlay, so the package
-        // caller's own item IS the row, as the no-package read's is.
+    it('a runtime row under the package\'s mapping name customizes nothing (`mapping` is sealed, ADR-0146 D2, D11): both callers pull the package\'s own', async () => {
+        const row = mappingOf('env');
         const h = overRegistry((r) => {
             install(r, ALPHA);
             ship(r, ALPHA);
-            r.registerItem('mapping', { ...mappingOf('env'), _provenance: 'org' } as never, 'name' as never);
+            r.registerItem('mapping', { ...row, _provenance: 'org' } as never, 'name' as never);
         });
+        // The row's copy in the registry's bare slot does not answer the no-package read.
         await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
-        expect(pathPulled(h)).toBe('env');
-        h.handler.mockClear();
-        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId: ALPHA });
-        expect(pathPulled(h)).toBe('env');
+        expect(pathPulled(h)).toBe('alpha');
+        // The package caller reads the registry itself, and no boot leaves that
+        // copy there: the hydration of the stored rows, run here, declines the
+        // row and takes the copy out, as an install of the package does.
+        const stored = { id: 'r1', type: 'mapping', name: 'crm_contacts', state: 'active', package_id: null, metadata: JSON.stringify(row) };
+        await new ObjectStackProtocolImplementation({ registry: h.registry, find: async () => [stored] } as never).loadMetaFromDb();
+        for (const callerPackageId of [undefined, ALPHA]) {
+            h.handler.mockClear();
+            await pullConnectorSource(h.deps, { mapping: 'crm_contacts', callerPackageId });
+            expect(pathPulled(h), callerPackageId ?? 'no package').toBe('alpha');
+        }
     });
 
     it('D3 (c): the only holder is outside the caller\'s closure — refused naming it, before any call or write', async () => {
@@ -1034,6 +1040,35 @@ describe('[ADR-0153 D4] a connector pull stamps provenance on a synced target', 
     });
 });
 
+describe('[ADR-0153 D8] a connector source writes into its job\'s organization', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([['isolated', ['c1', 'c3']], ['single', ['c1', 'c2', 'c3']]])('%s', async (posture, written) => {
+        vi.stubEnv('OS_TENANCY_POSTURE', posture);
+        const mapping = baseMapping();
+        const h = harness({
+            object: { ...contactObject, fields: { ...contactObject.fields, organization_id: { name: 'organization_id', label: 'Organization', type: 'text' } } },
+            mapping: { ...mapping, fieldMapping: [...(mapping.fieldMapping as unknown[]), { source: 'org', target: 'organization_id' }] },
+            result: { status: 200, ok: true, body: [['c1', 'org_a'], ['c2', 'org_b'], ['c3', null]].map(([id, org]) => ({ id, org, name: 'N', updated_at: '2026-01-01' })) },
+        });
+        const result = await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true, tenantId: 'org_a' } });
+        expect((h.writes as Array<{ data: Record<string, unknown> }>).map((w) => w.data.external_id)).toEqual(written);
+        expect(result.summary.results.filter((r) => !r.ok).map((r) => r.code)).toEqual(written.length === 3 ? [] : ['ORGANIZATION_MISMATCH']);
+    });
+
+    it('isolated: a pull that names no organization is refused before the source is called; under single it runs', async () => {
+        vi.stubEnv('OS_TENANCY_POSTURE', 'isolated');
+        const h = harness();
+        const err = await refusal(h);
+        expectRefused(err, { code: 'VALIDATION_ERROR', status: 400, reason: 'job_organization_missing' });
+        expect(h.handler).not.toHaveBeenCalled();
+        expect(h.writes).toEqual([]);
+        vi.stubEnv('OS_TENANCY_POSTURE', 'single');
+        await pullConnectorSource(h.deps, { mapping: 'crm_contacts', context: { isSystem: true } });
+        expect(h.handler).toHaveBeenCalled();
+    });
+});
+
 describe('[ADR-0153 D3] delete marking on a connector source, on a real engine', () => {
     const SYNCED_CONTACT = {
         name: 'contact',
@@ -1156,6 +1191,41 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         const third = await e.pull();
         expect(third.source === 'connector' && third.deletes).toEqual({ note: 'by deletedField', marked: 0, cleared: 1 });
         expect(await e.marks()).toEqual({ c1: false, c2: false });
+    });
+
+    describe('no record carries deletedField', () => {
+        const NOT_SEEN = 'unjudged, deletedField not seen';
+        const INCREMENTAL = { watermark: { field: 'updated_at', param: 'since' }, deletedField: 'archived' };
+        const FULL_READ = { paging: { style: 'none' }, deletedField: 'archived' };
+        const flag = (id: string, archived: boolean | null, updated_at = '2026-01-01') => rec(id, { archived, updated_at });
+
+        it.each([['incremental', INCREMENTAL], ['full', FULL_READ]])('%s: a row that came back is cleared as before, and the run says that no record carried the field', async (_kind, source) => {
+            // A source that sends the flag on deleted records only: this is its ordinary run.
+            const e = await onEngine(source, [[rec('c1'), flag('c2', true)], [rec('c1', { updated_at: '2026-01-05' }), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            expect(await e.marks()).toEqual({ c1: false, c2: true });
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: NOT_SEEN, marked: 0, cleared: 1 });
+            expect(await e.marks()).toEqual({ c1: false, c2: false });
+        });
+
+        it('one record that carries it, null included, is enough for the run to say what it did', async () => {
+            const e = await onEngine(INCREMENTAL, [[flag('c1', false), flag('c2', true)], [flag('c1', null, '2026-01-05'), rec('c2', { updated_at: '2026-01-05' })]]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes).toEqual({ note: 'by deletedField', marked: 0, cleared: 1 });
+        });
+
+        it.each([
+            ['the run read nothing', INCREMENTAL, [], 'by deletedField'],
+            ['deletePolicy ignore reads no flag', { ...INCREMENTAL, deletePolicy: 'ignore' }, [rec('c1', { updated_at: '2026-01-05' })], 'ignored'],
+            ['no deletedField is declared', { paging: { style: 'none' } }, [rec('c1')], 'judged'],
+        ])('CONTROL: %s: the note is what it was', async (_name, source, answer, note) => {
+            const e = await onEngine(source, [[flag('c1', false)], answer]);
+            await e.pull();
+            const second = await e.pull();
+            expect(second.source === 'connector' && second.deletes?.note).toBe(note);
+        });
     });
 
     it('an incremental source under mark with no deletedField is refused delete_policy_unhonourable (400) before the action is called', async () => {

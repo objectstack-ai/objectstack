@@ -440,6 +440,33 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "轮流分配进度",
+    pluralLabel: "轮流分配进度",
+    description: "每条分配规则条目轮流分配到了哪位成员。",
+    fields: {
+      rule: {
+        label: "分配规则",
+        help: "分配规则的名称。"
+      },
+      rule_package: {
+        label: "分配规则所属应用",
+        help: "该分配规则来自哪个应用。"
+      },
+      entry: {
+        label: "规则条目",
+        help: "这份轮流进度所属的规则条目的名称。"
+      },
+      last_user_id: {
+        label: "最近分配到的用户",
+        help: "该条目最近一次把记录分配给的成员。"
+      },
+      version: {
+        label: "版本",
+        help: "每分配一次加一；如果同时进行的另一次分配读到的是旧值，它会重试。"
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "共享规则补授记录",
     pluralLabel: "共享规则补授记录",
