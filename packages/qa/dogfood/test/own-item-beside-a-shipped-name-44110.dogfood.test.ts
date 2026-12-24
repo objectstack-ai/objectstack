@@ -22,8 +22,13 @@
 //     reset and the notice after it are really sent, by the doors that send
 //     them; each of the built-in templates is rendered as the platform asks for
 //     it, naming no package;
+//   - an approval request, which the platform words from its own notification
+//     texts, reads the same where two packages publish a template of its topic;
 //   - the showcase's flow, customized in the showcase's `.custom` package, still
-//     sends the showcase's template: the customization names its package.
+//     sends the showcase's template: the customization names its package;
+//   - a flow stored with no package: over the shipped flow it is not served, so
+//     the shipped one runs and names its package; on its own it has no package to
+//     name, and its message is refused naming both holders.
 //
 // The matrix of registration orders, restarts, languages and disabled packages
 // is `plugin-email`'s `own-item-beside-a-shipped-name-44110.integration.test.ts`.
@@ -36,9 +41,12 @@ import { bootShowcase } from './showcase-boot.js';
 
 const SHOWCASE = 'com.example.showcase';
 const DESK = 'app.tpldesk';
+const SECOND = 'app.tplsecond';
 const TPL = 'showcase_task_done_email';
 const SHIPPED_FLOW = 'showcase_tell_44110';
 const DESK_FLOW = 'tpldesk_tell';
+const LOOSE_FLOW = 'loose_tell_44110';
+const APPROVAL_FLOW = 'tpldesk_approve';
 const SYS = { isSystem: true } as const;
 type Row = Record<string, any>;
 
@@ -52,6 +60,22 @@ const tell = (name: string): Row => ({
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [{ id: 'e1', source: 'start', target: 'tell' }, { id: 'e2', source: 'tell', target: 'end' }],
+});
+
+/** A flow that asks `approver` to approve the task it runs on. */
+const approve = (name: string, approver: string): Row => ({
+  name, label: name, type: 'autolaunched', status: 'active',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start', config: { objectName: 'showcase_task' } },
+    { id: 'ask', type: 'approval', label: 'Ask', config: { approvers: [{ type: 'user', value: approver }], behavior: 'first_response' } },
+    { id: 'approved', type: 'end', label: 'Approved' },
+    { id: 'rejected', type: 'end', label: 'Rejected' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'ask' },
+    { id: 'e2', source: 'ask', target: 'approved', label: 'approve' },
+    { id: 'e3', source: 'ask', target: 'rejected', label: 'reject' },
+  ],
 });
 
 const deskTemplate = (name: string, subject: string): Row => ({
@@ -142,6 +166,37 @@ describe("a package's own item beside one the showcase ships under its name (#44
       await vi.waitFor(async () => expect((await automation.getFlow(SHIPPED_FLOW))?.label).toBe('Customized'), { timeout: 15_000 });
       expect(await deliver(SHIPPED_FLOW)).toMatchObject({ status: 'success', title: SHOWCASE_SUBJECT, caller: pair });
       await protocol.deleteMetaItem({ type: 'flow', name: SHIPPED_FLOW, packageId: pair });
+    }, 60_000);
+
+    it('a flow stored with no package: over the shipped flow it is not served, on its own it is refused naming both', async () => {
+      const store = (item: Row) => ql.insert('sys_metadata', {
+        type: 'flow', name: item.name, package_id: null, state: 'active', version: 1, metadata: JSON.stringify(item),
+      }, { context: SYS });
+      const reload = async (name: string) => {
+        await protocol.loadMetaFromDb();
+        await (stack.kernel as any).context.trigger('metadata:reloaded', { changed: [`flow/${name}`] });
+      };
+      const over = await store({ ...tell(SHIPPED_FLOW), label: 'Stored with no package' });
+      await reload(SHIPPED_FLOW);
+      await vi.waitFor(async () => expect((await automation.getFlow(SHIPPED_FLOW))?.label).toBe(SHIPPED_FLOW), { timeout: 15_000 });
+      expect(await deliver(SHIPPED_FLOW)).toMatchObject({ status: 'success', title: SHOWCASE_SUBJECT, caller: SHOWCASE });
+      await ql.delete('sys_metadata', { where: { id: over.id }, context: SYS });
+
+      // The save door takes no new flow without a package (ADR-0070): this one is from an earlier version.
+      await store(tell(LOOSE_FLOW));
+      await reload(LOOSE_FLOW);
+      await vi.waitFor(async () => expect((await automation.getFlow(LOOSE_FLOW))?.label).toBe(LOOSE_FLOW), { timeout: 15_000 });
+      const before = new Set((await deliveries()).map((row) => row.id));
+      expect((await automation.execute(LOOSE_FLOW, { userId: adminId, params: { to: adminId } })).success).toBe(true);
+      const row = await vi.waitFor(async () => {
+        const made = (await deliveries()).filter((r) => !before.has(r.id) && r.error);
+        expect(made).toHaveLength(1);
+        return made[0];
+      }, { timeout: 20_000, interval: 100 });
+      expect(row.status).not.toBe('success');
+      expect(row.error).toContain(DESK);
+      expect(row.error).toContain(SHOWCASE);
+      await protocol.deleteMetaItem({ type: 'flow', name: LOOSE_FLOW });
     }, 60_000);
 
     it('an edit of the own template changes it alone, and its delete leaves the shipped one to every send', async () => {
@@ -238,6 +293,31 @@ describe("a package's own item beside one the showcase ships under its name (#44
         spy.mockRestore();
       }
       expect((await mails()).filter((m) => String(m.subject).startsWith('Desk '))).toEqual([]);
+    }, 120_000);
+
+    it('an approval request reads as before where two packages publish a template of its topic', async () => {
+      const TOPIC = 'approval.requested';
+      const approver = 'approver-44110@acme.test';
+      await stack.signUp(approver, FIRST, 'Approver');
+      await publish('flow', approve(APPROVAL_FLOW, approver));
+      const [project] = (await ql.find('showcase_project', { where: {}, limit: 1, context: SYS })) as Row[];
+      /** What the approver is told about a new task of the name `Ship it`. */
+      const asked = async () => {
+        const known = new Set(((await ql.find('sys_notification', { where: { topic: TOPIC }, context: SYS })) as Row[]).map((n) => n.id));
+        const task = await ql.insert('showcase_task', { title: 'Ship it', project: project.id }, { context: SYS });
+        const run = await automation.execute(APPROVAL_FLOW, { userId: adminId, object: 'showcase_task', record: task });
+        expect(run.error, JSON.stringify(run)).toBeUndefined();
+        return vi.waitFor(async () => {
+          const inbox = ((await ql.find('sys_inbox_message', { where: { topic: TOPIC }, context: SYS })) as Row[]).filter((m) => !known.has(m.notification_id));
+          expect(inbox).toHaveLength(1);
+          return { title: inbox[0].title, body: inbox[0].body_md };
+        }, { timeout: 20_000, interval: 100 });
+      };
+      const before = await asked();
+      expect(before.title).not.toBe('');
+      await protocol.installPackage({ manifest: { id: SECOND, name: 'Second', version: '0.1.0', type: 'app', namespace: 'second' } });
+      for (const packageId of [DESK, SECOND]) await publish('email_template', deskTemplate(TOPIC, `Desk ${TOPIC}`), packageId);
+      expect(await asked()).toEqual(before);
     }, 120_000);
   });
 });
