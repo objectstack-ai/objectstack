@@ -2276,6 +2276,7 @@
     "api/UndoImportJobResponse:object",
     "api/UndoImportJobResponse:restored",
     "api/UndoImportJobResponse:success",
+    "api/UndoImportJobResponse:unrecorded",
     "api/UninstallPackageApiRequest:keepData",
     "api/UninstallPackageApiRequest:packageId",
     "api/UninstallPackageApiResponse:data",

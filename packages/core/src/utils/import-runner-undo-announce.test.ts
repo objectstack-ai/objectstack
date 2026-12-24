@@ -14,7 +14,7 @@ type CreateManyArgs = Parameters<NonNullable<ImportProtocolLike['createManyData'
 
 const metaMap = new Map<string, ExportFieldMeta>([['name', { name: 'name', type: 'text' }]]);
 
-async function run(captureUndo: boolean, rows: Array<Record<string, unknown>> = ['a', 'b', 'c'].map((name) => ({ name }))) {
+async function run(captureUndo: boolean, rows: Array<Record<string, unknown>> = ['a', 'b', 'c'].map((name) => ({ name })), stopAfter = Infinity) {
   const events: string[] = [];
   const announced: string[] = [];
   const nameOf = new Map<string, string>();
@@ -44,10 +44,11 @@ async function run(captureUndo: boolean, rows: Array<Record<string, unknown>> = 
     progressEvery: 2,
     captureUndo,
     undoLog,
-    onBeforeCreate: async (ids) => {
+    shouldStop: () => announced.length >= stopAfter,
+    onBeforeCreate: async (ids, unnamed) => {
       await Promise.resolve();
       announced.push(...ids);
-      events.push(`announce ${ids.length} after ${undoLog.created.length}`);
+      events.push(`announce ${ids.length}${unnamed ? ' and others' : ''} after ${undoLog.created.length}`);
     },
   });
   return { events, undoLog, summary, announced: announced.map((id) => nameOf.get(id)) };
@@ -62,11 +63,18 @@ describe('runImport undo log handed in by the caller', () => {
     expect(summary.undoLog).toBe(undoLog);
   });
 
-  it('does not name an id the row supplied: it may be a record from before the import', async () => {
+  it('does not name an id the row supplied, which may be a record from before the import, and says that the batch holds one', async () => {
     const { events, undoLog, announced } = await run(true, [{ id: 'theirs', name: 'a' }, { name: 'b' }, { id: 'also', name: 'c' }]);
-    expect(events).toEqual(['announce 1 after 0', 'write a,b', 'write c']);
+    expect(events).toEqual(['announce 1 and others after 0', 'write a,b', 'announce 0 and others after 2', 'write c']);
     expect(announced).toEqual(['b']);
     expect(undoLog.created).toHaveLength(3);
+  });
+
+  it('stops where the caller says so, before the batch it named is written', async () => {
+    const { events, undoLog, summary } = await run(true, undefined, 3);
+    expect(events).toEqual(['announce 2 after 0', 'write a,b', 'announce 1 after 2']);
+    expect(undoLog.created).toHaveLength(2);
+    expect(summary).toMatchObject({ cancelled: true, processed: 2, created: 2, errors: 0 });
   });
 
   it('announces nothing when no undo log is kept', async () => {

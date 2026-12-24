@@ -657,7 +657,7 @@ export type ListImportJobsResponse = z.input<typeof ListImportJobsResponseSchema
  * it stays undoable for exactly the rows that remain.
  */
 export const UndoImportJobResponseSchema = lazySchema(() => z.object({
-  success: z.boolean().describe('Whether every row was reverted. False when any row is listed in `failures`: the undo did not complete, and the job is not stamped reverted.'),
+  success: z.boolean().describe('Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted.'),
   jobId: z.string().describe('Import job id'),
   object: z.string().describe('Target object name'),
   deleted: z.number().int().describe('Created records deleted'),
@@ -674,6 +674,14 @@ export const UndoImportJobResponseSchema = lazySchema(() => z.object({
     + '`state_machine` rule, so a row one of them refuses is listed here, as is a write that failed for any other '
     + 'reason. The job keeps these rows, each with its entry, in its undo log and stays undoable: undoing it again '
     + 'retries only them. Empty when every row was reverted.',
+  ),
+  unrecorded: z.object({
+    fromRow: z.number().int().describe('First of these rows, counted from 1'),
+    toRow: z.number().int().describe('Last of these rows'),
+  }).optional().describe(
+    'Set when the job was interrupted (`IMPORT_JOB_INTERRUPTED`) while it was changing existing records, or creating '
+    + 'records under ids of its own file: the rows being written at that moment. What they wrote is not in the undo log, '
+    + 'so records they name may still hold the imported values. Undoing again does not reach them.',
   ),
 }));
 export type UndoImportJobResponse = z.input<typeof UndoImportJobResponseSchema>;

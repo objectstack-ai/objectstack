@@ -211,6 +211,7 @@ const zhHant = {
       undoPartial: '{{count}} 行未能撤銷。再次撤銷只會重試這些行。',
       undoPartial_one: '{{count}} 行未能撤銷。再次撤銷只會重試這一行。',
       undoPartial_other: '{{count}} 行未能撤銷。再次撤銷只會重試這些行。',
+      undoUnrecorded: '匯入在寫入第 {{from}} 到 {{to}} 行時中斷，這些行對應的記錄可能仍是匯入後的值，請核對。',
       undoConfirm: '撤銷此次匯入？它新建的記錄將被刪除，它更新的記錄將恢復為之前的值。',
     },
   },

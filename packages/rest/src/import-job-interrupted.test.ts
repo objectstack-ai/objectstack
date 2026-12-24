@@ -18,12 +18,12 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { SysImportJob } from '@objectstack/platform-objects/audit';
-import { ImportJobProgressSchema, ImportJobSummarySchema } from '@objectstack/spec/api';
+import { ImportJobProgressSchema, ImportJobSummarySchema, UndoImportJobResponseSchema } from '@objectstack/spec/api';
 import { RestServer } from './rest-server';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import {
-  IMPORT_JOB_HEARTBEAT_MS, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_STALE_MS, ImportJobWriter,
-  isImportJobAbandoned, settleImportJob,
+  IMPORT_JOB_HEARTBEAT_MS, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_LEASE_MS, IMPORT_JOB_LOST_MS, IMPORT_JOB_STALE_MS,
+  ImportJobWatch, ImportJobWriter, settleImportJob,
 } from './import-job-lifetime.js';
 
 const TASK = {
@@ -55,11 +55,15 @@ let dir: string;
 let file: string;
 const live: ObjectQL[] = [];
 beforeEach(() => {
+  steady = 0;
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + steady);
   dir = mkdtempSync(join(tmpdir(), 'import-job-'));
   file = join(dir, 'data.db');
 });
 afterEach(async () => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   while (live.length) { try { await live.pop()?.destroy(); } catch { /* already closed */ } }
   rmSync(dir, { recursive: true, force: true });
 });
@@ -127,8 +131,16 @@ function goesSilent(op: 'bulkCreate' | 'update', from: number, lands = false) {
 }
 
 const newRows = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `t${i}` }));
-/** The clock moves; timers keep running in real time. */
-const later = (ms: number) => { const now = Date.now(); vi.useFakeTimers({ toFake: ['Date'], now: now + ms }); };
+/** How far the steady clock was moved on. */
+let steady = 0;
+/** Time passes, by both clocks; timers keep running in real time. */
+const later = (ms: number) => {
+  steady += ms;
+  const now = Date.now();
+  vi.useFakeTimers({ toFake: ['Date'], now: now + ms });
+};
+/** The wall clocks of two servers differ; no time passes. */
+const clocksApart = (ms: number) => { const now = Date.now(); vi.useFakeTimers({ toFake: ['Date'], now: now + ms }); };
 
 describe('an import cut off by a restart', () => {
   it('reads running until its worker has been silent for too long, then ends as interrupted, and undo removes what it created', async () => {
@@ -170,13 +182,14 @@ describe('an import cut off by a restart', () => {
     const second = await serve();
     // The job only knows of the first batch; both are stored.
     expect(await second.tasks()).toHaveLength(400);
-    later(IMPORT_JOB_STALE_MS);
+    later(IMPORT_JOB_LOST_MS); // nobody looked for a while: the first read ends it
     expect(await second.progress(jobId)).toMatchObject({ status: 'failed', created: 200, undoable: true });
     expect((await second.undo(jobId))._json).toMatchObject({ success: true, deleted: 400, failed: 0 });
     expect(await second.tasks()).toHaveLength(0);
   });
 
-  it('undo restores the records it had updated', async () => {
+  /** 400 tasks are updated by an import whose server goes away in the 301st, then the job is read by another. */
+  async function cutOffUpdate() {
     const stop = goesSilent('update', 301);
     const first = await serve(stop.decorate);
     const ids = Array.from({ length: 400 }, (_, i) => `k${i}`);
@@ -186,14 +199,47 @@ describe('an import cut off by a restart', () => {
     });
     await until('the 301st update', () => stop.state.silent);
     await first.kill();
-
     const second = await serve();
-    later(IMPORT_JOB_STALE_MS);
+    later(IMPORT_JOB_LOST_MS);
     expect(await second.progress(jobId)).toMatchObject({ status: 'failed', processed: 200, updated: 200, undoable: true });
-    expect((await second.undo(jobId))._json).toMatchObject({ success: true, restored: 200, failed: 0 });
-    // Known limit: the 100 updates since the last write of the job row are not in its undo log.
-    const titles = (await second.tasks()).map((t) => t.title);
-    expect(titles.filter((t) => t === 'after')).toHaveLength(100);
+    return { second, jobId };
+  }
+
+  it('undo restores the records it knows it updated, names the rows it cannot vouch for, and does not call the job undone', async () => {
+    const { second, jobId } = await cutOffUpdate();
+    const undone = (await second.undo(jobId))._json;
+    expect(undone).toMatchObject({ success: false, restored: 200, failed: 0, failures: [], unrecorded: { fromRow: 201, toRow: 400 } });
+    expect(UndoImportJobResponseSchema.parse(undone).unrecorded).toEqual({ fromRow: 201, toRow: 400 });
+    // The 100 updates since the last progress write are the ones it named.
+    expect((await second.tasks()).filter((t) => t.title === 'after')).toHaveLength(100);
+    // A second undo could not reach them, so none is offered, and nothing says the import is undone.
+    const after = await second.progress(jobId);
+    expect(after).toMatchObject({ undoable: false });
+    expect(after.revertedAt).toBeUndefined();
+    expect((await second.undo(jobId))._status).toBe(422);
+  });
+
+  it('a refused row keeps the job undoable, and the rows it cannot vouch for stay named', async () => {
+    const { second, jobId } = await cutOffUpdate();
+    second.engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.id === 'k0' || ctx.input?.data?.id === 'k0') throw Object.assign(new Error('locked'), { code: 'RECORD_LOCKED' });
+    }, { object: 'task', packageId: 'test' } as any);
+    expect((await second.undo(jobId))._json).toMatchObject({ success: false, restored: 199, failed: 1, unrecorded: { fromRow: 201, toRow: 400 } });
+    expect(await second.progress(jobId)).toMatchObject({ undoable: true });
+    expect((await second.undo(jobId))._json).toMatchObject({ success: false, restored: 0, failed: 1, unrecorded: { fromRow: 201, toRow: 400 } });
+  });
+
+  it('names the batch whose ids came from the file, which undo must not delete on a guess', async () => {
+    const stop = goesSilent('bulkCreate', 2, true);
+    const first = await serve(stop.decorate);
+    const jobId = await first.start({ format: 'json', rows: Array.from({ length: 600 }, (_, i) => ({ id: `f${i}`, title: `t${i}` })) });
+    await until('the second batch', () => stop.state.silent);
+    await first.kill();
+    const second = await serve();
+    later(IMPORT_JOB_LOST_MS);
+    await second.progress(jobId);
+    expect((await second.undo(jobId))._json).toMatchObject({ success: false, deleted: 200, unrecorded: { fromRow: 201, toRow: 400 } });
+    expect(await second.tasks()).toHaveLength(200);
   });
 
   it('is ended by the history list too, which then answers a status filter by the new status', async () => {
@@ -225,7 +271,7 @@ describe('an import cut off by a restart', () => {
     await first.kill();
 
     const second = await serve();
-    later(IMPORT_JOB_STALE_MS);
+    later(IMPORT_JOB_LOST_MS);
     const ended = await second.progress(jobId);
     // The caller's cancel stands: not `failed`, and no interruption named.
     expect(ended).toMatchObject({ status: 'cancelled', created: 200, undoable: true });
@@ -263,40 +309,102 @@ describe('an import another server is still running', () => {
     expect(stored.pending).toBeUndefined();
   });
 
-  it('a worker that comes back to a job already ended stops, and the job keeps the ending with everything it wrote', async () => {
+  it('is not ended because the clocks of the two servers are minutes apart', async () => {
+    const stop = goesSilent('bulkCreate', 2, true);
+    const runs = await serve(stop.decorate);
+    const jobId = await runs.start({ format: 'json', rows: newRows(600) });
+    await until('the second batch', () => stop.state.silent);
+    const reads = await serve();
+    clocksApart(IMPORT_JOB_LOST_MS - 60_000);
+    for (let i = 0; i < 3; i++) expect((await reads.progress(jobId)).status).toBe('running');
+    expect((await reads.list({ status: 'running' }))).toHaveLength(1);
+    stop.state.release();
+    await until('the end of the job', async () => (await reads.row(jobId)).status !== 'running');
+    expect((await reads.progress(jobId)).status).toBe('succeeded');
+  });
+
+  /** 1,000 rows, the process frozen in its second batch for `ms`; no heartbeat fires. */
+  async function frozen(ms: number) {
     const stop = goesSilent('bulkCreate', 2, true);
     const runs = await serve(stop.decorate);
     const jobId = await runs.start({ format: 'json', rows: newRows(1000) });
     await until('the second batch', () => stop.state.silent);
     const reads = await serve();
-    later(IMPORT_JOB_STALE_MS); // no heartbeat fires: the process was frozen
-    expect((await reads.progress(jobId)).status).toBe('failed');
+    expect((await reads.progress(jobId)).status).toBe('running');
+    later(ms);
+    return { reads, jobId, release: stop.state.release };
+  }
 
-    stop.state.release();
+  it('a worker that comes back to a job already ended writes no further row, and the job keeps the ending with everything it wrote', async () => {
+    const { reads, jobId, release } = await frozen(IMPORT_JOB_STALE_MS);
+    expect(await reads.progress(jobId)).toMatchObject({ status: 'failed', processed: 200 });
+    release();
     await until('the last write', async () => (await reads.progress(jobId)).processed === 400);
     await tick(50);
     expect(await reads.progress(jobId)).toMatchObject({ status: 'failed', code: IMPORT_JOB_INTERRUPTED, processed: 400, undoable: true });
     expect(await reads.tasks()).toHaveLength(400);
     expect((await reads.undo(jobId))._json).toMatchObject({ success: true, deleted: 400 });
   });
+
+  it('a worker that lost its lease stops before any reader ends the job, and ends it itself', async () => {
+    const { reads, jobId, release } = await frozen(IMPORT_JOB_LEASE_MS);
+    expect((await reads.progress(jobId)).status).toBe('running');
+    release();
+    await until('the ending', async () => (await reads.row(jobId)).status !== 'running');
+    const ended = await reads.progress(jobId);
+    expect(ended).toMatchObject({ status: 'failed', code: IMPORT_JOB_INTERRUPTED, processed: 400, created: 400, undoable: true });
+    expect(ended.error).toContain('400 of 1000');
+    expect(await reads.tasks()).toHaveLength(400);
+  });
+
+  it('a worker that comes back after the undo writes nothing: no row, and not the job', async () => {
+    const { reads, jobId, release } = await frozen(IMPORT_JOB_STALE_MS);
+    await reads.progress(jobId);
+    expect((await reads.undo(jobId))._json).toMatchObject({ success: true, deleted: 400 });
+    const undone = await reads.row(jobId);
+    release();
+    await tick(100);
+    expect(await reads.tasks()).toHaveLength(0);
+    expect(await reads.row(jobId)).toEqual(undone);
+  });
 });
 
 describe('settleImportJob', () => {
-  const stale = { id: 'j', status: 'running', processed_rows: 1, total_rows: 2, updated_at: new Date(Date.now() - IMPORT_JOB_STALE_MS).toISOString() };
+  const running = (updated_at: unknown = new Date().toISOString()) => ({ id: 'j', status: 'running', processed_rows: 1, total_rows: 2, updated_at });
 
   it('a job that moved while it was judged is not ended: the version it judged rides the write', async () => {
-    const moved = { ...stale, updated_at: new Date().toISOString() };
+    const stale = running();
+    const watch = new ImportJobWatch();
+    watch.isAbandoned(stale);
+    later(IMPORT_JOB_STALE_MS);
+    const moved = running();
     const update = vi.fn(async (..._args: unknown[]) => { throw Object.assign(new Error('moved'), { code: 'CONCURRENT_UPDATE' }); });
-    expect(await settleImportJob(stale, { update, load: async () => moved })).toBe(moved);
+    expect(await settleImportJob(stale, { update, load: async () => moved }, watch)).toBe(moved);
     expect(update.mock.calls[0][2]).toBe(stale.updated_at);
   });
 
-  it('judges a Date and a text timestamp alike, and never a finished job or a row without one', () => {
-    expect(isImportJobAbandoned(stale)).toBe(true);
-    expect(isImportJobAbandoned({ ...stale, updated_at: new Date(stale.updated_at) })).toBe(true);
-    expect(isImportJobAbandoned({ ...stale, updated_at: null })).toBe(false);
-    for (const status of ['succeeded', 'failed']) expect(isImportJobAbandoned({ ...stale, status })).toBe(false);
-    expect(isImportJobAbandoned({ ...stale, status: 'cancelled', completed_at: stale.updated_at })).toBe(false);
+  it('counts from the first sight of the row as it stands, and starts again when it moves', () => {
+    const watch = new ImportJobWatch();
+    const row = running();
+    expect(watch.isAbandoned(row)).toBe(false);
+    later(IMPORT_JOB_STALE_MS - 1000);
+    // A Date and a text timestamp read alike.
+    expect(watch.isAbandoned({ ...row, updated_at: new Date(row.updated_at as string) })).toBe(false);
+    later(1000);
+    expect(watch.isAbandoned(row)).toBe(true);
+    const moved = running();
+    expect(watch.isAbandoned(moved)).toBe(false);
+    later(IMPORT_JOB_STALE_MS);
+    expect(watch.isAbandoned(moved)).toBe(true);
+  });
+
+  it('never judges a finished job, or a row without a timestamp', () => {
+    const watch = new ImportJobWatch();
+    const old = running(new Date(Date.now() - IMPORT_JOB_LOST_MS).toISOString());
+    expect(watch.isAbandoned(old)).toBe(true);
+    expect(watch.isAbandoned({ ...old, updated_at: null })).toBe(false);
+    for (const status of ['succeeded', 'failed']) expect(watch.isAbandoned({ ...old, status })).toBe(false);
+    expect(watch.isAbandoned({ ...old, status: 'cancelled', completed_at: old.updated_at })).toBe(false);
   });
 });
 
@@ -309,9 +417,28 @@ describe('ImportJobWriter', () => {
       await tick(written.length === 0 ? 20 : 0);
       written.push(data);
       writing--;
+      return true;
     };
     const job = new ImportJobWriter(write, false);
-    await Promise.all([job.patch({ n: 1 }), job.announceCreates(['a']), job.patch({ n: 2 })]);
+    await Promise.all([job.patch({ n: 1 }), job.announceCreates(['a'], false), job.patch({ n: 2 })]);
     expect(written).toEqual([{ n: 1 }, {}, { n: 2 }]);
+  });
+
+  it('keeps its lease by the writes that were stored, loses it for good, and then writes nothing', async () => {
+    let stored = true;
+    const written: any[] = [];
+    const job = new ImportJobWriter(async (data) => { written.push(data); return stored; }, false);
+    later(IMPORT_JOB_LEASE_MS - 1000);
+    await job.patch({ n: 1 });
+    stored = false;
+    later(IMPORT_JOB_LEASE_MS - 1000);
+    await job.patch({ n: 2 }); // refused by the store: it renews nothing
+    expect(job.lost).toBe(false);
+    later(1000);
+    expect(job.lost).toBe(true);
+    stored = true;
+    await job.patch({ n: 3 });
+    expect(job.lost).toBe(true);
+    expect(written).toEqual([{ n: 1 }, { n: 2 }]);
   });
 });

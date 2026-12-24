@@ -564,13 +564,14 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures`: the undo did not complete, and the job is not stamped reverted. |
+| **success** | `boolean` | ✅ | Whether every row was reverted. False when any row is listed in `failures` or `unrecorded` is set: the undo did not complete, or cannot tell, and the job is not stamped reverted. |
 | **jobId** | `string` | ✅ | Import job id |
 | **object** | `string` | ✅ | Target object name |
 | **deleted** | `integer` | ✅ | Created records deleted |
 | **restored** | `integer` | ✅ | Updated records restored to pre-import values |
 | **failed** | `integer` | ✅ | Rows the undo did not revert: one per entry in `failures` |
 | **failures** | `{ id: string; action: Enum<'delete' \| 'restore'>; code: string; error: string }[]` | ✅ | One entry per row the undo did not revert, in the order the undo tried them (deletes first). For every caller but the system principal the reversal writes run under the object's hooks, record-change triggers and `state_machine` rule, so a row one of them refuses is listed here, as is a write that failed for any other reason. The job keeps these rows, each with its entry, in its undo log and stays undoable: undoing it again retries only them. Empty when every row was reverted. |
+| **unrecorded** | `{ fromRow: integer; toRow: integer }` | optional | Set when the job was interrupted (`IMPORT_JOB_INTERRUPTED`) while it was changing existing records, or creating records under ids of its own file: the rows being written at that moment. What they wrote is not in the undo log, so records they name may still hold the imported values. Undoing again does not reach them. |
 
 ### Nested Shape: `UndoImportJobResponse.failures[number]`
 
@@ -580,6 +581,13 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | **action** | `Enum<'delete' \| 'restore'>` | ✅ | The reversal that did not happen: `delete` for a record the import created, `restore` for one it updated |
 | **code** | `string` | ✅ | Error code the write was refused or failed with, as the single-record write door answers it |
 | **error** | `string` | ✅ | Human-readable message: a refusing hook or validation rule's own sentence, or the door's withheld-fault sentence |
+
+### Nested Shape: `UndoImportJobResponse.unrecorded`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **fromRow** | `integer` | ✅ | First of these rows, counted from 1 |
+| **toRow** | `integer` | ✅ | Last of these rows |
 
 
 ---
