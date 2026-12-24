@@ -310,7 +310,7 @@ jobs:
             echo "### Red push run of \`CI\` on \`main\`"
             echo
             echo "- Run: $WATCHED_URL"
-            echo "- Judged: ${JUDGED:-NOT READ, the first step failed; read this run's log} (${WHY:-no reason recorded})"
+            echo "- Judged: ${JUDGED:-NOT READ, the first step failed; read the log of this run} (${WHY:-no reason recorded})"
             echo "- Failed jobs run once more: ${RERUN_STARTED:-no}"
             echo "- Card: ${CARD_ACTION:-none written}${CARD_NUMBER:+ #$CARD_NUMBER}"
           } >> "$GITHUB_STEP_SUMMARY"

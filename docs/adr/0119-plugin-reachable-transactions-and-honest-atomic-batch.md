@@ -1,6 +1,6 @@
 # ADR-0119: Multi-write atomicity is reachable through the contract, `atomic` means atomic or refuses, and migrations too big for one transaction get a journal runner
 
-**Status**: Accepted (2026-08-02) · **Amended** (2026-08-06, #5351/#5696 — D1's two caveats decided; see "Amendment (2026-08-06)" at the end) — D1/D4 implemented in [#4623](https://github.com/objectstack-ai/objectstack/pull/4623): D1 in `packages/spec/src/contracts/objectql-engine.ts` (test `packages/objectql/src/protocol-batch-atomic.test.ts`), D4 in `packages/metadata-protocol/src/protocol.ts` (test `packages/metadata-protocol/src/protocol.batch-atomic.test.ts`). D2 tracked in [#4617](https://github.com/objectstack-ai/objectstack/issues/4617); D3 tracked in [#4618](https://github.com/objectstack-ai/objectstack/issues/4618) — neither is implemented, so this record is *not* wholly "implemented".
+**Status**: Accepted (2026-08-02) · **Amended** (2026-08-06, #5351/#5696 — D1's two caveats decided; see "Amendment (2026-08-06)" at the end) · **Amended** (2026-12-23, #44242 — D4-R1 to D4-R7: short write transactions on remote Turso, for three callers, not implemented; see "Amendment (2026-12-23)" at the end) — D1/D4 implemented in [#4623](https://github.com/objectstack-ai/objectstack/pull/4623): D1 in `packages/spec/src/contracts/objectql-engine.ts` (test `packages/objectql/src/protocol-batch-atomic.test.ts`), D4 in `packages/metadata-protocol/src/protocol.ts` (test `packages/metadata-protocol/src/protocol.batch-atomic.test.ts`). D2 tracked in [#4617](https://github.com/objectstack-ai/objectstack/issues/4617); D3 tracked in [#4618](https://github.com/objectstack-ai/objectstack/issues/4618) — neither is implemented, so this record is *not* wholly "implemented".
 **Renumbered**: published for one day as ADR-0118. Renumbered to 0119 because [ADR-0118 (非用户 actor 的平台契约)](./0118-non-user-actor-contract.md) merged first (10:37 vs 12:11 on 2026-08-02) and holds the number. Citations of "ADR-0118 D1/D2/D3/D4" written before 2026-08-03 mean this record.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0034](./0034-transactional-writes-and-ambient-transaction.md) (the ambient `AsyncLocalStorage` transaction D1 declares — this ADR adds no mechanism to it), [ADR-0067](./0067-commit-history-and-rollback-for-ai-authoring.md) (D2 — the join-don't-nest rule that makes an outer transaction the sole owner of commit/rollback), [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove — the disposition method applied to `batch?` in D3 and to the `atomic` flag in D4), [ADR-0087](./0087-metadata-protocol-upgrade-contract.md) (D3's replayable migration chain — the metadata-side analogue of the data-side runner D2 specifies), [ADR-0008](./0008-metadata-repository-and-change-log.md) (the JSONL change log — the journal shape D2 deliberately does *not* reuse), [ADR-0060](./0060-conformance-ledger-platform-pattern.md) (framework-owned ledger pattern — the precedent for `sys_migration_journal`), [ADR-0117](./0117-owning-business-unit-record-stamp.md) (D8 — backfill plus a fail-closed enable gate, the migration posture D2 and D4 both inherit), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert declarations — why D2 rejects a pluggable journal store)
@@ -359,3 +359,186 @@ and #5696 (P2, batched forward to the same implementation). **Implemented in**:
 diagnostic PR #5724 added is retired by D1-R2/R3 — there is no longer a split to
 report — and its section of `engine-transaction-observability.test.ts` moved to
 the same-origin file, re-asked against the decided verdict.
+
+---
+
+## Amendment (2026-12-23, #44242) — remote Turso gets a short write transaction, for three callers
+
+D4 made `atomic` real or refused. On a hosted environment, whose data lives in
+remote Turso, it is refused every time: the remote arm of `driver-turso`
+declares `transactionsUnsupported`, so `POST /batch` answers `501` and the
+console saves a header and its lines one by one. A save that stops halfway
+leaves half a document. An action that has to change an order, its stock and a
+ledger together has no way to: `ctx.api.transaction` runs its body there with
+no transaction, or refuses under `require: true` (D1-R4).
+
+This amendment lets three callers be served. `POST /batch`, `batchData` with
+`atomic: true` and `ctx.api.transaction` may each run their work on that arm as
+one short write transaction, under the rules D4-R1 to D4-R7. Nothing else may
+open one. A driver that can already open an ordinary transaction is untouched:
+these callers keep it, with no cap.
+
+Nothing here is implemented yet; it is the rule the work under #32500 is built
+to. Each reading says where it was taken; those behind D4-R4 and D4-R6 are from
+a local libSQL server only.
+
+### D4-R1 — the unit is one write transaction, and it blocks other writers
+
+The remote arm opens one `client.transaction('write')`. `@libsql/client` 0.18
+sends BEGIN with the unit's first statement, read or write, so the unit holds
+the database's write lock from then until it ends. Every other write to that
+database waits and reads do not (ordinary transactions on Turso Cloud, two
+connections, 2026-11-17, #32481).
+
+Every statement issued inside the unit goes through it: those of hooks and
+roll-ups, the driver's own reads, its autonumber counters. A write left outside
+would wait for the very unit that is waiting for it. DDL inside a unit is
+refused.
+
+### D4-R2 — three callers may open it, through a declaration of its own
+
+Only those three may open a unit. `ctx.api.transaction` counts on both its
+faces, sandboxed and in process.
+
+They read a separate capability (working name `supports.shortTransactions`).
+Nothing else reads it. Where it is on, each opens a unit where it would have
+opened an ordinary transaction; where it is off, each behaves as today. It is
+declared in the change that adds its first reader, as the rule on
+`DriverCapabilitiesSchema` asks of a new bit; until then the driver declares
+nothing.
+
+`transactionsUnsupported` keeps its value and meaning on the remote arm, and so
+do `driverSupportsTransactions` and `engineCanRollBack`, which are built on it.
+So everything else that opens a transaction behaves as before: sign-in, cascade
+delete, recycle-bin restore, package publish and revert among them. Turning the
+existing declaration around would have enlisted them all at once, including a
+ten-draft publish of about 750 round trips (local libSQL server, 2026-11-16,
+#32481). `updateManyData` and `deleteManyData` share `batchData`'s atomic
+helper but are not among the three: their `atomic` keeps answering `501` there.
+
+A transaction call made while a unit is open joins it, whoever makes it
+(ADR-0067 D2). It is told `owned: false` (D1-R5) and gets no unit, lock, clock
+or receipt of its own; its time counts against the owner's cap. The sandbox
+still refuses a `ctx.api.transaction` nested in the same body.
+
+### D4-R3 — a hard cap, kept by the driver
+
+A unit may hold the lock for 5 seconds. The clock starts when the unit's first
+statement returns, which is when it has the lock; waiting for the lock is not
+counted. Past 1 second the driver logs a warning. At 5 seconds the driver rolls
+the unit back and the caller is refused. If COMMIT was already sent by then,
+the outcome is unknown and the receipt settles it (D4-R6); it is never reported
+as refused. A document too large for the cap is refused whole, and never saved
+row by row instead.
+
+The driver keeps the clock because Turso Cloud does not: on 2026-11-17 it ended
+no transaction for its length, and expired one only after 7 to 9 seconds
+without a request (#32481). A local libSQL server (sqld 0.24.32) ends a holder
+at 5 seconds while another writer waits, so a test there proves the driver's
+clock only with no second writer. A process that dies inside a unit cannot roll
+it back; that unit lasts until the server expires it.
+
+This replaces the cap of the 2026-11-18 ruling on #32481 (a few dozen
+statements, about 1 second). A save of ten lines did not fit under it: with the
+savings of #44239, a prototype took 48 requests and 1.1 seconds on a local
+libSQL server with 20 ms added per request and no audit plugin.
+
+### D4-R4 — a unit that has ended is dead
+
+A statement the database itself refuses while the unit is still open, such as
+a unique or other constraint violation, stores nothing and leaves the unit
+usable, as an SQLite-family transaction does. A unit ends on a transport
+failure, when the server ends it, at the cap, or on any other error the driver
+cannot positively recognise as such a refusal.
+
+From then on the driver refuses every later statement on it, and its COMMIT. It
+never sends one on a plain connection. A body that catches the error that ended
+it and carries on gets the same refusal. A ROLLBACK of a dead unit answers as
+done.
+
+The driver has to hold this itself. With `@libsql/client` 0.18 against a local
+libSQL server, a unit the server had ended failed on its next statement, and
+the two statements after that were stored, each on its own. What Turso Cloud
+does there is not known yet (D4-R7).
+
+### D4-R5 — a refusal never looks like "no batch here"
+
+A unit refused for its size, for a conflict, at the cap, or for waiting too
+long for the lock stores nothing, and answers with a code that says which. It
+never answers `404`, `405` or `501`. A console that discovery has not told
+`transactionalBatch: true` reads those three from the batch route as "this
+server has no batch": it saves row by row, and keeps doing so for the rest of
+the session. `501` keeps the meaning D4 gave it: this runtime cannot roll back.
+
+### D4-R6 — an unknown commit is settled, not guessed
+
+When the reply to COMMIT is lost, or has not come when the cap is reached
+(D4-R3), the outcome is unknown. The driver reports it as unknown, never as
+rolled back. Today the engine reads any error from COMMIT as a rollback; for
+these units it must carry the unknown through.
+
+Each unit holds one receipt row. The platform writes it inside the unit, for
+whichever of the three callers opened it; app code writes none, and a joined
+call adds none. In either case the receipt is checked with a write to the
+same key. A write waits for the first transaction to end, so its answer is
+final. A read does not wait, and could answer "not there" while the commit is
+still under way. Measured on a local libSQL server; the reading on Turso Cloud
+is owed (D4-R7).
+
+The same receipt carries the caller's request key, so a save sent twice answers
+with the first result.
+
+### D4-R7 — opened per environment, after a measurement
+
+The capability is off everywhere until the four readings of #44249 are taken on
+Turso Cloud: a statement sent after the server ended a unit, the idle expiry, a
+COMMIT whose reply is cut, and five and ten writers at once. If a statement can
+land outside a dead unit despite the driver's guard, or writers get errors
+instead of waiting, the work stops and goes back to the maintainer.
+
+It is then switched on per environment: staging first, where the opening bar
+recorded on #32500 has to be met, then production one environment at a time, on
+the maintainer's word. Switched off, an environment behaves as it does today.
+
+### What this does not change
+
+- Package publish and revert keep the paths ADR-0067 describes. Their
+  all-or-nothing work stays paused; business documents come first.
+- D1-R2 stands: one transaction covers one datasource.
+- D1-R3 stands: an append-only ledger routed to its own datasource is written
+  outside the unit. Where it shares the business database, it is written inside.
+- A plain single-record save whose hooks write other records is still not one
+  unit on remote Turso. Work that must be all or nothing goes through one of the
+  three callers.
+
+### What this does not decide
+
+- Whether `/discovery` should answer `transactionalBatch: true` where the
+  capability is on. As decided it does not: it reads `engineCanRollBack`, which
+  stays false there, so the console stays in the mode that can fall back. In
+  that mode the batch route's ordinary `404` and `405` (a record that is gone,
+  an object the API does not expose) start the same fallback; D4-R5 does not
+  cover them. The question is settled with the entry points, before any
+  environment is switched on.
+- The line limit, the lock-wait time, and the refusals' codes and statuses.
+  They are set with the entry points, within D4-R3 and D4-R5.
+- Whether a driver with ordinary transactions also writes the receipt, for the
+  request key.
+
+### Alternatives rejected
+
+**Hold no lock while computing, then replay every statement in one request and
+compare the results.** Prototyped, on a local libSQL server. It holds the lock
+for a fraction of a second instead of seconds, but on a conflict the caller's
+code has to run again, and the engine cannot run an action's body again: in the
+sandbox that body runs between a begin call and a commit call, and the engine
+never holds it. Posting an order is exactly that caller. It stays the fallback,
+for `POST /batch` first, under the conditions recorded on #32500.
+
+**Turso's new engine with concurrent writes.** A beta on Turso Cloud when this
+was written.
+
+**Decided by**: the maintainer, 2026-12-23, on the design for #32500. It lifts
+the hold of 2026-12-07 on #32481, replaces the cap of 2026-11-18, and puts
+business documents before publish and revert, which the 2026-11-18 ruling had
+first.

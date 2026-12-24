@@ -77,6 +77,7 @@ import { CONNECTOR_CREDENTIAL_LITERALS_USER_TEXT } from './lint-connector-creden
 import { RETIRED_PERMISSION_RESIDUE_USER_TEXT } from './validate-retired-permission-residue.user-text.js';
 import { PREDICATE_PATH_REFS_USER_TEXT } from './validate-predicate-path-refs.user-text.js';
 import { DATASET_MEMBER_VOCABULARY_USER_TEXT } from './validate-dataset-member-vocabulary.user-text.js';
+import { FLOW_VARIABLE_NAMES_USER_TEXT } from './validate-flow-variable-names.user-text.js';
 import { APP_SHELL_REACH_USER_TEXT } from './validate-app-shell-reach.user-text.js';
 
 /**
@@ -216,6 +217,8 @@ export const FINDING_USER_TEXT_CATALOG: UserTextCatalog = mergeUserTextCatalogs(
   DATASET_MEMBER_VOCABULARY_USER_TEXT,
   // The app writes: the empty-menu advisory.
   APP_SHELL_REACH_USER_TEXT,
+  // The flow writes: a variable name no text can read.
+  FLOW_VARIABLE_NAMES_USER_TEXT,
 );
 
 /**

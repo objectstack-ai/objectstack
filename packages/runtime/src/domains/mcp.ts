@@ -9,6 +9,7 @@
  */
 
 import { DELEGATED_RESUME_DENY_STATUS, delegatedResumeRefusal } from '../delegated-resume-admission.js';
+import { admitsPausedRunOrganization } from '../paused-run-organization-admission.js';
 import { isMcpServerEnabled, resolveQueryReadPageCap } from '@objectstack/types';
 import { MCP_OAUTH_SCOPES, MCP_OAUTH_SCOPE_DATA_READ, deriveAiFaceName } from '@objectstack/spec/ai';
 import type { ErrorCode, MetadataProtocol } from '@objectstack/spec/api';
@@ -43,6 +44,7 @@ import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { buildApiError } from '../error-envelope.js';
 import * as actionExec from '../action-execution.js';
 import { actionDeploymentGateRefusal } from '../action-deployment-gate.js';
+import { switchedOffActionMark } from '../action-switched-off-mark.js';
 import { actionInvocationFailure, recordActionInvocation, withActionSurface } from '../action-invocation-audit.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
@@ -1734,7 +1736,11 @@ export function buildMcpBridge(
                 // (`visible`'s registry-booked flag, read by spec's one predicate):
                 // the AI-door call refuses it in the admission sequence, ahead of
                 // the confirmation gate, so it is the refusal the mark carries.
+                // …then one an administrator switched off for this deployment
+                // (`409 ACTION_DISABLED`), the consult that follows it there. The
+                // mark is not a refusal, so it asks without the refusal's log line.
                 const refusal = actionDeploymentGateRefusal(action, objectName)
+                    ?? switchedOffActionMark(listingEngine, action, packageId)
                     ?? confirmation ?? actionExec.apiForwardCredentialRefusal(context, action)
                     ?? membershipReachRefusal(action, actionExec.isObjectLessActionKey(objectName) ? undefined : objectName, ec);
                 // [ADR-0106 D1] Summarised against the object as this caller is
@@ -2631,6 +2637,9 @@ function notResumableRunMessage(runId: string): string {
  *     get the same code, status and message. This is the existence
  *     non-disclosure #16370 used for records: an agent learns nothing about a
  *     run id it did not start.
+ *     [ADR-0093 D8.1] The caller must also be a current member of the run's
+ *     organization (`paused-run-organization-admission.ts`); one who is not
+ *     gets this same answer.
  *     [ADR-0090 D10] A caller that is an OAuth-delegated agent is admitted
  *     only to a run whose stored context carries its own delegation (the
  *     same delegator and the same agent client); any other run is refused
@@ -2754,6 +2763,11 @@ export async function resumeActionRun(
     const run: any = await automation.getRun(runId);
     const trigger = run?.trigger;
     if (!run || run.status !== 'paused' || !callerId || trigger?.userId !== callerId) {
+        throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
+    }
+    // [ADR-0093 D8.1] Who continues a run of an organization is a member of it:
+    // the same one answer, so nothing about the run is told apart.
+    if (!(await admitsPausedRunOrganization(automation, runId, ec))) {
         throw resumeDoorError(deps, notResumableRunMessage(runId), 404);
     }
     // [ADR-0090 D10] A delegated agent resumes only a run that carries its

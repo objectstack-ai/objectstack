@@ -144,7 +144,9 @@ A unit code field is chosen, not typed: `TextField` draws `UnitCodeField`, a sea
 `unitPickerOptions` (the organization's non-retired units, then the standard codes, by name and limited to
 the `unitDimension`), for a `text` field declaring `unitMode: 'code'` and for the `unitField` a quantity on
 the same form points at (the form stamps that pointer with `withUnitCodePointer`). It stores the code; read-only,
-it shows the unit's name.
+it shows the unit's name. The line grid's cell opens the same list (`UnitCodeList`) under the cell, on a click,
+Enter or a typed letter, for the same fields: `@object-ui/plugin-form` carries the child field's `unitConfig`
+onto its column.
 
 ### Rendering form field widgets outside the form
 

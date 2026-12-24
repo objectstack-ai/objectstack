@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { serverHoldAt } from '../metadata-admin/draftVerdict';
 import type { PublishFailure } from './metadataError';
 import { publishIssuePath } from './publishIssuePath';
-import { refusedRules, refusedSaveOf, standingRefusal } from './refusedPublishVerdict';
+import { refusedRules, refusedSaveOf, standingDraftVerdict, standingRefusal } from './refusedPublishVerdict';
 
 const REASON = 'reads a formula field the database cannot filter on';
 const CONDITION = 'record.amount > 1000';
@@ -198,5 +198,24 @@ describe('publishIssuePath: every producer spelling reads as the item-relative p
   it('a name two rules bear places nothing, and holds nothing', () => {
     const twice = { ...object(), validations: [...object().validations, ...object().validations] };
     expect(standingRefusal(refusedSaveOf(failureAt('order', 'objects.order.validations.cap.condition'), twice), twice)).toBeNull();
+  });
+});
+
+describe('standingDraftVerdict: a served draft verdict at its rules\' positions (objectstack#44267)', () => {
+  const served = (...paths: string[]) => ({ valid: false, errors: paths.map((path) => ({ path, message: REASON })) });
+  const pathsOf = (draft: Record<string, unknown>, ...paths: string[]) =>
+    (standingDraftVerdict(served(...paths), object(), object(), draft)?.verdict.errors ?? []).map((e) => e.path);
+  const ruleName = String((object().validations as Array<{ name: string }>)[0]!.name);
+
+  it('reads a rule by name or by index; a name no rule bears, and any other part of the object, is left out', () => {
+    expect(pathsOf(object(), `validations.${ruleName}.condition`, 'validations.0.condition', 'validations.other.condition', 'fields.amount.type'))
+      .toEqual(['validations.0.condition', 'validations.0.condition']);
+  });
+
+  it('is the server\'s to judge again once the rule is switched or the fields are edited', () => {
+    const path = `validations.${ruleName}.condition`;
+    expect(pathsOf(object({ message: 'Other words' }), path)).toHaveLength(1);
+    expect(pathsOf(object({ active: false }), path)).toEqual([]);
+    expect(pathsOf(object({}, { required: true }), path)).toEqual([]);
   });
 });

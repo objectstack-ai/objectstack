@@ -46,7 +46,8 @@ import { FlowRunner, type ScreenSpec } from './FlowRunner.js';
 import { useScreenFlowQueue } from '../hooks/useScreenFlowQueue.js';
 import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js';
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
-import { palettePageActions } from '../chrome/palettePageActions.js';
+import { useRecordScope } from '../chrome/recordScopes.js';
+import { RecordPageShortcuts } from './RecordPageShortcuts.js';
 import { RecordEditStateController, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -444,7 +445,7 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
-  agentActorTemplates?: { actor?: string; run?: string },
+  agentActorTemplates?: Parameters<typeof activityRowToFeedItem>[4],
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
@@ -454,11 +455,18 @@ function activityRowsToFeedItems(
   return mapped;
 }
 
-/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
-function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+/**
+ * The translated actor templates of an AI employee (objectstack#41776) and of a connected application
+ * (objectstack#42850), placeholders kept for `activityRowToFeedItem` to fill.
+ */
+function agentActorTemplatesOf(
+  t: (key: string, opts: Record<string, string>) => string,
+): { actor: string; run: string; app: string; unnamedApp: string } {
   return {
     actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
     run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+    app: t('detail.connectedAppActor', { defaultValue: '{{app}} (as {{user}})', app: '{{app}}', user: '{{user}}' }),
+    unnamedApp: t('detail.connectedApp', { defaultValue: 'Connected app' }),
   };
 }
 
@@ -810,6 +818,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // can display "Acme Platform Upgrade" instead of "#9U1_MmmxjiGR…". Skip
   // when embedded (drawer/split): the parent list route owns the breadcrumb.
   useRecordBreadcrumbTitle(embedded ? undefined : recordTitle);
+  // objectstack#43809 — this record among the ones on screen: the ⌘K palette
+  // and the single keys act on the top one, by what its header reports here.
+  const recordActions = useRecordScope({ appSegment: appName, objectName, recordId, title: recordTitle }, !!embedded);
   // In a pane, the record's title is what its top bar's breadcrumb names
   // (objectstack#27524, Target 7); the pane's slot for the record's ⊟ is there
   // too (`RecordPaneBarToggles` below).
@@ -4051,7 +4062,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const timelineFieldChanges = useMemo(
     () =>
       historyEnabled && historyEntries
-        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }) })
+        ? auditEntriesToFeedItems(historyEntries, { unknownUser: t('detail.unknownUser', { defaultValue: 'Unknown' }), ...agentActorTemplatesOf(t) })
         : null,
     [historyEnabled, historyEntries, t],
   );
@@ -5464,8 +5475,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // it asks a decision on, linked to it; else by the request's own title.
     title: objectName === SYS_APPROVAL_REQUEST_OBJECT ? approvalSubjectTitle(readablePageRecord, isRecordRead) : undefined,
     // objectstack#43809 — the ⌘K palette lists every entry the header of the
-    // record's own page draws (not of a drawer or a pane over another page).
-    drawnActions: embedded ? undefined : palettePageActions,
+    // record on top draws, on its page and in a drawer or a pane alike.
+    drawnActions: recordActions,
   };
   const sharedChrome = (
     <>
@@ -5804,6 +5815,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                   ? (bridge) => withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
                   : undefined}
               >
+                <RecordPageShortcuts
+                  actions={recordActions}
+                  recordId={pureRecordId}
+                  relations={childRelations}
+                  objects={objects}
+                  editing={recordEditState}
+                />
                 {/* objectstack#26678 / objectstack#27524 — the synthesized
                     page's blocks laid out by its width; `?tab=` addresses a
                     strip, so it is read only where the page is drawn as one.

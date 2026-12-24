@@ -15,6 +15,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
+// Reached through `import()` in function bodies: the first load is paid here, at
+// collection, not inside a timed case (check-test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -85,7 +90,7 @@ describe('Packages → Import draws DEPENDENCY_MISSING from its facts (objectsta
 
     const note = await screen.findByText(/安装被拒绝/);
     expect(note.textContent!.split('\n')).toEqual([
-      '安装被拒绝：此软件包声明的依赖在当前环境中未满足，未安装任何内容。',
+      '安装被拒绝：此软件包声明的依赖在本系统中未满足，未安装任何内容。',
       '• 请先安装 app.objectstack.hotcrm 6.x。',
       '• 请先安装 com.acme.billing ^2.1.0（当前安装的是 1.4.0）。',
     ]);

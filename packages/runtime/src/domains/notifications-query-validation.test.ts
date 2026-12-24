@@ -29,6 +29,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
@@ -199,5 +201,27 @@ describe('#6928 — every value that had a defensible answer keeps it', () => {
 
         expect(result.response?.status).toBe(401);
         expect(listInbox).not.toHaveBeenCalled();
+    });
+});
+
+describe('[ADR-0093 D8.1] GET /notifications — whose notices are served is read off the caller', () => {
+    const optionsFor = async (executionContext: Record<string, unknown>) => {
+        const { dispatcher, listInbox } = makeDispatcher();
+        await dispatcher.handleNotification('', 'GET', undefined, { limit: '5' }, { request: {}, executionContext } as any);
+        expect(listInbox).toHaveBeenCalledTimes(1);
+        return listInbox.mock.calls[0][1];
+    };
+
+    it('hands the service the organizations the caller is a member of, an empty set included', async () => {
+        expect(await optionsFor({ userId: 'u1', accessible_org_ids: ['org_b'] })).toMatchObject({ limit: 5, organizations: ['org_b'] });
+        expect(await optionsFor({ userId: 'u1', accessible_org_ids: [] })).toMatchObject({ organizations: [] });
+    });
+
+    it.each([
+        ['a platform administrator', { userId: 'u1', accessible_org_ids: [], posture: 'PLATFORM_ADMIN' }],
+        ['a system context', { userId: 'u1', accessible_org_ids: [], isSystem: true }],
+        ['a context that carries no membership set', { userId: 'u1' }],
+    ])('names none for %s', async (_who, context) => {
+        expect(await optionsFor(context)).not.toHaveProperty('organizations');
     });
 });

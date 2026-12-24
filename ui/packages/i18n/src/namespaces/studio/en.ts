@@ -4321,6 +4321,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.packageMenu.duplicateEmpty': '“{name}” was created, but it is empty: nothing was copied.',
   'engine.studio.packageMenu.duplicateLinksRemoved': 'These forms were copied without their public link, which stays with the original: {forms}. To open one to visitors, give it a new address in the copy.',
   'engine.studio.packageMenu.duplicateWebhooksOff': 'These webhooks were saved switched off in the copy: {webhooks}. To send from the copy as well, open the webhook in the copy, under {place}, and switch it on.',
+  'engine.studio.packageMenu.duplicateFlowsOff': 'These flows start by themselves, so they were saved switched off in the copy: {flows}. To run one as well, open it in the copy, under {place}, and switch it on.',
   'engine.studio.packageMenu.duplicateListSeparator': ', ',
   'engine.studio.packageMenu.duplicateOpen': 'Open the copy',
   'engine.studio.packageMenu.duplicateClose': 'Close',
@@ -4944,6 +4945,11 @@ const STUDIO_EN: Record<string, string> = {
     'A new dashboard is made in an app\'s design mode, so that it hangs in a menu. This package has no app to make it in.',
   'engine.list.dashboardNewWiderScreen':
     'A new dashboard is made in an app\'s design mode, on a wider screen.',
+  // objectstack#43585 — an extension is made on the page of the item it extends; its list says so where New would be.
+  'engine.list.extensionDoor.object': 'To extend an object from an installed package, open the object and use “{action}”, or change it there.',
+  'engine.list.extensionDoor.objectLink': 'View objects',
+  'engine.list.extensionDoor.picklist': 'To extend a shared picklist, open the picklist and use “{action}”.',
+  'engine.list.extensionDoor.picklistLink': 'View picklists',
   'engine.list.readOnlyHint':
     'This type is read-only — instances are defined by code artifacts in packages.',
   // objectui#7611 — the environment scope (Setup catalog). See `catalog-scope.ts`.
@@ -5131,6 +5137,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowPreview.vars.defaultList': 'The default of a list variable must be a JSON list, such as ["a", "b"].',
   'engine.flowPreview.vars.typeHeld': 'The default value does not fit {type}. Clear or rewrite it first, then change the type.',
   'engine.flowPreview.vars.inputRecord': 'This input is a record of {object}, so it stays an input.',
+  'engine.flowVariableName.hint': 'Letters, digits and _ only, not starting with a digit. Example: total_amount',
+  'engine.flowVariableName.hintDotted': 'Letters, digits, _ and dots only, not starting with a digit. Example: total_amount or order.total',
+  'engine.flowVariableName.unreadable': 'A text cannot read the name “{name}”. Use letters, digits and _, for example {example}.',
   'engine.flowPreview.runsTitle': 'Run history from the automation engine',
   'engine.flowPreview.runs': 'Runs',
   'engine.flowPreview.problemsTitle': 'Validation problems',

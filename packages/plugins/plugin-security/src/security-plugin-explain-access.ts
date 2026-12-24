@@ -69,11 +69,13 @@
  */
 import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
-import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService } from '@objectstack/spec/contracts';
+import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
+import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import { withEngineTimezone } from './engine-context-timezone.js';
 import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
@@ -300,6 +302,12 @@ async function explainForCallerSettledOnce(
     // their own find reads under `isolated`, and without a permission set
     // their organization authored.
     if (explainedTenantId !== undefined) explained.tenantId = explainedTenantId;
+    // [ADR-0053 D-D1 item 14] ...and that organization's zone, which the
+    // request already carries for the caller's: a bare day in a rule is
+    // explained at the instant enforcement bounds it. Resolved in no
+    // organization, the user is not in the zone of the caller's; their own
+    // requests run in the deployment's, which the engine's step gives below.
+    if (explainedTenantId === callerTenantId && callerContext?.timezone != null) explained.timezone = callerContext.timezone;
     // [ADR-0151 D5 · O4] ...and explained as the kind of principal they are.
     // The resolver stamps only an AI service account (`'agent'`); a person,
     // whose own requests every door stamps `'human'`, read no kind here, so
@@ -307,7 +315,7 @@ async function explainForCallerSettledOnce(
     // two different principals. The row exists (asked above), so a resolution
     // that names no kind is a person's.
     if (explained.principalKind === undefined) explained.principalKind = 'human';
-    targetContext = explained;
+    targetContext = await withEngineTimezone(this.ql, explained);
   } else if (
     callerContext?.principalKind === 'human'
     && callerContext.isSystem !== true
@@ -437,14 +445,14 @@ async function explainForCallerSettledOnce(
       this.resolvePermissionSetsForContext(del.context),
       this.getObjectSecurityMeta(o),
     ]);
-    const delegatorScope = this.permissionEvaluator.getEffectiveScope('write', o, delegatorSets, { isPrivate: meta.isPrivate });
+    const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
     const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
     const agent = {
       ...c,
-      __writeScope: intersectDelegatedScope(declared, delegatorScope).agentLegScope,
-      __delegatorWriteScope: delegatorScope,
+      __writeScope: { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope } satisfies RecordDepth,
+      __delegatorWriteScope: delegatorDepth,
     };
-    return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorScope } };
+    return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorDepth } };
   };
   /**
    * [#24646] A per-record write gate of the sharing service, asked as the
@@ -623,6 +631,10 @@ async function explainForCallerSettledOnce(
       ...(this.resolveKernelService
         ? { hierarchyResolverMounted: () => this.resolveKernelService?.('hierarchy-scope-resolver') != null }
         : {}),
+      // [ADR-0090 Addendum] How a hierarchy depth is applied: asked of the
+      // service that applies it, never read off the resolver a second time here.
+      hierarchyDepthSupport: () => (this.resolveKernelService?.('sharing') as
+        { hierarchyDepthSupport?: () => HierarchyDepthSupport } | null | undefined)?.hierarchyDepthSupport?.(),
       ...(sharing && typeof sharing.listShares === 'function'
         // [ADR-0111 D5] listShares is now management-gated in the sharing
         // service, but explain's own caller authorization already ran

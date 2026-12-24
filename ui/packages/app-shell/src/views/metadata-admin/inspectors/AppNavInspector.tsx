@@ -292,7 +292,21 @@ export function navKeywordsRefusal(keywords: readonly string[]): string | null {
 const PREVIEW_CTX = {
   currentUserId: '{current_user_id}',
   currentOrgId: '{current_org_id}',
+  entryData: () => '{data}',
 };
+
+/** The variables `PREVIEW_CTX` keeps, as `resolveHref` percent-encodes them. */
+const ENCODED_PREVIEW_VAR = /%7B(current_user_id|current_org_id|data)%7D/g;
+
+/**
+ * The address with its template variables as the author wrote them. A `url`
+ * entry's address is the author's own text, never encoded by `resolveHref`, so
+ * whatever is percent-encoded there stays.
+ */
+function previewAddress(item: NavigationItem, basePath: string): string {
+  const { href } = resolveHref(item, basePath, PREVIEW_CTX);
+  return item.type === 'url' ? href : href.replace(ENCODED_PREVIEW_VAR, '{$1}');
+}
 
 export function AppNavInspector({ selection, draft, name, onPatch, onClearSelection, onSelectionChange, locale, readOnly }: MetadataInspectorProps) {
   const hops = parsePath(selection.id);
@@ -485,7 +499,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   // (resolveHref is the single source of truth), template vars kept
   // visible. `#` reads as "no target yet".
   const previewHref = navType && navType !== 'group'
-    ? resolveHref({ ...(node as Record<string, unknown>), type: navType } as unknown as NavigationItem, `/apps/${name || 'app'}`, PREVIEW_CTX).href
+    ? previewAddress({ ...(node as Record<string, unknown>), type: navType } as unknown as NavigationItem, `/apps/${name || 'app'}`)
     : null;
 
   const target = NAV_TYPE_TARGETS[navType ?? 'group'];

@@ -165,6 +165,8 @@ import type {
   // [#35928] The record-update preview's request and its payload.
   RecordUpdateStartsRequest,
   RecordUpdateStartsResponse,
+  PurgeSyncedRowsRequest,
+  PurgeSyncedRowsResponse,
   ValidateDataIssue,
 } from '@objectstack/spec/api';
 // [#17536] The element the two `/packages` READ doors are declared to serve.
@@ -6789,6 +6791,25 @@ export class ObjectStackClient {
       listRecordUpdateStarts: async (request: RecordUpdateStartsRequest): Promise<RecordUpdateStartsResponse['data']> => {
           const route = this.getRoute('automation');
           const res = await this.fetch(`${this.baseUrl}${route}/_record-starts`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse(res);
+      },
+
+      /**
+       * [ADR-0153 D4] Remove the rows one mapping wrote into a `synced`
+       * object, in your current organization — `POST /automation/_sync-purge`.
+       * Needs `setup.write`. The rows are removed for good: nothing undoes a
+       * purge. Answers once it has started; the `sys_sync_run` record `runId`
+       * says how it goes. `left` counts the rows that stay because they name
+       * the mapping with no package; `withoutPackage: true` removes those.
+       * `withoutSource` counts the ones that name no mapping at all, and
+       * `{ object, withoutSource: true }` removes them.
+       */
+      purgeSyncedRows: async (request: PurgeSyncedRowsRequest): Promise<PurgeSyncedRowsResponse['data']> => {
+          const route = this.getRoute('automation');
+          const res = await this.fetch(`${this.baseUrl}${route}/_sync-purge`, {
               method: 'POST',
               body: JSON.stringify(request),
           });

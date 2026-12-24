@@ -5315,9 +5315,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` walk above.
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
   // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
-  // `condition` reads a record field it does not carry, off an object write,
+  // `condition` reads a record field it does not carry, or [#43494] an
+  // optional member of the read's request unguarded, off an object write,
   // like the hook `condition` walk above.
-  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack, (object, field) => fieldIndex.get(object)?.includes(field)));
   if (!objectWrite) issues.push(...hookConditionScopeIssues(stack, (hookIndex) => hookNullGuarded.get(hookIndex)));
 
   // [#24798] The bulk `confirmText` template slots: an object's own

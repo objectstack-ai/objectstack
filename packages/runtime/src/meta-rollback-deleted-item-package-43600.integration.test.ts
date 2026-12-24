@@ -47,7 +47,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, isPackageScopedType } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import {
@@ -175,8 +175,12 @@ const captionKey = (type: string): 'label' | 'title' => (type === 'analytics_cub
 const bodyOf = (type: string, label: string, extra: Row = {}): Row => ({
   ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(EXTRA[type] ?? {}), name: X, [captionKey(type)]: label, ...extra,
 });
-/** `api` and `picklist` are code-only: no item of theirs is saved through the metadata door. */
-const TYPES = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => type !== 'api' && type !== 'picklist');
+/**
+ * `api` and `picklist` are code-only: no item of theirs is saved through the
+ * metadata door. [#43742, #43918] The types the read never judges by holder,
+ * less `doc`, are in `meta-rollback-seven-types-per-package-43742.integration.test.ts`.
+ */
+const TYPES = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => (isPackageScopedType(type) || type === 'doc') && type !== 'api' && type !== 'picklist');
 
 const install = (p: Booted, id: string, namespace: string, dependencies?: Record<string, string>) => p.protocol.installPackage({
   manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace, ...(dependencies ? { dependencies } : {}) }, overwrite: true,
