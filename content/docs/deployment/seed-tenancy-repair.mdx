@@ -80,7 +80,7 @@ repair runs there too.
 `os migrate *` and `os meta *` boot the same stack, but they declare
 themselves out of this repair (`runPlatformMigrations: false`) — so a dry-run
 report cannot destroy the evidence it was run to collect. Only a boot that
-STARTS THE SERVER repairs. Before #9380 no self-hosted boot ran the repair at
+STARTS THE SERVER repairs. In earlier releases no self-hosted boot ran the repair at
 all: the hook was gated on the kernel having no environment id, and the
 standalone stack stamps `proj_local` on every boot, so the gate never opened.
 </Callout>
@@ -263,7 +263,7 @@ The log is the live view, and there are exactly three lines to look for.
 **It repaired something** — `info`:
 
 ```
-[metadata-protocol] seed/API tenancy split repaired for 3 object(s) (#8686):
+[metadata-protocol] seed/API tenancy split repaired for 3 object(s):
 untenanted seed rows adopted organization org_… and the '__global__' counter was
 merged into the organization-scoped one.
 ```

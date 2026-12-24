@@ -10,8 +10,7 @@ into a tool of the in-product AI assistant. It says what the model reads, which
 inputs the model fills, and which calls a person confirms first. The action or
 flow does the work, with its own permission checks and its own audit trail.
 
-It is the recommended way to give the assistant something your app can do
-([ADR-0109](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0109-ai-tool-authoring-model.md)).
+It is the recommended way to give the assistant something your app can do.
 It is never required: a skill works without one.
 
 <Callout type="warn">
@@ -212,7 +211,7 @@ Handlers never live on the tool: `ToolSchema` has no `implementation` or
 
 | Field | Required | Meaning |
 |:---|:---|:---|
-| `name` | ✅ | Machine name, `snake_case` — this is what a skill's `tools[]` names. A name the platform uses for a tool of its own, or one that starts with `action_`, is refused. A tool is addressed by (package, name) ([ADR-0150](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md)): packages of two namespaces may each hold the same name. The by-name read that names no package (`/meta/tool/NAME`) refuses a name two packages hold, `409 RESOURCE_CONFLICT` naming both; `?package=` reads each package's own |
+| `name` | ✅ | Machine name, `snake_case` — this is what a skill's `tools[]` names. A name the platform uses for a tool of its own, or one that starts with `action_`, is refused. A tool is addressed by (package, name): packages of two namespaces may each hold the same name. The by-name read that names no package (`/meta/tool/NAME`) refuses a name two packages hold, `409 RESOURCE_CONFLICT` naming both; `?package=` reads each package's own |
 | `label` | ✅ | Human-readable display name |
 | `description` | ✅ | The text the **model** reads to decide when to call the tool |
 | `parameters` | ✅ | JSON Schema for the tool input — the model generates arguments conforming to it |
@@ -221,7 +220,7 @@ Handlers never live on the tool: `ToolSchema` has no `implementation` or
 | `effect` | on a flow binding | `'read'` when a call changes nothing, `'write'` when it can change anything. Required on a `flow` binding, refused on an `action` binding. See [Who confirms a call](#who-confirms-a-call) |
 | `requiresConfirmation` | optional | `true` has the asking person confirm every call. `true` is its only value: omit the key instead of writing `false` |
 | `objectName` | optional | The object the tool is shown against. On an `action` binding it must equal `binding.objectName` |
-| `protection` | optional | Package-author lock policy ([ADR-0010](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0010-metadata-protection-model.md)) |
+| `protection` | optional | Package-author lock policy |
 
 The shape is **strict**: an undeclared key is rejected at parse time, not
 stripped. Four keys that were once authorable — `permissions`, `active`,
@@ -428,7 +427,7 @@ Reach at the publish door reads what the environment has installed:
   package declares that target, the publish is refused instead, with
   `ai-tool-binding-target-out-of-reach`.
 - A record bound to no package is not judged at publish: no binding check runs
-  for it. A package-less create is refused (ADR-0070 D1) whatever its binding
+  for it. A package-less create is refused whatever its binding
   names; an update of a package-less row already stored publishes unjudged, and
   the tool-record door refuses such a record at every call.
 
@@ -487,8 +486,7 @@ matching each tool whose name starts with the prefix.
 
 **Agents do not name tools.** `agent.tools` was removed in protocol 17: it was
 the one seam that let an agent reach a tool no skill of its surface declared.
-An agent reaches exactly the tools its surface-compatible skills declare
-([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
+An agent reaches exactly the tools its surface-compatible skills declare.
 The `ask` assistant carries a platform skill that takes in every exposed Action
 and every tool record of the app the person works in. An
 [agent of your own](/docs/ai/agents) has no such skill: it reaches a tool record

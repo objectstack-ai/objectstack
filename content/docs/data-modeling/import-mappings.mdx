@@ -82,7 +82,7 @@ falls back to the packaged registry — so a runtime-saved mapping and a package
 addressed identically by the request.
 
 A bare `mappingName` names no package, so the name resolves the way any read that names
-no package does (ADR-0150 D3): the environment's own mapping, else the one package that
+no package does: the environment's own mapping, else the one package that
 holds the name. When **two packages** hold the same mapping name, the import is refused
 with `409 RESOURCE_CONFLICT` naming every package that holds it, and no row is written;
 it never picks one of them. `GET /api/v1/meta/mapping/<name>` answers the same `409`.
@@ -91,7 +91,7 @@ To name the holder, put the mapping's qualified address in `mappingName`:
 `"<namespace>/<name>"`, where the namespace is the holding package's manifest
 `namespace`, or `"_env/<name>"` for the mapping saved in the environment. It is the
 address `GET /api/v1/meta/mapping/<namespace>/<name>` reads, and the import door reads it
-the same way (ADR-0150 D5). The import applies exactly that holder's mapping. When that
+the same way. The import applies exactly that holder's mapping. When that
 namespace, or the environment, holds no mapping of the name and a package does, the
 import is refused with the `409 RESOURCE_CONFLICT` that read answers, naming every holder,
 and no row is written. A disabled package holds no name: when every package that holds the

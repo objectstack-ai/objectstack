@@ -442,16 +442,34 @@ export function registerBuiltinAnchors(): void {
       groupLabel: 'Flows',
       order: 50,
     }],
-    createFields: ['label', 'name', 'type', 'description'],
+    // No `type` row (objectstack#44713): a `record_change` or `api` flow is
+    // refused until its Start node says what starts it, which this form cannot
+    // ask. What starts the flow is chosen on the Start node, as after the
+    // Flows list's own create, which writes `autolaunched` too.
+    createFields: ['label', 'name', 'description'],
     createDerive: [
       { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
     ],
-    // `type` is a required FlowSchema enum (autolaunched | record_change |
-    // schedule | screen | api). Seed the canonical default so a create→save
-    // that never touches the type picker can't 422 — mirrors the server's
-    // BUILTIN_METADATA_CREATE_SEEDS and the Studio inline skeleton
-    // (buildFlowSkeleton). See objectui#2326.
+    // `type` is a required FlowSchema enum: the spec's create seed value.
     createDefaults: { type: 'autolaunched', nodes: [], edges: [] },
+    // The Flows list's own skeleton, start and end nodes named in the author's
+    // language, and switched off as that create leaves it (objectstack#44713):
+    // the server refuses a flow with no start node. Loaded on the save, so the
+    // console's first load does not carry the designer's strings.
+    createSeed: async () => {
+      const [{ buildFlowSkeleton }, { designerLocaleOf, t }] = await Promise.all([
+        import('../studio-design/skeletons.js'),
+        import('./i18n.js'),
+      ]);
+      const locale = designerLocaleOf(document.documentElement.lang);
+      const { nodes, edges } = buildFlowSkeleton(
+        '',
+        '',
+        t('engine.studio.auto.nodeStart', locale),
+        t('engine.studio.auto.nodeEnd', locale),
+      );
+      return { nodes, edges, status: 'obsolete' };
+    },
   });
   // ADR-0020: `workflow` retired as a metadata type — record state machines
   // are a `state_machine` validation rule on the object (no separate anchor).

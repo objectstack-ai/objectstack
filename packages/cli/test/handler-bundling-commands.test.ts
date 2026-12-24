@@ -85,10 +85,10 @@ beforeAll(() => { root = mkdtempSync(join(tmpdir(), 'os-handler-bundling-')); })
 afterAll(() => { if (root) rmSync(root, { recursive: true, force: true }); });
 
 describe('a function that bundles', () => {
-  it('is the body in the one file `os build` writes', async () => {
+  it('is the body in the artifact `os build` writes', async () => {
     const { config: file, dist } = app('good', 'handler: mark, capabilities: [], timeoutMs: 5000');
     expect((await run(Compile, [file, '--output', join(dist, 'objectstack.json')])).code).toBe(0);
-    expect(readdirSync(dist)).toEqual(['objectstack.json']);
+    expect(readdirSync(dist).sort()).toEqual(['body-maps', 'objectstack.json']);
     const [hook] = JSON.parse(readFileSync(join(dist, 'objectstack.json'), 'utf8')).hooks;
     expect(hook).not.toHaveProperty('handler');
     expect(hook).not.toHaveProperty('capabilities');
