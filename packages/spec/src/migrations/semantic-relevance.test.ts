@@ -101,6 +101,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-filter-on-formula-field-refused': ['datasets', 'dashboards', 'reports'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
+  '19:default-permission-set-holds-no-recycle-bin-management': ['permissions', 'permissionExtensions'],
   '19:day-offset-field-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],

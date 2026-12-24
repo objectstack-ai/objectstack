@@ -1,0 +1,32 @@
+---
+'@objectstack/spec': minor
+'@object-ui/app-shell': patch
+---
+
+fix(spec)!: `manageRecycleBin` never sits in a permission set that every member or every visitor holds
+
+Clause-②: yes (narrowing)
+Metadata-protocol: narrowed
+Skills-docs: none — no published skill lists the grants an `isDefault` set may carry; `content/docs/permissions/permissions-matrix.mdx` states the rule and is updated here
+
+<!-- adr-0087: registered default-permission-set-holds-no-recycle-bin-management -->
+
+**BREAKING** The rule (ADR-0090 D5): a delete, purge or transfer class grant never sits on an audience anchor, the `everyone` and `guest` positions. `manageRecycleBin` is the purge grant (ADR-0148 D5), so it belongs to that class, beside `allowDelete` and `allowTransfer`. `describeHighPrivilegeBits`, `highPrivilegeBitOf`, `describeAnchorForbiddenBits` and `anchorForbiddenBitOf` judge it as `delete_transfer`.
+
+What an administrator sees, the same as for a set that carries `allowDelete`:
+
+- Accepting a package's `isDefault` set that carries `manageRecycleBin` for every member is refused with `403 PERMISSION_DENIED`.
+- An accepted set that carries it is withheld as a whole: it gives no member anything, and the server log says so at `error`, naming the set, its package and the object the grant is on. The members keep the deployment's baseline and every other set they hold.
+- A baseline set that carries it is left out of `everyone`, with a warning in the server log.
+- In Setup → Permission sets the set carries the high-privilege mark, and one that every member holds cannot be saved with the grant.
+
+What an author sees: `os validate`, `os build` and `os lint` report an `isDefault` set that carries it as `security-anchor-high-privilege`, and publishing it answers `422 INVALID_METADATA`.
+
+What to do: move `manageRecycleBin` out of the set every member holds and into a set assigned to the people who manage the recycle bin. FROM one set, `{ name: 'crm_member', isDefault: true, objects: { crm_account: { allowRead: true, manageRecycleBin: true } } }`, TO two:
+
+- `{ name: 'crm_member', isDefault: true, objects: { crm_account: { allowRead: true } } }`
+- `{ name: 'crm_recycle_bin', objects: { crm_account: { allowRead: true, manageRecycleBin: true } } }`, assigned directly or through a position.
+
+An accepted set is carried again from the next publish or restart after the grant is gone from it; its acceptance stays recorded.
+
+`allowRestoreOwnDeleted`, which restores the records a person deleted, is not affected: a set every member holds may carry it.
