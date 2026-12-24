@@ -369,6 +369,7 @@ describe('record form — save while an upload is in flight (objectui#10166)', (
     });
 
     fireEvent.click(save());
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing was written
     await settleSubmit(400);
     expect(ds.batchTransaction).not.toHaveBeenCalled();
     expect(save()).toBeDisabled();

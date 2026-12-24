@@ -3733,7 +3733,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
       await waitFor(() => expect(headerButton('Edit')).toBeEnabled());
       expect(uploadNotices()).toHaveLength(0);
       await enterEditState(view);
-      // What was typed before Cancel is gone.
+      // What was typed before Cancel is gone: the input reads the stored value.
       expect(summaryInput(view.container)).not.toBeNull();
       expect(view.dataSource.batchTransaction).not.toHaveBeenCalled();
       expect(view.dataSource.update).not.toHaveBeenCalled();
