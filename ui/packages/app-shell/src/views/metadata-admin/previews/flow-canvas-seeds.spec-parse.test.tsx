@@ -48,6 +48,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import * as Automation from '@objectstack/spec/automation';
 import { lintFlowPatterns } from '@objectstack/lint';
+// The first load of what the canvas reaches lazily, paid here and not in a case's window.
+import '@objectstack/formula/eval-permissions';
 // The Zod wrapper-key vocabulary — one list, read by the `.mjs` CI gates that
 // walk the same internals (objectui#6923, ruled 2026-08-31).
 import { ZOD_WRAPPER_KEYS } from '@object-ui/test-support';
