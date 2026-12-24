@@ -7,6 +7,7 @@
  */
 
 import { useState, useCallback, useContext, useRef, useEffect, useMemo } from 'react';
+import { announceActionWrite } from '@object-ui/core';
 import { SchemaRendererContext } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useChat } from '@ai-sdk/react';
@@ -1062,6 +1063,11 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     if ((prev === 'streaming' || prev === 'submitted') && chatStatus === 'ready') {
       emitAiUsageRefresh();
     }
+    // objectstack#44165 — the assistant writes on the server, past the data
+    // source, so what a list holds is dropped when a running turn ends in any
+    // way (finished, failed, stopped) or its chat closes. Every turn drops it:
+    // nothing on a turn's parts says for certain that it only read.
+    return chatStatus === 'submitted' || chatStatus === 'streaming' ? announceActionWrite : undefined;
   }, [chatStatus]);
 
   // --- Local/legacy mode state ---
