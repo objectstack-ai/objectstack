@@ -338,9 +338,9 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* Filter row */}
         <div className="flex items-center gap-3 mt-4 flex-wrap">
           <div className="relative flex-1 min-w-[240px] max-w-lg">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
-              className="pl-8"
+              className="ps-8"
               placeholder={t('engine.directory.search', locale)}
               value={query}
               onChange={(e) => setQuery(e.target.value)}

@@ -275,6 +275,7 @@ const en = {
           form: 'Public form',
           new: 'New',
           unread: 'The app is installed, but which of its addresses anyone can call without signing in could not be read. It may open some. The app’s marketplace page lists them once they can be read, and the server log gives the reason.',
+          pending: 'The app is installed, but which of its addresses anyone can call without signing in is not known yet. It may open some. The app’s marketplace page lists them once the app is running.',
         },
       },
       // objectui#12146 — the install dialog opened as an UPDATE of the copy

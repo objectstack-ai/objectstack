@@ -172,6 +172,7 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   free_plan: 'engine.agentRun.skip.freePlan',
   no_seat: 'engine.agentRun.skip.noSeat',
   budget_exhausted: 'engine.agentRun.skip.budgetExhausted',
+  agent_credit_limit: 'engine.agentRun.skip.agentCreditLimit',
   agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   web_search_unavailable: 'engine.agentRun.skip.webSearchUnavailable',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',

@@ -540,6 +540,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'predicate-write-rows.ts#writeMatchedRows :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the locked read of the ids off a remote table; it reads and names no injected column',
+  },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',

@@ -671,7 +671,7 @@ describe('[#14179] every announcing door goes through the choke point', () => {
     /** Every match of `pattern` in `protocol.ts` and every split module. */
     const sitesOf = (pattern: RegExp) => [source, ...splitSources].flatMap((text) => text.match(pattern) ?? []);
 
-    it('has exactly ten `emitMetadataMutation` call sites — three original, three doors, four limbs, two move-in replays, one withdrawn copy', () => {
+    it('has exactly eleven `emitMetadataMutation` call sites — three original, three doors, four limbs, two move-in replays, one undo, one withdrawn copy', () => {
         // saveMetaItem · runPublishSideEffects · deleteMetaItem (repository)
         //   + rollbackMetaItem
         //   + revertCommit restore limb + revertCommit soft-remove limb
@@ -679,6 +679,8 @@ describe('[#14179] every announcing door goes through the choke point', () => {
         //   + moveIntoPackage's replay of a stopped move, twice: the target's
         //     address as deleted, the package-less one as restored
         //     (`protocol-package-move-in.ts` `replayRestored`) [#38150]
+        //   + a row an undone save puts back or takes away again
+        //     (`protocol-undo-saves.ts` `putBack`) [#44074]
         //   + duplicatePackage taking back the copy of a position or a
         //     permission set [#44489]
         // A new door that reaches for the LOCAL-only fan-out instead would
@@ -686,7 +688,7 @@ describe('[#14179] every announcing door goes through the choke point', () => {
         // §5's second case counts that method's callers too.
         // [#29985] `host.` in a moved body is the same call (ruling E's rewrite set).
         const callSites = sitesOf(/\b(?:this|host)\.emitMetadataMutation\(/g);
-        expect(callSites).toHaveLength(10);
+        expect(callSites).toHaveLength(11);
         // Non-vacuity: the declaration is not one of them.
         expect(source.match(/private emitMetadataMutation\(/g) ?? []).toHaveLength(1);
     });

@@ -597,7 +597,7 @@ function RichTextFieldBody({
             maxLength={maxLength}
             descriptionId={descriptionId}
             announceNearLimit
-            className="absolute bottom-2 right-2 text-xs text-gray-400"
+            className="absolute bottom-2 end-2 text-xs text-gray-400"
             testId="richtext-character-count"
           />
         ) : null

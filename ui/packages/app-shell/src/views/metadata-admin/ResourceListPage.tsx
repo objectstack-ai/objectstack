@@ -147,6 +147,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
+import { FlowOffMark } from '../studio-design/FlowOffMark.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
 import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
@@ -1344,7 +1345,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       const ownIcon = typeof row.item.icon === 'string' && row.item.icon ? row.item.icon : undefined;
       const itemIcon = ownIcon ?? config.iconName;
       return (
-        <span className={cn('inline-flex min-w-0 items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
+        <span className={cn('inline-flex min-w-0 max-w-full items-center gap-3', cellClass)} data-testid={`metadata-row-${info.name}`}>
           {type === 'object' ? (
             <ObjectIconTile icon={itemIcon} color={row.item.color as string | undefined} size="lg" />
           ) : (
@@ -1359,6 +1360,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
                     : defaultCell(labelValue)
                   : cell}
               </Link>
+              {type === 'flow' && <FlowOffMark item={row.item} writable={writablePackages} locale={locale} />}
               {info.invalid && (
                 <span
                   className="inline-flex"
