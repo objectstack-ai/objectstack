@@ -9,7 +9,7 @@ import type { ScriptOrigin } from './script-runner.js';
  * [#44798] A body that meets a record somebody else is changing is answered
  * inside its wall limit, and an action says in plain words that nothing was
  * saved when that is so. That the database gives up in time is driver-sql's
- * (`sql-driver-44798-lock-wait-limit.test.ts`); the whole way through the HTTP
+ * (`sql-driver-lock-wait-limit.test.ts`); the whole way through the HTTP
  * door is `packages/verify/src/locked-record-action.test.ts`.
  */
 
