@@ -8,6 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rename } from './capture-shorts.mjs';
 import { code, dim, openCards, plain } from './cards.mjs';
 import { Refusal } from './refusal.mjs';
 import { openScreens, union, WAIT_MS } from './screens.mjs';
@@ -45,8 +46,25 @@ function bootLines(log, patterns) {
 }
 
 export async function capturePlatform({ browser, base, repo, bootLog, command, storyboard, text, fonts, dir, log }) {
-  const { labels } = text;
+  const { labels, names, records = {}, newTeam = storyboard.newTeam } = text;
   const run = { browser, base, app: storyboard.app, text, dir, log };
+  const adminKey = await mintKey(browser, base, storyboard.personas.admin);
+  const api = async (method, path, data) => {
+    const res = await fetch(`${base}/api/v1/${path}`, { method, headers: { 'content-type': 'application/json', 'x-api-key': adminKey.key }, body: data && JSON.stringify(data) });
+    if (!res.ok) throw new Refusal(5, `${method} /api/v1/${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return res.json();
+  };
+  // The sample data is English; a film in another language renames the people and records it shows, as a user could.
+  if (names) await rename(browser, base, Object.fromEntries(Object.entries(names).map(([who, name]) => [who, { ...storyboard.personas[who], name }])));
+  for (const [object, titles] of Object.entries(records)) {
+    const field = object === 'showcase_task' ? 'title' : 'name';
+    const rows = (await api('GET', `data/${object}?limit=200`)).records;
+    for (const [from, to] of Object.entries(titles)) {
+      const row = rows.find((r) => r[field] === from);
+      if (!row) throw new Refusal(5, `the showcase has no ${object} "${from}" to rename`);
+      await api('PATCH', `data/${object}/${row.id}`, { [field]: to });
+    }
+  }
   const admin = await openScreens({ ...run, persona: storyboard.personas.admin });
   const { page, main, shots, at, must, box, textBox, exact, card, settle, shoot, open } = admin;
   const cards = await openCards({ browser, ...fonts, dir, shots, log });
@@ -62,14 +80,14 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
   if (fields.length !== 3) throw new Refusal(5, `the film says "three fields", but ${storyboard.definition.file} has ${fields.length}`);
   for (let lit = 0; lit <= fields.length; lit++) {
     await cards.draw(`code${lit}`, {
-      width: 1530, title: storyboard.definition.file, note: 'TypeScript · comment lines omitted',
+      width: 1530, title: storyboard.definition.file, note: labels.codeNote,
       lines: body.map((l, i) => ({ html: code(l), id: fields.includes(i) && `field${fields.indexOf(i)}`, mark: fields.indexOf(i) >= 0 && fields.indexOf(i) < lit ? 'lit' : '' })),
     });
   }
   const printed = bootLines(bootLog, storyboard.boot);
   for (let shown = 0; shown <= printed.length; shown++) {
     await cards.draw(`term${shown}`, {
-      width: 1120, font: 25, title: 'terminal', note: 'this run',
+      width: 1120, font: 25, title: labels.terminal, note: labels.thisRun,
       lines: [
         { html: `${dim('$')} <span class="cmd">${plain(command)}</span>` },
         ...printed.map((l, i) => ({ html: plain(l).replace('✓', '<span class="yes">✓</span>'), id: `line${i}`, off: i >= shown })),
@@ -84,6 +102,9 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
 
   at('teams');
   await open(`${APP}/${OBJECT}`);
+  // The showcase ships positions nobody holds, and says so above every screen until the notice is put away.
+  await (await must(page.getByTestId('unheld-positions-put-away'), 'the notice about unheld positions')).click();
+  await settle();
   await shoot([labels.teams, ...labels.seededTeams], { rows: await rows(labels.seededTeams) });
 
   const view = async (name, path, expect) => {
@@ -132,12 +153,6 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
 
   // ── an approval ────────────────────────────────────────────────────────────
 
-  const adminKey = await mintKey(browser, base, storyboard.personas.admin);
-  const api = async (method, path, data) => {
-    const res = await fetch(`${base}/api/v1/${path}`, { method, headers: { 'content-type': 'application/json', 'x-api-key': adminKey.key }, body: data && JSON.stringify(data) });
-    if (!res.ok) throw new Refusal(5, `${method} /api/v1/${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    return res.json();
-  };
   const project = (await api('GET', 'data/showcase_project')).records.find((r) => r.name === labels.project);
   if (!project) throw new Refusal(5, `the showcase has no project "${labels.project}"`);
   await api('PATCH', `data/showcase_project/${project.id}`, { budget: storyboard.budget });
@@ -170,7 +185,7 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
 
   // ── an agent, over MCP ─────────────────────────────────────────────────────
 
-  const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_record', arguments: { objectName: OBJECT, data: storyboard.newTeam } } };
+  const payload = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_record', arguments: { objectName: OBJECT, data: newTeam } } };
   const bodyText = JSON.stringify(payload, null, 2);
   const call = async (key) => {
     const res = await fetch(`${base}/api/v1/mcp`, {
@@ -187,26 +202,26 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
   const request = (name, key, who, reached) => {
     const head = [{ html: dim('POST /api/v1/mcp') }, { html: `${dim('x-api-key:')} ${plain(key.prefix)}…`, id: 'key', mark: 'lit' }, { html: '' }];
     const lines = bodyText.split('\n').map((l) => ({ html: code(l), id: /"create_record"/.test(l) && 'call' }));
-    return cards.draw(name, { width: 780, font: 21, title: 'any MCP client', note: who, lines: [...head, ...lines].map((l, i, all) => ({ ...l, off: i >= Math.round(all.length * reached) })) });
+    return cards.draw(name, { width: 780, font: 21, title: labels.client, note: who, lines: [...head, ...lines].map((l, i, all) => ({ ...l, off: i >= Math.round(all.length * reached) })) });
   };
   for (const [i, reached] of [0.12, 0.35, 0.6, 0.8, 1].entries()) await request(`call${i}`, adminKey, labels.adminKey, reached);
 
   const before = await teams();
   const created = await call(adminKey);
   const after = await teams();
-  const record = after.find((r) => r.name === storyboard.newTeam.name);
+  const record = after.find((r) => r.name === newTeam.name);
   if (created.isError || !record || after.length !== before.length + 1) throw new Refusal(5, `the agent's call did not create one team: ${created.content[0].text.slice(0, 300)}`);
 
   at('teamsAfter');
   await open(`${APP}/${OBJECT}`);
-  await shoot([labels.teams, storyboard.newTeam.name], { row: await rows([storyboard.newTeam.name]) });
+  await shoot([labels.teams, newTeam.name], { row: await rows([newTeam.name]) });
 
   at('record');
   await open(`${APP}/${OBJECT}/record/${record.id}`);
   await (await must(exact(labels.systemSection), `the "${labels.systemSection}" section`)).click();
   await page.waitForTimeout(700);
   const createdBy = exact(labels.createdBy).first().locator('xpath=ancestor::*[.//*[normalize-space(text())="' + labels.adminName + '"]][1]');
-  await shoot([storyboard.newTeam.name], { createdBy: await box(createdBy, `"${labels.createdBy}" with "${labels.adminName}"`) });
+  await shoot([newTeam.name], { createdBy: await box(createdBy, `"${labels.createdBy}" with "${labels.adminName}"`) });
   await admin.context.close();
 
   // ── the same call with a read-only key ─────────────────────────────────────
@@ -217,7 +232,7 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
   if ((await teams()).length !== after.length) throw new Refusal(5, 'the number of teams moved on a refused call');
   await request('callRo', auditorKey, labels.auditorKey, 1);
   await cards.draw('refused', {
-    width: 800, font: 21, title: 'the answer', note: 'text field decoded', glow: BAD,
+    width: 800, font: 21, title: labels.answer, note: labels.decoded, glow: BAD,
     lines: [
       { html: '<span class="key">"isError"</span>: true', mark: 'bad', id: 'error' },
       ...refused.content[0].text.split('\n').map((l) => ({ html: code(l), mark: /"code"/.test(l) ? 'bad' : '' })),
@@ -227,7 +242,7 @@ export async function capturePlatform({ browser, base, repo, bootLog, command, s
   const auditor = await openScreens({ ...run, persona: storyboard.personas.auditor, shots });
   auditor.at('auditorTeams');
   await auditor.open(`${APP}/${OBJECT}`);
-  await auditor.shoot([labels.teams, storyboard.newTeam.name], { rows: await rows([storyboard.newTeam.name, ...labels.seededTeams], auditor.page) });
+  await auditor.shoot([labels.teams, newTeam.name], { rows: await rows([newTeam.name, ...labels.seededTeams], auditor.page) });
   if (await auditor.page.getByRole('button', { name: labels.newTeam }).count()) throw new Refusal(5, `the read-only person sees a "${labels.newTeam}" button`);
   await auditor.context.close();
   await cards.close();

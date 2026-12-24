@@ -11,7 +11,7 @@ import { openScreens, union, VIEW, WAIT_MS } from './screens.mjs';
 const FORM = { width: 900, height: 1200 }; // tall, so the whole public form fits
 
 /** Give the demo people the names the films call them by, each through their own account. */
-async function rename(browser, base, people) {
+export async function rename(browser, base, people) {
   for (const { name, ...persona } of Object.values(people)) {
     const context = await browser.newContext();
     const post = (path, data) => context.request.post(`${base}/api/v1/auth/${path}`, { data, headers: { origin: base } });

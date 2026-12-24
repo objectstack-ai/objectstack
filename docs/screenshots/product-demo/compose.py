@@ -473,8 +473,10 @@ class Film:
                 cam['ry'] -= 88 * (1 - out_expo(since / TURN_IN))
             elif until < TURN_OUT:
                 cam['ry'] += 88 * (1 - until / TURN_OUT) ** 2
-        elif j > 0 and since < 0.22:
-            draws = [(states[j - 1][1], 1.0), (states[j][1], since / 0.22)]
+        else:  # a state that is gone sooner than a cross-fade takes, such as a frame of a terminal, comes in as a cut
+            until = ((states[j + 1][0] if j + 1 < len(states) else 1) - f) * scene['dur']
+            if j > 0 and since < 0.22 <= since + until:
+                draws = [(states[j - 1][1], 1.0), (states[j][1], since / 0.22)]
         if 'shake' in item:
             d = T - item['shake'] * scene['dur']
             if 0 <= d < 0.5:

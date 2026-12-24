@@ -27,11 +27,12 @@ export function buildTimeline({ storyboard, lang, shots, voices }) {
   /**
    * A moment in a scene: a share of its length, or `"@word"` for when the voice reaches that word, with an
    * optional shift in seconds (`"@word-0.3"`) and `!` to move it to the nearest half beat of the music.
+   * A second language names, in the scene's `cues`, which of its own words stands for each of those.
    */
-  const moment = (when, scene, say, voiceAt, seconds, dur) => {
+  const moment = (when, scene, { say, cues = {} }, voiceAt, seconds, dur) => {
     if (typeof when === 'number') return when * dur;
     const [, word, shift, snap] = /^@(.+?)([+-]\d[\d.]*)?(!)?$/.exec(when) ?? [];
-    const at = word === undefined ? -1 : say.toLowerCase().indexOf(word.toLowerCase());
+    const at = word === undefined ? -1 : say.toLowerCase().indexOf((cues[word] ?? word).toLowerCase());
     if (at < 0) throw new Refusal(5, `scene "${scene.id}" waits for "${when}", which its line does not say`);
     const t = voiceAt + (seconds * at) / say.length + Number(shift ?? 0);
     return Math.min(Math.max(snap ? Math.round(t / (beat / 2)) * (beat / 2) : t, 0), dur);
@@ -43,7 +44,7 @@ export function buildTimeline({ storyboard, lang, shots, voices }) {
     const lead = scene.kind === 'title' ? (last ? 1.0 : 0.5) : LEAD;
     const tail = scene.tail ?? (scene.kind === 'title' ? TITLE_TAIL : TAIL);
     const dur = Math.ceil((lead + voice.seconds + tail) / beat - 0.05) * beat;
-    const seconds = (when) => moment(when, scene, scene.text[lang].say, lead, voice.seconds, dur);
+    const seconds = (when) => moment(when, scene, scene.text[lang], lead, voice.seconds, dur);
     const share = (when) => (typeof when === 'number' ? when : seconds(when) / dur);
     const spoken = (when) => (Array.isArray(when) ? when.map(spoken) : typeof when === 'string' ? seconds(when) : when);
     for (const t of scene.titles) for (const key of ['at', 'until']) if (t[key] !== undefined) t[key] = spoken(t[key]);
