@@ -36,6 +36,11 @@
  * placeholder and a transport's error message read as written.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):

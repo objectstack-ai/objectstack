@@ -6,6 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+// Reached on demand by the module under test: the first load is paid here, at
+// collection, never inside a case's clock (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi } from 'vitest';
 // Paid during collection, not inside a case's clock: Studio's dashboard panels
 // reach both through dynamic imports (check:test-source-alias).
