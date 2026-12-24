@@ -42,6 +42,12 @@ At write, a unit code field must hold a standard code or one of the organization
 non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a
 quantity beside a blank code is refused.
 
+An import is more forgiving about how a person writes the unit: a cell may hold the code,
+the unit's name (in English or in the importing person's language, or the label the
+organization gave its own unit) or a standard unit's published symbol (`kg`, `m²`), and the
+code is stored. A name that fits two units the field may hold fails the cell with
+`reference_ambiguous`, naming both codes.
+
 ## Converting a field that already holds rows
 
 A `text` column holds whatever its writers typed: `kg`, `KG`, `公斤`, `pcs`. Making that

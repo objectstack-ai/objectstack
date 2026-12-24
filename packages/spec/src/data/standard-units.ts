@@ -247,6 +247,61 @@ export function standardUnitName(code: unknown): string | undefined {
 }
 
 /**
+ * The published symbols of the standard codes, for ONE reader: an import cell
+ * a person typed (`kg` for `KGM`). ⛔ A reading aid, never an accepted code:
+ * the write check, the unit code backfill and every stored value use the code
+ * alone, and none of them reads this table (ADR-0158 U4, U5).
+ *
+ * Exact case, because case tells units apart (`mg` is a milligram, `Mg` would
+ * be a megagram). A code for which no published symbol was read has no entry,
+ * and none is made up for it: the package codes, the piece (`H87`), and the
+ * pair (`PR`) and the week (`WEE`), whose rows were not read (see below).
+ * A pin test holds that no symbol belongs to two codes, and that none is
+ * itself another unit's code.
+ *
+ * Sources, read on 2026-12-24:
+ *
+ * - Recommendation 20's `Symbol` column (Revision 17, the Annex II and III
+ *   sheet, in the mirror named under "Provenance" above) for every code below
+ *   but `TNE`, `ONZ`, `YRD` and `SEC`. Their rows, and those of `PR` and
+ *   `WEE`, were not read there. The gallon keeps its `(US)`: a bare `gal` is
+ *   also the imperial gallon's.
+ * - The SI (NIST Special Publication 811, chapter 5, Table 6) for the tonne
+ *   (`t`) and for the capital `L` that stands beside `l` for the litre; `s`
+ *   is the SI's own symbol of its base unit.
+ * - NIST Special Publication 811, Appendix B.9, for the ounce (`oz`) and the
+ *   yard (`yd`).
+ */
+export const STANDARD_UNIT_SYMBOLS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  KGM: ['kg'],
+  GRM: ['g'],
+  MGM: ['mg'],
+  TNE: ['t'],
+  LBR: ['lb'],
+  ONZ: ['oz'],
+  MTR: ['m'],
+  MMT: ['mm'],
+  CMT: ['cm'],
+  KMT: ['km'],
+  INH: ['in'],
+  FOT: ['ft'],
+  YRD: ['yd'],
+  MTK: ['m²'],
+  CMK: ['cm²'],
+  MMK: ['mm²'],
+  FTK: ['ft²'],
+  MTQ: ['m³'],
+  LTR: ['l', 'L'],
+  MLT: ['ml', 'mL'],
+  GLL: ['gal (US)'],
+  SEC: ['s'],
+  MIN: ['min'],
+  HUR: ['h'],
+  DAY: ['d'],
+  DZN: ['DOZ'],
+});
+
+/**
  * The ONE membership lookup of the standard unit table (ADR-0158 U1): the
  * entry {@link STANDARD_UNITS} holds for `code` as an OWN property, or
  * `undefined` when it holds none.

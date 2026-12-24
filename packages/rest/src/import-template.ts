@@ -568,10 +568,10 @@ const EN: TemplateText = {
     + 'as ambiguous (reference_ambiguous).',
   multiReference: (target) => `One or more ${target} record names or ids, separated by ${SEPARATORS_EN}. A value that `
     + 'matches more than one record is refused as ambiguous (reference_ambiguous).',
-  unit: (example, bound) => `A unit code in capital letters, not the unit's name: ${example} (${standardUnitName(example)}), `
-    + 'for example.'
+  unit: (example, bound) => `A unit: its code in capital letters, or its name or symbol. For example, ${example} or `
+    + `${standardUnitName(example)}. A name that fits more than one unit is refused: write the code.`
     + (bound ? ` Only units of ${bound.dimension} are accepted; the standard codes are ${bound.codes.join(', ')}.` : '')
-    + ' The codes of your organization\'s own units are in Setup, under Units of Measure.',
+    + ' The codes and names of your organization\'s own units are in Setup, under Units of Measure.',
   currencyCode: `An ISO 4217 currency code, three capital letters: ${C.currency.accepted.join(', ')}, for example. `
     + `Any other spelling is refused (${C.currency.refused.join(', ')}).`,
   codeNeededBy: (labels) => ` Fill it on every row that fills ${labels.join(' or ')}: without it the row is refused.`,
@@ -623,9 +623,10 @@ const ZH: TemplateText = {
   reference: (target) => `填「${target}」记录的名称,或其 ID。匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。`,
   multiReference: (target) => `填一个或多个「${target}」记录的名称或 ID,用 ${SEPARATORS_ZH} 分隔。`
     + '匹配到多条记录的值会因有歧义被拒绝(reference_ambiguous)。',
-  unit: (example, bound) => `计量单位代码,用大写字母填写,不要填单位名称。例如 ${example}(${UNIT_EXAMPLE_NAMES_ZH[example]})。`
+  unit: (example, bound) => `计量单位:填写大写的单位代码,也可以填单位名称或符号。例如 ${example} 或 ${UNIT_EXAMPLE_NAMES_ZH[example]}。`
+    + '名称对应多个单位时该行会被拒绝,请改填代码。'
     + (bound ? `只接受「${UNIT_DIMENSION_WORDS_ZH[bound.dimension]}」类的单位,标准代码有 ${bound.codes.join('、')}。` : '')
-    + '本组织自定义单位的代码,请在「系统设置」的「计量单位」中查看。',
+    + '本组织自定义单位的代码和名称,请在「系统设置」的「计量单位」中查看。',
   currencyCode: `ISO 4217 货币代码,三个大写字母,例如 ${C.currency.accepted.join('、')}。`
     + `其他写法都会被拒绝(${C.currency.refused.join('、')})。`,
   codeNeededBy: (labels) => `填写了${labels.map((l) => `「${l}」`).join('或')}的行必须同时填写此列,否则该行会被拒绝。`,

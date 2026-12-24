@@ -843,6 +843,7 @@
     "STACK_RUNTIME_MEMBERS": "src/data/authoring-key-lint.ts#STACK_RUNTIME_MEMBERS (const)",
     "STANDARD_UNITS": "src/data/standard-units.ts#STANDARD_UNITS (const)",
     "STANDARD_UNIT_NAMES": "src/data/standard-units.ts#STANDARD_UNIT_NAMES (const)",
+    "STANDARD_UNIT_SYMBOLS": "src/data/standard-units.ts#STANDARD_UNIT_SYMBOLS (const)",
     "STRING_STORED_COMPARAND_DOOR_FAMILIES": "src/data/filter-string-stored-comparand-declared-type.ts#STRING_STORED_COMPARAND_DOOR_FAMILIES (const)",
     "STRING_STORED_COMPARAND_DOOR_LIST_OPERATORS": "src/data/filter-string-stored-comparand-declared-type.ts#STRING_STORED_COMPARAND_DOOR_LIST_OPERATORS (const)",
     "STRING_STORED_COMPARAND_DOOR_SCALAR_OPERATORS": "src/data/filter-string-stored-comparand-declared-type.ts#STRING_STORED_COMPARAND_DOOR_SCALAR_OPERATORS (const)",

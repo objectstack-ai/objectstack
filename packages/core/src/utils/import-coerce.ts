@@ -40,6 +40,7 @@ import { isUninterpretableTemporalComparand } from './temporal-comparand.js';
 import { zonedWallClockToUtcMs, type WallClockParts } from './datetime.js';
 import { exactNumberOf, isInexactInteger } from './exact-number.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import type { UnitResolver } from './import-unit-names.js';
 import {
   SINGLE_OPTION_TYPES as OPTION_TYPES,
   MULTI_OPTION_TYPES,
@@ -277,6 +278,8 @@ export interface CoerceContext {
    * Absent → only a field's own `dependsOn` scopes a lookup.
    */
   referenceMasters?: (referenceObject: string) => Promise<readonly ReferenceMaster[]>;
+  /** Reads a unit's name or symbol into its code (#44370). Absent → a unit cell is stored as written. */
+  resolveUnit?: UnitResolver;
   /**
    * Locale of the importing principal (`ExecutionContext.locale`). Cell-coercion
    * failures land in the same row report as the engine's validation errors, so
@@ -1037,6 +1040,17 @@ async function coerceCell(
   // engine expects; a single-value attachment passes through untouched below.
   if (FILE_TYPES.has(t) && isMultiValueField(meta)) {
     return { value: splitMulti(raw) };
+  }
+
+  // [#44370] A unit code column: a cell naming one unit stores its code. A cell
+  // naming none goes on as written, for the engine's membership check to refuse.
+  if (meta?.unitCode && ctx.resolveUnit && typeof raw === 'string') {
+    const cell = trim ? raw.trim() : raw;
+    const match = await ctx.resolveUnit(cell, meta.unitCode.dimension);
+    if (match.ambiguous) {
+      return coerceError(meta, field, 'reference_ambiguous', 'import_unit_ambiguous', cell, ctx, { codes: match.ambiguous.join(', ') });
+    }
+    return { value: match.code ?? cell };
   }
 
   // Everything else (text, email, phone, json, html, single file, …): pass

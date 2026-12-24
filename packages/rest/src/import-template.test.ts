@@ -363,8 +363,8 @@ describe('TEMPLATE_READER_CLAIMS — every quoted spelling, through the real rea
     for (const dimension of [undefined, ...UNIT_DIMENSIONS]) {
       const code = templateUnitExample(dimension);
       expect(standardUnitOf(code)?.dimension).toBe(dimension ?? 'count');
-      expect(templateText('en').unit(code)).toContain(`${code} (${standardUnitName(code)})`);
-      expect(templateText('zh-CN').unit(code)).toContain(`${code}(${zhNames[`standardUnit${code}`]})`);
+      expect(templateText('en').unit(code)).toContain(`${code} or ${standardUnitName(code)}`);
+      expect(templateText('zh-CN').unit(code)).toContain(`${code} 或 ${zhNames[`standardUnit${code}`]}`);
     }
     // The listed codes are the whole table, each under its own dimension.
     expect(UNIT_DIMENSIONS.flatMap(templateUnitCodes).sort()).toEqual(Object.keys(STANDARD_UNITS).sort());

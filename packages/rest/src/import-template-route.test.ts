@@ -910,7 +910,10 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
   });
 
   it('every code the sheet lists is stored as written; every spelling it refuses is refused', async () => {
-    const { rows } = await bootParts();
+    const { rows, engine } = await bootParts();
+    await engine.getDriverForObject('sys_unit')!.create('sys_unit', {
+      id: 'u1', organization_id: DEFAULT_ORGANIZATION_ID, code: 'SACK_50', label: 'Sack', dimension: 'mass', ratio: 50, retired: false,
+    });
     const mass = Object.keys(STANDARD_UNITS).filter((code) => STANDARD_UNITS[code].dimension === 'mass');
     const { accepted, refused } = TEMPLATE_READER_CLAIMS.currency;
     const good = await rows([
@@ -920,7 +923,7 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     expect(good, JSON.stringify(good)).toMatchObject({ ok: mass.length + accepted.length, errors: 0 });
 
     const bad = await rows([
-      { title: 'a name', base_unit: 'piece' },
+      { title: 'a name of two units', base_unit: 'sack' },
       { title: 'lower case', base_unit: 'kgm' },
       { title: 'another dimension', weight: 1, weight_unit: 'MTR' },
       { title: 'no unit', weight: 1 },
@@ -933,12 +936,15 @@ describe('?template=true — unit, currency and address columns (#44370)', () =>
     ].map((field) => [false, field]));
   });
 
-  it('the code of an organization\'s own unit is accepted, as the sheet says', async () => {
+  it('a unit\'s name, and an organization\'s own unit by code or name, are accepted, as the sheet says', async () => {
     const { rows, engine } = await bootParts();
     await engine.getDriverForObject('sys_unit')!.create('sys_unit', {
       id: 'u1', organization_id: DEFAULT_ORGANIZATION_ID, code: 'SACK_50', label: 'Sack', dimension: 'mass', ratio: 50, retired: false,
     });
-    expect(await rows([{ title: 't', weight: 1, weight_unit: 'SACK_50' }])).toMatchObject({ ok: 1, errors: 0 });
+    expect(await rows([
+      { title: 't', base_unit: 'piece' }, { title: 't', weight: 1, weight_unit: 'kg' },
+      { title: 't', weight: 1, weight_unit: 'SACK_50' }, { title: 't', weight: 1, weight_unit: 'sack' },
+    ])).toMatchObject({ ok: 4, errors: 0 });
   });
 
   it('an address imports in parts, through a saved mapping whose targets the sheet names', async () => {

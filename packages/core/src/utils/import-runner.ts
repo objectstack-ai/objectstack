@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
+import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   canServeApiOperation, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
@@ -829,6 +830,10 @@ interface ServedReferenceTarget {
 /** Upper bound on rows in one createManyData batch (framework#2678 suggests 100-500). */
 const MAX_CREATE_BATCH_SIZE = 200;
 
+/** The object an organization's own units live in (ADR-0158 U3), and how many of its rows one read asks for. */
+const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
+const ORGANIZATION_UNIT_PAGE = 500;
+
 /**
  * Yield one macrotask so the host's event loop can service pending I/O.
  * With a synchronous storage driver (better-sqlite3 and the wasm fallback)
@@ -1065,6 +1070,39 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       }))),
     });
 
+  // [#44370] The organization's own units, read once and as the caller, when a
+  // unit cell is no standard code. Scoped to the organization the rows are
+  // stored under: in `group` mode a caller reads several, and only that one's
+  // units may be stored. A caller who may not read them (an external member),
+  // and a host without the object, still have the standard units. Any other
+  // failure is the row's own: without the organization's units a name that
+  // fits two of them would pass for the standard one.
+  const readOrganizationUnits = async (): Promise<Array<Record<string, any>>> => {
+    const units: Array<Record<string, any>> = [];
+    try {
+      const scope = await loadMatchScope(p, ORGANIZATION_UNIT_OBJECT, context);
+      for (;;) {
+        const page = findRows(await p.findData(findArgsBase({
+          object: ORGANIZATION_UNIT_OBJECT,
+          query: {
+            object: ORGANIZATION_UNIT_OBJECT,
+            fields: ['id', 'code', 'label', 'dimension', 'retired'],
+            ...(scope ? { where: { [scope.field]: scope.organization } } : {}),
+            orderBy: [{ field: 'id', order: 'asc' }],
+            limit: ORGANIZATION_UNIT_PAGE,
+            offset: units.length,
+          },
+        })));
+        units.push(...page);
+        if (page.length < ORGANIZATION_UNIT_PAGE) return units;
+      }
+    } catch (e) {
+      const { code, status, statusCode } = (e ?? {}) as { code?: unknown; status?: unknown; statusCode?: unknown };
+      if (code === 'PERMISSION_DENIED' || status === 403 || statusCode === 403 || code === 'OBJECT_NOT_FOUND') return [];
+      throw e;
+    }
+  };
+
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces.
   const coerceCtx: CoerceContext = {
@@ -1072,6 +1110,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // [#33523] A target the caller may not read answers no masters, as it
     // answers no records.
     referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
+    resolveUnit: createUnitResolver({ locale: context?.locale, translate: messageTranslator, readOrganizationUnits }),
     // Cell-coercion failures land in the same row report as the engine's
     // validation errors, so they speak the same language (#3957).
     locale: context?.locale, translate: messageTranslator,
