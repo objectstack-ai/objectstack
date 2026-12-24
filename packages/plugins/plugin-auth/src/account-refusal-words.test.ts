@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A refusal at the four account doors carries a sentence in the request's
+ * A refusal at the five account doors carries a sentence in the request's
  * language, beside an unchanged status, `code` and `message`.
  *
  * `ANSWERS` is this suite's own list of what each door can answer, written out
@@ -44,6 +44,10 @@ const ANSWERS: Record<string, string[]> = {
     'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL', 'USER_ALREADY_EXISTS', 'INVALID_EMAIL', 'NO_ACTIVE_ORGANIZATION',
     'FAILED_TO_CREATE_USER',
   ],
+  '/organization/remove-team': [
+    'UNABLE_TO_REMOVE_LAST_TEAM', 'TEAM_NOT_FOUND', 'ORGANIZATION_NOT_FOUND', 'YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_TEAM',
+    'YOU_ARE_NOT_ALLOWED_TO_DELETE_TEAMS_IN_THIS_ORGANIZATION', 'NO_ACTIVE_ORGANIZATION',
+  ],
 };
 
 const asking = (language?: string, url = 'http://localhost/') =>
@@ -61,7 +65,7 @@ async function answer(door: string, name: string, language?: string) {
   return { userMessage, untouched: got === sent };
 }
 
-describe('the four account doors', () => {
+describe('the five account doors', () => {
   it('cover the shipped languages', () => {
     expect(LANGUAGES).toHaveLength(10);
     expect(Object.keys(ACCOUNT_REFUSALS_BY_DOOR).sort()).toEqual(Object.keys(ANSWERS).sort());
@@ -206,5 +210,38 @@ describe('the running auth service', () => {
       status: 400, code: 'PASSWORD_POLICY_VIOLATION', details: { cause: 'password_complexity' },
       userMessage: '密码过于简单。请设置同时包含大写字母、小写字母、数字和符号的密码。',
     });
+
+    // The organization of a team, whose last one stays.
+    const team = (body: object, as = cookie) => call('/organization/remove-team', body, as);
+    expect((await team({ teamId: 'nope' })).answer).toEqual({
+      status: 400, code: 'NO_ACTIVE_ORGANIZATION', message: 'No active organization',
+      userMessage: '你当前没有进入任何组织。请先切换到该团队所属的组织，然后重试。',
+    });
+    const organizationId = 'org-1';
+    const teamId = 'team-1';
+    const isSystem = { context: { isSystem: true } } as never;
+    const userId = (signedUp.answer.user as { id: string }).id;
+    await engine.insert('sys_organization', { id: organizationId, name: 'Org', slug: 'org-1' }, isSystem);
+    await engine.insert('sys_member', { id: 'm1', organization_id: organizationId, user_id: userId, role: 'owner' }, isSystem);
+    await engine.insert('sys_team', { id: teamId, name: 'Team', organization_id: organizationId }, isSystem);
+    expect((await team({ teamId: 'nope', organizationId })).answer).toEqual({
+      status: 400, code: 'TEAM_NOT_FOUND', message: 'Team not found', userMessage: '找不到该团队。请选择其他团队。',
+    });
+    expect((await team({ teamId, organizationId })).answer).toEqual({
+      status: 400, code: 'UNABLE_TO_REMOVE_LAST_TEAM', message: 'Unable to remove last team',
+      userMessage: '无法删除最后一个团队。请先创建另一个团队，再删除这个团队。',
+    });
+    await engine.update('sys_member', { id: 'm1', role: 'member' }, isSystem);
+    expect((await team({ teamId, organizationId })).answer).toEqual({
+      status: 403, code: 'YOU_ARE_NOT_ALLOWED_TO_DELETE_TEAMS_IN_THIS_ORGANIZATION',
+      message: 'You are not allowed to delete teams in this organization',
+      userMessage: '你无权删除该组织的团队。请联系组织管理员。',
+    });
+    const signedOut = await manager.handleRequest(new Request(`${ORIGIN}/api/v1/auth/organization/remove-team`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN, 'accept-language': 'zh-CN' },
+      body: JSON.stringify({ teamId, organizationId }),
+    }));
+    expect([signedOut.status, await signedOut.text()]).toEqual([401, '']);
   });
 });
