@@ -361,5 +361,185 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Erstellt am"
       }
     }
+  },
+  sys_sync_run: {
+    label: "Synchronisierungslauf",
+    pluralLabel: "Synchronisierungsläufe",
+    description: "Ein Eintrag je Synchronisierung einer Zuordnung: ab wo sie gelesen hat, was sie geschrieben hat, wie sie ausgegangen ist und an welcher Leseposition die nächste beginnt.",
+    fields: {
+      id: {
+        label: "Lauf-ID"
+      },
+      organization_id: {
+        label: "Organisation",
+        help: "Die Organisation, in der die Synchronisierung lief: die des Jobs, der sie gestartet hat."
+      },
+      mapping: {
+        label: "Zuordnung",
+        help: "Die Zuordnung, deren Quelle synchronisiert oder deren Zeilen entfernt wurden. `(no source)`, wenn Zeilen entfernt wurden, die keine Zuordnung nennen; so kann keine Zuordnung heißen."
+      },
+      operation: {
+        label: "Vorgang",
+        help: "„Synchronisierung“: Die Zeilen wurden aus der Quelle kopiert. „Entfernen“: Die Zeilen einer Zuordnung wurden endgültig gelöscht. „Entfernen (ohne App)“: Endgültig gelöscht wurden Zeilen mit dem Namen einer Zuordnung, aber ohne App; sie stammen aus der Zeit, als die Plattform die App der Zuordnung noch nicht erfasst hat. „Entfernen (ohne Zuordnung)“: Endgültig gelöscht wurden Zeilen, die keine Zuordnung nennen.",
+        options: {
+          pull: "Synchronisierung",
+          purge: "Entfernen",
+          purge_without_package: "Entfernen (ohne App)",
+          purge_without_source: "Entfernen (ohne Zuordnung)"
+        }
+      },
+      requested_by: {
+        label: "Angefordert von",
+        help: "Der Benutzer, der das Entfernen angefordert oder die Synchronisierung gestartet hat. Leer bei einer Synchronisierung nach Zeitplan."
+      },
+      mapping_package: {
+        label: "App der Zuordnung",
+        help: "Die App, aus der die Zuordnung stammt. Wird von der Plattform ausgefüllt; leer bei hier angelegten Zuordnungen."
+      },
+      target_object: {
+        label: "Zielobjekt",
+        help: "Das Objekt, in das die Zeilen geschrieben wurden. Leer, wenn die Synchronisierung abgelehnt wurde, bevor die Zuordnung gelesen war."
+      },
+      source_kind: {
+        label: "Art der Quelle",
+        help: "Die Quelle, die die Zuordnung angibt: „Konnektor“ (`connectorSource`) oder „Datenquelle“ (`datasourceSource`). Leer, wenn die Synchronisierung abgelehnt wurde, bevor die Zuordnung gelesen war.",
+        options: {
+          connector: "Konnektor",
+          datasource: "Datenquelle"
+        }
+      },
+      source: {
+        label: "Quelle",
+        help: "Woher die Zeilen kamen: bei einer Datenquelle das externe Objekt, bei einem Konnektor die Konnektor-Instanz."
+      },
+      datasource: {
+        label: "Datenquelle",
+        help: "Die Datenquelle, in der das externe Objekt liegt. Leer, wenn die Quelle ein Konnektor ist."
+      },
+      read_path: {
+        label: "Leseweg",
+        help: "Wie eine Datenquelle gelesen wurde. „Integriert“: Abschnitt für Abschnitt vollständig, nach dem Schlüssel in Seiten geteilt. „Mit Zeilenobergrenze“: über einen Plugin-Treiber, begrenzt durch die Zeilenobergrenze der Plattform. Leer, wenn die Quelle ein Konnektor ist.",
+        options: {
+          builtin: "Integriert",
+          floored: "Mit Zeilenobergrenze"
+        }
+      },
+      job_run_id: {
+        label: "Jobausführung",
+        help: "Die Ausführung des Hintergrundjobs, die diese Synchronisierung gestartet hat, mit der ID aus dem Verlauf der Jobausführungen. Leer, wenn keine Jobausführung sie gestartet hat, auch wenn jemand den Job von Hand gestartet hat. Ebenfalls leer, wenn der Jobdienst, der den Job ausgeführt hat, keinen Verlauf führt."
+      },
+      trigger: {
+        label: "Auslöser",
+        help: "Warum die Synchronisierung gestartet ist. „Zeitplan“: nach dem Zeitplan des Jobs. „Manuell“: Jemand hat sie sofort gestartet. Leer, wenn kein Job sie gestartet hat oder der Jobdienst keinen Auslöser mitgeteilt hat.",
+        options: {
+          schedule: "Zeitplan",
+          manual: "Manuell"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "„Abgeschlossen“: Alle gelesenen Zeilen wurden geschrieben, und auch von früher abgelehnten Zeilen ist keine mehr offen. „Eingeschränkt“: Die Synchronisierung ist beendet, aber einige Zeilen wurden beim Schreiben abgelehnt (siehe „Abgelehnt“) oder früher abgelehnte Zeilen sind noch nicht geschrieben (siehe „Anzahl noch nicht geschrieben“). „Fehlgeschlagen“: Die Synchronisierung wurde abgelehnt oder abgebrochen (siehe „Fehlerursache“).",
+        options: {
+          running: "Wird ausgeführt",
+          completed: "Abgeschlossen",
+          degraded: "Eingeschränkt",
+          failed: "Fehlgeschlagen"
+        }
+      },
+      started_at: {
+        label: "Gestartet am"
+      },
+      ended_at: {
+        label: "Beendet am"
+      },
+      read_count: {
+        label: "Gelesene Zeilen",
+        help: "Zeilen, die die Quelle geliefert hat und die zum Schreiben übergeben wurden."
+      },
+      created_count: {
+        label: "Angelegt"
+      },
+      updated_count: {
+        label: "Aktualisiert"
+      },
+      refused_count: {
+        label: "Abgelehnt",
+        help: "Zeilen, die beim Schreiben abgelehnt wurden. Das gilt für einzelne Zeilen und heißt nicht, dass die Synchronisierung abgelehnt wurde."
+      },
+      purged_count: {
+        label: "Entfernt",
+        help: "Wie viele Zeilen bisher entfernt wurden. Leer bei einer Synchronisierung."
+      },
+      left_count: {
+        label: "Nicht entfernt",
+        help: "Zeilen, die beim Entfernen stehen geblieben sind, weil weder sie selbst noch ein Laufeintrag die App der Zuordnung nennen. Um sie zu löschen, entfernen Sie die Zeilen ohne App. Leer bei einer Synchronisierung."
+      },
+      marked_deleted_count: {
+        label: "Als gelöscht markiert",
+        help: "Zeilen, die diese Synchronisierung als in der Quelle gelöscht markiert hat (`_sync_deleted_at`): Sie fehlten beim vollständigen Lesen der ganzen Quelle oder trugen den Wert aus `deletedField` der Quelle."
+      },
+      cleared_deleted_count: {
+        label: "Markierungen aufgehoben",
+        help: "Zeilen, bei denen diese Synchronisierung die Löschmarkierung (`_sync_deleted_at`) aufgehoben hat, weil sie wieder gelesen wurden und die Quelle sie nicht als gelöscht meldete."
+      },
+      deletes: {
+        label: "Umgang mit Löschungen",
+        help: "Was die Synchronisierung mit Zeilen gemacht hat, die in der Quelle gelöscht wurden. `judged`: Die ganze Quelle wurde vollständig gelesen, und jede nicht gelesene Zeile wurde markiert. `by deletedField`: Eine inkrementelle Synchronisierung hat nach dem Feld `deletedField` der Quelle markiert. `ignored`: Löschungen werden ignoriert (`deletePolicy: 'ignore'`). `unjudged, …`: nicht beurteilt, gefolgt vom Grund, aus dem eine vollständige Synchronisierung fehlende Zeilen nicht markiert hat: `null watermark` (Zeilen mit leerem Positionsfeld), `no paging declared` (keine Seitenaufteilung angegeben) oder `rows refused` (Zeilen abgelehnt); in Einträgen aus der Zeit, bevor Konnektoren alle Seiten lasen, auch `pages not followed` (weitere Seiten nicht gelesen). `unjudged, deletedField not seen`: `deletedField` ist angegeben, aber keine gelesene Zeile enthielt es, sodass alle als nicht gelöscht gelten (trifft bei einer vollständigen Synchronisierung auch einer der Gründe oben zu, wird dieser eingetragen). Das ist normal bei einer Quelle, die das Kennzeichen nur bei gelöschten Zeilen sendet. Sonst deutet es darauf hin, dass die Quelle das Feld nicht mehr hat, vor allem, wenn „Markierungen aufgehoben“ nicht 0 ist. Leer, wenn die Synchronisierung fehlgeschlagen ist, und bei einem Konnektor, dessen Zielobjekt keine Herkunftsspalten hat: Dann werden Löschungen nicht beurteilt."
+      },
+      skipped_null_watermark: {
+        label: "Übersprungen (Positionsfeld leer)",
+        help: "Zeilen der Quelle in der Organisation des Jobs, deren Positionsfeld leer ist. Sie liegen in keinem Leseabschnitt. Wird bei Datenquellen gezählt; leer, wenn die Quelle ein Konnektor ist. Liegt die Zahl bei einem Plugin-Treiber über der Zeilenobergrenze der Plattform, steht hier die Obergrenze plus 1, also: mehr als die Obergrenze."
+      },
+      refused_rows: {
+        label: "Abgelehnte Zeilen",
+        help: "Die ersten 50 Zeilen, die diese Synchronisierung abgelehnt hat, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode und dem Feld; die Gesamtzahl steht unter „Abgelehnt“. Der Schlüssel ist der `upsertKey`-Wert der Zeile und kann personenbezogen sein, daher sehen ihn nur Administratoren. Leer, wenn keine Zeile abgelehnt wurde."
+      },
+      open_refused_rows: {
+        label: "Noch nicht geschriebene Zeilen",
+        help: "Zeilen, die diese oder eine frühere Synchronisierung abgelehnt und seither keine geschrieben hat, höchstens 200, jeweils mit ihrem Schlüssel in der Quelle, dem Ursachencode, dem Feld sowie dem Lauf und Zeitpunkt der letzten Ablehnung; `more: true` heißt, dass es mehr waren. Steht nur bei dem Lauf, der die Leseposition hält. Eine Zeile fällt heraus, wenn eine Synchronisierung sie schreibt oder wenn eine vollständige Synchronisierung endet, ohne sie abzulehnen. Bei Zeilen, die in der Quelle gelöscht sind oder keinen Schlüssel haben, geht es nur auf die zweite Art. Gibt eine `connectorSource` kein `paging` an, entfernt eine vollständige Synchronisierung nur die Zeilen, die sie geschrieben hat. Schlüssel können personenbezogen sein, daher sehen sie nur Administratoren."
+      },
+      open_refused_count: {
+        label: "Anzahl noch nicht geschrieben",
+        help: "Wie viele abgelehnte Zeilen aus dieser oder einer früheren Synchronisierung an deren Ende noch nicht geschrieben waren. 200 kann für mehr stehen, und Zeilen ohne Schlüssel zählen je Ursache einmal. Leer, wenn die Synchronisierung fehlgeschlagen ist."
+      },
+      drift: {
+        label: "Prüfung der Quellfelder",
+        help: "Ob geprüft wurde, dass die Quelle noch alle Felder hat, die die Zuordnung liest. `judged`: Alle sind da. `unjudged, …`: nicht beurteilt, gefolgt vom Grund: `incremental pull` (ein Konnektor hat nur Geändertes gelesen, und die Quelle gibt keine Antwortstruktur an), `no rows read` (keine Zeilen gelesen) oder `columns not readable` (weder das Lesen noch die Strukturabfrage des Treibers gab Auskunft). Lassen sich die Felder der Quelle beurteilen, gilt das auch für das Feld aus `deletedField`. Leer, wenn die Synchronisierung fehlgeschlagen ist; fehlt ein Feld, schlägt sie mit der Ursache `source_column_missing` fehl."
+      },
+      watermark_field: {
+        label: "Positionsfeld",
+        help: "Das Feld, dessen Wert die Leseposition ist: `datasourceSource.watermark.field` oder das Zielfeld, in das der `watermark` eines Konnektors kopiert wird."
+      },
+      watermark_from: {
+        label: "Gelesen ab",
+        help: "Wo das Lesen begonnen hat: an der Position, die der letzte Lauf mit gespeicherter Position hinterlassen hat. Ist keine gespeichert, beginnt eine Datenquelle bei `watermark.start` (mit `full: true` immer); ein Konnektor liest vom Anfang der Quelle, und das Feld bleibt leer. Der Wert ist ein ISO-Zeitpunkt, ein ISO-Datum, eine Zahl oder der Text aus dem Zielfeld eines Konnektors."
+      },
+      watermark_committed: {
+        label: "Gespeicherte Leseposition",
+        help: "Die Leseposition, die dieser Lauf gespeichert hat: am Ende des letzten fertigen Leseabschnitts, bei einem Konnektor nach der letzten Seite (dort bei einem Datumsfeld nie später als der Beginn des Lesens). Die nächste Synchronisierung derselben Zuordnung in dieser Organisation beginnt hier, wenn Quelle, Feld und Ziel gleich sind. Leer, wenn keine Position gespeichert wurde: Es wurde keine Zeile geschrieben, ein Konnektor wurde vollständig synchronisiert, oder er hielt vor der letzten Seite an."
+      },
+      committed_at: {
+        label: "Position gespeichert am",
+        help: "Wann die „Gespeicherte Leseposition“ zuletzt geschrieben wurde. Die nächste Synchronisierung nimmt die Position des Laufs, der zuletzt gespeichert hat."
+      },
+      holds_position: {
+        label: "Hält die Leseposition",
+        help: "Ja bei genau einem Lauf je Zuordnung (App und Name) und Organisation: Ab seiner gespeicherten Position beginnt die nächste Synchronisierung. Beim Aufräumen alter Einträge wird er nie gelöscht."
+      },
+      failure_reason: {
+        label: "Fehlerursache",
+        help: "Warum ein fehlgeschlagener Lauf endete: der Grund, aus dem die Synchronisierung abgelehnt wurde (z. B. `sync_bounds_not_pushed`), `interrupted`, wenn der Server anhielt und der Lauf offen blieb, oder `failed`."
+      },
+      failure: {
+        label: "Fehlerbeschreibung",
+        help: "Was die Plattform zu einem fehlgeschlagenen Lauf sagt. Nie der eigene Text eines entfernten Treibers oder fremden Dienstes."
+      },
+      created_at: {
+        label: "Erstellt am"
+      },
+      updated_at: {
+        label: "Aktualisiert am"
+      }
+    }
   }
 };

@@ -579,7 +579,7 @@ export function AuditLogPage() {
       actions={
         <Button asChild variant="outline" size="sm">
           <Link to={listHref}>
-            <ExternalLink className="h-4 w-4 mr-1" />
+            <ExternalLink className="h-4 w-4 me-1" />
             {t('console.system.auditLog.openAsList', { defaultValue: 'Open as list' })}
           </Link>
         </Button>
@@ -591,7 +591,7 @@ export function AuditLogPage() {
         <CardContent className="p-4 grid grid-cols-1 md:grid-cols-5 gap-3">
           {presets.length > 0 && (
             <div className="md:col-span-5 flex flex-wrap items-center gap-2" role="group" aria-labelledby={presetsCaptionId}>
-              <span id={presetsCaptionId} className="text-xs text-muted-foreground mr-1">
+              <span id={presetsCaptionId} className="text-xs text-muted-foreground me-1">
                 {t('console.system.auditLog.presets', { defaultValue: 'Presets' })}
               </span>
               {presets.map((p) => {
@@ -732,7 +732,7 @@ export function AuditLogPage() {
           {activeFilterCount > 0 && (
             <div className="md:col-span-5 flex justify-end">
               <Button variant="ghost" size="sm" onClick={resetFilters}>
-                <X className="h-4 w-4 mr-1" />
+                <X className="h-4 w-4 me-1" />
                 {t('console.system.auditLog.clearFilters', { defaultValue: 'Clear filters ({{n}})', n: activeFilterCount })}
               </Button>
             </div>
@@ -874,7 +874,7 @@ export function AuditLogPage() {
             <div className="mt-4 space-y-1.5">
               <Button asChild variant="outline" size="sm">
                 <Link to={entryPageHref(listBase, selected.id)} state={entryLinkState}>
-                  <ExternalLink className="h-4 w-4 mr-1" />
+                  <ExternalLink className="h-4 w-4 me-1" />
                   {t('console.system.auditLog.openEntryPage', { defaultValue: 'Open entry page' })}
                 </Link>
               </Button>

@@ -87,7 +87,7 @@ import {
   type WriteFieldError,
 } from '@object-ui/react';
 import { useObjectLabel } from '@object-ui/i18n';
-import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance } from '@object-ui/core';
+import { fieldReadOnlyByHand, getRecordDisplayName, resolveFieldAffordance, withObjectUnitCode } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   collectRequiredWhenPromptFields,
@@ -807,7 +807,8 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
     const label = (f: RequiredWhenPromptField): RequiredFieldsDialogField => {
       const options = f.def.options;
       const localized = objectKey && Array.isArray(options) ? translateOptions(objectKey, f.name, options) : options;
-      return { ...f, def: { ...f.def, ...(localized ? { options: localized } : {}) }, label: labelForField(f.name) };
+      const def = withObjectUnitCode({ ...f.def, ...(localized ? { options: localized } : {}) }, f.name, objectFields);
+      return { ...f, def, label: labelForField(f.name) };
     };
     const shownValue = (name: string, value: unknown): string => {
       if (value === undefined || value === null || value === '') return '—';

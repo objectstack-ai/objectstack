@@ -20,6 +20,7 @@ export const ar: TranslationData = {
         nav_workbench_tasks: { label: 'المهام' },
         nav_workbench_notes: { label: 'الملاحظات' },
         nav_workbench_approvals: { label: 'الموافقات' },
+        nav_workbench_people: { label: 'الزملاء' },
       },
     },
     account: {
