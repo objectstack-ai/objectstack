@@ -289,6 +289,15 @@ function writeDenied(col: GridColumn): boolean {
 }
 
 /**
+ * The cells a copy of a line does not take from it: in a column this person may
+ * not write ({@link writeDenied}) the copy holds what a new line holds there
+ * (`startsOn`), because the save leaves the copied value out (objectstack#44719).
+ */
+export function cellsNotCopied(columns: GridColumn[], startsOn?: Row): Row {
+  return Object.fromEntries(columns.filter(writeDenied).map((c) => [c.name, startsOn?.[c.name] ?? null]));
+}
+
+/**
  * The id `record` is stored under in `col`: the column's `idField` when it
  * names one, else the record's own id. A `value` key is read last, for an
  * authored option, which has no id: on a record it is an ordinary field and

@@ -64,6 +64,7 @@ import {
   currencyOfColumn,
   currencyWidth,
   isUntouchedNewRow,
+  cellsNotCopied,
   planLookupAutofill,
   sumColumn,
   UNTOUCHED_NEW_ROW,
@@ -1232,12 +1233,14 @@ function GridFieldBody({
       if (!src) return;
       const { id: _i, _id: _i2, recordId: _i3, ...copy } = src as any;
       const next = [...rows];
+      const left = cellsNotCopied(allColumns, newRowValues);
       // A copy is a line the user made, so it is not an untouched one.
-      next.splice(rowIdx + 1, 0, touched({ ...copy }));
+      const line = touched({ ...copy, ...left });
+      next.splice(rowIdx + 1, 0, Object.keys(left).length > 0 ? computeRow(allColumns, line, tenantCurrency, columnCurrencies) : line);
       cellVisit.current = null;
       emit(next);
     },
-    [rows, maxRows, emit],
+    [rows, maxRows, emit, allColumns, newRowValues, tenantCurrency, columnCurrencies],
   );
 
   /** Move a row from one position to another (drag-to-reorder). */
