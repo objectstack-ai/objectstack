@@ -50,7 +50,8 @@ interface Write {
   body: Record<string, unknown> | null;
 }
 const writes: Write[] = [];
-/** The drafts the accepted writes leave pending, as the server's ledger (the Overview's Pending tab) would list them. */
+/** The drafts left pending by the recorded `writes` (a refused one counts too). Derived from them alone, so it names
+ *  what the exact draft-then-publish assertions below pin; it adds no check of its own. */
 const pendingDrafts = (): string[] => {
   const pending = new Set<string>();
   for (const { method, url } of writes) {
