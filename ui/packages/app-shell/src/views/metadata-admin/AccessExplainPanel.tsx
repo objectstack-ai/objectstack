@@ -520,7 +520,7 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
                 type="button"
                 onClick={() => setPickerOpen(true)}
                 aria-labelledby={`${userLabelId} ${userValueId}`}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-left text-xs hover:bg-muted/60"
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-start text-xs hover:bg-muted/60"
               >
                 <UserIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span id={userValueId} className="min-w-0 flex-1 truncate">

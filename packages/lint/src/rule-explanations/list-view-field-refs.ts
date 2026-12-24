@@ -50,7 +50,7 @@ export const LIST_VIEW_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
 
 export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
   rule: 'list-view-field-dotted',
-  covers: 'which list-view positions refuse a dotted path, and why',
+  covers: 'which list-view positions take a dotted path, and why',
   paragraphs: [
     LIST_VIEW_HEAD_ONLY,
     'Column: a `columns[]` entry may name one field of a related record, `<lookup>.<field>` ' +
@@ -97,19 +97,27 @@ export const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
       'fails those views, but both read the name as a flat key of each fetched row, walking no path, so every ' +
       'card lands in one empty group, and the grid of the same grouping could not walk it either. A name with ' +
       'an empty head (`.name`) names no field and is refused alike.',
-    'Two positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
+    'Some positions warn. Sort: the server refuses a dotted `sort[].field` (`assertSortFieldsExist`, ' +
       '`400 INVALID_SORT`) on every load of the list. Row colour: the grid reads `rowColor.field` as a flat key ' +
       'of the row, walking no path, so a dotted name colours no row. Name a field of the bound object itself.',
+    'Only a grid draws a field of a related record. Every other layout but a gantt reads the name as a flat key of the row, ' +
+      'so it warns at `kanban.columns`, `gallery.visibleFields` and `tree.fields`, where the card or the cell shows ' +
+      'nothing for it; at `titleField` of a `kanban`, `gallery`, `calendar`, `timeline` or `map` block and at ' +
+      '`tree.labelField`, where the record goes by its own name or by none; and at `gallery.coverField` and ' +
+      '`map.descriptionField`, which stay empty. A `columns[]` entry warns only where no reader can open the view ' +
+      'as a grid: its `type` is another kind and `appearance.allowedVisualizations` does not list `grid`. Show the ' +
+      'field in a grid view, offer a grid in `appearance.allowedVisualizations`, or name the whole lookup.',
     'The ways out: at a column, show the whole lookup column instead; at a filter position, ' +
       'filter on a column of the bound object itself, or use the served form above; at a grouping level whose head is a single-valued ' +
       'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
       'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. Calendar, timeline, gantt and map views do not read grouping, and a board reads no ' +
-      'level past its first, so those levels are not judged. An unknown `sort` name is `sort-field-unknown`. An error ' +
-      'everywhere but at `sort` and `rowColor`: every other judged position is refused outright by its door, groups every record into one ' +
-      'empty group, or is a column the console cannot request.',
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and ' +
+      '`gantt.titleField`. Nor are the bindings that place, colour, group or sum a record (a date, a `colorField`, a ' +
+      '`groupByField`, `kanban.summarizeField`), `hiddenFields` and `fieldOrder`. Calendar, timeline, gantt and map ' +
+      'views do not read grouping, and a board reads no level past its first, so those levels are not judged. An ' +
+      'unknown `sort` name is `sort-field-unknown`. An error everywhere but at the positions named above as ' +
+      'warning: every other judged position is refused outright by its door, groups every record into one empty group, or is a column the console cannot request.',
   ],
 };
 
