@@ -1006,18 +1006,19 @@ function judgeEnglishCopies(sets, decisions, { base }) {
     if (Object.keys(kept).length) next[id] = kept;
   }
 
-  console.log(`check-i18n-stale-fill: ${held} English copy/copies baselined, ${added.length} new, ${gone} translated since.`);
+  const fresh = added.reduce((n, row) => n + row.locales.length, 0);
+  console.log(`check-i18n-stale-fill: ${held} English copy/copies baselined, ${fresh} new, ${gone} translated or removed since.`);
 
   if (update) {
     writeFileSync(at(COPY_BASELINE_PATH), renderCopyBaseline(next));
-    console.log(`check-i18n-stale-fill: dropped ${gone} translated row(s) from ${COPY_BASELINE_PATH}. --update adds none.`);
+    console.log(`check-i18n-stale-fill: dropped ${gone} copy/copies from ${COPY_BASELINE_PATH}. --update adds none.`);
   } else if (gone) {
-    console.log(`  Passing. \`node scripts/check-i18n-stale-fill.mjs --update\` drops the translated rows from ${COPY_BASELINE_PATH}.`);
+    console.log(`  No failure. \`node scripts/check-i18n-stale-fill.mjs --update\` drops them from ${COPY_BASELINE_PATH}.`);
   }
   if (added.length === 0) return true;
 
   console.error(
-    `\ncheck-i18n-stale-fill: ENGLISH COPY — ${added.length} translated leaf/leaves read exactly like their English source\n\n` +
+    `\ncheck-i18n-stale-fill: ENGLISH COPY — ${added.length} leaf/leaves read exactly like their English source\n\n` +
       `\`os i18n extract\` fills a missing translation with the English text, so the key is\n` +
       `present, \`check:i18n-coverage\` counts it, and the reader gets English.\n`,
   );
@@ -1163,7 +1164,7 @@ if (removed.length) {
   // Reported, not failed: translating a leaf never turns this gate red.
   console.log(`check-i18n-stale-fill: ${removed.length} baselined leaf/leaves are no longer stale.`);
   for (const id of removed) console.log(`  • ${id}`);
-  console.log(`  Passing. \`node scripts/check-i18n-stale-fill.mjs --update\` drops them from ${BASELINE_PATH}.`);
+  console.log(`  No failure. \`node scripts/check-i18n-stale-fill.mjs --update\` drops them from ${BASELINE_PATH}.`);
 }
 
 // Verdicts 3 and 4 are both judged before either ends the run, so one push
