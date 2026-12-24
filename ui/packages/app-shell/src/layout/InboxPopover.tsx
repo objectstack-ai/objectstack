@@ -149,7 +149,7 @@ const TAB_PANEL_CLASS = 'm-0 flex min-h-0 flex-1 flex-col';
  * shown below `md`.
  */
 const MARK_READ_ICON_CLASS =
-  'shrink-0 self-center mr-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
+  'shrink-0 self-center me-2 inline-flex h-7 w-7 items-center justify-center rounded-md border text-muted-foreground hover:text-foreground hover:bg-accent transition-opacity opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 max-md:h-11 max-md:w-11';
 
 export interface InboxPopoverProps {
   notifications: InboxNotification[];
@@ -354,11 +354,10 @@ export function InboxPopover({
    * Which app hosts the three full-page drills below (objectui#4074,
    * objectui#11818).
    *
-   * `system/approvals` is mounted for every app, `sys_inbox_message` is the
-   * canonical full-page inbox (ADR-0030 L5) and `sys_activity` the full
-   * activity stream; the two objects are framework-owned. All three are
+   * `system/approvals` and the full-page inbox (`inbox`) are mounted for every
+   * app and `sys_activity`, the full activity stream, is framework-owned. All three are
    * app-INDEPENDENT — which is precisely why they render under whatever app the
-   * user can open. The two objects used to hardcode `/apps/setup/...`, and
+   * user can open. The inbox and activity drills used to hardcode `/apps/setup/...`, and
    * being app-independent argued for neither half of that: it sent every
    * business user without setup access to a page they cannot read, and
    * switched everyone else out of the app they were in without saying so.
@@ -418,9 +417,16 @@ export function InboxPopover({
 
   const goToAllNotifications = () => {
     setOpen(false);
-    // `?view=mine` selects the user-scoped "Notifications" view, matching the
-    // popover's own scope.
-    leaveTo(`/apps/${hostAppSegment}/sys_inbox_message?view=mine`);
+    // The full-page inbox, where the phone's Notifications tab leads too: the
+    // same topics as here, with the older ones beneath (objectstack#42846).
+    leaveTo(inboxPagePath(hostAppSegment));
+  };
+
+  // One message in the full-page inbox: named in the address, so it is shown
+  // there although opening it has just marked it read.
+  const openInInbox = (id: string) => {
+    setOpen(false);
+    leaveTo(inboxPagePath(hostAppSegment, 'notifications', id));
   };
 
   const goToAllActivity = () => {
@@ -456,11 +462,9 @@ export function InboxPopover({
   // `source`. The row is already spent by then, and stopping there left the
   // popover sitting open on it, having navigated nowhere (objectui#5190).
   // Home's action centre answers this by opening the full inbox
-  // (objectui#4074), and that is the ruled behaviour — so the bell reuses the
-  // drill it already has one screen up rather than writing a second answer to
-  // the same question. `goToAllNotifications` closes the popover and lands on
-  // the same `?view=mine` page the row came from, which is where a linkless
-  // notification can still be read in full.
+  // (objectui#4074), and that is the ruled behaviour — so the bell opens the
+  // page its 「View all」 opens, on this message (`openInInbox`), which is where
+  // a linkless notification can still be read in full.
   //
   // A followed link leaves the panel OPEN (objectstack#34589): the record
   // lands in the page beside it and the next notification is one click away.
@@ -472,7 +476,7 @@ export function InboxPopover({
       {
         markRead: onMarkRead,
         goTo: leaveTo,
-        openInbox: goToAllNotifications,
+        openInbox: () => openInInbox(n.id),
         beforeFollow: () => {
           if (isMobile) setOpen(false);
         },
@@ -504,7 +508,7 @@ export function InboxPopover({
     <button
       type="button"
       onClick={() => handleNotificationClick(n)}
-      className={`min-w-0 flex-1 text-left ${nested ? 'pl-9 pr-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
+      className={`min-w-0 flex-1 text-start ${nested ? 'ps-9 pe-3 py-2' : 'px-3 py-2.5'} hover:bg-accent transition-colors duration-150`}
     >
       <div className="flex items-start gap-2">
         <span
@@ -549,36 +553,36 @@ export function InboxPopover({
     </ul>
   );
 
-  // The bell's face: the glyph and the badge, the same in either mode.
-  const bellFace = (
+  // The bell's face: the glyph and the badge, the same count in either mode.
+  const bellFace = (badgeClass: string) => (
     <>
       <Bell className="h-4 w-4" />
       {totalBadge > 0 && (
             <span
               key={totalBadge}
               data-testid="inbox-bell-badge"
-              // Below `md` the trigger is a 44 px target that fills the 48 px
-              // bar, so the badge sits inside it, on the glyph's corner, where
-              // the bar's edge cannot cut it (objectstack#34596).
-              className="absolute -top-0.5 -right-0.5 max-md:top-1 max-md:right-1 h-4 min-w-[16px] rounded-full bg-red-500 text-xs leading-4 text-white text-center px-1 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-200"
+              className={`absolute rounded-full bg-red-500 text-white text-center motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:fade-in-0 motion-safe:duration-200 ${badgeClass}`}
             >
               {totalBadge > 9 ? '9+' : totalBadge}
             </span>
           )}
     </>
   );
-  const bellClass = `h-8 w-8 max-md:size-11 relative shrink-0 ${pulse ? 'motion-safe:animate-bounce' : ''}`;
+  const pulseClass = pulse ? 'motion-safe:animate-bounce' : '';
 
   // objectstack#36741 — from 768 px up the bell is the way into the full-page
   // inbox, in the current app's shell; the panel below is the phone's. On the
   // page already, the bell is marked as the current page and stays put.
+  // objectstack#43758 — it stands beside the sidebar's search, so it is drawn
+  // as that is: 28 px, bordered. The badge is smaller and hangs outside the
+  // corner, so 「9+」 leaves the glyph in sight.
   if (opensPageOnDesktop && !isMobile && isDesktopViewport()) {
     const onInboxPage = isInboxPagePath(location.pathname);
     return (
       <Button
         variant="ghost"
         size="icon"
-        className={`${bellClass} ${onInboxPage ? 'bg-accent text-accent-foreground' : ''}`}
+        className={`relative size-7 shrink-0 rounded-md border ${onInboxPage ? 'bg-accent text-accent-foreground' : 'bg-background/60'} ${pulseClass}`}
         aria-label={ariaLabel}
         aria-current={onInboxPage ? 'page' : undefined}
         title={t('sidebar.inbox', { defaultValue: 'Inbox' }) as string}
@@ -587,7 +591,7 @@ export function InboxPopover({
           if (!onInboxPage) leaveTo(inboxPagePath(hostAppSegment));
         }}
       >
-        {bellFace}
+        {bellFace('-right-1.5 -top-1.5 h-3.5 min-w-3.5 px-[3px] text-3xs leading-[14px]')}
       </Button>
     );
   }
@@ -598,11 +602,14 @@ export function InboxPopover({
         <Button
           variant="ghost"
           size="icon"
-          className={bellClass}
+          className={`h-8 w-8 max-md:size-11 relative shrink-0 ${pulseClass}`}
           aria-label={ariaLabel}
           title={t('sidebar.inbox', { defaultValue: 'Inbox' }) as string}
         >
-          {bellFace}
+          {/* Below `md` the trigger is a 44 px target that fills the 48 px bar,
+              so the badge sits inside it, on the glyph's corner, where the
+              bar's edge cannot cut it (objectstack#34596). */}
+          {bellFace('-top-0.5 -right-0.5 max-md:top-1 max-md:right-1 h-4 min-w-[16px] px-1 text-xs leading-4')}
         </Button>
       </SheetTrigger>
       {/* Non-modal, no overlay, and a click in the page does not close it: the
@@ -617,8 +624,8 @@ export function InboxPopover({
         data-testid="inbox-panel"
         className={PANEL_CLASS}
       >
-        {/* pr-12 keeps "Mark all read" clear of the panel's close button. */}
-        <div className="flex items-center justify-between gap-2 pl-3 pr-12 pt-3 pb-1 max-sm:pr-14">
+        {/* pe-12 keeps "Mark all read" clear of the panel's close button. */}
+        <div className="flex items-center justify-between gap-2 ps-3 pe-12 pt-3 pb-1 max-sm:pe-14">
           <SheetTitle className="text-sm font-medium">
             {t('sidebar.inbox', { defaultValue: 'Inbox' })}
           </SheetTitle>
@@ -678,7 +685,7 @@ export function InboxPopover({
               {unreadTopics > 0 && (
                 <span
                   key={`notif-${unreadTopics}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {unreadTopics > 9 ? '9+' : unreadTopics}
                 </span>
@@ -690,7 +697,7 @@ export function InboxPopover({
               {pendingApprovalsCount > 0 && (
                 <span
                   key={`appr-${pendingApprovalsCount}`}
-                  className="ml-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
+                  className="ms-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-xs text-white motion-safe:animate-in motion-safe:zoom-in-75 motion-safe:duration-200"
                 >
                   {pendingApprovalsCount > 9 ? '9+' : pendingApprovalsCount}
                 </span>
@@ -720,7 +727,7 @@ export function InboxPopover({
               >
                 {t('notifications.filterUnread', { defaultValue: 'Unread' })}
                 {unreadTopics > 0 && (
-                  <span className="ml-1 text-xs opacity-70">{unreadTopics}</span>
+                  <span className="ms-1 text-xs opacity-70">{unreadTopics}</span>
                 )}
               </button>
               <button
@@ -783,7 +790,7 @@ export function InboxPopover({
                             type="button"
                             onClick={() => toggleGroup(group.key)}
                             aria-expanded={isExpanded}
-                            className="flex-1 min-w-0 text-left px-3 py-2.5 hover:bg-accent transition-colors duration-150"
+                            className="flex-1 min-w-0 text-start px-3 py-2.5 hover:bg-accent transition-colors duration-150"
                           >
                             <div className="flex items-start gap-2">
                               <span
@@ -815,7 +822,7 @@ export function InboxPopover({
                                 <div className="text-xs text-muted-foreground mt-1">
                                   {timeAgo(group.latestCreatedAt, displayLocale)}
                                   {group.unreadCount > 0 && (
-                                    <span className="ml-1">
+                                    <span className="ms-1 [unicode-bidi:isolate]">
                                       ·{' '}
                                       {t('notifications.groupUnread', {
                                         defaultValue: '{{count}} unread',
@@ -826,7 +833,7 @@ export function InboxPopover({
                                 </div>
                               </div>
                               <ChevronRight
-                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}
+                                className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${isExpanded ? 'rotate-90' : 'rtl:rotate-180'}`}
                                 aria-hidden
                               />
                             </div>
@@ -865,7 +872,7 @@ export function InboxPopover({
               );
             })()}
             </div>
-            {/* Footer link to the dedicated /sys_inbox_message list, pinned
+            {/* Footer link to the full-page inbox (`InboxPage`), pinned
                 under the scrolling rows. The panel only shows the 20
                 most-recent rows; users need a path to the full inbox for bulk
                 operations and older history. */}

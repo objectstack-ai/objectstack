@@ -57,6 +57,22 @@ export interface PivotTableProps {
   onDrillDown?: (event: DrillEvent) => void;
 }
 
+/**
+ * What {@link ObjectPivotTable} adds: the order of each axis. It stands apart
+ * from `PivotTableProps` because `SchemaRenderer` spreads a `pivot` node's keys
+ * as props, so a prop there would be a key an author can write.
+ */
+interface OrderedPivotTableProps extends PivotTableProps {
+  /**
+   * The row field's option values in the order the field declares them. The rows
+   * are drawn in it, then the values it does not name in the order they arrive,
+   * then the empty row (objectstack#42846). Omitted: the order they arrive in.
+   */
+  rowOrder?: readonly string[];
+  /** Same as rowOrder but for the column field. */
+  columnOrder?: readonly string[];
+}
+
 /** Apply a simple format string to a number. Supports prefix/suffix like "$,.2f". */
 function formatValue(value: number, format?: string): string {
   if (!format) return String(value);
@@ -110,6 +126,17 @@ const EMPTY_KEY_LABEL = '—';
 function displayKey(key: string, labels?: Record<string, string>): string {
   if (key === '') return EMPTY_KEY_LABEL;
   return labels?.[key] ?? key;
+}
+
+/** `keys` in the declared option order; see `OrderedPivotTableProps.rowOrder`. */
+function inDeclaredOrder(keys: string[], order: readonly string[] | undefined): string[] {
+  if (!order || order.length === 0) return keys;
+  const position = (key: string) => {
+    if (key === '') return order.length + 1;
+    const at = order.indexOf(key);
+    return at === -1 ? order.length : at;
+  };
+  return [...keys].sort((a, b) => position(a) - position(b));
 }
 
 /**
@@ -169,13 +196,8 @@ function aggregate(values: number[], fn: PivotAggregation): number {
   }
 }
 
-/**
- * PivotTable – Cross-tabulation / Pivot Table component.
- *
- * Renders a matrix where rows correspond to `rowField`, columns to
- * `columnField`, and cells show the aggregated `valueField`.
- */
-export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLabels, columnLabels, rowFieldLabel, sourceLabel, onDrillDown }) => {
+/** The cross-tab itself; {@link PivotTable} is it without an axis order. */
+export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, className, rowLabels, columnLabels, rowOrder, columnOrder, rowFieldLabel, sourceLabel, onDrillDown }) => {
   const {
     title,
     rowField,
@@ -217,7 +239,7 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
   // on every render (objectui#5562).
   const data = Array.isArray(rawData) ? rawData : EMPTY_ROWS;
 
-  const { rowKeys, colKeys, matrix, rowTotals, colTotals, grandTotal } = useMemo(() => {
+  const { arrivedRows, arrivedCols, matrix, rowTotals, colTotals, grandTotal } = useMemo(() => {
     // Collect unique row/column values preserving insertion order
     const rowSet = new Map<string, true>();
     const colSet = new Map<string, true>();
@@ -279,8 +301,10 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
     }
     const gt = aggregate(allValues, aggregation);
 
-    return { rowKeys: rKeys, colKeys: cKeys, matrix: mat, rowTotals: rTotals, colTotals: cTotals, grandTotal: gt };
+    return { arrivedRows: rKeys, arrivedCols: cKeys, matrix: mat, rowTotals: rTotals, colTotals: cTotals, grandTotal: gt };
   }, [data, rowField, columnField, valueField, aggregation]);
+  const rowKeys = inDeclaredOrder(arrivedRows, rowOrder);
+  const colKeys = inDeclaredOrder(arrivedCols, columnOrder);
 
   const fmt = (v: number) => formatValue(v, format);
 
@@ -327,7 +351,7 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
       <table className="w-full text-sm border-collapse table-auto" role="table">
         <thead>
           <tr className="border-b border-border">
-            <th className="text-left p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
+            <th className="text-start p-2 font-medium text-muted-foreground whitespace-nowrap">{rowFieldLabel || rowField}</th>
             {colKeys.map((col) => {
               const onClick = () => fireDrill({ scope: 'column', colKey: col });
               return (
@@ -441,3 +465,13 @@ export const PivotTable: React.FC<PivotTableProps> = ({ schema, className, rowLa
     </div>
   );
 };
+
+/**
+ * PivotTable – Cross-tabulation / Pivot Table component.
+ *
+ * Renders a matrix where rows correspond to `rowField`, columns to
+ * `columnField`, and cells show the aggregated `valueField`.
+ */
+export const PivotTable: React.FC<PivotTableProps> = (props) => (
+  <OrderedPivotTable {...props} rowOrder={undefined} columnOrder={undefined} />
+);

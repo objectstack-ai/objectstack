@@ -48,6 +48,7 @@ import {
   readPositionForWrite,
   writePositionLive,
 } from './positionWrites';
+import { writeSetLive } from '../permission-sets/permissionSetWrites';
 
 const TYPE = 'position';
 const NAME = 'region_mgr';
@@ -714,5 +715,73 @@ describe('[objectstack#42683] a live position write holds the draft\'s advisory 
     expect(outcome).toEqual({ kind: 'published' });
     expect(sink.warning).toHaveBeenCalledTimes(1);
     expect(sink.warning.mock.calls[0][0]).toMatch(/^Published/);
+  });
+});
+
+describe('[objectstack#44018] a single permission announces no advice meant for the author of a set', () => {
+  const SET = { name: 'position_crm_sales_manager_extra', label: '销售经理 · 补充权限', packageId: ORG };
+  const AT = { position: 'crm_sales_manager', appPackageId: APP };
+  const ADVICE = {
+    severity: 'warning' as const, rule: 'security-rollup-source-unreadable', path: 'permissions[0].objects.crm_account',
+    where: 'permission set "position_crm_sales_manager_extra"', message: 'reads crm_account.total, whose source it cannot read', hint: 'grant allowRead on the source',
+  };
+  const SENTENCE = '这个权限集里有一项不会生效。';
+  const FOR_THE_PERSON = { ...ADVICE, rule: 'some-other-rule', userMessage: SENTENCE };
+  const t = ((key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key)) as TranslateFn;
+
+  /** The door double, with the gate's findings raised on the set's draft and on its publish, as the server answers. */
+  function advisingDoor(findings: Array<typeof ADVICE & { userMessage?: string }>) {
+    const door = draftPublishDoor();
+    const warning = vi.fn<(title: string, options?: { description?: string; duration?: number }) => void>();
+    const { save, publish } = door.client;
+    door.client.save = async (...args: Parameters<typeof save>) => {
+      const receipt = await save(...args);
+      if (args[0] === 'permission') emitSaveAdvisories({ type: args[0], name: args[1], door: 'save', mode: 'draft', advisories: findings }, t, { warning });
+      return receipt;
+    };
+    door.client.publish = async (...args: Parameters<typeof publish>) => {
+      const answer = await publish(...args);
+      if (args[0] === 'permission') emitSaveAdvisories({ type: args[0], name: args[1], door: 'publish', mode: 'publish', advisories: findings }, t, { warning });
+      return answer;
+    };
+    return { door, warning };
+  }
+  const add = (door: DraftPublishDoor, deps = io(door)) =>
+    addSinglePermission(client(door), deps, {
+      ...AT, set: { ...SET, exists: false }, referenced: false, grant: { object: 'crm_account', ops: ['read'], scope: null },
+    });
+
+  it('adding one raises no toast for a finding with no sentence for the person, from either door', async () => {
+    const { door, warning } = advisingDoor([ADVICE]);
+    expect(await add(door)).toEqual({ kind: 'published' });
+    expect(door.calls.filter(([d, type]) => type === 'permission' && (d === 'save' || d === 'publish'))).toHaveLength(2);
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it('removing one of several raises none either', async () => {
+    const { door, warning } = advisingDoor([ADVICE]);
+    door.seedLive('permission', SET.name, ORG, { name: SET.name, objects: { crm_account: { allowRead: true }, crm_lead: { allowRead: true } } });
+    expect(await removeSinglePermission(client(door), io(door), { ...AT, set: SET, object: 'crm_lead' })).toEqual({ kind: 'published' });
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it('a finding with a sentence for the person is told once, alone, also when the position refuses the set', async () => {
+    const landed = advisingDoor([ADVICE, FOR_THE_PERSON]);
+    expect(await add(landed.door)).toEqual({ kind: 'published' });
+    expect(landed.warning).toHaveBeenCalledTimes(1);
+    expect(landed.warning.mock.calls[0][1]?.description).toBe(SENTENCE);
+
+    const partial = advisingDoor([FOR_THE_PERSON]);
+    const deps = io(partial.door);
+    deps.submit = async () => ({ kind: 'refused', error: new Error('no') });
+    expect((await add(partial.door, deps)).kind).toBe('reference-refused');
+    expect(partial.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('the permission set editor\'s own save still tells it', async () => {
+    const { door, warning } = advisingDoor([ADVICE]);
+    await writeSetLive(client(door), { name: 'crm_sales', packageId: ORG, create: true, body: { name: 'crm_sales' } });
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning.mock.calls[0][1]?.description).toContain('[security-rollup-source-unreadable]');
   });
 });

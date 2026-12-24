@@ -5,8 +5,8 @@
  * whose name the security catalog does not resolve, per organization.
  *
  * Measured on a REAL `ObjectQL` engine over the SQL driver with the REAL
- * `SecurityPlugin` started on it (so the `kernel:bootstrapped` handler that
- * runs the report is the real one), and the REAL metadata door
+ * `SecurityPlugin` started on it (so the boot handlers that hand the report to
+ * the after-boot queue are the real ones), and the REAL metadata door
  * (`ObjectStackProtocolImplementation`) for the definition saves. The catalog
  * is S1's read (`createSecurityCatalogReader`) over the engine registry and a
  * metadata service whose declarations a test can remove and re-add — the way
@@ -34,6 +34,7 @@ import {
   resetPlatformAdminEmailMemo,
   resolveUserAuthzGrants,
   type SecurityCatalogReader,
+  afterBootSettled,
 } from '@objectstack/core';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
@@ -103,6 +104,7 @@ interface Booted {
   declared: { position: Map<string, Record<string, unknown>>; permission: Map<string, Record<string, unknown>> };
   report(): Promise<CatalogReferenceReport>;
   bootstrapped(): Promise<void>;
+  afterBoot(): Promise<void>;
 }
 
 async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Booted> {
@@ -204,6 +206,11 @@ async function boot(opts: { posture?: 'single' | 'isolated' } = {}): Promise<Boo
     report: () => collectCatalogReferences(engine as any, { catalog }),
     async bootstrapped() {
       for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
+    },
+    /** Open the after-boot queue, where the report waits, and let it finish. */
+    async afterBoot() {
+      for (const handler of hooks.get('kernel:listening') ?? []) await handler();
+      await afterBootSettled(ctx);
     },
   };
 }
@@ -623,29 +630,21 @@ describe('[ADR-0131 D4] a read that did not happen is never "resolves nowhere"',
   });
 });
 
-describe('[ADR-0131 D3/D4] SecurityPlugin runs the report at kernel:bootstrapped', () => {
-  it('as the last kernel:bootstrapped handler, and the report writes nothing', async () => {
+describe('[ADR-0131 D3/D4] SecurityPlugin runs the report after the boot', () => {
+  it('after every kernel:bootstrapped handler, holding none of them, and the report writes nothing', async () => {
     const b = await boot();
-    // (The grant-name backfill ran ahead of it until the v18 ceremony's
-    // rewrite replaced it, ADR-0131 D10; the row-only position backfill until
-    // C3 stage 8 unwired it.)
     await insertRows(b, 'sys_user_position', [
       { id: 'up_ghost', user_id: 'usr_a', position: 'ghost_lead', organization_id: ORG },
     ]);
 
-    const handlers = b.hooks.get('kernel:bootstrapped') ?? [];
-    // The sharing floor (a kernel that composes SecurityPlugin boots only with
-    // an enforcing sharing service), the platform baseline seam's window close (it
-    // re-derives the everyone anchor only when a set joined after the
-    // derivation began — none here), then this report, last. The grant-name
-    // backfill that ran ahead of it is retired (ADR-0131 D10).
-    expect(handlers).toHaveLength(3);
-    for (const handler of handlers.slice(0, -1)) await handler();
+    const errorsBefore = b.logger.error.mock.calls.length;
+    await b.bootstrapped();
+    expect(b.logger.error.mock.calls.slice(errorsBefore), 'the boot does not wait for the report').toEqual([]);
+
     const writes = [
       vi.spyOn(b.engine, 'insert'), vi.spyOn(b.engine, 'update'), vi.spyOn(b.engine, 'delete'),
     ];
-    const errorsBefore = b.logger.error.mock.calls.length;
-    await handlers[handlers.length - 1]();
+    await b.afterBoot();
 
     expect(writes.map((w) => w.mock.calls.length), 'the report writes nothing').toEqual([0, 0, 0]);
     const lines = b.logger.error.mock.calls.slice(errorsBefore).map(([, , meta]: any[]) => meta);
@@ -987,5 +986,97 @@ describe('[ADR-0150 D3] the report names a default permission set two packages a
     const result = await run();
     expect(result.callerlessDoubleHolders).toBeUndefined();
     expect(logger.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('[ADR-0150 D7] the report names each position with more than one definition', () => {
+  const NAME = 's3_region_lead';
+  const seed = (b: Booted, name: string, packageId: string | null, permissionSets?: string[]) =>
+    (b.engine as any).getDriver('sys_metadata').create('sys_metadata', {
+      id: `md_${name}_${packageId ?? 'environment'}`,
+      type: 'position', name, state: 'active', package_id: packageId, version: 1,
+      metadata: JSON.stringify({ name, label: name, ...(permissionSets ? { permissionSets } : {}) }),
+    });
+  const storedQuery: EngineQueryOptions = { where: { type: 'position' }, orderBy: [{ field: 'id', order: 'asc' }], context: SYS };
+  const stored = (b: Booted) => b.engine.find('sys_metadata', storedQuery);
+  const lines = (b: Booted) => b.logger.error.mock.calls
+    .filter(([, , meta]: any[]) => Array.isArray(meta?.positions?.items) && meta.positions.items.some((p: any) => p.holders));
+
+  it('lists the name with every holder and what each one grants, on one error line, and changes nothing', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, NAME, 'com.example.hr', ['member_default']);
+    await seed(b, NAME, null);
+    const before = await stored(b);
+
+    const result = await reportCatalogReferences(b.engine as any, { catalog: b.catalog, logger: b.logger });
+
+    expect(result.positionDoubleDefinitions).toEqual([{
+      position: NAME,
+      holders: [
+        { packageId: 'com.example.crm', permissionSets: [AUDITOR.name] },
+        { packageId: 'com.example.hr', permissionSets: ['member_default'] },
+        { packageId: null, permissionSets: [] },
+      ],
+    }]);
+    const [line, ...more] = lines(b);
+    expect(more).toEqual([]);
+    expect(line[2].count).toBe(1);
+    for (const named of [NAME, 'com.example.crm', 'com.example.hr', AUDITOR.name, 'the environment']) expect(line[0]).toContain(named);
+    expect(await stored(b)).toEqual(before);
+  });
+
+  it('names the definition in force, as the catalog serves it', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, NAME, 'com.example.hr', []);
+    const catalog: SecurityCatalogReader = {
+      ...b.catalog,
+      list: (type) => b.catalog.list(type),
+      resolve: async (type, name, scope) => (type === 'position' && name === NAME
+        ? { name, packageId: 'com.example.hr' } as any
+        : b.catalog.resolve(type, name, scope)),
+    };
+    const result = await collectCatalogReferences(b.engine as any, { catalog });
+    expect(result.positionDoubleDefinitions?.[0].inForce).toEqual({ packageId: 'com.example.hr' });
+  });
+
+  it('a definition a package ships beside a stored one is read from the catalog', async () => {
+    const b = await boot();
+    await seed(b, PKG_POSITION, 'com.example.hr', [AUDITOR.name]);
+    const result = await b.report();
+    expect(result.positionDoubleDefinitions).toEqual([expect.objectContaining({
+      position: PKG_POSITION,
+      holders: [{ packageId: 'com.example.hr', permissionSets: [AUDITOR.name] }, { packageId: PKG, permissionSets: [] }],
+    })]);
+  });
+
+  it('CONTROL: one definition per name, and a draft beside it, report nothing', async () => {
+    const b = await boot();
+    await seed(b, NAME, 'com.example.crm', [AUDITOR.name]);
+    await seed(b, 's3_other_lead', 'com.example.hr', []);
+    await (b.engine as any).getDriver('sys_metadata').create('sys_metadata', {
+      id: 'md_draft', type: 'position', name: NAME, state: 'draft', package_id: 'com.example.hr', version: 1,
+      metadata: JSON.stringify({ name: NAME, label: NAME }),
+    });
+    const result = await reportCatalogReferences(b.engine as any, { catalog: b.catalog, logger: b.logger });
+    expect(result.positionDoubleDefinitions).toBeUndefined();
+    expect(lines(b)).toEqual([]);
+  });
+
+  it('an unreadable store stops the report: an unread store is never "one definition"', async () => {
+    const b = await boot();
+    const find = b.engine.find.bind(b.engine);
+    const engine = new Proxy(b.engine as any, {
+      get: (target, key) => (key === 'find'
+        ? async (object: string, options: EngineQueryOptions) => {
+          if (object === 'sys_metadata') throw new Error('no such table: sys_metadata');
+          return find(object, options);
+        }
+        : typeof target[key] === 'function' ? target[key].bind(target) : target[key]),
+    });
+    const result = await collectCatalogReferences(engine, { catalog: b.catalog });
+    expect(result.stopped).toBe('scan-unreadable');
+    expect(result.positionDoubleDefinitions).toBeUndefined();
   });
 });

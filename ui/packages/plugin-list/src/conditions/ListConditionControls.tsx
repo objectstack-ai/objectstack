@@ -28,7 +28,8 @@
  * points at (`useLookupValueNames`), so a chip says 「Account: Globex」, not
  * the record's id; and the definition of the object a view condition on a
  * related record's field reaches (`useRelatedConditionFields`), so that chip
- * says 「Account › Industry: Technology」.
+ * says 「Account › Industry: Technology」. A host that filters by the fields of
+ * related records reads them once for all of it (`useRelatedConditions`).
  */
 
 import * as React from 'react';
@@ -42,12 +43,21 @@ import {
   type FilterBuilderRowGroup,
   type SortItem,
 } from '@object-ui/components';
-import { referencedRecordTitle } from '@object-ui/core';
+import {
+  parentRelationshipFieldDef,
+  referencedRecordTitle,
+  relatedConditionPaths,
+  toFilterNodeSafely,
+  UNMATERIALIZED_FIELD_TYPES,
+  type parseRelatedColumn,
+} from '@object-ui/core';
+import { useRelatedColumns, useRelatedFieldChoices } from '@object-ui/plugin-grid';
 import { formatConditionDate } from './conditionDates';
 import type { DataSource } from '@object-ui/types';
+import { isMultiValueField } from '@objectstack/spec/browser-safe';
 import { useDisplayLocale, useSafeFieldLabel } from '@object-ui/i18n';
-import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { FieldList, type FieldListItem } from './FieldList';
+import { ArrowDown, ArrowUp, ArrowUpDown, ListFilter, Lock, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
+import { FieldList, type FieldListItem, type RelatedFieldGroup } from './FieldList';
 import { FilterValuePanel, isQuickRowApplied, quickDateWindowOf } from './FilterValuePanel';
 import {
   addSortLevel,
@@ -66,6 +76,7 @@ import {
   type ViewConditionChip,
 } from './conditionModel';
 import { quickDateWindowLabel, quickOperatorLabel, useListConditionTranslation } from './conditionTranslations';
+import { FILTER_ADD_STOP, FILTER_STOP, useFocusAfterRemoval } from './useFocusAfterRemoval';
 
 type Translate = ReturnType<typeof useListConditionTranslation>['t'];
 
@@ -78,6 +89,20 @@ const POPOVER_CLASS = 'w-auto p-0';
 function optionLabel(field: ConditionField | undefined, raw: unknown): string {
   const hit = field?.options?.find((o) => String(o.value) === String(raw));
   return hit ? hit.label : String(raw);
+}
+
+/**
+ * A boolean condition's value: Yes and No for the spellings the server reads
+ * as one (`booleanComparandDoorVerdict` in `@objectstack/spec/data`: the
+ * boolean, `1` / `0`, and each as a string), and any other value as it was
+ * written. Such a value is refused by the server, so the chip must show what
+ * the view holds, never a No nobody wrote.
+ */
+function booleanWord(value: unknown, t: Translate): string {
+  const written = String(value);
+  if (written === 'true' || written === '1') return t('listConditions.filter.yes');
+  if (written === 'false' || written === '0') return t('listConditions.filter.no');
+  return written;
 }
 
 /** The name of the record a lookup value points at, or `undefined` while it is not read. */
@@ -98,6 +123,7 @@ export function describeConditionValue(
   // Required, so no caller formats a date in the runtime's default locale by omission.
   locale: string,
 ): string {
+  if (field?.related?.gone) return t('listConditions.related.goneValue');
   const opLabel = quickOperatorLabel(operator, t);
   if (isValuelessOperator(operator)) return opLabel;
   const family = quickFilterFamily(field);
@@ -107,9 +133,9 @@ export function describeConditionValue(
   // A named window says what it is on its own: 「Today」, not 「between Today」.
   const window = family === 'date' && operator === 'between' ? quickDateWindowOf(value as FilterBuilderRow['value']) : undefined;
   if (window) return quickDateWindowLabel(window, t);
-  const shown = family === 'date' ? (v: unknown) => formatConditionDate(v, field?.type, locale) : String;
+  const shown = family === 'date' ? (v: unknown) => formatConditionDate(v, field?.type, locale, operator) : String;
   if (family === 'boolean') {
-    text = list.map((v) => (v === true || v === 'true' ? t('listConditions.filter.yes') : t('listConditions.filter.no'))).join(joiner);
+    text = list.map((v) => booleanWord(v, t)).join(joiner);
   } else if (operator === 'between') {
     // A bound not filled in yet is named as missing, so 「Dec 1 – …」 never reads as a range in force.
     text = list.map((v) => (v === '' ? '…' : shown(v))).join(' – ');
@@ -135,6 +161,8 @@ function chipText(
   nameOf: LookupValueName | undefined,
   locale: string,
 ) {
+  // Its icon and the list's own line say it is not in force.
+  if (field?.related?.gone) return field.label;
   return t('listConditions.chips.pattern', {
     field: field?.label ?? fieldName ?? '',
     value: describeConditionValue(field, operator, value, t, nameOf, locale),
@@ -153,7 +181,9 @@ function viewChipText(
     return chip.anyOf.map((member) => viewChipText(member, fields, t, nameOf, relatedFieldOf, locale)).join(t('listConditions.chips.or'));
   }
   if (!chip.field || !chip.operator) return t('listConditions.chips.viewFilter');
-  const path = relationPathOf(chip.field);
+  // A path the host reads for the filter panel is named by the panel's own words.
+  const held = fields.find((f) => f.value === chip.field);
+  const path = held ? undefined : relationPathOf(chip.field);
   if (path) {
     // A related record's field: 「Account › Industry: Technology」, each name
     // its label where one is known and its raw name where none is. No record
@@ -168,8 +198,7 @@ function viewChipText(
       value: describeConditionValue(related, chip.operator, chip.value, t, undefined, locale),
     });
   }
-  const field = fields.find((f) => f.value === chip.field);
-  return chipText(field, chip.field, chip.operator, chip.value, t, nameOf, locale);
+  return chipText(held, chip.field, chip.operator, chip.value, t, nameOf, locale);
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +295,184 @@ export function useRelatedConditionFields(
     },
     [defs, fields, fieldLabel, translateOptions],
   );
+}
+
+/** What a filter on the fields of related records asks of the list's query. */
+export interface RelatedConditionScope {
+  /** The listed object's fields, by which the query lowers a path (`lowerRelatedConditions`). */
+  fields: ListedFields;
+  /** The paths no field answers for: the query leaves their conditions out. */
+  gone: ReadonlySet<string>;
+  /** The paths whose field holds several values, on which 「is any of」 is membership. */
+  multiValued: ReadonlySet<string>;
+  /** A definition the held conditions need is still being read: no query goes out yet. */
+  pending: boolean;
+}
+
+type ListedFields = Parameters<typeof parseRelatedColumn>[1];
+
+/** One field of a related record a condition names or may name, before the host makes a `ConditionField` of it. */
+export interface RelatedConditionSource {
+  path: string;
+  lookup: string;
+  label: string;
+  shortLabel: string;
+  /** The related field's own definition, its options translated. */
+  def: Record<string, any>;
+  offered: boolean;
+  gone: boolean;
+}
+
+/** The fields of related records a list's filter reaches ({@link useRelatedConditions}). */
+export interface RelatedConditions {
+  /** What the query needs of the held conditions. Its identity moves only when that does. */
+  scope: RelatedConditionScope;
+  sources: readonly RelatedConditionSource[];
+  /** The lookups whose records' fields are still being read. */
+  loading: ReadonlySet<string>;
+  /** The words for a field no condition can name any more. */
+  goneLabel: string;
+  /** The reference fields the held conditions cross: what a refusal of one is about. */
+  lookups: ReadonlySet<string>;
+}
+
+/**
+ * The fields of related records a list's filter reaches: the ones its held
+ * conditions name (the reader's rows and the view's own filter), and, once the
+ * reader opens the filter's field list (`asked`), the ones 「Add column」 offers.
+ * Both come from the related columns' own readers, so labels, read access and
+ * what is offered are the columns'. Two things a column shows and the server
+ * does not filter by are not offered: a field computed on read, and the fields
+ * of an object whose records the data API does not list. A condition already
+ * held on one stays, as a chip the reader can open and remove.
+ *
+ * `leftOut`: names of the listed object the host already leaves out of the
+ * query and says so; a condition through one is not judged a second time.
+ */
+export function useRelatedConditions({ dataSource, objectName, fields, filters, viewFilter, leftOut, asked }: {
+  dataSource: Pick<DataSource, 'getObjectSchema'> | null | undefined;
+  objectName: string | undefined;
+  fields: ListedFields;
+  filters: FilterBuilderRowGroup;
+  viewFilter?: unknown;
+  leftOut?: ReadonlySet<string>;
+  asked: boolean;
+}): RelatedConditions {
+  const { t } = useListConditionTranslation();
+  const viewPaths = React.useMemo(() => {
+    const lowered = toFilterNodeSafely(viewFilter);
+    return lowered.ok ? relatedConditionPaths(lowered.node) : [];
+  }, [viewFilter]);
+  const heldKey = JSON.stringify([...new Set([
+    ...viewPaths,
+    ...(filters.conditions ?? []).map((c) => c.field).filter((name) => relationPathOf(name)),
+  ])]);
+  const held = React.useMemo(() => JSON.parse(heldKey) as string[], [heldKey]);
+  const lookups = React.useMemo(() => new Set(held.map((path) => relationPathOf(path)!.lookup)), [held]);
+  const { relatedColumn: heldColumn } = useRelatedColumns({ dataSource, objectName, fields, columns: held });
+
+  const choices = useRelatedFieldChoices({
+    dataSource, objectName, fields: fields as Record<string, unknown> | undefined, enabled: asked,
+  });
+  const offeredKey = JSON.stringify(choices.map((c) => [c.lookup, c.fields.map((f) => [f.name, f.shortLabel])]));
+  const offered = React.useMemo(() => JSON.parse(offeredKey) as Array<[string, Array<[string, string]>]>, [offeredKey]);
+  const { relatedColumn: offeredColumn } = useRelatedColumns({
+    dataSource, objectName, fields, columns: offered.flatMap(([, list]) => list.map(([name]) => name)),
+  });
+
+  const sources = React.useMemo((): RelatedConditionSource[] => {
+    const loaded = new Map<string, RelatedConditionSource>();
+    for (const [lookup, list] of offered) {
+      for (const [path, shortLabel] of list) {
+        const face = offeredColumn(path);
+        if (face?.status === 'ready' && face.targetListed && !UNMATERIALIZED_FIELD_TYPES.has(face.def.type)) {
+          loaded.set(path, { path, lookup, label: face.label, shortLabel, def: face.def, offered: true, gone: false });
+        }
+      }
+    }
+    for (const path of held) {
+      const { lookup, field } = relationPathOf(path)!;
+      if (loaded.has(path) || !fields || leftOut?.has(lookup) || parentRelationshipFieldDef(fields, path)) continue;
+      const face = heldColumn(path);
+      // A dotted name that starts at a declared field but reaches no related
+      // record (a key of a JSON field) is a field of the list's own object.
+      if (!face && parentRelationshipFieldDef(fields, lookup)) continue;
+      // Every record has an `id`, whether or not its definition lists one.
+      const gone = !face || !face.readable || (face.status === 'ready' && !face.declared && field !== 'id');
+      loaded.set(path, {
+        path, lookup, label: face?.label ?? path, shortLabel: field, def: face?.def ?? { type: 'text' }, offered: false, gone,
+      });
+    }
+    return [...loaded.values()];
+  }, [offered, offeredColumn, held, heldColumn, fields, leftOut]);
+
+  // Read for the query, so its identity moves only when what it says does.
+  const heldSources = sources.filter((s) => held.includes(s.path));
+  const scopeKey = JSON.stringify([
+    held.some((path) => heldColumn(path)?.status === 'pending'),
+    heldSources.filter((s) => s.gone).map((s) => s.path).sort(),
+    heldSources.filter((s) => typeof s.def.type === 'string' && isMultiValueField({ type: s.def.type, multiple: s.def.multiple === true }))
+      .map((s) => s.path).sort(),
+  ]);
+  const scope = React.useMemo((): RelatedConditionScope => {
+    const [pending, gone, multiValued] = JSON.parse(scopeKey) as [boolean, string[], string[]];
+    return { fields, pending, gone: new Set(gone), multiValued: new Set(multiValued) };
+  }, [fields, scopeKey]);
+
+  const loadingKey = JSON.stringify([
+    ...choices.filter((c) => c.status === 'pending').map((c) => c.lookup),
+    ...offered.filter(([, list]) => list.some(([name]) => offeredColumn(name)?.status === 'pending')).map(([lookup]) => lookup),
+  ]);
+  const loading = React.useMemo(() => new Set(JSON.parse(loadingKey) as string[]), [loadingKey]);
+  return { scope, sources, loading, goneLabel: t('listConditions.related.gone'), lookups };
+}
+
+/**
+ * The filter's fields with the related ones after them, each marked by the
+ * lookup it is reached through. `candidates` name the lookups the filter does
+ * not offer (one declared `hidden`). `toField` makes the field of a source:
+ * the host's own mapping of a definition, so a related field takes the
+ * operators and the value control it takes in a list of its own object.
+ */
+export function withRelatedConditionFields<T extends ConditionField>(
+  own: ReadonlyArray<T>,
+  candidates: ReadonlyArray<ConditionField>,
+  { sources, loading, goneLabel }: Pick<RelatedConditions, 'sources' | 'loading' | 'goneLabel'>,
+  toField: (source: RelatedConditionSource) => T,
+): T[] {
+  if (sources.length === 0 && loading.size === 0) return [...own];
+  return [
+    ...own.map((field) => (loading.has(field.value) ? { ...field, relatedPending: true } : field)),
+    ...sources.map((source): T => {
+      const { path, lookup, shortLabel, offered, gone } = source;
+      if (!gone) {
+        const lookupLabel = candidates.find((f) => f.value === lookup)?.label ?? lookup;
+        return { ...toField(source), related: { lookup, lookupLabel, shortLabel, offered } };
+      }
+      // A deleted field and a hidden one read the same, and neither is named;
+      // nor is a lookup the reader is not offered.
+      const via = own.find((f) => f.value === lookup)?.label;
+      return {
+        ...toField({ ...source, def: { type: 'text' } }),
+        value: path,
+        label: via ? `${via} › ${goneLabel}` : goneLabel,
+        related: { lookup, lookupLabel: via ?? goneLabel, shortLabel: goneLabel, offered: false, gone: true },
+      };
+    }),
+  ];
+}
+
+/** The related fields among `fields` a new condition may take, grouped by lookup for the field list. */
+function relatedGroupsOf(fields: ReadonlyArray<ConditionField>): RelatedFieldGroup[] {
+  return fields.filter((f) => !f.related).flatMap((lookup): RelatedFieldGroup[] => {
+    const list = fields.filter((f) => f.related?.offered && f.related.lookup === lookup.value);
+    if (list.length === 0 && !lookup.relatedPending) return [];
+    return [{
+      lookup: lookup.value,
+      pending: lookup.relatedPending === true,
+      fields: list.map((f) => ({ value: f.value, label: f.label, type: f.type, shortLabel: f.related!.shortLabel })),
+    }];
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +667,8 @@ export function FilterPanel({
 
   return (
     <FieldList
-      fields={fields.filter((f) => !f.disabled)}
+      fields={fields.filter((f) => !f.disabled && !f.related)}
+      relatedFields={relatedGroupsOf(fields)}
       shownFields={shownFields}
       onPick={pickField}
       testId={`${testId}-fields`}
@@ -468,7 +676,7 @@ export function FilterPanel({
         <button
           type="button"
           onClick={() => setStep({ kind: 'advanced' })}
-          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
           data-testid={`${testId}-open-advanced`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -530,7 +738,7 @@ export function SortPanel({
           aria-checked={order === dir}
           onClick={() => setOrder(dir)}
           className={cn(
-            'flex h-7 flex-1 items-center justify-center gap-1 rounded-sm text-sm text-muted-foreground hover:bg-accent',
+            'flex h-7 flex-1 items-center justify-center gap-1 rounded-sm text-sm text-muted-foreground hover:bg-accent max-sm:h-11',
             order === dir && 'bg-accent font-medium text-foreground',
           )}
           data-testid={`${testId}-order-${dir}`}
@@ -554,7 +762,7 @@ export function SortPanel({
               <button
                 type="button"
                 onClick={() => setAdvanced(true)}
-                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11"
                 data-testid={`${testId}-open-advanced`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
@@ -627,6 +835,8 @@ export interface ConditionChipRowProps {
   end?: React.ReactNode;
   /** The reader may add a filter (`userActions.filter`); `false` ⇒ no 「Filter」 and no 「+」. */
   filterOffered?: boolean;
+  /** The reader opened the filter's panel: the host reads the fields it offers on demand. */
+  onFilterOpen?: () => void;
   /**
    * objectstack#35892 — where the row may be narrow (a record page's related
    * tab, in a drawer too): below 28rem of the row's own width the 「Sort」 and
@@ -640,6 +850,9 @@ export interface ConditionChipRowProps {
 const CHIP_CLASS =
   'inline-flex h-6 max-w-[280px] shrink-0 items-center gap-1 rounded-md border px-2 text-sm leading-none';
 
+/** The ring of the row's other buttons, on the whole chip while the button that opens it has keyboard focus. Inset: the row scrolls sideways and would cut it. */
+const FILTER_CHIP_FOCUS = 'has-[[data-filter-stop]:focus-visible]:ring-2 has-[[data-filter-stop]:focus-visible]:ring-inset has-[[data-filter-stop]:focus-visible]:ring-ring';
+
 /**
  * A control of the condition row below `sm`: 44 px on both sides (WCAG 2.5.5),
  * as the bar's Filter and Sort triggers were before they moved here
@@ -649,7 +862,12 @@ const ROW_TOUCH_TARGET = 'max-sm:h-11 max-sm:min-w-11';
 
 /** 「Sort」, 「Filter」 and 「+」 before anything is set: dashed, so they do not read as a condition in force. */
 const EMPTY_BUTTON_CLASS =
-  'max-sm:h-11 max-sm:min-w-11 inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed px-2 text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'max-sm:h-11 max-sm:min-w-11 inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-dashed px-2 text-sm leading-none text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
+
+/** Marks a chip whose condition the list leaves out: no field answers for it. */
+function GoneIcon() {
+  return <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" data-testid="condition-gone-icon" />;
+}
 
 export function ConditionChipRow({
   sort,
@@ -668,6 +886,7 @@ export function ConditionChipRow({
   renderSortPanel,
   end,
   filterOffered = true,
+  onFilterOpen,
   collapsibleLabels = false,
   className,
 }: ConditionChipRowProps) {
@@ -681,9 +900,14 @@ export function ConditionChipRow({
   // field is kept too: a host offers a hidden field only while the group names
   // it, so the field leaves `filterFields` with the row.
   const [edited, setEdited] = React.useState<{ row: FilterBuilderRow; at: number; field?: ConditionField } | null>(null);
+  const rowRef = React.useRef<HTMLDivElement | null>(null);
+  const leaving = useFocusAfterRemoval(rowRef);
   const openPanel = (key: string | null) => {
+    // Closed unfinished, the filter goes, and its chip with it.
+    if (unfinished) leaving(chipRows.indexOf(unfinished.row));
     setOpenChip(key);
     setEdited(null);
+    if (key !== null && key !== 'sort') onFilterOpen?.();
   };
 
   // Keyed on the names, not on the array the host may rebuild every render.
@@ -705,7 +929,9 @@ export function ConditionChipRow({
     ...appliedRows,
   ];
   const nameOf = useLookupValueNames(dataSource, filterFields, namedConditions);
-  const relatedFieldOf = useRelatedConditionFields(dataSource, filterFields, namedConditions);
+  const relatedFieldOf = useRelatedConditionFields(
+    dataSource, filterFields, namedConditions.filter((c) => !filterFields.some((f) => f.related && f.value === c.field)),
+  );
   const independent = chipsAreIndependent(filters);
   // Nothing to show and nothing to offer: the row the host reserves stays empty.
   if (!renderSortPanel && !filterOffered && !end && !trailing && sort.length === 0 && viewChips.length === 0 && chipRows.length === 0) {
@@ -713,6 +939,7 @@ export function ConditionChipRow({
   }
 
   const fieldOf = (list: ReadonlyArray<ConditionField>, name: string) => list.find((f) => f.value === name);
+  const goneOf = (name: string | undefined) => !!name && fieldOf(rowFields, name)?.related?.gone === true;
   // objectstack#35892 — under `collapsibleLabels`, a button's words go below
   // 28rem of the row's width (the row is its own container, `@container/conditions`).
   const collapsingLabel = collapsibleLabels ? 'hidden @[28rem]/conditions:inline' : undefined;
@@ -750,6 +977,7 @@ export function ConditionChipRow({
 
   return (
     <div
+      ref={rowRef}
       role="group"
       aria-label={t('listConditions.chips.region')}
       // One line at every width: what does not fit scrolls sideways
@@ -825,25 +1053,27 @@ export function ConditionChipRow({
             data-locked="true"
             data-field={chip.field}
           >
-            <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {goneOf(chip.field) ? <GoneIcon /> : <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
             <span className="truncate">{text}</span>
           </span>
         );
       })}
 
       {independent
-        ? chipRows.map((row) => {
+        ? chipRows.map((row, at) => {
             const field = fieldOf(rowFields, row.field);
             const text = chipText(field, row.field, row.operator, row.value, t, nameOf, locale);
             return (
               <span
                 key={row.id}
-                className={cn(CHIP_CLASS, row === unfinished?.row ? 'border-dashed text-muted-foreground' : 'bg-background text-foreground')}
+                className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, row === unfinished?.row ? 'border-dashed text-muted-foreground' : 'bg-background text-foreground')}
                 data-testid={`filter-chip-${row.field}`}
+                data-gone={goneOf(row.field) || undefined}
               >
+                {goneOf(row.field) && <GoneIcon />}
                 {filterPopover(
                   row.id,
-                  <button type="button" className="min-w-0 truncate" data-testid={`filter-chip-open-${row.field}`}>
+                  <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid={`filter-chip-open-${row.field}`} {...FILTER_STOP}>
                     {text}
                   </button>,
                   row.id,
@@ -852,8 +1082,12 @@ export function ConditionChipRow({
                   type="button"
                   className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
                   onClick={() => {
-                    if (row === unfinished?.row) openPanel(null);
-                    else onFiltersChange(removeCondition(filters, row.id));
+                    if (row === unfinished?.row) {
+                      openPanel(null);
+                      return;
+                    }
+                    leaving(at);
+                    onFiltersChange(removeCondition(filters, row.id));
                   }}
                   aria-label={t('listConditions.chips.remove', { label: text })}
                   data-testid={`filter-chip-remove-${row.field}`}
@@ -864,10 +1098,10 @@ export function ConditionChipRow({
             );
           })
         : appliedRows.length > 0 && (
-            <span className={cn(CHIP_CLASS, 'bg-background text-foreground')} data-testid="filter-chip-advanced">
+            <span className={cn(CHIP_CLASS, FILTER_CHIP_FOCUS, 'bg-background text-foreground')} data-testid="filter-chip-advanced">
               {filterPopover(
                 'advanced',
-                <button type="button" className="min-w-0 truncate" data-testid="filter-chip-open-advanced">
+                <button type="button" className="min-w-0 truncate focus-visible:outline-none" data-testid="filter-chip-open-advanced" {...FILTER_STOP}>
                   {t('listConditions.filter.advanced')}
                   <span className="ml-1 tabular-nums text-muted-foreground">{appliedRows.length}</span>
                 </button>,
@@ -875,7 +1109,10 @@ export function ConditionChipRow({
               <button
                 type="button"
                 className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
-                onClick={() => onFiltersChange({ ...filters, conditions: [] })}
+                onClick={() => {
+                  leaving(0);
+                  onFiltersChange({ ...filters, conditions: [] });
+                }}
                 aria-label={t('listConditions.chips.remove', { label: t('listConditions.filter.advanced') })}
                 data-testid="filter-chip-remove-advanced"
               >
@@ -897,6 +1134,7 @@ export function ConditionChipRow({
             className={EMPTY_BUTTON_CLASS}
             data-testid="condition-add-filter"
             data-empty="true"
+            {...FILTER_ADD_STOP}
             {...(collapsibleLabels ? { 'aria-label': t('listConditions.chips.filter'), title: t('listConditions.chips.filter') } : {})}
           >
             <ListFilter className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -909,6 +1147,7 @@ export function ConditionChipRow({
             aria-label={t('listConditions.chips.addFilter')}
             title={t('listConditions.chips.addFilter')}
             data-testid="condition-add-filter"
+            {...FILTER_ADD_STOP}
           >
             <Plus className="h-3 w-3" aria-hidden="true" />
           </button>
@@ -916,14 +1155,28 @@ export function ConditionChipRow({
       )}
 
       {end ? (
-        <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="condition-row-end">{end}</div>
+        <div
+          className="ml-auto flex shrink-0 items-center gap-1 pl-2"
+          // A related list's 「Discard」 takes the filters away and goes with them.
+          onClickCapture={(event) => {
+            const button = (event.target as Element).closest('button');
+            // A dialog the host's button opened is drawn elsewhere, and its clicks come through here too.
+            if (event.currentTarget.contains(button)) leaving(0, button);
+          }}
+          data-testid="condition-row-end"
+        >
+          {end}
+        </div>
       ) : onReset && (
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="ml-auto h-6 shrink-0 gap-1 px-1.5 text-sm text-muted-foreground"
-          onClick={onReset}
+          onClick={(event) => {
+            leaving(0, event.currentTarget);
+            onReset();
+          }}
           title={t('listConditions.chips.resetHint')}
           data-testid="condition-reset"
         >

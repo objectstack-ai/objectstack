@@ -97,9 +97,16 @@ describe('servedListColumns / withExtraColumns', () => {
 
   it('appends only the extra columns the base does not already show', () => {
     const base = [{ key: 'name', label: 'Name' }];
-    const merged = withExtraColumns(base, [{ key: 'name', label: 'dup' }, { key: '_packageId', label: 'Package' }]);
+    const merged = withExtraColumns(base, [{ key: 'name', label: 'dup' }, { key: '_packageId', label: 'Package' }], 'name');
     expect(merged.map((c) => c.key)).toEqual(['name', '_packageId']);
-    expect(withExtraColumns(base, undefined)).toBe(base);
+    expect(withExtraColumns(base, undefined, 'name')).toBe(base);
+  });
+
+  it('leads with the extra column that is the row identity (objectstack#39767)', () => {
+    const base = [{ key: 'object', label: 'Object' }];
+    const extra = [{ key: '_packageId', label: 'Package' }, { key: 'name', label: 'Name' }];
+    expect(withExtraColumns(base, extra, 'name').map((c) => c.key)).toEqual(['name', 'object', '_packageId']);
+    expect(withExtraColumns(base, extra, 'extend').map((c) => c.key)).toEqual(['object', '_packageId', 'name']);
   });
 });
 

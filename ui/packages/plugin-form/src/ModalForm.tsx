@@ -35,11 +35,12 @@ import {
   AlertDialogCancel,
   RecordTopBarButton,
   toast,
+  ComputedDefaultsContext,
   FormSectionNavContext,
   Switch,
   resolveIcon,
 } from '@object-ui/components';
-import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
+import { Info, Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { MasterDetailForm } from './MasterDetailForm';
 import { MasterDetailFrameContext, type MasterDetailFrame } from './masterDetailFrame';
 import { SchemaRenderer, useSafeFieldLabel, usePreviewMode } from '@object-ui/react';
@@ -79,6 +80,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
+import { useComputedDefaultsSource } from './useComputedDefaultsSource';
 import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
@@ -92,7 +94,7 @@ import {
 import { hasInlineFieldSource, noSubmitTargetError } from './submitTarget';
 import { useRecordInvalidation } from './recordInvalidation';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
-import { focusFirstEditableField, useInitialFieldFocus } from './initialFieldFocus';
+import { focusFirstEditableField, useRecordFormFocus } from './initialFieldFocus';
 import { FormSectionNav, useFormSectionNav } from './FormSectionNav';
 import { FormDirtyReportContext } from './formDirtyReport';
 import { useModalFormMaximized } from './modalMaximize';
@@ -190,6 +192,12 @@ export interface ModalFormSchema {
   recordId?: string;
   title?: string;
   description?: string;
+  /**
+   * One line the dialog draws above the form's fields, for the host to say
+   * where the opening values came from (objectstack#43804). It scrolls with the
+   * fields; the master-detail arm holds it above its own scroller.
+   */
+  notice?: string;
   sections?: ModalFormSectionConfig[];
   /** Internal content layout (ADR-0050, objectstack-ai/objectstack#1890): 'tabbed' renders sections as
    *  tabs inside the modal, so "modal + tabbed" composes. Default stacks them. */
@@ -455,6 +463,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // field opens on in create mode.
   const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const [objectSchema, setObjectSchema] = useState<any>(null);
+  // The expression defaults a create shows while it is open (objectstack#44589).
+  const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
   const [formData, setFormData] = useState<Record<string, any>>({});
   // The ONE field-gate step every layout draws through (`gateFormFields`,
   // objectui#10612): FLS drops non-readable fields and disables non-editable
@@ -525,8 +535,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
 
   // objectui#13130 — the dialog opens on its first editable field, not on its
   // Close button: the body loads after the content mounts, so Radix's own
-  // first-tabbable pick found only Close. See `initialFieldFocus.ts`.
-  const initialFieldFocus = useInitialFieldFocus(schema.focusField);
+  // first-tabbable pick found only Close. Closed, it gives focus back to the
+  // control that opened it (objectstack#44279). See `initialFieldFocus.ts`.
+  const formFocus = useRecordFormFocus(isOpen, schema.focusField);
 
   // What the dialog's LAYOUT reads (objectstack#42904): the form's own schema
   // read once it has landed, and until then the definition the host handed in.
@@ -1382,6 +1393,16 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       objectSchema={objectSchema}
     />
   ) : null;
+  const hostNotice = schema.notice ? (
+    <p
+      role="note"
+      className="flex items-start gap-2 rounded-md bg-info-subtle px-3 py-2 text-sm text-info-subtle-foreground"
+      data-testid="modal-form-notice"
+    >
+      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <span>{schema.notice}</span>
+    </p>
+  ) : null;
   // Design/preview surfaces render this live on a canvas; a portalled modal Dialog
   // would lock the whole editor (Radix sets body pointer-events:none + a focus trap
   // while open). Render the form body inline instead — a hard backstop complementing
@@ -1422,7 +1443,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       label={maximized ? t('detail.restoreSize') : t('detail.maximize')}
       onClick={toggleMaximized}
       data-testid="modal-form-maximize"
-      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'right-9' : 'right-3')}
+      className={cn('absolute top-2.5 hidden sm:inline-flex', showCloseButton ? 'end-9' : 'end-3')}
     >
       {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
     </RecordTopBarButton>
@@ -1430,7 +1451,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
   // The header keeps its title clear of the switch and the X from `sm` up.
   // Its bottom rule is each arm's: the flat arm hands it to the section nav
   // strip when one is drawn.
-  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pr-20 pb-3';
+  const headerClass = 'shrink-0 px-4 pt-4 sm:px-5 sm:pe-20 pb-3';
 
   // The title (objectstack-ai/objectstack#35980): 16px, after the object's
   // own icon when it declares one, in both arms.
@@ -1512,8 +1533,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <Dialog open={isOpen} onOpenChange={handleDialogOpenChange}>
         <MobileDialogContent
           showCloseButton={showCloseButton}
-          onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-          onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+          onOpenAutoFocus={formFocus.onOpenAutoFocus}
+          onCloseAutoFocus={formFocus.onCloseAutoFocus}
           className={cn(mdSizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
           data-maximized={maximized ? '' : undefined}
         >
@@ -1527,6 +1548,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               )}
             </DialogHeader>
           )}
+          {hostNotice && <div className="shrink-0 px-4 pt-4 sm:px-6">{hostNotice}</div>}
           <div className="flex min-h-0 flex-1 flex-col" data-testid="modal-form-md-frame">
             <Suspense fallback={<div className="px-4 sm:px-6 py-4"><ModalFormBodyPending /></div>}>
             <MasterDetailFrameContext.Provider value={MODAL_MASTER_DETAIL_FRAME}>
@@ -1584,8 +1606,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
       <MobileDialogContent
         ref={contentRef}
         showCloseButton={showCloseButton}
-        onOpenAutoFocus={initialFieldFocus.onOpenAutoFocus}
-        onCloseAutoFocus={initialFieldFocus.onCloseAutoFocus}
+        onOpenAutoFocus={formFocus.onOpenAutoFocus}
+        onCloseAutoFocus={formFocus.onCloseAutoFocus}
         onKeyDown={handleContentKeyDown}
         className={cn(sizeClass, 'flex flex-col overflow-hidden p-0 sm:p-0', heightClass, className, schema.className)}
         data-maximized={maximized ? '' : undefined}
@@ -1615,6 +1637,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               a section, a tab, a subform row (objectui#10166). */}
           <UploadGateProvider gate={uploadGate}>
             {closedAffordanceNotice}
+            {hostNotice && <div className="mb-4">{hostNotice}</div>}
             {/* objectstack#35403 — the record's owner, read-only, with the
                 host's Change Owner action beside it. */}
             <FormOwnerLine
@@ -1629,7 +1652,9 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
             <Suspense fallback={<ModalFormBodyPending />}>
               {/* A new key after a 「Create more」 save draws the form again
                   from its opening values (objectstack-ai/objectstack#35980). */}
-              <React.Fragment key={formResetKey}>{renderContent()}</React.Fragment>
+              <ComputedDefaultsContext.Provider key={formResetKey} value={computedDefaults}>
+                {renderContent()}
+              </ComputedDefaultsContext.Provider>
             </Suspense>
           </UploadGateProvider>
         </div>
@@ -1646,7 +1671,7 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
               {/* 「Create more」 (objectstack-ai/objectstack#35980): at the
                   footer's start, away from the buttons. */}
               {createMoreOffered && showSubmit && (
-                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:mr-auto sm:min-h-0">
+                <label className="flex min-h-[44px] items-center gap-2 text-sm text-muted-foreground sm:me-auto sm:min-h-0">
                   <Switch
                     checked={createMore}
                     onCheckedChange={setCreateMore}
@@ -1689,14 +1714,14 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
                   aria-keyshortcuts="Meta+Enter Control+Enter"
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-0"
                 >
-                  {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                   {uploadGate.uploading ? uploadGate.busyLabel : submitLabel}
                   {/* The save shortcut's keycaps (objectstack-ai/objectstack#35980);
                       the phone sheet has no keyboard to show them for. */}
                   <kbd
                     aria-hidden="true"
                     data-testid="modal-form-submit-shortcut"
-                    className="ml-2 hidden rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
+                    className="ms-2 hidden [unicode-bidi:isolate] rounded border border-current/25 px-1 font-sans text-xs leading-4 opacity-75 sm:inline"
                   >
                     {submitShortcutLabel()}
                   </kbd>

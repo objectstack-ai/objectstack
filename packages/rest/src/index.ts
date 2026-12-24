@@ -167,6 +167,7 @@ export {
     createMetaLayeredAnswer,
     createMetaListReadGate,
     createMetaListAnswer,
+    createPackageAnswer,
     gateHolderNamingRefusal,
     isPublicAudienceRead,
     META_TYPE_READ_CAPABILITIES,
@@ -198,6 +199,10 @@ export {
     wantsMetaItemLayers,
     metaCallerPackageQuery,
 } from './meta-item-read-gate.js';
+// …and the write-side twin of a package answer: what a served package keeps
+// when it is saved over the same version.
+export { manifestKeepingWithheld } from './package-answer.js';
+export type { PackageAnswerForm } from './package-answer.js';
 // [#39708] …and the per-type ruling of the list's `?object=` filter: the types
 // whose items bind one object and the key that binds it, [#40386] the types
 // whose items state their objects in keys of their own and how each is read,
@@ -261,6 +266,10 @@ export type {
 // `rest-server.ts`, beside the doors that read it (its docblock is the
 // authority); this entry already loads that module.
 export { metaItemPackageBinding } from './rest-server.js';
+
+// [#43670] The one resolution both anonymous form doors serve a slug through,
+// so an install names the forms an app opens by asking it, never a second rule.
+export { publicFormsOf } from './form-routes.js';
 
 // [#27745] The two capabilities the federation routes gate on, exported so the
 // MCP federation tools (`list_remote_tables` / `import_object`) refuse a caller

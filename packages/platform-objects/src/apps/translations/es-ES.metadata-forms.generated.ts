@@ -1541,7 +1541,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       searchableFields: {
         label: "Campos buscables",
@@ -1870,7 +1874,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Niveles",
@@ -2955,7 +2963,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Dirección"
+        label: "Dirección",
+        options: {
+          asc: "Ascendente",
+          desc: "Descendente"
+        }
+      },
+      hideZeroRows: {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas cuyos números son todos 0. Los totales no cambian."
       },
       drilldown: {
         label: "Desglose",
@@ -2995,6 +3011,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar filas en cero",
+        helpText: "Omite las filas de este bloque cuyos números son todos 0. Los totales no cambian."
       },
       runtimeFilter: {
         label: "Filtro en tiempo de ejecución",

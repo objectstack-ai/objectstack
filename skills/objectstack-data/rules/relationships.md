@@ -130,14 +130,14 @@ field keeps the deleted user's id. `restrict`, and `set_null` on a `required`
 field (a `multiple` one only when the removal would empty it), refuse the delete
 with `409 DELETE_RESTRICTED`.
 
-**Change Owner:** `transferBehavior: 'cascade'` (default `'none'`) on a child's `lookup` /
-`master_detail` has the parent's Change Owner dialog offer to move the child rows its
-previous owner owns too; declare it where children follow the parent's owner. Parse
-refuses the key on other types, and `cascade` on a `sys_*` reference, `multiple: true`,
-or a child not offering Change Owner itself (a `controlled_by_parent` detail).
-`os validate` and lint also refuse a `cascade` the dialog never offers: on such a child
-through `objectExtensions[].fields`, to a parent in the stack that does not offer Change
-Owner, or on a child whose `enable` does not serve `update`.
+**Change Owner:** when children follow the parent's owner, `transferBehavior: 'cascade'`
+(default `'none'`) on a child's `lookup` / `master_detail` has the parent's dialog offer
+to move child rows its previous owner owns. Parse refuses the key on other types, and
+`cascade` on a `sys_*` reference, `multiple: true` or a child without Change Owner (a
+`controlled_by_parent` detail). `os validate`, `os build`, `os lint` and a Studio or MCP
+save (within its package and dependencies) refuse one never offered (rule ids:
+`os explain`): on such a child via `objectExtensions[].fields`, on one whose `enable`
+does not serve `update`, or to a parent without Change Owner.
 
 ## Roll-up Summaries
 
@@ -210,7 +210,6 @@ which clients are meant to see, acknowledged — a note:
 
 ## Inline Editing (Master-Detail Entry)
 
-Where a child's table sits is the parent's layout, never a key on the child's field.
 The parent's standard create/edit form enters a `master_detail` child's rows where **a
 field group of the parent names that child** (`relatedList`): the group draws
 the child's table at its place in the record's details and in the
@@ -267,23 +266,24 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
-  renders read-only and recomputes live in the grid, then persists. Keep it
+  renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula` field) so the parent `summary` can roll it up; the
   engine computes it from the row the write stores, so a client-sent value
   never stands. It reads only that row: a related record's value
   (`record.product.unit_price`) keeps what it held at this row's last write
   (warning `stored-expression-cross-record-input`), so it stays a `formula`
-  (read time, not totallable) or a snapshot a flow on the related object
+  or a snapshot a flow on the related object
   writes; repair a field left stored with `os migrate stored-expressions
   --object OBJECT --field FIELD --changed --apply`. The clock (`now()`,
   `today()`, `daysFromNow()`, `daysAgo()`), the acting user, `can()` and
   `hasCapability()` are fixed at the write (warning
   `stored-expression-volatile-input`): a `formula` keeps them current (the
   clock: a scheduled flow too).
-- **Catalog auto-fill** — a `lookup` line field + sibling columns whose names
-  match fields on the referenced record →
-  picking a record fills those cells (a `currency` amount only in the same
-  currency: field-types.md → `lookupAutofill`).
+- **Catalog auto-fill** — a pick in a line's `lookup` copies the record's
+  same-named fields into sibling cells that are empty, on a new line's
+  untouched default or an earlier pick's fill. Typed values stay, as do a
+  saved line's. Clearing the lookup empties no cell; the next pick still replaces
+  fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
 - **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
   auto-detected, hidden from the grid, and stamped on drag-reorder.
 

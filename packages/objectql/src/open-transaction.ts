@@ -55,7 +55,7 @@ export function openTransactionKind(engine: unknown, threaded?: unknown): OpenTr
 }
 
 /** A unit entry as the engine's ambient store and its unit ledger hold it. */
-interface UnitEntry { transaction?: unknown; scope?: unknown }
+interface UnitEntry { transaction?: unknown; scope?: unknown; savepoint?: boolean }
 
 interface TransactionJoinableEngine {
   txStore?: { getStore(): UnitEntry | undefined; run?<R>(entry: UnitEntry, body: () => R): R };
@@ -83,6 +83,8 @@ interface TransactionJoinableEngine {
  *  - Not the work queued for the commit (`runAfterOpenUnitsCommit`, an `async`
  *    after-hook). The queue is the outer transaction's, so work queued in
  *    `write` before it threw still runs when that transaction commits.
+ *    `openUnitOfWrite` answers nothing in here, so rows about a write are
+ *    written at once and undone with it (#44245).
  *
  * `write` must not name a transaction handle of its own: knex starts a second
  * savepoint of one handle only when the first has ended.
@@ -97,7 +99,7 @@ export async function runInSavepoint<T>(engine: unknown, write: () => Promise<T>
   const handle = unit?.transaction as { transaction?: (body: (nested: object) => Promise<T>) => Promise<T> } | undefined;
   if (typeof handle?.transaction !== 'function' || typeof store?.run !== 'function') return write();
   return handle.transaction((nested) => {
-    const entry: UnitEntry = { ...unit, transaction: nested };
+    const entry: UnitEntry = { ...unit, transaction: nested, savepoint: true };
     e?.openedUnits?.set(nested, entry);
     // Emptied when the write settles, as the engine empties a unit's own entry,
     // so work it started and did not await keeps no hold on the savepoint.

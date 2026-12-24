@@ -15,7 +15,9 @@
  * named view / record deep-link / filters slice on `/data`, ADR-0055);
  * the mode is derived from field presence — never persisted — and every
  * edit clears the other modes' fields plus all legacy keys, so touching
- * a legacy item migrates it to spec shape. A live href preview renders
+ * a legacy item migrates it to spec shape. A mode whose field is still
+ * empty is not in the draft, so the inspector holds it (`heldMode`) until
+ * the field has a value. A live href preview renders
  * the REAL runtime landing via resolveHref, making "declared =
  * enforced" visible while editing.
  *
@@ -42,6 +44,13 @@
  * Each edit is judged by the spec's own `keywords` declaration before it is
  * written: a list the schema refuses is not written, and the schema's message
  * says why. An empty list removes the key, never writes `[]`.
+ *
+ * Groups (objectstack#43573). A type switched to Group writes the `children`
+ * list the spec's group member requires: the items the entry holds, else an
+ * empty list. Leaving Group never drops the items it holds: they move out, to
+ * just after the entry. Once the app has a group, every entry is offered the
+ * Group field, which moves it to the end of the group picked, or out to the
+ * top level (`relocated`).
  */
 
 import * as React from 'react';
@@ -53,6 +62,7 @@ import type { MetadataInspectorProps } from '../inspector-registry.js';
 import { t } from '../i18n.js';
 import { useMetadataClient } from '../useMetadata.js';
 import { useNavTargetLabel } from '../../../hooks/useNavTargetLabel.js';
+import { inMenuOrder } from '../previews/AppNavCanvas.js';
 import {
   clearedLabel,
   inheritedNavEntryText,
@@ -180,6 +190,50 @@ function writeSiblings(draft: Record<string, unknown>, hops: Hop[], nextSiblings
   return { [rootKey]: root };
 }
 
+type NavPlace = { path: string; node: NavItem };
+
+/** Every group under `path`, in the menu's order, less the entry at `skip` and what it holds. */
+function navGroupsAt(items: NavItem[], path: string, skip: string): NavPlace[] {
+  return inMenuOrder(items as Array<NavItem & { order?: number }>).flatMap(([node, i]): NavPlace[] => {
+    const at = `${path}[${i}]`;
+    if (at === skip) return [];
+    const inside = Array.isArray(node.children) ? navGroupsAt(node.children, `${at}.children`, skip) : [];
+    return node.type === 'group' ? [{ path: at, node }, ...inside] : inside;
+  });
+}
+
+const shownWeight = (item: NavItem): number => (item.order as number | undefined) ?? 0;
+
+/**
+ * `root` with the entry at `index` of `parent` taken out and `entry` put at the
+ * end of what `group` holds (of `root` for `null`), and the new path of `entry`
+ * from the root. Its `order` is written only when it would list the entry
+ * before another of its new level.
+ */
+function relocated(
+  root: NavItem[],
+  rootKey: string,
+  { parent, index }: { parent: NavItem[]; index: number },
+  group: NavItem | null,
+  entry: NavItem,
+): { root: NavItem[]; path: string } {
+  let path = '';
+  const placedLast = (list: NavItem[], at: string): NavItem[] => {
+    path = `${at}[${list.length}]`;
+    const last = Math.max(...list.map(shownWeight));
+    return [...list, shownWeight(entry) < last ? { ...entry, order: last } : entry];
+  };
+  const walk = (list: NavItem[], at: string, holder: NavItem | null): NavItem[] => {
+    const kept = list.filter((_, i) => list !== parent || i !== index);
+    const next = kept.map((item, i) => {
+      const kids = Array.isArray(item.children) ? item.children : item === group ? [] : null;
+      return kids ? { ...item, children: walk(kids, `${at}[${i}].children`, item) } : item;
+    });
+    return holder === group ? placedLast(next, at) : next;
+  };
+  return { root: walk(root, rootKey, null), path };
+}
+
 type MetadataOptionRow = { name?: string; label?: string; type?: string };
 
 /** Fetch a metadata type's items as combobox options (name → label (name)). */
@@ -238,15 +292,45 @@ export function navKeywordsRefusal(keywords: readonly string[]): string | null {
 const PREVIEW_CTX = {
   currentUserId: '{current_user_id}',
   currentOrgId: '{current_org_id}',
+  entryData: () => '{data}',
 };
+
+/** The variables `PREVIEW_CTX` keeps, as `resolveHref` percent-encodes them. */
+const ENCODED_PREVIEW_VAR = /%7B(current_user_id|current_org_id|data)%7D/g;
+
+/**
+ * The address with its template variables as the author wrote them. A `url`
+ * entry's address is the author's own text, never encoded by `resolveHref`, so
+ * whatever is percent-encoded there stays.
+ */
+function previewAddress(item: NavigationItem, basePath: string): string {
+  const { href } = resolveHref(item, basePath, PREVIEW_CTX);
+  return item.type === 'url' ? href : href.replace(ENCODED_PREVIEW_VAR, '{$1}');
+}
 
 export function AppNavInspector({ selection, draft, name, onPatch, onClearSelection, onSelectionChange, locale, readOnly }: MetadataInspectorProps) {
   const hops = parsePath(selection.id);
   const { node, parent, index } = hops ? readAt(draft, hops) : { node: null, parent: [] as NavItem[], index: -1 };
 
   const navType = node ? inferNavItemType(node) : null;
-  const objectMode: ObjectTargetMode = node ? deriveObjectTargetMode(node) : 'default';
+  const writtenMode: ObjectTargetMode = node ? deriveObjectTargetMode(node) : 'default';
   const objectName = String(node?.objectName ?? node?.object ?? '');
+
+  // objectstack#43575 — the landing the author chose whose field is still
+  // empty. It holds for this entry on this object only, and only while the
+  // draft names no landing of its own; anything else ends it.
+  const [heldMode, setHeldMode] = React.useState<
+    { mode: ObjectTargetMode; path: string; id: unknown; objectName: string } | null
+  >(null);
+  const holding =
+    heldMode !== null &&
+    navType === 'object' &&
+    writtenMode === 'default' &&
+    heldMode.path === selection.id &&
+    heldMode.id === node?.id &&
+    heldMode.objectName === objectName;
+  if (heldMode && !holding) setHeldMode(null);
+  const objectMode = holding ? heldMode.mode : writtenMode;
 
   // Hooks run unconditionally (before the not-found early return) to keep
   // the Rules of Hooks satisfied; `undefined` type disables the fetch.
@@ -299,7 +383,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
    * schema refuses a present key whatever its value, while the save's JSON
    * drops it — so a kept key is a banner on a body that saves clean.
    */
-  const patch = (updates: Record<string, unknown>, omit: ReadonlyArray<string> = []) => {
+  const written = (updates: Record<string, unknown>, omit: ReadonlyArray<string> = []): NavItem => {
     const nextType = (updates.type ?? node.type ?? navType ?? undefined) as string | undefined;
     const next: Record<string, unknown> = {
       ...node,
@@ -309,8 +393,10 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
     };
     for (const key of omit) delete next[key];
     for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
-    onPatch(writeAt(draft, hops, next as NavItem));
+    return next as NavItem;
   };
+  const patch = (updates: Record<string, unknown>, omit: ReadonlyArray<string> = []) =>
+    onPatch(writeAt(draft, hops, written(updates, omit)));
 
   /**
    * The Label field's edit. Typing writes an author label (`renamedLabel`: a
@@ -347,10 +433,48 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   const switchType = (nextType: NavItemType) => {
     const targetKey = NAV_TYPE_TARGETS[nextType].targetKey;
     const keep = nextType === 'object' ? OBJECT_MODE_FIELDS.default : targetKey ? [targetKey] : [];
-    patch({ type: nextType, ...clearedTargetPatch(keep) });
+    const updates = { type: nextType, ...clearedTargetPatch(keep) };
+    const held = Array.isArray(node.children) ? node.children : [];
+    if (nextType === 'group') {
+      patch({ ...updates, children: held });
+      return;
+    }
+    // objectstack#43573 — the items of an entry that holds any move out to just
+    // after it, in the order they were listed: on the entry's own weight, the
+    // array order places them.
+    const entry = written(updates, ['children']);
+    const out = inMenuOrder(held as Array<NavItem & { order?: number }>).map(([child]) => {
+      const { order: _order, ...rest } = child;
+      return (entry.order === undefined ? rest : { ...rest, order: entry.order }) as NavItem;
+    });
+    onPatch(writeSiblings(draft, hops, [...parent.slice(0, index), entry, ...out, ...parent.slice(index + 1)]));
   };
 
+  // objectstack#43573 — where the entry can sit: the top level, and each group
+  // but itself and those inside it. The entry that holds it now is always one.
+  const rootKey = hops[0].key;
+  const root = (draft as Record<string, unknown>)[rootKey] as NavItem[];
+  const selfPath = hops.map((h) => `${h.key}[${h.index}]`).join('.');
+  const holderPath = hops.slice(0, -1).map((h) => `${h.key}[${h.index}]`).join('.');
+  const places = navGroupsAt(root, rootKey, selfPath);
+  if (holderPath && !places.some((p) => p.path === holderPath)) {
+    const holder = readAt(draft, hops.slice(0, -1)).node;
+    if (holder) places.unshift({ path: holderPath, node: holder });
+  }
+  const moveToGroup = (to: string) => {
+    if (to === (holderPath || rootKey)) return;
+    const group = places.find((p) => p.path === to)?.node ?? null;
+    const next = relocated(root, rootKey, { parent, index }, group, written({}));
+    onPatch({ [rootKey]: next.root });
+    onSelectionChange?.({ kind: 'nav', id: next.path, label: labelOf });
+  };
+
+  const holdMode = (mode: ObjectTargetMode) =>
+    setHeldMode({ mode, path: selection.id, id: ensureNavId(node, parent), objectName });
+
   const switchObjectMode = (mode: ObjectTargetMode) => {
+    if (mode === 'view' || mode === 'record') holdMode(mode);
+    else setHeldMode(null);
     const cleared = clearedTargetPatch(OBJECT_MODE_FIELDS[mode]);
     if (mode === 'filters') patch({ ...cleared, objectName, filters: (node.filters as Record<string, string>) ?? {} });
     else patch({ ...cleared, objectName });
@@ -367,6 +491,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
     const prefix = hops.slice(0, -1).map((h) => `${h.key}[${h.index}]`).join('.');
     const leafKey = hops[hops.length - 1].key;
     const newId = prefix ? `${prefix}.${leafKey}[${to}]` : `${leafKey}[${to}]`;
+    if (holding) setHeldMode({ ...heldMode, path: newId });
     onSelectionChange?.({ kind: 'nav', id: newId, label: labelOf });
   };
 
@@ -374,7 +499,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   // (resolveHref is the single source of truth), template vars kept
   // visible. `#` reads as "no target yet".
   const previewHref = navType && navType !== 'group'
-    ? resolveHref({ ...(node as Record<string, unknown>), type: navType } as unknown as NavigationItem, `/apps/${name || 'app'}`, PREVIEW_CTX).href
+    ? previewAddress({ ...(node as Record<string, unknown>), type: navType } as unknown as NavigationItem, `/apps/${name || 'app'}`)
     : null;
 
   const target = NAV_TYPE_TARGETS[navType ?? 'group'];
@@ -455,6 +580,21 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
         onCommit={(v) => switchType(v as NavItemType)}
         disabled={readOnly}
       />
+      {navType === 'group' && (
+        <p className="text-2xs text-muted-foreground">{t('engine.inspector.appNav.groupHint', locale)}</p>
+      )}
+      {places.length > 0 && (
+        <InspectorSelectField
+          label={t('engine.inspector.appNav.type.group', locale)}
+          value={holderPath || rootKey}
+          options={[
+            { value: rootKey, label: t('engine.position.grants.none', locale) },
+            ...places.map((p) => ({ value: p.path, label: navEntryLabelText(p.node, locale, targetLabel).trim() || p.path })),
+          ]}
+          onCommit={moveToGroup}
+          disabled={readOnly}
+        />
+      )}
 
       {navType === 'object' && (
         <>
@@ -490,7 +630,12 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
               <InspectorTextField
                 label={t('engine.inspector.appNav.recordId', locale)}
                 value={String(node.recordId ?? '')}
-                onCommit={(v) => patch({ recordId: v })}
+                onCommit={(v) => {
+                  if (v) return patch({ recordId: v });
+                  // Emptied to be typed again: the field stays.
+                  holdMode('record');
+                  patch({}, ['recordId']);
+                }}
                 disabled={readOnly}
                 mono
               />
@@ -503,7 +648,8 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
                   { value: 'edit', label: t('engine.inspector.appNav.recordModeEdit', locale) },
                 ]}
                 onCommit={(v) => patch({ recordMode: v })}
-                disabled={readOnly}
+                // The key means nothing until the entry names a record.
+                disabled={readOnly || !node.recordId}
               />
             </>
           )}

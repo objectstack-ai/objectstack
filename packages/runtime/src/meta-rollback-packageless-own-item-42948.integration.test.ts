@@ -63,7 +63,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, isPackageScopedType } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import {
@@ -254,8 +254,15 @@ function expectRefusedNamingBoth(answer: Answer) {
   expect(answer.message).toContain(HR);
 }
 
-/** The types these doors address by package and the metadata service keeps by name alone. */
-const NAME_KEPT = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !PACKAGE_SLOTTED_METADATA_TYPES.includes(type));
+/**
+ * The types these doors address by package and the metadata service keeps by
+ * name alone, of those the read judges by holder. [#43568, #43742] It never
+ * judges a `doc`, `view`, `form`, `datasource`, `seed`, `translation`,
+ * `position` or `external_catalog` by holder, so their cases are
+ * `meta-rollback-doc-per-package-43568.integration.test.ts` and
+ * `meta-rollback-seven-types-per-package-43742.integration.test.ts`.
+ */
+const NAME_KEPT = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !PACKAGE_SLOTTED_METADATA_TYPES.includes(type) && isPackageScopedType(type));
 /** The types whose items the read naming no package judges by holder. */
 const TYPES = [
   'action', 'agent', 'ai_context', 'connector', 'dataset', 'email_template', 'flow',

@@ -133,6 +133,26 @@ type Rec = Record<string, unknown>;
 const zhCN = { locale: 'zh-CN' } as never;
 const enUS = { locale: 'en-US' } as never;
 
+describe('[#43800] label() follows what the object\'s package declared', () => {
+  const nameRead = async (locale: string, declared: Record<string, string>) => {
+    const { engine } = await makeEngine(makeI18n({
+      getFallbackLocale: () => 'zh-CN',
+      getPackageSourceLocale: (id: string) => declared[id],
+    }));
+    const row = await engine.insert('ol_version', { version_no: 1, kind: 'clean' }, { context: { locale } } as never);
+    return (row as Record<string, unknown>).display_name;
+  };
+
+  it('no source language declared: a reader of a third language reads the authored option', async () => {
+    expect(await nameRead('ja', {})).toBe('v1 · Clean');
+    expect(await nameRead('zh-CN', {})).toBe('v1 · 清稿');
+  });
+
+  it('CONTROL: declared, the same reader walks to the deployment\'s fallback', async () => {
+    expect(await nameRead('ja', { test: 'en' })).toBe('v1 · 清稿');
+  });
+});
+
 describe('#26608 — label() reads the option label in the reader\'s locale', () => {
   let rig: Rig;
   beforeEach(async () => { rig = await makeEngine(); });

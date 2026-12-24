@@ -128,23 +128,37 @@ export function declaresQuantityUnit(field: UnitBearingField | null | undefined)
 }
 
 /**
- * The organization a row belongs to, normalised so that "no stamp" is one
- * value: under the `single` tenancy posture rows carry no organization, and a
- * record and a setting that both carry none belong together.
+ * The organization a row belongs to: its id, `null` for "no stamp", or
+ * `undefined` when the row does not say.
+ *
+ * - Under the `single` tenancy posture rows carry no organization, and a
+ *   record and a setting that both carry none belong together: one `null`.
+ * - `organization_id` is a lookup, so a read that expands it holds the
+ *   organization's record there: that record's `id` answers.
+ * - A row without the key, or an expanded record with no `id`, does not say
+ *   which organization it belongs to; it is not a row that has none.
  */
-const organizationOf = (row: { organization_id?: unknown } | null | undefined): string | null =>
-  typeof row?.organization_id === 'string' && row.organization_id !== '' ? row.organization_id : null;
+const organizationOf = (row: { organization_id?: unknown } | null | undefined): string | null | undefined => {
+  if (!row || !Object.prototype.hasOwnProperty.call(row, 'organization_id')) return undefined;
+  const stamp = row.organization_id;
+  if (stamp !== null && typeof stamp === 'object') {
+    const { id } = stamp as { id?: unknown };
+    return typeof id === 'string' && id !== '' ? id : undefined;
+  }
+  return typeof stamp === 'string' && stamp !== '' ? stamp : null;
+};
 
 /**
  * The row of `code` that belongs to the record's organization, never merely
  * the first row returned (note 7180167601 on objectstack#35490): under the
  * `group` posture a member reads one row per organization they belong to.
  *
- * `record` decides. When it carries `organization_id` (a stamp, or an explicit
- * `null` under `single`), only the row of that organization answers. When it
- * does not carry the key at all, the organization is unknown, and only a code
- * with exactly one readable row answers: guessing between two organizations'
- * rows would show one organization's setting on another's record.
+ * `record` decides. When it carries `organization_id` (a stamp, the expanded
+ * organization record, or an explicit `null` under `single`), only the row of
+ * that organization answers. When it does not say, the organization is
+ * unknown, and only a code with exactly one readable row answers: guessing
+ * between two organizations' rows would show one organization's setting on
+ * another's record.
  */
 export function pickRowForOrganization<R extends { code?: unknown; organization_id?: unknown }>(
   rows: readonly R[] | undefined,
@@ -154,10 +168,8 @@ export function pickRowForOrganization<R extends { code?: unknown; organization_
   if (!rows) return undefined;
   const candidates = rows.filter((row) => row?.code === code);
   if (candidates.length === 0) return undefined;
-  if (record && Object.prototype.hasOwnProperty.call(record, 'organization_id')) {
-    const organization = organizationOf(record as { organization_id?: unknown });
-    return candidates.find((row) => organizationOf(row) === organization);
-  }
+  const organization = organizationOf(record);
+  if (organization !== undefined) return candidates.find((row) => (organizationOf(row) ?? null) === organization);
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
@@ -207,10 +219,11 @@ export function resolveQuantityUnit(
 }
 
 /**
- * What the shown quantity columns need on their rows (ADR-0158), for a host
- * that builds a projection: each `record`-mode quantity's `unitField`, and
- * `organization_id` once when any shown column draws a unit, since the
- * organization picks a unit's setting row ({@link pickRowForOrganization}).
+ * What the shown quantity and unit code columns need on their rows (ADR-0158),
+ * for a host that builds a projection: each `record`-mode quantity's
+ * `unitField`, and `organization_id` once when any shown column draws a unit
+ * (a pointed-at unit code field too, {@link withObjectUnitCode}), since the
+ * organization picks a unit's row ({@link pickRowForOrganization}).
  * A column authored `hidden: true` pulls nothing. The host still applies its
  * own gates (a declared field, one the principal may read) to the output.
  */
@@ -223,7 +236,7 @@ export function shownQuantityUnitReads(
   for (const entry of columns) {
     if (entry && typeof entry === 'object' && (entry as { hidden?: unknown }).hidden === true) continue;
     const name = columnIdentity(entry);
-    const def = name ? (fields[name] as UnitBearingField | undefined) : undefined;
+    const def = name ? withObjectUnitCode(fields[name] as UnitBearingField | undefined, name, fields) : undefined;
     if (!declaresQuantityUnit(def)) continue;
     const read = quantityUnitReadField(def);
     if (read) out.add(read);
@@ -277,6 +290,23 @@ export function withUnitCodePointer<F>(field: F, pointer: { unitDimension?: stri
   return { ...field, unitConfig: { unitMode: 'code', ...pointer } };
 }
 
+/**
+ * The field `name` as its object makes it: a unit code field when it declares
+ * `unitMode: 'code'` itself or when a quantity of the same object points at it,
+ * else `field` unchanged. The one question every face outside the form asks
+ * before it draws or edits a field (a grid column and its cell editor, a related
+ * list, a phone card, a record page, the fill-in dialog), so the unit reads by
+ * its name and is chosen in the unit picker in all of them.
+ *
+ * `field` is the face's own copy of the definition, and `objectFields` the
+ * object's `fields`: a map by name, or an array of definitions. A sort, a
+ * filter or an export keeps the definition.
+ */
+export function withObjectUnitCode<F>(field: F, name: string, objectFields: unknown): F {
+  if (objectFields === null || typeof objectFields !== 'object') return field;
+  return withUnitCodePointer(field, quantityUnitCodePointers(Object.values(objectFields)).get(name));
+}
+
 /** One choice the unit picker offers. */
 export interface UnitPickerOption {
   /** The code the field stores. */
@@ -302,14 +332,13 @@ export function unitPickerOptions(
   unitConfig?: unknown,
 ): UnitPickerOption[] {
   const dimension = unitDimensionOf(unitConfig);
-  const scoped = record && Object.prototype.hasOwnProperty.call(record, 'organization_id');
-  const organization = scoped ? organizationOf(record as { organization_id?: unknown }) : undefined;
+  const organization = organizationOf(record);
   const own: UnitPickerOption[] = [];
   const seen = new Set<string>();
   for (const row of catalog.organizationUnits ?? []) {
     const code = row?.code;
     if (typeof code !== 'string' || code === '' || row.retired === true || seen.has(code)) continue;
-    if (scoped && organizationOf(row) !== organization) continue;
+    if (organization !== undefined && (organizationOf(row) ?? null) !== organization) continue;
     if (dimension && row.dimension !== dimension) continue;
     seen.add(code);
     own.push({ code, label: typeof row.label === 'string' && row.label !== '' ? row.label : code, standard: false });

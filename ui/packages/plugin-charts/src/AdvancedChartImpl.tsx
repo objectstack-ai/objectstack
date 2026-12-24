@@ -53,7 +53,7 @@ import {
 } from './ChartContainerImpl';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
 import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
-import { buildCategoryRank, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
+import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
 import { createSafeTranslation, useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 
 // Default color fallback for chart series
@@ -75,6 +75,32 @@ const THEME_CHART_PALETTE: string[] = [
   'hsl(var(--chart-9))',
   'hsl(var(--chart-10))',
 ];
+
+/**
+ * recharts sorts a legend by its text unless told not to, so a priority donut
+ * drew Low, Medium, High, Urgent and listed High, Low, Medium, Urgent
+ * (objectstack#42846). `null` keeps the order the slices and series are drawn
+ * in, which is the declared option order wherever the field declares one.
+ */
+const LEGEND_IN_DRAWN_ORDER = null;
+
+/**
+ * The legend of a chart whose entries are its categories. The legend keys an
+ * entry by its name, and two slices can share one (two customers of one name):
+ * redrawn in another order, an entry with a repeated key is kept as a ghost or
+ * lost. Each repeat gets a key of its own through zero-width spaces, which draw
+ * nothing and are not read out.
+ */
+function PieLegendContent({ payload, ...props }: React.ComponentProps<typeof ChartLegendContent>) {
+  const repeats = new Map<string, number>();
+  const entries = payload?.map((item: { value?: unknown }) => {
+    const name = String(item.value ?? '');
+    const repeat = repeats.get(name) ?? 0;
+    repeats.set(name, repeat + 1);
+    return repeat === 0 ? item : { ...item, value: name + '\u200b'.repeat(repeat) };
+  });
+  return <ChartLegendContent {...props} payload={entries} />;
+}
 
 // Simple color map for Tailwind names (Mock - ideal would be computed styles)
 const TW_COLORS: Record<string, string> = {
@@ -478,6 +504,15 @@ const RECHARTS_TICK_SIZE = 6;
  */
 const AXIS_TICK_STYLE = { fill: 'hsl(var(--muted-foreground))' };
 
+/**
+ * Line and gap colours for the marks whose Recharts default is a literal.
+ * Undeclared, a grid is stroked `#ccc` and a pie or funnel segment `#fff`,
+ * which are the brightest things on a dark theme's card. A segment's stroke
+ * reads as the gap between segments, so it is the surface the chart sits on.
+ */
+const GRID_STROKE = 'hsl(var(--border))';
+const SEGMENT_GAP_STROKE = 'hsl(var(--card))';
+
 /** The axis tick text's font size: `ChartContainer`'s `text-xs`. */
 const AXIS_TICK_FONT_PX = 12;
 
@@ -570,6 +605,56 @@ function TitledCategoryTick(props: any) {
   const full = String(fullLabel(payload?.value) ?? '');
   const text = <Text {...rest} fill={AXIS_TICK_STYLE.fill}>{shown}</Text>;
   return shown === full ? text : <g><title>{full}</title>{text}</g>;
+}
+
+interface CategoryKeys {
+  /** Whether two rows share a label. */
+  repeats: boolean;
+  /** The axis value of a row: its label, or a key of its own where another row has the same label. */
+  keyOf: (row: any) => unknown;
+  /** The row an axis value stands for. */
+  rowOf: (axisValue: unknown) => Record<string, any> | undefined;
+}
+
+/**
+ * Gives every row a category-axis value of its own, and finds the row back by it.
+ *
+ * recharts (3.10.1 to 3.11.3) reads the active row back from the axis by its
+ * label, and that fails for a repeated one in three ways:
+ *  - the tooltip shows the FIRST row of that label (`combineTooltipPayload`);
+ *  - with exactly two rows there is no active row at all, so no tooltip and no
+ *    clicked category: it lays the axis out by position, and takes that
+ *    `[0, 1]` for a numeric range a name is not in (`combineActiveTooltipIndex`);
+ *  - a radar draws one spoke for all of them.
+ * A key per row avoids all three. Keys never show: every reader of an axis
+ * value goes through `rowOf` first.
+ *
+ * `rowOf` also answers for a label no other row has, because the active INDEX
+ * counts from the start of a brushed range and not of `data`.
+ */
+function categoryKeys(data: ReadonlyArray<Record<string, any>>, xAxisKey: string): CategoryKeys {
+  const seen = new Set<unknown>();
+  const repeated = new Set<unknown>();
+  for (const row of data) {
+    const label = row?.[xAxisKey];
+    if (label == null) continue;
+    if (seen.has(label)) repeated.add(label);
+    seen.add(label);
+  }
+  const keys = new Map<unknown, unknown>();
+  const rows = new Map<unknown, Record<string, any>>();
+  data.forEach((row, index) => {
+    const label = row?.[xAxisKey];
+    if (label == null) return;
+    const key = repeated.has(label) ? `${String(label)}\u0000${index}` : label;
+    keys.set(row, key);
+    rows.set(key, row);
+  });
+  return {
+    repeats: repeated.size > 0,
+    keyOf: (row) => keys.get(row) ?? row?.[xAxisKey],
+    rowOf: (axisValue) => rows.get(axisValue),
+  };
 }
 
 /** The line advance of a wrapped category label, in em. */
@@ -2172,6 +2257,16 @@ function AdvancedChartImplInner({
   const chartType = effectiveChartFamily(baseChartType, series);
   const comboSeriesBase = comboBaseFamily(baseChartType);
   const data = Array.isArray(rawData) ? rawData : [];
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `data` is `rawData`, or a fresh empty array
+  const categories = React.useMemo(() => categoryKeys(data, xAxisKey), [rawData, xAxisKey]);
+  const categoryAxisKey = categories.repeats ? categories.keyOf : xAxisKey;
+  const categoryLabelOf = React.useCallback(
+    (axisValue: any) => {
+      const row = categories.rowOf(axisValue);
+      return row ? row[xAxisKey] : axisValue;
+    },
+    [categories, xAxisKey],
+  );
   // The ONE locale every number and date this chart draws is formatted in —
   // axis ticks, the single-value face and spec `format` strings alike. Each of
   // them used to pass `Intl` nothing or an explicit `undefined`, i.e. the
@@ -2303,7 +2398,8 @@ function AdvancedChartImplInner({
     // selects a row.
     const rawIdx = payload.activeTooltipIndex ?? payload.activeIndex;
     const idx = rawIdx == null ? Number.NaN : Number(rawIdx);
-    const row = Number.isInteger(idx) && idx >= 0 ? data[idx] : undefined;
+    const row = categories.rowOf(payload.activeLabel)
+      ?? (Number.isInteger(idx) && idx >= 0 ? data[idx] : undefined);
     // The mark handler runs first and only for THIS gesture; anything left over
     // from a click that never reached here belongs to a different DOM event and
     // can never be adopted by this one.
@@ -2318,8 +2414,9 @@ function AdvancedChartImplInner({
       ? mark!.dataKey
       : resolveClickedSeriesKey(payload.activeDataKey, series);
     const cell = clickedKey != null && row ? (row as Record<string, any>)[clickedKey] : undefined;
+    const label = categoryLabelOf(payload.activeLabel);
     onChartClick({
-      category: payload.activeLabel != null ? String(payload.activeLabel) : undefined,
+      category: label != null ? String(label) : undefined,
       categoryId: chartRowBucketId(row),
       series: clickedKey,
       // The KEY stays the lookup's answer; the LABEL rides alongside it so the
@@ -2327,7 +2424,7 @@ function AdvancedChartImplInner({
       seriesLabel: seriesLabelForKey(clickedKey, series),
       value: typeof cell === 'number' ? cell : undefined,
     });
-  }, [onChartClick, data, series]);
+  }, [onChartClick, data, series, categories, categoryLabelOf]);
 
   const handleCartesianClick = React.useCallback((payload: any, event?: any) => {
     emitCartesianClick(payload, event, false);
@@ -2776,6 +2873,7 @@ function AdvancedChartImplInner({
   const gridProps = {
     vertical: xAxisSpec?.showGridLines === true,
     horizontal: showYGrid,
+    stroke: GRID_STROKE,
   };
 
   // Spec `xAxis.position` — which side the category axis sits on, or the side
@@ -2898,7 +2996,7 @@ function AdvancedChartImplInner({
   // 180-point daily series at 800px still thinned to 11 ticks with zero
   // overlap, unchanged in kind from before this change.
   const xAxisCommonProps = React.useMemo(() => ({
-    tick: (tickProps: any) => <TitledCategoryTick {...tickProps} fullLabel={xTickFormatter} />,
+    tick: (tickProps: any) => <TitledCategoryTick {...tickProps} fullLabel={(value: any) => xTickFormatter(categoryLabelOf(value))} />,
     tickLine: false as const,
     tickMargin: X_AXIS_TICK_MARGIN,
     axisLine: false as const,
@@ -2908,7 +3006,7 @@ function AdvancedChartImplInner({
     ...(labelEveryBucket
       ? { interval: 0 as const }
       : { interval: 'preserveStartEnd' as const, minTickGap: 0 }),
-    tickFormatter: xAxisTickFormatter,
+    tickFormatter: (value: any) => xAxisTickFormatter(categoryLabelOf(value)),
     // objectui#10587 — the declared side, emitted only when one was declared
     // and is open to this axis (see `placeXAxis`).
     ...(xAxisAcross ? { orientation: xAxisAcross } : {}),
@@ -2922,7 +3020,7 @@ function AdvancedChartImplInner({
       textAnchor: 'end' as const,
       height: rotatedXAxisBand,
     }),
-  }), [labelEveryBucket, rotateXLabels, xAxisTickFormatter, xTickFormatter, xAxisSpec?.title, xAxisAcross, rotatedXAxisBand]);
+  }), [labelEveryBucket, rotateXLabels, xAxisTickFormatter, xTickFormatter, xAxisSpec?.title, xAxisAcross, rotatedXAxisBand, categoryLabelOf]);
 
   // #2942 — the non-series spec families used to fall through the component
   // map's `|| BarChart` into a bar shell whose series marks all returned
@@ -3048,6 +3146,7 @@ function AdvancedChartImplInner({
             dataKey={pieDataKey}
             nameKey={xAxisKey || 'name'}
             innerRadius={innerRadius}
+            stroke={SEGMENT_GAP_STROKE}
             strokeWidth={5}
             paddingAngle={2}
             outerRadius="85%"
@@ -3065,7 +3164,8 @@ function AdvancedChartImplInner({
             <ChartLegend
               verticalAlign="bottom"
               wrapperStyle={{ fontSize: isMobile ? '11px' : '12px', paddingTop: '8px' }}
-              content={<ChartLegendContent nameKey={xAxisKey} className="flex-wrap" />}
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
+              content={<PieLegendContent nameKey={xAxisKey} className="flex-wrap" />}
             />
           ) : null}
         </PieChart>
@@ -3148,6 +3248,7 @@ function AdvancedChartImplInner({
             dataKey={dataKey}
             data={funnelData}
             nameKey={xAxisKey}
+            stroke={SEGMENT_GAP_STROKE}
             {...animProps}
             {...funnelClickProps}
           >
@@ -3194,8 +3295,8 @@ function AdvancedChartImplInner({
           note={
             cells.omitted.length > 0 ? (
               <>
-                {cells.omitted.map((c) => (
-                  <React.Fragment key={c.label}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
+                {cells.omitted.map((c, index) => (
+                  <React.Fragment key={index}>{unsizedRowsNote(c.shown, c.total, c.label)}</React.Fragment>
                 ))}
               </>
             ) : null
@@ -3225,6 +3326,9 @@ function AdvancedChartImplInner({
       name: String(row?.[xAxisKey] ?? ''),
       size: Number(row?.[dataKey]) || 0,
       fill: resolveColor(palette[idx % palette.length]),
+      // Recharts copies a tile's own keys onto the node it hands a click, so
+      // the identity of a category that shares its name rides along (objectui#4508).
+      [CHART_BUCKET_ID_KEY]: chartRowBucketId(row),
     }));
     const treemapChart = (
       <ChartContainer config={config} className={className} {...containerProps}>
@@ -3276,8 +3380,8 @@ function AdvancedChartImplInner({
           note={
             flows.omitted.length > 0 ? (
               <>
-                {flows.omitted.map((c) => (
-                  <SankeyOmittedRowsNote key={c.label} shown={c.shown} total={c.total} dataKey={c.label} />
+                {flows.omitted.map((c, index) => (
+                  <SankeyOmittedRowsNote key={index} shown={c.shown} total={c.total} dataKey={c.label} />
                 ))}
               </>
             ) : null
@@ -3312,6 +3416,8 @@ function AdvancedChartImplInner({
       ...rows.map((r, idx) => ({
         name: String(r?.[xAxisKey] ?? ''),
         fill: resolveColor(palette[idx % palette.length]),
+        // As on a treemap's tile: what tells apart two categories of one name.
+        [CHART_BUCKET_ID_KEY]: chartRowBucketId(r),
       })),
     ];
     const links = rows.map((r, i) => ({ source: 0, target: i + 1, value: Number(r?.[dataKey]) || 0 }));
@@ -3428,16 +3534,25 @@ function AdvancedChartImplInner({
     );
   }
 
+  // Recharts keeps its marks in the order they were first added, so a chart
+  // that stays mounted while a refresh brings a new series draws that series
+  // last, in its bars and in its legend, whatever the declared order says
+  // (objectstack#42846). Keyed by the ordered series, the chart is rebuilt when
+  // a series joins, leaves or moves, and only then: new values for the same
+  // series keep the mounted chart.
+  const seriesOrderKey = JSON.stringify(series.map((s: any) => String(s.dataKey)));
+
   // Radar chart
   if (chartType === 'radar') {
     return (
       <ChartContainer config={config} className={className} {...containerProps}>
-        <RadarChart data={data}>
-          <PolarGrid />
-          <PolarAngleAxis dataKey={xAxisKey} tick={AXIS_TICK_STYLE} />
+        <RadarChart key={seriesOrderKey} data={data}>
+          <PolarGrid stroke={GRID_STROKE} />
+          <PolarAngleAxis dataKey={categoryAxisKey} tick={AXIS_TICK_STYLE} {...(categories.repeats ? { tickFormatter: categoryLabelOf } : {})} />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} />
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />
@@ -3662,9 +3777,9 @@ function AdvancedChartImplInner({
             happens at chart level because that is the only place the CATEGORY
             is known — a line/area item handler is handed the curve's props and
             no datum. */}
-        <ComposedChart ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
+        <ComposedChart key={seriesOrderKey} ref={setChartSurface} data={data} {...(showDataLabels ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...comboClickProps}>
           <CartesianGrid {...gridProps} {...valueAxisIdFor(valueAxesHaveIds, categoriesRunDown)} />
-          <XAxis dataKey={xAxisKey} {...xAxisCommonProps} />
+          <XAxis dataKey={categoryAxisKey} {...xAxisCommonProps} />
           {/* A combo always draws both value axes (an authored combo binds an
               un-annotated line to the right one). Each carries the entry
               `placeYAxes` drew in its slot, or no spec config when none was —
@@ -3672,9 +3787,10 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
+              itemSorter={LEGEND_IN_DRAWN_ORDER}
               content={<ChartLegendContent />}
               {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
             />
@@ -3786,7 +3902,7 @@ function AdvancedChartImplInner({
     <ChartFrame title={title} subtitle={subtitle}>
     <ChartFootnote note={joinNotes(xPositionNote, yPositionNote)}>
     <ChartContainer config={config} className={className} {...containerProps}>
-      <ChartComponent ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
+      <ChartComponent key={seriesOrderKey} ref={setChartSurface} data={data} layout={isHorizontal ? 'vertical' : 'horizontal'} {...(showDataLabels && !isHorizontal ? { margin: DATA_LABEL_CHART_MARGIN } : {})} {...cartesianClickProps}>
         <defs>
           {gradColors.map((c) => (
             <React.Fragment key={gslug(c)}>
@@ -3838,9 +3954,9 @@ function AdvancedChartImplInner({
                 width is sized from the widest label, between 60 and 140 px. */}
             <YAxis
               type="category"
-              dataKey={xAxisKey}
+              dataKey={categoryAxisKey}
               tick={(tickProps: any) => (
-                <WrappedCategoryTick {...tickProps} maxWidthPx={categoryAxisWidth - CATEGORY_TICK_INSET_PX} formatLabel={categoryTickFormatter} />
+                <WrappedCategoryTick {...tickProps} maxWidthPx={categoryAxisWidth - CATEGORY_TICK_INSET_PX} formatLabel={(value: any) => categoryTickFormatter(categoryLabelOf(value))} />
               )}
               tickLine={false}
               axisLine={false}
@@ -3857,7 +3973,7 @@ function AdvancedChartImplInner({
                 centres them, and the combo branch above draws a value axis on
                 each side of its plot, so neither is padded. */}
             <XAxis
-              dataKey={xAxisKey}
+              dataKey={categoryAxisKey}
               {...xAxisCommonProps}
               {...(chartType === 'line' || chartType === 'area' ? { padding: POINT_X_AXIS_PADDING } : {})}
             />
@@ -3899,9 +4015,10 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
+            itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent swatches={legendSwatches} />}
             {...(isMobile && { verticalAlign: "bottom", wrapperStyle: { fontSize: '11px', paddingTop: '8px' } })}
           />

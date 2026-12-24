@@ -19,6 +19,9 @@
  *   4. **honesty** — a walled posture (`403`) and a runtime without the door
  *      (`404`) are configuration conclusions, never a red failure; a `500` is
  *      a failure, with Try again.
+ *   5. **who changed it** (objectstack#44277) — the stored user id is shown as
+ *      the user's name; while the name is being read, when it cannot be told,
+ *      and when nobody is recorded, the cell says only when.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -27,6 +30,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalizationProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
 
 import { ConnectorCredentialsPage } from './ConnectorCredentialsPage';
@@ -43,6 +47,14 @@ const POSTURE_REFUSAL =
   "Connector credentials are environment-level, and this environment runs the 'group' tenancy posture, " +
   'where several organizations share it, so this door does not store or list them here. A declarative ' +
   "connector's credentialRef still resolves from a server environment variable of the same name.";
+
+/**
+ * The directory both pages name a person with: one `sys_user` read per set of
+ * ids. A failure or an unanswered read is a test's own `find`.
+ */
+const ADA = 'usr_ada_7f3kQ9';
+const GONE = 'usr_gone_2mXw8P';
+const directory = (rows: unknown[] = [{ id: ADA, name: 'Ada Lovelace' }]) => vi.fn(async () => ({ data: rows }));
 
 function entry(over: Partial<ConnectorCredentialRef> & { ref: string }): ConnectorCredentialRef {
   return {
@@ -61,7 +73,7 @@ const STORED = entry({
   status: 'set',
   source: 'object',
   updatedAt: '2026-10-29T08:00:00.000Z',
-  updatedBy: 'ada@acme.test',
+  updatedBy: ADA,
   connectors: [{ name: 'crm_api', packageId: 'com.acme.crm', state: 'ready' }],
 });
 const FROM_ENV = entry({ ref: 'MAPS_KEY', status: 'set', source: 'env', writable: false });
@@ -101,11 +113,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
+function renderPage(find: (...args: never[]) => Promise<unknown> = directory()) {
   return render(
-    <MemoryRouter>
-      <ConnectorCredentialsPage />
-    </MemoryRouter>,
+    <AdapterCtx.Provider value={{ find } as never}>
+      <MemoryRouter>
+        <ConnectorCredentialsPage />
+      </MemoryRouter>
+    </AdapterCtx.Provider>,
   );
 }
 
@@ -121,7 +135,7 @@ describe('the list', () => {
     expect(within(row('BILLING_API_TOKEN')).getByText('Missing')).toBeInTheDocument();
     expect(within(row('BILLING_API_TOKEN')).getByText('billing_api')).toBeInTheDocument();
     expect(within(row('CRM_API_KEY')).getByText('Set')).toBeInTheDocument();
-    expect(within(row('CRM_API_KEY')).getByText(/by ada@acme\.test$/)).toBeInTheDocument();
+    expect(await within(row('CRM_API_KEY')).findByText(/by Ada Lovelace$/)).toBeInTheDocument();
     expect(within(row('MCP_TOKEN')).getByText('Rejected')).toBeInTheDocument();
     expect(screen.getByTestId('credential-reason-MCP_TOKEN')).toHaveTextContent('401 Unauthorized: token expired');
   });
@@ -161,6 +175,61 @@ describe('the list', () => {
   });
 });
 
+describe('who changed a credential (objectstack#44277)', () => {
+  const DATE_ONLY = '10/29/2026, 8:00:00 AM';
+  const line = (ref: string) => within(row(ref)).getByText(/^10\/29\/2026/).textContent;
+
+  it('names the person, and one read asks for every person on the page', async () => {
+    listing = listed([STORED, { ...REJECTED, updatedAt: STORED.updatedAt, updatedBy: GONE }]);
+    const find = directory();
+    const { container } = renderPage(find);
+    await screen.findByTestId('credential-row-CRM_API_KEY');
+    await waitFor(() => expect(line('CRM_API_KEY')).toBe(`${DATE_ONLY} by Ada Lovelace`));
+    expect(container).not.toHaveTextContent(ADA);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledWith('sys_user', expect.objectContaining({ $filter: { id: { $in: [ADA, GONE] } } }));
+  });
+
+  it('a person the directory answers no row for (deleted, or not this reader\'s to see) says only when', async () => {
+    listing = listed([STORED, { ...REJECTED, updatedAt: STORED.updatedAt, updatedBy: GONE }]);
+    const { container } = renderPage();
+    await screen.findByTestId('credential-row-MCP_TOKEN');
+    await waitFor(() => expect(line('MCP_TOKEN')).toBe(DATE_ONLY));
+    await waitFor(() => expect(container).toHaveTextContent('Ada Lovelace'));
+    expect(line('MCP_TOKEN')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(GONE);
+  });
+
+  it('a failed read of the names says only when', async () => {
+    const find = vi.fn(async () => { throw new Error('403'); });
+    const { container } = renderPage(find);
+    await screen.findByTestId('credential-row-CRM_API_KEY');
+    await waitFor(() => expect(find).toHaveBeenCalledTimes(1));
+    await Promise.allSettled(find.mock.results.map((r) => r.value));
+    expect(line('CRM_API_KEY')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(ADA);
+  });
+
+  it('says only when while the name is being read, then names the person', async () => {
+    let land!: (v: unknown) => void;
+    const { container } = renderPage(vi.fn(() => new Promise((resolve) => { land = resolve; })));
+    await screen.findByTestId('credential-row-CRM_API_KEY');
+    expect(line('CRM_API_KEY')).toBe(DATE_ONLY);
+    expect(container).not.toHaveTextContent(ADA);
+    land({ data: [{ id: ADA, name: 'Ada Lovelace' }] });
+    await waitFor(() => expect(line('CRM_API_KEY')).toBe(`${DATE_ONLY} by Ada Lovelace`));
+  });
+
+  it('a credential that records nobody says only when, and nothing is asked', async () => {
+    listing = listed([{ ...STORED, updatedBy: undefined }]);
+    const find = directory();
+    renderPage(find);
+    await screen.findByTestId('credential-row-CRM_API_KEY');
+    expect(line('CRM_API_KEY')).toBe(DATE_ONLY);
+    expect(find).not.toHaveBeenCalled();
+  });
+});
+
 describe('setting a value', () => {
   it('Save is disabled while the input is empty, and nothing is sent', async () => {
     renderPage();
@@ -172,7 +241,7 @@ describe('setting a value', () => {
   });
 
   it('PUTs exactly { value }, shows the entry the door answered, and drops the typed value', async () => {
-    writes.push({ status: 200, body: envelope({ ...MISSING, status: 'set', source: 'object', updatedBy: 'ada@acme.test', updatedAt: '2026-10-30T09:00:00.000Z' }) });
+    writes.push({ status: 200, body: envelope({ ...MISSING, status: 'set', source: 'object', updatedBy: ADA, updatedAt: '2026-10-30T09:00:00.000Z' }) });
     renderPage();
     await screen.findByTestId('credential-row-BILLING_API_TOKEN');
 
@@ -278,9 +347,9 @@ describe('times in the workspace zone (objectstack#43098)', () => {
     );
     const view = render(page(undefined));
     await screen.findByTestId('credential-row-CRM_API_KEY');
-    expect(row('CRM_API_KEY')).toHaveTextContent('12/21/2026, 9:04:05 PM by ada@acme.test');
+    expect(row('CRM_API_KEY')).toHaveTextContent('12/21/2026, 9:04:05 PM');
     view.rerender(page('Asia/Shanghai'));
-    expect(row('CRM_API_KEY')).toHaveTextContent('12/22/2026, 5:04:05 AM by ada@acme.test');
+    expect(row('CRM_API_KEY')).toHaveTextContent('12/22/2026, 5:04:05 AM');
     expect(row('CRM_API_KEY')).toHaveTextContent('1/1/2027, 12:30:00 AM');
     expect(row('MCP_TOKEN')).toHaveTextContent('some day');
   });

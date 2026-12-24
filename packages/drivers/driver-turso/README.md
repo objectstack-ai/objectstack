@@ -119,6 +119,11 @@ await driver.connect();
 const users = await driver.find('users', { where: { active: true } });
 ```
 
+`create()`, `update()` and `upsert()` send the write and the read of the stored
+row as one libSQL `write` batch: one round trip and one transaction. A `client`
+you pass in therefore has to serve `batch()` as well as `execute()`, which every
+`@libsql/client` client does.
+
 #### What remote mode refuses
 
 Each call below is refused in remote mode with `code: 'NOT_IMPLEMENTED'` and
@@ -151,6 +156,19 @@ table lists the ones that answer differently from local mode.
   `aggregations` entry with a non-empty `filter`. `engine.aggregate()` never
   sends either one to this driver: it fetches the rows and computes both in
   memory. The local transport also refuses a per-aggregation `filter`.
+
+#### Changing a number by an amount in remote mode
+
+`incrementById()`, and `engine.update()` with `increment`, work in remote mode:
+the amount, the bounds and the write are one statement on the remote database,
+and no stock is sold twice, with one server process or several. Remote mode has
+no transaction to lock the row in, so the engine has the statement compare the
+number with the one it judged. A caller whose number another writer moved in
+between gets `409 CONCURRENT_UPDATE` with nothing written, and repeating the
+call helps. To make that rare, calls with `increment` on the same record in one
+server process wait for each other first, each at most 10 seconds. Other server
+processes, and writes without `increment`, are not waited for. A system log
+object written inside a transaction of another datasource does not wait either.
 
 #### Record numbers in remote mode
 
@@ -307,6 +325,12 @@ const client = createClient({
 Replica mode is unaffected — `sync()`, the one remote operation on that arm, is
 bounded by `timeout` whatever client is in use.
 
+In **remote** mode, create the client with `intMode: 'bigint'` when a table's
+integers may pass 2^53, as snowflake ids do. `intMode` is fixed when a client is
+created, and on the default a read that meets such an integer fails. The driver
+sets it on the client it creates. Either way the driver answers a JavaScript
+number, or a string of the digits past 2^53, never a `bigint`.
+
 ## Multi-Tenant Routing
 
 **Not shipped by this package.** Database-per-tenant routing on top of
@@ -387,8 +411,18 @@ interface TursoDriverConfig {
    * is installed while creating the client and a client the driver did not
    * create cannot carry it. Replica mode is unaffected: sync() is bounded
    * whatever client is in use.
+   * In remote mode, create it with `intMode: 'bigint'` when integers may pass
+   * 2^53: on the default, a read that meets one fails.
    */
   client?: Client;
+
+  /**
+   * Who owns the tables. On 'external' or 'validate-only' the driver runs no
+   * schema change in any mode, and refuses a call that asks for one
+   * (EXTERNAL_SCHEMA_MODE_VIOLATION / 403).
+   * Default: 'managed'
+   */
+  schemaMode?: 'managed' | 'external' | 'validate-only';
 }
 ```
 

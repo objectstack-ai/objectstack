@@ -56,11 +56,16 @@
  * falls back to its own reads. Views and objects are not addressed by package:
  * a read of one is never refused for its holders.
  *
+ * ## The order of an object's record pages (#43602)
+ *
  * The console's record route opens the first page that fits, so the order of
- * an object's record pages is part of the answer. In a bundle that holds a
- * shared page name each record page therefore stands where the page list has
- * that page, not where it has the first page of the name
- * ({@link inPageListOrder}); a bundle with no shared page name keeps its order.
+ * an object's record pages is part of the answer. In every bundle each record
+ * page of a served object therefore stands where the page list has that page:
+ * not at the front when the navigation names it, and not where the list has
+ * another package's page of the name ({@link inPageListOrder}). A record opens
+ * the same page from the bundle as from the page list. Every other page is
+ * read by its name alone, so its place decides nothing: one the navigation
+ * names stands at the front.
  *
  * ## Which items are members
  *
@@ -322,13 +327,13 @@ export function sharedPageAddress(
 }
 
 /**
- * [#43302] `members`, the served pages of a bundle that holds a shared page
- * name, with every record page of a served object at the position the page list
- * `pages` has THAT page at: its package's, not the first holder's of the name.
- * So for each object the record route finds the page it opens from the whole
- * list ahead of every other page that would fit, and opens it. A page the
- * navigation names that is no such record page is only read by its name, and
- * keeps its place at the front, in navigation order.
+ * [#43302, #43602] `members`, a bundle's served pages, with every record page
+ * of a served object at the position the page list `pages` has THAT page at: its
+ * package's, not the first holder's of the name, and not the navigation's. So
+ * for each object the record route finds the page it opens from the whole list
+ * ahead of every other page that would fit, and opens it. A page the navigation
+ * names that is no such record page is only read by its name, and keeps its
+ * place at the front, in navigation order.
  */
 export function inPageListOrder<T extends { envelope: unknown }>(
     pages: readonly any[],
@@ -392,6 +397,10 @@ export const BUNDLE_MEMO_PORTS: {
     getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp); RestServer provides none' },
     serviceProbe: { kinds: ['witness'], by: 'no counter; each probed service name is asked again on a hit' },
     navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
+    navDatasetReads: {
+        kinds: ['key', 'stamp'],
+        by: 'the app gate\'s dataset arm: the caller (key), the protocol readings, and the security service with the engine write epoch (readings); a host\'s own analytics admission hook is asked about the caller, and whatever else it reads stands for the age cap at most',
+    },
     isItemOfDisabledPackage: { kinds: ['stamp'], by: 'the protocol item read and registry.isPackageDisabled (enable/disablePackage move registry.revision)' },
     packagelessLayeredReadRefusal: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
     requestLocale: { kinds: ['key', 'stamp'], by: 'the Accept-Language header and the resolved locale (key); the i18n default locale under the i18n revision' },
@@ -565,11 +574,8 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                         const { name, item } = o.envelope as { name?: unknown; item?: unknown };
                         return [String(name), packageOf(item)] as const;
                     }));
-                    const sharedPageNames = new Set<string>();
-                    const pageAddress = (name: string) => {
-                        sharedPageNames.add(name);
-                        return sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
-                    };
+                    const pageAddress = (name: string) =>
+                        sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
                     const [views, pages, dashboards] = await Promise.all([
                         members('view', viewNames),
                         members('page', pageNames, (type, name) => packagedAnswer(type, name, pageAddress)),
@@ -578,7 +584,7 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     ]);
                     return {
                         kind: 'bundle', app, objects, views, dashboards,
-                        pages: sharedPageNames.size === 0 ? pages : inPageListOrder(pageList, pages, reach.pages, served),
+                        pages: inPageListOrder(pageList, pages, reach.pages, served),
                     };
                 }, 'Metadata reads');
 

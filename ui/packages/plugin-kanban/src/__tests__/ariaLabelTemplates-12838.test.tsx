@@ -29,7 +29,7 @@ import '@testing-library/jest-dom/vitest'
 import * as React from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { I18nProvider } from '@object-ui/i18n'
+import { I18nProvider, interpolateNames } from '@object-ui/i18n'
 import { en, zh } from '@object-ui/i18n/locales'
 import KanbanBoard from '../KanbanImpl'
 import type { KanbanColumn } from '../types'
@@ -50,7 +50,7 @@ const columns = (lang: Lang): KanbanColumn[] => [
 
 /** Fill `{{name}}` holes the way the packs spell them. */
 const fill = (template: string, values: Record<string, string>) =>
-  template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => values[k] ?? '')
+  interpolateNames(template, values)
 
 async function renderBoard(lang: Lang, swimlaneField?: string) {
   render(
@@ -106,7 +106,7 @@ describe('the kanban board names its card lists and its drag overlay from the pa
   it('under zh, a swimlane cell is named by the zh sentence with the column and lane interpolated', async () => {
     await renderBoard('zh', 'owner')
     expect(await screen.findByRole('list', { name: swimlaneCellName('zh') })).toBeInTheDocument()
-    expect(swimlaneCellName('zh')).toBe('待规划 - ann的卡片')
+    expect(swimlaneCellName('zh')).toBe('待规划 - ann 的卡片')
     expect(screen.queryByRole('list', { name: `${COLUMN.zh} - ${LANE} cards` })).toBeNull()
   })
 

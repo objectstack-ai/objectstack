@@ -656,11 +656,11 @@ describe('unscoped multi-delete (no id, no where) — #4757 through the wired en
     expect(remaining()).toBe(2);
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, remaining } = await bootWired({ attachments: [wiredRow('a1', 'uploader')] });
     await expect(
       ql.delete('sys_attachment', { multi: true, where: null, context: { userId: 'uploader' } } as any),
-    ).rejects.toEqual(UNSCOPED_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(remaining()).toBe(1);
   });
 
@@ -785,11 +785,11 @@ describe('unscoped multi-update (no id, no where) — #10091 through the wired e
     expect(store.get('a2')!.description).toBeUndefined();
   });
 
-  it('refuses an explicitly null `where` the same way', async () => {
+  it('an explicitly null `where` is refused too, by the engine before this guard', async () => {
     const { ql, driver } = await bootWired({ attachments: [wiredRow('a1', 'uploader')] });
     await expect(
       ql.update('sys_attachment', { description: 'swept' }, { multi: true, where: null, context: { userId: 'uploader' } } as any),
-    ).rejects.toEqual(UNSCOPED_UPDATE_REFUSAL);
+    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(driver.stores.get('sys_attachment')!.get('a1')!.description).toBeUndefined();
   });
 
@@ -925,10 +925,10 @@ const DELEGATED_ENVELOPE = {
   rlsMembership: { team: ['t1'] },
   isSystem: false,
   // Middleware-private, resolved for `sys_attachment` — NOT for the parent.
-  __readScope: 'org',
-  __writeScope: 'org',
-  __delegatorReadScope: 'org',
-  __delegatorWriteScope: 'org',
+  __readScope: { scope: 'org' },
+  __writeScope: { scope: 'org' },
+  __delegatorReadScope: { scope: 'org' },
+  __delegatorWriteScope: { scope: 'org' },
   __expandRead: true,
 } as const;
 
@@ -1021,7 +1021,7 @@ function sharingCanEditDouble(opts: { ownerId: string; setsWithBypass?: string[]
   return vi.fn(async (_object: string, _recordId: string, callerCtx: any) => {
     if (callerCtx?.isSystem) return true;
     if (!callerCtx?.userId) return false;
-    if ((callerCtx as any).__writeScope === 'org') return true; // depth fast-exit
+    if ((callerCtx as any).__writeScope?.scope === 'org') return true; // depth fast-exit
     if (String(callerCtx.userId) === opts.ownerId) return true;
     return hasWriteBypassDouble(callerCtx, opts.setsWithBypass ?? []);
   });
@@ -1085,14 +1085,14 @@ describe('#7145 — caller envelope forwarded to the sharing gate', () => {
     const exec: Record<string, unknown> = { ...DELEGATED_ENVELOPE };
     const canEdit = vi.fn(async (_o: string, _r: string, callerCtx: any) => {
       // What plugin-security does right before it calls the sharing service.
-      callerCtx.__writeScope = 'unit';
+      callerCtx.__writeScope = { scope: 'unit' };
       return true;
     });
     const { beforeDelete } = install({ attachments: [attRow], sharing: { canEdit } });
     await beforeDelete(envelopeDeleteCtx({ id: 'a1' }, exec));
 
     expect(canEdit.mock.calls[0]![2]).not.toBe(exec);
-    expect(exec.__writeScope).toBe('org'); // untouched: still sys_attachment's own
+    expect(exec.__writeScope).toEqual({ scope: 'org' }); // untouched: still sys_attachment's own
   });
 
   // ── What the restored fields BUY: the two verdict-deciding ones ───────
@@ -1663,7 +1663,7 @@ const callerEnvelope = { userId: CALLER, positions: ['org_member'], permissions:
 const hookCtx = (event: string, input: Record<string, unknown>) => ({
   object: 'sys_attachment',
   event,
-  input: { ...input, options: { ...((input.options as object) ?? {}), context: { ...callerEnvelope, __writeScope: 'org' } } },
+  input: { ...input, options: { ...((input.options as object) ?? {}), context: { ...callerEnvelope, __writeScope: { scope: 'org' } } } },
   session: { userId: CALLER },
   api: apiReading([`${PARENT}/${PARENT_ID}`, `${PARENT}/${NEXT_ID}`]),
 });

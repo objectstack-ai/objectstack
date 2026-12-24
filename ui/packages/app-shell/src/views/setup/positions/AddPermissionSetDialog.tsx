@@ -40,7 +40,7 @@ import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { toast } from 'sonner';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
+import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
 import { scopeChoicesOf, setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { refusedForHierarchyScope } from '../permission-sets/permissionSetsCopy.js';
 import { useHierarchyScopesEnforced } from '../permission-sets/useHierarchyScopesEnforced.js';
@@ -72,6 +72,7 @@ import {
   addSinglePermission,
   attachSupplementalSet,
   draftUnreadableSentence,
+  isWriteConflict,
   refusalSentence,
   type SinglePermissionOutcome,
 } from './positionWrites.js';
@@ -195,11 +196,11 @@ const OP_COPY: Record<SingleOp, PositionsCopyKey> = {
 };
 
 const SCOPE_COPY: Record<RecordScope, PositionsCopyKey> = {
-  own: 'what.scope.own',
-  own_and_reports: 'what.scope.own_and_reports',
-  unit: 'what.scope.unit',
-  unit_and_below: 'what.scope.unit_and_below',
-  org: 'what.scope.org',
+  own: 'scope.own',
+  own_and_reports: 'scope.own_and_reports',
+  unit: 'scope.unit',
+  unit_and_below: 'scope.unit_and_below',
+  org: 'scope.org',
 };
 
 export interface AddSinglePermissionDialogProps {
@@ -320,7 +321,7 @@ export function AddSinglePermissionDialog({
           {delegateWarning}
         </div>
         {error && (
-          <p className="text-sm text-destructive" role="alert" data-testid="position-single-error">
+          <p className="text-sm text-destructive [overflow-wrap:anywhere]" role="alert" data-testid="position-single-error">
             {error}
           </p>
         )}
@@ -369,6 +370,8 @@ export function singleRefusal(
 ): string {
   if (outcome.kind === 'set-pending-draft') return c('single.pendingDraft');
   if (outcome.kind === 'set-refused' && refusedForHierarchyScope(outcome.error)) return c('single.scopeNotEnforced', { set: setLabel });
+  // objectstack#44076 — a colleague's write in between is said in the reader's words, never the server's pin sentence.
+  if (outcome.kind === 'set-refused' && isWriteConflict(outcome.error)) return c('single.conflict');
   if (outcome.kind === 'set-refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
   const inner = outcome.outcome;
   const reason =
@@ -376,16 +379,26 @@ export function singleRefusal(
       ? c('write.pendingDraft')
       : inner.kind === 'draft-unreadable'
         ? draftUnreadableSentence(inner.error, c)
-        : refusalSentence(inner.error);
+        : isWriteConflict(inner.error)
+          ? c('write.conflict')
+          : refusalSentence(inner.error);
   return c('single.partial', { set: setLabel, reason });
+}
+
+/** Whether a single-permission outcome is a colleague's write in between (objectstack#44076). */
+function isSingleConflict(outcome: Exclude<SinglePermissionOutcome, { kind: 'published' }>): boolean {
+  if (outcome.kind === 'set-refused') return isWriteConflict(outcome.error);
+  return outcome.kind === 'reference-refused' && outcome.outcome.kind === 'refused' && isWriteConflict(outcome.outcome.error);
 }
 
 /**
  * The 「添加权限」 flow of an app's position: the dialog wired to the page's
- * reads and the two writes. The supplemental set lands in the organization
- * customization package when the server lists it writable, else in the
- * package the admin picks (the ask every Setup create makes until the
- * deployment has that package); an existing supplemental set stays where it is.
+ * reads and the two writes. A new supplemental set lands in the organization
+ * customization package, set up on the first save when the deployment has
+ * none yet (`organizationCustomizationLanding`, as the new-position dialog
+ * does; objectstack#44011): the admin is never asked for a package. An
+ * existing supplemental set stays where it is. A concurrent write re-reads the
+ * page and keeps what the admin chose in the dialog (objectstack#44076).
  */
 export function SinglePermissionFlow({
   position,
@@ -401,7 +414,6 @@ export function SinglePermissionFlow({
   const { data } = usePositionsContext();
   const { c } = usePositionsCopy();
   const client = useMetadataClient();
-  const { ask, dialog: askDialog } = usePackageCreateAsk();
   const { items } = useMetadataType('object');
   const hierarchyEnforced = useHierarchyScopesEnforced(true);
   const label = positionLabelOf(position);
@@ -436,13 +448,16 @@ export function SinglePermissionFlow({
         onClose={onClose}
         onAdd={async (grant) => {
           const existingPackage = typeof existing?._packageId === 'string' && existing._packageId ? existing._packageId : null;
-          const packageId =
-            existingPackage ??
-            (data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID)?.writable
-              ? ORGANIZATION_CUSTOMIZATION_PACKAGE_ID
-              : await ask({ typeLabel: setLabel }));
-          // The ask was cancelled: nothing written, the dialog stays.
-          if (!packageId) return { refusal: '' };
+          let packageId = existingPackage;
+          if (!packageId) {
+            const landing = await organizationCustomizationLanding(data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID));
+            if (landing.kind !== 'package') {
+              return {
+                refusal: landing.kind === 'read-only' ? c('single.whereReadOnly') : c('single.whereRefused', { reason: landing.message }),
+              };
+            }
+            packageId = landing.packageId;
+          }
           const set = { name: setName, label: setLabel, packageId, exists: !!existing };
           const done = async () => {
             toast.success(
@@ -465,7 +480,11 @@ export function SinglePermissionFlow({
             await done();
             return null;
           }
-          if (outcome.kind !== 'reference-refused') return { refusal: singleRefusal(outcome, setLabel, c) };
+          if (outcome.kind !== 'reference-refused') {
+            // A colleague wrote the set in between: read it again, so the next Add extends what they left.
+            if (isSingleConflict(outcome)) await data.refresh();
+            return { refusal: singleRefusal(outcome, setLabel, c) };
+          }
           // Write (1) landed: the page re-reads, so the set's card is honest, and offers write (2) again.
           await data.refresh();
           const retry = async (): Promise<string | null> => {
@@ -474,12 +493,12 @@ export function SinglePermissionFlow({
               await done();
               return null;
             }
+            if (isSingleConflict(again)) await data.refresh();
             return singleRefusal(again, setLabel, c);
           };
           return { refusal: singleRefusal(outcome, setLabel, c), retry };
         }}
       />
-      {askDialog}
     </>
   );
 }

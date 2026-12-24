@@ -576,6 +576,9 @@ row whose new value would sort it elsewhere stays in place until the next load
   cell. Escape puts the stored value back. A later edit on the same row is sent
   together with the refused one, as one update. When the reason names a field
   the list cannot edit, the notice offers to open the record.
+- **A save while the environment is starting** keeps the typed value too, and
+  the cell says the save was not submitted and to try again in a moment. It is
+  not sent again by itself.
 - **A newer version** (409) still opens the conflict dialog: "Reload latest"
   re-reads the list, "Overwrite anyway" writes over it and keeps the row in
   place.
@@ -733,6 +736,10 @@ through its data source.
   when no column shows it. A row someone else saved after it was read answers
   `409`, which opens the record page's conflict dialog (Reload latest, Overwrite
   anyway, Cancel).
+- **An `onRowSave` of your own guards its write itself**: send the version of
+  `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
+  edit began on, handed over only when the grid has read a newer one since. When that
+  newer row is from a save of your own, send the version of `row`.
 
 ## TypeScript Support
 

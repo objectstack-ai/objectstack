@@ -40,14 +40,14 @@
 import { driverSupportsTransactions } from '@objectstack/spec/data';
 import type { IScopedContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { appAutomationElevationOf, markAppAutomationElevation, resolveUserAuthzGrants, withoutAppAutomationElevation } from '@objectstack/core';
-import type { EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
+import { appAuthoredSystemContext, appAutomationElevationOf, appAutomationOwnerOf, resolveUserAuthzGrants, withAppAutomationOwner, withoutAppAutomationElevation } from '@objectstack/core';
+import type { AppAutomationOwner, EngineTransactionInfo, EngineTransactionOptions } from '@objectstack/core';
 import { rolledBackRefusal } from './summary-errors.js';
 import { TransactionUnsupportedError } from './transaction-errors.js';
-import { closeTrioTransactionScope, recordTrioTransactionScope } from './engine-execute-transactions.js';
+import { closeTrioTransactionScope, recordTrioTransactionScope, trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import { UnscopedHookApi } from './hook-run-as.js';
-import { drainAwaitedRuns, newUnitCommitQueue, openTrioCommitQueue, runOutsideOpenUnits, runOutsideOpenUnitsOnCommit, settleTrioCommitQueue, settleUnitCommitQueue, type UNIT_ROLLED_BACK, type UnitCommitQueue } from './unit-detach.js';
+import { drainAwaitedRuns, drainBeforeCommit, newUnitCommitQueue, openTrioCommitQueue, runOutsideOpenUnits, runOutsideOpenUnitsOnCommit, settleTrioCommitQueue, settleUnitCommitQueue, trioCommitQueueOf, type UNIT_ROLLED_BACK, type UnitCommitQueue } from './unit-detach.js';
 import { refuseAppAuthoredPermanentDelete } from './recycle-bin/app-authored-delete.js';
 import type { HookRunAs, HookRunAsRef } from './hook-run-as.js';
 import { scopedContextHost } from './engine-scoped-hosts.js';
@@ -96,13 +96,27 @@ export class ScopedContextFacet {
    * The body of `ScopedContext#[APP_AUTHORED_HOOK_API]`; the method's docblock
    * there is its contract. The new api's private `appAuthored` is written
    * through its own host, as in {@link ScopedContextFacet.derive}.
+   *
+   * An inherited system context with no `flowRunId` and no mark gets the
+   * `'hook'` mark: the hook runs with that elevation, so its writes to the four
+   * identity-assignment objects are refused as a `runAs: 'system'` hook's are.
+   * A run's context (`flowRunId`) is already judged as the run's; a marked one
+   * keeps its mark; a user's context is not elevated and needs none.
+   *
+   * The owner is replaced on every one of them: the triggering write's is the
+   * writer's, and what this hook writes is `owner`'s.
    */
-  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>): ScopedContext {
-    const ctx = this.executionContext;
+  static appAuthoredHookApi(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, owner?: AppAutomationOwner): ScopedContext {
+    const ctx = withAppAutomationOwner(this.executionContext, owner);
     const inheritsElevation = ctx.isSystem && !ctx.flowRunId && !appAutomationElevationOf(ctx);
-    const api = new ScopedContext(inheritsElevation ? markAppAutomationElevation(ctx, 'hook') : ctx, this.engine);
+    const api = new ScopedContext(inheritsElevation ? appAuthoredSystemContext('hook', ctx, owner) : ctx, this.engine);
     scopedContextHost.of(api).appAuthored = true;
     return api;
+  }
+
+  /** The body of `ScopedContext#[BODY_OWNER_API]`; its contract is `body-owner-api.ts`'s module header. */
+  static bodyOwnerApi(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, owner: AppAutomationOwner | undefined): ScopedContext {
+    return this.derive(withAppAutomationOwner(this.executionContext, owner));
   }
 
   /** The body of `ScopedContext#object`; the method's docblock there is its contract. */
@@ -123,7 +137,7 @@ export class ScopedContextFacet {
     const elevated = { ...this.executionContext, isSystem: true };
     return this.derive(
       this.appAuthored && !appAutomationElevationOf(elevated)
-        ? markAppAutomationElevation(elevated, 'hook')
+        ? appAuthoredSystemContext('hook', elevated, appAutomationOwnerOf(elevated))
         : elevated,
     );
   }
@@ -145,9 +159,7 @@ export class ScopedContextFacet {
   /** The body of `ScopedContext#withRunAs`; the method's docblock there is its contract. */
   static withRunAs(this: Pick<ScopedContextHost, 'derive' | 'executionContext'>, runAs: Exclude<HookRunAs, 'inherit'>, ref: HookRunAsRef): IScopedContext {
     if (runAs === 'system') {
-      return this.derive(
-        markAppAutomationElevation({ ...this.executionContext, isSystem: true }, 'hook'),
-      );
+      return this.derive(appAuthoredSystemContext('hook', this.executionContext, appAutomationOwnerOf(this.executionContext)));
     }
     if (!this.executionContext.userId) return new UnscopedHookApi(ref);
     return this.derive({ ...this.executionContext, isSystem: false });
@@ -384,7 +396,7 @@ export class ScopedContextFacet {
   }
 
   /** The body of `ScopedContext#commitTransaction`; the method's docblock there is its contract. */
-  static async commitTransaction(this: Pick<ScopedContextHost, 'releaseJoinedHandle' | 'txDriver'>, handle: unknown): Promise<void> {
+  static async commitTransaction(this: Pick<ScopedContextHost, 'engine' | 'releaseJoinedHandle' | 'txDriver'>, handle: unknown): Promise<void> {
     if (this.releaseJoinedHandle(handle)) return;
     // [#35028] Closed either way: a handle whose commit threw is no open unit.
     // [#42430] And settled either way: a commit that threw is reported as a
@@ -393,6 +405,18 @@ export class ScopedContextFacet {
     let settled: UnitCommitQueue | undefined;
     try {
       const driver = this.txDriver();
+      try {
+        // [#44245] What was left for just before the commit runs in the unit.
+        await runBeforeTrioCommit(this.engine, handle);
+      } catch (error) {
+        // The unit cannot commit without it. The sandbox runner forgets the
+        // handle when it asks for the commit, so nobody else would end it.
+        try {
+          if (driver?.rollback) await driver.rollback(handle);
+          else if (driver?.rollbackTransaction) await driver.rollbackTransaction(handle);
+        } catch { /* the work's own error is the one to answer */ }
+        throw error;
+      }
       if (driver?.commit) { await driver.commit(handle); committed = true; }
       else if (driver?.commitTransaction) { await driver.commitTransaction(handle); committed = true; }
     } finally {
@@ -422,4 +446,21 @@ export class ScopedContextFacet {
   static async serveFormulaField(this: Pick<ScopedContextHost, 'engine' | 'executionContext'>, objectName: string, record: Record<string, unknown>, field: string): Promise<unknown> {
     return (this.engine as unknown as ObjectQL).serveFormulaField(objectName, record, field, this.executionContext);
   }
+}
+
+/**
+ * [#44245] Run what was left for just before the commit of the unit the trio
+ * opened on `handle` (`openUnitOfWrite`), with that unit ambient. The trio
+ * publishes its unit per operation only (`publishTrioHandleFor`), so nothing
+ * publishes it here otherwise, and an engine call of that work that names no
+ * handle would wait for the connection the open unit holds.
+ */
+async function runBeforeTrioCommit(engine: unknown, handle: unknown): Promise<void> {
+  const commitQueue = trioCommitQueueOf(handle);
+  if (!commitQueue?.beforeCommit?.length) return;
+  const txStore = (engine as { txStore?: { run<R>(entry: object, body: () => R): R } } | undefined)?.txStore;
+  const entry: { transaction: unknown; scope: unknown; commitQueue: UnitCommitQueue } =
+    { transaction: handle, scope: trioTransactionScopeOf(handle), commitQueue };
+  const drain = () => drainBeforeCommit(commitQueue);
+  await (txStore ? txStore.run(entry, drain).finally(() => { entry.transaction = undefined; entry.scope = undefined; }) : drain());
 }

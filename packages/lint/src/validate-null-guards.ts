@@ -35,7 +35,8 @@
  *  2. that field is nullable — no `required: true`, no `defaultValue`, no
  *     default option, not an autonumber, and
  *  3. is not dominated by an explicit `!= null` / `== null` / `isBlank()` test
- *     in the same boolean branch.
+ *     in the same boolean branch, or (#44269), in a validation rule, by the
+ *     `when` of an enclosing `conditional` ({@link enclosingGuardKeys}).
  *
  * `has(x)` deliberately does **not** satisfy (3) — that is the entire point.
  * `has()` over an **undeclared** key is untouched: it never resolves to a
@@ -318,6 +319,17 @@
  *    Other declared predicate slots (a `screen` field's `visibleWhen`) are
  *    not judged: their fault does not take this outcome, and nobody has
  *    measured what it does take.
+ *  - **An operand one hop through a reference** (`record.invoice.amount`), in a
+ *    validation rule's `condition` or `when` (#43493). The engine hydrates the
+ *    related row and holds a declared column it does not carry as `null`, so
+ *    this binding is TOTAL over the target's fields too: measured on the
+ *    engine, the operator faults on an empty `amount`, `has()` does not help
+ *    and `record.invoice.amount != null` does. The target object's fields
+ *    decide it, so {@link findUnguardedNullableHops} judges it, with the
+ *    references of the object at hand. No other surface serves a hop into an
+ *    operator: a field rule is refused for the read itself, and a formula
+ *    `expression` is excluded below. A read of more than one hop is refused
+ *    whole by the traversal checks and is not judged here.
  *  - **Field `expression`** (the slot `Field.formula({ expression: … })`
  *    writes; spelled `formula` here until #5026 renamed the read to the key
  *    `FieldSchema` actually declares). Excluded by product judgement, not by
@@ -391,6 +403,19 @@ export interface NullGuardOptions {
 interface Resolver {
   readonly roots: readonly string[];
   readonly bare: ReadonlySet<string>;
+  /** [#43493] A one-hop read `record.<reference>.<field>` resolves too ({@link hopFieldOf}). Off unless asked for. */
+  readonly hops?: boolean;
+  /** [#44269] The optional spelling `record.?<field>` resolves to nothing. Off unless asked for. */
+  readonly plainReads?: boolean;
+}
+
+/** What an operand resolves to; `key` is what a guard is matched on. */
+interface ResolvedField {
+  operand: string;
+  field: string;
+  key: string;
+  /** [#43493] The reference field the operand is read through; absent for the record's own field. */
+  through?: string;
 }
 
 const NO_BARE: ReadonlySet<string> = new Set();
@@ -422,22 +447,24 @@ function isNullLiteral(node: unknown): boolean {
 
 /**
  * `record.<field>` (or `previous.<field>`) → the field name; a bare name the
- * resolver flattens → that name; anything else — a nested traversal
- * `record.account.region`, an index, any other bare id — → null.
- * Deliberately single-segment: a nested path is a lookup traversal whose
- * nullability this object's field list cannot decide.
+ * resolver flattens → that name; anything else — an index, any other bare id —
+ * → null. A nested path `record.account.region` is a lookup traversal whose
+ * nullability this object's field list cannot decide, so it resolves only for
+ * a resolver that asks for hops ([#43493], {@link hopFieldOf}).
  *
  * `key` is what a guard is matched on: a bare flattened `budget` IS
  * `record.budget`, so both spellings share the key `record.budget`.
  */
-function fieldOf(node: unknown, r: Resolver): { operand: string; field: string; key: string } | null {
+function fieldOf(node: unknown, r: Resolver): ResolvedField | null {
   if (!isNode(node)) return null;
+  const hop = r.hops ? hopFieldOf(node, r) : null;
+  if (hop) return hop;
   if (node.op === 'id') {
     const name = (node as AnyNode).args;
     if (typeof name !== 'string' || !r.bare.has(name)) return null;
     return { operand: name, field: name, key: `record.${name}` };
   }
-  if (node.op !== '.' && node.op !== '.?') return null;
+  if (node.op !== '.' && (node.op !== '.?' || r.plainReads)) return null;
   const args = node.args as unknown;
   if (!Array.isArray(args) || args.length < 2) return null;
   const [recv, seg] = args as [unknown, unknown];
@@ -447,6 +474,32 @@ function fieldOf(node: unknown, r: Resolver): { operand: string; field: string; 
   if (typeof root !== 'string' || !r.roots.includes(root)) return null;
   const operand = `${root}.${seg}`;
   return { operand, field: seg, key: operand };
+}
+
+/**
+ * [#43493] `record.<reference>.<field>`, written with `.` or `['…']`, → the
+ * related field, or null. The optional spellings (`.?`, `[?]`) are left out:
+ * they read an optional value, on which `!= null` itself has no overload, so
+ * the guard this module names would not repair one (measured on the engine).
+ * `record` alone: the engine hydrates no hop on `previous`.
+ */
+function hopFieldOf(node: CelAstNode, r: Resolver): ResolvedField | null {
+  const outer = memberOf(node);
+  const inner = outer && memberOf(outer.receiver);
+  if (!outer || !inner || !isNode(inner.receiver) || inner.receiver.op !== 'id') return null;
+  if ((inner.receiver as AnyNode).args !== 'record' || !r.roots.includes('record')) return null;
+  const operand = `record.${inner.name}.${outer.name}`;
+  return { operand, field: outer.name, key: operand, through: inner.name };
+}
+
+/** The receiver and the name of `a.b` or `a['b']`. */
+function memberOf(node: unknown): { receiver: unknown; name: string } | null {
+  if (!isNode(node) || !Array.isArray(node.args)) return null;
+  const [receiver, member] = node.args as [unknown, unknown];
+  if (node.op === '.') return typeof member === 'string' ? { receiver, name: member } : null;
+  if (node.op !== '[]' || !isNode(member) || member.op !== 'value') return null;
+  const name = (member as AnyNode).args;
+  return typeof name === 'string' ? { receiver, name } : null;
 }
 
 /** cel-js's comprehension macros: the receiver calls that bind their first argument in the rest. */
@@ -480,7 +533,7 @@ function shadow(r: Resolver, name: string): Resolver {
   if (!r.bare.has(name) && !r.roots.includes(name)) return r;
   const bare = new Set(r.bare);
   bare.delete(name);
-  return { roots: r.roots.filter((root) => root !== name), bare };
+  return { ...r, roots: r.roots.filter((root) => root !== name), bare };
 }
 
 /** Children of a node, whatever its arg shape. */
@@ -661,20 +714,30 @@ export function findUnguardedNullableOperands(
   if (typeof source !== 'string' || !source.trim()) return [];
   if (opts.nullableFields.size === 0) return [];
   const top: Resolver = { roots: opts.roots ?? DEFAULT_RECORD_ROOTS, bare: opts.bareFields ?? NO_BARE };
+  return unguardedOperands(source, top, (f) => opts.nullableFields.has(f.field), opts.presumed)
+    .map(({ finding }) => finding);
+}
 
+/** The walk behind {@link findUnguardedNullableOperands}, for whatever operands `top` resolves and `isNullable` names. */
+function unguardedOperands(
+  source: string,
+  top: Resolver,
+  isNullable: (f: ResolvedField) => boolean,
+  presumed: ReadonlySet<string> | undefined,
+): Array<{ finding: NullGuardFinding; through?: string }> {
   const ast = parseCelToAst(source);
   if (!ast) return [];
 
   const hasOperands = new Set<string>();
   collectHasOperands(ast, top, hasOperands);
 
-  const findings: NullGuardFinding[] = [];
+  const findings: Array<{ finding: NullGuardFinding; through?: string }> = [];
   const seen = new Set<string>();
 
   const report = (operandNode: unknown, operator: string, guards: ReadonlySet<string>, roots: Resolver): void => {
     const f = fieldOf(operandNode, roots);
     if (!f) return;
-    if (!opts.nullableFields.has(f.field)) return;
+    if (!isNullable(f)) return;
     if (guards.has(f.key)) return;
     // NUL separates the composite key's two halves (it can appear in neither a
     // field path nor an operator). Written as the `\u0000` ESCAPE, never as a raw
@@ -688,10 +751,8 @@ export function findUnguardedNullableOperands(
     if (seen.has(key)) return;
     seen.add(key);
     findings.push({
-      operand: f.operand,
-      field: f.field,
-      operator,
-      hasOnlyGuard: hasOperands.has(f.key),
+      finding: { operand: f.operand, field: f.field, operator, hasOnlyGuard: hasOperands.has(f.key) },
+      ...(f.through !== undefined ? { through: f.through } : {}),
     });
   };
 
@@ -749,7 +810,7 @@ export function findUnguardedNullableOperands(
     for (const child of childNodes(node)) visit(child, guards, roots);
   };
 
-  visit(ast, new Set<string>(opts.presumed ?? []), top);
+  visit(ast, new Set<string>(presumed ?? []), top);
   return findings;
 }
 
@@ -868,6 +929,41 @@ export interface NullableHopFinding {
   injected: boolean;
 }
 
+/**
+ * [#43493] An ordering or arithmetic operator on a nullable field of the
+ * referenced record (`record.amount > record.invoice.amount`), which no
+ * `!= null` test guards. The operator null guard one hop out, measured on the
+ * engine: with `invoice` set and its `amount` empty the predicate faults ("no
+ * such overload") and the write is refused, `has(record.invoice.amount)`
+ * guards nothing, and `record.invoice.amount != null && ...` (or
+ * `!isBlank(...)`, or an enclosing `conditional` whose `when` makes that test)
+ * accepts the write. That test does nothing for an empty `invoice`, which the
+ * hop finding above covers; a rule can earn both.
+ */
+export interface NullableHopOperandFinding {
+  operand: NullGuardFinding;
+  /** The reference the operand is read through, e.g. `invoice`. */
+  through: string;
+  /** The object that declares the field, e.g. `crm_invoice`. */
+  target: string;
+  /** Nothing proves the reference set, so its own guard is owed too. */
+  referenceUnguarded: boolean;
+}
+
+/** A single-valued reference a validation rule can read one hop through. */
+export interface HopReference {
+  /** A write can hold it empty when the rule runs. */
+  nullable: boolean;
+  /** The platform injects the column, so the author cannot make it required. */
+  injected: boolean;
+  /**
+   * [#43493] The object it targets and that object's fields a stored row can
+   * hold `null` in. Absent when the objects at hand do not carry the target:
+   * its fields are not known, so no operand read through it is judged.
+   */
+  target?: { object: string; nullableFields: ReadonlySet<string> };
+}
+
 /** An enclosing `conditional` rule's `when` source, and the branch the judged predicate sits in. */
 export interface EnclosingWhen {
   whenSource: string | undefined;
@@ -875,9 +971,19 @@ export interface EnclosingWhen {
 }
 
 /**
- * object name → its single-valued references a validation rule can read empty
- * (the `nullable` index the rule site judges, the injected columns included),
- * each mapped to whether it is the column the platform injects. A list-valued
+ * [#43493] The injected columns the platform writes on every stored row
+ * (`PLATFORM_STAMPED_COLUMNS` in `validate-expressions.ts` has the
+ * measurement). A related row is a stored row, so neither is `null` on one. A
+ * runtime door serves both as `required: false` fields and the build does not
+ * carry them, so leaving them out keeps the two doors at one verdict.
+ */
+const STAMPED_ON_A_RELATED_ROW: ReadonlySet<string> = new Set(['created_at', 'updated_at']);
+
+/**
+ * object name → its single-valued references a validation rule can read one
+ * hop through, each with whether a write can hold it empty (the `nullable`
+ * index the rule site judges, the injected columns included), whether the
+ * platform injects it, and ([#43493]) its target's nullable fields. A list-valued
  * reference and a hop into the stored-metadata-body family are refused by
  * their own checks, so neither is here. Read lazily, per object, the first
  * time one of its rules is judged: an object no rule is judged on is never
@@ -889,8 +995,22 @@ export function nullableReferenceReader(
   fieldsOf: (obj: Record<string, unknown>) => Array<[string, Record<string, unknown>]>,
   nullable: ReadonlyMap<string, ReadonlySet<string>>,
   listValued: ReadonlyMap<string, readonly string[]>,
-): (objectName: string) => ReadonlyMap<string, boolean> {
-  const idx = new Map<string, Map<string, boolean>>();
+): (objectName: string) => ReadonlyMap<string, HopReference> {
+  const nullableOnRelatedRow = (target: string): ReadonlySet<string> | undefined => {
+    const obj = objects.find((o) => o.name === target);
+    const names = nullable.get(target);
+    if (!obj || !names) return undefined;
+    const own = new Map(fieldsOf(obj));
+    const injectedDefs = injectedSystemColumnDefs(obj);
+    return new Set([...names].filter((fname) => {
+      const def = own.get(fname);
+      const injected = injectedDefs[fname];
+      const stamped = STAMPED_ON_A_RELATED_ROW.has(fname) && injected !== undefined
+        && (def === undefined || isInjectedColumnDefinition(def, injected));
+      return fname !== 'id' && !stamped;
+    }));
+  };
+  const idx = new Map<string, Map<string, HopReference>>();
   return (objectName) => {
     let refs = idx.get(objectName);
     if (refs) return refs;
@@ -901,26 +1021,40 @@ export function nullableReferenceReader(
     if (!obj || !names) return refs;
     const own = new Map(fieldsOf(obj));
     const injectedDefs = injectedSystemColumnDefs(obj);
-    for (const fname of names) {
+    for (const fname of new Set([...own.keys(), ...names])) {
       const def = own.get(fname) ?? injectedDefs[fname];
       const target = def ? referenceTargetOf(def)?.trim() : undefined;
       if (!def || !target || isStoredMetadataBodyObject(target) || listValued.get(objectName)?.includes(fname)) continue;
       const injected = injectedDefs[fname];
-      refs.set(fname, injected !== undefined && isInjectedColumnDefinition(def, injected));
+      const nullableFields = nullableOnRelatedRow(target);
+      refs.set(fname, {
+        nullable: names.has(fname),
+        injected: injected !== undefined && isInjectedColumnDefinition(def, injected),
+        ...(nullableFields ? { target: { object: target, nullableFields } } : {}),
+      });
     }
     return refs;
   };
 }
 
 /**
- * The guard keys (`record.<field>`) the enclosing `conditional`s prove
+ * The guard keys (`record.<field>`, and [#43493]
+ * `record.<reference>.<field>`) the enclosing `conditional`s prove
  * non-null on the branch the judged predicate sits in: a `then` runs when its
  * `when` is TRUE, an `otherwise` when it is FALSE, and the proofs of every
  * level down the chain hold together.
+ *
+ * `plainReads` ([#44269]): a test spelled on the optional read proves nothing.
+ * Measured on the engine: `!isBlank(record.?a)` is TRUE for an `a` holding
+ * null (the optional itself is not blank), so an operator on `record.a` below
+ * it still faults. The operator null guard asks for this.
  */
-export function enclosingGuardKeys(enclosing: readonly EnclosingWhen[]): Set<string> {
+export function enclosingGuardKeys(
+  enclosing: readonly EnclosingWhen[],
+  { plainReads = false }: { plainReads?: boolean } = {},
+): Set<string> {
   const keys = new Set<string>();
-  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE };
+  const r: Resolver = { roots: DEFAULT_RECORD_ROOTS, bare: NO_BARE, hops: true, plainReads };
   for (const { whenSource, branch } of enclosing) {
     const ast = whenSource?.trim() ? parseCelToAst(whenSource) : null;
     if (!ast) continue;
@@ -930,26 +1064,45 @@ export function enclosingGuardKeys(enclosing: readonly EnclosingWhen[]): Set<str
 }
 
 /**
- * Every reference in `nullableReferences` the source reads through one hop on
- * the `record` root, unless `presumed` (the enclosing `when`s' proofs) holds
- * `record.<field>`. A reference also read as a value, or read more than one hop
+ * Every nullable reference in `nullableReferences` the source reads through one
+ * hop on the `record` root, unless `presumed` (the enclosing `when`s' proofs)
+ * holds `record.<field>`; then ([#43493]) every operator the source applies to
+ * a nullable field of a target, unless a test in the same branch or `presumed`
+ * holds `record.<reference>.<field>`. The map carries required references too,
+ * for the second question alone. A reference also read as a value, or read more than one hop
  * deep, is left to the traversal checks that refuse it on every write.
  * Returns `[]` for a source that does not parse.
  */
 export function findUnguardedNullableHops(
   source: string,
-  opts: { nullableReferences: ReadonlyMap<string, boolean>; presumed?: ReadonlySet<string> },
-): NullableHopFinding[] {
+  opts: { nullableReferences: ReadonlyMap<string, HopReference>; presumed?: ReadonlySet<string> },
+): Array<NullableHopFinding | NullableHopOperandFinding> {
   if (typeof source !== 'string' || !source.trim() || opts.nullableReferences.size === 0) return [];
   const analysis = analyzeRelationshipTraversals(source, 'record');
   if (!analysis) return [];
-  const findings: NullableHopFinding[] = [];
+  const refusedWhole = (field: string) => analysis.bareFields.has(field) || analysis.multiHopFields.has(field);
+  const referenceUnguarded = (field: string) =>
+    !!opts.nullableReferences.get(field)?.nullable && !opts.presumed?.has(`record.${field}`);
+  const findings: Array<NullableHopFinding | NullableHopOperandFinding> = [];
   for (const [field, columns] of analysis.traversals) {
-    const injected = opts.nullableReferences.get(field);
-    if (injected === undefined) continue;
-    if (analysis.bareFields.has(field) || analysis.multiHopFields.has(field)) continue;
-    if (opts.presumed?.has(`record.${field}`)) continue;
-    findings.push({ field, columns: [...columns].sort(), injected });
+    if (refusedWhole(field) || !referenceUnguarded(field)) continue;
+    findings.push({ field, columns: [...columns].sort(), injected: opts.nullableReferences.get(field)!.injected });
+  }
+  const targetOf = (f: { through?: string }) =>
+    f.through === undefined || refusedWhole(f.through) ? undefined : opts.nullableReferences.get(f.through)?.target;
+  const operands = unguardedOperands(
+    source,
+    { roots: ['record'], bare: NO_BARE, hops: true },
+    (f) => !!targetOf(f)?.nullableFields.has(f.field),
+    opts.presumed,
+  );
+  for (const { finding, through } of operands) {
+    findings.push({
+      operand: finding,
+      through: through!,
+      target: targetOf({ through })!.object,
+      referenceUnguarded: referenceUnguarded(through!),
+    });
   }
   return findings;
 }
@@ -963,13 +1116,28 @@ export function findUnguardedNullableHops(
  * rather than refusing it, so which repair keeps today's behaviour flips with it.
  * `required` is judged at the field on each write, so it also refuses writes the
  * rule never sees; the message says so wherever it offers that repair.
+ *
+ * [#43493] An operator on a nullable related field takes the own-field
+ * sentence ({@link nullGuardMessage}), naming the target object, and says when
+ * the reference needs its own guard besides.
  */
 export function nullableHopMessage(
   subject: string,
   objectName: string | undefined,
-  finding: NullableHopFinding,
+  finding: NullableHopFinding | NullableHopOperandFinding,
   outcome: Extract<NullGuardOutcome, 'fail-closed' | 'fail-open'>,
 ): string {
+  if ('operand' in finding) {
+    const { operand, through, target, referenceUnguarded } = finding;
+    return (
+      nullGuardMessage(subject, target, operand, outcome) +
+      ` Write \`${operand.operand} != null && ...\`.` +
+      (referenceUnguarded
+        ? ` That covers an empty \`${operand.field}\` alone. For an empty \`${through}\`, also make the rule the ` +
+          `\`then\` of a \`conditional\` rule whose \`when\` is \`record.${through} != null\`.`
+        : '')
+    );
+  }
   const { field } = finding;
   const owner = objectName ? `'${objectName}'` : 'this object';
   const columns = finding.columns.map((c) => `'${c}'`).join(', ');

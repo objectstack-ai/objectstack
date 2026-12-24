@@ -113,6 +113,10 @@ const COPY_HEADER =
   'A copy-recipient header abbreviation that Japanese mail clients print in Latin letters, with no kana or kanji form in use. The prose labels beside it on the same record are authored (送信元, 宛先, 返信先).';
 const CHANNEL_INITIALISM =
   'An initialism this bundle keeps verbatim wherever it appears (API キー, UI には表示されません; sys_metadata.fields.source.options.api is authored as API); the option names the channel a setting change came through.';
+const FILE_FORMAT =
+  'The name of the file format the dialog takes, written the same way in every language; the texts beside it on the same dialog are authored.';
+const TYPED_ATTRIBUTE =
+  'A placeholder shows the literal value the admin types: a claim or assertion attribute name the identity provider matches byte for byte, not prose.';
 
 function echo(path: string, en: string, departure: string): Decision {
   return {
@@ -147,7 +151,7 @@ const DECISIONS: readonly Decision[] = [
     reason: 'The team record page field zh-CN reproduced as MEMBER COUNT: an ordinary field label an admin reads, an unauthored fill.',
   },
 
-  // ── Kept in English by design (36) ───────────────────────────────────────
+  // ── Kept in English by design ────────────────────────────────────────────
   echo('sys_oauth_application.fields.jwks.label', 'JWKS', JWKS),
   echo('sys_oauth_application.fields.jwks_uri.label', 'JWKS URI', JWKS),
   echo('sys_oauth_application._actions.create_oauth_application.params.type.options.web', 'Web', WEB_CLIENT_TYPE),
@@ -191,7 +195,57 @@ const DECISIONS: readonly Decision[] = [
     'sys_metadata_audit',
     'sys_secret',
     'sys_setting_audit',
+    'sys_idp_group_mapping',
+    'sys_metadata_commit',
+    'sys_platform_setting_audit',
+    'sys_exchange_rate',
+    'sys_unit',
+    'sys_standard_unit_setting',
+    'sys_work_calendar',
+    'sys_work_calendar_exception',
+    'sys_search_term',
+    'sys_migration_journal',
+    'sys_metadata_activation',
+    'sys_trusted_key',
+    'sys_recycle_bin',
+    'sys_seed_landed_key',
   ].map((object) => echo(`${object}.fields.id.label`, 'ID', BARE_ID)),
+
+  // ── #43554: the leaves that arrived since the walk above ────────────────
+  echo('sys_user._actions.import_sso_users.params.csv.label', 'CSV', FILE_FORMAT),
+  echo('sys_sso_provider._actions.register_sso_provider.params.mapGroups.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapEmail.placeholder', 'email', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.register_saml_provider.params.mapFirstName.placeholder',
+    'givenName',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapLastName.placeholder', 'surname', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapName.placeholder', 'displayName', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.register_saml_provider.params.mapGroups.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_oidc_provider.params.scopes.placeholder', 'openid email profile', TYPED_CLAIM),
+  echo('sys_sso_provider._actions.edit_sso_groups_claim.params.groupsClaim.placeholder', 'groups', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.email.placeholder', 'email', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.edit_sso_attribute_mapping.params.firstName.placeholder',
+    'givenName',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.lastName.placeholder', 'surname', TYPED_ATTRIBUTE),
+  echo('sys_sso_provider._actions.edit_sso_attribute_mapping.params.name.placeholder', 'displayName', TYPED_ATTRIBUTE),
+  echo(
+    'sys_sso_provider._actions.register_saml_provider.params.mapAccountKey.placeholder',
+    'http://schemas.microsoft.com/identity/claims/objectidentifier',
+    TYPED_ATTRIBUTE,
+  ),
+  echo('sys_sso_provider._actions.edit_saml_provider.params.entryPoint.label', 'IdP SSO URL', IDP_SSO_URL),
+  echo('sys_platform_setting_audit.fields.source.options.ui', 'UI', CHANNEL_INITIALISM),
+  echo('sys_platform_setting_audit.fields.source.options.api', 'API', CHANNEL_INITIALISM),
+
+  // ── #43681: the objects no bundle carried before ────────────────────────
+  echo('sys_identity_email.fields.message_id.label', 'Message-ID', MESSAGE_ID),
+  echo('sys_identity_email.fields.cc_addresses.label', 'Cc', COPY_HEADER),
+  echo('sys_identity_email.fields.bcc_addresses.label', 'Bcc', COPY_HEADER),
 ];
 
 /** Every string leaf of a bundle, keyed by its dotted path. */
@@ -216,10 +270,16 @@ function undeclaredEchoes(rows: readonly Decision[]): string[] {
 }
 
 describe('#20493 ja-JP — the ledger itself (controls before verdicts)', () => {
-  it('is the size it claims: 3 pinned translations and 35 declared echoes, no path twice', () => {
-    expect(DECISIONS.length).toBe(38);
+  // [#43554] 35 → 61: the leaves that arrived after the walk (the SAML and
+  // OIDC dialogs, the platform-setting audit, the unit, exchange-rate and
+  // work-calendar objects) were read, and those that stay English are recorded.
+  // [#43681] 61 → 67: the account mail log, the migration journal, the package
+  // switches and the trusted keys joined the bundles; these leaves stay English.
+  // [#43681] 67 → 69: the ids of the recycle bin and the seed marks.
+  it('is the size it claims: 3 pinned translations and 69 declared echoes, no path twice', () => {
+    expect(DECISIONS.length).toBe(72);
     expect(DECISIONS.filter((d) => d.verdict === 'translate').length).toBe(3);
-    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(35);
+    expect(DECISIONS.filter((d) => d.verdict === 'echo').length).toBe(69);
     expect(new Set(DECISIONS.map((d) => d.path)).size).toBe(DECISIONS.length);
   });
 

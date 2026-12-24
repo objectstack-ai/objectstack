@@ -324,7 +324,8 @@ const ENGINE_DRIVER_PASSTHROUGH_KEYS = [
  * because #5126 ruled that a write-refusal switch must not be settable from a
  * wire body); `expect` (`UpdatePreconditionOptions`, contract-declared for the
  * same reason as `strictReadonlyWrites`: a write precondition, never settable
- * from a wire body); and the driver pass-through keys above. The alias spellings
+ * from a wire body); `increment` (`UpdateIncrementOptions`, contract-declared
+ * for that reason too); and the driver pass-through keys above. The alias spellings
  * (`filter`/`top`) are folded and deleted BEFORE this check runs, so they
  * never reach it.
  *
@@ -338,7 +339,7 @@ const ENGINE_FIND_OPTION_KEYS: ReadonlySet<string> = new Set([
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_UPDATE_OPTION_KEYS: ReadonlySet<string> = new Set([
-  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect',
+  'context', 'where', 'multi', 'returning', 'onFieldsDropped', 'onValidationAdvisory', 'onMentionsWithheld', 'onNotice', 'strictReadonlyWrites', 'expect', 'increment',
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 const ENGINE_DELETE_OPTION_KEYS: ReadonlySet<string> = new Set([
@@ -1144,7 +1145,8 @@ function whereResolvedTokenJudge(
  * position's admission, whole: resolve the placeholders
  * ({@link resolveWhereFilterTokens}), THEN run the shared lowering
  * (`lowerFilterCondition`, `@objectstack/spec/data`) — the `$between` split,
- * the whole-day upper bound and the NULL-polarity guards.
+ * the whole-day upper bound, the day's zone ({@link inContextDay}) and the
+ * NULL-polarity guards.
  *
  * The order is the amendment's item 3: the lowering reads the comparand the
  * comparison will run with, so a date macro (`{today}`, `{current_month_end}`)
@@ -1177,7 +1179,38 @@ export function resolveThenLowerWhere<W>(
   lowering: FilterLoweringOptions,
   judgeResolved: ResolvedTokenJudge,
 ): W {
-  return lowerFilterCondition(resolveWhereFilterTokens(where, context, judgeResolved), lowering);
+  return lowerFilterCondition(resolveWhereFilterTokens(where, context, judgeResolved), inContextDay(lowering, context));
+}
+
+/**
+ * [ADR-0053 D-D1 items 11-18] `lowering`, with a bare day read in the
+ * execution context's zone: the organization's (`ExecutionContext.timezone`),
+ * the one {@link resolveWhereFilterTokens} names `{today}` in. Applied by the
+ * engine's stage functions, never by a verb, so `update` and `delete` move
+ * with the reads and no filter position can lower without it.
+ *
+ * Every reader an engine position passes answers from the object's declaration
+ * ({@link declaredDatetimeLowering}, `having`'s aggregated column types), so
+ * the reader IS the declared one. A position with no reader has no declaration
+ * to read; the zone is never applied type-blind, so there the bare day keeps
+ * the storage rule's midnight UTC (item 13).
+ */
+export function inContextDay(
+  lowering: FilterLoweringOptions,
+  context: Parameters<typeof filterTokenContextFrom>[0],
+): FilterLoweringOptions {
+  return lowering.dayZone ? lowering : inZoneDay(lowering, context?.timezone);
+}
+
+/**
+ * [ADR-0053 D-D1 item 14] `lowering`, with a bare day read in `timezone`: the
+ * zone an aggregate names for itself, `UTC` included, whose buckets are in the
+ * same zone. {@link inContextDay} keeps it over the context's.
+ */
+export function inZoneDay(lowering: FilterLoweringOptions, timezone: string | undefined): FilterLoweringOptions {
+  const isDeclaredDatetimeColumn = lowering.isDatetimeColumn;
+  if (!timezone || isDeclaredDatetimeColumn === undefined) return lowering;
+  return { ...lowering, dayZone: { timezone, isDeclaredDatetimeColumn } };
 }
 
 /**
@@ -1325,7 +1358,7 @@ function judgeWhereAdmission(
           schemaOf: schemaOf ?? (() => undefined),
           replace: (site) => lowerRelationSite(site, []),
         });
-    lowerFilterCondition(related, declaredDatetimeLowering(schema));
+    lowerFilterCondition(related, inContextDay(declaredDatetimeLowering(schema), context));
     return { ok: true };
   } catch (thrown) {
     const refusal = admissionRefusalOf(thrown);
@@ -3661,6 +3694,9 @@ export function evaluateFormulaField(
  */
 export type HookHandler = (context: HookContext) => Promise<void> | void;
 
+/** [#44353] The filters and field names a hook decides access by, or `undefined` for anything ({@link HookEntry.accessReads}). */
+export type HookAccessReads = readonly unknown[] | undefined;
+
 /**
  * Per-object hook entry with priority support
  */
@@ -3738,6 +3774,12 @@ export interface HookEntry {
    * {@link ObjectQL.dispatchUnscopedMultiWriteHooks}.
    */
   dispatchUnscopedMultiWrite?: boolean;
+  /**
+   * [#44353] What this hook's effect on who may reach a record depends on; see
+   * `IObjectQLEngine.registerHook`. Absent: anything the written row holds.
+   * Read by `summary-batch-current-reads.ts` alone.
+   */
+  accessReads?: () => HookAccessReads | Promise<HookAccessReads>;
   /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call

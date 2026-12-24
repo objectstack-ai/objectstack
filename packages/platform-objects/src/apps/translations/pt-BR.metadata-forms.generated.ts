@@ -1541,7 +1541,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       searchableFields: {
         label: "Campos pesquisáveis",
@@ -1870,7 +1874,11 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "interfaceConfig.sort.order": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
       },
       "interfaceConfig.levels": {
         label: "Níveis",
@@ -2955,7 +2963,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ordenar por"
       },
       "order.direction": {
-        label: "Direção"
+        label: "Direção",
+        options: {
+          asc: "Crescente",
+          desc: "Decrescente"
+        }
+      },
+      hideZeroRows: {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas em que todos os números são 0. Os totais não mudam."
       },
       drilldown: {
         label: "Detalhamento",
@@ -2995,6 +3011,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Ordem"
+      },
+      "blocks.hideZeroRows": {
+        label: "Ocultar linhas zeradas",
+        helpText: "Omite as linhas deste bloco em que todos os números são 0. Os totais não mudam."
       },
       runtimeFilter: {
         label: "Filtro em tempo de execução",

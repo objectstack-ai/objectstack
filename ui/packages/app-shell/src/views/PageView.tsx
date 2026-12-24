@@ -24,7 +24,7 @@
  * objectstack#41435 (ADR-0167 D3) — a COLUMN page (`utility`, `home`, `app`)
  * is the exception: the page renderer draws its title (the page's one `h1`)
  * and its description first in the content column, so this route does not set
- * `PageTitleHostContext` for it, and the header is the 44px bar with the
+ * `PageTitleHostContext` for it, and the header is the 48px bar with the
  * page's name as plain text (`posture="column"`), the actions and the button
  * group on its right. Every other page type keeps the header above.
  */
@@ -352,7 +352,7 @@ function AppPageRecordRead({
             data-testid="page-record-load-failed-retry"
             onClick={() => setAttempt((n) => n + 1)}
           >
-            <RotateCw className="mr-1.5 h-4 w-4" />
+            <RotateCw className="me-1.5 h-4 w-4" />
             {t('common.retry', { defaultValue: 'Retry' })}
           </Button>
         </DataErrorState>
@@ -681,7 +681,9 @@ export function PageView() {
                   <SchemaRenderer
                     // objectstack#41440 — a navigation to another tab address
                     // of this page opens it again (`usePageTabsAddress`).
-                    key={columnPage ? `tabs-${pageTabs.generation}` : 'page'}
+                    // objectstack#43805 — another page is another tree: a form
+                    // on it starts empty, without the last page's entry.
+                    key={`${pageName}:${columnPage ? `tabs-${pageTabs.generation}` : 'page'}`}
                     schema={withColumnPageTabs(columnPage, pageTabs, {
                       ...page,
                       // `type` stays the SchemaNode discriminator ComponentRegistry

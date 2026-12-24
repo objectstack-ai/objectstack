@@ -50,7 +50,7 @@ import {
   SuggestedFieldChangesContext,
   SuggestedFieldsContext,
 } from '@object-ui/components';
-import { ArrowLeft, Building2, Database, Sparkles } from 'lucide-react';
+import { ArrowLeft, Building2, Database, Info, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage } from '@object-ui/i18n';
 import { useMetadata } from '../providers/MetadataProvider.js';
@@ -60,8 +60,9 @@ import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge } from '../components/ManagedByBadge.js';
-import { readRecordFormFocus, recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
+import { readRecordFormCreateValues, readRecordFormDuplicate, readRecordFormFocus, recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
+import { useRecordDuplicateNotice } from './recordDuplicateHost.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { readRecordFormAiChanges, readRecordFormAiDraft } from '../utils/recordFormAiDraft.js';
 import { usePreviewFormDataSource } from '../utils/previewFormDataSource.js';
@@ -152,10 +153,17 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
     () => (mode === 'create' ? readRecordFormAiDraft(location.state) : undefined),
     [mode, location.state],
   );
-  const createValues = useMemo<Record<string, unknown> | undefined>(
-    () => (aiDraftValues ? { ...aiDraftValues, ...prefillValues } : prefillValues),
-    [aiDraftValues, prefillValues],
+  // objectstack#43804 — a Duplicate's values, carried in the router state with
+  // what the page says about them. Present only together: values without the
+  // notice are the overlay's (`RECORD_FORM_CREATE_VALUES_STATE`), not this page's.
+  const duplicateOf = useMemo(
+    () => (mode === 'create' ? readRecordFormDuplicate(location.state) : undefined),
+    [mode, location.state],
   );
+  const createValues = useMemo<Record<string, unknown> | undefined>(() => {
+    const copied = duplicateOf ? readRecordFormCreateValues(location.state) : undefined;
+    return aiDraftValues || copied ? { ...copied, ...aiDraftValues, ...prefillValues } : prefillValues;
+  }, [aiDraftValues, duplicateOf, location.state, prefillValues]);
   const aiSuggestedFields = useMemo<ReadonlySet<string> | undefined>(() => {
     if (!aiDraftValues) return undefined;
     const names = Object.keys(aiDraftValues).filter((name) => !prefillValues || !(name in prefillValues));
@@ -228,7 +236,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   // into all ten, so the write-target badge is translated and passes bare too.
   const pageTitle =
     mode === 'create'
-      ? t('form.createTitle', { object: label })
+      ? t(duplicateOf ? 'form.duplicateTitle' : 'form.createTitle', { object: label })
       : t('form.editTitle', { object: label });
 
   // objectstack-ai/objectstack#26461 — the save toast names the record it
@@ -265,8 +273,18 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
       saved,
       mode,
     }), feedback);
+    // objectstack#43804 — a copy opens as the new record, in the form's place:
+    // going back would show the source again, as if nothing had been made.
+    const savedId = saved?.id ?? saved?._id;
+    if (duplicateOf && savedId != null && savedId !== '') {
+      navigate(`${objectListUrl}/record/${encodeURIComponent(String(savedId))}`, {
+        replace: true,
+        state: { from: { pathname: objectListUrl, label: listLabel } },
+      });
+      return;
+    }
     goBack();
-  }, [mode, t, label, objectDef, goBack]);
+  }, [mode, t, label, objectDef, goBack, duplicateOf, navigate, objectListUrl, listLabel]);
 
   const handleCancel = useCallback(() => {
     goBack();
@@ -310,6 +328,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   // leaves out a field declaring `showOnCreate: false` (`isFieldAskedOnFlow`,
   // objectstack-ai/objectstack#36425), as the modal does; an edit lists it.
   const fields = useMemo(() => recordFormFieldNames(objectDef?.fields, mode), [objectDef, mode]);
+  const duplicateNotice = useRecordDuplicateNotice(duplicateOf, objectDef, t('form.saveRecord'));
 
   // objectstack#40011 — an edit opened from a record page row's "Edit in form"
   // names the field it opens at (`RECORD_FORM_FOCUS_STATE`): focus goes to that
@@ -341,7 +360,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
           </EmptyDescription>
           <div className="mt-4">
             <Button variant="outline" onClick={() => navigate(baseUrl)}>
-              <ArrowLeft className="mr-2 h-4 w-4" />
+              <ArrowLeft className="me-2 h-4 w-4" />
               {t('empty.back')}
             </Button>
           </div>
@@ -398,7 +417,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
                 this badge's. */}
             <ManagedByBadge
               object={objectDef as any}
-              className="ml-1"
+              className="ms-1"
             />
           </nav>
           {/* ADR-0105 group posture: reads span all the user's organizations
@@ -410,7 +429,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
             activeOrganization &&
             (objectDef as any)?.fields?.organization_id && (
               <span
-                className="ml-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
+                className="ms-auto inline-flex items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
                 data-testid="record-form-write-target-org"
               >
                 <Building2 className="h-3.5 w-3.5 shrink-0" />
@@ -434,6 +453,17 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
               >
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                 <span>{t('form.aiDraftNotice')}</span>
+              </p>
+            )}
+            {/* objectstack#43804 — the same line ModalForm draws for a copy. */}
+            {duplicateNotice && (
+              <p
+                className="mb-4 flex items-start gap-2 rounded-md bg-info-subtle px-3 py-2 text-sm text-info-subtle-foreground"
+                data-testid="record-form-notice"
+                role="note"
+              >
+                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{duplicateNotice}</span>
               </p>
             )}
             <SuggestedFieldChangesContext.Provider value={aiProposedChanges}>

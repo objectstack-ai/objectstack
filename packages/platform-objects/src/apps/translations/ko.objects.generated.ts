@@ -287,7 +287,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "관리자 이메일",
-            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 환경의 사용자여야 합니다."
+            helpText: "선택 사항. 이 사람의 관리자 이메일 주소로, 이 시스템의 사용자여야 합니다."
           }
         },
         resultDialog: {
@@ -336,9 +336,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "대기 중인 사용자 제거",
+        confirmText: "아직 로그인하지 않은 이 사람을 제거하고 초대를 취소하시겠습니까? 그 사이에 로그인했거나 호스팅 조직에 연결할 수 없으면 아무도 제거되지 않습니다.",
+        successMessage: "대기 중인 사용자가 제거되었습니다"
       },
       resend_sso_invitation: {
         label: "초대 재전송",
@@ -861,7 +861,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "조직 나가기",
-        confirmText: "이 조직에서 나가시겠습니까? 조직의 환경과 구성원에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다.",
         successMessage: "조직에서 나갔습니다"
       }
     },
@@ -1323,7 +1323,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "활성",
-        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다."
+        help: "사업부를 폐지하려면 끄세요. 이 사업부나 그 상위 사업부에 주어진 공유 및 기타 액세스가 더 이상 그 구성원이나 하위 사업부에 미치지 않습니다. 상위 사업부에서 사업부 단위 레코드 액세스를 가진 사람은 계속해서 그 구성원의 레코드를 볼 수 있습니다."
       },
       effective_from: {
         label: "유효 시작일",
@@ -1401,10 +1401,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "사용자가 여러 사업부에 속한 경우, 보고용 기준 사업부를 표시합니다."
       },
       effective_from: {
-        label: "유효 시작일"
+        label: "유효 시작일",
+        help: "이 소속이 적용되기 시작하는 시점입니다. 그 전에는 아무것도 주지 않습니다. 사업부 단위 레코드 액세스도, 사업부에 공유된 레코드도, 사업부 대기열이나 승인 단계 참여도 없습니다. 이미 적용 중이면 비워 두세요."
       },
       effective_to: {
-        label: "유효 종료일"
+        label: "유효 종료일",
+        help: "이 소속이 더 이상 적용되지 않는 시점입니다. 이때부터 아무것도 주지 않습니다. 사업부 단위 레코드 액세스도, 사업부에 공유된 레코드도, 사업부 대기열이나 새 승인 요청 참여도 없습니다. 규칙으로 공유된 레코드에는 몇 분 안에 반영되며, 이미 시작된 승인 요청은 기존 승인자에게 남습니다. 먼저 이 사람의 레코드를 인계하세요. 그 레코드는 더 이상 사업부의 레코드가 아닙니다."
       },
       created_at: {
         label: "생성 시각"
@@ -1765,86 +1767,86 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    label: "캘린더 구독",
+    pluralLabel: "캘린더 구독",
+    description: "개인용 캘린더 구독 링크입니다. 각 링크는 소유자의 액세스 권한으로 캘린더 뷰 하나를 캘린더 앱에 표시합니다.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "캘린더 구독 ID"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 시각"
       },
       updated_at: {
-        label: "Updated At"
+        label: "수정 시각"
       },
       user_id: {
-        label: "Owner",
-        help: "The person this link belongs to. The link reads with this person's access."
+        label: "소유자",
+        help: "이 링크의 주인입니다. 링크는 이 사람의 액세스 권한으로 데이터를 읽습니다."
       },
       label: {
-        label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        label: "이름",
+        help: "이 링크 주인의 언어로 표시되는 캘린더 뷰 이름입니다. 캘린더 앱에는 캘린더 이름으로 표시됩니다."
       },
       object_name: {
-        label: "Object",
-        help: "The object the calendar view lists (its machine name)."
+        label: "객체",
+        help: "캘린더 뷰에 표시되는 객체(시스템 이름)입니다."
       },
       view_source: {
-        label: "View Source",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        label: "뷰 출처",
+        help: "링크가 객체의 캘린더 뷰를 제공하는지, 소유자 본인의 뷰를 제공하는지 나타냅니다.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "캘린더 뷰",
+          personal: "내 뷰"
         }
       },
       view_name: {
-        label: "View",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        label: "뷰",
+        help: "링크가 제공하는 캘린더 뷰입니다. 캘린더 뷰이면 뷰 이름, 내 뷰이면 뷰 ID입니다."
       },
       record_url_base: {
-        label: "Record Address",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        label: "레코드 주소",
+        help: "각 일정의 “플랫폼에서 열기” 링크가 시작되는 콘솔 주소로, 링크를 만들 때 저장됩니다."
       },
       token_prefix: {
-        label: "Link Prefix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        label: "링크 접두사",
+        help: "링크를 서로 구분하기 위한 링크 비밀 값의 앞부분입니다. 비밀 값의 나머지는 저장되지 않습니다."
       },
       token_hash: {
-        label: "Hashed Link Secret",
-        help: "Hash of the link's secret — never exposed to clients."
+        label: "해시된 링크 비밀 값",
+        help: "링크 비밀 값의 해시이며 클라이언트에 노출되지 않습니다."
       },
       last_used_at: {
-        label: "Last Used At",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        label: "마지막 사용 시각",
+        help: "캘린더 앱이 이 링크를 마지막으로 읽은 시각이며, 최대 한 시간에 한 번 기록됩니다."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "내 캘린더 구독",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "캘린더 구독이 없습니다",
+          message: "캘린더 뷰를 열고 “캘린더에 구독”을 선택하면 캘린더 앱에서 쓸 개인 링크를 받을 수 있습니다."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "링크 재설정",
+        confirmText: "이 캘린더 링크를 재설정하시겠습니까? 이전 링크는 즉시 작동을 멈추며, 그 링크로 구독한 모든 캘린더 앱은 새 링크로 다시 구독할 때까지 업데이트되지 않습니다.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "새 캘린더 링크",
+          description: "지금 새 링크를 복사하세요. 한 번만 표시됩니다. 링크가 있는 사람은 누구나 이 일정을 볼 수 있으니 전달하지 마세요.",
+          acknowledge: "링크를 복사했습니다",
           fields: {
-            url: "Calendar link"
+            url: "캘린더 링크"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "링크 삭제",
+        confirmText: "이 캘린더 링크를 삭제하시겠습니까? 이 링크로 구독한 캘린더 앱은 즉시 업데이트를 멈춥니다.",
+        successMessage: "캘린더 링크가 삭제되었습니다"
       }
     }
   },
@@ -2448,8 +2450,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "OIDC 전용. ID 공급자의 검증된 ID 토큰에서 이메일, 이름, 그룹을 읽고 userinfo 엔드포인트는 호출하지 않습니다. Microsoft Entra ID에서는 켜야 합니다. 해당 userinfo 응답에는 그룹도 preferred_username도 없습니다. 기본값은 꺼짐이며, userinfo 엔드포인트가 있는 공급자는 그 응답에서 클레임을 읽습니다. '로그인 옵션 편집'에서 변경하세요."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        label: "회사 로그인에서도 로그아웃",
+        help: "사용자가 로그아웃하면 ID 공급자에서도 로그아웃시켜, 다음에 그 공급자로 로그인할 때 자격 증명을 다시 요구합니다(공용 컴퓨터용). SAML: 싱글 로그아웃을 사용하며 IdP 로그아웃 URL이 필요합니다. ID 공급자가 보내는 로그아웃 메시지는 서명된 경우에만 허용됩니다. OIDC: 검색 문서에서 읽은 ID 공급자의 세션 종료 엔드포인트를 사용합니다. 기본값은 꺼짐이며, 이 경우 로그아웃하면 이 시스템의 세션만 종료됩니다. “로그인 옵션 편집”으로 변경하세요."
       },
       user_id: {
         label: "등록한 사람",
@@ -2504,16 +2506,16 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             helpText: "선택 사항입니다. OIDC 검색 문서 URL(https)입니다. 비워 두면 `<issuer>/.well-known/openid-configuration`에서 도출합니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            label: "권한 부여 엔드포인트 URL",
+            helpText: "선택 사항입니다. 검색 문서가 지정한 엔드포인트 대신 사용할 OIDC 권한 부여 엔드포인트 URL(https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 권한 부여 호스트를 지정해 등록이 거부되면 이 값을 입력하세요."
           },
           tokenEndpoint: {
-            label: "Token URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            label: "토큰 엔드포인트 URL",
+            helpText: "선택 사항입니다. 검색 문서가 지정한 엔드포인트 대신 사용할 OIDC 토큰 엔드포인트 URL(https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 토큰 호스트를 지정해 등록이 거부되면 이 값을 입력하세요. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            label: "JWKS 엔드포인트 URL",
+            helpText: "선택 사항입니다. 검색 문서가 지정한 URL 대신 사용할 IdP 서명 키 집합의 URL(JWKS, https)입니다. 여기에 지정한 엔드포인트는 이 공급자에 대해 신뢰됩니다. 검색 문서가 서버가 신뢰하지 않는 키 집합 호스트를 지정해 등록이 거부되면 이 값을 입력하세요. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "Userinfo 엔드포인트 URL",
@@ -2574,8 +2576,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            label: "IdP 로그아웃 URL",
+            helpText: "선택 사항입니다. IdP의 SAML 싱글 로그아웃(리디렉션) 엔드포인트입니다. “로그인 옵션 편집”에서 “회사 로그인에서도 로그아웃”을 켤 때만 필요합니다."
           },
           mapEmail: {
             label: "매핑: 이메일 속성",
@@ -2603,8 +2605,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            label: "매핑: 계정 키 속성",
+            helpText: "선택 사항입니다. 사람마다 바뀌지 않는 값을 하나씩 가지며, IdP가 설정하고 사용자가 편집할 수 없는 어설션 속성입니다(Entra ID 객체 ID, Okta 사용자 ID 등. 이메일이나 이름처럼 사용자가 바꿀 수 있는 속성은 사용하지 마세요). NameID 대신 계정 키로 사용되므로, 자사 로그인 페이지에서 한 로그인과 IdP 앱 포털에서 한 로그인이 같은 계정으로 연결되고 이메일이 바뀌어도 계정이 유지됩니다. 비워 두면 기본값을 사용합니다. Microsoft Entra ID(IdP 엔터티 ID가 sts.windows.net 또는 login.microsoftonline.com인 경우)는 http://schemas.microsoft.com/identity/claims/objectidentifier를, 그 밖의 IdP는 NameID를 사용합니다. 공급자를 등록할 때 설정하세요. 이미 만들어진 계정은 만들 때의 키를 유지합니다.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2671,8 +2673,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             helpText: "IdP가 전환하는 동안 두 인증서 중 하나로 서명된 어설션을 모두 허용합니다. 이전 인증서를 제거하려면 이 옵션 없이 다시 편집하세요."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            label: "IdP 로그아웃 URL",
+            helpText: "IdP의 SAML 싱글 로그아웃(리디렉션) 엔드포인트로, “회사 로그인에서도 로그아웃”이 켜져 있을 때 사용됩니다. 비워 두면 저장된 값을 유지합니다."
           }
         },
         resultDialog: {
@@ -3617,6 +3619,92 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "계정 이메일",
+    pluralLabel: "계정 이메일",
+    description: "발신 계정 이메일 로그입니다. 조직이 아니라 개인에 관한 인증, 비밀번호 재설정, 로그인 이메일을 담습니다",
+    fields: {
+      id: {
+        label: "이메일 ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "전송 계층이 할당한 RFC-5322 Message-ID"
+      },
+      from_address: {
+        label: "보낸 사람"
+      },
+      to_addresses: {
+        label: "받는 사람",
+        help: "쉼표로 구분한 받는 사람 주소"
+      },
+      cc_addresses: {
+        label: "참조"
+      },
+      bcc_addresses: {
+        label: "숨은 참조"
+      },
+      reply_to: {
+        label: "회신 주소"
+      },
+      subject: {
+        label: "제목"
+      },
+      body_text: {
+        label: "본문(텍스트)"
+      },
+      body_html: {
+        label: "본문(HTML)"
+      },
+      headers_json: {
+        label: "헤더(JSON)",
+        help: "메시지를 보낼 때 함께 제공된 사용자 지정 헤더로, 이름 → 값의 JSON 객체입니다. 두 전송 모드 모두에서 기록됩니다(전송 입력이자 감사 증거). 이 열이 생기기 전에 기록된 행에는 없으며 \"사용자 지정 헤더 없음\"으로 읽힙니다. 일반 데이터 경로로는 반환되지 않습니다. 헤더는 자격 증명이 흔히 들어가는 곳이므로, 전송 경로는 엔진의 권한 있는 접근자로 이를 복구합니다."
+      },
+      attachments_json: {
+        label: "첨부 파일(JSON)",
+        help: "{ filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }의 JSON 배열로 된 첨부 파일입니다. plugin-email 예산(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 원본 합계 256 KiB, base64로 최대 약 350 KB)까지의 내용은 `inline`에 base64로 들어가고, 더 큰 내용은 파일 저장소 기능으로 가며 요소에는 대신 `storageKey`가 들어가므로 어느 경우든 행 크기가 제한됩니다. filename/contentType/size/hash는 영구적인 감사 증거입니다. 행 밖의 내용은 전송 산출물이며 행이 최종 상태에 도달한 뒤 유예 기간이 지나면 삭제되고, 그 시점에 `storageKey`는 `contentReclaimedAt`으로 대체됩니다."
+      },
+      status: {
+        label: "상태",
+        help: "수명 주기 상태입니다. 메시지가 전송을 위해 제출되면 첫 전송 시도 전에 queued가 됩니다",
+        options: {
+          queued: "대기 중",
+          sent: "보냄",
+          logged: "기록만 됨 (전달 안 됨)",
+          failed: "실패"
+        }
+      },
+      error: {
+        label: "오류",
+        help: "메시지가 실패한 이유로, 전송 오류이거나 전송 전에 거부한 검증입니다."
+      },
+      attempt_count: {
+        label: "시도 횟수",
+        help: "서비스가 수행한 전송 시도 횟수"
+      },
+      sent_at: {
+        label: "보낸 시각",
+        help: "상태가 \"sent\"로 바뀔 때 설정됩니다"
+      },
+      related_object: {
+        label: "관련 객체",
+        help: "관련 레코드의 객체 이름(예: lead, opportunity)"
+      },
+      related_id: {
+        label: "관련 레코드",
+        help: "related_object 내의 레코드 ID"
+      },
+      sent_by: {
+        label: "보낸 사용자"
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    }
+  },
   sys_email_template: {
     label: "이메일 템플릿",
     pluralLabel: "이메일 템플릿",
@@ -3630,8 +3718,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "점으로 구분한 snake_case 식별자(예: auth.password_reset)"
       },
       package_id: {
-        label: "Package",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        label: "패키지",
+        help: "템플릿을 제공한 앱입니다. 플랫폼이 자동으로 채우며, 여기에서 만든 템플릿은 비어 있습니다."
       },
       label: {
         label: "레이블",
@@ -3850,7 +3938,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           running: "실행 중",
           completed: "완료됨",
           failed: "실패",
-          dlq: "dlq"
+          dlq: "데드 레터(DLQ)"
         }
       },
       priority: {
@@ -4078,7 +4166,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         options: {
           filesystem: "파일 시스템",
           database: "데이터베이스",
-          api: "api",
+          api: "API",
           migration: "마이그레이션"
         }
       },
@@ -4133,7 +4221,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "버전"
       },
       package_id: {
-        label: "Package ID"
+        label: "패키지 ID"
       },
       operation_type: {
         label: "작업 유형",
@@ -4231,51 +4319,51 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    label: "메타데이터 커밋",
+    pluralLabel: "메타데이터 커밋",
+    description: "한 턴에서 이루어진 메타데이터 변경을 묶는 패키지 단위 커밋 로그입니다.",
     fields: {
       id: {
         label: "ID"
       },
       package_id: {
-        label: "Package"
+        label: "패키지"
       },
       operation: {
-        label: "Operation",
+        label: "작업",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "적용",
+          revert: "되돌리기"
         }
       },
       message: {
-        label: "Message",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        label: "메시지",
+        help: "변경 요약입니다. AI 턴의 경우 해당 변경을 만든 사용자 지시입니다."
       },
       actor: {
-        label: "Actor"
+        label: "행위자"
       },
       ai_model: {
-        label: "AI Model"
+        label: "AI 모델"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "상위 커밋"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "시작 이벤트 순번"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "종료 이벤트 순번"
       },
       items: {
-        label: "Items",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        label: "항목",
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — 되돌리기 계획입니다."
       },
       item_count: {
-        label: "Item Count"
+        label: "항목 수"
       },
       created_at: {
-        label: "Created At"
+        label: "생성 시각"
       }
     }
   },
@@ -4659,6 +4747,243 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "마이그레이션 저널 항목",
+    pluralLabel: "마이그레이션 저널",
+    description: "마이그레이션 실행의 추가 전용 기록입니다. 어떤 청크가 커밋되고 어떤 청크가 보상되었는지, 중단된 실행이 어디에서 멈췄는지 보여 줍니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "실행 ID",
+        help: "한 계획의 한 번의 실행을 식별합니다. 각 행은 (run_id, seq)로 구분됩니다."
+      },
+      seq: {
+        label: "순번",
+        help: "실행마다 0부터 증가하는 순번입니다. 순서는 이 값으로 정합니다. created_at은 시계 정밀도가 낮으면 같을 수 있고 어긋날 수도 있으므로 복구할 때 정렬 기준으로 쓰지 않습니다."
+      },
+      kind: {
+        label: "종류",
+        help: "이벤트 종류입니다. @objectstack/spec/system의 MIGRATION_JOURNAL_KINDS를 참조하세요.",
+        options: {
+          run_started: "실행 시작",
+          chunk_started: "청크 시작",
+          chunk_done: "청크 완료",
+          compensated: "보상됨",
+          run_done: "실행 완료",
+          run_failed: "실행 실패"
+        }
+      },
+      migration_id: {
+        label: "마이그레이션 ID",
+        help: "이 실행이 속한 이름 있는 마이그레이션입니다(있는 경우). sys_migration.id에 연결됩니다."
+      },
+      plan_hash: {
+        label: "계획 해시",
+        help: "“실행 시작”인 경우: 계획 구조의 해시입니다. 계획 해시가 다르면 재개가 거부됩니다. 변경된 계획을 이전 저널로 재개하면 저널에 기록된 적 없는 청크 경계가 적용되기 때문입니다."
+      },
+      chunk_index: {
+        label: "청크 번호",
+        help: "“청크 시작”, “청크 완료”, “보상됨”인 경우: 실행 전체에서의 청크 번호입니다."
+      },
+      attempt: {
+        label: "시도",
+        help: "이 이벤트를 발생시킨 시도 횟수입니다. 1보다 크면 이전 결과를 알 수 없어, 다시 쓰기 전에 자연 키로 재확인하도록 콜백에 요청했다는 뜻입니다."
+      },
+      detail: {
+        label: "세부 정보(JSON)",
+        help: "JSON 내용입니다. “실행 시작”에서는 청크 계획, “실행 실패” 또는 보상 실패에서는 오류입니다."
+      },
+      created_at: {
+        label: "생성 시각",
+        help: "사람이 기록을 읽을 때 참고하는 실제 시각입니다. 순서는 이 값이 아니라 seq로 정합니다."
+      }
+    },
+    _views: {
+      recent: {
+        label: "최근"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "메타데이터 활성화 상태",
+    pluralLabel: "메타데이터 활성화 상태",
+    description: "메타데이터 항목의 활성화 대장입니다. 활성화 상태를 기본값에서 변경한 항목마다 한 행이 있습니다. 행이 없으면 기본값, 즉 활성입니다. 패키지에 포함된 항목과 이 시스템에서 만든 직위 및 권한 세트가 모두 여기에 기록됩니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "메타데이터 유형",
+        help: "항목의 레지스트리 유형입니다('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "이름",
+        help: "항목의 시스템 이름입니다."
+      },
+      package_id: {
+        label: "패키지",
+        help: "항목을 제공하는 패키지입니다. 비어 있으면 제공하는 패키지가 없는, 이 시스템에서 만든 항목입니다."
+      },
+      active: {
+        label: "활성",
+        help: "이 범위에서 항목이 활성화되어 있는지 여부입니다."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "신뢰할 수 있는 키",
+    pluralLabel: "신뢰할 수 있는 키",
+    description: "이 환경이 플러그인 아티팩트의 서명을 인정하는 게시자의 공개 키입니다. 공개 키만 저장하며 `os plugin trust`가 기록합니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "키 ID",
+        help: "서명에 표시된 키 ID입니다(`ed25519:KEYID:SIG`, `os plugin sign --key-id`로 설정). 환경에서 고유하며, 취소된 행을 포함해 재사용되지 않습니다."
+      },
+      public_key: {
+        label: "공개 키",
+        help: "Ed25519 공개 키(SPKI PEM)입니다. 개인 키는 저장하지 않습니다."
+      },
+      fingerprint: {
+        label: "지문",
+        help: "키의 SPKI DER 바이트에 대한 sha256입니다. `sha256:` 뒤에 소문자 16진수 64자리가 옵니다."
+      },
+      source: {
+        label: "출처",
+        help: "키의 출처입니다. `local`은 이 호스트에서 `os plugin trust add`로 추가한 키입니다. `platform`과 `cloud`는 마켓플레이스 서명 체인에서 캐시할 키를 위해 예약되어 있으며 아직 기록하는 기능이 없습니다.",
+        options: {
+          local: "로컬",
+          platform: "플랫폼",
+          cloud: "클라우드"
+        }
+      },
+      status: {
+        label: "상태",
+        help: "활성(`active`) 키는 플러그인 서명을 검증합니다. 취소됨(`revoked`) 키는 이름으로 거부되며 다시 활성화되지 않습니다.",
+        options: {
+          active: "활성",
+          revoked: "취소됨"
+        }
+      },
+      added_by: {
+        label: "추가한 사람",
+        help: "키를 추가한 사람입니다. `local` 키의 경우 `os plugin trust add`를 실행한 운영 체제 계정입니다."
+      },
+      added_at: {
+        label: "추가 시각",
+        help: "이 환경에 키를 추가한 시각입니다."
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    },
+    _views: {
+      all: {
+        label: "신뢰할 수 있는 모든 키"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "수명 주기 상태",
+    pluralLabel: "수명 주기 상태",
+    description: "주기적 작업의 시계 상태입니다. 각 작업이 이 데이터 저장소에서 어느 시각까지 처리했는지를 나타냅니다. 시계마다 한 행입니다.",
+    fields: {
+      id: {
+        label: "시계 ID",
+        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리이고, `sharing_passed_dates`는 사업부 소속과 직위 배정의 날짜가 지나면 이를 적용하는 작업입니다. 시계마다 한 행입니다."
+      },
+      last_swept_at: {
+        label: "마지막 정리 시각",
+        help: "`lifecycle`: 이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다. `sharing_passed_dates`: 이 시각까지 지난 날짜는 모두 적용되었습니다."
+      },
+      created_at: {
+        label: "생성 시각"
+      },
+      updated_at: {
+        label: "수정 시각"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "휴지통 항목",
+    pluralLabel: "휴지통",
+    description: "삭제 작업마다 한 항목입니다. 삭제된 행을 영구 삭제 기한까지 보관하여 원래 ID로 복원할 수 있게 합니다.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "항목 ID입니다. 삭제 작업마다 한 항목입니다."
+      },
+      object_name: {
+        label: "객체",
+        help: "삭제 작업의 대상 객체로, 연쇄 삭제 묶음의 기본 레코드가 속한 객체입니다."
+      },
+      record_id: {
+        label: "레코드 ID",
+        help: "삭제 작업의 대상 레코드 ID이며, 복원해도 그대로 유지됩니다."
+      },
+      record_count: {
+        label: "행 수",
+        help: "스냅샷에 담긴 행 수입니다. 기본 레코드와 연쇄 삭제된 세부 레코드를 합한 값입니다."
+      },
+      snapshot: {
+        label: "스냅샷",
+        help: "삭제 시점의 연쇄 삭제 묶음입니다. 기본 레코드가 먼저 오고, 연쇄 순서대로 세부 레코드가 이어지며, 삭제로 비워진 set_null 참조가 더해집니다. 비밀 채널 참조는 제외됩니다."
+      },
+      deleted_by: {
+        label: "삭제한 사람",
+        help: "행을 삭제한 주체입니다. 각 사용자는 자신이 삭제한 항목을 복원합니다."
+      },
+      deleted_at: {
+        label: "삭제 시각",
+        help: "연쇄 탐색 전에 삭제 작업이 시작된 시각입니다. 캡처를 시작한 순간이며, 항목을 기록한 순간이 아닙니다."
+      },
+      retention_days: {
+        label: "보존 기간(일)",
+        help: "삭제 시점에 보존 기간 확인 기능이 알려 준 일수이며, 없으면 구성된 기본값입니다. 양의 정수입니다."
+      },
+      purge_after: {
+        label: "영구 삭제 기한",
+        help: "영구 삭제 기한으로, 삭제할 때 deleted_at에 retention_days를 더해 기록합니다. 그 전에는 어떤 항목도 영구 삭제되지 않습니다."
+      },
+      organization_id: {
+        label: "조직",
+        help: "항목에 담긴 레코드의 조직입니다. 조직을 삭제하면 해당 항목도 삭제됩니다."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "반영된 시드 키",
+    pluralLabel: "반영된 시드 키",
+    description: "선언된 시드 행 중 이 조직에 반영된 행을 시드 키마다 한 행으로 기록합니다. 행이 없어진 뒤에도 시드를 다시 실행할 때 기록된 키를 다시 삽입하지 않습니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "객체",
+        help: "키가 속한 시드 대상 객체입니다."
+      },
+      seed_key: {
+        label: "시드 키",
+        help: "시드 행의 자연 키입니다. 데이터세트의 externalId 필드 이름과 행을 찾을 때 쓴 값을 JSON으로 나타냅니다(`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "조직",
+        help: "시드 행이 반영된 조직입니다. 조직을 삭제하면 해당 행도 삭제됩니다."
+      },
+      created_at: {
+        label: "반영 시각",
+        help: "시드 로더가 이 조직에서 이 키를 처음 기록한 시각입니다."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",
@@ -4701,111 +5026,111 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    label: "측정 단위",
+    pluralLabel: "측정 단위",
+    description: "모든 조직이 쓰는 표준 단위 외에 조직이 직접 정의한 측정 단위입니다. 단위마다 한 행이며, 조직 네임스페이스의 코드로 식별합니다.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        label: "코드",
+        help: "수량에 저장되는 코드로, 반드시 대문자로 입력합니다. 영문자, 숫자, 밑줄을 사용하며 4자 이상이거나 밑줄을 포함해야 합니다(BOX_12, JIN1). KGM, H87 같은 표준 코드는 모든 조직에서 사용할 수 있으므로 여기에 추가하지 않습니다. 단위를 만든 뒤에는 코드를 변경할 수 없습니다."
       },
       label: {
-        label: "Label",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        label: "레이블",
+        help: "이 단위의 수량 옆에 표시되는 이름으로, 조직에서 쓰는 언어로 입력합니다."
       },
       dimension: {
-        label: "Dimension",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        label: "측정 유형",
+        help: "단위가 무엇을 측정하는지 나타냅니다. 포장 단위(상자, 봉지)에는 고정 비율이 없습니다. 단위를 만든 뒤에는 측정 유형을 변경할 수 없습니다.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "질량",
+          length: "길이",
+          area: "면적",
+          volume: "부피",
+          time: "시간",
+          count: "개수",
+          package: "포장"
         }
       },
       ratio: {
-        label: "Ratio",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        label: "비율",
+        help: "이 단위 1 = 비율 × 해당 측정 유형의 기본 단위(질량 KGM, 길이 MTR, 면적 MTK, 부피 MTQ, 시간 SEC, 개수 H87)입니다. 예: 측정 유형이 질량인 0.5킬로그램 단위의 비율은 0.5입니다. 포장 단위에는 비율이 없습니다. 비율을 변경하면 이후에 저장한 레코드에만 적용됩니다. 이미 저장된 레코드는 저장 당시의 수량과 환산을 유지합니다. 규격이 바뀌었다면 비율을 편집하지 말고 새 단위를 만드세요."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        label: "소수 자릿수",
+        help: "이 단위의 수량을 기본적으로 소수점 이하 몇 자리까지 표시할지 정합니다. 저장된 값은 반올림되지 않으며, 저장되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다."
       },
       retired: {
-        label: "Retired",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        label: "사용 중지됨",
+        help: "사용 중지된 단위는 코드가 다시 쓰이지 않도록 기록에 남으며, 이미 사용 중인 레코드에는 계속 표시됩니다. 새 레코드에는 사용 중지된 단위를 쓸 수 없습니다. 사용 중지는 되돌릴 수 없습니다."
       }
     },
     _views: {
       all_units: {
-        label: "All",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        label: "전체",
+        description: "이 단위 1 = 비율 × 해당 측정 유형의 기본 단위(질량 KGM, 길이 MTR, 면적 MTK, 부피 MTQ, 시간 SEC, 개수 H87)입니다. 예: 측정 유형이 질량인 0.5킬로그램 단위의 비율은 0.5입니다. 포장 단위에는 비율이 없습니다.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "아직 측정 단위 없음",
+          message: "킬로그램(KGM), 개(H87) 같은 표준 단위는 이미 사용할 수 있습니다. 표준 단위에 없는 단위가 조직에 필요할 때만 여기에 추가하세요."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "단위 코드는 대문자 영문자, 숫자, 밑줄로 이루어지며 4자 이상이거나 밑줄을 포함해야 합니다(예: BOX_12, JIN1). 더 짧은 코드는 표준 단위용으로 예약되어 있습니다."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "단위를 만든 뒤에는 코드를 변경할 수 없습니다. 대신 새 코드로 새 단위를 만드세요."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "단위를 만든 뒤에는 측정 유형을 변경할 수 없습니다. 대신 새 측정 유형으로 새 단위를 만드세요."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "이 측정 유형의 기본 단위에 대한 비율을 입력하세요."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "포장 단위에는 비율이 없습니다. 포장 하나에 얼마나 들어가는지는 단위가 아니라 품목의 정보입니다. 비율을 지우세요."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "사용 중지된 단위는 되살릴 수 없습니다. 대신 새 코드로 단위를 만드세요."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    label: "표준 단위 설정",
+    pluralLabel: "표준 단위 설정",
+    description: "표준 측정 단위(KGM, H87 등)의 수량을 이 조직에서 소수점 이하 몇 자리까지 표시할지 정합니다. 조직이 설정한 표준 단위마다 한 행입니다.",
     fields: {
       id: {
         label: "ID"
       },
       code: {
-        label: "Standard Unit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        label: "표준 단위",
+        help: "표준 단위 코드(UN/ECE 권고 제20호)로, 반드시 대문자로 입력합니다. 예: 킬로그램은 KGM, 그램은 GRM, 개는 H87. 조직 자체 단위의 소수 자릿수는 “측정 단위”에서 단위별로 지정합니다. 설정을 만든 뒤에는 코드를 변경할 수 없습니다."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        label: "소수 자릿수",
+        help: "이 단위의 수량을 기본적으로 소수점 이하 몇 자리까지 표시할지 정합니다. 저장된 값은 반올림되지 않으며, 저장 및 표시되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다. 해제하려면 이 설정을 삭제하세요."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        label: "전체",
+        description: "표준 단위의 수량을 이 조직에서 표시할 때의 소수 자릿수입니다. 저장 및 표시되는 자릿수는 필드 자체의 소수 자릿수로 계속 제한됩니다.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "아직 표준 단위 설정 없음",
+          message: "표준 단위는 수량을 담은 필드의 소수 자릿수로 표시됩니다. 그램이나 킬로그램 같은 표준 단위에 별도의 소수 자릿수를 지정하려면 설정을 추가하세요."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "표준 단위 코드를 반드시 대문자로 입력하세요(예: KGM, H87). 조직 자체 단위의 소수 자릿수는 “측정 단위”에서 단위별로 지정합니다."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "설정을 만든 뒤에는 단위를 변경할 수 없습니다. 이 설정을 삭제하고 다른 단위의 설정을 추가하세요."
       }
     }
   },

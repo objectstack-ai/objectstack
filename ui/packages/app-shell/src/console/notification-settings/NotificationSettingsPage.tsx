@@ -198,7 +198,7 @@ export function NotificationSettingsPage() {
   );
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('notificationSettings.title'),
     subtitle: t('notificationSettings.subtitle'),
@@ -363,7 +363,7 @@ export function NotificationSettingsPage() {
                       <TableHead key={c.channel} data-testid={`notification-settings-channel-${c.channel}`}>
                         <span>{channelLabel(c.channel)}</span>
                         {!c.configured && (
-                          <Badge id={notConfiguredId(c.channel)} variant="outline" className="ml-2">
+                          <Badge id={notConfiguredId(c.channel)} variant="outline" className="ms-2">
                             {t('notificationSettings.notConfigured')}
                           </Badge>
                         )}
@@ -377,7 +377,7 @@ export function NotificationSettingsPage() {
                       <TableCell className="font-medium">
                         <span data-testid={`notification-settings-topic-label-${topic.topic}`}>{topicLabel(topic)}</span>
                         {topic.mandatory && (
-                          <Badge variant="secondary" className="ml-2">
+                          <Badge variant="secondary" className="ms-2">
                             {t('notificationSettings.alwaysDelivered')}
                           </Badge>
                         )}

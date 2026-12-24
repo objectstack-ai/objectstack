@@ -102,6 +102,8 @@ deployment-disabled one is, never as a binding failure. The reason is the
 policy's `hostDisabledReason` when the host sets one, so a host that turns one
 kernel off for its own reason (a plan, say) can say so. Without it, the reason
 is the deployment's sentence, which names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED`.
+Setting it also stops the pull jobs a person starts by hand on that kernel
+(`POST /api/v1/automation/_sync-run`); the deployment switch does not.
 
 ## Error isolation
 
@@ -176,7 +178,10 @@ interpolation work exactly as for a record-change flow. Because the window is
 evaluated **every day**, a threshold is never missed regardless of when the
 record last changed.
 
-| Mode                | Semantics (day-granular, UTC, always includes today)                  |
+Today is the calendar day in the acting organization's time zone (its own
+setting, else the deployment's default), whatever zone `schedule` names.
+
+| Mode                | Semantics (day-granular, always includes today)                       |
 | ------------------- | --------------------------------------------------------------------- |
 | `withinDays: N`     | `dateField ∈ [today, today + N]` (upcoming). `N < 0` = overdue lookback. |
 | `offsetDays: [a,b]` | one single-day match per offset (`today + a`, `today + b`, …).         |

@@ -778,14 +778,14 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       const before = await openLinkRows();
       const r = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
       expect(r).toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
-      expect(r?.message).toContain('the record is closed, so no file can be added to it');
-      expect(r?.message).not.toContain('approval');
+      expect(r?.message).toContain('no file can be added to the record in its current status');
+      expect(r?.message).not.toMatch(/closed|approval/i);
       expect(await openLinkRows()).toBe(before);
       // Closed and held at once: the closed-state sentence, as the read orders the reasons.
       locked.add(id);
       try {
         const both = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
-        expect(both?.message).toContain('the record is closed');
+        expect(both?.message).toContain('no file can be added to the record in its current status');
       } finally {
         locked.delete(id);
       }
@@ -1135,6 +1135,13 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
         const enHtml = String((await openIn(tokenOf(grant.path), EN))._sent);
         expect(enHtml).toContain(`${row(en.recordRow, en.recordTitled('报销单', TITLE))}${row(en.goesIntoRow, en.intoField('保单'))}`);
       });
+      // [#43800] The object's package declares no source language: its labels as authored; it declares one: the chain.
+      for (const [declared, objectLabel, fieldLabel] of [[undefined, 'Claim', 'Policy'], ['zh-CN', '报销单', '保单']] as const) {
+        await withServices({ i18n: { ...i18nOf(undefined), getPackageSourceLocale: () => declared } }, async () => {
+          const enHtml = String((await openIn(tokenOf(grant.path), EN))._sent);
+          expect(enHtml).toContain(`${row(en.recordRow, en.recordTitled(objectLabel, TITLE))}${row(en.goesIntoRow, en.intoField(fieldLabel))}`);
+        });
+      }
     });
 
     it('an attachments link, a multi-file field and a record not yet created each name what they can', async () => {

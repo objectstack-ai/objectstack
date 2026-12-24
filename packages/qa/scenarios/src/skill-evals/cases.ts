@@ -16,6 +16,8 @@
  * `assertions.must_contain_any` is the any-of form beside them: a list of
  * groups, each a non-empty list of tokens, and a group is met by any one of
  * its tokens (`[["ai:approve", "signed-in session"], ["refused", "403"]]`).
+ * `assertions.must_not_contain_in_code` is a list of tokens refused only inside
+ * the answer's fenced code (`fencedCode` in `grade.ts`); its prose may hold them.
  *
  * A TRIGGER case asks the other question about a skill: was it loaded when
  * it should be, and left alone when it should not. It is the same entry with
@@ -33,7 +35,9 @@
  * The reader is strict, never lenient: a file that does not parse, a case
  * whose prompt is not a string, an assertion list that is not a list of
  * strings, a `must_contain_any` that is not a list of non-empty lists of
- * non-empty strings, a case with no assertion at all, a trigger case that also carries
+ * non-empty strings, a `must_not_contain_in_code` that is not a list of
+ * non-empty strings, an `assertions` key that is none of the four (a misspelt
+ * one would grade nothing, unseen), a case with no assertion at all, a trigger case that also carries
  * assertions, a `files` entry outside `evals/files/` or missing from it, and a
  * bundle whose trigger cases are all of one kind (all positive cannot show a
  * false load; all negative cannot show a missed one) are located refusals —
@@ -61,6 +65,8 @@ export interface SkillEvalCase {
   mustNotContain: string[];
   /** The `must_contain_any` groups, each met by any one of its tokens; absent ⇒ the case has none. */
   mustContainAny?: string[][];
+  /** The `must_not_contain_in_code` tokens, refused inside fenced code only; absent ⇒ the case has none. */
+  mustNotContainInCode?: string[];
   /**
    * Set ⇒ a trigger case: graded on whether the with-skill turn loaded the
    * bundle (`true`: it should; `false`: it should not), on that arm only. Its
@@ -115,6 +121,20 @@ export function anyOfProblem(v: unknown): string | undefined {
   return undefined;
 }
 
+/** Every key an `assertions` object may hold. */
+export const ASSERTION_KEYS: readonly string[] = ['must_contain', 'must_contain_any', 'must_not_contain', 'must_not_contain_in_code'];
+
+/**
+ * Why a `must_not_contain_in_code` value is refused; `undefined` ⇒ it is a list
+ * of non-empty strings. An empty token is in every code block, so it would
+ * fail any answer that shows code. Pure.
+ */
+export function inCodeProblem(v: unknown): string | undefined {
+  if (!isStringList(v)) return '`assertions.must_not_contain_in_code` must be a list of strings';
+  if (v.includes('')) return '`assertions.must_not_contain_in_code` holds an empty token: every code block contains it';
+  return undefined;
+}
+
 /** `BUNDLE/FILE_STEM#ID`. */
 export const caseKey = (bundle: string, file: string, id: number | string): string => `${bundle}/${file.replace(/\.json$/, '')}#${id}`;
 
@@ -122,18 +142,20 @@ export const caseKey = (bundle: string, file: string, id: number | string): stri
  * The case as a turn meets it: a hash of the prompt the turn is asked and the
  * two token lists its answer is graded on (`expected_output` is neither sent
  * nor graded, so it is left out), and, only when the case has them, its
- * trigger kind, its `files` list (names, not contents) and its
- * `must_contain_any` groups — so a behaviour case with none of the three
- * hashes as it did before any existed, and a case that gains a group, or has
- * one edited, hashes anew. Every run record
+ * trigger kind, its `files` list (names, not contents), its
+ * `must_contain_any` groups and its `must_not_contain_in_code` tokens — so a
+ * behaviour case with none of the four hashes as it did before any existed,
+ * and a case that gains a group or an in-code token, or has one edited, hashes
+ * anew. Every run record
  * carries it, so `--regrade` can tell a case reworded since the round from the
  * case that ran. Pure.
  */
-export const hashCase = (c: Pick<SkillEvalCase, 'prompt' | 'mustContain' | 'mustNotContain' | 'mustContainAny' | 'shouldTrigger' | 'files'>): string => {
+export const hashCase = (c: Pick<SkillEvalCase, 'prompt' | 'mustContain' | 'mustNotContain' | 'mustContainAny' | 'mustNotContainInCode' | 'shouldTrigger' | 'files'>): string => {
   const extra = {
     ...(c.shouldTrigger !== undefined ? { shouldTrigger: c.shouldTrigger } : {}),
     ...(c.files?.length ? { files: c.files } : {}),
     ...(c.mustContainAny?.length ? { mustContainAny: c.mustContainAny } : {}),
+    ...(c.mustNotContainInCode?.length ? { mustNotContainInCode: c.mustNotContainInCode } : {}),
   };
   const parts: unknown[] = [c.prompt, c.mustContain, c.mustNotContain];
   if (Object.keys(extra).length) parts.push(extra);
@@ -202,6 +224,7 @@ export function parseEvalFile(bundle: string, file: string, text: string): { cas
     let mc: string[] = [];
     let mnc: string[] = [];
     let any: string[][] = [];
+    let inCode: string[] = [];
     const trigger = e.should_trigger;
     if (trigger !== undefined) {
       if (typeof trigger !== 'boolean') {
@@ -218,7 +241,12 @@ export function parseEvalFile(bundle: string, file: string, text: string): { cas
         refusals.push({ path: at, message: '`assertions` is not an object' });
         return;
       }
-      const { must_contain: rawMc = [], must_not_contain: rawMnc = [], must_contain_any: rawAny = [] } = a as Record<string, unknown>;
+      const unknown = Object.keys(a).filter((k) => !ASSERTION_KEYS.includes(k));
+      if (unknown.length) {
+        refusals.push({ path: at, message: `\`assertions\` holds ${unknown.map((k) => `\`${k}\``).join(', ')}, which the grader does not read (its keys: ${ASSERTION_KEYS.map((k) => `\`${k}\``).join(', ')})` });
+        return;
+      }
+      const { must_contain: rawMc = [], must_not_contain: rawMnc = [], must_contain_any: rawAny = [], must_not_contain_in_code: rawInCode = [] } = a as Record<string, unknown>;
       if (!isStringList(rawMc) || !isStringList(rawMnc)) {
         refusals.push({ path: at, message: '`assertions.must_contain` / `must_not_contain` must each be a list of strings' });
         return;
@@ -228,14 +256,21 @@ export function parseEvalFile(bundle: string, file: string, text: string): { cas
         refusals.push({ path: at, message: badAny });
         return;
       }
+      const badInCode = inCodeProblem(rawInCode);
+      if (badInCode) {
+        refusals.push({ path: at, message: badInCode });
+        return;
+      }
       const groups = rawAny as string[][];
-      if (rawMc.length + rawMnc.length + groups.length === 0) {
-        refusals.push({ path: at, message: 'asserts nothing: a case with no `must_contain`, no `must_contain_any` and no `must_not_contain` would pass every answer' });
+      const codeTokens = rawInCode as string[];
+      if (rawMc.length + rawMnc.length + groups.length + codeTokens.length === 0) {
+        refusals.push({ path: at, message: 'asserts nothing: a case with no `must_contain`, no `must_contain_any`, no `must_not_contain` and no `must_not_contain_in_code` would pass every answer' });
         return;
       }
       mc = rawMc;
       mnc = rawMnc;
       any = groups;
+      inCode = codeTokens;
     }
     const key = caseKey(bundle, file, id);
     if (seen.has(key)) {
@@ -253,6 +288,7 @@ export function parseEvalFile(bundle: string, file: string, text: string): { cas
       mustContain: mc,
       mustNotContain: mnc,
       ...(any.length ? { mustContainAny: any } : {}),
+      ...(inCode.length ? { mustNotContainInCode: inCode } : {}),
       ...(typeof trigger === 'boolean' ? { shouldTrigger: trigger } : {}),
       ...(files.length ? { files } : {}),
     });

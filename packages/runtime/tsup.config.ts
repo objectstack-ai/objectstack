@@ -1,17 +1,15 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { defineConfig } from 'tsup';
+import { fileURLToPath } from 'node:url';
+
+import { defineConfig, type Options } from 'tsup';
 
 import { dropSourcesContent } from '../../scripts/tsup-drop-sources-content.mjs';
 
-export default defineConfig({
-  // `compiled-plugin-manifest-file` is its own import-free entry, so the CLI
-  // reads the manifest filename without loading the root entry (#28080).
-  entry: ['src/index.ts', 'src/compiled-plugin-manifest-file.ts'],
+/** What the published entries and the job worker are built with alike. */
+const shared = {
   splitting: false,
   sourcemap: true,
-  clean: true,
-  dts: !process.env.OS_SKIP_DTS,
   format: ['esm', 'cjs'],
   target: 'es2020',
   // [#10993] `runtime-version.ts` reads its own `package.json` via
@@ -39,4 +37,44 @@ export default defineConfig({
     '@objectstack/objectql',
   ],
   esbuildOptions: dropSourcesContent,
-});
+} satisfies Options;
+
+/**
+ * `quickjs-job-worker` is no export: it is the `worker_threads` entry a job
+ * body runs on, started from `new URL('./quickjs-job-worker.js' | '.cjs',
+ * import.meta.url)`, so it sits beside `index` in both formats.
+ *
+ * Every run starts one, so what it loads is time and memory each run pays. The
+ * runner needs two names of `@objectstack/objectql`, and that package's entry
+ * is the whole engine: two thirds of the start. The worker's build takes the
+ * two from the source files that define them instead, which import nothing.
+ */
+export const jobWorkerConfig = {
+  ...shared,
+  entry: { 'quickjs-job-worker': 'src/sandbox/quickjs-job-worker.ts' },
+  noExternal: ['@objectstack/objectql'],
+  esbuildPlugins: [{
+    name: 'job-worker-without-the-engine',
+    setup(build) {
+      build.onResolve({ filter: /^@objectstack\/objectql$/ }, () => ({ path: 'errors', namespace: 'objectql-errors' }));
+      build.onLoad({ filter: /.*/, namespace: 'objectql-errors' }, () => ({
+        contents: "export { TransactionUnsupportedError } from './transaction-errors.ts';\n"
+          + "export { isUnlandedWriteRefusal } from './summary-errors.ts';\n",
+        resolveDir: fileURLToPath(new URL('../objectql/src', import.meta.url)),
+      }));
+    },
+  }],
+} satisfies Options;
+
+export default defineConfig([
+  {
+    ...shared,
+    // `compiled-plugin-manifest-file` is its own import-free entry, so the CLI
+    // reads the manifest filename without loading the root entry (#28080).
+    entry: ['src/index.ts', 'src/compiled-plugin-manifest-file.ts'],
+    // The two builds run side by side: this one must not remove what the other wrote.
+    clean: ['!quickjs-job-worker.*'],
+    dts: !process.env.OS_SKIP_DTS,
+  },
+  jobWorkerConfig,
+]);

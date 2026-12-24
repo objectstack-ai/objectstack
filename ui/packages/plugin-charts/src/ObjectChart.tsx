@@ -5,7 +5,7 @@ import { ChartRenderer } from './ChartRenderer';
 import { ChartEmptySource } from './ChartEmptySource';
 import { normalizeChartSchema } from './normalizeChartSchema';
 import { tagObjectAggregateSeries } from './objectAggregateSeries';
-import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
+import { CHART_BUCKET_ID_KEY, ComponentRegistry, chartBucketId, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, datasetBucketRows, deriveDimensionLabelMaps, dimensionOptionTranslator, isExpandableFieldType, loadDimensionFieldMeta, referencedRecordTitle, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
 import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
@@ -254,7 +254,7 @@ const LABEL_READ_CHUNK = 200;
  * Resolve groupBy field values to human-readable labels using field metadata.
  *
  * - **select/picklist** fields: maps value→label via `field.options`.
- * - **lookup/master_detail** fields: batch-fetches referenced records
+ * - **reference** fields (lookup, master_detail, tree, user): batch-fetches referenced records
  *   via `dataSource.find()` and maps id→title (`referencedRecordTitle`).
  * - **fallback**: applies `humanizeLabel()` to convert snake_case/kebab-case
  *   values into Title Case.
@@ -335,9 +335,8 @@ export async function resolveGroupByLabels(
     });
   }
 
-  // --- lookup / master_detail fields ---
-  if (fieldType === 'lookup' || fieldType === 'master_detail') {
-    // --- lookup / master_detail fields ---
+  // --- reference fields: lookup / master_detail / tree / user ---
+  if (isExpandableFieldType(fieldDef)) {
     // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
     // belongs on the SERVER, the front end just executes the protocol.
     // `reference` is the only target spelling `@objectstack/spec`'s
@@ -555,6 +554,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // buildChartSeries() below can resolve a human series label instead of
   // falling back to the raw field name.
   const [datasetFields, setDatasetFields] = useState<ChartResultField[] | null>(null);
+  // The stored value behind each fetched row's dimension, index-aligned with the
+  // rows (the answer's `drillRawRows`): what a dataset chart keys its groups by.
+  const [datasetRawRows, setDatasetRawRows] = useState<Array<Record<string, unknown>> | undefined>(undefined);
   // The dataset's BASE object, as the `queryDataset` answer names it (the same
   // `object` the dashboard's DatasetWidget reads for drill-through). A dataset
   // node carries no `objectName`, so this is the only object a dataset-bound
@@ -896,6 +898,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
               }, ...(props.packageId ? [{ callerPackage: props.packageId }] : []));
               if (mounted.current) {
                   setFetchedData(Array.isArray(res?.rows) ? res.rows : []);
+                  setDatasetRawRows(Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined);
                   setDatasetFields(Array.isArray(res?.fields) ? res.fields : null);
                   setDatasetObject(typeof res?.object === 'string' && res.object ? res.object : undefined);
               }
@@ -1179,24 +1182,45 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // any` is why nothing said so (objectui#7946).
   const groupByField = aggregateGroupByKey(schema.aggregate) || schema.xAxisKey;
 
-  // Build a label→raw map from the resolved chart data. resolveGroupByLabels
-  // stashes the original raw enum/id under `__raw_${groupByField}`. The chart
-  // event payload exposes the displayed label as `category`; we reverse-resolve
-  // it so the drill filter compares against the value the backend actually
-  // stores instead of the human-readable label (which would never match).
+  // What a click needs to find the stored value behind the text it was made on.
+  // `resolveGroupByLabels` stashes the raw enum/id under `__raw_${groupByField}`,
+  // and the drill filter compares against that value, never against the label.
+  //
+  // A dataset's rows state it in `drillRawRows` instead, read through
+  // `datasetBucketRows`: the same ids the dataset chart below is built with.
+  //
+  // The label alone names a group only while no other group reads the same: two
+  // people can share a name (objectstack#43750). Those rows carry their group's
+  // identity as well, the way `buildChartSeries` gives it to a dataset chart's
+  // rows, and every click handler reads it back as `categoryId`.
   // NOTE: declared above any conditional early returns to keep hook order stable.
-  const labelToRaw = useMemo(() => {
-    if (!groupByField) return new Map<string, unknown>();
-    const map = new Map<string, unknown>();
+  const datasetDrillRows = schema.dataset && rawData === fetchedData ? datasetRawRows : undefined;
+  const { rows: drillableRows, rawByLabel, rawByBucketId } = useMemo(() => {
+    const rawByLabel = new Map<string, unknown>();
+    const rawByBucketId = new Map<string, unknown>();
+    if (!groupByField) return { rows: finalData, rawByLabel, rawByBucketId };
     const rawKey = `__raw_${groupByField}`;
-    for (const row of finalData) {
-      const label = row?.[groupByField];
-      if (label == null) continue;
-      const raw = rawKey in (row || {}) ? row[rawKey] : label;
-      map.set(String(label), raw);
+    const labelled = finalData.filter((row) => row?.[groupByField] != null);
+    const keyRows = datasetDrillRows
+      ? new Map(datasetBucketRows({ rows: finalData, drillRawRows: datasetDrillRows }).rows.map((key, i) => [finalData[i], key]))
+      : undefined;
+    const rawOf = (row: Record<string, unknown>) =>
+      rawKey in row ? row[rawKey] : (keyRows?.get(row) ?? row)[groupByField];
+    const idsByLabel = new Map<string, Set<string>>();
+    for (const row of labelled) {
+      const label = String(row[groupByField]);
+      const id = chartBucketId(rawOf(row));
+      rawByLabel.set(label, rawOf(row));
+      rawByBucketId.set(id, rawOf(row));
+      idsByLabel.set(label, (idsByLabel.get(label) ?? new Set()).add(id));
     }
-    return map;
-  }, [finalData, groupByField]);
+    const isShared = (row: Record<string, unknown>) =>
+      row?.[groupByField] != null && idsByLabel.get(String(row[groupByField]))!.size > 1;
+    const rows = finalData.some(isShared)
+      ? finalData.map((row) => (isShared(row) ? { ...row, [CHART_BUCKET_ID_KEY]: chartBucketId(rawOf(row)) } : row))
+      : finalData;
+    return { rows, rawByLabel, rawByBucketId };
+  }, [finalData, groupByField, datasetDrillRows]);
 
   // The filter the drilled list is scoped by: the widget's own filter narrowed
   // by the click context. Hoisted out of the drawer block below (which runs
@@ -1361,12 +1385,17 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const categoryRank = schema.dataset ? buildCategoryRank(categoryOrder) : null;
   const datasetRows = schema.dataset ? relabelDimensions(finalData, dimensionLabels) : finalData;
   const firstDimension = Array.isArray(schema.dimensions) ? schema.dimensions[0] : undefined;
-  const plotRows = categoryRank && firstDimension
-    ? [...datasetRows].sort(
-        (a, b) =>
-          declaredOptionPosition(a?.[firstDimension], categoryRank) -
-          declaredOptionPosition(b?.[firstDimension], categoryRank),
-      )
+  const plotOrder = datasetRows.map((_: unknown, i: number) => i);
+  if (categoryRank && firstDimension) {
+    const position = (i: number) => declaredOptionPosition(datasetRows[i]?.[firstDimension], categoryRank);
+    plotOrder.sort((a: number, b: number) => position(a) - position(b));
+  }
+  const plotRows = plotOrder.map((i: number) => datasetRows[i]);
+  // The rows the chart keys its groups by, in the plotted order: the stored
+  // values where the answer states them, so two records of one name are two
+  // groups that read alike.
+  const bucketRows = datasetDrillRows
+    ? datasetBucketRows({ rows: datasetRows, drillRawRows: datasetDrillRows }).rows
     : datasetRows;
   const datasetChart = schema.dataset
     ? buildChartSeries(
@@ -1377,9 +1406,13 @@ export const ObjectChart = (props: ObjectChartProps) => {
         {
           nullCategoryLabel: tt('chart.nullCategory', '(None)'),
           builtinAggregateLabels: builtinAggregateLabels(tt),
+          bucketRows: plotOrder.map((i: number) => bucketRows[i]),
         },
       )
     : null;
+  // A second dimension's values are the series (`buildChartSeries`' own test).
+  const splitByDimension = !!datasetChart && (schema.dimensions?.filter(Boolean).length ?? 0) >= 2
+    && schema.values?.filter(Boolean).length === 1;
 
   // `drawsFetchedObjectRows` — the path the objectui#8168 screen further down
   // guards — is declared beside the fetch gate above, which reads it too.
@@ -1433,7 +1466,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
 
   const objectRowsSchema = {
     ...schema,
-    data: finalData,
+    data: drillableRows,
     ...(groupByCategoryKey ? { xAxisKey: groupByCategoryKey } : {}),
     ...(augmentedSeries ? { series: augmentedSeries } : {}),
   };
@@ -1677,11 +1710,15 @@ export const ObjectChart = (props: ObjectChartProps) => {
   const internalChartClick = isDrillEnabled(drillDown)
     ? (ev: ChartSegmentClickEvent) => {
         const labelCategory = ev.category;
-        const rawCategory = labelCategory != null && labelToRaw.has(String(labelCategory))
-          ? labelToRaw.get(String(labelCategory))
-          : labelCategory;
+        const rawCategory = ev.categoryId != null && rawByBucketId.has(ev.categoryId)
+          ? rawByBucketId.get(ev.categoryId)
+          : labelCategory != null && rawByLabel.has(String(labelCategory))
+            ? rawByLabel.get(String(labelCategory))
+            : labelCategory;
         setDrillEvent({
           ...ev,
+          // A split series' key may be an id; the drawer's title says its label.
+          ...(splitByDimension ? { series: ev.seriesLabel ?? ev.series } : {}),
           // Use the raw value for filter matching; expose label separately for the title.
           category: rawCategory as any,
           categoryLabel: labelCategory,
@@ -1720,7 +1757,10 @@ export const ObjectChart = (props: ObjectChartProps) => {
     // `pickLocalized`, and `ChartRenderer` hands it the same
     // `useObjectTranslation().language` read above. One union, one resolver, two
     // read sites that agree. ⛔ Do not reintroduce a local pick at either end.
-    const title = resolveDrillTitle(drillDown, drillEvent, pickLocalized(schema.title, language) || 'Details');
+    // The event states a dataset group's stored value for the filter; the title
+    // says the group's name, so a record's id is never read out.
+    const titleEvent = datasetChart ? { ...drillEvent, category: drillEvent.categoryLabel ?? drillEvent.category } : drillEvent;
+    const title = resolveDrillTitle(drillDown, titleEvent, pickLocalized(schema.title, language) || 'Details');
     const target = drillDown?.target ?? 'drawer';
     const tableSchema: ObjectDataTableSchema = {
       type: 'object-data-table',
@@ -1760,7 +1800,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       return (
         <Dialog open onOpenChange={(v) => !v && setDrillEvent(null)}>
           <DialogContent className="max-w-4xl">
-            <DialogHeader className="flex-row items-center justify-between gap-4 pr-8">
+            <DialogHeader className="flex-row items-center justify-between gap-4 pe-8">
               <DialogTitle>{title}</DialogTitle>
               {escapeHatch}
             </DialogHeader>
@@ -1772,7 +1812,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
     return (
       <Sheet open onOpenChange={(v) => !v && setDrillEvent(null)}>
         <SheetContent side="right" className="w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl flex flex-col">
-          <SheetHeader className="flex-row items-center justify-between gap-4 pr-8">
+          <SheetHeader className="flex-row items-center justify-between gap-4 pe-8">
             <SheetTitle>{title}</SheetTitle>
             {escapeHatch}
           </SheetHeader>

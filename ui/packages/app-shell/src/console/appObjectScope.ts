@@ -78,19 +78,24 @@
  * The edit form names a record but draws none of its related lists, so it is
  * not a record route here.
  *
- * Everywhere else the route reads the whole registry, as before. For the
- * related lists' reason a record overlay (`?recordId=`, `?form=`) reads the
- * whole registry. (So did a list whose views opened records in an in-page
- * overlay the URL did not carry — `modal`, `split`, `popover` — until
- * objectstack#26677 retired those modes: every record overlay a list opens is
- * now the drawer, or the split pane a reader prefers, and both are carried by
- * `?recordId=`.) The record drawer reads it BESIDE the route's scope, never
- * instead of it (objectstack#27626): the route keeps its scope and is not
- * held for the registry, which `AppContent` joins to the scope once it has
- * landed. Dropping the scope for the registry had swapped the list for the
- * route skeleton on every first open (remounting it, and re-reading its
- * rows), and handed it new object documents on every open and close. The
- * record form overlay still reads the whole registry instead.
+ * Everywhere else the route reads the whole registry, as before. A record
+ * overlay reads it too: the drawer (`?recordId=`) for the related lists'
+ * reason, the form (`?form=`) for an object outside the scope. (So did a list
+ * whose views opened records in an in-page overlay the URL did not carry —
+ * `modal`, `split`, `popover` — until objectstack#26677 retired those modes:
+ * every record overlay a list opens is now the drawer, or the split pane a
+ * reader prefers, and both are carried by `?recordId=`.) The record drawer
+ * reads it BESIDE the route's scope, never instead of it (objectstack#27626):
+ * the route keeps its scope and is not held for the registry, which
+ * `AppContent` joins to the scope once it has landed. Dropping the scope for
+ * the registry had swapped the list for the route skeleton on every first open
+ * (remounting it, and re-reading its rows), and handed it new object documents
+ * on every open and close. The record form reads it beside the scope too
+ * (objectstack#44390): `AppContent` asks {@link readAppObjectScope} without
+ * the form's parameters, and the form waits for its own object's definition,
+ * not for the registry. Asked with those parameters the answer is still no
+ * scope, so the console root's early read has no head start on an address that
+ * carries them.
  *
  * An app item without a package id (an app created in the console) has no
  * package to scope by: an object's route reads the same names by name through
@@ -395,6 +400,9 @@ export function readPageObjectScope(
   const lookups = servedByName(readObjectScope, packageId, names, [
     ...bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
     ...(recordDef ? recordStreamObjectNames(recordDef) : []),
+    // objectstack#43809 — New task and New note about the record are offered
+    // off these definitions (`RecordPageShortcuts`), whatever the page draws.
+    ...(recordDef && recordObjectName ? declaredPointerChildren(recordDef, recordObjectName) : []),
   ]);
   if (recordObjectName) {
     // objectstack#42128 — a record route's lookup targets are asked without
@@ -523,8 +531,9 @@ export interface PagesRead {
  * names, when it is a record page of the object; otherwise the page scoped to
  * the route's app (`PageSchema.apps`, read by the app's NAME, never the route
  * segment), else the object's default record page (`defaultRecordPageObject`),
- * else its first record page. Only a full page is returned. A slotted page, or
- * none, returns `null`: the view synthesizes that page, and derives its related
+ * else its first record page that is not a print page (one that declares
+ * `print`). Only a full page is returned. A slotted page, or none, returns
+ * `null`: the view synthesizes that page, and derives its related
  * lists from every object that points at the record's object. So does a full
  * page where it does not apply (objectstack#36150): on a phone, unless the URL
  * names it or the object keeps its own page (`authoredRecordPageApplies`).
@@ -544,15 +553,16 @@ function declaredRecordPage(
     : (() => {
         const candidates = pages.filter((p) => isRecordPageOf(p, objectName));
         const scoped = appName ? candidates.find((p) => defaultRecordPageObject(p, appName) === objectName) : undefined;
-        return scoped ?? candidates.find((p) => defaultRecordPageObject(p) === objectName) ?? candidates[0];
+        return scoped ?? candidates.find((p) => defaultRecordPageObject(p) === objectName) ?? candidates.find((p) => !(isRecord(p) && isRecord(p.print)));
       })();
   return isRecord(page) && page.kind !== 'slotted' ? page : null;
 }
 
 /**
  * The record form overlay the URL carries. The record drawer (`?recordId=`)
- * is not one here (objectstack#27626): the route under it keeps its scope,
- * and `AppContent` reads the whole registry for the drawer beside it.
+ * is not one here (objectstack#27626). The route under either keeps its scope:
+ * `AppContent` leaves the form's parameters out of what it asks with
+ * (objectstack#44390) and reads the whole registry beside the scope.
  */
 function hasRecordFormOverlay(search: string): boolean {
   const sp = new URLSearchParams(search);

@@ -293,6 +293,8 @@ in 18.3 to 18.6. Pass the release your app is on, such as `--from 18.2` (or
 that step holds such entries, the human run prints one line counting them and
 naming the rerun, with the release your manifest's `engines.protocol` floor
 declares when it names one above `N.0.0`. A `--json` run carries nothing of it.
+A start that names a minor needs an `@objectstack/cli` newer than 19.0.0: the
+18.x releases and 19.0.0 refuse it with exit code `2` and change nothing.
 
 The chain reaches back to **protocol 16** — that floor is a release-policy
 decision, not an accident of what still exists. Below it the command refuses
@@ -532,12 +534,12 @@ SQLite development database. Run `os build` before it: while
 `dist/objectstack.json` was still the artifact 17.x compiled, `os dev`'s
 in-place upgrade refused its plan and changed nothing.
 
-**Walled postures upgrade too.** `OS_TENANCY_POSTURE=group` and `isolated` boot
+**Walled postures upgrade too.** `OS_TENANCY_POSTURE=isolated` boots
 in 18.0 on a fresh install and on a database the ceremony upgraded. On a walled
 database, a customized copy of a declared webhook or sharing rule blocks its
 step and names the row. A walled boot also needs a declared membership policy,
 `OS_AUTH_MEMBERSHIP_POLICY=invite-only` (or `auto`, chosen knowingly); without
-one it is refused: `✖ FATAL: tenancy posture 'group' is walled, but this deployment never declared a membership policy.`
+one it is refused: `✖ FATAL: tenancy posture 'isolated' is walled, but this deployment never declared a membership policy.`
 
 **A production `os serve` deployment needs an auth secret.** A production
 `os serve` whose stack enables auth and which resolves no `OS_AUTH_SECRET` is
@@ -583,8 +585,9 @@ major boundary. A minor moves the runtime without moving your metadata's protoco
 major, so most of what it changes is nothing `os migrate meta` can replay; that is
 exactly why the minor's own accept-set tightenings, default flips and
 authorization narrowings have no other channel to reach you than the page below.
-A minor can also add a conversion to the current major's step: 18.1.0 adds nine to
-the protocol-18 step, which `os migrate meta --from 17` lists for your sources
+A minor can also add a conversion to the current major's step: 18.1.0 adds three to
+the protocol-18 step, which `os migrate meta --from 18.0` (from 17 for an app still on
+17.x) lists for your sources
 ([18.1.0, converted for you](/docs/releases/v18/18-1#converted-for-you-by-os-migrate-meta)).
 
 | Release | Where its upgrade notes live |
@@ -619,6 +622,8 @@ the protocol-18 step, which `os migrate meta --from 17` lists for your sources
 **Upgrading from 18.5.0 or earlier:** the first [`os migrate plan`](/docs/deployment/cli#schema-migrations) after the move lists a safe `create_index` for each `(created_at, id)` and `(owner_id)` index schema sync now builds without a declaration, and on SQLite a `normalize_boolean_storage` step for boolean cells stored as text; the next sync or `os migrate apply` builds them, and neither is destructive. Where an app declares `lifecycle.seal`, an `os migrate audit-* --apply` run on SQLite or Turso now needs every sealing server stopped and `--sealer-stopped` ([18.6.0 checklist](/docs/releases/v18/18-6#upgrade-checklist)). From the release that seals `sys_audit_log` by default, that holds on every deployment: see [Sealed audit rows](/docs/deployment/cli#sealed-audit-rows-os-migrate-audit-).
 
 **Upgrading from 18.6.0 or earlier:** the Console no longer reads the per-reader list preferences stored in `sys_user_preference` under `ui.list.<object>`, so every reader's lists open on their views' own sorts, filters, columns, widths, row height and tab order; nothing is carried over. Once the upgraded Console is serving, run [`os migrate list-preferences`](/docs/deployment/cli#os-migrate-list-preferences) once, a dry run first and then `--apply --export <path>`; it deletes those rows after writing them to an owner-only export. Left in place they are unread, so it is cleanup, not a gate.
+
+**Upgrading a deployment that sets `OS_TENANCY_POSTURE=group`:** the posture is no longer available, and the server refuses to boot under it. Before you upgrade, set `OS_TENANCY_POSTURE=isolated`; the data stays as it is, and each person then works in one organization at a time. [Moving a `group` deployment](/docs/deployment/tenancy-modes#moving-a-group-deployment) lists what to change in flows, jobs, API keys and approvers. Do not choose `single` for a deployment that holds several organizations. A deployment that sets `single`, `isolated`, `multi` or nothing is not affected.
 
 The v17 and v18 lines are broken out per release. Each v17 minor shipped
 breaking changes under the repo's launch-window convention — which ships a

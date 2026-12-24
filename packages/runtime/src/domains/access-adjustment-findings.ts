@@ -12,10 +12,11 @@
  * `object_extension` that writes `sharingModel`, a `position_extension`, a
  * `permission_extension`) is classified by THE classification the upgrade
  * plan and the boot report read (`classifyAccessAdjustments`,
- * `@objectstack/core`), against the app body the registry installed — the
- * boot report's side, so the door and the boot report give the same
- * findings. The fail-open classes (`orphan_tightening_lost`,
- * `in_force_wider_than_app`) come first and carry `requiresAcknowledgement`.
+ * `@objectstack/core`), against the app body the registry installed and the
+ * fields its objects carry beside it (`fieldsBesideApp`) — the boot report's
+ * side, so the door and the boot report give the same findings. The fail-open
+ * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) come first and
+ * carry `requiresAcknowledgement`.
  *
  * A set an app's upgrade added to a position the customer adjusts
  * (`vendor_added_set`, S32) is known only to the upgrade that added it: the
@@ -34,8 +35,9 @@
  * The same record names the adjusted cells the app's last upgrade left as they
  * were, with nothing owed on them before it. A finding on such a cell, on a row
  * not written since (same `basedOn`), carries `unchanged: true`. It is still
- * listed: only the upgrade notices page leaves it out. Without a record nothing
- * is marked.
+ * listed: only the upgrade notices page and the boot report's notification
+ * leave it out (`readAccessAdjustmentStanding`, `@objectstack/core`, marks it
+ * for both). Without a record nothing is marked.
  *
  * ## The answer
  *
@@ -70,9 +72,12 @@ import {
     appAccessSideOf,
     classifyAccessAdjustments,
     compareAccessAdjustmentFindings,
+    fieldsBesideApp,
     readAccessAdjustmentRows,
-    type AccessAdjustmentFinding,
+    readAccessAdjustmentStanding,
     type AccessAdjustmentRegistry,
+    type AccessAdjustmentStanding,
+    type UnchangedAdjustmentCell,
 } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
@@ -83,8 +88,6 @@ export const ACCESS_ADJUSTMENT_FINDINGS_SEGMENT = 'access-adjustment-findings';
 
 /** [AGENTS route rule 5] The closed query set: the door reads none. */
 export const ACCESS_ADJUSTMENT_FINDINGS_QUERY_PARAMS: readonly string[] = Object.freeze([]);
-
-type FindingsRegistry = AccessAdjustmentRegistry & { getPackage?(id: string): { manifest?: unknown } | undefined };
 
 /** One app the findings were judged against. */
 export interface AccessAdjustmentFindingsApp {
@@ -97,11 +100,11 @@ export interface AccessAdjustmentFindingsApp {
  * A finding as the door serves it: the classification's, plus the `basedOn`
  * of the row it was read from (#41804, ruling 7910347415 item 3), the app
  * version the adjustment was last written or kept under. Absent when the row
- * records none. Only the upgrade notices page reads it (a finding whose row is
- * based on the installed version is not an upgrade's); classification, the
- * upgrade plan and the boot report do not.
+ * records none. The upgrade notices page and the boot report's notification
+ * read it (a finding whose row is based on the installed version is not an
+ * upgrade's); classification and the upgrade plan do not.
  */
-export type AccessAdjustmentFindingServed = AccessAdjustmentFinding & { basedOn?: string };
+export type AccessAdjustmentFindingServed = AccessAdjustmentStanding;
 
 /** The door's answer. */
 export interface AccessAdjustmentFindingsAnswer {
@@ -123,7 +126,7 @@ export interface AccessUpgradeRecordReader {
     /** The sets the app's last install added to a position the customer adjusted; `undefined`: the door never installed it. */
     vendorAddedSets(packageId: string): ReadonlyArray<{ position: string; set: string }> | undefined;
     /** The adjusted cells the app's last upgrade left as they were; absent from an older door. */
-    unchangedAdjustments?(packageId: string): ReadonlyArray<{ type: string; name: string; cell: string; basedOn: string }> | undefined;
+    unchangedAdjustments?(packageId: string): readonly UnchangedAdjustmentCell[] | undefined;
 }
 
 /** Does this request belong to the door? Any method under the segment (the arm refuses all but GET). */
@@ -139,13 +142,13 @@ export function isAccessAdjustmentFindingsRequest(parts: readonly string[]): boo
  * still adjusts. Throws when the registry or the record read throws.
  */
 export function collectAccessAdjustmentFindings(
-    registry: FindingsRegistry,
+    registry: AccessAdjustmentRegistry,
     record?: AccessUpgradeRecordReader,
 ): AccessAdjustmentFindingsAnswer {
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     // A pair whose app is not registered at all has nothing installed to be judged against.
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base), fieldsBesideApp(registry, base)) });
 
     // S32: what the app's last install added to a position the customer still adjusts.
     const adjusted = rows.filter((row) => row.type === POSITION_EXTENSION_TYPE);
@@ -166,24 +169,8 @@ export function collectAccessAdjustmentFindings(
     }
     findings.sort(compareAccessAdjustmentFindings);
 
-    // Each finding carries its row's `basedOn` (a row with no readable body records none).
-    const basedOnOf = new Map<string, string>();
-    for (const row of rows) {
-        const based = row.body?.basedOn;
-        if (typeof based === 'string' && based !== '') basedOnOf.set(`${row.type}\u0000${row.base}\u0000${row.name}`, based);
-    }
-    // The cells the app's last upgrade left as they were, each at the `basedOn` its row had then.
-    const cellKey = (base: string, f: { type: string; name: string; cell?: string }, basedOn: string): string =>
-        JSON.stringify([base, f.type, f.name, f.cell ?? null, basedOn]);
-    const unchanged = new Set<string>();
-    for (const base of new Set(rows.map((row) => row.base))) {
-        for (const cell of record?.unchangedAdjustments?.(base) ?? []) unchanged.add(cellKey(base, cell, cell.basedOn));
-    }
-    const served: AccessAdjustmentFindingServed[] = findings.map((finding) => {
-        const based = basedOnOf.get(`${finding.type}\u0000${finding.package}\u0000${finding.name}`);
-        if (based === undefined) return finding;
-        return { ...finding, basedOn: based, ...(unchanged.has(cellKey(finding.package, finding, based)) ? { unchanged: true as const } : {}) };
-    });
+    // Each finding carries its row's `basedOn`, and `unchanged` where the app's last upgrade left its cell as it was.
+    const served: AccessAdjustmentFindingServed[] = readAccessAdjustmentStanding(findings, rows, (base) => record?.unchangedAdjustments?.(base));
 
     const apps: AccessAdjustmentFindingsApp[] = [];
     for (const base of [...new Set(rows.map((row) => row.base))].sort()) {
@@ -253,7 +240,7 @@ export async function handleAccessAdjustmentFindingsRequest(
         }
         const ql: any = (await deps.resolveProjectKernelObjectQL(context))
             ?? await deps.getObjectQL(context, context.environmentId);
-        const registry: FindingsRegistry | undefined = ql?.registry;
+        const registry: AccessAdjustmentRegistry | undefined = ql?.registry;
         if (!registry || typeof registry.listItems !== 'function') {
             return unavailable(deps, 'No data engine is bound to this deployment, so no access adjustment can be read.');
         }

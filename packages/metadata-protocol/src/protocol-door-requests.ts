@@ -55,9 +55,10 @@ type SaveMetaItemRequest = {
     /**
      * This save writes back an item the same step removed from another
      * address (the package move-in), so it carries a definition over and
-     * creates none. Read by the held-name refusal alone
-     * (`protocol-held-name.ts`); every other judge still runs. Set by server
-     * code only; no HTTP door forwards it.
+     * creates none. Read by the held-name refusal (`protocol-held-name.ts`)
+     * and by the per-save announcement of a position, which stands down: the
+     * step runs in one transaction, and its door announces once after it. Every
+     * other judge still runs. Set by server code only; no HTTP door forwards it.
      */
     carriesDefinitionOver?: true,
     /**
@@ -260,6 +261,8 @@ type DeleteMetaItemRequest = {
      * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
      * row, while an enabled package ships the item, it removes the
      * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
+     * [#43341] A disabled package's active row is otherwise never removed so:
+     * refused `409 RESOURCE_CONFLICT`, the remedy the enable.
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
      * per-item publish naming none promotes; [#42323] beside a disabled

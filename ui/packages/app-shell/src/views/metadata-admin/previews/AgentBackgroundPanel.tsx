@@ -32,7 +32,9 @@
  * The host keeps ONE account and ONE switch for the agent's NAME, so when two
  * packages hold it, whatever is changed here changes both agents
  * (objectstack#43422). The panel then says so above everything it is about,
- * the strip's Bind and Resume included.
+ * the strip's Bind and Resume included, and the bind dialog, which covers that
+ * notice, repeats it (objectstack#43845). The read and the write name the
+ * package holding this agent (objectstack#44632).
  *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the
@@ -81,6 +83,7 @@ import { useAgentNameShared } from './useAgentNameShared.js';
 import { useWriteBackLabels, writeBackNames, type WriteBackNames } from './write-back-labels.js';
 import {
   AgentBackgroundBindDialog,
+  AgentNameSharedNotice,
   setupUserRecordPath,
   type ListAgentAccounts,
 } from './AgentBackgroundBindDialog.js';
@@ -137,6 +140,8 @@ export function revealFormField(name: string): boolean {
 
 export interface AgentBackgroundPanelProps {
   agentName: string;
+  /** The package holding the agent, sent on the write; absent for an agent no package holds. */
+  packageId?: string;
   agentLabel: string;
   /** The published definition's write-back target (the draft's while nothing is published). */
   writeBack?: AgentWriteBack;
@@ -303,6 +308,7 @@ function writeRefusalText(status: number, error: AiAgentBackgroundError, locale?
 
 export function AgentBackgroundPanel({
   agentName,
+  packageId,
   agentLabel,
   writeBack,
   publishedTrigger,
@@ -325,7 +331,7 @@ export function AgentBackgroundPanel({
   const write = async (body: AiAgentBackgroundUpdateRequest): Promise<boolean> => {
     setSaving(true);
     setWriteError(null);
-    const result = await updateAgentBackground(agentName, body);
+    const result = await updateAgentBackground(agentName, body, packageId);
     setSaving(false);
     if (result.kind === 'ok') {
       onChanged(result.data);
@@ -572,14 +578,7 @@ export function AgentBackgroundPanel({
         </div>
       )}
       {data && nameShared && (
-        <div
-          className="flex items-start gap-2 rounded-lg border border-info/30 bg-info-subtle px-3 py-2 text-xs leading-relaxed text-info-subtle-foreground"
-          role="note"
-          data-testid="agent-background-name-shared"
-        >
-          <Info aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{tFormat('engine.agentBackground.nameShared', locale, { name: agentName })}</span>
-        </div>
+        <AgentNameSharedNotice name={agentName} locale={locale} testId="agent-background-name-shared" />
       )}
       {strip}
       {writeError && !bindOpen && (
@@ -721,6 +720,7 @@ export function AgentBackgroundPanel({
           }}
           agentLabel={agentLabel}
           names={names}
+          sharedName={nameShared ? agentName : undefined}
           currentAccountId={account?.id}
           error={writeError}
           listAccounts={listAccounts}

@@ -29,6 +29,9 @@
  */
 
 import {
+  assertExactKeyText,
+  assertExactKeys,
+  primeKeyColumnTypes,
   SqlDriver,
   GLOBAL_TENANT,
   applyIndexKeyParts,
@@ -40,6 +43,8 @@ import {
   findMisplacedFixedReadLeaf,
   misplacedFixedReadLeafMessage,
   quoteSqliteIdentifier,
+  assertIncrementChange,
+  sqliteIncrementSumSql,
   type DeclaredRenameCarry,
   type DeclaredRenamePlan,
   type DriftOp,
@@ -52,15 +57,16 @@ import {
 } from '@objectstack/driver-sql';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import type { DriverQuery } from '@objectstack/spec/contracts';
+import type { DriverIncrementChange, DriverQuery } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
+import { withExactIntegers } from './remote-exact-integers.js';
 import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
 import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // shared with the local face this class inherits, `driver-memory` and `driver-mongodb`.
-import { findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
+import { AGGREGATE_ANSWER_KIND, findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
 import {
   backfillRemoteCanonicalColumns,
   type RemoteBackfillClient,
@@ -254,8 +260,23 @@ export interface TursoDriverConfig {
    * driver create the remote client. Replica mode is unaffected: `sync()` —
    * the one remote operation on that arm — is bounded whatever client is in
    * use, so the pair stays accepted there.
+   *
+   * [#43784] In remote mode, create it with `intMode: 'bigint'` when a table's
+   * integers may pass 2^53 (snowflake ids do). `intMode` is fixed when a client
+   * is created, and a client on the default refuses to read such an integer, so
+   * a read of that row fails. The client this driver creates is set up for it,
+   * and either way the driver answers a number, or text past 2^53.
    */
   client?: Client;
+
+  /**
+   * [#43794] Who owns the tables (ADR-0015), as `SqlDriver` reads it. On
+   * `'external'` or `'validate-only'` the driver runs no schema change, in any
+   * transport mode, and refuses a call that asks for one
+   * (`EXTERNAL_SCHEMA_MODE_VIOLATION` / 403). A local or replica file is then
+   * read with an integer past 2^53 as its own digits. Default: `'managed'`.
+   */
+  schemaMode?: SqlDriverConfig['schemaMode'];
 }
 
 // ── Autonumber on the remote face ────────────────────────────────────────────
@@ -713,6 +734,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   // only. Answered as the varchar widths are, since a SQLite column's declared
   // type changes only with the table rebuild.
   widen_date_to_datetime: 'needs-table-rebuild',
+  // [#43978] Never emitted by the SQLite differ either: an INTEGER column holds a decimal.
+  widen_integer_to_numeric: 'needs-table-rebuild',
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
@@ -1083,6 +1106,8 @@ export const REMOTE_FACE_ANSWERS = {
   bulkUpdate: 'remote',
   bulkDelete: 'remote',
   updateMany: 'remote',
+  // One UPDATE with the arithmetic and the bound in it.
+  incrementById: 'remote',
   deleteMany: 'remote',
   count: 'remote',
   aggregate: 'remote',
@@ -1389,7 +1414,7 @@ function refuseWebSocketTimeout(url: string, timeoutMs: number): never {
  * reading that ruled out option (b) on the filing card). So both remote sites
  * that take the supplied client — `connect()` and the transport's lazy connect
  * factory, which spell the choice identically as
- * `this.tursoConfig.client ?? (await this.createRemoteClient())` — skip the one
+ * `await this.remoteClientForTransport()` — skip the one
  * place the window is installed, and every request runs unbounded.
  *
  * ADR-0049 enforce-or-remove: `timeout`'s own docblock promised "every request
@@ -1598,7 +1623,7 @@ const ENCRYPTION_KEY_RETIRED_REFUSAL =
   + 'written through a SQLite engine that has no encryption codec, and the driver never handed the key to '
   + 'a remote database, whose storage encryption the server configures. Delete the key. A local file that '
   + 'must be encrypted at rest belongs on an encrypted disk or volume. '
-  + 'Run `os migrate meta --from 17` to list the mechanical edits for the unset and remote-url cases; '
+  + 'Coming from 17.x, start from 17 instead of 18.0. Run `os migrate meta --from 18.0` to list the mechanical edits for the unset and remote-url cases; '
   + '`--write` applies the ones it can prove, and you delete the key from a local or replica datasource by hand.';
 
 /**
@@ -1991,6 +2016,7 @@ export class TursoDriver extends SqlDriver {
       // SqlDriver's `true` promised that lock to a caller that reads the bit
       // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
       // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
+      // `incrementById()` needs no lock (one statement), so its bit stays on.
       ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
 
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
@@ -2199,6 +2225,13 @@ export class TursoDriver extends SqlDriver {
         this.jsonColumnFieldClass(object, field),
       );
 
+      // [#43784] The refusal of a key text the column would round, asked of the
+      // local face's own rule. A remote field's column is the field's own name:
+      // `remoteTableFor` refuses a renaming column map first.
+      this.remoteTransport.setKeyTextAssertion((object, field, operator, value, subtree) =>
+        assertExactKeyText(this.remoteKeyTextHost(this.remoteTransport!), object, field, field, operator, value, subtree),
+      );
+
       // [#7929] The server-side half of a REDACTED filter refusal. The remote
       // compiler withholds the operands of a cross-field comparison for the
       // same reason the inherited local one does — an RLS rule's columns are
@@ -2236,8 +2269,7 @@ export class TursoDriver extends SqlDriver {
       // connect() was never called, failed on first attempt, or the client
       // was lost (e.g. serverless cold-start, transient network error).
       this.remoteTransport.setConnectFactory(async () => {
-        this.libsqlClient = this.tursoConfig.client ?? (await this.createRemoteClient());
-        return this.libsqlClient;
+        return this.remoteClientForTransport();
       });
     }
   }
@@ -2294,6 +2326,10 @@ export class TursoDriver extends SqlDriver {
    * Extracts the file path from the URL for local/embedded modes.
    * In remote mode, hands the base a Knex with NO connection: the SQLite
    * dialect's compiler and nothing else (see the remote arm below).
+   *
+   * [#43794] Every arm passes `schemaMode` on. Without it the base took each
+   * datasource for a managed one, so a list over an external local file answered
+   * key ...993 as ...992 past 2^53, and a delete by the listed id removed ...992.
    */
   private static toKnexConfig(config: TursoDriverConfig, mode: TursoTransportMode): SqlDriverConfig {
     // [#20054] Remote mode: every CRUD and schema door delegates to
@@ -2338,6 +2374,7 @@ export class TursoDriver extends SqlDriver {
       return {
         client: 'better-sqlite3',
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
         url: config.url,
       } as SqlDriverConfig;
     }
@@ -2347,6 +2384,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: ':memory:' },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -2355,6 +2393,7 @@ export class TursoDriver extends SqlDriver {
         client: 'better-sqlite3',
         connection: { filename: config.url.slice('file:'.length) },
         useNullAsDefault: true,
+        schemaMode: config.schemaMode,
       };
     }
 
@@ -2375,22 +2414,78 @@ export class TursoDriver extends SqlDriver {
    * `concurrency` until the ADR-0049 ruling on it: see `fetchBoundedBy` for
    * why the window rides `Config.fetch` and not `Config.timeout`.
    *
-   * Both sites can also SKIP this builder entirely — each spells the choice
-   * `this.tursoConfig.client ?? (await this.createRemoteClient())` — and when
-   * they do, the one place `timeout` is installed is not reached. That pair is
-   * refused at construction now (`refuseSuppliedClientTimeout`), which is what
+   * Both sites can also SKIP this builder entirely
+   * ({@link remoteClientForTransport}) — and when they do, the one place
+   * `timeout` is installed is not reached. That pair is refused at construction now (`refuseSuppliedClientTimeout`), which is what
    * keeps "the window is applied here" true of the whole remote arm rather
    * than only of the branch that calls this method.
    */
   private async createRemoteClient(): Promise<Client> {
     const { createClient } = await import('@libsql/client');
     const timeoutMs = timeoutWindow(this.tursoConfig);
-    return createClient({
+    // [#43784] `intMode: 'bigint'` never leaves this client: `withExactIntegers`
+    // answers a number inside the safe range and the digits as text outside it.
+    return withExactIntegers(createClient({
       url: this.tursoConfig.url,
       authToken: this.tursoConfig.authToken,
       concurrency: this.tursoConfig.concurrency,
+      intMode: 'bigint',
       ...(timeoutMs === undefined ? {} : { fetch: fetchBoundedBy(timeoutMs) }),
-    });
+    }));
+  }
+
+  /**
+   * [#43784] The client the remote transport runs on, for `connect()` and the
+   * lazy connect factory alike. A supplied client stays the host's own object
+   * in {@link getLibsqlClient}; the transport reads through a wrapped one.
+   */
+  private async remoteClientForTransport(): Promise<Client> {
+    const supplied = this.tursoConfig.client;
+    this.libsqlClient = supplied ?? (await this.createRemoteClient());
+    return supplied ? withExactIntegers(supplied) : this.libsqlClient;
+  }
+
+  /**
+   * [#43784] What `driver-sql`'s key-text rule reads on the remote face. The
+   * catalog is asked over libSQL, because this face's Knex has no connection.
+   * `remoteManagedObjects` names the tables this driver created: they are
+   * registered through `registerExternalObject` too, so the registry the local
+   * face tells an external object by holds both here. `transport` is the one the
+   * calling door sends its own statement through ({@link transportFor}).
+   */
+  private remoteKeyTextHost(transport: RemoteTransport) {
+    return {
+      getBuilder: this.getBuilder.bind(this),
+      remoteColumn: (...args: Parameters<SqlDriver['remoteColumn']>) => this.remoteColumn(...args),
+      knex: this.knex,
+      managedObjectFields: this.managedObjectFields,
+      physicalTableByObject: this.physicalTableByObject,
+      valueShapeFields: this.valueShapeFields,
+      keyCatalog: { raw: (sql: string, bindings: readonly unknown[]) => transport.execute(sql, [...bindings]) },
+      ownsTableOf: (object: string) => this.remoteManagedObjects.has(object),
+    };
+  }
+
+  /**
+   * [#43784] Refuse ids of an external object its key column would round, before
+   * any statement ({@link assertExactKeys}). A catalog read that fails ends the
+   * call as a database fault: the statement after it could reach another row.
+   */
+  private async assertRemoteKeys(transport: RemoteTransport, object: string, ids: readonly unknown[]): Promise<void> {
+    try {
+      await assertExactKeys(this.remoteKeyTextHost(transport), object, ids);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
+  }
+
+  /** [#43784] Read the key column types the filter's compile will ask for ({@link primeKeyColumnTypes}). One that fails ends the call, as above. */
+  private async primeRemoteKeys(transport: RemoteTransport, object: string, where: unknown): Promise<void> {
+    try {
+      await primeKeyColumnTypes(this.remoteKeyTextHost(transport), object, where);
+    } catch (error) {
+      throw this.backendStatementFault(object, error);
+    }
   }
 
   /**
@@ -2427,8 +2522,7 @@ export class TursoDriver extends SqlDriver {
   override async connect(): Promise<void> {
     if (this.isRemote) {
       // Remote mode: initialize @libsql/client only
-      this.libsqlClient = this.tursoConfig.client ?? (await this.createRemoteClient());
-      this.remoteTransport!.setClient(this.libsqlClient);
+      this.remoteTransport!.setClient(await this.remoteClientForTransport());
       return;
     }
 
@@ -2537,8 +2631,8 @@ export class TursoDriver extends SqlDriver {
   // literal-string census. Pinned both halves in
   // `turso-driver-doors-declared-types.test.ts`.
   override async find(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown>[]> {
-    this.assertRemoteTransactionUnsupported(options, 'find');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'find');
       // [latest per group] The remote transport compiles its own reads and no
       // window: a read handed the directive is refused before anything is
       // read, never answered as an ordinary read. The engine refuses it first;
@@ -2554,13 +2648,14 @@ export class TursoDriver extends SqlDriver {
         throw err;
       }
       const table = this.remoteTableFor(object, 'find');
+      await this.primeRemoteKeys(transport, object, query?.where);
       const remoteQuery = this.toRemoteReadQuery(object, query, undefined, options);
       // [#21226] The caller's tenant scope, as the local face scopes `findRows`.
       const scope = this.remoteTenantScope(object, options);
       return this.formatRemoteRows(
         object,
         await this.remoteReadExit(object, { where: query?.where }, () =>
-          this.remoteTransport!.find(object, remoteQuery, table, scope),
+          transport.find(object, remoteQuery, table, scope),
         ),
       );
     }
@@ -2574,15 +2669,16 @@ export class TursoDriver extends SqlDriver {
   // alongside). The explicit `Promise<any>` was this package's own `.d.ts`
   // re-erasing the door, which no driver-sql fix reaches.
   override async findOne(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown> | null> {
-    this.assertRemoteTransactionUnsupported(options, 'findOne');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'findOne');
       const table = this.remoteTableFor(object, 'findOne');
+      await this.primeRemoteKeys(transport, object, query?.where);
       const remoteQuery = this.toRemoteReadQuery(object, query, { singleRowLookup: true }, options);
       const scope = this.remoteTenantScope(object, options);
       return this.formatRemoteRow(
         object,
         await this.remoteReadExit(object, { where: query?.where }, () =>
-          this.remoteTransport!.findOne(object, remoteQuery, table, scope),
+          transport.findOne(object, remoteQuery, table, scope),
         ),
       );
     }
@@ -2638,6 +2734,28 @@ export class TursoDriver extends SqlDriver {
       `\`options.transaction\` on \`${door}()\``,
       'A transaction handle was supplied for this operation and the remote face silently dropped it.',
     );
+  }
+
+  /**
+   * [#44244] The transport a remote statement is sent through: the ONE place
+   * that decides it, for the data doors and for the statements the driver
+   * issues on their behalf (key column types, the record-number counter, its
+   * collision probe and its re-seed). Today the answer is always the root
+   * transport.
+   *
+   * A door names itself in `door`, and a transaction handle is refused there
+   * ({@link assertRemoteTransactionUnsupported}). A statement of the driver's
+   * own passes the handle it was given and no `door`: the handle is ignored, as
+   * it always was. Only `issueAutonumbers` can bring one that far; every other
+   * door has refused it.
+   *
+   * ⛔ A data door never reads `this.remoteTransport` itself. Schema, catalog,
+   * migration and lifecycle members do, on purpose: they always run on the root
+   * connection. `turso-44244-transport-seam.test.ts` holds both halves.
+   */
+  private transportFor(options: Pick<DriverOptions, 'transaction'> | undefined, door?: string): RemoteTransport {
+    if (door !== undefined) this.assertRemoteTransactionUnsupported(options, door);
+    return this.remoteTransport!;
   }
 
   /**
@@ -2861,8 +2979,8 @@ export class TursoDriver extends SqlDriver {
    * counter, not to any object's data, so they bypass the per-object read
    * classifiers the data doors wrap their statements in.
    */
-  private async remoteSequenceRows(sql: string, args: unknown[] = []): Promise<Array<Record<string, unknown>>> {
-    const rows = await this.remoteTransport!.execute(sql, args);
+  private async remoteSequenceRows(transport: RemoteTransport, sql: string, args: unknown[] = []): Promise<Array<Record<string, unknown>>> {
+    const rows = await transport.execute(sql, args);
     return Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
   }
 
@@ -2879,6 +2997,9 @@ export class TursoDriver extends SqlDriver {
    * table between this process's existence probe and its DDL. The DDL then
    * fails on "already exists", and the table is re-probed before the error is
    * believed — the same recovery `ensureSequencesTable` performs.
+   *
+   * Always the root transport, whatever the calling door was handed: the table
+   * is ensured once per process, for every caller.
    */
   private async ensureRemoteSequencesTable(): Promise<void> {
     if (this.remoteSequencesTableEnsured) {
@@ -2895,7 +3016,7 @@ export class TursoDriver extends SqlDriver {
       (builder as { toSQL(): Array<{ sql: string; bindings: readonly unknown[] }> }).toSQL();
     const run = async (statements: Array<{ sql: string; bindings: readonly unknown[] }>) => {
       let rows: Array<Record<string, unknown>> = [];
-      for (const s of statements) rows = await this.remoteSequenceRows(s.sql, [...s.bindings]);
+      for (const s of statements) rows = await this.remoteSequenceRows(this.remoteTransport!, s.sql, [...s.bindings]);
       return rows;
     };
     const exists = async () => (await run(compile(this.knex.schema.hasTable(table)))).length > 0;
@@ -2944,7 +3065,7 @@ export class TursoDriver extends SqlDriver {
     if (!this.isRemote) {
       return super.getNextSequenceValue(object, tableName, field, prefix, tenantField, tenantId, parentTrx, scope, suffix);
     }
-    return this.nextRemoteSequenceValue(tableName, field, prefix, tenantField, tenantId, scope, suffix);
+    return this.nextRemoteSequenceValue(this.transportFor({ transaction: parentTrx }), tableName, field, prefix, tenantField, tenantId, scope, suffix);
   }
 
   /**
@@ -2967,6 +3088,7 @@ export class TursoDriver extends SqlDriver {
    * draw from one row rather than two.
    */
   private async nextRemoteSequenceValue(
+    transport: RemoteTransport,
     tableName: string,
     field: string,
     prefix: string,
@@ -2983,6 +3105,7 @@ export class TursoDriver extends SqlDriver {
     const keyHash = this.sequenceKeyHash(tableName, resolvedTenantId, field, scope);
 
     const bumped = await this.remoteSequenceRows(
+      transport,
       `UPDATE "${table}" SET "last_value" = "last_value" + 1, "updated_at" = CURRENT_TIMESTAMP ` +
         `WHERE "key_hash" = ? RETURNING "last_value"`,
       [keyHash],
@@ -2990,6 +3113,7 @@ export class TursoDriver extends SqlDriver {
     if (bumped.length > 0) return Number(bumped[0].last_value);
 
     const seedMax = await this.scanRemoteMaxCounter(
+      transport,
       tableName,
       field,
       prefix,
@@ -2998,6 +3122,7 @@ export class TursoDriver extends SqlDriver {
       suffix,
     );
     const issued = await this.remoteSequenceRows(
+      transport,
       `INSERT INTO "${table}" ("key_hash", "object", "tenant_id", "field", "scope", "last_value", "updated_at") ` +
         `VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ` +
         `ON CONFLICT ("key_hash") DO UPDATE SET "last_value" = "${table}"."last_value" + 1, ` +
@@ -3026,6 +3151,7 @@ export class TursoDriver extends SqlDriver {
    * declared, and the shared escaping writes backslashes.
    */
   private async scanRemoteMaxCounter(
+    transport: RemoteTransport,
     tableName: string,
     field: string,
     prefix: string,
@@ -3040,7 +3166,7 @@ export class TursoDriver extends SqlDriver {
       sql += ` AND ${quoteSequenceName(tenantField)} = ?`;
       args.push(tenantId);
     }
-    const rows = await this.remoteSequenceRows(sql, args);
+    const rows = await this.remoteSequenceRows(transport, sql, args);
     return this.maxAutonumberCounter(rows.map((r) => r[field]), prefix, suffix);
   }
 
@@ -3048,15 +3174,16 @@ export class TursoDriver extends SqlDriver {
    * [#5495] The collision discriminator, routed by transport: does a row in
    * this counter's partition already hold the value this driver just issued?
    * The inherited Knex read on the local faces; the same `WHERE` through the
-   * transport on the remote face, which ignores the Knex runner it is handed
-   * (`collidingAutoNumberReservations` passes `this.knex`, which holds no
-   * connection here).
+   * transport on the remote face. The runner is the caller's transaction handle,
+   * or `this.knex` when there is none (`collidingAutoNumberReservations`), which
+   * holds no connection here.
    */
   protected override async autoNumberValueExists(
     queryRunner: Parameters<SqlDriver['autoNumberValueExists']>[0],
     reservation: Parameters<SqlDriver['autoNumberValueExists']>[1],
   ): Promise<boolean> {
     if (!this.isRemote) return super.autoNumberValueExists(queryRunner, reservation);
+    const transport = this.transportFor({ transaction: queryRunner === this.knex ? undefined : queryRunner });
     const col = quoteSequenceName(reservation.field);
     let sql = `SELECT ${col} FROM ${quoteSequenceName(reservation.tableName)} WHERE ${col} = ?`;
     const args: unknown[] = [reservation.value];
@@ -3065,7 +3192,7 @@ export class TursoDriver extends SqlDriver {
       args.push(reservation.tenantId);
     }
     sql += ' LIMIT 1';
-    return (await this.remoteSequenceRows(sql, args)).length > 0;
+    return (await this.remoteSequenceRows(transport, sql, args)).length > 0;
   }
 
   /**
@@ -3073,12 +3200,15 @@ export class TursoDriver extends SqlDriver {
    * The remote statement moves the counter FORWARD only, in one atomic step:
    * `UPDATE … SET last_value = ? WHERE key_hash = ? AND last_value < ?` — the
    * same "never rewind" rule the inherited version applies in its transaction,
-   * without needing one.
+   * without needing one. `parentTrx` is a caller's transaction (#44558), which
+   * only the local faces accept: every remote write refuses one.
    */
   protected override async resyncSequenceToDataMax(
     reservation: Parameters<SqlDriver['resyncSequenceToDataMax']>[0],
+    parentTrx?: Parameters<SqlDriver['resyncSequenceToDataMax']>[1],
   ): Promise<void> {
-    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation);
+    if (!this.isRemote) return super.resyncSequenceToDataMax(reservation, parentTrx);
+    const transport = this.transportFor({ transaction: parentTrx });
     await this.ensureRemoteSequencesTable();
     const resolvedTenantId = this.resolveSequenceTenantId(
       reservation.tenantField,
@@ -3088,6 +3218,7 @@ export class TursoDriver extends SqlDriver {
     );
     const keyHash = this.sequenceKeyHash(reservation.tableName, resolvedTenantId, reservation.field, reservation.scope);
     const observedMax = await this.scanRemoteMaxCounter(
+      transport,
       reservation.tableName,
       reservation.field,
       reservation.prefix,
@@ -3096,6 +3227,7 @@ export class TursoDriver extends SqlDriver {
       reservation.suffix,
     );
     await this.remoteSequenceRows(
+      transport,
       `UPDATE "${this.sequencesTableName}" SET "last_value" = ?, "updated_at" = CURRENT_TIMESTAMP ` +
         `WHERE "key_hash" = ? AND "last_value" < ?`,
       [observedMax, keyHash, observedMax],
@@ -3132,7 +3264,7 @@ export class TursoDriver extends SqlDriver {
         const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
         if (colliding.length === 0) throw error;
         for (const reservation of colliding) {
-          await this.resyncSequenceToDataMax(reservation);
+          await this.resyncSequenceToDataMax(reservation, options?.transaction as Parameters<SqlDriver['resyncSequenceToDataMax']>[1]);
           delete row[reservation.field];
         }
       }
@@ -3145,9 +3277,10 @@ export class TursoDriver extends SqlDriver {
   // `super.create` (narrowed alongside). Same shape the `update()` override
   // above took with commit 2200f8ec8.
   override async create(object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
-    this.assertRemoteTransactionUnsupported(options, 'create');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'create');
       const table = this.remoteTableFor(object, 'create');
+      await this.assertRemoteKeys(transport, object, [data.id ?? data._id]);
       // [#21226] The caller's organization is stamped on the row, as the local
       // face's `create` stamps it (`injectTenantOnInsert`, before the record
       // numbers, which are issued per organization). Without it the row landed
@@ -3159,7 +3292,7 @@ export class TursoDriver extends SqlDriver {
       // the remote face" at the top of this file. A row that already carries
       // its number (seed replay, import) is written through unchanged.
       const written = await this.writeRemoteRowWithAutoNumbers(object, row, options, (filled) =>
-        this.remoteTransport!.create(object, this.toRemoteWriteForms(object, filled), table),
+        transport.create(object, this.toRemoteWriteForms(object, filled), table),
       );
       return this.formatRemoteRow(object, written);
     }
@@ -3172,19 +3305,35 @@ export class TursoDriver extends SqlDriver {
   // is a generic pass-through. The explicit `Promise<any>` here was the one
   // place this package's own `.d.ts` re-erased the door.
   override async update(object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
-    this.assertRemoteTransactionUnsupported(options, 'update');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'update');
       const table = this.remoteTableFor(object, 'update');
+      await this.assertRemoteKeys(transport, object, [id]);
       // [#21226] The key AND the caller's tenant scope, on the write and on its
       // read-back, as `SqlDriver.update` scopes both: a row outside the scope
       // is untouched and the answer is `null`.
       const scope = this.remoteTenantScope(object, options);
       return this.formatRemoteRow(
         object,
-        await this.remoteTransport!.update(object, id, this.toRemoteWriteForms(object, data), table, scope),
+        await transport.update(object, id, this.toRemoteWriteForms(object, data), table, scope),
       );
     }
     return super.update(object, id, data, options);
+  }
+
+  /** Local and embedded-replica modes run `SqlDriver`'s statement; remote mode sends the same sum and bounds as its own. */
+  override async incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    if (!this.isRemote) return super.incrementById(object, id, change, options);
+    const transport = this.transportFor(options, 'incrementById');
+    assertIncrementChange(object, change, (field) => this.aggregandColumnClassOf(object, field) === 'integral');
+    const table = this.remoteTableFor(object, 'incrementById');
+    await this.assertRemoteKeys(transport, object, [id]);
+    if (change.where) await this.primeRemoteKeys(transport, object, change.where);
+    const sums = Object.entries(change.increment).map(([column, { by, min, max }]) => ({ column, min, max, ...sqliteIncrementSumSql(column, by) }));
+    return this.formatRemoteRow(object, await transport.incrementById(
+      object, id, sums, this.toRemoteWriteForms(object, { ...change.set }), this.toRemoteWhere(object, change.where, options), table,
+      this.remoteTenantScope(object, options),
+    ));
   }
 
   // [commit be5c60291] The return is the contract's own type, and this override needs it
@@ -3196,9 +3345,10 @@ export class TursoDriver extends SqlDriver {
   // literal-string census. Pinned both halves in
   // `turso-driver-doors-declared-types.test.ts`.
   override async upsert(object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
-    this.assertRemoteTransactionUnsupported(options, 'upsert');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'upsert');
       const table = this.remoteTableFor(object, 'upsert');
+      await this.assertRemoteKeys(transport, object, [data.id ?? data._id]);
       // An upsert is insert-OR-merge, and which leg it takes is knowable only
       // after it runs. The record number is therefore reserved BEFORE the
       // statement, as `SqlDriver.upsert` reserves it on the local faces, and
@@ -3244,7 +3394,7 @@ export class TursoDriver extends SqlDriver {
       const fence = this.upsertTenantGuard(object, row, options);
       const insertOnly = [...this.insertOnlyUpsertColumns(object)];
       const written = await this.writeRemoteRowWithAutoNumbers(object, row, options, (filled) =>
-        this.remoteTransport!.upsert(
+        transport.upsert(
           object,
           this.toRemoteWriteForms(object, filled),
           conflictKeys,
@@ -3260,23 +3410,25 @@ export class TursoDriver extends SqlDriver {
   }
 
   override async delete(object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
-    this.assertRemoteTransactionUnsupported(options, 'delete');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'delete');
       const table = this.remoteTableFor(object, 'delete');
+      await this.assertRemoteKeys(transport, object, [id]);
       // [#21226] The key AND the caller's tenant scope, as `SqlDriver.delete`.
-      return this.remoteTransport!.delete(object, id, table, this.remoteTenantScope(object, options));
+      return transport.delete(object, id, table, this.remoteTenantScope(object, options));
     }
     return super.delete(object, id, options);
   }
 
   override async count(object: string, query?: DriverQuery, options?: DriverOptions): Promise<number> {
-    this.assertRemoteTransactionUnsupported(options, 'count');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'count');
       const table = this.remoteTableFor(object, 'count');
+      await this.primeRemoteKeys(transport, object, query?.where);
       const remoteQuery = this.toRemoteQuery(object, query, options);
       const scope = this.remoteTenantScope(object, options);
       return this.remoteReadExit(object, { where: query?.where }, () =>
-        this.remoteTransport!.count(object, remoteQuery, table, scope),
+        transport.count(object, remoteQuery, table, scope),
       );
     }
     return super.count(object, query, options);
@@ -3305,8 +3457,8 @@ export class TursoDriver extends SqlDriver {
     query: DriverQuery,
     options?: DriverOptions,
   ): Promise<Record<string, unknown>[]> {
-    this.assertRemoteTransactionUnsupported(options, 'aggregate');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'aggregate');
       // [aggregate order and cut] The remote transport compiles its own
       // aggregates and no ordered cut: a statement handed the engine's
       // directive (`Symbol.for` key, as `driver-sql` reads it) is refused
@@ -3325,6 +3477,7 @@ export class TursoDriver extends SqlDriver {
         throw err;
       }
       const table = this.remoteTableFor(object, 'aggregate');
+      await this.primeRemoteKeys(transport, object, query?.where);
       // [#20424] The caller's own query is what the fault is attributed
       // against, as `SqlDriver.aggregate` does locally: its groupBy and
       // aggregation fields, and the `where` before `toRemoteFilter` rewrote it.
@@ -3336,7 +3489,7 @@ export class TursoDriver extends SqlDriver {
         object,
         query,
         await this.remoteReadExit(object, query, () =>
-          this.remoteTransport!.aggregate(object, this.toRemoteQuery(object, query, options), table, scope),
+          transport.aggregate(object, this.toRemoteQuery(object, query, options), table, scope),
         ),
       );
     }
@@ -3356,9 +3509,11 @@ export class TursoDriver extends SqlDriver {
    * The presentation registries are keyed by object name on this face, as
    * {@link formatRemoteRow} and `distinct()` read them.
    *
-   * Measures are deliberately left as the transport answers them: a count or a
-   * total is already a number from libSQL, and `min` / `max` over a boolean are
-   * the ruled numeric domain (`SqlDriver.aggregate` [#11152]). A date-bucketed
+   * [#43784] A count, a total, and `min` / `max` over a declared numeric field
+   * take the `'number'` presentation here too, because the client answers an
+   * integer past 2^53 as text. Every other measure is deliberately left as the
+   * transport answers it: `min` / `max` over a boolean are the ruled numeric
+   * domain (`SqlDriver.aggregate` [#11152]). A date-bucketed
    * key never reaches here — the transport refuses it before anything is read.
    */
   private presentRemoteGroupKeys(
@@ -3375,6 +3530,12 @@ export class TursoDriver extends SqlDriver {
         return kind ? [[typeof g === 'string' ? g : (g.alias ?? field), kind] as const] : [];
       }),
     );
+    for (const { function: measure, field, alias } of query?.aggregations ?? []) {
+      const answers = AGGREGATE_ANSWER_KIND[measure];
+      const numeric = answers === 'number'
+        || (answers === 'column' && !!field && this.readPresentationKind(object, field) === 'number');
+      if (alias && numeric) columns.set(alias, 'number');
+    }
     return this.presentReadColumns(rows, columns);
   }
 
@@ -3720,6 +3881,40 @@ export class TursoDriver extends SqlDriver {
   }
 
   /**
+   * [#43956] Before a REMOTE door's DDL, bind each object it syncs to its own
+   * table, releasing what an earlier external registration recorded (table,
+   * schema, column map). {@link remoteTableFor} reads that binding, and the
+   * post-DDL registration ({@link registerRemoteFieldMetadata}) is the only
+   * other place it is replaced: when the DDL failed, an object that had dropped
+   * its `external` block went on reading and writing the old external table.
+   * `SqlDriver` registers before its DDL on every other face (#43780).
+   *
+   * Only an object bound somewhere other than its own table (another table, a
+   * schema or a column map) is touched, so a first sync whose DDL fails still
+   * registers nothing. Such an object's field metadata was registered by its
+   * external registration already. The call and its shape are the post-DDL
+   * step's, where the release then finds the object bound to its own name and
+   * deletes nothing. The object is NOT recorded as a table this driver
+   * created; that waits for the DDL, as before. `registerExternalObject`
+   * releases first, so the binding is gone even when classifying the fields
+   * throws.
+   */
+  private bindRemoteObjectsToOwnTables(objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any }>): void {
+    for (const obj of objects) {
+      const boundElsewhere =
+        (this.physicalTableByObject[obj.name] ?? obj.name) !== obj.name ||
+        obj.name in this.physicalSchemaByObject ||
+        obj.name in this.columnFieldByObject;
+      if (!boundElsewhere) continue;
+      try {
+        this.registerExternalObject({ name: obj.name, fields: obj.fields, tenancy: obj.tenancy });
+      } catch {
+        /* best-effort, as registerRemoteFieldMetadata; the release already ran */
+      }
+    }
+  }
+
+  /**
    * The post-DDL half every REMOTE schema door owes, in its one order: register
    * each synced object's field metadata, then run the canonical temporal
    * backfill and the `date` / `json` storage backfill, each ONCE for the whole
@@ -3738,8 +3933,9 @@ export class TursoDriver extends SqlDriver {
    * drifting again.
    *
    * Callers reach here only after their DDL resolved, so a DDL failure throws
-   * before anything is registered and no object is recorded as a table this
-   * driver created unless it exists. Registration precedes the backfills
+   * before this runs and no object is recorded as a table this driver created
+   * unless it exists. (Each object's binding to its own table is already set
+   * before the DDL, by {@link bindRemoteObjectsToOwnTables}.) Registration precedes the backfills
    * because they read it to learn which columns are temporal, `date` or json.
    * Each backfill probes every column it finds in one round-trip, so calling
    * them once per call rather than once per object is what keeps a boot's
@@ -3968,8 +4164,8 @@ export class TursoDriver extends SqlDriver {
   // `formatRemoteRows`, and the local branch forwards to `super.bulkCreate`
   // (narrowed alongside).
   override async bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
-    this.assertRemoteTransactionUnsupported(options, 'bulkCreate');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'bulkCreate');
       // The column-map refusal runs once, before any row, as it did when the
       // batch was handed down whole.
       this.remoteTableFor(object, 'bulkCreate');
@@ -3978,6 +4174,7 @@ export class TursoDriver extends SqlDriver {
       // spells no boolean) refuses the batch with nothing written, as the local
       // face's single INSERT does. Each `create` below forms its row again.
       for (const row of data) this.toRemoteWriteForms(object, row);
+      await this.assertRemoteKeys(transport, object, data.map((row) => row?.id ?? row?._id));
       // The batch is written one row at a time through this class's own
       // `create`, so each row's record number is issued on the layer that holds
       // the schema and each row's #5495 collision re-seed is its own.
@@ -4002,36 +4199,40 @@ export class TursoDriver extends SqlDriver {
   // literal-string census. Pinned both halves in
   // `turso-driver-doors-declared-types.test.ts`.
   override async bulkUpdate(object: string, updates: Array<{ id: string | number; data: Record<string, any> }>, options?: DriverOptions): Promise<Record<string, unknown>[]> {
-    this.assertRemoteTransactionUnsupported(options, 'bulkUpdate');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'bulkUpdate');
       const table = this.remoteTableFor(object, 'bulkUpdate');
+      // Every id is judged before the first row is written.
+      if (Array.isArray(updates)) await this.assertRemoteKeys(transport, object, updates.map((u) => u.id));
       const formatted = Array.isArray(updates)
         ? updates.map((u) => ({ ...u, data: this.toRemoteWriteForms(object, u.data) }))
         : updates;
       // [#21226] Each row's update carries the caller's tenant scope, as each of
       // `SqlDriver.bulkUpdate`'s goes through the scoped `update`.
       const scope = this.remoteTenantScope(object, options);
-      return this.formatRemoteRows(object, await this.remoteTransport!.bulkUpdate(object, formatted, table, scope));
+      return this.formatRemoteRows(object, await transport.bulkUpdate(object, formatted, table, scope));
     }
     return super.bulkUpdate(object, updates, options);
   }
 
   override async bulkDelete(object: string, ids: Array<string | number>, options?: DriverOptions): Promise<void> {
-    this.assertRemoteTransactionUnsupported(options, 'bulkDelete');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'bulkDelete');
       const table = this.remoteTableFor(object, 'bulkDelete');
+      await this.assertRemoteKeys(transport, object, ids);
       // [#21226] The id set AND the caller's tenant scope, as `SqlDriver.bulkDelete`.
-      return this.remoteTransport!.bulkDelete(object, ids, table, this.remoteTenantScope(object, options));
+      return transport.bulkDelete(object, ids, table, this.remoteTenantScope(object, options));
     }
     return super.bulkDelete(object, ids, options);
   }
 
   override async updateMany(object: string, query: DriverQuery, data: any, options?: DriverOptions): Promise<number> {
-    this.assertRemoteTransactionUnsupported(options, 'updateMany');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'updateMany');
       const table = this.remoteTableFor(object, 'updateMany');
+      await this.primeRemoteKeys(transport, object, query?.where);
       // [#21226] The caller's filter AND tenant scope, as `SqlDriver.updateMany`.
-      return this.remoteTransport!.updateMany(
+      return transport.updateMany(
         object,
         this.toRemoteQuery(object, query, options),
         this.toRemoteWriteForms(object, data),
@@ -4043,11 +4244,12 @@ export class TursoDriver extends SqlDriver {
   }
 
   override async deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
-    this.assertRemoteTransactionUnsupported(options, 'deleteMany');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'deleteMany');
       const table = this.remoteTableFor(object, 'deleteMany');
+      await this.primeRemoteKeys(transport, object, query?.where);
       // [#21226] The caller's filter AND tenant scope, as `SqlDriver.deleteMany`.
-      return this.remoteTransport!.deleteMany(
+      return transport.deleteMany(
         object,
         this.toRemoteQuery(object, query, options),
         table,
@@ -4066,8 +4268,8 @@ export class TursoDriver extends SqlDriver {
   // forwards to `super.execute` (narrowed alongside). The explicit
   // `Promise<any>` erased the contract's `unknown` on this package's `.d.ts`.
   override async execute(command: any, params?: any[], options?: DriverOptions): Promise<unknown> {
-    this.assertRemoteTransactionUnsupported(options, 'execute');
     if (this.isRemote) {
+      const transport = this.transportFor(options, 'execute');
       // [#16019] The remote transport hands the libsql client's error back
       // whole — `SQLITE_ERROR: no such function: translate`: no statement, no
       // `status`, the bare shape the HTTP doors' phrasing heuristic never
@@ -4075,7 +4277,7 @@ export class TursoDriver extends SqlDriver {
       // transports leave this driver with ONE envelope (`DATABASE_ERROR`/500,
       // the dialect error under a non-enumerable `cause`).
       try {
-        return await this.remoteTransport!.execute(command, params);
+        return await transport.execute(command, params);
       } catch (error) {
         throw this.rawStatementFault(typeof command === 'string' ? command : String(command), error);
       }
@@ -4513,10 +4715,26 @@ export class TursoDriver extends SqlDriver {
     }
   }
 
+  /**
+   * [#43794] The base's DDL gate (`assertSchemaMutable`, ADR-0015) for the remote
+   * schema doors, which never reach the base's own. The declarations are
+   * registered first, as `SqlDriver.initObjects` does: a refused schema change is
+   * no reason to read those objects' columns untyped.
+   */
+  private assertRemoteSchemaMutable(
+    operation: string,
+    objects: Array<{ name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }>,
+  ): void {
+    if (this.schemaMode !== 'managed') this.registerObjectMetadata(objects);
+    this.assertSchemaMutable(operation);
+  }
+
   override async syncSchema(object: string, schema: unknown, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchema');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable('syncSchema', [{ ...(schema as Record<string, any>), name: object }]);
       await this.refuseRemoteDeclaredRenames([{ table: object, schema }]);
+      this.bindRemoteObjectsToOwnTables([{ ...(schema as Record<string, any>), name: object }]);
       await this.remoteTransport!.syncSchema(object, schema);
       // Registration + canonical backfill, see completeRemoteSchemaSync(). Key
       // strictly by `object` (what find()/formatOutput look up) — never let a
@@ -4560,7 +4778,9 @@ export class TursoDriver extends SqlDriver {
   ): Promise<void> {
     if (this.isRemote) {
       if (objects.length === 0) return;
+      this.assertRemoteSchemaMutable('initObjects', objects);
       await this.refuseRemoteDeclaredRenames(objects.map((obj) => ({ table: obj.name, schema: obj })));
+      this.bindRemoteObjectsToOwnTables(objects);
       await this.remoteTransport!.syncSchemasBatch(
         objects.map((obj) => ({ object: obj.name, schema: obj })),
       );
@@ -4590,7 +4810,12 @@ export class TursoDriver extends SqlDriver {
   async syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'syncSchemasBatch');
     if (this.isRemote) {
+      this.assertRemoteSchemaMutable(
+        'syncSchemasBatch',
+        schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })),
+      );
       await this.refuseRemoteDeclaredRenames(schemas.map(({ object, schema }) => ({ table: object, schema })));
+      this.bindRemoteObjectsToOwnTables(schemas.map(({ object, schema }) => ({ ...(schema as Record<string, any>), name: object })));
       await this.remoteTransport!.syncSchemasBatch(schemas);
       // Key strictly by `object`, as syncSchema() does: it is the name the
       // engine hands every later read and write for this table.
@@ -4607,7 +4832,10 @@ export class TursoDriver extends SqlDriver {
 
   override async dropTable(object: string, options?: DriverOptions): Promise<void> {
     this.assertRemoteTransactionUnsupported(options, 'dropTable');
-    if (this.isRemote) return this.remoteTransport!.dropTable(object);
+    if (this.isRemote) {
+      this.assertSchemaMutable('dropTable');
+      return this.remoteTransport!.dropTable(object);
+    }
     return super.dropTable(object, options);
   }
 
@@ -4670,8 +4898,8 @@ export class TursoDriver extends SqlDriver {
     filters?: FilterCondition,
     options?: DriverOptions,
   ): ReturnType<SqlDriver['distinct']> {
-    this.assertRemoteTransactionUnsupported(options, 'distinct');
     if (!this.isRemote) return super.distinct(object, field, filters, options);
+    const transport = this.transportFor(options, 'distinct');
     const tenantId = options?.tenantId;
     if (tenantId !== undefined && tenantId !== null && tenantId !== '' && this.resolveTenantField(object)) {
       refuseRemoteInheritedMember(
@@ -4686,10 +4914,11 @@ export class TursoDriver extends SqlDriver {
     }
     // Compiled outside the classifier, so a filter refusal keeps its envelope.
     const table = this.remoteTableFor(object, 'distinct');
-    const { sql, args } = this.remoteTransport!.compileDistinct(object, field, this.toRemoteWhere(object, filters, options), table);
+    await this.primeRemoteKeys(transport, object, filters);
+    const { sql, args } = transport.compileDistinct(object, field, this.toRemoteWhere(object, filters, options), table);
     let rows: unknown;
     try {
-      rows = await this.remoteTransport!.execute(sql, args);
+      rows = await transport.execute(sql, args);
     } catch (error) {
       throw this.distinctBackendFault(object, field, error, filters);
     }
@@ -4761,7 +4990,7 @@ export class TursoDriver extends SqlDriver {
    */
   override async listPhysicalColumns(object: string, options?: DriverOptions): Promise<string[]> {
     if (this.isRemote) {
-      this.assertRemoteTransactionUnsupported(options, 'listPhysicalColumns');
+      const transport = this.transportFor(options, 'listPhysicalColumns');
       const table = this.physicalTableByObject[object] ?? object;
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
         throw new Error(`listPhysicalColumns: "${table}" is not a table name the remote catalog read can quote.`);
@@ -4769,7 +4998,7 @@ export class TursoDriver extends SqlDriver {
       const sql = `SELECT name FROM pragma_table_info('${table}')`;
       let rows: unknown;
       try {
-        rows = await this.remoteTransport!.execute(sql);
+        rows = await transport.execute(sql);
       } catch (error) {
         // One envelope for both transports, as `execute()` declares it.
         throw this.rawStatementFault(sql, error);

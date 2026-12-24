@@ -8,6 +8,9 @@
  * (`collidingAutoNumberReservations`, `resyncSequenceToDataMax`). They moved
  * out of `sql-driver.ts` whole.
  *
+ * Added since: inside a caller's transaction `fillAutoNumberFields` looks a
+ * number up before the write (#44558).
+ *
  * A MOVE, not a redesign. Each function below is the body of the `SqlDriver`
  * method of the same name as it stood, re-indented one level and otherwise
  * unedited: the same counter key, the same tenant bucket, the same lock, the
@@ -64,6 +67,7 @@ import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/type
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
 import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
+import { AUTONUMBER_COLLISION_RETRIES } from './sql-driver-top-level.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
 import { SEQUENCES_TABLE } from './sql-driver.js';
 
@@ -260,7 +264,7 @@ function rollsBackWholeTransaction(error: unknown): boolean {
 }
 
 /** The body of `SqlDriver#fillAutoNumberFields`; the method's docblock there is its contract. */
-export async function fillAutoNumberFields(this: Pick<AutonumberHost, 'autoNumberFields' | 'getNextSequenceValue' | 'physicalTableByObject'>, object: string, row: Record<string, any>, options?: DriverOptions): Promise<AutoNumberReservation[]> {
+export async function fillAutoNumberFields(this: Pick<AutonumberHost, 'autoNumberFields' | 'autoNumberValueExists' | 'getNextSequenceValue' | 'physicalTableByObject' | 'resyncSequenceToDataMax'>, object: string, row: Record<string, any>, options?: DriverOptions): Promise<AutoNumberReservation[]> {
   // Scan/seed the physical (remote) table for an external object; managed
   // objects fall through to the storage-mapped name. Config lookup stays
   // keyed by object name (matching initObjects/registerExternalObject).
@@ -297,29 +301,49 @@ export async function fillAutoNumberFields(this: Pick<AutonumberHost, 'autoNumbe
     // Resolve the scope/prefix for this row (counter-value-independent),
     // reserve the next value under that scope, then render the final string.
     const probe = renderAutonumber({ tokens: cfg.tokens, seq: 0, record: row, now, timezone });
-    const next = await this.getNextSequenceValue(
-      object,
-      tableName,
-      cfg.name,
-      probe.prefix,
-      cfg.tenantField,
-      tenantId,
-      parentTrx,
-      probe.scope,
-      probe.suffix,
-    );
-    const value = renderAutonumber({ tokens: cfg.tokens, seq: next, record: row, now, timezone }).value;
-    row[cfg.name] = value;
-    reservations.push({
-      field: cfg.name,
-      tableName,
-      prefix: probe.prefix,
-      scope: probe.scope,
-      suffix: probe.suffix,
-      tenantField: cfg.tenantField ?? null,
-      tenantId,
-      value,
-    });
+    const reserve = async (): Promise<AutoNumberReservation> => {
+      const next = await this.getNextSequenceValue(
+        object,
+        tableName,
+        cfg.name,
+        probe.prefix,
+        cfg.tenantField,
+        tenantId,
+        parentTrx,
+        probe.scope,
+        probe.suffix,
+      );
+      return {
+        field: cfg.name,
+        tableName,
+        prefix: probe.prefix,
+        scope: probe.scope,
+        suffix: probe.suffix,
+        tenantField: cfg.tenantField ?? null,
+        tenantId,
+        value: renderAutonumber({ tokens: cfg.tokens, seq: next, record: row, now, timezone }).value,
+      };
+    };
+    let reservation = await reserve();
+    // [#44558] Inside a caller's transaction the write cannot re-seed and retry
+    // after a refusal, as `create()` does outside one (#5495): on Postgres the
+    // refused INSERT has ended the transaction, and on every dialect the counter
+    // rolls back with it, so each further save drew the same taken number. So the
+    // number is looked up BEFORE the write, and a taken one moves the counter to
+    // the stored maximum, on the same transaction. The counter row stays locked
+    // by that transaction to its end, so no other numbered write can take the new
+    // number in between; the unique index is still the last guard. Not asked of a
+    // field no unique key covers: the database refuses no duplicate there, and
+    // without an index the look would read the whole table on every save.
+    if (parentTrx && cfg.unique) {
+      for (let attempt = 0; attempt < AUTONUMBER_COLLISION_RETRIES; attempt++) {
+        if (!(await this.autoNumberValueExists(parentTrx, reservation))) break;
+        await this.resyncSequenceToDataMax(reservation, parentTrx);
+        reservation = await reserve();
+      }
+    }
+    row[cfg.name] = reservation.value;
+    reservations.push(reservation);
   }
   return reservations;
 }
@@ -420,8 +444,8 @@ export async function collidingAutoNumberReservations(this: Pick<AutonumberHost,
 }
 
 /** The body of `SqlDriver#resyncSequenceToDataMax`; the method's docblock there is its contract. */
-export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation): Promise<void> {
-  await this.ensureSequencesTable();
+export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensureSequencesTable' | 'knex' | 'resolveSequenceTenantId' | 'scanMaxNumericTail' | 'sequenceKeyHash' | 'sequencesHasKeyHash'>, reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
+  await this.ensureSequencesTable(parentTrx);
   const resolvedTenantId = this.resolveSequenceTenantId(
     reservation.tenantField,
     reservation.tenantId,
@@ -432,7 +456,7 @@ export async function resyncSequenceToDataMax(this: Pick<AutonumberHost, 'ensure
     ? { key_hash: this.sequenceKeyHash(reservation.tableName, resolvedTenantId, reservation.field, reservation.scope) }
     : { object: reservation.tableName, tenant_id: resolvedTenantId, field: reservation.field };
 
-  await this.knex.transaction(async (trx) => {
+  await (parentTrx ?? this.knex).transaction(async (trx) => {
     const observedMax = await this.scanMaxNumericTail(
       trx,
       reservation.tableName,

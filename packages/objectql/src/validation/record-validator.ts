@@ -372,7 +372,7 @@ interface FieldDef {
  * `1.23e+21` → 0. Callers guard `Number.isFinite` first; a non-numeric string
  * (which `String` would render as `NaN`) falls out of the regex and counts 0.
  */
-function decimalPlacesOf(n: number): number {
+export function decimalPlacesOf(n: number): number {
   const m = /^-?\d+(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(String(n));
   if (!m) return 0;
   const fractionDigits = m[1] ? m[1].length : 0;
@@ -461,7 +461,7 @@ export interface ValidationMessageContext {
    * Absent, or answering `undefined` (no i18n service, no locale): the
    * declared labels.
    */
-  labelTranslation?: () => ValidationLabelTranslation | undefined;
+  labelTranslation?: (objectName?: string) => ValidationLabelTranslation | undefined;
   /** Object name — needed to address the field's label in the bundle. */
   objectName?: string;
   /**
@@ -517,7 +517,7 @@ export function translatedLabels<T extends ObjectLike>(
 ): T {
   if (typeof ctx?.labelTranslation !== 'function') return doc;
   try {
-    const translation = ctx.labelTranslation();
+    const translation = ctx.labelTranslation(typeof doc.name === 'string' ? doc.name : undefined);
     if (!translation) return doc;
     return translateObject(doc, translation.bundle, translation.options);
   } catch {

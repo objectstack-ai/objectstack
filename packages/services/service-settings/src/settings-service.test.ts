@@ -31,7 +31,7 @@ describe('reference manifests are spec-valid', () => {
 describe('envKeyOf', () => {
   it('uppercases and underscores', () => {
     expect(envKeyOf('mail', 'smtp_host')).toBe('OS_MAIL_SMTP_HOST');
-    expect(envKeyOf('ai', 'log-prompts')).toBe('OS_AI_LOG_PROMPTS');
+    expect(envKeyOf('ai', 'title-max-length')).toBe('OS_AI_TITLE_MAX_LENGTH');
   });
 });
 
@@ -113,10 +113,10 @@ describe('SettingsService — resolver precedence', () => {
   });
 
   it('coerces env strings via default-type hint', async () => {
-    const svc = new SettingsService({ env: { OS_AI_LOG_PROMPTS: 'true' } });
+    const svc = new SettingsService({ env: { OS_AI_TITLE_GENERATION_ENABLED: 'false' } });
     svc.registerManifest(aiSettingsManifest);
-    const r = await svc.get('ai', 'log_prompts');
-    expect(r.value).toBe(true);
+    const r = await svc.get('ai', 'title_generation_enabled');
+    expect(r.value).toBe(false);
   });
 
   it('rejects writes against env-locked keys', async () => {
@@ -246,8 +246,8 @@ describe('SettingsService — getNamespace', () => {
     svc.registerManifest(aiSettingsManifest);
     const payload = await svc.getNamespace('ai');
     expect(payload.manifest.namespace).toBe('ai');
-    expect(payload.values.log_prompts.value).toBe(false);
-    expect(payload.values.trace_enabled.value).toBe(true);
+    expect(payload.values.openai_enabled.value).toBe(false);
+    expect(payload.values.title_generation_enabled.value).toBe(true);
   });
 });
 
@@ -507,8 +507,8 @@ describe('SettingsService — save-time validation (required/visible/pattern)', 
 
   it('leaves unrelated single-key writes untouched', async () => {
     const svc = aiService();
-    // trace_enabled has no required/visible coupling to provider fields.
-    await expect(svc.setMany('ai', { trace_enabled: true })).resolves.toBeDefined();
+    // title_generation_enabled has no required/visible coupling to provider fields.
+    await expect(svc.setMany('ai', { title_generation_enabled: true })).resolves.toBeDefined();
   });
 
   it('enforces the gateway model id pattern (provider/model)', async () => {
@@ -868,13 +868,13 @@ describe('SettingsService — env overrides are checked against declared options
     // a pin for the option check specifically: `branding.workspace_name` is
     // free text to the enumeration but does declare `minLength: 1,
     // maxLength: 60`, and since #5932 that window IS enforced on this same path
-    // — `EnvCorp` (7) simply sits inside it. `ai.log_prompts` is a
+    // — `EnvCorp` (7) simply sits inside it. `ai.title_generation_enabled` is a
     // toggle and declares no window at all.
     const { errors, logger } = spyLogger();
     const svc = new SettingsService({
       env: {
         OS_BRANDING_WORKSPACE_NAME: 'EnvCorp', // no option table; length 7 of [1, 60]
-        OS_AI_LOG_PROMPTS: 'true',             // boolean — coerced, not enumerated
+        OS_AI_TITLE_GENERATION_ENABLED: 'false', // boolean — coerced, not enumerated
       },
       logger,
     });
@@ -886,8 +886,8 @@ describe('SettingsService — env overrides are checked against declared options
     expect(name.source).toBe('env');
     expect(name.locked).toBe(true);
 
-    const flag = await svc.get('ai', 'log_prompts');
-    expect(flag.value).toBe(true);
+    const flag = await svc.get('ai', 'title_generation_enabled');
+    expect(flag.value).toBe(false);
     expect(flag.source).toBe('env');
 
     expect(errors).toHaveLength(0);

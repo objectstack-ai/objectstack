@@ -87,9 +87,14 @@
  * turn or a header sort asks nothing. A refresh or a write to the object
  * (the data-invalidation bus) re-asks the SAME question and keeps the answer
  * on screen until the new one lands (objectui#11574's reading).
+ *
+ * A grid the reader comes back to draws the figures the data source still
+ * holds for this very question at once, with its rows, and asks behind them
+ * (objectstack#43826). Any write to the object drops them: they name no record
+ * the write could be settled on.
  */
 
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import type { DataSource, ListColumn } from '@object-ui/types';
 import {
   parseFilterAST,
@@ -100,7 +105,8 @@ import {
 } from '@objectstack/spec/browser-safe';
 import type { AggregationNode, EngineAggregateOptions, FilterCondition } from '@objectstack/spec/data';
 import type { ColumnSummary, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
-import { useDataInvalidation } from '@object-ui/react';
+import { classifyLoadError, OpenRowEditsContext, subscribeDataChanges, useDataInvalidation, useRereadAsked } from '@object-ui/react';
+import { usePermissions } from '@object-ui/permissions';
 import { isMeasureAggregate, requiredAggregateGrouping } from './recordCurrencyAggregates';
 
 /** The object's field catalogue; only a field's `type`, `currencyConfig` and `unitConfig` are read here. */
@@ -292,7 +298,14 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
   // A write to the object changes the set's figures; only a grid that asks
   // listens (a hook without a record id is a list/aggregate reader).
   const invalidationNonce = useDataInvalidation(canAsk ? objectName : undefined);
+  // objectstack#44385 — and after a write nobody can name (the assistant's): it
+  // may be of a record past the page, which no row on screen shows. Only in a
+  // list, whose rows are read again too.
+  const [serverWrites, setServerWrites] = useState(0);
+  const inList = useContext(OpenRowEditsContext) !== null;
+  useRereadAsked(() => setServerWrites((n) => n + 1), canAsk && inList);
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
+  const perms = usePermissions();
 
   useEffect(() => {
     if (!canAsk || !dataSource || !objectName) return;
@@ -302,6 +315,15 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
     // different question reads as pending by itself (the read below compares
     // the held question with this render's).
     const asked = (JSON.parse(question) as [string, EngineAggregateOptions])[1];
+    const reads = dataSource.heldListReads;
+    reads?.follow(subscribeDataChanges);
+    const ask = { resource: objectName, request: { figures: asked }, scope: perms };
+    const mark = reads?.mark();
+    const last = reads?.take(ask);
+    if (last) {
+      const answer: WholeSetSummary = { status: 'answered', row: last.rows[0] as ListViewGroupHeaderRow };
+      setHeld((now) => (now.question === question ? now : { question, answer }));
+    }
     // Through a resolved promise, so a source that throws synchronously is a
     // refusal like any other rather than a render error.
     Promise.resolve().then(() => dataSource.queryGroupHeaders!(objectName, asked)).then(
@@ -311,13 +333,17 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
         // answer to this question.
         const row = Array.isArray(rows) && rows.length === 1 && rows[0] && typeof rows[0] === 'object' ? rows[0] : undefined;
         setHeld({ question, answer: row ? { status: 'answered', row } : UNAVAILABLE });
+        if (row && reads && mark) reads.hold(ask, { rows: [row], total: null, asked: 1, full: false, mark });
       },
-      () => {
-        if (!cancelled) setHeld({ question, answer: UNAVAILABLE });
+      (err: unknown) => {
+        if (cancelled) return;
+        // No answer says nothing about the figures on screen; a refusal does.
+        if (last && classifyLoadError(err) === 'network') return;
+        setHeld({ question, answer: UNAVAILABLE });
       },
     );
     return () => { cancelled = true; };
-  }, [canAsk, dataSource, objectName, question, reloadKey, invalidationNonce]);
+  }, [canAsk, dataSource, objectName, question, reloadKey, invalidationNonce, serverWrites, perms]);
 
   if (!active) return OFF;
   if (awaitingFields) return PENDING;

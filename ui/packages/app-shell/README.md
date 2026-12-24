@@ -861,6 +861,23 @@ and nothing behind it is read.
   picked files ride the same handoff, and the drawer's composer sends them with
   the thread's first message, the question or a chip's.
 
+### Workbench people directory
+
+`workbench:people` (`src/console/workbench/WorkbenchPeoplePage.tsx`) is the page
+the workbench's People menu entry mounts: a search field and a department filter
+over a table of colleagues, and a card beside it for the person picked.
+
+- **Server-side.** Search, sort and paging are the server's; the page holds only
+  the rows it has shown. `peopleDirectory.ts` (React-free and unit-tested) builds
+  every read and is the one place that says who is listed and which `sys_user`
+  fields are asked for.
+- **Who is listed.** Not a disabled account, an AI service account or an external
+  member (`sys_member.role`). The page reads the memberships it needs before it
+  lists anyone, and says it could not load when that read is refused.
+- **Address.** `?q=`, `?unit=` and `?person=` hold the search, the department and
+  the open card. *Assign a task* opens the record form over the page with
+  `?form=new&formObject=sys_task&formLink=assignee_id:<id>` (`urlParams.ts`).
+
 ### App → Studio reverse bridge
 
 Inside a running app, workspace admins get an "Edit app" button in the top bar
@@ -1724,15 +1741,39 @@ list offers "New OBJECT" for the app's objects the query names and "Create
 "words" as OBJECT" for up to three of them, the page's own object first; each
 opens the object's create page (`/apps/APP/OBJECT/new`), the second with the
 words in its title field. An object is offered exactly where its list offers
-New. A footer names what Enter does to the selected entry.
+New. A footer names what Enter does to the selected entry and, from the `sm`
+width up, that the arrow keys select.
 
-With nothing typed, the palette leads with a "Current page" group: on an
-object's list, the list's favorites entry and "Add view"; on a record page, the
-record's star and "Edit". Each row runs the page's own control and is listed
-only while the page draws that control. "Add view" and "Edit" are published by
-the page beside the control (`usePublishPageCommand`, `chrome/paletteCommands.ts`)
-with the control's own handler and verdict, so an Edit the header draws off is
-listed off, with the header's reason.
+The palette leads with what the page behind it offers. For the record on screen
+that is one group, "This record": every action the record's header draws, its ⋯
+menu included, then the record's star. After Edit it offers "New Task" and "New
+Note", for a user who may create one, on an object whose `relatedLists` names
+`sys_task` or `sys_note`; each opens that object's form with the record linked.
+A record open in a drawer or a pane is the one on screen, not the page under it. On an object's list it is "Current view", "Add
+view" and the list's favorites entry; while rows are ticked, a group above it
+holds the actions of the list's selection bar, its More included, each with the
+number of ticked rows. A chip in the input says what these rows act on:
+the record's name, or how many rows are ticked. Typing filters them by their
+labels, ahead of the record hits.
+
+Each row runs the page's own control and is listed only while the page draws
+that control. "Add view" is published by the page beside the control
+(`usePublishPageCommand`, `chrome/paletteCommands.ts`). The record's actions are
+reported by its header (`RecordHeaderState.drawnActions` of
+`@object-ui/components`, kept for each record by `chrome/recordScopes.ts`), the ticked
+rows' by the selection bar of `@object-ui/plugin-grid` (`useReportListSelection`,
+read through `useListSelection`, both of `@object-ui/components`), with the
+order, label, icon, verdict and handler of the control itself. So an action drawn
+off is listed off, with its reason, and one that asks for a confirmation or for
+values asks the same way. A record drawn without its header lists no header
+actions, and a related list's or a page block's selection is not listed either.
+
+Three of these rows have a single key on the record itself: `E` edits, `T` opens
+a new task and `N` a new note (`views/RecordPageShortcuts.tsx`). A key acts on the
+topmost record, only while its row is offered and enabled, and under the guards of
+the record's `J` / `K` (`useRecordActionKeys` of `@object-ui/components`): no
+modifier, no text field, no open dialog, and no edit in progress. The key stands
+beside its row, except on a phone, and in the keyboard-shortcuts dialog.
 
 ```tsx
 import { useCommandPalette } from '@object-ui/app-shell';

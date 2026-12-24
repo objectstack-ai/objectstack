@@ -59,6 +59,20 @@ dashboard, widget, filter, field, and object. Opt a widget out with
 `filterBindings: { <name>: false }`, or re-target the filter to one of that
 object's own fields.
 
+A filter field that exists but is a **`formula`** is refused too, in the places
+listed below. A formula is computed on read and has no stored column,
+so the query answers `400 INVALID_FIELD` and the report or widget shows the error
+instead of numbers. Each place has its own id: a dataset's own `filter` and a
+measure's `filter` (`dataset-filter-field-virtual`), a widget's own `filter`
+(`widget-filter-field-virtual`), a dashboard-level filter's effective field
+(`dashboard-filter-field-virtual`), and a report's or joined block's
+`runtimeFilter` (`report-filter-field-virtual`). Filter on the stored fields the
+formula reads, or on a stored field written when its sources change. A bare key
+names the object's own field first, so when a formula and a dimension share a
+name, write the dimension's path as the key (`batch.expires_on`). A formula on an
+object of another package that this stack does not carry is not judged, and
+neither is the report that a page metric tile opens (`drillDown.report`).
+
 The keys of `filterBindings` are checked too. Each must name a filter the
 dashboard declares (a `globalFilters[]` entry's `name`, or its `field` when it
 has none, and `dateRange` only when the dashboard declares one). A key naming
@@ -70,7 +84,7 @@ This is no longer only a CLI verdict. Since #7529 the same rule also runs at the
 **runtime publish door** for `dashboard` writes, so a board published from
 Studio, `PUT /api/v1/meta/*` or an MCP/AI author is refused there too — the same
 located `422 invalid_metadata` envelope, naming the dashboard, the widget and the
-key path. All six of the rule's error-tier findings gate that door as one "this
+key path. All of the rule's error-tier findings gate that door as one "this
 board cannot render" class, the filter-field arm above included, while its
 warnings still ride the advisory channel and never block. So an author working
 entirely in Studio, who never runs `os validate`, no longer ships a silently
@@ -153,36 +167,115 @@ names, so a name resolving nowhere is always an **error**.
 
 ### 5. Page components bound to fields that don't exist
 
-A page component's `properties` is an untyped bag, so a highlights strip, a KPI
-card, or a details section can name a field the bound object does not have. The
-component silently skips it and the page renders one item short.
+A page component's `properties` is an untyped bag, so the schema accepts a column,
+a filter or a card title that names a field the bound object does not have.
+`os validate` checks each name (`page-field-unknown`). One rule sets the grade:
+
+- **Error**, where the server refuses the block's read. The user would see an
+  error in place of the records.
+- **Warning**, where the block still draws. Only that title, lane or value is
+  missing. In a form, the name may instead make the server refuse the user's save.
 
 ```ts
-// page.object = 'crm_lead'
+// object crm_lead declares name, status, revenue
+
+// The grid asks the server for the column, and the server refuses → error
+{ type: 'object-grid', properties: { objectName: 'crm_lead', columns: ['name', 'total_revenue'] } }
+
+// The highlights strip skips the name and shows the rest → warning
+// (on a page whose object is crm_lead)
 { type: 'record:highlights', properties: { fields: ['status', 'total_revenue'] } }
-//                                                    ↑ not a crm_lead field → warning
 ```
 
-Which object a component binds follows `dataSource.object` → `properties.object`
-→ the page's `object`, so a multi-object page is checked per element rather than
-against one page-wide guess. A `record:related_list`'s `columns`/`filter`
-resolve against its **related** object (`objectName`), and its add-picker against
-its own. Advisory, like form-layout field references — every consumer degrades
-rather than failing. The same descriptor table drives the react page surface
-(§10), so a component is described once and checked wherever it is authored.
+The first one fails `os validate`:
 
-A page **sort** is the exception, because no consumer degrades it: the list door
-answers an unknown sort field `400 INVALID_SORT` on every load. So every stored
-page sort (an element's `dataSource.sort`, a related list's `sort` and
-`parentDataSource.sort`, a list block's own `sort`, `interfaceConfig.sort`, an app
-page's `record.sort`) naming a field the bound object lacks is a
-`page-field-unknown` **error**, and the page publish door refuses the save with
-`422 INVALID_METADATA`.
+```text
+• page "lead_page" · object-grid: `columns`: field "total_revenue" is not a field on object "crm_lead" — the server refuses to read it, so the block shows an error in place of its records.
+    fix: Fix the field name, or add "total_revenue" to crm_lead. Did you mean "revenue"?
+```
+
+A page save runs the same check. An error refuses the save with
+`422 INVALID_METADATA`, and nothing is stored. A warning lets the page save and
+comes back under `advisories`. A draft is not checked when it is saved, only when
+it is published.
+
+| Block | Error | Warning |
+|---|---|---|
+| `object-grid` | `columns`, `fields`, `filter`, `searchableFields`, `grouping`, an `aggregations` total under a grouping, a column's `summary.field` | a column's `prefix.field`, `rowColor`, an `aggregations` total with no grouping, the field of any `count` |
+| `object-metric` | `aggregate.field`, `aggregate.groupBy`, `filter`, `drillDown.columns` | `aggregate.field` of a `count` |
+| `object-kanban`, `object-calendar`, `object-gantt`, `object-map`, `object-tree`, `object-timeline` | `filter` | every other field: lanes, titles, dates, colors, places |
+| `list-view`, in every layout | `columns`, `filter` | every field not named in the next row |
+| `list-view`, only in the layout that reads it | `grouping` (grid), `kanban.groupByField`, `calendar.startDateField` and `endDateField`, `timesheet.dateField`, `searchableFields` (kanban, calendar, gantt, timeline, gallery), `userFilters.tabs[].filter` (the same five, map and timesheet) | the same names in any other layout |
+| `record:related_list` | `columns`, `filter`, `relationshipField`, `add.picker.filter`, `parentDataSource.filter` | `relationshipValueField`, `add.linkField`, the picker's `valueField` and `labelField`, `redactFields` |
+| `record:line_items` | `filter`, `relationshipField` | `columns`, `amountField`, `totalField` |
+| `record:reference_rail` | `relationshipField` | `displayField` |
+| `element:number` | `field` | `field` of a `count`, or of a block that names no object |
+| `object-form`, `object-master-detail-form`, `element:repeater`, `element:record_picker`, `record:highlights`, `record:path` | none | every field |
+| `record:details` | a section's `count.field`, in the three commands only | every other field, and `count.field` at the page save |
+| A list page's `interfaceConfig` | `columns`, `filterBy`, `userFilters.tabs[].filter` | `userFilters.fields`, a column's `summary.field` and `prefix.field` |
+| An app page's `record` | `filter` | none |
+
+Two more positions follow the same rule:
+
+- **An unknown `sort` field is an error.** The server answers it with
+  `400 INVALID_SORT` on every load. This covers any node's `dataSource.sort`, a
+  related list's `parentDataSource.sort`, `interfaceConfig.sort`, an app page's
+  `record.sort`, and the own `sort` of `object-grid`, `object-calendar`,
+  `object-gantt`, `object-map`, `object-timeline`, `list-view`,
+  `record:related_list` and `record:line_items`.
+- **`dataSource.filter` is an error** on a block that reads its records through
+  `dataSource`.
+
+**A section's `count.field` depends on the door.** It must name a field that
+exists and that holds several values. `os validate`, `os lint` and `os build`
+report either miss as an error (`page-field-unknown`, or
+`page-section-count-not-multi-value` for a field with one value). A page save
+only warns, because the section still draws, with 0 or 1 in its heading.
+
+**Which object the names are checked against** follows what each block reads. The
+first one that is set wins:
+
+| Block | Order |
+|---|---|
+| `object-grid`, `object-gantt`, `object-map` | `data.object`, then the node's `dataSource.object`, then `objectName` |
+| `object-tree` | `data.object`, then `objectName`; it never reads `dataSource.object` |
+| `list-view` | `dataSource.object`, then `data.object`; it never reads `objectName` |
+| Other `object-*` blocks and `record:related_list` | `dataSource.object`, then `objectName` |
+| `record:line_items` | `dataSource.object`, then `childObject` |
+| `record:reference_rail` | each entry's `objectName` |
+| `element:*` | `dataSource.object`, then `object` |
+| `record:highlights`, `record:details`, `record:path` | `dataSource.object`, then the object of the container around the block, then the page's `object` |
+| `interfaceConfig` | `source`, then the page's `object` |
+
+The own `sort` of a grid, gantt or map is checked against the last two only, not
+against `data.object`.
+
+A related list's `columns` and `filter` therefore name fields of the **related**
+object, not of the page's object. Its picker is checked against `add.picker.object`,
+and its `relationshipValueField` against the parent record's object.
+
+An `element:*` block that names no object is checked less. The `field` of an
+`element:number` and the `labelField` of an `element:record_picker` are checked
+against the object of the container around the block, then the page's `object`,
+and a miss only warns. Once the `element:number` names its object, an unknown
+`field` is an error, unless it belongs to a `count`.
+
+At the page save, a field of a package that is switched off still counts as a
+field, as it does when you save a view. A misspelled name is refused either way.
 
 Skipped, to keep false positives at zero: relationship paths (`account.name`,
 resolved by the query engine), registry-injected system fields (`created_at`,
-`owner_id`, …), components bound to an object another package defines, and
+`owner_id`, …), rows written into the page or read from an API, a control that a
+form defines inline, components bound to an object another package defines, and
 unregistered component types.
+
+An object that declares no field list is skipped as well, but not for every block.
+`record:highlights`, `record:path` and `record:details` are still checked: on a
+page whose object declares no `fields`, each field name in them gets the warning,
+and a section's `count.field` is an error in the three commands. An `element:*`
+block that names no object warns there too.
+
+A `kind:'react'` page has grades of its own: see §10.
 
 ### 6. Chart axes naming raw fields instead of dataset measures
 
@@ -313,8 +406,9 @@ refuses it: an active save, the object's per-item publish, a package's "Publish
 all", and the draft verdict of the object draft, bound to a package or not. A
 "Publish all" that carries the dataset's new dimension beside the object edit
 publishes both. An object extension save is judged the same way: one that turns
-a field it adds into a `record`-mode amount or quantity is refused at the same
-doors while a stored dataset totals that field ungrouped.
+a field it adds, or a field its own package's object declares and it declares
+again, into a `record`-mode amount or quantity is refused at the same doors
+while a stored dataset totals that field ungrouped.
 
 ### 7. Navigation exposing objects nobody can read
 
@@ -442,8 +536,9 @@ filter chip, or one form field short.
 Checked on every injected block: `<ListView>`'s
 `fields`/`columns`/`sort`/`grouping`/`userFilters`, `<ObjectForm>`'s `fields`,
 `initialValues` keys, `sections[].fields[]` and `subforms` (each against its own
-`childObject`). `<Block type="…">` reaches the §5 descriptor table by the type
-the author writes, so the escape hatch is covered rather than left as a hole.
+`childObject`). Behind `<Block type="…">`, two types are checked:
+`element:number` (`field`) and `element:record_picker` (`labelField`). The field
+names of any other type written there are not checked.
 
 ### 10b. A `record:*` block on a react page
 
@@ -533,10 +628,10 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Filter placeholder resolvability (#3574) | ✓ | ✓ | ✓ | — |
 | Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position (#8793) | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |
 | Empty filter combinators — `$and: []`, `$or: []`, `$not: {}` (#5330) | ✓ | ✓ | ✓ | ✓ᶠʳ |
-| Object & action name references (#3583) — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`, #35143); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal (#34864); and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`, #41401), refused on the CLI and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
+| Object & action name references (#3583) — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`, #35143); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal (#34864); and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`, #41401), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
 | Reference integrity — flow node writes, template paths, read-only writes (#3583); at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone (#9313); a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets) (#38623), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too (#38649) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
 | List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`, #35143), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`, #38433), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`, #35143); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only (#9313, #15495, #30095) | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
-| Page-component field bindings (#3583) | ✓ | ✓ | ✓ | ✓ᶠ |
+| Page-component field bindings — §5 (`page-field-unknown`, #3583, #44030); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
 | React page block field bindings — §10 (#4340) | ✓ | ✓ | ✓ | ✓ᶠ |
 | Chart bindings outside dashboards (#3583) | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
 | Navigation vs. granted access (ADR-0090 D6) | ✓ | ✓ | ✓ | ✓ᶠ |
@@ -545,11 +640,12 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | SDUI scoped styling (ADR-0065) | ✓ | ✓ | ✓ | — |
 | SDUI component props — every `ComponentPropsMap` verdict: an undeclared prop, a value its props schema rejects, a missing `dataSource.object` binding, and a retired prop (`retiredKey()`) refused with its prescription (#23026, #23147; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page component types inside a spec-reserved namespace — a type the platform does not declare, e.g. `global:serch` (`component-type-unknown`, ADR-0078; at the save door #23388) | ✓ | ✓ | ✓ | ✓ᵖ |
+| A page component type without a namespace that is one slip from a component the console has, e.g. `object-metirc` for `object-metric` (warning, same rule). A name that resembles none is a custom component and gets no message (#43572) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Print page blocks — a page that declares `print` holds only printable component types (`print-page-block-unprintable`, #22158) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds (#28663, #28725) | ✓ | ✓ | ✓ | ✓ᵖ |
 | JSX / React page source parses (ADR-0080/0081) | ✓ | ✓ | ✓ | — |
 | Script action bodies compile in the runtime's wrapper — an L2 action's `body.source` that does not compile as the body of `(async (input, ctx) => { … })`, most often `const input = …` redeclaring a parameter; an object write runs it over its inline `actions[]`, so an object write cannot republish a refused body (`action-body-does-not-compile`, #34884) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
-| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`, #35143) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
+| Script action bodies hold the grant they call — an L2 action body that calls a `ctx.api` write (`insert`, `update`, `updateById` or `delete`) without `api.write` in its `body.capabilities`, which the sandbox refuses at every call (`action-body-write-capability-undeclared`, #35143) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
 | Seed record keys — a seed record key, or a seed `columns` key, that names no field of the dataset's object, no system column injected on it and none of `id` / `created_at` / `updated_at`; the engine's insert door refuses such a record and the seed load loads the rest (`seed-record-unknown-field`, #35143) | ✓ | ✓ | ✓ | ✓ˢ |
 | Seed record keys repeated — two seed records that write one row over each other on every load, in `upsert` or `update` datasets (`ignore`, the default mode, never writes a matched row and is not judged). In one dataset: a record whose `externalId` value (`name` when it names none) repeats an earlier record's; the seed load keeps the first. In two datasets of one object: two records with one key that set a column both name to different values. Each package is judged by its own run; two packages of a composed stack are judged once, over the whole stack in load order (a package after those it depends on, then `packages[]` order), and the error names both packages. The seed load refuses the later record too: between two packages, the value of the package earlier in the environment's load order stays. A masked column (`secret`, `password`) is judged only between two packages: both setting it on one key is refused without comparing the values, and the error names the column, never a value. The runtime door sees one seed item, so a clash with another dataset is left to the load (`seed-record-key-repeated`, #41938, #41986, #42086) | ✓ | ✓ | ✓ | ✓ˢ |
 | Script action bodies hold every other grant they call — an L2 action body (authored, or lowered by `os build` from a `target` function) that calls a member the sandbox gates behind a token other than `api.write` without that token in its `body.capabilities`: a `ctx.api.object(…)` read leaf (`api.read`), `ctx.api.transaction(…)` (`api.transaction`), `ctx.log.*` (`log`), `ctx.crypto.randomUUID()` (`crypto.uuid`), `ctx.email.send(…)` (`email.send`) or `ctx.activity.append(…)` (`activity.append`), each refused by the sandbox at every call (`action-body-capability-undeclared`, #37815) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒ |
@@ -557,6 +653,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Hook bodies hold the grant they call — an L2 hook body (authored, or lowered by `os build` from a `handler`) that calls a member the sandbox gates without its token in `body.capabilities`: a `ctx.api.object(…)` read or write leaf, `ctx.api.transaction(…)`, `ctx.log.*`, `ctx.crypto.randomUUID()`, `ctx.activity.append(…)` or the related-record form `ctx.title(FIELD)`, each refused by the sandbox at every call; and any `ctx.email.send(…)`, which a hook body is never granted (`hook-body-capability-undeclared`, #37815) | ✓ | ✓ | ✓ | ✓ʰ |
 | Bodies hand `update` its fields first — an L2 action or hook body whose `ctx.api.object(…).update(…)` carries fields in its second argument, `update(id, { stage })`, which the engine reads as options, so the call writes nothing; `update({ id, stage }, { note })`, which writes when `note` is null, is not reported; a path such as `ctx.recordId` is taken for a record id at its last name, and what it holds is not checked; the right forms are `update({ id, stage })` and `updateById(id, { stage })` (`body-update-fields-as-options`, #43027) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
 | Bodies give `delete` its options — an L2 action or hook body whose `ctx.api.object(…).delete(…)` can never delete, because its argument names no record: `delete(id)`, `delete(id, { … })`, `delete({ id })`, `delete([a, b])`, `delete()`, a key that is not an option and is never null, or a `where` with no `id` and no `multi: true`; a name or path spelled like a record id is taken for one unless the body puts something else there, and a path that ends in `id` or `_id` always is; the right forms are `delete({ where: { id } })` and, for a list, `delete({ where: { id: { $in: ids } }, multi: true })` (`body-delete-options-invalid`, #43117) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
+| Bodies write with a method a script can run — an L2 action or hook body that calls `upsert`, `updateMany`, `deleteMany` or `deleteById` on `ctx.api.object(…)`, each of which throws at every call and does nothing; the right forms are `update({ … }, { where, multi: true })`, `delete({ where, multi: true })`, `delete({ where: { id } })`, and for `upsert` a `findOne`, then `update` or `insert`, with the field you match on declared `unique: true` (`body-unrunnable-write`, #43406) | ✓ | ✓ | ✓ | ✓ᵃᶜᵒʰ |
 | Approval-node approvers (ADR-0090 D3) | ✓ | ✓ | ✓ | ✓ᶠ |
 | Security posture (ADR-0090 — e.g. every custom object declares `sharingModel`) | ✓ | ✓ | ✓ | ✓ˢᵖᵉᵇᵒ |
 | Security vocabulary freeze (ADR-0090 D3 — the reserved word, replaced by `permission_set` / `position` / `business_unit`) | ✓ | ✓ | ✓ | ✓ᵒᵖᵉᵇᵖᵒᵃᵒˣ |
@@ -672,7 +769,11 @@ target already serves included), another package's where that one outranks it.
 On a declared object neither judges a field two packages add at the priority
 that decides it. A field the entry adds under a label the target already shows,
 the platform's `owner_id` included, or under the label of another field of the
-same entry, is refused as `field-label-duplicate` (#33644), judged on the target as it will be served after the write, so only a
+same entry, is refused as `field-label-duplicate` (#33644), and so is a
+`fieldPatches` entry that relabels one of the target's fields into a label the
+target already shows (#44107). The labels compared are the ones the target
+serves once the patches are applied, so a field added under a label whose holder
+the same entry patches away is accepted. Both are judged on the target as it will be served after the write, so only a
 clash the entry creates is charged: not one the target already carried, nor
 what is left of one after the entry took a field out of it.
 
@@ -756,7 +857,8 @@ through the one command that happens to skip a check.
 The fourth door does not weaken that, because it is held to the CLI's verdicts
 rather than to its own: a test fails if a rule runs at the runtime publish gate
 but not on `os build` — the two publish verbs must not disagree. What that
-column narrows is which *types* it judges, never which *verdict* it reaches. The
+column narrows is which *types* it judges, never which *verdict* it reaches,
+except where a row says so (the page-component row does, for `count.field`). The
 deliberate exceptions are the two rows whose inputs are facts about the
 **deployment**, and a build machine's environment is a false signal for those —
 so `os build` must not judge them at all. The platform-schedule row (#6285) is
@@ -906,7 +1008,7 @@ A clean run walks the registry and reports timing:
   Config: /path/to/support-desk/objectstack.config.ts
   Load time: 21ms
   → Validating against ObjectStack Protocol...
-  → Running author-time rules (101)...
+  → Running author-time rules (104)...
   → Checking that every required capability has a provider installable in this edition...
   → Checking package docs (ADR-0046)...
 

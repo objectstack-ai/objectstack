@@ -2794,10 +2794,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
   const fieldIndex = buildFieldIndex(servedObjects);
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
-  // [#41977] Every reader but two types the injected columns, as the door does.
-  // The hook traversal index joins them itself, and a sharing rule reads the
-  // declared fields alone because #41977 does not narrow a sharing rule: a
-  // scope line, not a claim that the rule is sound there.
+  // [#41977] Every reader but one types the injected columns, as the door does:
+  // the hook traversal index joins them itself.
   const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
@@ -3113,9 +3111,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       stampedComparisons = true,
       nullable = nullableIndex,
       stampedColumns = false,
-    }: { stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean } = {},
-    // [#41996] The operands it reported, for the insert-time `previous` passes,
-    // which judge an ordering operand of `previous` only where this did not.
+      // [#44269] The operands an enclosing `conditional`'s `when` proves
+      // non-null (`record.<f>` / `previous.<f>`). No finding, but still in the
+      // answer: `when` reads the operand before this predicate runs, so an
+      // insert that faults on `previous.<f>` faults there, and that read is
+      // the one finding.
+      enclosingProofs,
+    }: {
+      stampedComparisons?: boolean; nullable?: Map<string, Set<string>>; stampedColumns?: boolean; enclosingProofs?: ReadonlySet<string>;
+    } = {},
+    // [#41996] The operands it judged unguarded in this predicate, for the
+    // insert-time `previous` passes, which judge an ordering operand of
+    // `previous` only where this did not.
   ): string[] => {
     const reported: string[] = [];
     if (!objectName) return reported;
@@ -3135,6 +3142,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const finding of findUnguardedNullableOperands(source, { nullableFields, ...scope })) {
       if (isStampedComparisonFinding(stamped, finding)) continue;
       reported.push(finding.operand);
+      if (enclosingProofs?.has(finding.operand)) continue;
       issues.push({
         where,
         message: nullGuardMessage(subject, objectName, finding, outcome),
@@ -3231,8 +3239,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * evaluated as CEL (a sharing rule's `condition`), handed to the shared
      * validator as `ExprSchemaHint.filterCompiled`, so the `list-equality`
      * prescription is the membership spelling that lowers there
-     * (`record.<field>.contains(…)`). [#41977] It also types the declared fields
-     * alone, not the injected columns: that card does not narrow a sharing rule.
+     * (`record.<field>.contains(…)`).
      * Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
@@ -3256,7 +3263,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // Field types feed the #1928 tier-4 soundness check, at both scopes: the
       // `record.<field>` read at a `record` site; the bare name and its
       // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-      fieldTypes: objectName ? (filterCompiled ? declaredFieldTypeIndex : fieldTypeIndex).get(objectName) : undefined,
+      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
       // [#36167] The list-valued fields, so a list compared with a scalar is refused.
       multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
     });
@@ -4339,10 +4346,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // ({@link buildInjectedNullableIndex}): the rule runs before the driver
     // fills `organization_id` on every create, and a system write carries no
     // `owner_id` / `created_by` and, [#41005] on a synced object, no `_sync_`
-    // column.
+    // column. [#44269] The engine runs a branch only where its `when` chose it,
+    // so what the enclosing `when`s prove non-null there has no finding.
     for (const p of predicates) {
       first = issues.length;
-      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
+      const nullGuarded = checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, {
+        nullable: ruleSiteNullableIndex,
+        enclosingProofs: enclosingGuardKeys(p.enclosing, { plainReads: true }),
+      });
       // [#42000] An unguarded `previous` read on a rule that runs on insert,
       // where `previous` is null; an ordering operand the null guard just
       // reported stays its alone.
@@ -5315,9 +5326,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // `condition` walk above.
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
   // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
-  // `condition` reads a record field it does not carry, off an object write,
+  // `condition` reads a record field it does not carry, or [#43494] an
+  // optional member of the read's request unguarded, off an object write,
   // like the hook `condition` walk above.
-  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack, (object, field) => fieldIndex.get(object)?.includes(field)));
   if (!objectWrite) issues.push(...hookConditionScopeIssues(stack, (hookIndex) => hookNullGuarded.get(hookIndex)));
 
   // [#24798] The bulk `confirmText` template slots: an object's own

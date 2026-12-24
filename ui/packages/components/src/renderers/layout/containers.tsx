@@ -65,6 +65,7 @@ import { PageTitleDemotedContext } from './page-title-host-context';
 import { PageHeaderTrailingContext } from './page-header-trailing-context';
 import { PageHeaderPhoneContext } from './page-header-phone-context';
 import { RecordHeaderBarContext, RecordHeaderStateContext, type RecordHeaderState } from './record-header-bar-context';
+import { useReportDrawnHeaderActions, type RecordHeaderDrawnAction } from './record-header-drawn-actions';
 import { renderBlockChildren } from './page-block-grid';
 import { isFileIdToken } from '@objectstack/spec/browser-safe';
 import { readActionEntryParamValues } from '../action/static-params';
@@ -1307,8 +1308,8 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     // trigger's underline drawn over it.
     type === 'line' && !isVertical && 'h-auto rounded-none bg-transparent p-0 gap-4 shadow-[inset_0_-1px_0_var(--color-border)] w-full justify-start',
     !isVertical && 'max-w-full overflow-x-auto overflow-y-hidden',
-    !isVertical && 'data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]',
-    !isVertical && 'data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]',
+    !isVertical && 'data-[overflow=end]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] rtl:data-[overflow=end]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)]',
+    !isVertical && 'data-[overflow=start]:[mask-image:linear-gradient(to_left,#000_calc(100%-2.5rem),transparent)] rtl:data-[overflow=start]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)]',
     !isVertical && 'data-[overflow=both]:[mask-image:linear-gradient(to_right,transparent,#000_2.5rem,#000_calc(100%-2.5rem),transparent)]',
     // Pin the horizontal tab strip to the top of the scroll container so
     // users keep their bearings on long record pages. Skipped for vertical
@@ -1379,7 +1380,7 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
               {item.icon && (
                 <LazyIcon
                   name={item.icon}
-                  className="mr-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
+                  className="me-1.5 h-3.5 w-3.5 shrink-0 opacity-70"
                   aria-hidden
                 />
               )}
@@ -1390,11 +1391,11 @@ const PageTabsRenderer: React.FC<any> = ({ schema, className, ...props }) => {
                 {item.labelStr}
               </span>
               {item.approvalPending && (
-                <span className="ml-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
+                <span className="ms-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden data-page-tab-dot="" />
               )}
               {item.count !== undefined && item.count !== null && item.count !== '' && Number(item.count) > 0 && (
                 <span
-                  className="ml-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
+                  className="ms-1.5 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-muted px-1 text-xs font-medium leading-none text-muted-foreground"
                   // The accessible name and the visible digits never disagree.
                   // Below 1000 the badge shows the number itself, so it goes in
                   // as a NUMBER and i18next selects the CLDR slot from it
@@ -2059,6 +2060,15 @@ export interface PageHeaderRefreshItem {
   onSelect: () => void;
 }
 
+/** Tells the header its own row is mounted, where a state's `group` decides whether to draw it. */
+function RecordRowBeacon({ onDrawn }: { onDrawn: (drawn: boolean) => void }): null {
+  React.useLayoutEffect(() => {
+    onDrawn(true);
+    return () => onDrawn(false);
+  }, [onDrawn]);
+  return null;
+}
+
 /**
  * A record's header actions: the declared actions placed on the record page
  * (`record` / `record_page`) and the host's system actions (Edit / Share / Delete), gated,
@@ -2123,6 +2133,12 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   // state's own levers with the record's actions in their `⋯`.
   const recordHeaderState = React.useContext(RecordHeaderStateContext);
   const stateGroup = recordHeaderState?.group;
+  // objectstack#43809 — the entries this header draws, told to the host. Under
+  // a state's `group` they stand in the record's row or in the group's `⋯`,
+  // and the two orders differ: the beacon in the row says which one is drawn.
+  const drawnActions = recordHeaderState?.drawnActions;
+  const [recordRowDrawn, setRecordRowDrawn] = React.useState(false);
+  let drawnEntries: readonly RecordHeaderDrawnAction[] = [];
   // objectstack#36151 — the phone host's top-bar slot for the `⋯`: handed, the
   // bottom bar keeps the action buttons alone. `undefined` = no such slot.
   const phoneMoreSlot = React.useContext(PageHeaderPhoneContext)?.more;
@@ -3148,6 +3164,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     ) : null;
     const recordRowItems = (
       <>
+        {stateGroup && drawnActions && <RecordRowBeacon onDrawn={setRecordRowDrawn} />}
         {inlineActions.map(renderButton)}
         {moreInTopBar
           ? overflowMenu && phoneMoreSlot ? createPortal(overflowMenu, phoneMoreSlot) : null
@@ -3169,6 +3186,30 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
       : [];
     const stateFirstDestructiveIdx = stateMenuActions.findIndex(isDestructiveAction);
     const stateLeading = stateGroup ? [...ranked, ...menuOnly].filter(leadsMenu) : [];
+    if (drawnActions) {
+      const drawnEntry = (action: any, key: string): RecordHeaderDrawnAction => ({
+        key,
+        label: String(resolveLabel(action)),
+        icon: typeof action.icon === 'string' ? action.icon : undefined,
+        destructive: isDestructiveAction(action),
+        disabled: isActionDisabled(action) || (pendingActionKeys.has(key) && !quietActionKeys.has(key)),
+        disabledReason: disabledReasonFor(action),
+        run: () => { runHeaderAction(action, key); },
+      });
+      const menuEntries = (actions: any[]) =>
+        actions.map((action, idx) => drawnEntry(action, action.name || action.id || `overflow-action-${idx}`));
+      const refreshEntries: RecordHeaderDrawnAction[] = refresh
+        ? [{ key: 'sys_refresh', label: refresh.label, icon: 'refresh-cw', disabled: false, run: () => refresh.onSelect() }]
+        : [];
+      drawnEntries = stateGroup && !recordRowDrawn
+        ? [...menuEntries(stateLeading), ...refreshEntries, ...menuEntries(stateMenuActions)]
+        : [
+            ...inlineActions.map((action, idx) => drawnEntry(action, action.name || action.id || `header-action-${idx}`)),
+            ...menuEntries(leadingActions),
+            ...refreshEntries,
+            ...menuEntries(overflowActions),
+          ];
+    }
     const toolbarItems = (
       <>
         {stateGroup
@@ -3225,7 +3266,9 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     );
   };
 
-  return <>{renderHeaderActions() ?? emptySlot}</>;
+  const row = renderHeaderActions() ?? emptySlot;
+  useReportDrawnHeaderActions(drawnActions, drawnEntries, 0);
+  return <>{row}</>;
 };
 
 /** `recordChrome: false`, in either spelling: the bare-h1 header, no record chip. */

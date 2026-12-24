@@ -686,7 +686,7 @@ export const SysUser = ObjectSchema.create({
           type: 'email',
           label: 'Manager Email',
           required: false,
-          helpText: "Optional. The email address of this person's manager, a user of this environment.",
+          helpText: "Optional. The email address of this person's manager, a user of this system.",
         },
       ],
       refreshAfter: true,
@@ -1576,7 +1576,7 @@ export const SysUser = ObjectSchema.create({
       label: 'Ban Reason',
       required: false,
       readonly: true, // ADR-0092 — written by the Ban User action
-      maxLength: 255,
+      maxLength: 500, // the longest reason plugin-auth's service-account suspend door admits
       group: 'Admin',
     }),
 

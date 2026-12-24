@@ -82,6 +82,7 @@ import type {
 
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { ConversationWindowSchema } from '../ai/conversation-window.zod';
 import { TurnEndSchema } from '../ai/turn-end.zod';
 export const AutomationTriggerRequestSchema = lazySchema(() => z.object({
   trigger: z.string(),
@@ -1472,6 +1473,12 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata write itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model '
@@ -1973,6 +1980,12 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata promotion itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '
@@ -2329,7 +2342,10 @@ export const PublishPackageDraftsResponseSchema = lazySchema(() => z.object({
       + 'construction: every entry is `warning`/`info`, because an `error` '
       + 'finding refuses the promotion and — the batch being all-or-nothing '
       + '— aborts the whole batch as `failed[]` instead; `failed[]` '
-      + 'elements never carry this key.',
+      + 'elements never carry this key. For a published `job` it also says what '
+      + 'the single-item doors answer as `projectionApplied`: '
+      + '`job-not-scheduled` (`warning`) when the job is stored and may not run, '
+      + '`job-schedule-notice` (`info`) for a notice.',
     ),
   })).describe(
     'Every draft promoted to active, in publish order. Empty on every '
@@ -2637,8 +2653,9 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'one package the item\'s active rows are bound to, is refused `409 '
     + 'RESOURCE_CONFLICT` when they are bound to two or more, and with none '
     + 'removes the env-local row (no package stamp). A disabled package\'s '
-    + 'row is not removed while an enabled package ships the item: the '
-    + 'env-local row beside it is. Bound to two or more, '
+    + 'row is never removed so: while an enabled package ships the item the '
+    + 'env-local row beside it is, and otherwise the delete is refused `409 '
+    + 'RESOURCE_CONFLICT` until that package is enabled or named. Bound to two or more, '
     + 'one exception: a bundled type\'s member of a name no package ships in '
     + 'code, whose active rows a base package and one or more packages '
     + 'declaring it hold, with no package-unbound row beside them, is the '
@@ -2741,6 +2758,12 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata delete itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '
@@ -2871,7 +2894,8 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
 const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   'Optional package ID (`?package=` on the REST door, the `/layers` spelling) — '
   + 'for a type these doors address by package (every type stored per (package, name), and '
-  + 'dashboard, report, app, page, hook, book and analytics_cube), the holder whose versions to address: '
+  + 'dashboard, report, app, page, hook, book, analytics_cube, doc, view, form, datasource, seed, translation, '
+  + 'position and external_catalog), the holder whose versions to address: '
   + 'the slot of the row a read naming the package serves (its own row, its `.custom` '
   + 'pair\'s declared override, or the package-less row that read falls back to), '
   + 'else the package\'s own empty slot when it ships the name; a package that neither '
@@ -2883,9 +2907,20 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'in code, whose active rows a base package and one or more packages declaring it hold, '
   + 'with no package-unbound row beside them): there the base\'s slot is addressed, as '
   + 'naming the base addresses it. Two '
-  + 'packages neither of which declares the other are still refused. On dashboard, report, app, page, hook, '
+  + 'packages neither of which declares the other are still refused. And except, on doc, view, form and '
+  + 'translation, where a base package\'s own row, the package-less row, or both stand beside the row of the '
+  + 'base\'s `.custom` pair that declares an override of it, with no other row: those rows are one item, so the '
+  + 'row the read naming no package serves is addressed. Where the base alone ships the name that is the pair\'s '
+  + 'row, and naming the pair or the base addresses it too: the item\'s versions are then the pair\'s, the '
+  + 'base\'s, the environment\'s and those attributed to no package, and a version that declares no override is '
+  + 'not restored into the pair\'s row (403 `NOT_OVERRIDABLE`). Where that read serves another of the rows (two '
+  + 'packages ship the name, or none does), a request naming no package follows it: the versions are that row\'s '
+  + 'own and those attributed to no package or to the environment, and the pair\'s are addressed by naming the '
+  + 'pair. On dashboard, report, app, page, hook, '
   + 'book and analytics_cube a package holding the name only in code counts for the rollback alone, beside '
-  + 'another package\'s own stored item; the history and the diff count stored rows. Refused with 400 `VALIDATION_ERROR` '
+  + 'another package\'s own stored item; the history and the diff count stored rows. On doc, view, form, '
+  + 'datasource, seed, translation, position and external_catalog all three count '
+  + 'stored rows alone. Refused with 400 `VALIDATION_ERROR` '
   + 'on any other type.';
 
 // [#40029] Declared in the zod-free `./package-slotted-meta-types`, so a browser's first load reads
@@ -3264,13 +3299,13 @@ export const DiffMetaItemRequestSchema = lazySchema(() => z.object({
   fromVersion: z.number().int().optional().describe(
     'The older side\'s history version, a whole number as the history lists it. Absent, the nearest '
     + 'earlier version whose body differs from the `to` side\'s. A version with no history row of the '
-    + 'item (or, with `packageId`, or with none where one row slot holds the name or the row-held '
-    + 'base\'s slot is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
+    + 'item (or, with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
   ),
   toVersion: z.number().int().optional().describe(
     'The newer side\'s history version, a whole number as the history lists it. Absent, the active '
-    + 'row (with `packageId`, or with none where one row slot holds the name or the row-held base\'s '
-    + 'slot is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
+    + 'row (with `packageId`, or with none where one row slot holds the name or the slot of the '
+    + 'row-held base or of a declared override is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
     + '`fromVersion` is.',
   ),
   packageId: z.string().optional().describe(HISTORY_PACKAGE_SELECTOR_DESCRIPTION),
@@ -3815,19 +3850,34 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * shapes: the same elements a create / update / clone answers as its own
  * `warnings`, so the preview fills the key the write fills, from the same
  * `evaluateValidationRules` call.
+ *
+ * [#44465] And it carries a BLANK field the app may still fill. The preview runs
+ * no hook, so where a `beforeInsert` / `beforeUpdate` hook the app declares runs
+ * on the write, a blank the write would refuse is not known to be a refusal: the
+ * finding keeps its code (`required`, `ERR_UNIT_CODE_REQUIRED`,
+ * `ERR_CURRENCY_CODE_REQUIRED`) and moves from `errors` to `warnings`. Those
+ * codes appear in `warnings` for no other reason.
  */
 export const ValidateDataResponseSchema = lazySchema(() => z.object({
   object: z.string().describe('The object name.'),
   mode: z.enum(['insert', 'update']).describe('The write mode the verdict was reached for.'),
   valid: z.boolean().describe('True when EVERY row is valid — the whole-set answer.'),
   results: z.array(z.object({
-    valid: z.boolean().describe('True when this row would be accepted by the write path.'),
+    valid: z.boolean().describe(
+      'True when this row would be accepted by the write path, provided the app fills each blank field its '
+      + '`warnings` name.',
+    ),
     errors: z.array(ValidateDataIssueSchema).describe('Findings that would REJECT this row. Empty when valid.'),
     warnings: z.array(ValidateDataIssueSchema).describe(
-      'Findings the target deployment ADMITS rather than rejects; the row is valid, and the write would store it. ' +
-      'Two populations, in this order: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
-      'the same complaint), then the hits of ADVISORY validation rules (`severity: \'warning\'` or `\'info\'`), ' +
-      'each naming its `rule` and `severity` — the same elements the write answers as its own `warnings`. ' +
+      'Findings that do not reject this row by themselves. The write would store a valid row, except that a row ' +
+      'with a blank named here is stored only if the app fills that blank with a value the write accepts. ' +
+      'Three populations: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
+      'the same complaint); each blank field the app may still fill, under the code the write refuses the blank ' +
+      'with (`required`, `ERR_UNIT_CODE_REQUIRED`, `ERR_CURRENCY_CODE_REQUIRED`), reported here instead of in ' +
+      '`errors` where a `beforeInsert` / `beforeUpdate` hook the app declares runs on the write, which refuses the ' +
+      'row if the field is still blank after it; and, last, the hits of ADVISORY validation rules ' +
+      '(`severity: \'warning\'` or `\'info\'`), each naming its `rule` and `severity` — the same elements the ' +
+      'write answers as its own `warnings`. ' +
       'An advisory hit is reported only on a row the verdict accepts, as on the write, which answers a refused ' +
       'row with its error.',
     ),
@@ -4847,6 +4897,18 @@ export const AiConversationSchema = lazySchema(() => z.object({
     + '(`ListAiConversationsRequestSchema.packageId`); it grants no access and is not read as the app a '
     + 'chat turn runs in.',
   ),
+  // Absent, never null, like `packageId`. This schema is also the answer of
+  // the create, update and add-message routes and the row of the list; the
+  // field is declared for the read by id only.
+  conversationWindow: ConversationWindowSchema.optional().describe(
+    'From which message on the assistant sees this conversation directly (`ConversationWindowSchema`), as the '
+    + 'newest turn that ran left it: the same shape as the streamed `data-conversation-window` part, with the '
+    + 'id of the stored row in `messages`, so a reloaded conversation can still mark the start. A server that '
+    + 'sends it puts a string `id` on every row of `messages`. Absent when that turn cut nothing, and from a '
+    + 'server that does not report the window. Never null. A request that ran nothing does not change it. '
+    + 'Declared for the read by id (`GET /api/v1/ai/conversations/:id`) only: the other conversation routes '
+    + 'leave it out, and a missing key there says nothing about the window.',
+  ),
 }));
 
 /**
@@ -5195,6 +5257,9 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * the declared spelling; two spellings of one table language are one locale
  * (#39867), so that request walks no chain when the source locale is declared
  * `zh-CN` or `zh-Hans`.
+ * A request for the source language in another script or region (`zh-Hant` for
+ * `zh-CN`) walks only the chain's locales of that language: the authored text
+ * is readable and comes before another language's translation (#43803).
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
@@ -5215,7 +5280,13 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one)',
+    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one). A request '
+    + 'for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain\'s locales of the same language',
+  ),
+  fallbackFlows: z.array(z.string()).optional().describe(
+    'The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares '
+    + '`i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; '
+    + 'every flow then reads the chain',
   ),
 }));
 

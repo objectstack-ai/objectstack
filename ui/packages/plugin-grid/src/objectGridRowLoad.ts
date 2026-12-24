@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, columnRequestFields, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -91,7 +91,7 @@ export function useObjectGridRowLoad({
   groupingProjectionKey, predicateProjectionKey, schemaFilter, schemaFilterRefusal, schemaSort,
   schemaPagination, schemaPageSize, serverPage, setServerPage, headerSort, querySearchTerm,
   searchFieldsKey, serverGroupedFetch, groupingNeedsHeaderQuery, fetchWindow, setGroupRowQuery,
-  ownWrites,
+  ownWrites, relatedTargets,
 }: {
   schema: ObjectGridSchema;
   dataSource: DataSource | undefined;
@@ -132,6 +132,8 @@ export function useObjectGridRowLoad({
   setGroupRowQuery: GroupingDecisions['setGroupRowQuery'];
   /** objectstack#35685 — this grid's own cell saves, which redraw their row themselves. */
   ownWrites?: OwnWrites | null;
+  /** The objects the related columns read from: a save of their records re-reads the rows too. */
+  relatedTargets: readonly string[];
 }) {
   // objectui#10035 — the refresh input this grid had none of, so a host could
   // show it a write only by remounting it (AGENTS.md #8's corollary: refresh
@@ -145,7 +147,8 @@ export function useObjectGridRowLoad({
   // re-render for nothing.
   // objectstack#35685 — a cell save this grid redraws from its own answer is
   // not a reason to read every row again (`OwnWrites`).
-  const invalidationNonce = useDataInvalidation(hasInlineData ? undefined : objectName, undefined, ownWrites);
+  const invalidationNonce = useDataInvalidation(
+    hasInlineData || !objectName ? undefined : [objectName, ...relatedTargets], undefined, ownWrites);
 
   // --- Unified async data loading effect ---
   // Combines schema fetch + data fetch into a single async flow with AbortController.
@@ -585,11 +588,12 @@ export function useObjectGridRowLoad({
             // carries this `$select`, and a server that refuses unknown select
             // keys answered INVALID_FIELD in every group. For a `fields` entry
             // that is already a name, `columnIdentity` hands it back unchanged.
+            //
+            // `columnRequestFields` is that reader plus the related column: a
+            // `<lookup>.<field>` entry asks for its lookup, which the `$expand`
+            // below resolves, and the gate judges the lookup.
             const projectFieldNames = (entries: unknown[]): string[] =>
-              entries
-                .filter(passesProjectionGate)
-                .map((entry) => columnIdentity(entry))
-                .filter((v): v is string => !!v);
+              columnRequestFields(entries, declared).filter(passesProjectionGate);
             // objectstack#34898 — a field only the DRAFT declares is never
             // asked of the door. Under the console's draft preview the object
             // definition carries it (marked `_draftOnly`), while the door judges

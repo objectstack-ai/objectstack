@@ -78,6 +78,7 @@ export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
 export { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key';
 export { recordChangeTriggerHookEvents } from '../automation/record-change-trigger-events';
+export { SCREEN_FIELD_TYPES, SCREEN_FIELD_TYPE_SYNONYMS } from '../automation/screen-field-types';
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
@@ -167,6 +168,7 @@ export {
 } from '../data/filter-operator-vocabulary';
 export { isRefusedTextComparand, textComparandRefusalReason } from '../data/filter-text-comparand';
 export { asciiCaseInsensitiveContains, matchesLikePattern } from '../data/filter-text-match';
+export { IMPORT_REQUIRED_HEADER_MARK } from '../data/import-coercion';
 export {
   DEFAULT_MAX_INLINE_GRID_COLUMNS,
   deriveInlineGridColumns,
@@ -255,6 +257,7 @@ export {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
   isOrganizationCustomizationMetadataType,
+  isOrganizationCustomizationNamedFirst,
   isOrganizationCustomizationPackage,
 } from '../kernel/organization-customization-package';
 export {

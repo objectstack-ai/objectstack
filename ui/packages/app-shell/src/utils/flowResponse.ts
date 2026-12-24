@@ -78,7 +78,11 @@
  *   of those has been keeping the wizard open for a retry that can only 404
  *   again. Keyed on the STATUS alone, deliberately: a 404 from a proxy or an
  *   unmounted route carries no envelope to read a code out of, and the user's
- *   disposition must not depend on whether a body parsed.
+ *   disposition must not depend on whether a body parsed. One code is reported
+ *   beside it: `RECORD_NOT_FOUND` (objectstack#43185) is about a record the
+ *   request names, so on a resume the run is still paused. It arrives as
+ *   `recordNotFound`, and the runner decides whether its screen can be
+ *   answered again.
  *
  * Landing this BEFORE the backend flip is the ruling's explicit sequencing
  * (objectstack#8684, maintainer ruling of 2026-08-15, sub-decision 3). It is
@@ -298,6 +302,13 @@ export type FlowResponseOutcome<S = unknown> =
          * and does not show `error`, which names the screen's declared fields.
          */
         screenInput?: readonly ScreenInputFinding[];
+        /**
+         * [objectstack#43185] Present only on a `404 RECORD_NOT_FOUND`: the
+         * request names a record the person cannot read. On a resume the run is
+         * still paused, so a screen that lets them pick another record can be
+         * sent again, though `retryable` is `false` for every 404.
+         */
+        recordNotFound?: true;
     }
     | ({ kind: 'paused'; runId?: string; screen: S; data: FlowRunResult } & Pick<AutomationResult, 'flowLabel'>)
     | ({ kind: 'done'; data: FlowRunResult | undefined; successMessage?: string } & Pick<AutomationResult, 'flowLabel'>);
@@ -545,12 +556,16 @@ export function apiActionRefusalResult(
     // objectstack#40210 — the producer-marked text rides beside `error`, so the
     // param dialog can tell a sentence written for the person from a
     // diagnostic and show it whole (`RefusalMessage`'s `marked`).
+    // Only while it IS that text: a flow's authored `errorMessage` outranks it
+    // (`flowFailureMessage`), and riding along it would be shown over the
+    // author's words.
+    const error = apiActionFailureMessage(res, json, fallback, locale);
     const userMessage = refusalBodyUserMessage(json);
     return {
         success: false,
-        error: apiActionFailureMessage(res, json, fallback, locale),
+        error,
         ...(fieldErrors ? { fieldErrors } : {}),
-        ...(userMessage ? { userMessage } : {}),
+        ...(userMessage && userMessage === error ? { userMessage } : {}),
     };
 }
 
@@ -611,13 +626,15 @@ export function interpretFlowResponse<S = unknown>(
         // Nothing to resume (or no such flow, or — on the action door — the
         // subject record the caller-scoped load could not read). A retry
         // cannot conjure the run back; status alone decides, since a proxy
-        // 404 carries no envelope. Every arm below reads the refusal's
-        // `userMessage` before its message (objectstack#36390).
+        // 404 carries no envelope. A record the request names is reported beside
+        // it (`recordNotFound`, objectstack#43185). Every arm below reads the
+        // refusal's `userMessage` before its message (objectstack#36390).
         if (res.status === 404) {
             return {
                 kind: 'failed',
                 error: refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
                 retryable: false,
+                ...(errorCodeIs(json?.error, 'RECORD_NOT_FOUND') ? { recordNotFound: true as const } : {}),
             };
         }
 

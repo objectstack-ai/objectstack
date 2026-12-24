@@ -365,7 +365,8 @@
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-bucket-enumeration.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-column-twice.test.ts",
         "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/objectql-echo-non-date-bucket.test.ts",
-        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts"
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-mysql-identifier-quote.test.ts",
+        "$TURBO_ROOT$/packages/services/service-analytics/src/__tests__/native-sql-rating-fraction-43343.test.ts"
       ]
     },
     "@objectstack/lint#test": {
@@ -382,6 +383,12 @@
         "$TURBO_ROOT$/packages/metadata-protocol/src/**",
         "$TURBO_ROOT$/packages/objectql/src/validation/**",
         "$TURBO_ROOT$/packages/services/service-automation/src/**",
+        "$TURBO_ROOT$/packages/cloud-connection/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/metadata-core/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/platform-objects/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/platform-objects/src/identity/*-action.ts",
+        "$TURBO_ROOT$/packages/plugins/*/src/**/*.object.ts",
+        "$TURBO_ROOT$/packages/services/*/src/**/*.object.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/contact.object.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/system/translations/index.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/contact.view.ts",
@@ -393,7 +400,7 @@
         "$TURBO_ROOT$/examples/app-showcase/src/ui/views/task.view.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/index.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/data/objects/external/index.ts",
-        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/account.extension.ts",
+        "$TURBO_ROOT$/examples/app-showcase/src/data/extensions/**",
         "$TURBO_ROOT$/examples/app-showcase/src/security/permission-sets.ts",
         "$TURBO_ROOT$/examples/app-showcase/src/ui/apps/index.ts",
         "$TURBO_ROOT$/sdui.manifest.json",

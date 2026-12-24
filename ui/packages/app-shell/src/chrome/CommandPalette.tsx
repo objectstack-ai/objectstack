@@ -26,7 +26,7 @@
  * next open draws a fresh palette (objectui#13387).
  */
 
-import { useEffect, useState, useMemo, type ReactNode } from 'react';
+import { useEffect, useId, useState, useMemo, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Command,
@@ -105,7 +105,17 @@ import {
 } from './paletteCreate.js';
 import { PalettePreviewPane, type PalettePreviewTarget } from './PalettePreviewPane.js';
 import { PaletteEnterHint } from './PaletteEnterHint.js';
-import { PaletteCurrentPageGroup, paletteCurrentPage } from './PaletteCurrentPage.js';
+import {
+  PaletteCurrentPageGroup,
+  paletteCurrentPage,
+  usePaletteCurrentPageChip,
+  usePaletteCurrentPageRows,
+  usePaletteSelectionRows,
+  type PaletteCurrentPageRow,
+  type PaletteRecord,
+} from './PaletteCurrentPage.js';
+import { PaletteInputLine } from './PaletteInput.js';
+import { useTopRecordScope } from './recordScopes.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { PaletteNavActionGroup, navActionName, usePaletteNavActionRunner } from './PaletteNavActions.js';
 
@@ -191,6 +201,9 @@ const NO_APP: Omit<AppCommandPaletteProps, 'scope'> = {
   dataSource: undefined,
 };
 
+/** The `studio` scope's page entries (see `CommandPaletteBody`). */
+const NO_PAGE_ROWS: readonly PaletteCurrentPageRow[] = [];
+
 /** The keys of an app the record-hit resolution reads: its route keys and navigation trees. */
 type PaletteApp = { navigation?: unknown; areas?: unknown } & Record<string, unknown>;
 
@@ -268,7 +281,7 @@ export function CommandPalette(props: CommandPaletteProps) {
         setOpen(false);
       }}
     >
-      {props.scope === 'studio' ? <CommandPaletteBody {...props} gates={null} /> : <AppCommandPaletteBody {...props} />}
+      {props.scope === 'studio' ? <CommandPaletteBody {...props} gates={null} pageRows={NO_PAGE_ROWS} /> : <AppCommandPaletteBody {...props} />}
     </ErrorBoundary>
   );
 }
@@ -282,15 +295,44 @@ export function CommandPalette(props: CommandPaletteProps) {
  */
 function AppCommandPaletteBody(props: AppCommandPaletteProps) {
   const gates = useNavMemberGates(props.activeApp ?? undefined);
-  return <CommandPaletteBody {...props} gates={gates} />;
+  const { open } = useCommandPalette();
+  const { pathname } = useLocation();
+  // objectstack#36286 — what the page behind the palette offers: its ticked
+  // rows' actions, those of the record on screen (objectstack#43809), its
+  // list's 「Add view」, and the favorites entries. A record in a drawer or a
+  // pane is the one on screen, over the page's own. Nothing is asked for while
+  // the palette is closed.
+  const servedObject = (name: string) => (props.objects ?? []).find((object) => object?.name === name);
+  const page = open ? paletteCurrentPage(pathname, (name) => servedObject(name) !== undefined) : null;
+  const top = useTopRecordScope(open);
+  const list = page?.kind === 'list' ? page : null;
+  const record: PaletteRecord | null = top?.appSegment
+    ? { ...top, kind: 'record', appSegment: top.appSegment }
+    : page?.kind === 'record' ? page : null;
+  const listObject = list ? servedObject(list.objectName) : undefined;
+  const selectionRows = usePaletteSelectionRows(list);
+  const recordRows = usePaletteCurrentPageRows(record, undefined);
+  const listRows = usePaletteCurrentPageRows(list, listObject);
+  const pageRows = [...selectionRows, ...recordRows, ...listRows];
+  const pageChip = usePaletteCurrentPageChip(list, record, listObject);
+  return <CommandPaletteBody {...props} gates={gates} pageRows={pageRows} pageChip={pageChip} />;
 }
 
 /**
  * `gates`: the member's navigation gates in the app scope, `null` in the
  * `studio` scope, which has no navigation and lists no app report.
+ * `pageRows`: the entries of the page behind the palette, before the query
+ * filters them, and `pageChip` what they act on; none in the `studio` scope.
  */
-function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null }) {
-  const { gates } = props;
+function CommandPaletteBody(
+  props: CommandPaletteProps & {
+    gates: NavMemberGatesWithReads | null;
+    pageRows: readonly PaletteCurrentPageRow[];
+    pageChip?: string;
+  },
+) {
+  const { gates, pageRows, pageChip } = props;
+  const chipId = useId();
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
   const { open, setOpen } = useCommandPalette();
@@ -637,9 +679,14 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     ? { objectName: selectedHit.objectName, recordId: selectedHit.recordId }
     : null;
   const showPreview = recordGroups.length > 0;
+  // The page's own entries stand above everything else, filtered by what is
+  // typed (objectstack#43809). By the label alone: these rows change the
+  // record, so the words that select one are words it shows.
+  const currentPageRows = pageRows.filter((row) => matches(row.label));
   // A query's record hits answer after its other entries are drawn, above
-  // them: when a new set of hits lands, the selection moves to the first one,
-  // so the top entry is the one Enter opens and the pane previews.
+  // them but under the page's own. When a new set of hits lands, the selection
+  // moves to the first one, unless a page entry is on top: the top entry is
+  // the one Enter runs, and a hit on top is the one the pane previews.
   const firstHitValue = recordGroups[0]?.hits[0] ? recordHitValue(recordGroups[0].hits[0]) : '';
   // Compared by the hits' text alone (ui/AGENTS.md #10): only a new set of
   // hits moves the selection, and the arrow keys own it after.
@@ -647,16 +694,8 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const [seenHitSignature, setSeenHitSignature] = useState('');
   if (hitSignature !== seenHitSignature) {
     setSeenHitSignature(hitSignature);
-    if (firstHitValue !== '') setSelectedValue(firstHitValue);
+    if (firstHitValue !== '' && !currentPageRows.some((row) => !row.disabled)) setSelectedValue(firstHitValue);
   }
-
-  // objectstack#36286 — what the page behind the palette offers (its list's
-  // or its record's favorites entry), above everything else on the empty
-  // palette; nothing once something is typed.
-  const currentPage =
-    open && !inStudio && inputValue.trim() === ''
-      ? paletteCurrentPage(location.pathname, (name) => objectsByName.has(name))
-      : null;
 
   // objectstack#36286 — the app's objects the member may create a record of,
   // the object of the page the palette was opened on first. Only once
@@ -687,9 +726,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     .filter((row) => matches(row.label, row.objectText, row.target.objectName, NEW_RECORD_TERM));
   // "Create 'words' as OBJECT": the typed words seed the title field of the
   // page's own object (objectstack#39038). Not while the query finds an entry
-  // of its own — a navigation entry, a report, an app, a command or a "New"
-  // entry: the words ask for that then, not for a record called that.
+  // of its own — a page action, a navigation entry, a report, an app, a
+  // command or a "New" entry: the words ask for that then, not for a record called that.
   const queryFindsEntry =
+    currentPageRows.length > 0 ||
     newRecordRows.length > 0 ||
     objectItems.length > 0 ||
     dashboardItems.length > 0 ||
@@ -723,11 +763,14 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
       onValueChange={setSelectedValue}
       wide={showPreview}
     >
-      <CommandInput
-        placeholder={t('console.commandPalette.placeholder')}
-        value={inputValue}
-        onValueChange={setInputValue}
-      />
+      <PaletteInputLine chip={pageChip} chipId={chipId}>
+        <CommandInput
+          placeholder={t('console.commandPalette.placeholder')}
+          value={inputValue}
+          onValueChange={setInputValue}
+          aria-describedby={pageChip ? chipId : undefined}
+        />
+      </PaletteInputLine>
       <CommandList className="min-w-0">
         <CommandEmpty>
           {isSearching || studio.loading || surfaceLoading ? (
@@ -743,13 +786,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
           )}
         </CommandEmpty>
 
-        {currentPage && (
-          <PaletteCurrentPageGroup
-            page={currentPage}
-            objectDef={objectsByName.get(currentPage.objectName)}
-            run={runCommand}
-          />
-        )}
+        <PaletteCurrentPageGroup rows={currentPageRows} run={runCommand} />
 
         {/* Recently visited records (cloud-synced via sys_user_preference).
             Only renders when the input is empty so search results don't
@@ -768,15 +805,15 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   onSelect={() => leaveTo(item.href)}
                 >
                   {objectName ? (
-                    <ObjectIconTile glyph={Icon} color={color} className="mr-2" />
+                    <ObjectIconTile glyph={Icon} color={color} className="me-2" />
                   ) : (
-                    <Icon className="mr-2 h-4 w-4" />
+                    <Icon className="me-2 h-4 w-4" />
                   )}
                   <span className="truncate">{recentLabel(item)}</span>
                   {type && (
                     <span
                       data-testid="palette-recent-type"
-                      className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground"
+                      className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground"
                     >
                       {type}
                     </span>
@@ -816,10 +853,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   value={recordHitValue(hit)}
                   onSelect={() => leaveTo(`${recordHitBaseUrl(hit.objectName)}/${hit.objectName}/record/${hit.recordId}`)}
                 >
-                  <ObjectIconTile glyph={Icon} color={group.color} className="mr-2" />
+                  <ObjectIconTile glyph={Icon} color={group.color} className="me-2" />
                   <span className="truncate">{hit.display}</span>
                   {hit.subtitle && (
-                    <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">
+                    <span className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground">
                       {hit.subtitle}
                     </span>
                   )}
@@ -842,7 +879,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                     value={`object ${navLabel(item)} ${item.objectName}`}
                     onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                   >
-                    <ObjectIconTile glyph={Icon} color={color} className="mr-2" />
+                    <ObjectIconTile glyph={Icon} color={color} className="me-2" />
                     {navEntryText(item)}
                   </CommandItem>
                 );
@@ -860,7 +897,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   value={`dashboard ${navLabel(item)} ${item.dashboardName}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <LayoutDashboard className="mr-2 h-4 w-4" />
+                  <LayoutDashboard className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -877,7 +914,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   value={`page ${navLabel(item)} ${item.pageName}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <FileText className="mr-2 h-4 w-4" />
+                  <FileText className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -895,7 +932,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${item.id}`}
                   onSelect={() => openNavEntry(item)}
                 >
-                  <Icon className="mr-2 h-4 w-4" />
+                  <Icon className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               );
@@ -913,7 +950,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   value={`report ${navLabel(item)} ${item.reportName ?? ''}`}
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
-                  <BarChart3 className="mr-2 h-4 w-4" />
+                  <BarChart3 className="me-2 h-4 w-4" />
                   {navEntryText(item)}
                 </CommandItem>
               ))}
@@ -923,7 +960,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                 value={`report ${entry.label} ${entry.name}`}
                 onSelect={() => leaveTo(`${baseUrl}/report/${encodeURIComponent(entry.name)}`)}
               >
-                <BarChart3 className="mr-2 h-4 w-4" />
+                <BarChart3 className="me-2 h-4 w-4" />
                 <span>{entry.label}</span>
               </CommandItem>
             ))}
@@ -991,10 +1028,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                       onSelect={() => runCommand(() => confirmUnsavedLeave(() => onAppChange(appAddressSegment(apps, app) ?? app.name)))}
                     >
                       {/* objectstack#36157 — the app's own mark, as the switcher draws it. */}
-                      <AppMark app={app} size="sm" className="mr-2" />
+                      <AppMark app={app} size="sm" className="me-2" />
                       <span>{resolveKeyedI18nLabel(app.label, t)}</span>
                       {isSameApp(app, activeApp) && (
-                        <span className="ml-auto text-xs text-muted-foreground">{t('console.commandPalette.current')}</span>
+                        <span className="ms-auto text-xs text-muted-foreground">{t('console.commandPalette.current')}</span>
                       )}
                     </CommandItem>
                   );
@@ -1022,7 +1059,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
             <CommandGroup heading={t('console.commandPalette.preferences')}>
               {themeCommands.map(({ value, theme, Icon }) => (
                 <CommandItem key={value} value={value} onSelect={() => runCommand(() => setTheme(theme))}>
-                  <Icon className="mr-2 h-4 w-4" />
+                  <Icon className="me-2 h-4 w-4" />
                   <span>{themeLabel[theme]}</span>
                 </CommandItem>
               ))}
@@ -1046,7 +1083,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   <ObjectIconTile
                     glyph={getIcon(typeof target.def.icon === 'string' ? target.def.icon : undefined)}
                     color={typeof target.def.color === 'string' ? target.def.color : undefined}
-                    className="mr-2"
+                    className="me-2"
                   />
                   <span className="truncate">{label}</span>
                 </CommandItem>
@@ -1059,7 +1096,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                     leaveTo(paletteCreateHref(baseUrl, target.objectName, { field: target.prefillField!, value: query }))
                   }
                 >
-                  <Plus className="mr-2 h-4 w-4" />
+                  <Plus className="me-2 h-4 w-4" />
                   <span className="truncate">
                     {t('console.commandPalette.createAs', {
                       query,
@@ -1083,7 +1120,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                 value={FULL_SEARCH_VALUE}
                 onSelect={() => leaveTo(`${baseUrl}/search`)}
               >
-                <Search className="mr-2 h-4 w-4" />
+                <Search className="me-2 h-4 w-4" />
                 <span>{fullSearchLabel}</span>
               </CommandItem>
             </CommandGroup>
@@ -1091,7 +1128,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
         )}
       </CommandList>
       {showPreview && <PalettePreviewPane target={previewTarget} dataSource={dataSource} />}
-      <PaletteEnterHint value={selectedValue} />
+      <PaletteEnterHint
+        value={selectedValue}
+        actionLabel={currentPageRows.find((row) => row.value === selectedValue)?.label}
+      />
     </PaletteDialog>
   );
 }
@@ -1159,7 +1199,7 @@ const PALETTE_WIDE_CLASS = `sm:max-w-3xl ${DIALOG_VIEWPORT_GUTTER}`;
  * container the pane's width query reads (`@container/palette`).
  */
 const PALETTE_COMMAND_CLASS =
-  '@container/palette grid grid-cols-[minmax(0,1fr)_auto] [&>[cmdk-input-wrapper]]:col-span-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5';
+  '@container/palette grid grid-cols-[minmax(0,1fr)_auto] [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5';
 
 /** The theme commands, matched by their label and their value (objectui#11812, objectstack#33061). */
 const THEME_COMMANDS = [
@@ -1350,10 +1390,10 @@ function StudioPaletteItem({
 }) {
   return (
     <CommandItem value={`${kind} ${entry.label} ${entry.name} ${entry.key}`} onSelect={onOpen}>
-      <Icon className="mr-2 h-4 w-4" />
+      <Icon className="me-2 h-4 w-4" />
       <span className="truncate">{entry.label}</span>
       {entry.packageName && (
-        <span className="ml-auto max-w-[45%] truncate text-xs text-muted-foreground">{entry.packageName}</span>
+        <span className="ms-auto max-w-[45%] truncate text-xs text-muted-foreground">{entry.packageName}</span>
       )}
     </CommandItem>
   );

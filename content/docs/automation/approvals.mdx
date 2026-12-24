@@ -240,8 +240,13 @@ submit:
 ## Approving across organizations (ADR-0105 D9) [#cross-org-approvers]
 
 <Callout type="info">
-Requires the `group` tenancy posture. Under `single` or `isolated` the runtime
-**refuses** an approver that declares `organization`, rather than ignoring it.
+No longer available. This needed the `group` tenancy posture, which
+[a deployment can no longer request](/docs/deployment/tenancy-modes#moving-a-group-deployment).
+Under `single` and `isolated` the runtime **refuses** an approver that declares
+`organization`, rather than ignoring it. To have one company's request signed off
+by someone at the group, model the companies as business units of one organization
+and name the group's position as the approver. The rest of this section describes
+the keys for flows that still carry them.
 </Callout>
 
 A group-shaped deployment routinely needs a plant's document signed off by
@@ -556,7 +561,16 @@ Approver entries resolve by kind — `position`, `user`, `field`, `manager`,
 [Dynamic approvers](#dynamic-approvers-3447), and `platform_admin` in
 [Routing to the platform administrators](#platform-admin-approvers)); `org_membership_level` is the
 one that silently resolves to nobody when it's mistaken for a business
-hierarchy. A `queue` entry names an ownership queue by its machine name — one
+hierarchy. A `department` entry resolves to the people whose membership in the
+business unit, or in one below it, counts when the step is entered, [within its
+dates](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates).
+A membership that ends later takes nobody off a request that is open. Whatever
+the kind, only a current member of the request's organization (or a platform
+administrator) takes a slot; anyone else it resolves to is left out with a
+warning in the server log. A deployment that keeps no membership rows at all
+leaves nobody out, and lets its action links decide; an organization with no
+members left, in a deployment that keeps them, has nobody to route to. A `queue`
+entry names an ownership queue by its machine name — one
 an installed app declares, or one of the organization's own — and resolves to
 the queue's members at node entry, through the same expansion that decides who
 may claim the queue's records (ADR-0142 D6) — how to declare a queue, and what
@@ -775,7 +789,8 @@ and `offset`.
 
 <Callout type="warn">
 **`approverId` is a filter, not authorization.** What you may see is decided
-separately: a request is visible to its **participants** — the submitter, a
+separately: a request of an organization is visible to the organization's current
+members only, and among them to its **participants** — the submitter, a
 current approver (counted by every identity the decision routes let the caller
 take a slot under: their user id, the email their own account carries, and
 the `position:<name>` address of a position they hold), and anyone who has already acted on
@@ -786,6 +801,23 @@ whoever holds that position. So omitting `approverId` returns *your*
 requests, not every request in the tenant. Admins with override authority
 (`admin_full_access`, or `organization_admin` within their org) see all of them
 — that is what the "all requests" view is for.
+
+Membership is judged on each request, whichever organization is active, and at
+every door that reads or acts on a request, the action link in a message
+included. A person whose membership has ended is answered as if the request did
+not exist, and their open slot stays on it until an administrator reassigns it.
+The notices of a request (a reminder, an SLA escalation) follow the same rule: a
+slot written as an email address names the person who holds that address, and
+is mailed while they are a member of the request's organization; an address no
+user holds is mailed as written. An action link decides for a person: none is
+issued or accepted for a slot that names a position or the platform
+administrators, or for a person who is banned.
+A platform administrator needs no membership. A request that names no
+organization is reached by a member of any organization; its slate is left as it
+was resolved, and each person on it is asked for a membership when they act.
+The record-lock reads
+ask for none: they answer whether a record the caller may read is locked, and
+serve nothing of the request.
 
 The same rule governs a decision's files: an attachment is exactly as readable
 as the decision it hangs off, never more (`sys_approval_action` delegates that
@@ -960,14 +992,27 @@ recorded** by registering a decision admission on the approvals service
 `@objectstack/spec/contracts`). Every approve, reject and send-back on a step of
 that flow is asked first (a send-back past its revision budget is asked as the
 `reject` it records); a refusal answers 403 (`FORBIDDEN`) with the check's
-`userMessage`, and nothing is recorded — the request stays pending and the run
-stays parked. A recall is asked too, as `recall`, whoever recalls: the
-submitter, a system context or an admin override on a pending request, and the
-submitter on a returned one. The flow's owner decides whether a request may be
-withdrawn, and by whom. A refused recall leaves the request as it was. A check
-written only for decisions admits a `recall` by reading `decision`. The
-platform's own endings of a request, such as cancelling it when its record is
-deleted, call no door and ask no check.
+`userMessage`, and the door that was asked records nothing and notifies no one —
+the request stays pending and the run stays parked. A recall is asked too, as
+`recall`, whoever recalls: the submitter, a system context or an admin override
+on a pending request, and the submitter on a returned one. The flow's owner
+decides whether a request may be withdrawn, and by whom. A refused recall leaves
+the request as it was. A check written only for decisions admits a `recall` by
+reading `decision`. The platform's own endings of a request, such as cancelling
+it when its record is deleted, call no door and ask no check.
+
+Some routes to the door leave a trace of their own around a refused decision:
+
+- **An action link** uses up its single-use token before it asks. When the
+  decision is refused, or the check throws, and the request still waits on that
+  approver, the link gets its token back and can be used again.
+- **The SLA sweep** writes its `escalate` row before it asks. When its automatic
+  decision is refused, or the check throws, it writes a `comment` row that says
+  the decision was not applied and why, then tells the pending approvers, any
+  `escalateTo` holders and, unless the step sets `notifySubmitter: false`, the
+  submitter that the SLA lapsed.
+- **An action call** (REST or MCP) is recorded as one `action_invocation` row where
+  the host runs the audit plugin, as any call that ran and failed.
 
 A decision may carry **file attachments** — `attachments: string[]` of `sys_file`
 ids — recorded on its audit row (e.g. a signed contract on the approve):
@@ -1077,9 +1122,15 @@ decides as the slot's person.
 hard reject calls `revise`: the round finalizes `returned`, the record unlocks,
 and the run parks in the **revise window** — an `approval_revise` node on the
 flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
-round opens for all approvers) or `recall`s (abandons it). Past the node's
-`maxRevisions` budget (default 3) a send-back **auto-rejects** instead. The
-flow's approval node must declare a `revise` edge, and that edge must target an
+round opens for all approvers) or `recall`s (abandons it). A `resubmit` is taken
+only while the run waits in that window: at any other pause it is refused
+`409 INVALID_STATE` and nothing is recorded, so send it again once the run waits
+there. A stored flow without an `approval_revise` node is resumed as before while
+its run waits at the step its `revise` edge leads to; at any other pause it is
+refused the same way. Resubmit or recall the requests returned there before you
+make that step an `approval_revise` node: afterwards a recall may be the only way
+to end them. Past the node's `maxRevisions` budget (default 3) a send-back
+**auto-rejects** instead. The flow's approval node must declare a `revise` edge, and that edge must target an
 `approval_revise` node, for send-back to be available. A request that is already
 waiting is judged on the flow its own run goes on in. That is the version the
 run started on, as long as that version can still be found: a published version
@@ -1514,7 +1565,8 @@ When a request opens, approvers that resolve to a **specific individual**
 delegations and rerouted to the delegate. The window is half-open
 `[valid_from, valid_until)` (UTC), evaluated **at resolution time** — no
 background job — so a lapsed delegation simply stops applying. Chains
-(A → B → C) are followed and cycle-safe. The delegate acts under **their own
+(A → B → C) are followed and cycle-safe. A delegate who is not a current member
+of the request's organization takes no slot: the approver keeps it. The delegate acts under **their own
 identity**; the reroute is recorded as an `ooo_substitute` audit action and both
 the delegate and the skipped approver are notified.
 
@@ -1557,6 +1609,103 @@ user directly.
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
 | `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record. A send-back or a recall that meets a flow that cannot be read right now gets it too: nothing is recorded and it can be sent again |
 | `THROTTLED` | 429 | Rate limited |
+
+### A request that ended while its flow run stayed paused [#ended-request-paused-run]
+
+A deployment that ran an earlier release can hold requests that are already
+`approved`, `rejected`, `recalled` or `cancelled` while the flow run behind them
+still waits on them. Nobody has such a request in their inbox, no later step of
+the flow runs, and the record's status field often still reads `pending` or
+`returned`. An upgrade does not change the ones already there. An operator finds
+them and decides on each.
+
+**Find them.** This query only reads. It runs as written on SQLite, PostgreSQL
+and MySQL:
+
+```sql
+SELECT r.id AS request, r.status, r.object_name, r.record_id,
+       a.id AS run, a.flow_name, a.node_id
+FROM sys_automation_run a
+JOIN sys_approval_request r ON r.flow_run_id = a.id
+WHERE a.status = 'paused'
+  AND r.status IN ('approved', 'rejected', 'recalled', 'cancelled')
+  AND ( a.correlation = r.id
+     OR ( a.node_type = 'approval_revise'
+          AND NOT EXISTS (SELECT 1 FROM sys_approval_request o
+                          WHERE o.flow_run_id = a.id
+                            AND o.created_at > r.created_at) ) );
+```
+
+It leaves out a request that waits for a decision or in its revise window, and a
+run that went on to a later step. A decision being taken at that moment can show
+for an instant, so act on a row only when a second run of the query, a few
+minutes later, still lists it.
+
+On an object that declares `closedStates`, wait for the platform first. It acts by
+itself on an `approved` or `rejected` request that carries a mark
+(`unjudged_since`), about an hour after the mark was set
+([what an abandoned approval leaves](#what-an-abandoned-approval-leaves)):
+
+- **A later approval step could follow.** The platform abandons the approval and
+  cancels the run, and the submitter submits again. The row leaves the list.
+- **The decided step was the last one.** The platform writes the decision on the
+  record, tells the organization's administrators (`approval.flow_not_continued`)
+  and leaves the run paused. The row stays on the list with its status field
+  already right. Go on from the recorded decision, the second way below: to start
+  again would ask once more for what was decided.
+- **The request has no mark**, as when it was in flight while its object first
+  declared `closedStates`. The platform does not end it. It is the operator's, in
+  either way below.
+
+**End the run and start again.** This works for every row:
+
+1. A platform administrator cancels the run:
+   `POST /api/v1/automation/:name/runs/:runId/cancel`, with the row's `flow_name`
+   and `run`, and an optional `reason` in the body. The answer reads
+   `cancelled: true`. Any other caller gets `403`.
+2. The request keeps its outcome, and the record's status field keeps its value.
+   Set the field by hand to what it should show.
+3. Where the approval is still wanted, start the flow again on the record. That
+   opens a new request.
+
+**Or go on from the recorded decision.** Where an `approved` or `rejected`
+decision should stand and the rest of the flow should run, code in the server
+process, such as a plugin or a maintenance script, continues the run. There is
+no REST route and no command for it:
+
+```ts
+const approvals = ctx.getService<IApprovalService>('approvals');
+await approvals.continueRestoredRun?.(requestId, {
+  requestedBy: 'usr_ops',
+  reason: 'the approval stands, the run had stopped',
+});
+```
+
+The run takes the branch of the recorded decision and the flow's remaining steps
+run. A second call for the same request is refused. The call does not write the
+record's status field, so set it by hand here too. A `recalled` or `cancelled`
+request, and a run that waits in the revise window (`node_id` names the
+`approval_revise` node), are refused `INVALID_STATE`: end those runs instead.
+
+**A run that another run waits on.** When a `subflow` or a `map` started the run,
+the run that called it is paused as well, and the query does not list it: it is
+the paused `sys_automation_run` row whose `correlation` is `subflow:` or `map:`
+followed by the listed run's id. A cancel ends only the run it names. Once the
+listed run is cancelled, let the calling run go on by resuming it:
+`POST /api/v1/automation/:name/runs/:runId/resume`, with the calling run's own
+`flow_name` and id
+([who may resume](/docs/automation/flows#who-may-resume--the-caller-then-the-suspended-node)).
+
+- A `map` moves on to its next item, and the cancelled item's slot holds the
+  cancelled marker
+  ([a cancelled item keeps its slot](/docs/automation/flows#batch-approval--a-map-node-one-item-at-a-time)).
+- A run paused at a `subflow` goes on along the way its flow has for no result
+  ([a child that ended with no result gives none](/docs/automation/flows#nested-pause--pausing-inside-a-subflow)).
+
+Where the calling run should not go on, cancel it too, and any run that waits on
+that one. Cancelling the run of a `map` gives up the items it had not reached.
+Continuing the listed run from its recorded decision needs neither: the calling
+run goes on with it.
 
 ### Best practices
 
@@ -1792,8 +1941,65 @@ back: the one that ends last puts back the fields of all of them. Where its own
 node switches the restore off, its own changes stay and the others' still go
 back. A change made in a revise window during which another approval was approved
 stays, unless the request was submitted again. A returned request that is closed writes its mirror
-field, as above, only where no newer approval mirrors onto the same field; a
-pending one always writes its own.
+field, as above, only where no newer approval mirrors onto the same field, one
+that ended with no decision not counted; a pending one always writes its own.
+
+An outcome that is held back until its approval is over (below) does not change
+a record that a newer approval has closed. It waits until every newer approval on
+the record is over, and the record stays locked until then, in the revise window
+of the newer one too: its submitter submits it again as it is, or recalls it.
+No timer ends the wait. Where the submitter has left, or does neither, a
+platform administrator cancels the newer one's flow run
+(`POST /api/v1/automation/:name/runs/:runId/cancel`), and the next sweep closes
+the request. Where nothing goes on with the newer one after its send-back or its
+resubmission, because its flow run failed there or a process stopped in it, the
+sweep closes it without that, an hour later, or once a turn of its walk after
+that where more requests are marked than one sweep reads. Where the process
+stopped inside a run that the flow called (`subflow`, `map`), the run that carries the approval
+still stands and the sweep does not close the request: recall the request, or
+cancel that run, the one in its `root_run_id`. An operator's repair of a run
+that failed has that hour, and no limit where no older outcome waits.
+A newer approval that was decided keeps its status on the record, and where it
+was approved, its values. One that ended with no decision counts as over once
+what it changed was put back, and the outcome then lands on the values it was
+decided on. A put-back that is tried again after that, because the app refused
+the status it writes or the process stopped, leaves the outcome as it landed.
+
+An approval does not open a further request once a newer approval was decided on
+the record, where the object closes on their shared status field at `approved`,
+the newer approval ended in a decision the object closes on, and the field reads
+a closed value. A `resubmit` is refused `409 INVALID_STATE` with nothing
+recorded, and the request can still be recalled. A later step opens no request
+and follows none of its out-edges: the flow run is cancelled, with the `subflow`
+runs waiting on it, and a batch (a `map` over records) goes on to its next item.
+A line on the request's timeline says why, and its submitter and the
+organization's administrators are told. What the flow already did stays done, and
+the status field is not written. The values the older approval changed are put
+back as where any approval ends without approving: beside a newer approval that
+was approved its values stay, and beside one that was rejected the record goes
+back to what stood before. Where the record was moved to an open value since, the
+approval goes on. Newer is the approval whose first request on the record opened
+later. This rule does not judge the first request of an approval. An approval
+whose steps name another status field, or none, goes on. Where the platform
+cannot read what was decided, a `resubmit` can be sent again, and a later step
+fails without opening a request. A `fault` edge does not handle that failure.
+
+A value written to a field of the record while a newer approval stood on it
+counts as not approved, whoever wrote it, the older approval's own flow included,
+unless that approval, or a later one, was approved on it. Where a field holds
+such a value, the outcome is not written, and the status field is left as an
+abandoned approval leaves it. A field may read what the outcome was decided on or what the newer
+approval found. The outcome is not written either where the object no longer
+closes on the status field by the time it is due. Whenever an outcome is not
+written on the record, a line on its request says why, and its submitter and
+those who decided it are told, with the labels of the fields that changed where
+they may read them.
+
+On an object that closes on no outcome, each decision is written at once and
+nothing waits. An approval approved while a newer one is sent back keeps its
+status when the newer one is then recalled. An approval approved before the newer
+one opened keeps its values; the status field then shows `recalled`, or where it
+does not declare that, what it held as the newer one was submitted.
 
 Where the platform cannot tell whether the approval wrote the closed value the
 field holds, because the abandoned request, or one opened on the record since the
@@ -1980,6 +2186,11 @@ What passes the hold:
   root run it belongs to, which the automation engine carries on every write of
   a run (`flowRootRunId`, beside `flowRunId`). A write a hook makes outside that
   context, as another caller, is refused.
+- **The runs of a newer approval on the record**, while that approval is not over:
+  the outcome of the older one waits for it. They pass for the record itself; a
+  write to its lines is held against them as against any other caller, so a step
+  that writes a line as a user fails while an older outcome waits. Submit the
+  record to the newer approval once the outcome of the older one is on it.
 - **A system context**, the approval status mirror among them.
 - **A write that carries only the mirror field.**
 - **The revise window** of a returned request, as on any object.
@@ -1989,6 +2200,9 @@ What passes the hold:
   an edit is.
 
 A passage lasts as long as the approval's marks stand (`unjudged_since`, above).
+An approval that is recalled, or closed by the sweep, holds the document until
+what it changed was put back; where the process stops before that, the reconciler
+puts it back once the mark has stood for an hour.
 A run that pauses between two steps, at a `wait` or a screen, holds the
 document while it waits; so does a process that stops in a passage, until the
 reconciler judges the approval: at its next sweep where the runs can be read,

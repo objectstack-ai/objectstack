@@ -287,7 +287,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "البريد الإلكتروني للمدير",
-            helpText: "اختياري. عنوان البريد الإلكتروني لمدير هذا الشخص، وهو مستخدم في هذه البيئة."
+            helpText: "اختياري. عنوان البريد الإلكتروني لمدير هذا الشخص، وهو مستخدم في هذا النظام."
           }
         },
         resultDialog: {
@@ -336,9 +336,9 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       remove_sso_user: {
-        label: "Remove Pending User",
-        confirmText: "Remove this person, who has not signed in yet, and cancel their invitation? If they have signed in meanwhile, or the hosting organization cannot be reached, no one is removed.",
-        successMessage: "Pending user removed"
+        label: "إزالة مستخدم قيد الانتظار",
+        confirmText: "هل تريد إزالة هذا الشخص، الذي لم يسجّل الدخول بعد، وإلغاء دعوته؟ إذا سجّل الدخول في هذه الأثناء، أو تعذّر الوصول إلى المؤسسة المستضيفة، فلن تتم إزالة أحد.",
+        successMessage: "تمت إزالة المستخدم قيد الانتظار"
       },
       resend_sso_invitation: {
         label: "إعادة إرسال الدعوة",
@@ -861,7 +861,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "مغادرة المؤسسة",
-        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى بيئاتها وأعضائها.",
+        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى نظامها وأعضائها.",
         successMessage: "لقد غادرت المؤسسة"
       }
     },
@@ -1323,7 +1323,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "نشط",
-        help: "أوقفه لإحالة الوحدة إلى التقاعد: المشاركة وأي وصول آخر مُنح لهذه الوحدة، أو لوحدة فوقها، لن يصل بعد ذلك إلى أعضائها ولا إلى الوحدات التابعة لها."
+        help: "أوقفه لإحالة الوحدة إلى التقاعد: المشاركة وأي وصول آخر مُنح لهذه الوحدة، أو لوحدة فوقها، لن يصل بعد ذلك إلى أعضائها ولا إلى الوحدات التابعة لها. ويظل بإمكان من لديهم وصول إلى السجلات حسب الوحدة في الوحدات الأعلى رؤية سجلات أعضائها."
       },
       effective_from: {
         label: "ساري من",
@@ -1401,10 +1401,12 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "عندما يكون المستخدم في عدة وحدات أعمال، يحدد هذا الوحدة المعتمدة لإعداد التقارير."
       },
       effective_from: {
-        label: "ساري من"
+        label: "ساري من",
+        help: "متى تبدأ هذه العضوية بالاحتساب. قبل هذا التاريخ لا تمنح شيئًا: لا وصول إلى السجلات حسب الوحدة، ولا سجلات مشتركة مع الوحدة، ولا مكان في قوائم انتظار الوحدة أو خطوات الموافقة الخاصة بها. اتركه فارغًا إذا كانت محتسبة بالفعل."
       },
       effective_to: {
-        label: "ساري حتى"
+        label: "ساري حتى",
+        help: "متى يتوقف احتساب هذه العضوية. من ذلك الحين لا تمنح شيئًا: لا وصول إلى السجلات حسب الوحدة، ولا سجلات مشتركة مع الوحدة، ولا مكان في قوائم انتظار الوحدة أو طلبات الموافقة الجديدة. تتبعها السجلات المشتركة بقاعدة خلال بضع دقائق، ويبقى الطلب المفتوح سابقًا لدى الموافق عليه. سلّم سجلات الشخص أولًا: لن تعود من سجلات الوحدة."
       },
       created_at: {
         label: "تاريخ الإنشاء"
@@ -1765,86 +1767,86 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_calendar_feed: {
-    label: "Calendar Subscription",
-    pluralLabel: "Calendar Subscriptions",
-    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    label: "اشتراك التقويم",
+    pluralLabel: "اشتراكات التقويم",
+    description: "روابط خاصة للاشتراك في التقويم. يعرض كل رابط طريقة عرض تقويم واحدة في تطبيق تقويم، بصلاحيات وصول مالكه.",
     fields: {
       id: {
-        label: "Calendar Subscription ID"
+        label: "معرّف اشتراك التقويم"
       },
       created_at: {
-        label: "Created At"
+        label: "تاريخ الإنشاء"
       },
       updated_at: {
-        label: "Updated At"
+        label: "تاريخ التحديث"
       },
       user_id: {
-        label: "Owner",
-        help: "The person this link belongs to. The link reads with this person's access."
+        label: "المالك",
+        help: "الشخص الذي يخصه هذا الرابط. يقرأ الرابط البيانات بصلاحيات وصول هذا الشخص."
       },
       label: {
-        label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        label: "الاسم",
+        help: "اسم طريقة عرض التقويم بلغة الشخص الذي يخصه هذا الرابط؛ تعرضه تطبيقات التقويم على أنه اسم التقويم."
       },
       object_name: {
-        label: "Object",
-        help: "The object the calendar view lists (its machine name)."
+        label: "الكائن",
+        help: "الكائن الذي تعرضه طريقة عرض التقويم (اسمه البرمجي)."
       },
       view_source: {
-        label: "View Source",
-        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        label: "مصدر طريقة العرض",
+        help: "يبيّن ما إذا كان الرابط يقدّم طريقة عرض تقويم للكائن أو إحدى طرق العرض الخاصة بالمالك.",
         options: {
-          package: "Calendar view",
-          personal: "My view"
+          package: "طريقة عرض التقويم",
+          personal: "طريقة العرض الخاصة بي"
         }
       },
       view_name: {
-        label: "View",
-        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+        label: "طريقة العرض",
+        help: "طريقة عرض التقويم التي يقدّمها الرابط: اسم طريقة العرض إذا كانت طريقة عرض تقويم، أو معرّفها إذا كانت من «طرق العرض الخاصة بي»."
       },
       record_url_base: {
-        label: "Record Address",
-        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+        label: "عنوان السجل",
+        help: "عنوان وحدة التحكم الذي يبدأ به رابط «فتح في المنصة» في كل حدث، ويُحفظ عند إنشاء الرابط."
       },
       token_prefix: {
-        label: "Link Prefix",
-        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+        label: "بادئة الرابط",
+        help: "بداية سرّ الرابط، للتمييز بين الروابط. لا يُخزَّن باقي السرّ أبدًا."
       },
       token_hash: {
-        label: "Hashed Link Secret",
-        help: "Hash of the link's secret — never exposed to clients."
+        label: "سرّ الرابط المُجزَّأ",
+        help: "تجزئة سرّ الرابط — لا تُكشف أبدًا للعملاء."
       },
       last_used_at: {
-        label: "Last Used At",
-        help: "When a calendar app last read this link, recorded at most once an hour."
+        label: "آخر استخدام",
+        help: "آخر مرة قرأ فيها تطبيق تقويم هذا الرابط، وتُسجَّل مرة واحدة في الساعة على الأكثر."
       }
     },
     _views: {
       mine: {
-        label: "My Calendar Subscriptions",
+        label: "اشتراكات التقويم الخاصة بي",
         emptyState: {
-          title: "You have no calendar subscriptions",
-          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+          title: "ليست لديك اشتراكات تقويم",
+          message: "افتح طريقة عرض تقويم واختر «الاشتراك في التقويم» للحصول على رابط خاص لتطبيق التقويم لديك."
         }
       }
     },
     _actions: {
       reset_calendar_feed: {
-        label: "Reset Link",
-        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        label: "إعادة تعيين الرابط",
+        confirmText: "هل تريد إعادة تعيين رابط التقويم هذا؟ يتوقف الرابط القديم عن العمل فورًا، ويتوقف تحديث كل تطبيق تقويم مشترك به إلى أن تشترك مجددًا بالرابط الجديد.",
         resultDialog: {
-          title: "New calendar link",
-          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
-          acknowledge: "I have copied the link",
+          title: "رابط تقويم جديد",
+          description: "انسخ الرابط الجديد الآن: فهو يُعرض مرة واحدة فقط. يمكن لأي شخص لديه الرابط رؤية هذه الأحداث، لذا لا تُعِد توجيهه.",
+          acknowledge: "لقد نسخت الرابط",
           fields: {
-            url: "Calendar link"
+            url: "رابط التقويم"
           }
         }
       },
       delete_calendar_feed: {
-        label: "Delete Link",
-        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
-        successMessage: "Calendar link deleted"
+        label: "حذف الرابط",
+        confirmText: "هل تريد حذف رابط التقويم هذا؟ يتوقف فورًا تحديث تطبيقات التقويم المشتركة به.",
+        successMessage: "تم حذف رابط التقويم"
       }
     }
   },
@@ -2448,8 +2450,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "لـ OIDC فقط. تُقرأ عناوين البريد الإلكتروني والاسم والمجموعات من رمز المعرّف الذي تحقق منه موفر الهوية، ولا تُستدعى نقطة نهاية userinfo الخاصة به. فعّله لـ Microsoft Entra ID، إذ لا تتضمن استجابة userinfo لديه مجموعات ولا preferred_username. معطّل افتراضيًا: الموفر الذي لديه نقطة نهاية userinfo يقرأ مطالباته من تلك الاستجابة. غيّره عبر «تعديل خيارات تسجيل الدخول»."
       },
       sign_out_of_idp: {
-        label: "Sign Out of the Company Sign-In Too",
-        help: "When someone signs out, also sign them out of the identity provider, so the next sign-in through it asks for their credentials again (for shared computers). SAML: single logout, which needs the IdP Logout URL; logout messages from the identity provider are accepted only when signed. OIDC: the identity provider’s end-session endpoint, read from its discovery document. Off by default: signing out ends only this system’s session. Change it with “Edit Sign-In Options”."
+        label: "تسجيل الخروج من حساب الشركة أيضًا",
+        help: "عندما يسجّل شخص الخروج، يُسجَّل خروجه أيضًا من مزوّد الهوية، بحيث يطلب تسجيل الدخول التالي عبره بيانات الاعتماد مجددًا (لأجهزة الكمبيوتر المشتركة). SAML: تسجيل الخروج الموحَّد، ويحتاج إلى رابط تسجيل الخروج لمزوّد الهوية؛ ولا تُقبل رسائل تسجيل الخروج من مزوّد الهوية إلا إذا كانت موقَّعة. OIDC: نقطة نهاية إنهاء الجلسة لدى مزوّد الهوية، وتُقرأ من مستند الاكتشاف الخاص به. معطّل افتراضيًا: تسجيل الخروج ينهي جلسة هذا النظام فقط. غيّره من خلال «تعديل خيارات تسجيل الدخول»."
       },
       user_id: {
         label: "سجّله",
@@ -2504,16 +2506,16 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             helpText: "اختياري. رابط مستند اكتشاف OIDC (https). اتركه فارغًا لاشتقاق `<issuer>/.well-known/openid-configuration`. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد."
           },
           authorizationEndpoint: {
-            label: "Authorization URL",
-            helpText: "Optional. OIDC authorization endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names an authorization host the server does not trust."
+            label: "رابط التفويض",
+            helpText: "اختياري. رابط نقطة نهاية التفويض في OIDC (https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيف تفويض لا يثق به الخادم."
           },
           tokenEndpoint: {
-            label: "Token URL",
-            helpText: "Optional. OIDC token endpoint URL (https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a token host the server does not trust. Google: https://oauth2.googleapis.com/token"
+            label: "رابط رمز الوصول",
+            helpText: "اختياري. رابط نقطة نهاية رمز الوصول في OIDC (https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيفًا لرموز الوصول لا يثق به الخادم. Google: https://oauth2.googleapis.com/token"
           },
           jwksEndpoint: {
-            label: "JWKS URL",
-            helpText: "Optional. URL of the IdP’s signing-key set (JWKS, https), kept instead of the one the discovery document names. An endpoint named here is trusted for this provider: name it when registration is refused because the discovery document names a key-set host the server does not trust. Google: https://www.googleapis.com/oauth2/v3/certs"
+            label: "رابط JWKS",
+            helpText: "اختياري. رابط مجموعة مفاتيح التوقيع لمزوّد الهوية (JWKS، https)، يُستخدم بدلًا من الرابط الذي يذكره مستند الاكتشاف. تُعدّ نقطة النهاية المحددة هنا موثوقة لهذا المزوّد: حدّدها عندما يُرفض التسجيل لأن مستند الاكتشاف يذكر مضيفًا لمجموعة المفاتيح لا يثق به الخادم. Google: https://www.googleapis.com/oauth2/v3/certs"
           },
           userInfoEndpoint: {
             label: "رابط userinfo",
@@ -2574,8 +2576,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress"
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "Optional. The IdP’s SAML single logout (redirect) endpoint. Needed only to turn on “Sign Out of the Company Sign-In Too” in Edit Sign-In Options."
+            label: "رابط تسجيل الخروج لمزوّد الهوية",
+            helpText: "اختياري. نقطة نهاية تسجيل الخروج الموحَّد (إعادة التوجيه) في SAML لدى مزوّد الهوية. لا تلزم إلا لتشغيل «تسجيل الخروج من حساب الشركة أيضًا» في «تعديل خيارات تسجيل الدخول»."
           },
           mapEmail: {
             label: "التعيين: سمة البريد الإلكتروني",
@@ -2603,8 +2605,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             placeholder: "groups"
           },
           mapAccountKey: {
-            label: "Map: Account key attribute",
-            helpText: "Optional. Assertion attribute with one stable value per person that the IdP sets and the user cannot edit (Entra ID object id, Okta user id; never an email, name or other attribute a user can change), used as the account key instead of the NameID, so a sign-in from your sign-in page and one from the IdP’s app portal reach the same account, and an email change keeps it. Leave blank for the default: Microsoft Entra ID (IdP Entity ID on sts.windows.net or login.microsoftonline.com) uses http://schemas.microsoft.com/identity/claims/objectidentifier, every other IdP the NameID. Set it when the provider is registered: accounts already made keep the key they were made with.",
+            label: "التعيين: سمة مفتاح الحساب",
+            helpText: "اختياري. سمة تأكيد لها قيمة ثابتة واحدة لكل شخص، يحددها مزوّد الهوية ولا يستطيع المستخدم تعديلها (معرّف الكائن في Entra ID أو معرّف المستخدم في Okta؛ وليس أبدًا بريدًا إلكترونيًا أو اسمًا أو أي سمة أخرى يمكن للمستخدم تغييرها). تُستخدم مفتاحًا للحساب بدلًا من NameID، بحيث يصل تسجيل الدخول من صفحة تسجيل الدخول لديك وتسجيل الدخول من بوابة التطبيقات لدى مزوّد الهوية إلى الحساب نفسه، ويبقى الحساب كما هو عند تغيير البريد الإلكتروني. اتركه فارغًا للقيمة الافتراضية: يستخدم Microsoft Entra ID (معرّف كيان مزوّد الهوية على sts.windows.net أو login.microsoftonline.com) القيمة http://schemas.microsoft.com/identity/claims/objectidentifier، ويستخدم أي مزوّد هوية آخر NameID. حدّده عند تسجيل المزوّد: تحتفظ الحسابات المنشأة مسبقًا بالمفتاح الذي أُنشئت به.",
             placeholder: "http://schemas.microsoft.com/identity/claims/objectidentifier"
           }
         }
@@ -2671,8 +2673,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             helpText: "أثناء انتقال مزوّد الهوية، تُقبل التأكيدات الموقّعة بأيٍّ من الشهادتين. عدّل مرة أخرى دون هذا الخيار لإزالة الشهادة القديمة."
           },
           logoutUrl: {
-            label: "IdP Logout URL",
-            helpText: "The IdP’s SAML single logout (redirect) endpoint, used when “Sign Out of the Company Sign-In Too” is on. Leave blank to keep the stored one."
+            label: "رابط تسجيل الخروج لمزوّد الهوية",
+            helpText: "نقطة نهاية تسجيل الخروج الموحَّد (إعادة التوجيه) في SAML لدى مزوّد الهوية، وتُستخدم عند تشغيل «تسجيل الخروج من حساب الشركة أيضًا». اتركه فارغًا للإبقاء على القيمة المخزّنة."
           }
         },
         resultDialog: {
@@ -3280,7 +3282,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     description: "يربط مجموعة من مزوّد الهوية بمجموعة الأذونات الممنوحة لأعضائها",
     fields: {
       id: {
-        label: "ID"
+        label: "المعرّف"
       },
       source_kind: {
         label: "نوع المصدر",
@@ -3617,6 +3619,92 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "بريد الحساب",
+    pluralLabel: "رسائل بريد الحساب",
+    description: "سجل رسائل بريد الحساب الصادرة: رسائل التحقق وإعادة تعيين كلمة المرور وتسجيل الدخول التي تخص شخصًا لا مؤسسة",
+    fields: {
+      id: {
+        label: "معرّف البريد الإلكتروني"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "قيمة Message-ID وفق RFC-5322 التي يُسندها الناقل"
+      },
+      from_address: {
+        label: "المرسِل"
+      },
+      to_addresses: {
+        label: "إلى",
+        help: "عناوين المستلمين مفصولة بفواصل"
+      },
+      cc_addresses: {
+        label: "نسخة إلى"
+      },
+      bcc_addresses: {
+        label: "نسخة مخفية إلى"
+      },
+      reply_to: {
+        label: "الرد إلى"
+      },
+      subject: {
+        label: "الموضوع"
+      },
+      body_text: {
+        label: "النص (نص عادي)"
+      },
+      body_html: {
+        label: "النص (HTML)"
+      },
+      headers_json: {
+        label: "الترويسات (JSON)",
+        help: "الترويسات المخصّصة المرفقة بالرسالة عند إرسالها، ككائن JSON من الاسم ← القيمة. تُكتب في وضعَي التسليم كليهما (فهي دليل تدقيق بقدر ما هي مدخل للتسليم). غائبة في الصفوف المكتوبة قبل وجود هذا العمود، وتُقرأ على أنها \"لا ترويسات مخصّصة\". لا تُعاد أبدًا على مسار البيانات العام — فالترويسات هي المكان المعتاد لوضع بيانات الاعتماد؛ وتستردّها مسارات التسليم عبر أداة الوصول المميَّزة في المحرك."
+      },
+      attachments_json: {
+        label: "المرفقات (JSON)",
+        help: "المرفقات كمصفوفة JSON من { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. المحتوى حتى ميزانية plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES، ‏256 KiB خامًا مجتمعة — نحو 350 KB بترميز base64 في أسوأ الأحوال) يُخزَّن بترميز base64 في `inline`؛ أما المحتوى الأكبر فيذهب إلى قدرة تخزين الملفات ويحمل العنصر `storageKey` بدلًا منه، فيبقى حجم الصف محدودًا في الحالتين. القيم filename/contentType/size/hash دليل تدقيق دائم؛ أما المحتوى خارج الصف فهو أثر من آثار التسليم ويُحذف بعد مهلة سماح من وصول الصف إلى حالة نهائية، وعندها يُستبدل `storageKey` بـ `contentReclaimedAt`."
+      },
+      status: {
+        label: "الحالة",
+        help: "حالة دورة الحياة — queued عند تقديم الرسالة للإرسال، قبل أول محاولة تسليم",
+        options: {
+          queued: "في قائمة الانتظار",
+          sent: "مُرسَل",
+          logged: "مُسجَّل فقط (لم يُسلَّم)",
+          failed: "فشل"
+        }
+      },
+      error: {
+        label: "الخطأ",
+        help: "سبب فشل الرسالة — خطأ في الناقل، أو التحقق الذي رفضها قبل التسليم."
+      },
+      attempt_count: {
+        label: "المحاولات",
+        help: "عدد محاولات التسليم التي أجرتها الخدمة"
+      },
+      sent_at: {
+        label: "وقت الإرسال",
+        help: "يُعيَّن عند انتقال الحالة إلى \"sent\""
+      },
+      related_object: {
+        label: "الكائن المرتبط",
+        help: "اسم كائن السجل المرتبط (مثل lead، opportunity)"
+      },
+      related_id: {
+        label: "السجل المرتبط",
+        help: "معرّف السجل داخل related_object"
+      },
+      sent_by: {
+        label: "أرسله"
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      },
+      updated_at: {
+        label: "تاريخ التحديث"
+      }
+    }
+  },
   sys_email_template: {
     label: "قالب البريد الإلكتروني",
     pluralLabel: "قوالب البريد الإلكتروني",
@@ -3630,8 +3718,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "معرّف بصيغة snake_case مفصول بنقاط (مثل auth.password_reset)"
       },
       package_id: {
-        label: "Package",
-        help: "The app the template comes from. Filled in by the platform; empty for templates created here."
+        label: "الحزمة",
+        help: "التطبيق الذي يأتي منه القالب. تملؤه المنصة؛ ويكون فارغًا للقوالب المنشأة هنا."
       },
       label: {
         label: "التسمية",
@@ -4133,7 +4221,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "الإصدار"
       },
       package_id: {
-        label: "Package ID"
+        label: "معرّف الحزمة"
       },
       operation_type: {
         label: "نوع العملية",
@@ -4231,51 +4319,51 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_metadata_commit: {
-    label: "Metadata Commit",
-    pluralLabel: "Metadata Commits",
-    description: "Package-scoped commit log grouping a turn’s metadata changes.",
+    label: "إيداع البيانات الوصفية",
+    pluralLabel: "إيداعات البيانات الوصفية",
+    description: "سجل إيداعات على مستوى الحزمة يجمع تغييرات البيانات الوصفية في الدورة الواحدة.",
     fields: {
       id: {
-        label: "ID"
+        label: "المعرّف"
       },
       package_id: {
-        label: "Package"
+        label: "الحزمة"
       },
       operation: {
-        label: "Operation",
+        label: "العملية",
         options: {
-          apply: "apply",
-          revert: "revert"
+          apply: "تطبيق",
+          revert: "استرجاع"
         }
       },
       message: {
-        label: "Message",
-        help: "Change summary; for AI turns, the user instruction that produced it."
+        label: "الرسالة",
+        help: "ملخص التغيير؛ وفي دورات الذكاء الاصطناعي، تعليمات المستخدم التي أنتجته."
       },
       actor: {
-        label: "Actor"
+        label: "المنفِّذ"
       },
       ai_model: {
-        label: "AI Model"
+        label: "نموذج الذكاء الاصطناعي"
       },
       parent_commit_id: {
-        label: "Parent Commit"
+        label: "الإيداع الأصل"
       },
       event_seq_start: {
-        label: "Event Seq Start"
+        label: "بداية تسلسل الأحداث"
       },
       event_seq_end: {
-        label: "Event Seq End"
+        label: "نهاية تسلسل الأحداث"
       },
       items: {
-        label: "Items",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        label: "العناصر",
+        help: "JSON: [{ type, name, existedBefore, prevVersion }] — خطة الاسترجاع."
       },
       item_count: {
-        label: "Item Count"
+        label: "عدد العناصر"
       },
       created_at: {
-        label: "Created At"
+        label: "تاريخ الإنشاء"
       }
     }
   },
@@ -4659,6 +4747,243 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_migration_journal: {
+    label: "إدخال سجل الترحيل",
+    pluralLabel: "سجل الترحيل",
+    description: "سجل قابل للإضافة فقط لعمليات تشغيل الترحيل: أي الأجزاء ثُبِّتت، وأيها عُوِّضت، وأين توقفت عملية التشغيل التي قُطعت.",
+    fields: {
+      id: {
+        label: "المعرّف"
+      },
+      run_id: {
+        label: "معرّف التشغيل",
+        help: "يحدّد عملية تشغيل واحدة لخطة واحدة. كل صف فريد حسب (run_id, seq)."
+      },
+      seq: {
+        label: "الرقم التسلسلي",
+        help: "رقم متزايد داخل كل عملية تشغيل يبدأ من 0. هو المرجع في الترتيب: قد تتساوى قيم created_at عندما تكون دقة الساعة منخفضة وقد تنحرف، لذلك لا يُرتَّب وفقها أبدًا عند الاستعادة."
+      },
+      kind: {
+        label: "النوع",
+        help: "نوع الحدث. راجع MIGRATION_JOURNAL_KINDS في @objectstack/spec/system.",
+        options: {
+          run_started: "بدأ التشغيل",
+          chunk_started: "بدأ الجزء",
+          chunk_done: "اكتمل الجزء",
+          compensated: "تم التعويض",
+          run_done: "اكتمل التشغيل",
+          run_failed: "فشل التشغيل"
+        }
+      },
+      migration_id: {
+        label: "معرّف الترحيل",
+        help: "الترحيل المسمّى الذي تنتمي إليه عملية التشغيل هذه، إن وُجد؛ يرتبط بـ sys_migration.id."
+      },
+      plan_hash: {
+        label: "تجزئة الخطة",
+        help: "عند «بدأ التشغيل»: تجزئة بنية الخطة. يُرفض الاستئناف إذا اختلفت تجزئة الخطة، لأن استئناف خطة معدّلة بسجل قديم يطبّق حدود أجزاء لم يصفها السجل قط."
+      },
+      chunk_index: {
+        label: "رقم الجزء",
+        help: "عند «بدأ الجزء» و«اكتمل الجزء» و«تم التعويض»: رقم الجزء على مستوى عملية التشغيل كلها."
+      },
+      attempt: {
+        label: "المحاولة",
+        help: "المحاولة التي أنتجت هذا الحدث. القيمة الأكبر من 1 تعني أن نتيجة سابقة كانت مجهولة، وأنه طُلب من دالة الاستدعاء إعادة التحقق بالمفتاح الطبيعي قبل الكتابة من جديد."
+      },
+      detail: {
+        label: "التفاصيل (JSON)",
+        help: "محتوى JSON: خطة الأجزاء عند «بدأ التشغيل»، والخطأ عند «فشل التشغيل» أو عند فشل التعويض."
+      },
+      created_at: {
+        label: "تاريخ الإنشاء",
+        help: "وقت الساعة، لمن يقرأ السجل. لا يحدّد الترتيب أبدًا؛ المرجع في الترتيب هو seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "الأحدث"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "تفعيل البيانات الوصفية",
+    pluralLabel: "عمليات تفعيل البيانات الوصفية",
+    description: "سجل تفعيل عناصر البيانات الوصفية: صف واحد لكل عنصر تغيّرت حالة تفعيله عن الحالة الافتراضية. عدم وجود صف يعني الحالة الافتراضية، أي نشط. تُسجَّل هنا عناصر الحزم، وكذلك المناصب ومجموعات الأذونات المُنشأة في هذا النظام.",
+    fields: {
+      id: {
+        label: "المعرّف"
+      },
+      metadata_type: {
+        label: "نوع البيانات الوصفية",
+        help: "نوع العنصر في السجل ('flow'، 'action'، 'position'، 'permission'، 'sharing_rule'، 'webhook'، 'queue'، 'assignment_rule'، 'agent')."
+      },
+      name: {
+        label: "الاسم",
+        help: "الاسم البرمجي للعنصر."
+      },
+      package_id: {
+        label: "الحزمة",
+        help: "الحزمة التي توفّر العنصر. يُترك فارغًا إذا لم توفّره أي حزمة، أي إذا أُنشئ في هذا النظام."
+      },
+      active: {
+        label: "نشط",
+        help: "ما إذا كان العنصر نشطًا في هذا النطاق."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "مفتاح موثوق",
+    pluralLabel: "المفاتيح الموثوقة",
+    description: "المفاتيح العامة للناشرين الذين تقبل هذه البيئة توقيعهم على ملفات الإضافات. مفاتيح عامة فقط، ويكتبها `os plugin trust`.",
+    fields: {
+      id: {
+        label: "المعرّف"
+      },
+      key_id: {
+        label: "معرّف المفتاح",
+        help: "معرّف المفتاح الذي يذكره التوقيع (`ed25519:KEYID:SIG`، ويُعيَّن عبر `os plugin sign --key-id`). فريد في البيئة ولا يُعاد استخدامه أبدًا، بما في ذلك الصفوف المُلغاة."
+      },
+      public_key: {
+        label: "المفتاح العام",
+        help: "المفتاح العام Ed25519 بصيغة SPKI PEM. لا يكون مفتاحًا خاصًا أبدًا."
+      },
+      fingerprint: {
+        label: "البصمة",
+        help: "قيمة sha256 لبايتات SPKI DER الخاصة بالمفتاح: `sha256:` ثم 64 رقمًا ست عشريًا بأحرف صغيرة."
+      },
+      source: {
+        label: "المصدر",
+        help: "مصدر المفتاح. `local`: أُضيف على هذا المضيف عبر `os plugin trust add`. أما `platform` و`cloud` فمحجوزان للمفاتيح المخزّنة مؤقتًا من سلسلة توقيع السوق، ولا يكتبهما أي شيء بعد.",
+        options: {
+          local: "محلي",
+          platform: "المنصة",
+          cloud: "السحابة"
+        }
+      },
+      status: {
+        label: "الحالة",
+        help: "المفاتيح النشطة (`active`) تتحقق من توقيعات الإضافات؛ أما المفتاح المُلغى (`revoked`) فيُرفض بالاسم ولا يُعاد تفعيله أبدًا.",
+        options: {
+          active: "نشط",
+          revoked: "مُلغى"
+        }
+      },
+      added_by: {
+        label: "أضافه",
+        help: "من أضاف المفتاح: لمفتاح `local`، هو حساب نظام التشغيل الذي نفّذ `os plugin trust add`."
+      },
+      added_at: {
+        label: "تاريخ الإضافة",
+        help: "وقت إضافة المفتاح إلى هذه البيئة."
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      },
+      updated_at: {
+        label: "تاريخ التحديث"
+      }
+    },
+    _views: {
+      all: {
+        label: "كل المفاتيح الموثوقة"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "حالة دورة الحياة",
+    pluralLabel: "حالات دورة الحياة",
+    description: "حالة ساعة العمليات الدورية: الوقت الذي أنجزت كل عملية عملها حتى بلوغه في مخزن البيانات هذا. صف واحد لكل ساعة.",
+    fields: {
+      id: {
+        label: "معرّف الساعة",
+        help: "معرّف ساعة متفق عليه. `lifecycle` هو تنظيف دورة الحياة في ObjectQL، و`sharing_passed_dates` هي العملية التي تطبّق تواريخ عضويات الوحدات وتعيينات المناصب عند حلولها. صف واحد لكل ساعة."
+      },
+      last_swept_at: {
+        label: "آخر تنظيف",
+        help: "`lifecycle`: متى اكتمل التنظيف آخر مرة دون خطأ في السياسات في مخزن البيانات هذا؛ وفي مخزن أنشأته العملية فارغًا، هو وقت العثور عليه فارغًا، إذ لا يمكن أن يكون فيه صف أقدم. `sharing_passed_dates`: اللحظة التي طُبّقت كل التواريخ المنقضية حتى بلوغها."
+      },
+      created_at: {
+        label: "تاريخ الإنشاء"
+      },
+      updated_at: {
+        label: "تاريخ التحديث"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "عنصر سلة المحذوفات",
+    pluralLabel: "سلة المحذوفات",
+    description: "عنصر واحد لكل عملية حذف: الصفوف المحذوفة، وتُحفظ حتى موعد حذفها النهائي ليمكن استعادتها بمعرّفاتها الأصلية.",
+    fields: {
+      id: {
+        label: "المعرّف",
+        help: "معرّف العنصر. عنصر واحد لكل عملية حذف."
+      },
+      object_name: {
+        label: "الكائن",
+        help: "الكائن الذي استهدفته عملية الحذف: كائن السجل الرئيسي في مجموعة الحذف المتتالي."
+      },
+      record_id: {
+        label: "معرّف السجل",
+        help: "معرّف السجل الذي استهدفته عملية الحذف، ويبقى كما هو عند الاستعادة."
+      },
+      record_count: {
+        label: "الصفوف",
+        help: "عدد الصفوف في اللقطة: السجل الرئيسي وتفاصيله المحذوفة بالتتالي."
+      },
+      snapshot: {
+        label: "اللقطة",
+        help: "مجموعة الحذف المتتالي كما كانت وقت الحذف: السجل الرئيسي أولًا، ثم تفاصيله بترتيب التتالي، إضافة إلى مراجع set_null التي أفرغها الحذف. تُستثنى مراجع قناة الأسرار."
+      },
+      deleted_by: {
+        label: "حذفه",
+        help: "من حذف الصفوف. يستعيد كل شخص العناصر التي حذفها."
+      },
+      deleted_at: {
+        label: "تاريخ الحذف",
+        help: "وقت بدء عملية الحذف، قبل المرور على التتالي: لحظة بدء الالتقاط، لا لحظة كتابة العنصر."
+      },
+      retention_days: {
+        label: "مدة الاحتفاظ (بالأيام)",
+        help: "عدد أيام الاحتفاظ المحدّد وقت الحذف، وإلا فالقيمة الافتراضية المُهيَّأة: عدد صحيح موجب."
+      },
+      purge_after: {
+        label: "الحذف النهائي بعد",
+        help: "موعد الحذف النهائي، ويُسجَّل وقت الحذف بقيمة deleted_at مضافًا إليها retention_days. لا يُحذف أي عنصر نهائيًا قبله."
+      },
+      organization_id: {
+        label: "المؤسسة",
+        help: "المؤسسة التي يخصها السجل المحفوظ في العنصر. حذف المؤسسة يحذف عناصرها."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "مفتاح بذرة مُحمَّل",
+    pluralLabel: "مفاتيح البذور المُحمَّلة",
+    description: "صفوف البذور المُعلَنة التي حُمِّلت في هذه المؤسسة، صف واحد لكل مفتاح بذرة: إعادة تشغيل البذور لا تُدرج مفتاحًا مسجَّلًا مرة أخرى بعد زوال صفه.",
+    fields: {
+      id: {
+        label: "المعرّف"
+      },
+      object_name: {
+        label: "الكائن",
+        help: "الكائن المزوَّد ببيانات البذور الذي ينتمي إليه المفتاح."
+      },
+      seed_key: {
+        label: "مفتاح البذرة",
+        help: "المفتاح الطبيعي لصف البذرة: أسماء حقول externalId في مجموعة بياناته مع القيم التي طوبق بها الصف، بترميز JSON (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "المؤسسة",
+        help: "المؤسسة التي حُمِّل فيها صف البذرة. حذف المؤسسة يحذف صفوفها."
+      },
+      created_at: {
+        label: "تاريخ التحميل",
+        help: "متى سجّل محمّل البذور هذا المفتاح لأول مرة في هذه المؤسسة."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "سعر الصرف",
     pluralLabel: "أسعار الصرف",
@@ -4701,111 +5026,111 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_unit: {
-    label: "Unit of Measure",
-    pluralLabel: "Units of Measure",
-    description: "The organization's own units of measure, beside the standard units every organization has — one row per unit, named by a code in the organization namespace.",
+    label: "وحدة القياس",
+    pluralLabel: "وحدات القياس",
+    description: "وحدات القياس الخاصة بالمؤسسة، إلى جانب الوحدات القياسية المتاحة لكل مؤسسة — صف واحد لكل وحدة، يُسمّى برمز في مساحة أسماء المؤسسة.",
     fields: {
       id: {
-        label: "ID"
+        label: "المعرّف"
       },
       code: {
-        label: "Code",
-        help: "The code a quantity stores, in exact uppercase: letters, digits and underscores, at least 4 characters or containing an underscore (BOX_12, JIN1). Standard codes such as KGM and H87 are available to every organization and are not added here. The code cannot be changed after the unit is created."
+        label: "الرمز",
+        help: "الرمز الذي تخزّنه الكمية، بأحرف كبيرة تمامًا: أحرف وأرقام وشرطات سفلية، بطول 4 أحرف على الأقل أو يتضمن شرطة سفلية (BOX_12، JIN1). الرموز القياسية مثل KGM وH87 متاحة لكل مؤسسة ولا تُضاف هنا. لا يمكن تغيير الرمز بعد إنشاء الوحدة."
       },
       label: {
-        label: "Label",
-        help: "The name shown beside a quantity in this unit, in the organization's own language."
+        label: "التسمية",
+        help: "الاسم الذي يظهر بجانب الكمية بهذه الوحدة، بلغة المؤسسة نفسها."
       },
       dimension: {
-        label: "Dimension",
-        help: "What the unit measures. A package unit (a box, a bag) has no fixed ratio. The dimension cannot be changed after the unit is created.",
+        label: "نوع القياس",
+        help: "ما تقيسه الوحدة. ليس لوحدة التعبئة (صندوق، كيس) نسبة ثابتة. لا يمكن تغيير نوع القياس بعد إنشاء الوحدة.",
         options: {
-          mass: "Mass",
-          length: "Length",
-          area: "Area",
-          volume: "Volume",
-          time: "Time",
-          count: "Count",
-          package: "Package"
+          mass: "الكتلة",
+          length: "الطول",
+          area: "المساحة",
+          volume: "الحجم",
+          time: "الوقت",
+          count: "العدد",
+          package: "التعبئة"
         }
       },
       ratio: {
-        label: "Ratio",
-        help: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio. Changing the ratio affects only records saved afterwards; records already saved keep the quantity and conversion they were saved with. A changed specification is a new unit, not an edited ratio."
+        label: "النسبة",
+        help: "1 من هذه الوحدة = النسبة × الوحدة الأساسية لنوع قياسها (الكتلة KGM، الطول MTR، المساحة MTK، الحجم MTQ، الوقت SEC، العدد H87). مثال: وحدة مقدارها نصف كيلوغرام ونوع قياسها الكتلة نسبتها 0.5. لا تأخذ وحدة التعبئة نسبة. لا يؤثر تغيير النسبة إلا في السجلات المحفوظة بعده؛ أما السجلات المحفوظة سابقًا فتحتفظ بالكمية والتحويل اللذين حُفظت بهما. المواصفة المتغيّرة وحدة جديدة، وليست نسبة معدَّلة."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored."
+        label: "المنازل العشرية",
+        help: "عدد المنازل العشرية التي تُعرض بها الكمية بهذه الوحدة افتراضيًا. لا تُقرَّب أي قيمة مخزّنة أبدًا، وتظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن."
       },
       retired: {
-        label: "Retired",
-        help: "A retired unit stays on file so its code can never be reused, and records that already use it keep showing it. New records cannot use a retired unit. Retiring cannot be undone."
+        label: "موقوفة",
+        help: "تبقى الوحدة الموقوفة محفوظة حتى لا يُعاد استخدام رمزها أبدًا، وتستمر السجلات التي تستخدمها في عرضها. لا يمكن للسجلات الجديدة استخدام وحدة موقوفة. لا يمكن التراجع عن الإيقاف."
       }
     },
     _views: {
       all_units: {
-        label: "All",
-        description: "1 of this unit = Ratio × the base unit of its dimension (mass KGM, length MTR, area MTK, volume MTQ, time SEC, count H87). Example: a unit of half a kilogram in the mass dimension has ratio 0.5. A package unit takes no ratio.",
+        label: "الكل",
+        description: "1 من هذه الوحدة = النسبة × الوحدة الأساسية لنوع قياسها (الكتلة KGM، الطول MTR، المساحة MTK، الحجم MTQ، الوقت SEC، العدد H87). مثال: وحدة مقدارها نصف كيلوغرام ونوع قياسها الكتلة نسبتها 0.5. لا تأخذ وحدة التعبئة نسبة.",
         emptyState: {
-          title: "No units of measure yet",
-          message: "Standard units such as kilogram (KGM) and piece (H87) are available already. Add a unit here only when your organization needs one they do not cover."
+          title: "لا توجد وحدات قياس بعد",
+          message: "الوحدات القياسية مثل الكيلوغرام (KGM) والقطعة (H87) متاحة بالفعل. أضف وحدة هنا فقط عندما تحتاج مؤسستك إلى وحدة لا تشملها."
         }
       }
     },
     _validations: {
       unit_code_organization_namespace: {
-        message: "A unit code is uppercase letters, digits and underscores, at least 4 characters long or containing an underscore (for example BOX_12 or JIN1). Shorter codes are reserved for the standard units."
+        message: "يتكوّن رمز الوحدة من أحرف كبيرة وأرقام وشرطات سفلية، بطول 4 أحرف على الأقل أو متضمنًا شرطة سفلية (مثل BOX_12 أو JIN1). الرموز الأقصر محجوزة للوحدات القياسية."
       },
       unit_code_immutable: {
-        message: "A unit's code cannot be changed after it is created. Create a new unit with the new code instead."
+        message: "لا يمكن تغيير رمز الوحدة بعد إنشائها. أنشئ وحدة جديدة بالرمز الجديد بدلًا من ذلك."
       },
       unit_dimension_immutable: {
-        message: "A unit's dimension cannot be changed after it is created. Create a new unit with the new dimension instead."
+        message: "لا يمكن تغيير نوع قياس الوحدة بعد إنشائها. أنشئ وحدة جديدة بنوع القياس الجديد بدلًا من ذلك."
       },
       unit_ratio_required: {
-        message: "Enter the ratio to the base unit of this dimension."
+        message: "أدخل النسبة إلى الوحدة الأساسية لنوع القياس هذا."
       },
       unit_package_has_no_ratio: {
-        message: "A package unit has no ratio: how much a package holds belongs to the item, not to the unit. Clear the ratio."
+        message: "ليس لوحدة التعبئة نسبة: ما تتسع له العبوة يخص الصنف لا الوحدة. امسح النسبة."
       },
       unit_retired_one_way: {
-        message: "A retired unit cannot be brought back. Create a unit with a new code instead."
+        message: "لا يمكن إعادة وحدة موقوفة. أنشئ وحدة برمز جديد بدلًا من ذلك."
       }
     }
   },
   sys_standard_unit_setting: {
-    label: "Standard Unit Setting",
-    pluralLabel: "Standard Unit Settings",
-    description: "How many decimal places a quantity in a standard unit of measure (KGM, H87, …) displays with in this organization — one row per standard unit the organization has set.",
+    label: "إعداد وحدة قياسية",
+    pluralLabel: "إعدادات الوحدات القياسية",
+    description: "عدد المنازل العشرية التي تُعرض بها الكمية بوحدة قياس قياسية (KGM، H87، …) في هذه المؤسسة — صف واحد لكل وحدة قياسية ضبطتها المؤسسة.",
     fields: {
       id: {
-        label: "ID"
+        label: "المعرّف"
       },
       code: {
-        label: "Standard Unit",
-        help: "The standard unit code (UN/ECE Recommendation 20) in exact uppercase, for example KGM for kilogram, GRM for gram or H87 for piece. The organization's own units carry their decimal places on the unit itself, under Units of Measure. The code cannot be changed after the setting is created."
+        label: "الوحدة القياسية",
+        help: "رمز الوحدة القياسية (التوصية 20 من UN/ECE) بأحرف كبيرة تمامًا، مثل KGM للكيلوغرام أو GRM للغرام أو H87 للقطعة. تُحدَّد المنازل العشرية لوحدات المؤسسة الخاصة في الوحدة نفسها، ضمن «وحدات القياس». لا يمكن تغيير الرمز بعد إنشاء الإعداد."
       },
       decimal_places: {
-        label: "Decimal Places",
-        help: "How many decimal places a quantity in this unit displays with by default. It never rounds a stored value, and a field's own decimal places still limit what is stored and shown. Delete the setting to clear it."
+        label: "المنازل العشرية",
+        help: "عدد المنازل العشرية التي تُعرض بها الكمية بهذه الوحدة افتراضيًا. لا تُقرَّب أي قيمة مخزّنة أبدًا، وتظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن ويُعرض. احذف الإعداد لإلغائه."
       }
     },
     _views: {
       all_settings: {
-        label: "All",
-        description: "Decimal places a quantity in a standard unit displays with in this organization. A field's own decimal places still limit what is stored and shown.",
+        label: "الكل",
+        description: "المنازل العشرية التي تُعرض بها الكمية بوحدة قياسية في هذه المؤسسة. تظل المنازل العشرية الخاصة بالحقل تحدّ مما يُخزَّن ويُعرض.",
         emptyState: {
-          title: "No standard unit settings yet",
-          message: "Standard units display with the decimal places of the field that holds the quantity. Add a setting to give a standard unit, such as grams or kilograms, its own number of decimal places."
+          title: "لا توجد إعدادات للوحدات القياسية بعد",
+          message: "تُعرض الوحدات القياسية بالمنازل العشرية للحقل الذي يحمل الكمية. أضف إعدادًا لمنح وحدة قياسية، مثل الغرام أو الكيلوغرام، عدد منازل عشرية خاصًا بها."
         }
       }
     },
     _validations: {
       standard_unit_setting_code_standard: {
-        message: "Enter a standard unit code in exact uppercase, for example KGM or H87. An organization's own unit carries its decimal places on the unit itself, under Units of Measure."
+        message: "أدخل رمز وحدة قياسية بأحرف كبيرة تمامًا، مثل KGM أو H87. تُحدَّد المنازل العشرية لوحدات المؤسسة الخاصة في الوحدة نفسها، ضمن «وحدات القياس»."
       },
       standard_unit_setting_code_immutable: {
-        message: "A setting's unit cannot be changed after it is created. Delete it and add a setting for the other unit instead."
+        message: "لا يمكن تغيير وحدة الإعداد بعد إنشائه. احذفه وأضف إعدادًا للوحدة الأخرى بدلًا من ذلك."
       }
     }
   },
@@ -5055,7 +5380,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     description: "كلمات يضيفها المسؤول إلى البحث: كلمات مخصصة تبقى كاملة عند تقطيع السؤال، وكلمات توقف تُحذف منه. مجموعة واحدة للنشر بأكمله، فوق كلمات المنصة.",
     fields: {
       id: {
-        label: "ID"
+        label: "المعرّف"
       },
       term: {
         label: "المصطلح",

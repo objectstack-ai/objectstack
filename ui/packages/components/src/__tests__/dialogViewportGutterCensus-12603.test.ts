@@ -343,6 +343,7 @@ const sites: Site[] = scans.flatMap((s) => s.sites);
  */
 const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/app-shell/src/chrome/CommandPalette.tsx', ['DialogContent']],
+  ['packages/app-shell/src/console/RecordFormOpening.tsx', ['MobileDialogContent']],
   ['packages/app-shell/src/hooks/useActionModal.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/ActionParamDialog.tsx', ['DialogContent']],
   ['packages/app-shell/src/views/FlowRunner.tsx', ['DialogContent']],
@@ -352,7 +353,7 @@ const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/fields/src/widgets/ImageLightbox.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/RecordPickerDialog.tsx', ['DialogContent']],
   ['packages/plugin-form/src/ModalForm.tsx', ['MobileDialogContent', 'MobileDialogContent']],
-  ['packages/plugin-grid/src/ImportWizard.tsx', ['DialogContent']],
+  ['packages/plugin-grid/src/ImportWizard.tsx', ['DialogContent', 'DialogContent']],
 ];
 
 /**

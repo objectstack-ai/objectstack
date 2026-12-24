@@ -26,6 +26,16 @@
 // real env vars are set and the real `resolveTenancyPosture()` folds them.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/runtime';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 import { resolveVerifyMultiTenant } from './verify.js';
 
 const OLD_POSTURE = process.env.OS_TENANCY_POSTURE;
@@ -58,12 +68,6 @@ describe('#5262 — os verify keys its multi-tenant suite off OS_TENANCY_POSTURE
     // THE regression. Before the fix this run silently proved nothing about
     // tenant isolation and still exited 0.
     expect(under({ posture: 'isolated' })).toBe(true);
-  });
-
-  it('`group` is a walled posture too — not just `isolated`', () => {
-    // `group` has no legacy-boolean spelling at all, so under the bug NO
-    // configuration could get `os verify` to exercise a group deployment.
-    expect(under({ posture: 'group' })).toBe(true);
   });
 
   it('legacy-boolean-only deployment keeps working — back-compat via the posture resolver', () => {

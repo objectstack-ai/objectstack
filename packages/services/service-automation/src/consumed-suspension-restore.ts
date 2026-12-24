@@ -20,6 +20,8 @@
  */
 
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import { holdsConsumedSuspension, takesConsumedSuspension } from './suspension-park-if-absent.js';
+import { terminalWritesSettled } from './flow-slot-run-store.js';
 // The values below (`MAX_CONSUMED_SUSPENSIONS`, `MAX_RESTORE_CHAIN_HOPS`,
 // `buildRunTrigger`, `chainEntryOf`, `nestedChildRunId` and `waitOfPausedRun`) are read only
 // inside the function bodies, at call time, never while a module is
@@ -39,6 +41,7 @@ import {
     type ConsumedSuspensionInspection,
     type RunRecord,
     type SuspendedRun,
+    type SuspendedRunStore,
     type SuspensionRestoreResult,
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
@@ -53,8 +56,8 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  * suspension member (the journal, the guards, the store and the suspension
  * bodies) off `SuspensionModule` (#38905 item 5) or the module it hosts that
  * owns the member (#40550), the run log writer off
- * `RunModule` (#38905 item 4), and `getRun` and `logger` off
- * `AutomationEngine`. Each function takes the `Pick` of the members its own
+ * `RunModule` (#38905 item 4), `getRun` off `AutomationEngine`, and `logger` and
+ * `advancingRuns` off `EngineCollaborators`. Each function takes the `Pick` of the members its own
  * body reads, and its caller passes exactly those. Methods go as late-bound
  * closures, so a spy or test double set on the instance is still the one
  * called. A field its owner assigns only at its declaration or in its
@@ -76,8 +79,10 @@ export interface ConsumedSuspensionRestoreHost {
     readonly restoring: ConsumedSuspensionModule['restoring'];
     readonly refuseRestore: ConsumedSuspensionModule['refuseRestore'];
     readonly resuming: SuspensionModule['resuming'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
     readonly getRun: AutomationEngine['getRun'];
     readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'];
+    readonly parkSuspendedRunIfAbsent: SuspendedRunsModule['parkSuspendedRunIfAbsent'];
     readonly recordLog: RunModule['recordLog'];
 }
 
@@ -93,11 +98,22 @@ export function rowSupersedesJournal(
     return hot.persisted === 'landed';
 }
 
-/** The body of `ConsumedSuspensionModule#resolveConsumedSuspensionWitnesses`, moved unedited; that method's docblock is its contract. */
+/**
+ * The run's history row, as the two-witness read takes it. `null` only when it
+ * is known that the run has no row: `undefined` stands for a store with nothing
+ * to ask, and for one that does not take a consumed suspension off its row, over
+ * which a missing row was never read as saying anything. A failed read throws.
+ */
+async function loadTerminalRow(store: SuspendedRunStore | undefined, runId: string): Promise<RunRecord | null | undefined> {
+    if (!store?.loadTerminal) return undefined;
+    return (await store.loadTerminal(runId)) ?? (takesConsumedSuspension(store) ? null : undefined);
+}
+
+/** The body of `ConsumedSuspensionModule#resolveConsumedSuspensionWitnesses`; that method's docblock is its contract. */
 export function resolveConsumedSuspensionWitnesses(
     this: Pick<ConsumedSuspensionRestoreHost, 'consumedSuspensions' | 'rowSupersedesJournal'>,
     runId: string,
-    terminal: RunRecord | null,
+    terminal: RunRecord | null | undefined,
 ): {
     consumed?: ConsumedSuspension;
     witness?: 'journal' | 'durable';
@@ -107,6 +123,10 @@ export function resolveConsumedSuspensionWitnesses(
 } {
     const hot = this.consumedSuspensions.get(runId);
     if (!terminal) {
+        // The row this copy was written to is gone (retention). While it was
+        // there another process may have restored the run from it, and no one
+        // can say any more whether one did.
+        if (terminal === null && hot?.persisted === 'landed') return { staleHot: true };
         return hot ? { consumed: hot, witness: 'journal', staleHot: false } : { staleHot: false };
     }
     if (terminal.consumedSuspension) {
@@ -127,16 +147,26 @@ export function resolveConsumedSuspensionWitnesses(
         }
         return { dropped, staleHot: hot !== undefined };
     }
-    if (hot && hot.persisted !== 'landed') {
+    if (hot && hot.persisted !== 'landed' && !endedSince(terminal, hot)) {
         // The row predates this strand — this process's own write for it
         // never reached the store (in flight, or failed and reported at
         // `error`). The store's silence says nothing.
         return { consumed: hot, witness: 'journal', staleHot: false };
     }
-    // A later terminal record with no snapshot and no drop notice:
-    // completed, cancelled or cascade-failed after any hot copy was
-    // taken. Stale by definition.
+    // Any hot copy is stale by definition: the row is a later terminal record
+    // (completed, cancelled or cascade-failed after the copy was taken), or it
+    // is the strand's own and a restore has taken the snapshot off it.
     return { staleHot: hot !== undefined };
+}
+
+/**
+ * Whether `row` ended no earlier than the strand `hot` was journalled from: it
+ * is that strand's own record, or a later one. Asked of a copy whose write
+ * failed, because a write can land and still answer an error, and its row then
+ * offers the pause to every process.
+ */
+function endedSince(row: RunRecord, hot: ConsumedSuspension): boolean {
+    return Date.parse(String(row.finishedAt)) >= Date.parse(hot.consumedAt);
 }
 
 /** The body of {@link AutomationEngine.restoreConsumedSuspension}, moved unedited; that method's docblock is its contract. */
@@ -167,7 +197,9 @@ export async function restoreConsumedSuspension(
     //
     // Every member goes through the SAME per-run call — its own
     // `restoring` claim, its own strict live-suspension read, its own
-    // two-witness read, its own durable park. So the verb's idempotence
+    // two-witness read, its own take of its own history row's snapshot. So
+    // two chain restores at the same moment park each member once, whichever
+    // of the two gets which, and the verb's idempotence
     // and the #14333 advance claim hold PER RUN in the chain rather than
     // once for the chain, and a second chain restore finds every member
     // parked and answers `RUN_SUSPENDED` without minting a second pause
@@ -221,7 +253,7 @@ export async function resolveRestoreChain(this: Pick<ConsumedSuspensionRestoreHo
 export async function peekConsumedSuspension(this: Pick<ConsumedSuspensionRestoreHost, 'loadSuspendedRunStrict' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'logger'>, runId: string, chainOf?: string): Promise<ConsumedSuspension | undefined> {
     try {
         if (await this.loadSuspendedRunStrict(runId)) return undefined;
-        const terminal = this.store?.loadTerminal ? await this.store.loadTerminal(runId) : null;
+        const terminal = await loadTerminalRow(this.store, runId);
         return this.resolveConsumedSuspensionWitnesses(runId, terminal).consumed;
     } catch (err) {
         if (chainOf !== undefined) {
@@ -248,8 +280,7 @@ export async function inspectConsumedSuspension(this: Pick<ConsumedSuspensionRes
     const live = await this.loadSuspendedRunStrict(runId);
     if (live) return { repairable: false, runId, reason: 'RUN_SUSPENDED', nodeId: live.nodeId };
 
-    let terminal: RunRecord | null = null;
-    if (this.store?.loadTerminal) terminal = await this.store.loadTerminal(runId);
+    const terminal = await loadTerminalRow(this.store, runId);
 
     const { consumed, witness, dropped } = this.resolveConsumedSuspensionWitnesses(runId, terminal);
     if (consumed && witness) {
@@ -295,9 +326,66 @@ export function journalConsumedSuspension(
     return consumed;
 }
 
-/** The body of `ConsumedSuspensionModule#restoreOneConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/**
+ * What a restore answers when the history row no longer gave up the pause it had
+ * read ({@link TakesConsumedSuspension}, `'superseded'`): the run has moved on
+ * since, and where to is read again. The three codes are the ones this verb
+ * answers for a run found in that state from the start.
+ */
+async function refuseSuperseded(
+    this: Pick<ConsumedSuspensionRestoreHost, 'refuseRestore' | 'loadSuspendedRunStrict' | 'store'>,
+    runId: string,
+): Promise<SuspensionRestoreResult> {
+    let terminal: RunRecord | null | undefined;
+    try {
+        const live = await this.loadSuspendedRunStrict(runId);
+        if (live) {
+            return this.refuseRestore(
+                runId,
+                'RUN_SUSPENDED',
+                `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
+                    `suspended at node '${live.nodeId}' and already resumable, and this restore wrote nothing`,
+            );
+        }
+        terminal = await loadTerminalRow(this.store, runId);
+    } catch {
+        // What is known does not depend on this read: the pause was not there
+        // to take. Only the closer reason is lost.
+    }
+    if (terminal?.status === 'completed') {
+        return this.refuseRestore(
+            runId,
+            'RUN_COMPLETED',
+            `Run '${runId}' completed while this restore ran — there is no unresumable state to exit`,
+        );
+    }
+    if (terminal?.status === 'cancelled') {
+        return this.refuseRestore(
+            runId,
+            'RUN_CANCELLED',
+            `Run '${runId}' was cancelled while this restore ran — restoring it would undo a deliberate decision`,
+        );
+    }
+    return this.refuseRestore(
+        runId,
+        'NO_CONSUMED_SUSPENSION',
+        `The consumed suspension this restore read for run '${runId}' is no longer there to put back — another ` +
+            `restore took it, and the run has gone on since. This restore wrote nothing` +
+            (terminal && holdsConsumedSuspension(terminal)
+                ? `. The run has failed again: a restore issued now puts back the suspension of that failure`
+                : ''),
+    );
+}
+
+/**
+ * The body of `ConsumedSuspensionModule#restoreOneConsumedSuspension`; that method's docblock is its contract. The
+ * re-arm takes the pause off the run's history row where the store can say so (./suspension-park-if-absent.ts), which
+ * is what puts a consumed pause back at most once, across processes and however late the run's next history row lands. A
+ * resume in ANOTHER process is seen by its mark in the cluster KV (./advancing-run-registry.ts), where the host shares
+ * one.
+ */
 export async function restoreOneConsumedSuspension(
-    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'recordLog'>,
+    this: Pick<ConsumedSuspensionRestoreHost, 'restoring' | 'refuseRestore' | 'resuming' | 'advancingRuns' | 'loadSuspendedRunStrict' | 'logger' | 'store' | 'resolveConsumedSuspensionWitnesses' | 'consumedSuspensions' | 'getRun' | 'persistSuspendedRun' | 'parkSuspendedRunIfAbsent' | 'recordLog'>,
     runId: string,
     options?: { requestedBy?: string; reason?: string },
     chainRestoreOf?: string,
@@ -358,31 +446,74 @@ export async function restoreOneConsumedSuspension(
             );
         }
 
+        // The `resuming` guard above, for a resume in ANOTHER process: it
+        // keeps a mark for the run in the cluster KV while it runs. Over a
+        // store that takes the consumed pause off the history row, that row
+        // already tells a run that was restored and is being resumed again
+        // from a stranded one, and what this read adds is the reason. Over any
+        // other the two read alike: no pause, and the earlier strand's failed
+        // row still holding a consumed one.
+        //
+        // Between the two store reads, and the order carries it. After "no
+        // pause", because a resume writes its mark once it has taken the pause.
+        // Before the history row, because a mark already withdrawn means that
+        // resume is over, and the row read next is what says how it ended.
+        //
+        // ⚠️ Two things it cannot see. For the length of the resume's one KV
+        // write the pause is gone and the mark is not there yet. And where no
+        // KV is shared there is no mark, so this answers nothing. Both are the
+        // history row's to answer.
+        let resumedElsewhere: boolean;
+        try {
+            resumedElsewhere = (await this.advancingRuns.readShared(runId, true)) !== undefined;
+        } catch {
+            // `readShared` logged the failure with its cause.
+            return this.refuseRestore(
+                runId,
+                'STORE_UNAVAILABLE',
+                `The shared mark of runs being resumed is unreachable for run '${runId}' — whether another process ` +
+                    `is resuming it right now is unknown. Nothing was written; re-issue the restore once the cluster ` +
+                    `KV is available`,
+            );
+        }
+        if (resumedElsewhere) {
+            return this.refuseRestore(
+                runId,
+                'RESUME_IN_PROGRESS',
+                `Run '${runId}' is being resumed right now by another process — its outcome is not decided yet`,
+            );
+        }
+
         // [#13937] Two witnesses of one strand, and neither is trusted
         // alone — the read is {@link resolveConsumedSuspensionWitnesses},
         // shared with the read-only {@link inspectConsumedSuspension} so
         // what that verb calls repairable is what this one restores. The
         // durable row is loaded HERE because this verb's posture on an
         // unreadable history is its own: a refusal, never a guess.
-        let terminal: RunRecord | null = null;
-        if (this.store?.loadTerminal) {
-            try {
-                terminal = await this.store.loadTerminal(runId);
-            } catch (err) {
-                this.logger.warn(
-                    `[automation] restoreConsumedSuspension('${runId}') could not read the durable run-history ` +
-                        `row, so whether a consumed suspension is recoverable for this run is UNKNOWN — the ` +
-                        `restore was REFUSED rather than reported as "nothing to restore", which is the answer ` +
-                        `an operator would act on by giving up. Nothing was written. Fix the store failure in ` +
-                        `this record's meta, then re-issue the restore.`,
-                    describeThrownForLog(err),
-                );
-                return this.refuseRestore(
-                    runId,
-                    'STORE_UNAVAILABLE',
-                    `Durable run-history unreachable for run '${runId}' — whether a consumed suspension survives is unknown`,
-                );
-            }
+        //
+        // This process's own write of that row comes first when it is still on
+        // its way. The hot copy would do without it, and the row would then land
+        // after the restore, offering the pause a second time.
+        if (this.consumedSuspensions.get(runId)?.persisted === 'pending' && takesConsumedSuspension(this.store)) {
+            await terminalWritesSettled(this.store, runId);
+        }
+        let terminal: RunRecord | null | undefined;
+        try {
+            terminal = await loadTerminalRow(this.store, runId);
+        } catch (err) {
+            this.logger.warn(
+                `[automation] restoreConsumedSuspension('${runId}') could not read the durable run-history ` +
+                    `row, so whether a consumed suspension is recoverable for this run is UNKNOWN — the ` +
+                    `restore was REFUSED rather than reported as "nothing to restore", which is the answer ` +
+                    `an operator would act on by giving up. Nothing was written. Fix the store failure in ` +
+                    `this record's meta, then re-issue the restore.`,
+                describeThrownForLog(err),
+            );
+            return this.refuseRestore(
+                runId,
+                'STORE_UNAVAILABLE',
+                `Durable run-history unreachable for run '${runId}' — whether a consumed suspension survives is unknown`,
+            );
         }
 
         const { consumed, dropped, staleHot } = this.resolveConsumedSuspensionWitnesses(runId, terminal);
@@ -432,21 +563,98 @@ export async function restoreOneConsumedSuspension(
                     `Run '${runId}' was cancelled — restoring it would undo a deliberate decision`,
                 );
             }
-            // ⛔ Deliberately does not claim WHICH: "it never paused" and
-            // "its snapshot is gone" are indistinguishable from here, and
-            // guessing would hand an operator a false certainty. The status
-            // actually observed is named instead.
+            // ⛔ Deliberately does not claim WHICH: "it never paused", "it was
+            // restored and has gone on" and "its snapshot is gone" are
+            // indistinguishable from here, and guessing would hand an operator
+            // a false certainty. The status actually observed is named instead.
             return this.refuseRestore(
                 runId,
                 'NO_CONSUMED_SUSPENSION',
                 `Run '${runId}' is recorded '${logged.status}' and no consumed suspension is available for it ` +
-                    `— it never suspended, or its snapshot is no longer held`,
+                    `— it never suspended, it was already restored once from that failure, or its snapshot is no ` +
+                    `longer held`,
             );
         }
 
         // Claim, then re-arm. No await between the claim and the write.
+        const journalled = this.consumedSuspensions.get(runId);
         this.consumedSuspensions.delete(runId);
-        await this.persistSuspendedRun(consumed.run);
+        // The claims above are this engine's. A restore of the same run in
+        // ANOTHER process passed its own `restoring` and read the same "not
+        // parked", so the store decides at the write, and it decides on the
+        // history row as much as on the pause: the row holding this pause must
+        // still be the one read above, and gives it up to this restore. That
+        // holds for the hot copy too: it is a second copy of what the row
+        // offers every process. The loser parks nothing and says why. A park
+        // that lands seats the run in this engine as the plain write does
+        // (`parkSuspendedRunIfAbsent`).
+        let outcome: Awaited<ReturnType<typeof this.parkSuspendedRunIfAbsent>>;
+        if (terminal && holdsConsumedSuspension(terminal)) {
+            try {
+                outcome = await this.parkSuspendedRunIfAbsent(consumed.run, terminal);
+            } catch (err) {
+                // ⛔ Never re-armed through the plain write from here: the row
+                // still offers the pause, so a second copy of it, in the store or
+                // in this process alone, could be used beside it.
+                if (journalled !== undefined && !this.consumedSuspensions.has(runId)) {
+                    this.consumedSuspensions.set(runId, journalled);
+                }
+                this.logger.warn(
+                    `[automation] restoreConsumedSuspension('${runId}') could not take the consumed suspension off ` +
+                        `the run's history row, so the restore was REFUSED — a pause re-armed beside the row that ` +
+                        `still holds it could be put back a second time. Fix the store failure in this record's ` +
+                        `meta, then re-issue the restore: it finds the snapshot, or the pause if it landed after all.`,
+                    describeThrownForLog(err),
+                );
+                return this.refuseRestore(
+                    runId,
+                    'STORE_UNAVAILABLE',
+                    `The consumed suspension of run '${runId}' could not be moved from the run's history row to its ` +
+                        `suspension — re-issue the restore once the durable store is available`,
+                );
+            }
+            if (outcome === 'superseded') return await refuseSuperseded.call(this, runId);
+            // The hot copy goes with it: whoever parked the pause took it from
+            // the row, and this one is spent.
+            if (outcome === 'present') {
+                return this.refuseRestore(
+                    runId,
+                    'RUN_SUSPENDED',
+                    `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
+                        `already resumable, and this restore wrote nothing`,
+                );
+            }
+        }
+        // Nothing to take: the hot copy alone holds this pause, or the store
+        // does not take one (then exactly as before). The pause is parked only
+        // if no pause is stored for the run yet, and a store that cannot ask
+        // even that re-arms through the plain upsert.
+        try {
+            outcome ??= await this.parkSuspendedRunIfAbsent(consumed.run);
+        } catch (err) {
+            // The write below is the one a restore always made; it reports
+            // its own failure (a pause kept in memory only, at `error`).
+            // What this call loses is only the exclusion, so it says that.
+            this.logger.warn(
+                `[automation] restoreConsumedSuspension('${runId}') could not park the suspension only-if-absent, ` +
+                    `so it re-arms through the plain write instead — a restore of this run racing this one in ` +
+                    `another process is not excluded by this call. The store failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+        }
+        if (outcome === 'present') {
+            // Changes nothing: the journal entry taken above goes back.
+            if (journalled !== undefined && !this.consumedSuspensions.has(runId)) {
+                this.consumedSuspensions.set(runId, journalled);
+            }
+            return this.refuseRestore(
+                runId,
+                'RUN_SUSPENDED',
+                `Run '${runId}' was put back on its suspension by another restore while this one ran — it is ` +
+                    `already resumable, and this restore wrote nothing`,
+            );
+        }
+        if (outcome !== 'parked') await this.persistSuspendedRun(consumed.run);
 
         // The run IS paused again, so the run log has to say so — otherwise
         // the repair is invisible on every surface that reads it and the
@@ -456,10 +664,13 @@ export async function restoreOneConsumedSuspension(
         // snapshot, #7639), for the same reason, and `getRun`'s
         // last-entry-wins order is what makes it the answer.
         //
-        // ⚠️ Deliberately NOT terminal, so it neither writes a history row
-        // nor clears the snapshot the row carries: until this run reaches a
-        // real terminal state, "it failed mid-resume and was put back" is
-        // the truth, and both halves of it should survive a restart.
+        // ⚠️ Deliberately NOT terminal, so it writes no history row: until
+        // this run reaches a real terminal state, "it failed mid-resume and was
+        // put back" is the truth. Both halves of it survive a restart, each in
+        // one place: the history row keeps its `failed` status and its error,
+        // and the pause is the stored suspension. ⛔ Not the pause on both: the
+        // row gave its snapshot up to this restore above, and a row that kept
+        // it would offer the pause again once the run has left it.
         //
         // ⚠️ Measured limitation, stated rather than papered over: after a
         // restart the DURABLE surfaces still read this run `failed`, because
@@ -470,7 +681,8 @@ export async function restoreOneConsumedSuspension(
         // (`status: 'stranded'`, the resume's catch arm), not on the run
         // row: `ExecutionStatus` carries no such member, so a durable
         // status that survives the restart is a spec-vocabulary decision
-        // nobody has taken — the row's discriminator stays the snapshot.
+        // nobody has taken — the row's discriminator stays the snapshot, and a
+        // `failed` row without one reads "nothing to restore now".
         //
         // [#32284] `waitMs` from the SNAPSHOT's clock: the restore re-arms the
         // pause the failed resume consumed, so the run reads as never having

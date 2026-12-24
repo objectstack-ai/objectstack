@@ -353,7 +353,7 @@ describe('[ADR-0131 D6] no organization-scoped metadata write is accepted', () =
         expect(orgRows(rows)).toEqual([]);
     });
 
-    for (const posture of ['single', 'group', 'isolated'] as const) {
+    for (const posture of ['single', 'isolated'] as const) {
         it(`the first sentence names the posture in force: '${posture}'`, async () => {
             process.env.OS_TENANCY_POSTURE = posture;
             const { protocol } = makeProtocol([], 'env_prod');

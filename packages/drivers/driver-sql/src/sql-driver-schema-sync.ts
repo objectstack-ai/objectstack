@@ -173,9 +173,10 @@ import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { dropMysqlColumn, type ColumnDropOp } from './mysql-column-drop.js';
+import { widenIntegerColumn } from './integer-column-widening.js';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
 import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, isUniqueScopeDeclared, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { notRestoredMessage, readSqliteTableIndexes, restoreUndeclaredIndexes, type IndexNotRestored } from './sqlite-rebuild-indexes.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -556,6 +557,9 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
   if (op.type === 'widen_date_to_datetime' && (this.isPostgres || this.isMysql)) {
     return widenDateColumnToDatetime.call(this, table, column);
   }
+  if (op.type === 'widen_integer_to_numeric' && (this.isPostgres || this.isMysql)) {
+    return widenIntegerColumn(this.knex, this.isPostgres ? 'postgres' : 'mysql', table, column, PUBLISHED_COLUMN_LOCK_WAIT_MS);
+  }
   if (this.isPostgres) {
     switch (op.type) {
       case 'relax_not_null':
@@ -855,9 +859,9 @@ async function widenPostgresDateColumn(knex: Knex, table: string, column: string
 }
 
 /**
- * [#32590] How long the publish's Postgres column widening waits for its table
+ * [#32590] How long a publish's column widening waits for its table
  * lock before it gives up and reports the change not applied. Short on
- * purpose: while the ACCESS EXCLUSIVE request waits, every later statement on
+ * purpose: while the widening's request waits, every later statement on
  * the table waits behind it.
  */
 export const PUBLISHED_COLUMN_LOCK_WAIT_MS = 5_000;
@@ -2700,6 +2704,31 @@ export function rotationColumnList(obj: { fields?: Record<string, any> }): strin
   return [...builtin, ...declared].map((c) => `"${c}"`).join(', ');
 }
 
+/**
+ * Forget everything an external registration recorded about where `object` is
+ * stored: its remote table, schema and column map, and what was read from that
+ * table's catalog (its paging key and `uniqueidentifier` columns on SQL Server,
+ * its RAW(16) uuid columns on Oracle). Asked by both registrations, so neither
+ * keeps a part of the binding before it: {@link registerExternalObject} (which
+ * passes the table it binds to next) and `registerManagedObjectMetadata`.
+ */
+export function releaseExternalBinding(this: Pick<SchemaSyncHost, 'columnFieldByObject' | 'fieldColumnByObject' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject'>, object: string, nextTable?: string): void {
+  const table = this.physicalTableByObject[object];
+  if (table !== undefined && table !== nextTable && this.objectByPhysicalTable[table] === object) {
+    // Another object bound to that table takes it over, as if it had been the last one registered.
+    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== object && this.physicalTableByObject[o] === table);
+    if (heir === undefined) delete this.objectByPhysicalTable[table];
+    else this.objectByPhysicalTable[table] = heir;
+  }
+  delete this.physicalTableByObject[object];
+  delete this.physicalSchemaByObject[object];
+  delete this.fieldColumnByObject[object];
+  delete this.columnFieldByObject[object];
+  this.oracleRawUuidFieldsByObject.delete(object);
+  this.mssqlPagingKeyByObject.delete(object);
+  this.mssqlGuidColumnsByObject.delete(object);
+}
+
 /** The body of `SqlDriver#registerExternalObject`; the method's docblock there is its contract. */
 export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'isSqlite' | 'jsonFields' | 'logger' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'valueShapeFields'>, schema: {
   name: string;
@@ -2710,26 +2739,10 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const key = schema.name;
   const remoteName = schema.external?.remoteName || schema.name;
   const remoteSchema = schema.external?.remoteSchema;
-  // [#43047] A re-registration replaces the binding whole. What the new one does
-  // not declare is cleared here: a kept schema or column map went on reading the
-  // old table, or the old columns, until the process restarted.
-  const previousTable = this.physicalTableByObject[key];
-  if (previousTable !== undefined && previousTable !== remoteName && this.objectByPhysicalTable[previousTable] === key) {
-    // Another object bound to that table takes it over, as if it had been the last one registered.
-    const heir = Object.keys(this.physicalTableByObject).find((o) => o !== key && this.physicalTableByObject[o] === previousTable);
-    if (heir === undefined) delete this.objectByPhysicalTable[previousTable];
-    else this.objectByPhysicalTable[previousTable] = heir;
-  }
-  delete this.physicalSchemaByObject[key];
-  delete this.fieldColumnByObject[key];
-  delete this.columnFieldByObject[key];
+  // [#43047] A re-registration replaces the binding whole: what the new one does
+  // not declare must not stay behind.
+  releaseExternalBinding.call(this, key, remoteName);
   this.physicalTableByObject[key] = remoteName;
-  // [#31390] What was read from the old table's catalog is read again on the
-  // object's next door: its RAW(16) uuid columns on Oracle, its paging key and
-  // its uniqueidentifier columns on SQL Server.
-  this.oracleRawUuidFieldsByObject.delete(key);
-  this.mssqlPagingKeyByObject.delete(key);
-  this.mssqlGuidColumnsByObject.delete(key);
   this.objectByPhysicalTable[remoteName] = key;
   if (remoteSchema) {
     if (this.isSqlite) {
@@ -2767,7 +2780,7 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
   const dateCols: string[] = [];
   const datetimeCols: string[] = [];
   const timeCols: string[] = [];
-  const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }> = [];
+  const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }> = [];
 
   const tenantField = this.computeAndRecordTenantField(key, schema);
   if (schema.fields) {
@@ -2796,7 +2809,8 @@ export function registerExternalObject(this: Pick<SchemaSyncHost, 'autoNumberFie
       if (type === 'time') timeCols.push(name);
       if (type === 'auto_number' || type === 'autonumber') {
         const fmt = resolveAutonumberFormat(field);
-        autoNumberCols.push({ name, format: fmt, tokens: parseAutonumberFormat(fmt), tenantField });
+        // [#44558] The remote table's keys are not ours to read here; the field's declaration speaks for them.
+        autoNumberCols.push({ name, format: fmt, tokens: parseAutonumberFormat(fmt), tenantField, unique: isUniqueScopeDeclared(field.unique) });
       }
     }
   }

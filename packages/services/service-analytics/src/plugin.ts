@@ -3,14 +3,27 @@
 import type { JsonColumnFieldClass, Plugin, PluginContext } from '@objectstack/core';
 import { isFederatedObject, registryObjectPackageDisabled } from '@objectstack/core';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
-import { AggregationFunction, isVirtualSearchField, referenceCarrierOf } from '@objectstack/spec/data';
+import { AggregationFunction, isVirtualSearchField, referenceCarrierOf, resolveFieldScale } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
-import { translateObject, type ObjectLike, type ObjectFieldLike, type TranslationBundle } from '@objectstack/spec/system';
+import {
+  itemOwnerPackageId,
+  itemTranslateOptions,
+  translateObject,
+  type ObjectFieldLike,
+  type ObjectLike,
+  type TranslationBundle,
+} from '@objectstack/spec/system';
 import { AnalyticsService } from './analytics-service.js';
 import type { AnalyticsServiceConfig } from './analytics-service.js';
 import type { AnalyticsDriverCapabilities } from './strategies/types.js';
-import { pickDisplayField, type DimensionLabelDeps } from './dimension-labels.js';
+import {
+  ORGANIZATION_UNIT_GROUPS,
+  ORGANIZATION_UNIT_OBJECT,
+  organizationUnitLabelsOf,
+  pickDisplayField,
+  type DimensionLabelDeps,
+} from './dimension-labels.js';
 import {
   assertReadScopeAdmittedByEngine,
   assertReadScopeCannotVacate,
@@ -1215,6 +1228,64 @@ export class AnalyticsServicePlugin implements Plugin {
       }
       return Object.keys(bundle).length ? bundle : undefined;
     };
+    // The read scope of a label lookup, judged before it is `$and`-ed into the
+    // read. Every label hook that reads records runs it: a related record's
+    // name (`fetchRecordLabels`) and an organization's units.
+    const assertLabelScopeRunnable = (
+      scope: Record<string, unknown> | undefined,
+      targetObject: string,
+      context: ExecutionContext | undefined,
+    ): void => {
+      // [#14329] The FOURTH read-scope door, and the same guard the other
+      // three answer with. #13640 guarded the ObjectQL engine merge and
+      // #13926 the echo merge and `NativeSQLStrategy.applyReadScope`; this
+      // hook is a fourth consumer of the same `readScopeProvider` output
+      // that meets NEITHER `compileScopedFilterToSql` nor the guard — the
+      // `$and` below hands the scope straight to `executeAggregate`, so a
+      // vacating spelling (`$not` over `$in: []` and its measured siblings,
+      // reachable from any out-of-repo `getReadScope` producer the
+      // `StrategyContext` spec contract admits) used to let this per-record
+      // read run effectively unscoped for the ids in hand — leaking exactly
+      // the display names the referenced object's RLS exists to hide.
+      //
+      // Placement mirrors `ObjectQLStrategy.resolveFkAttr`, this hook's
+      // structural twin (same id-`$in` `$and` scope, same `executeAggregate`,
+      // guarded since #13640): AFTER the early returns, because a call that
+      // reads nothing cannot widen anything and refusing it would be pure
+      // over-denial; and BEFORE the chunk loop, so one scope gets one verdict
+      // rather than one per 500 ids. The condition is spelled to match the
+      // composition on the next line exactly, so the set of scopes guarded
+      // and the set of scopes `$and`-ed are provably the same set.
+      //
+      // ⛔ Zero compiler change: the #13571 lowering residue is ruled and
+      // untouched. This guard is the walk, not the lowering.
+      if (scope) assertReadScopeCannotVacate(scope, targetObject);
+      // [#19995] …and the rest of `resolveFkAttr`'s door, which #14329's
+      // placement argument extends to: the comparand faces, the placeholder
+      // resolver, and (ruling C) the engine's own admission, all on the scope
+      // alone, before the `$and` below. Without them the scope reached the
+      // engine unjudged here, and a scope the engine refuses came back as its
+      // 400 with the policy's field and comparand in the message. Measured on
+      // the dataset door, whose sort-key label pass (an `order` on a lookup
+      // dimension) propagates that refusal to the caller. The display pass
+      // catches it and renders raw ids, so there the refusal only reaches the
+      // log. Same envelope as the other engine-bound merges, withheld on the
+      // wire; the display pass's catch is untouched.
+      // [ADR-0139 D6] The engine's `ReadableIds` leaf admitted, as at the
+      // two merges this door mirrors: the `$and` below hands the scope to
+      // `executeAggregate` — the engine — whose boundary composes it.
+      // [ADR-0155 D4] …and the fixed-read leaf brands, as at those merges.
+      if (scope) {
+        assertReadScopeComparandsRunnable(scope, targetObject, {
+          admitReadableIds: true,
+          admitFixedReadLeaves: READ_SCOPE_FIXED_READ_LEAF_BRANDS,
+          fixedReadLeafRefusal: fixedReadLeafRefusalSinkOf(ctx.logger),
+          object: targetObject,
+        });
+      }
+      if (scope) assertReadScopePlaceholdersResolvable(scope, targetObject, context);
+      if (scope) assertReadScopeAdmittedByEngine(scope, targetObject, context, { judgeFilter });
+    };
     const labelResolver: DimensionLabelDeps = {
       getObjectFields: (objectName) => dataEngine()?.getObject?.(objectName)?.fields,
       fetchRecordLabels: async (targetObject, ids, scope, context) => {
@@ -1230,55 +1301,7 @@ export class AnalyticsServicePlugin implements Plugin {
           : Object.fromEntries(Object.entries(target.fields).filter(([, field]) => !isVirtualSearchField(field)));
         const displayField = pickDisplayField(fields, target?.nameField);
         if (!displayField || !executeAggregate || ids.length === 0) return map;
-        // [#14329] The FOURTH read-scope door, and the same guard the other
-        // three answer with. #13640 guarded the ObjectQL engine merge and
-        // #13926 the echo merge and `NativeSQLStrategy.applyReadScope`; this
-        // hook is a fourth consumer of the same `readScopeProvider` output
-        // that meets NEITHER `compileScopedFilterToSql` nor the guard — the
-        // `$and` below hands the scope straight to `executeAggregate`, so a
-        // vacating spelling (`$not` over `$in: []` and its measured siblings,
-        // reachable from any out-of-repo `getReadScope` producer the
-        // `StrategyContext` spec contract admits) used to let this per-record
-        // read run effectively unscoped for the ids in hand — leaking exactly
-        // the display names the referenced object's RLS exists to hide.
-        //
-        // Placement mirrors `ObjectQLStrategy.resolveFkAttr`, this hook's
-        // structural twin (same id-`$in` `$and` scope, same `executeAggregate`,
-        // guarded since #13640): AFTER the early returns, because a call that
-        // reads nothing cannot widen anything and refusing it would be pure
-        // over-denial; and BEFORE the chunk loop, so one scope gets one verdict
-        // rather than one per 500 ids. The condition is spelled to match the
-        // composition on the next line exactly, so the set of scopes guarded
-        // and the set of scopes `$and`-ed are provably the same set.
-        //
-        // ⛔ Zero compiler change: the #13571 lowering residue is ruled and
-        // untouched. This guard is the walk, not the lowering.
-        if (scope) assertReadScopeCannotVacate(scope, targetObject);
-        // [#19995] …and the rest of `resolveFkAttr`'s door, which #14329's
-        // placement argument extends to: the comparand faces, the placeholder
-        // resolver, and (ruling C) the engine's own admission, all on the scope
-        // alone, before the `$and` below. Without them the scope reached the
-        // engine unjudged here, and a scope the engine refuses came back as its
-        // 400 with the policy's field and comparand in the message. Measured on
-        // the dataset door, whose sort-key label pass (an `order` on a lookup
-        // dimension) propagates that refusal to the caller. The display pass
-        // catches it and renders raw ids, so there the refusal only reaches the
-        // log. Same envelope as the other engine-bound merges, withheld on the
-        // wire; the display pass's catch is untouched.
-        // [ADR-0139 D6] The engine's `ReadableIds` leaf admitted, as at the
-        // two merges this door mirrors: the `$and` below hands the scope to
-        // `executeAggregate` — the engine — whose boundary composes it.
-        // [ADR-0155 D4] …and the fixed-read leaf brands, as at those merges.
-        if (scope) {
-          assertReadScopeComparandsRunnable(scope, targetObject, {
-            admitReadableIds: true,
-            admitFixedReadLeaves: READ_SCOPE_FIXED_READ_LEAF_BRANDS,
-            fixedReadLeafRefusal: fixedReadLeafRefusalSinkOf(ctx.logger),
-            object: targetObject,
-          });
-        }
-        if (scope) assertReadScopePlaceholdersResolvable(scope, targetObject, context);
-        if (scope) assertReadScopeAdmittedByEngine(scope, targetObject, context, { judgeFilter });
+        assertLabelScopeRunnable(scope, targetObject, context);
         // #3680 — the sort-key pass hands over the PRE-window id set (every
         // grouped value, not just the displayed page), so a high-cardinality
         // lookup dimension can push thousands of ids through here. Chunk the
@@ -1334,13 +1357,6 @@ export class AnalyticsServicePlugin implements Plugin {
         if (!i18n) return undefined;
         const bundle = buildTranslationBundle(i18n);
         if (!bundle) return undefined;
-        const fallback = typeof i18n.getFallbackLocale === 'function' ? i18n.getFallbackLocale() : undefined;
-        // [#33634] The authored language: the declared `sourceLocale`, else the
-        // users' `defaultLocale` — the metadata route's rule.
-        const source = typeof i18n.getSourceLocale === 'function' ? i18n.getSourceLocale() : undefined;
-        const defaultLocale = typeof source === 'string' && source.length > 0
-            ? source
-            : typeof i18n.getDefaultLocale === 'function' ? i18n.getDefaultLocale() : undefined;
         // `value` here is `unknown` (an option's stored value, of whatever
         // shape the field declares); `ObjectFieldLike.options[].value` narrows
         // to `string | number | boolean` (`SelectOptionSchema.value`'s real
@@ -1359,7 +1375,8 @@ export class AnalyticsServicePlugin implements Plugin {
         // (`getObjectFields` above reads `getObject(objectName).fields`). A
         // field with inline `options` carries no `picklist`, so its
         // synthetic field is exactly what it was before.
-        const picklist = dataEngine()?.getObject?.(objectName)?.fields?.[fieldName]?.picklist;
+        const served = dataEngine()?.getObject?.(objectName);
+        const picklist = served?.fields?.[fieldName]?.picklist;
         const fields: Record<string, ObjectFieldLike> = {
           [fieldName]: {
             name: fieldName,
@@ -1368,17 +1385,50 @@ export class AnalyticsServicePlugin implements Plugin {
           },
         };
         const doc: ObjectLike = { name: objectName, fields };
-        const translated = translateObject(doc, bundle, {
-          locale,
-          fallbackChain: typeof fallback === 'string' && fallback.length > 0 ? [fallback] : undefined,
-          defaultLocale: typeof defaultLocale === 'string' && defaultLocale.length > 0 ? defaultLocale : undefined,
-        });
+        const translated = translateObject(doc, bundle, itemTranslateOptions(i18n, locale, itemOwnerPackageId(served)));
         const translatedField = Array.isArray(translated.fields)
           ? translated.fields.find((f) => f && f.name === fieldName)
           : translated.fields?.[fieldName];
         return Array.isArray(translatedField?.options)
           ? (translatedField.options as typeof options)
           : undefined;
+      },
+      // ADR-0158 L2 — the platform's per-locale unit names are served by the
+      // i18n service as `messages.standardUnit<CODE>`
+      // (`@objectstack/platform-objects`, `standard-unit-names.ts`). `t()`
+      // echoes the key back on a miss.
+      translateStandardUnit: (code, locale) => {
+        const i18n = i18nService();
+        if (!locale || typeof i18n?.t !== 'function') return undefined;
+        const key = `messages.standardUnit${code}`;
+        try {
+          const name = i18n.t(key, locale);
+          return typeof name === 'string' && name !== '' && name !== key ? name : undefined;
+        } catch { return undefined; }
+      },
+      fetchOrganizationUnitLabels: async (scope, context) => {
+        // An install without the object registered has no organization units.
+        if (!executeAggregate || !dataEngine()?.getObject?.(ORGANIZATION_UNIT_OBJECT)) return new Map();
+        try {
+          assertLabelScopeRunnable(scope, ORGANIZATION_UNIT_OBJECT, context);
+          return organizationUnitLabelsOf(await executeAggregate(ORGANIZATION_UNIT_OBJECT, {
+            groupBy: ORGANIZATION_UNIT_GROUPS,
+            aggregations: [{ field: 'id', method: 'count', alias: '_c' }],
+            ...(scope ? { filter: scope } : {}),
+            context,
+          }));
+        } catch (error) {
+          // A caller who may not read the units (an external member) is the
+          // ordinary case: the bare codes render. Any other failure renders
+          // them too, and is reported.
+          if ((error as { status?: unknown } | null)?.status !== 403) {
+            ctx.logger.warn(
+              `[Analytics] The organization's units of measure could not be read (${error instanceof Error ? error.message : String(error)}), `
+              + 'so their codes are shown without a label.',
+            );
+          }
+          return new Map();
+        }
       },
     };
 
@@ -1723,6 +1773,7 @@ export class AnalyticsServicePlugin implements Plugin {
               type?: string;
               multiple?: boolean;
               max?: number;
+              scale?: number;
               currencyConfig?: {
                 currencyMode?: string;
                 defaultCurrency?: string;
@@ -1767,6 +1818,7 @@ export class AnalyticsServicePlugin implements Plugin {
           type: f.type,
           multiple: f.multiple === true,
           max: f.max,
+          scale: resolveFieldScale(f),
           defaultCurrency: fixedCurrency,
           currencyField: recordCurrencyField,
           homeAmountField,

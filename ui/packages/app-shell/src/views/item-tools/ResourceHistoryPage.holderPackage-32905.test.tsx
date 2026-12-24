@@ -80,7 +80,7 @@ describe('History item tool — the item page\'s `?package=` names the holder (o
     await waitFor(() => expect(client.rollback).toHaveBeenCalledWith('flow', 'solo_flow', 1));
   });
 
-  it.each(['dashboard', 'report', 'app', 'page', 'hook', 'book', 'analytics_cube'])('%s: `?package=` reaches history() and rollback() (objectstack#42948)', async (type) => {
+  it.each(['dashboard', 'report', 'app', 'page', 'hook', 'book', 'analytics_cube', 'doc', 'view', 'form', 'datasource', 'seed', 'translation', 'position', 'external_catalog'])('%s: `?package=` reaches history() and rollback() (objectstack#42948, objectstack#43568, objectstack#43742)', async (type) => {
     renderAt(`/metadata/${type}/shared_item/history?package=com.acme.alpha`);
     await waitFor(() =>
       expect(client.history).toHaveBeenCalledWith(type, 'shared_item', { limit: 100, packageId: 'com.acme.alpha' }),

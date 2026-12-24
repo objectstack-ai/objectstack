@@ -72,6 +72,11 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'lookup.autofillNowSameCurrency': '{{field}} was not filled when it was picked. The record is now in {{to}}: pick again to fill {{amount}}.',
   'lookup.autofillNowSameCurrencyHeld': '{{field}} was not filled when it was picked and still holds its earlier value. The record is now in {{to}}: clear {{field}}, then pick again to fill {{amount}}.',
   'lookup.autofillCopiedUnder': '{{field}} was copied as {{amount}}, but the record is now in {{to}}. Enter {{field}} in {{to}} if it should change.',
+  // objectstack#42936 — a held value whose record could not be read: the list
+  // cell's words for a record this user may not read, and the grid's for a read
+  // that failed. Shared keys, same values as the `en` pack.
+  'detail.restrictedLookupReference': 'Restricted record',
+  'grid.recordUnavailable': '{{object}} · record unavailable',
   'lookup.pageOf': 'Page {{current}} of {{total}}',
   'lookup.filters': 'Filters',
   'lookup.clear': 'Clear',
@@ -147,9 +152,9 @@ const FIELD_DEFAULTS: Record<string, string> = {
   // so, and the note under a picker whose target names a set by its name
   // only. Same values as the `en` pack.
   'fields.registryRef.holderPackage': '{{item}} · package {{package}}',
-  'fields.registryRef.holderEnvironment': '{{item}} · defined in this environment',
+  'fields.registryRef.holderEnvironment': '{{item}} · defined in this system',
   'fields.registryRef.holderUnresolved': '{{name}} (several packages provide it; none named)',
-  'fields.registryRef.holderNeedsPackage': 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this environment can be picked here.',
+  'fields.registryRef.holderNeedsPackage': 'This form names a permission set by its name only. Where several packages provide a set of one name, only the one defined in this system can be picked here.',
   // #30208 row 6 — the fillable arm (`notification-topic` /
   // `notification-channel`): the `*` entry's two faces, a channel the
   // deployment cannot send on, a value the list does not hold, and the row

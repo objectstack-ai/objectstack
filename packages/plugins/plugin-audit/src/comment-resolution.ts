@@ -56,6 +56,7 @@
  */
 
 import type { StandardErrorCode } from '@objectstack/spec/api';
+import { storedHookRow } from '@objectstack/objectql/core';
 import { parseCommentMentions } from './audit-writers.js';
 
 /** The column a caller writes to resolve or reopen a thread. */
@@ -255,7 +256,7 @@ export function installCommentReplyReopens(
     'afterInsert',
     async (ctx: any) => {
       if (ctx?.session?.preserveAudit === true) return;
-      const row: unknown = ctx?.result;
+      const row: unknown = storedHookRow(ctx).result;
       if (!row || typeof row !== 'object' || !isReplyRow(row as Record<string, unknown>)) return;
       let rootId: unknown;
       try {

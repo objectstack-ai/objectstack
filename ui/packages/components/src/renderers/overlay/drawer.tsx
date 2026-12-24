@@ -11,12 +11,13 @@ import type { DrawerSchema } from '@object-ui/types';
 import { 
   Drawer, 
   DrawerTrigger, 
-  DrawerContent, 
   DrawerHeader, 
   DrawerTitle, 
   DrawerDescription
 } from '../../ui';
+import { FocusedDrawerContent } from '../../custom/focused-drawer-content';
 import { renderChildren, renderTriggerSlot } from '../../lib/utils';
+import { RecordHeaderBarContext } from '../layout/record-header-bar-context';
 
 ComponentRegistry.register('drawer', 
   ({ schema, className, ...props }: { schema: DrawerSchema; className?: string; [key: string]: unknown }) => (
@@ -32,13 +33,16 @@ ComponentRegistry.register('drawer',
     // read's.
     <Drawer defaultOpen={schema.defaultOpen} {...props}>
       {renderTriggerSlot(DrawerTrigger, schema.trigger)}
-      <DrawerContent className={className}>
+      <FocusedDrawerContent className={className}>
         <DrawerHeader>
           {schema.title && <DrawerTitle>{schema.title}</DrawerTitle>}
           {schema.description && <DrawerDescription>{schema.description}</DrawerDescription>}
         </DrawerHeader>
-        {renderChildren(schema.content)}
-      </DrawerContent>
+        {/* Over the record, not in its bar: a page header here draws its own row (objectstack#43736). */}
+        <RecordHeaderBarContext.Provider value={null}>
+          {renderChildren(schema.content)}
+        </RecordHeaderBarContext.Provider>
+      </FocusedDrawerContent>
     </Drawer>
   ),
   {

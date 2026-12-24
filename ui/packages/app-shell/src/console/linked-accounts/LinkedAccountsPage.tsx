@@ -49,6 +49,8 @@ import {
 } from '@object-ui/components';
 import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { ColumnPage as ConsoleColumnPage } from '../../layout/ColumnPage.js';
 import {
   linkArrival,
@@ -82,7 +84,20 @@ function ProviderTile({ name }: { name: string }) {
   );
 }
 
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function LinkedAccountsPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className="mx-auto max-w-3xl">
+      <LinkedAccountsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function LinkedAccountsPageBody() {
   const { t } = useObjectTranslation();
   const displayLocale = useDisplayLocale();
   const { user, getAuthConfig, listLinkedAccounts, unlinkAccount, linkSocialAccount, signOut } = useAuth();
@@ -119,7 +134,7 @@ export function LinkedAccountsPage() {
   );
 
   // ADR-0167 D1 / D3 (objectstack#41436) — a settings page is a column page:
-  // the frame draws the 44px bar and the page's `h1` in the centred column.
+  // the frame draws the 48px bar and the page's `h1` in the centred column.
   const frame = {
     title: t('linkedAccounts.title'),
     subtitle: t('linkedAccounts.subtitle'),
@@ -250,7 +265,7 @@ export function LinkedAccountsPage() {
                     disabled={busy}
                     onClick={() => void startLink(arrival.provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.confirmLink', { provider: arrival.provider.name })}
                   </Button>
                   <Button
@@ -375,7 +390,7 @@ export function LinkedAccountsPage() {
                     aria-label={t('linkedAccounts.confirmLink', { provider: provider.name })}
                     onClick={() => void startLink(provider)}
                   >
-                    <Link2 className="mr-1 h-4 w-4" aria-hidden="true" />
+                    <Link2 className="me-1 h-4 w-4" aria-hidden="true" />
                     {t('linkedAccounts.link')}
                   </Button>
                 </li>

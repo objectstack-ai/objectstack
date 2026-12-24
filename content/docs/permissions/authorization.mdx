@@ -592,7 +592,9 @@ Five mechanisms — four CI-time, one runtime — make the security posture a
   save with `422 INVALID_METADATA` and the rule id in `issues`): unset OWD
   on custom objects (`security-owd-unset` — an object publish with no
   authored `sharingModel` is refused; absence is not a decision, at the CLI
-  and at the runtime door alike), retired OWD aliases, `'*'`
+  and at the runtime door alike), a `private` object whose records have no owner
+  the platform can read (`security-private-no-readable-owner` — `ownership:
+  'org'`, `'none'` or `'business_unit'`, or no `owner_id` at all), retired OWD aliases, `'*'`
   wildcards carrying View/Modify All outside the platform admin set,
   high-privilege `isDefault` (everyone-suggested) sets, the reserved word
   "role" in security identifiers, a `controlled_by_parent` object without

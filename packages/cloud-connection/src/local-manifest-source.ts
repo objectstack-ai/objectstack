@@ -139,6 +139,15 @@ export interface InstalledManifestEntry {
      * absent when there is none. `package` as above.
      */
     accessUpgradeUnchangedAdjustments?: Array<{ type: string; name: string; cell: string; basedOn: string; package?: string }>;
+    /**
+     * [#43415] The addresses this package opens to callers who are not signed
+     * in, endpoints and public forms, as they were served at the install,
+     * brought up to date at each boot
+     * (`marketplace-install-local-open-addresses.ts`). The
+     * next install marks what it adds against this list. Absent when the
+     * package opens none; `null` when the install could not read them.
+     */
+    openAddresses?: Array<{ kind: 'endpoint' | 'form'; method: string; path: string; name: string; packageId: string }> | null;
 }
 
 /**

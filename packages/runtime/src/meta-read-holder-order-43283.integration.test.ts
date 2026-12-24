@@ -23,6 +23,28 @@
  *
  * ## TO: one answer per cell, in both orders (the tables below)
  *
+ * ## The rest of the card's reads (FROM: `main` 8890abbb0 over this composition)
+ *
+ *  - The layered read at hr's address (naming hr, or naming no package with crm
+ *    disabled): hr's stored row stood in the CODE layer too, on a `dashboard`
+ *    or `report` with crm registered last only, on a `page` in both orders.
+ *  - A `page` or an `app` that crm ships, with only the environment's
+ *    package-less row stored: crm's item with crm registered first, that row
+ *    with crm registered last, on the read, the execution read and the
+ *    preview naming no package; and that row's version beside crm's item in
+ *    both orders. An install of crm on the running server takes a page's or an
+ *    app's row out of the registry; an agent's, a tool's, a webhook's or a
+ *    picklist's stayed, and was served in place of the item crm installed.
+ *
+ * ## The save of what the read serves (FROM: `main` 854e8cb6 over this composition)
+ *
+ * With hr switched off and the environment's customization of crm's item
+ * stored: the read naming no package served it beside the version of hr's row
+ * with crm registered first, and beside `null` with crm registered last. A
+ * save sending that version back was refused `409 METADATA_CONFLICT` in the
+ * first order, and in the second it created a second row, bound to crm. The
+ * draft read answered a version for a draft the draft save is refused at.
+ *
  * ## CONTROLs, the same before and after
  *
  *  - a name two packages SHIP, and a name two packages hold only as stored
@@ -39,8 +61,10 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { RestServer } from '@objectstack/rest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -66,6 +90,8 @@ const bodyOf = (type: string, label: string): Row =>
   ({ ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(TYPE_BODY[type] ?? {}), name: X, label });
 const short = (packageId: string | null) => (packageId === null ? 'environment' : packageId.split('.').pop()!);
 const labelOf = ([packageId, state]: Stored) => `${short(packageId)} ${state}`;
+/** A stored row's checksum: what its version token is keyed on. */
+const checksumOf = (stored: Stored) => `sha256:${createHash('sha256').update(labelOf(stored)).digest('hex')}`;
 
 let cleanup: Array<() => void | Promise<void>> = [];
 let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -83,9 +109,11 @@ interface Cell {
   readonly ships: ReadonlyArray<readonly [string, Order]>;
   readonly rows: readonly Stored[];
   readonly disabled?: readonly string[];
+  /** The packages are switched off before the stored rows are hydrated, as at a restart. */
+  readonly restarted?: boolean;
 }
 
-async function compose({ type, environmentId, ships, rows, disabled = [] }: Cell) {
+async function compose({ type, environmentId, ships, rows, disabled = [], restarted = false }: Cell) {
   const dir = mkdtempSync(join(tmpdir(), 'os-43283-db-'));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
@@ -109,12 +137,13 @@ async function compose({ type, environmentId, ships, rows, disabled = [] }: Cell
   ship('shipped first');
   for (const stored of rows) {
     await (engine as any).insert('sys_metadata', {
-      type, name: X, package_id: stored[0], state: stored[1], metadata: JSON.stringify(bodyOf(type, labelOf(stored))), version: 1,
+      type, name: X, package_id: stored[0], state: stored[1], metadata: JSON.stringify(bodyOf(type, labelOf(stored))), version: 1, checksum: checksumOf(stored),
     }, { context: { isSystem: true } });
   }
+  if (restarted) for (const id of disabled) engine.registry.disablePackage(id);
   await protocol.loadMetaFromDb();
   ship('shipped last');
-  for (const id of disabled) engine.registry.disablePackage(id);
+  if (!restarted) for (const id of disabled) engine.registry.disablePackage(id);
 
   /** The served label, `none`, or the refusal: its code, its status and the packages it names. */
   const answer = async (run: Promise<any>): Promise<string> => {
@@ -272,6 +301,318 @@ describe('CONTROL — a name only a disabled package holds hides the environment
           const rows: Stored[] = [[null, 'active'], [null, 'draft'], [HR, 'active'], [HR, 'draft']];
           const p = await compose({ type, environmentId, ships: [], rows: hrFirst ? [...rows].reverse() : rows, disabled: [HR] });
           for (const at of [undefined, HR]) expect([await p.read(at), await p.draft(at), await p.preview(at)], at ?? 'no package').toEqual(['none', NO_DRAFT, 'none']);
+        }, 60_000);
+      }
+    }
+  }
+});
+
+/** hr's own stored item is the overlay layer at hr's address, never the code layer: `code` is what an artifact ships (the read contract). */
+describe('the layered read at hr\'s address reports hr\'s stored item as its overlay alone, in both registration orders', () => {
+  const HELD: ReadonlyArray<readonly [name: string, rows: readonly Stored[]]> = [
+    ['hr\'s row', [[HR, 'active']]],
+    ['the environment\'s row and hr\'s', ACTIVE],
+  ];
+  for (const type of ['dashboard', 'report', 'page']) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const [name, rows] of HELD) {
+        for (const disabled of [[], [CRM]]) {
+          for (const order of ORDERS) {
+            it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join('') || 'none'} · ${order}`, async () => {
+              const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
+              // With crm disabled, hr is the one served holder, so the read naming no package reads its address.
+              for (const at of disabled.length > 0 ? [HR, undefined] : [HR]) {
+                const layered = await p.protocol.getMetaItemLayered({ type, name: X, ...(at ? { packageId: at } : {}) }, { withVersion: true });
+                expect([layered.code, layered.overlay?.label, layered.effective?.label], at ?? 'no package').toEqual([null, 'hr active', 'hr active']);
+                expect(layered.overlayVersion).toBe(await p.protocol.receiptVersion(checksumOf([HR, 'active'])));
+              }
+            }, 60_000);
+          }
+        }
+      }
+    }
+  }
+});
+
+/** The `GET` and `PUT /meta/:type/:name` doors over a composition's protocol. */
+function httpDoors(p: { protocol: any; engine: any }) {
+  const nothing = () => {};
+  const server = { get: nothing, post: nothing, put: nothing, delete: nothing, patch: nothing, use: nothing, listen: async () => {}, close: async () => {} };
+  const rest: any = new RestServer(server as any, p.protocol, { api: { requireAuth: false } } as any, undefined, undefined, undefined, undefined, (async () => p.engine) as any);
+  rest.resolveExecCtx = async () => ({ userId: 'u', isSystem: true, permissions: [], systemPermissions: ['studio.access', 'manage_metadata'], positions: [], roles: [] });
+  rest.registerRoutes();
+  return async (method: 'GET' | 'PUT', type: string, asked: { query?: Row; headers?: Row; body?: Row } = {}) => {
+    const route = rest.getRoutes().find((r: any) => r.method === method && r.path === '/api/v1/meta/:type/:name');
+    const res: any = { statusCode: 200, body: undefined, header: () => res, setHeader: nothing, write: nothing, end: nothing, send: nothing };
+    res.status = (code: number) => { res.statusCode = code; return res; };
+    res.json = (body: unknown) => { res.body = JSON.parse(JSON.stringify(body)); return res; };
+    await route.handler({ method, path: `/api/v1/meta/${type}/${X}`, params: { type, name: X }, query: asked.query ?? {}, body: asked.body ?? {}, headers: asked.headers ?? {} }, res);
+    return { status: res.statusCode as number, body: res.body?.data ?? res.body };
+  };
+}
+function httpRead(p: { protocol: any; engine: any }) {
+  const door = httpDoors(p);
+  return async (type: string, query: Row = {}) => {
+    const { status, body } = await door('GET', type, { query });
+    return { status, label: (body?.item ?? body)?.label, version: body?.version };
+  };
+}
+
+describe('a sealed type\'s package-less row customizes nothing: the read naming no package serves the shipped item, version null, in both registration orders (epic ruling 6817768147 on #32568)', () => {
+  const SHIPPED = 'shipped by crm';
+  const STORED: ReadonlyArray<readonly [name: string, rows: readonly Stored[], preview: Record<string, string>]> = [
+    ['the environment\'s row', [[null, 'active']], { none: SHIPPED, hr: SHIPPED }],
+    ['the environment\'s row and its draft', [[null, 'active'], [null, 'draft']], { none: ENV_DRAFT, hr: ENV_DRAFT }],
+    ['the environment\'s row and hr\'s draft', [[null, 'active'], [HR, 'draft']], { none: 'hr draft', hr: SHIPPED }],
+  ];
+  const kernelsOf = (type: string) => (type === 'page' || type === 'app' ? KERNELS : KERNELS.slice(0, 1));
+  for (const type of ['page', 'app', 'dataset', 'tool']) {
+    for (const [kernel, environmentId] of kernelsOf(type)) {
+      for (const [name, rows, preview] of STORED) {
+        for (const disabled of [[], [HR]]) {
+          for (const order of ORDERS) {
+            it(`${type} · ${kernel} · ${name} · disabled: ${disabled.map(short).join('') || 'none'} · ${order}`, async () => {
+              const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled });
+              const served = await p.protocol.getMetaItem({ type, name: X });
+              expect([served.item.label, served.item._packageId, served.version]).toEqual([SHIPPED, CRM, null]);
+              expect((await p.protocol.getMetaItemForExecution({ type, name: X })).item.label).toBe(SHIPPED);
+              const previewed = preview[disabled.length > 0 ? 'hr' : 'none'];
+              expect(await p.preview()).toBe(previewed);
+              // Over HTTP: the same item, and no version of the declined row (the cached branch publishes none).
+              const http = httpRead(p);
+              const read = await http(type);
+              expect([read.status, read.label, read.version ?? null]).toEqual([200, SHIPPED, null]);
+              expect((await http(type, { preview: 'draft' })).label).toBe(previewed);
+              // The row the answer leaves out is still removable, and a save is refused as it was.
+              await expect(p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, 'saved'), parentVersion: served.version }))
+                .rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+              await p.protocol.deleteMetaItem({ type, name: X });
+              expect(await p.engine.find('sys_metadata', { where: { name: X, state: 'active' } })).toEqual([]);
+            }, 60_000);
+          }
+        }
+      }
+    }
+  }
+
+  // The door a person takes: crm is installed on a running server that already loaded the row.
+  const COLLECTION: Record<string, string> = {
+    page: 'pages', app: 'apps', agent: 'agents', tool: 'tools', webhook: 'webhooks', picklist: 'picklists',
+    mapping: 'mappings', book: 'books', hook: 'hooks', api: 'apis', ai_context: 'aiContexts',
+  };
+  for (const [type, collection] of Object.entries(COLLECTION)) {
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`${type} · ${kernel} · crm installed after the environment's row was loaded`, async () => {
+        const p = await compose({ type, environmentId, ships: [], rows: [[null, 'active']] });
+        expect(await p.read(), 'before the install').toBe(ENV);
+        await (p.engine as any).registerApp({
+          id: CRM, name: 'crm', version: '1.0.1', type: 'app', namespace: 'crm', [collection]: [bodyOf(type, SHIPPED)],
+        });
+        const served = await p.protocol.getMetaItem({ type, name: X });
+        expect([served.item.label, served.version, await p.preview()]).toEqual([SHIPPED, null, SHIPPED]);
+      }, 60_000);
+    }
+  }
+
+  // The other types the environment may not override, one row each.
+  for (const type of ['mapping', 'book', 'hook', 'api', 'ai_context']) {
+    for (const order of ORDERS) {
+      it(`${type} · environment kernel · the environment's row · ${order}`, async () => {
+        const p = await compose({ type, environmentId: 'env_qa', ships: [[CRM, order]], rows: [[null, 'active']] });
+        const served = await p.protocol.getMetaItem({ type, name: X });
+        const executed = await p.protocol.getMetaItemForExecution({ type, name: X });
+        expect([served.item.label, served.item._packageId, served.version, executed.item.label, await p.preview()]).toEqual([SHIPPED, CRM, null, SHIPPED, SHIPPED]);
+      }, 60_000);
+    }
+  }
+
+  for (const type of ['page', 'app']) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`CONTROL ${type} · ${kernel} · crm disabled · ${order}: the name is withheld, never the environment's row`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [[null, 'active']], disabled: [CRM] });
+          expect([await p.read(), await p.preview()]).toEqual(['none', 'none']);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · crm stores a row of its own beside the environment's · ${order}: that row, with its version`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [[null, 'active'], [CRM, 'active']] });
+          const served = await p.protocol.getMetaItem({ type, name: X });
+          expect([served.item.label, served.version]).toEqual(['crm active', await p.protocol.receiptVersion(checksumOf([CRM, 'active']))]);
+        }, 60_000);
+
+        for (const opsOrder of ORDERS) {
+          it(`CONTROL ${type} · ${kernel} · crm (${order}) and ops (${opsOrder}) ship it: 409 naming both; one disabled, the other's`, async () => {
+            const p = await compose({ type, environmentId, ships: [[CRM, order], [OPS, opsOrder]], rows: [[null, 'active']] });
+            expect(await p.read()).toBe('RESOURCE_CONFLICT 409 crm ops');
+            p.engine.registry.disablePackage(OPS);
+            const served = await p.protocol.getMetaItem({ type, name: X });
+            expect([served.item.label, served.version]).toEqual([SHIPPED, null]);
+          }, 60_000);
+        }
+      }
+    }
+  }
+
+  for (const order of ORDERS) {
+    it(`CONTROL dashboard · ${order}: an overlay type's package-less row stays the shipper's customization, with its version`, async () => {
+      const p = await compose({ type: 'dashboard', environmentId: 'env_qa', ships: [[CRM, order]], rows: [[null, 'active']] });
+      const served = await p.protocol.getMetaItem({ type: 'dashboard', name: X });
+      expect([served.item.label, served.version]).toEqual([ENV, await p.protocol.receiptVersion(checksumOf([null, 'active']))]);
+    }, 60_000);
+  }
+});
+
+describe('hr switched off: the read naming no package gives the version of the row it serves, and the save sending it back writes that row, in both registration orders (ADR-0146 D8 item 1, ADR-0150 D3)', () => {
+  const HR_ROW: Stored = [HR, 'active'];
+  const CRM_ROW: Stored = [CRM, 'active'];
+  const EDITED = 'edited';
+  /** `served`: the stored row the read serves (`undefined`: crm's shipped item). `writes`: the row the save writes. */
+  const CELLS_OFF: ReadonlyArray<readonly [name: string, rows: readonly Stored[], served: Stored | undefined, writes: Stored]> = [
+    ['the environment\'s row and hr\'s', ACTIVE, [null, 'active'], [null, 'active']],
+    ['the environment\'s row and hr\'s row and draft', [...ACTIVE, [HR, 'draft']], [null, 'active'], [null, 'active']],
+    ['hr\'s row alone', [HR_ROW], undefined, CRM_ROW],
+    ['crm\'s own row and hr\'s', [CRM_ROW, HR_ROW], CRM_ROW, CRM_ROW],
+    ['crm\'s own row, the environment\'s and hr\'s', [CRM_ROW, ...ACTIVE], CRM_ROW, CRM_ROW],
+  ];
+  const labelIn = (metadata: unknown) => (typeof metadata === 'string' ? JSON.parse(metadata) : metadata as Row).label;
+  const rowsOf = async (p: { engine: any }, state: 'active' | 'draft') => ((await p.engine.find('sys_metadata', { where: { name: X, state } })) as any[])
+    .map((r) => `${short(r.package_id ?? null)}: ${labelIn(r.metadata)}`).sort();
+  /** The stored rows once `written` holds `label`. */
+  const after = (rows: readonly Stored[], written: Stored, label: string) => [
+    ...rows.filter((r) => r[1] === 'active' && r[0] !== written[0]).map((r) => `${short(r[0])}: ${labelOf(r)}`), `${short(written[0])}: ${label}`,
+  ].sort();
+
+  for (const type of [...TYPES, 'email_template']) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const [name, rows, served, writes] of CELLS_OFF) {
+        for (const order of ORDERS) {
+          for (const restarted of [false, true]) {
+            it(`${type} · ${kernel} · ${name} · ${order}${restarted ? ' · hr off at the restart' : ''}`, async () => {
+              const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled: [HR], restarted });
+              const version = served === undefined ? null : await p.protocol.receiptVersion(checksumOf(served));
+              const layers = () => p.protocol.getMetaItemLayered({ type, name: X }, { withVersion: true });
+              const save = (label: string, pin: Row) => p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, label), ...pin });
+
+              const read = await p.protocol.getMetaItem({ type, name: X });
+              expect([read.item.label, read.version]).toEqual([served === undefined ? 'shipped by crm' : labelOf(served), version]);
+              const layered = await layers();
+              expect([layered.overlay?.label, layered.overlayVersion]).toEqual([served === undefined ? undefined : labelOf(served), version]);
+              expect(layered.effective.label).toBe(read.item.label);
+
+              // Saved with the version read, twice: the second save sends what the read answers after the first.
+              const receipt = await save(EDITED, { parentVersion: read.version });
+              expect(await rowsOf(p, 'active')).toEqual(after(rows, writes, EDITED));
+              const reread = await p.protocol.getMetaItem({ type, name: X });
+              expect([reread.item.label, reread.version, (await layers()).overlayVersion]).toEqual([EDITED, receipt.version, receipt.version]);
+              await save('edited again', { parentVersion: reread.version });
+              expect(await rowsOf(p, 'active')).toEqual(after(rows, writes, 'edited again'));
+
+              // The version still guards the row: the one read first names it no more.
+              await expect(save('stale', { parentVersion: read.version })).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+              expect(await rowsOf(p, 'active')).toEqual(after(rows, writes, 'edited again'));
+            }, 60_000);
+          }
+        }
+      }
+
+      if (type === 'dashboard') for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order} · two packages switched off, each storing its own X: the environment's row is read, with its version, and saved`, async () => {
+          const rows: readonly Stored[] = [...ACTIVE, [OPS, 'active']];
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled: [HR, OPS] });
+          const read = await p.protocol.getMetaItem({ type, name: X });
+          expect([read.item.label, read.version]).toEqual([ENV, await p.protocol.receiptVersion(checksumOf([null, 'active']))]);
+          await p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, EDITED), parentVersion: read.version });
+          expect(await rowsOf(p, 'active')).toEqual(after(rows, [null, 'active'], EDITED));
+        }, 60_000);
+
+        it(`${type} · ${kernel} · ${order} · a draft save after the save is refused naming no package, as before the save, and accepted naming crm`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] });
+          const save = (mode: 'draft' | 'publish', at: Row = {}) => p.protocol.saveMetaItem({ type, name: X, mode, item: bodyOf(type, EDITED), ...at });
+          const refused = { code: 'RESOURCE_CONFLICT', status: 409 };
+          await expect(save('draft')).rejects.toMatchObject(refused);
+          await save('publish');
+          await expect(save('draft')).rejects.toMatchObject(refused);
+          expect(await rowsOf(p, 'draft')).toEqual([]);
+          await save('draft', { packageId: CRM });
+          expect(await rowsOf(p, 'draft')).toEqual([`crm: ${EDITED}`]);
+        }, 60_000);
+
+        // A first write: `parentVersion: null` is `If-None-Match: *` over REST.
+        for (const [pin, first] of [['parentVersion: null', { parentVersion: null }], ['createOnly', { createOnly: true }]] as const) {
+          it(`${type} · ${kernel} · ${order} · a first write (${pin}) is refused over the environment's row, and accepted where none is stored`, async () => {
+            const cell = { type, environmentId, ships: [[CRM, order]], disabled: [HR] } as const;
+            const save = (p: Awaited<ReturnType<typeof compose>>) => p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, EDITED), ...first });
+            const customized = await compose({ ...cell, rows: ACTIVE });
+            const stored = await rowsOf(customized, 'active');
+            await expect(save(customized)).rejects.toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+            expect(await rowsOf(customized, 'active')).toEqual(stored);
+            const plain = await compose({ ...cell, rows: [HR_ROW] });
+            await save(plain);
+            expect(await rowsOf(plain, 'active')).toEqual(after([HR_ROW], CRM_ROW, EDITED));
+          }, 60_000);
+        }
+      }
+
+      for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order}: the save naming no version, the save sending the layered read's, and the delete sending the read's act on the served row`, async () => {
+          const cell = { type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] } as const;
+          const item = bodyOf(type, EDITED);
+          const unpinned = await compose(cell);
+          await unpinned.protocol.saveMetaItem({ type, name: X, mode: 'publish', item });
+          expect(await rowsOf(unpinned, 'active')).toEqual([`environment: ${EDITED}`, 'hr: hr active']);
+
+          const fromLayers = await compose(cell);
+          const { overlayVersion } = await fromLayers.protocol.getMetaItemLayered({ type, name: X }, { withVersion: true });
+          await fromLayers.protocol.saveMetaItem({ type, name: X, mode: 'publish', item, parentVersion: overlayVersion });
+          expect(await rowsOf(fromLayers, 'active')).toEqual([`environment: ${EDITED}`, 'hr: hr active']);
+
+          const removed = await compose(cell);
+          await removed.protocol.deleteMetaItem({ type, name: X, parentVersion: (await removed.protocol.getMetaItem({ type, name: X })).version });
+          expect(await rowsOf(removed, 'active')).toEqual(['hr: hr active']);
+        }, 60_000);
+
+        it(`${type} · ${kernel} · ${order} · over HTTP: the version of ?layers=true${type === 'dashboard' ? ', and of the plain read' : ''}, sent as If-Match, saves the served row`, async () => {
+          // The plain read of a report or an email template publishes no version over HTTP (its cached branch).
+          for (const query of type === 'dashboard' ? [{ layers: 'true' }, {}] : [{ layers: 'true' }]) {
+            const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] });
+            const door = httpDoors(p);
+            const { status, body } = await door('GET', type, { query });
+            const version = 'overlayVersion' in body ? body.overlayVersion : body.version;
+            expect([status, version]).toEqual([200, await p.protocol.receiptVersion(checksumOf([null, 'active']))]);
+            const saved = await door('PUT', type, { headers: { 'if-match': `"${version}"` }, body: bodyOf(type, EDITED) });
+            expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+            expect(await rowsOf(p, 'active')).toEqual([`environment: ${EDITED}`, 'hr: hr active']);
+          }
+        }, 60_000);
+
+        for (const [name, rows] of [['hr\'s row', [HR_ROW]], ['the environment\'s row and hr\'s', ACTIVE]] as const) {
+          it(`${type} · ${kernel} · ${order} · the environment's draft beside ${name}: version null, as the draft save naming no package is refused; the discard removes that draft`, async () => {
+            const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [...rows, [null, 'draft']], disabled: [HR] });
+            const draft = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
+            expect([draft.item.label, draft.version]).toEqual([ENV_DRAFT, null]);
+            for (const pin of [{}, { parentVersion: draft.version }]) {
+              await expect(p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, EDITED), ...pin }))
+                .rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+            }
+            expect(await rowsOf(p, 'draft')).toEqual([`environment: ${ENV_DRAFT}`]);
+            await p.protocol.deleteMetaItem({ type, name: X, state: 'draft', parentVersion: draft.version });
+            expect(await rowsOf(p, 'draft')).toEqual([]);
+          }, 60_000);
+        }
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · hr stores no published row: the environment's draft keeps its version and its save`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: [[null, 'active'], [null, 'draft']], disabled: [HR] });
+          const draft = await p.protocol.getMetaItem({ type, name: X, state: 'draft' });
+          expect(draft.version).toBe(await p.protocol.receiptVersion(checksumOf([null, 'draft'])));
+          await p.protocol.saveMetaItem({ type, name: X, mode: 'draft', item: bodyOf(type, EDITED), parentVersion: draft.version });
+          expect(await rowsOf(p, 'draft')).toEqual([`environment: ${EDITED}`]);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · hr on: the read and the save are refused 409 naming both, and nothing is written`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: ACTIVE });
+          expect(await p.read()).toBe(BOTH);
+          await expect(p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, EDITED) })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+          expect(await rowsOf(p, 'active')).toEqual(['environment: environment active', 'hr: hr active']);
         }, 60_000);
       }
     }

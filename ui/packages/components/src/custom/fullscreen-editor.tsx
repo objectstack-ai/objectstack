@@ -387,7 +387,7 @@ export function FullscreenEditor({
         onClick={openFullscreen}
         disabled={disabled}
         className={cn(
-          'absolute top-1.5 right-1.5 inline-flex items-center justify-center size-7 rounded-md bg-background/80 text-muted-foreground hover:text-foreground hover:bg-background border shadow-sm transition-colors',
+          'absolute top-1.5 end-1.5 inline-flex items-center justify-center size-7 rounded-md bg-background/80 text-muted-foreground hover:text-foreground hover:bg-background border shadow-sm transition-colors',
           'disabled:opacity-50 disabled:pointer-events-none',
         )}
         aria-label={t('form.fullscreen.toggle', {
@@ -452,9 +452,9 @@ export function FullscreenEditor({
           </div>
           <DialogFooter className="p-3 border-t flex-row justify-between sm:justify-end gap-2">
             {footer?.(draft)}
-            <div className="flex gap-2 ml-auto">
+            <div className="flex gap-2 ms-auto">
               <Button type="button" variant="ghost" onClick={cancelFullscreen}>
-                <X className="size-4 mr-1" /> {t('common.cancel')}
+                <X className="size-4 me-1" /> {t('common.cancel')}
               </Button>
               <Button
                 type="button"
@@ -462,7 +462,7 @@ export function FullscreenEditor({
                 disabled={disabled}
                 data-testid={`${testIdPrefix}-fullscreen-save`}
               >
-                <Check className="size-4 mr-1" /> {commitLabel ?? t('form.fullscreen.done')}
+                <Check className="size-4 me-1" /> {commitLabel ?? t('form.fullscreen.done')}
               </Button>
             </div>
           </DialogFooter>

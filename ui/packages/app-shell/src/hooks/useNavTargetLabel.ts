@@ -45,7 +45,9 @@
  *  - a page's `label` (objectstack#39426) the way a dashboard's is read: the
  *    app bundle first (it holds every page an app's navigation names), else
  *    `pages`; a report's from `reports`, which the bundle does not carry. With
- *    `byName` both are read by name, never as the type's whole list. This is
+ *    `byName` both are read by name, never as the type's whole list, but for a
+ *    page whose by-name answer is not the open app's own (objectstack#43695):
+ *    another package may ship a page of that name. This is
  *    the composition `useRecentItemLabel` used for its page and report rows,
  *    which now ask this resolver, so a recent row and a menu entry that open
  *    the same page or report are named by one rule.
@@ -106,12 +108,14 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import { canonicalMetaUrlType } from '@objectstack/spec/browser-safe';
-import { resolveViewId } from '@object-ui/core';
+import { resolveViewId, servedPackageId } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import type { NavLabelTarget, NavTargetLabelResolver } from '@object-ui/layout';
+import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { bundledFirst, useBundledReads } from '../providers/bundledReads.js';
-import { readObjectsByName, useReadItemsByName } from './useObjectPresence.js';
+import { preferLocal } from '../utils/preferLocal.js';
+import { readItemPreferLocal, readObjectsByName, useReadItemsByName } from './useObjectPresence.js';
 import { isServedView } from './useServedViewItems.js';
 import { metadataText, servedObjectLabel, servedObjectPluralLabel } from './servedObjectLabel.js';
 
@@ -240,6 +244,8 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const { objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel } = useObjectLabel();
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
+  // The package of the app this frame shows; none on Home or in the Studio.
+  const appPackageId = servedPackageId(useExpressionContext().app);
 
   return useMemo<NavTargetLabelResolver>(() => answeringOnce(targetKey, (target: NavLabelTarget): string | undefined => {
       switch (target.kind) {
@@ -289,9 +295,16 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
           // objectstack#39426 — the app bundle holds every page its navigation
           // names (as it does dashboards); the list is read only for one it
           // does not hold.
-          const def = bundledFirst(bundledReads, 'page', target.pageName, () =>
-            byName ? readItemsByName('page', [target.pageName], () => metadata.pages) : metadata.pages,
-          );
+          // objectstack#43695 — two packages may ship a page of one name, and
+          // the entry opens the open app's own (`readItemPreferLocal`, as the
+          // page route and the header read it), so it is named by that one.
+          const def = bundledFirst(bundledReads, 'page', target.pageName, () => {
+            if (!byName) return [preferLocal(metadata.pages, target.pageName, appPackageId)];
+            if (!appPackageId) return readItemsByName('page', [target.pageName], () => metadata.pages);
+            return [readItemPreferLocal(
+              readItemsByName, 'page', target.pageName, appPackageId, () => metadata.pages, metadata.getTypeStatus?.('page'),
+            ).item];
+          });
           // A served page's label is already translated (objectstack#30244):
           // drawn as given; the bundle lookup only for text no server translated.
           return metadataText(def?.label, language)
@@ -317,7 +330,7 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         default:
           return undefined;
       }
-    }), [metadata, byName, readItemsByName, bundledReads, objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts]);
+    }), [metadata, byName, readItemsByName, bundledReads, objectPluralLabel, viewLabel, dashboardLabel, pageLabel, reportLabel, language, t, drafts, appPackageId]);
 }
 
 /**

@@ -30,7 +30,8 @@ The toolbar and cell renderers are tuned for low visual noise on dense tables:
   control saves what its own toolbar button saves; the panel stores nothing
   of its own. A view that sets `compactToolbar: false` gets one toolbar
   button per control instead (objectui#12423).
-- **Flat user-filter pills**: `userFilters` (dropdown mode) render as ghost
+- **Flat user-filter pills**: `userFilters` (dropdown mode, which a block
+  without an `element` takes too) render as ghost
   text + count. Active state is shown via `text-foreground font-medium`
   rather than a filled / bordered pill. A field with `showCount` lists each
   option's record count over the whole filtered set, as if the field itself
@@ -358,11 +359,19 @@ object the reader may read and the definition does not mark `hidden`, unticked.
 Ticking one calls `onAddedFieldsChange` with the whole new list of added names;
 the host keeps it as the reader's own and appends those fields to
 `schema.columns`, naming them in `addedFields`, so unticking an added column
-takes it off the list instead of hiding it. These are React props for the host
-app, not schema keys: list metadata cannot set them. Without
-`onAddedFieldsChange` the popover lists the view's columns alone. The console
-wires both on the object list page, where the added fields are part of the
-list's unsaved draft: Save keeps them in a view, Discard drops them.
+takes it off the list instead of hiding it.
+
+View settings → Add column also offers the fields of a record that a lookup
+points at. The callback then hands over a dotted name, the lookup and the
+related field: `account.industry`. It is not one of the object's own fields, so
+do not look it up among them. Append it to `schema.columns` and name it in
+`addedFields` like any other. The Hide Fields popover does not offer these
+fields.
+
+These are React props for the host app, not schema keys: list metadata cannot
+set them. Without `onAddedFieldsChange` the popover lists the view's columns
+alone. The console wires both on the object list page, where the added fields are
+part of the list's unsaved draft: Save keeps them in a view, Discard drops them.
 
 ```tsx
 import { ListView } from '@object-ui/plugin-list';
@@ -374,6 +383,36 @@ import { ListView } from '@object-ui/plugin-list';
   onAddedFieldsChange={(added) => console.log('Added:', added)}
 />
 ```
+
+A host with a field picker of its own draws those related fields with
+`useRelatedFieldGroups(groups, query, testId)`, the hook this list's picker uses:
+it holds which lookups are open and what a search finds, and gives the button
+that opens a lookup, the block under it and the heading over the search results.
+The host draws the rows. `useRelatedFieldChoices` of `@object-ui/plugin-grid`
+says which fields to offer.
+
+### Filtering by a field of a related record
+
+The filter panel offers the fields View settings → Add column offers for a
+lookup, by the same rule: one hop over a lookup that holds one record, and only
+fields the reader may read. It leaves out two kinds the server does not filter
+by: a formula field, and every field of an object whose `enable` closes its
+list. The row the panel edits, and `onFilterChange` hands
+over, names the field by its path: `{ field: 'account.industry', operator: 'in',
+value: ['technology'] }`. The query sends the nested form the server reads,
+`['account', '=', { industry: { $in: ['technology'] } }]`; a dotted name on the
+wire is refused. A view's own filter is read in either spelling and shown in the
+same words.
+
+"Is not", "does not contain" and "is empty" leave out the records whose lookup
+is empty, so the panel says so and offers "Show only records with no Account" as
+a condition of its own. A condition whose related field was deleted, or is
+hidden from this reader, is marked and left out of the query, and the list says
+so. Both cases read the same. When the server refuses a condition because the
+related object is closed, the list names the lookup whose condition to remove.
+
+`lowerRelatedConditions` in `@object-ui/core` is the function that turns the
+paths into the nested form, for a host that builds its own query from the rows.
 
 ### Host props: `page` and `onPageChange`
 
@@ -670,7 +709,8 @@ create route for an object whose `editMode` is `page`. With no such provider,
 for a viewer who may not create, or for a create the object greys, the button
 is not drawn, rather than drawn with no action. A host that passes `ListView`'s
 own `onAddRecord` prop keeps it; the console's object list passes its header
-New's create.
+New's create. `ListView` itself draws no Add button for a host that passes no
+`onAddRecord`.
 
 `sharing` does nothing on a page node yet: it draws a Share button with no
 action, because the spec declares none for it. It is not a published input.

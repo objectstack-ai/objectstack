@@ -202,7 +202,7 @@ export function ShellSidebarExpandFallback() {
   if (!registry || headers > 0 || isMobile || open) return null;
   return (
     <div className="sticky top-0 z-20 h-0" data-testid="shell-sidebar-expand-fallback">
-      <SidebarExpandTrigger className="absolute start-2 top-2 bg-background/80 backdrop-blur" />
+      <SidebarExpandTrigger className="absolute start-2 top-2.5 bg-background/80 backdrop-blur" />
     </div>
   );
 }
@@ -231,7 +231,7 @@ export function ShellAssistantFallback() {
   if (!registry || groups > 0 || phone || !aiEnabled) return null;
   return (
     <div className="sticky top-0 z-20 h-0" data-testid="shell-assistant-fallback">
-      <AssistantTopBarButton className="absolute end-2 top-2 bg-background/80 backdrop-blur" />
+      <AssistantTopBarButton className="absolute end-2 top-2.5 bg-background/80 backdrop-blur" />
     </div>
   );
 }
@@ -296,7 +296,7 @@ function ApplessShellPageActionsGroup({ comments, assistantIconOnly }: ShellPage
     <div className="flex shrink-0 items-center gap-0.5" data-testid="shell-page-actions">
       {comments}
       <HelpMenu inApp={false} triggerClassName="h-7 w-7 shrink-0" triggerTestId="shell-page-actions-help" />
-      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ml-1" />}
+      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ms-1" />}
     </div>
   );
 }
@@ -312,7 +312,7 @@ function ShellPageActionsGroup({ comments, assistantIconOnly }: ShellPageActions
       {comments}
       <HelpMenu inApp appPackageId={appPackageId} triggerClassName="h-7 w-7 shrink-0" triggerTestId="shell-page-actions-help" />
       {/* objectstack#37858 — Ask AI ends the group, so it ends the header's row. */}
-      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ml-1" />}
+      {aiEnabled && <AssistantTopBarButton iconOnly={assistantIconOnly} className="ms-1" />}
     </div>
   );
 }

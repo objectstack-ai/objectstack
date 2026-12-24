@@ -1541,7 +1541,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필드"
       },
       "sort.order": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
       },
       searchableFields: {
         label: "검색 가능 필드",
@@ -1870,7 +1874,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필드"
       },
       "interfaceConfig.sort.order": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
       },
       "interfaceConfig.levels": {
         label: "수준",
@@ -2955,7 +2963,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "정렬 기준"
       },
       "order.direction": {
-        label: "방향"
+        label: "방향",
+        options: {
+          asc: "오름차순",
+          desc: "내림차순"
+        }
+      },
+      hideZeroRows: {
+        label: "모두 0인 행 숨기기",
+        helpText: "모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
       },
       drilldown: {
         label: "드릴다운",
@@ -2995,6 +3011,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "순서"
+      },
+      "blocks.hideZeroRows": {
+        label: "모두 0인 행 숨기기",
+        helpText: "이 블록에서 모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
       },
       runtimeFilter: {
         label: "런타임 필터",

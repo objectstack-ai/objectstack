@@ -19,7 +19,7 @@
  * `AuthPlugin` (which wraps `onOrganizationCreated`), the real `SecurityPlugin`
  * and the real `SettingsServicePlugin`. Organizations are created through the
  * real better-auth `POST /organization/create`, through
- * `AuthManager.handleRequest`, under the `group` posture (which permits
+ * `AuthManager.handleRequest`, under the `isolated` posture (which permits
  * creating organizations without the enterprise runtime), so the creating
  * request's `Accept-Language` reaches the callback the way it does in a
  * deployment: through better-auth's endpoint context, not a test argument.
@@ -86,9 +86,9 @@ function sqliteDriverPlugin(): Plugin {
 }
 
 /**
- * A fixture `org-scoping` provider, so the `group` posture is in force rather
+ * A fixture `org-scoping` provider, so the `isolated` posture is in force rather
  * than degraded to `single` (which refuses `organization/create`). The open
- * engine enforces `group`; the service's presence is what the tenancy
+ * engine enforces `isolated`; the service's presence is what the tenancy
  * service probes. Same fixture shape as plugin-security's
  * `platform-global-no-organization-column.test.ts`.
  */
@@ -100,7 +100,7 @@ function orgScopingFixture(): Plugin {
     dependencies: ['com.objectstack.engine.objectql'],
     providesServices: ['org-scoping'],
     async init(ctx: PluginContext) {
-      ctx.registerService('org-scoping', { name: 'test.org-scoping', supportedPostures: ['group', 'isolated'] });
+      ctx.registerService('org-scoping', { name: 'test.org-scoping', supportedPostures: ['isolated'] });
     },
   } as Plugin;
 }
@@ -167,7 +167,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
   });
 
   async function boot(options: { authOptions?: Record<string, unknown>; extra?: Plugin[] } = {}) {
-    const walled = process.env.OS_TENANCY_POSTURE === 'group';
+    const walled = process.env.OS_TENANCY_POSTURE === 'isolated';
     const settingsWrites = vi.spyOn(SettingsService.prototype, 'set');
     kernel = new ObjectKernel({ logger: { level: 'silent' } });
     await kernel.use(sqliteDriverPlugin());
@@ -243,7 +243,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
 
   describe('through POST /organization/create', () => {
     beforeEach(() => {
-      process.env.OS_TENANCY_POSTURE = 'group';
+      process.env.OS_TENANCY_POSTURE = 'isolated';
       // A walled posture refuses to boot without a declared platform owner.
       process.env.OS_PLATFORM_OWNER_EMAIL = 'owner@example.com';
     });

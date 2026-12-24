@@ -311,15 +311,21 @@ export function useStudioTabRowFold(item: React.RefObject<HTMLElement | null>, t
         const room = titleRoom(nav, title) - (full.current.width - width);
         return setFolded(room + 0.5 < title.scrollWidth);
       }
-      const navLeft = nav.getBoundingClientRect().left - nav.scrollLeft;
+      const navStyle = getComputedStyle(nav);
+      const rtl = navStyle.direction === 'rtl';
+      // How far the tabs reach from the row's start: its left edge, its right
+      // one in a right-to-left page (#44164).
+      const navBox = nav.getBoundingClientRect();
+      const navStart = (rtl ? navBox.right : navBox.left) - nav.scrollLeft;
       let tabsEnd = 0;
       for (const child of Array.from(nav.children)) {
-        if (child !== slot) tabsEnd = Math.max(tabsEnd, child.getBoundingClientRect().right - navLeft);
+        if (child === slot) continue;
+        const box = child.getBoundingClientRect();
+        tabsEnd = Math.max(tabsEnd, rtl ? navStart - box.left : box.right - navStart);
       }
-      const navStyle = getComputedStyle(nav);
       const gap = parseFloat(navStyle.columnGap) || 0;
-      const slotPad = parseFloat(getComputedStyle(slot).paddingLeft) || 0;
-      const room = nav.clientWidth - (parseFloat(navStyle.paddingRight) || 0);
+      const slotPad = parseFloat(getComputedStyle(slot).paddingInlineStart) || 0;
+      const room = nav.clientWidth - (parseFloat(navStyle.paddingInlineEnd) || 0);
       setFolded(tabsEnd + gap + slotPad + full.current.width > room + 0.5);
     };
     measureRef.current = measure;
@@ -526,9 +532,9 @@ export function StudioItemHeaderFoldedItems({ separator = true }: { separator?: 
       )}
       {fold.tools.map(({ id, label, icon: Icon, count, onSelect }) => (
         <DropdownMenuItem key={id} data-testid={`studio-item-tool-${id}`} onSelect={onSelect}>
-          <Icon className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+          <Icon className="me-2 h-3.5 w-3.5" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          {count !== undefined && count > 0 && <span className="ml-2 text-[11px] text-muted-foreground">{count}</span>}
+          {count !== undefined && count > 0 && <span className="ms-2 text-[11px] text-muted-foreground">{count}</span>}
         </DropdownMenuItem>
       ))}
       {separator && <DropdownMenuSeparator />}
@@ -771,14 +777,14 @@ export function StudioItemHeader({
         )}
         {ownLine && pager && (
           // The actions' group, so the pager's text stays folded with their labels.
-          <div data-slot="item-pager" data-fold="labels" className="group/item-actions ml-auto shrink-0">
+          <div data-slot="item-pager" data-fold="labels" className="group/item-actions ms-auto shrink-0">
             {pager}
           </div>
         )}
         {(pagerInActions || actions || (ownMenu && hasFolded) || save || assistant) && (
           <div
             data-slot="item-actions"
-            className={cn('group/item-actions ml-auto flex shrink-0 items-center gap-2', ownLine && STUDIO_ITEM_ACTIONS_LINE)}
+            className={cn('group/item-actions ms-auto flex shrink-0 items-center gap-2', ownLine && STUDIO_ITEM_ACTIONS_LINE)}
             data-fold={foldStage >= 2 ? 'labels' : undefined}
             data-own-line={ownLine ? '' : undefined}
           >
@@ -817,8 +823,9 @@ export function StudioItemHeader({
       {note && (
         <p
           data-slot="item-note"
-          // Pulled up beside the title's row; under a row of buttons it keeps its distance.
-          className={cn('truncate pb-1 text-[11px] leading-4 text-muted-foreground', ownLine ? 'mt-1' : '-mt-1')}
+          // objectstack#42846 — always below the row above it: the item's tile is as
+          // tall as that row, so a line pulled up is drawn under the tile's edge.
+          className="mt-1 truncate pb-1 text-[11px] leading-4 text-muted-foreground"
         >
           {note}
         </p>

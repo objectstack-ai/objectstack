@@ -35,7 +35,7 @@ export function PaletteNavEntryText({ label, groups, keyword }: PaletteNavEntryT
         {label}
       </span>
       {keyword !== undefined && (
-        <span className="ml-auto shrink-0 text-xs text-muted-foreground" data-testid="palette-nav-entry-keyword">
+        <span className="ms-auto shrink-0 text-xs text-muted-foreground" data-testid="palette-nav-entry-keyword">
           {t('console.commandPalette.formerName', { keyword, defaultValue: 'Formerly {{keyword}}' })}
         </span>
       )}

@@ -59,6 +59,7 @@ import { t, tFormat, useMetadataLocale } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { DisabledControlReason } from './inspectors/_shared.js';
+import { TitledRecordPicker } from './TitledRecordPicker.js';
 
 /**
  * The explain-report vocabulary is OWNED by `@objectstack/spec/security` and
@@ -519,7 +520,7 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
                 type="button"
                 onClick={() => setPickerOpen(true)}
                 aria-labelledby={`${userLabelId} ${userValueId}`}
-                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-left text-xs hover:bg-muted/60"
+                className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-start text-xs hover:bg-muted/60"
               >
                 <UserIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span id={userValueId} className="min-w-0 flex-1 truncate">
@@ -934,19 +935,14 @@ export function AccessExplainPanel({ open, onOpenChange, defaultObject, packageI
         />
 
         {/* [C2 / ADR-0095] record picker — bound to the object under explanation */}
-        {objectName.trim() && (
-          <RecordPickerDialog
-            open={recordPickerOpen}
-            onOpenChange={(o: boolean) => setRecordPickerOpen(o)}
+        {objectName.trim() && recordPickerOpen && (
+          <TitledRecordPicker
             dataSource={adapter}
             objectName={objectName.trim()}
             title={t('engine.studio.access.explain.pickRecordTitle', locale)}
-            onSelect={() => {}}
-            onSelectRecords={(records: any[]) => {
-              const r = records?.[0];
-              if (r?.id != null) setRecordId(String(r.id));
-              setRecordPickerOpen(false);
-            }}
+            onClose={() => setRecordPickerOpen(false)}
+            onPick={(record) => setRecordId(String(record.id))}
+            locale={locale}
           />
         )}
       </SheetContent>

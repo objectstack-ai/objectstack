@@ -37,6 +37,7 @@ import { isCurrencyLockedInUse } from './currencyInUseLock';
 import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
 import { CURRENCY_KEY, LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
+import { useFirstRunChecklistEntry } from './firstRunChecklistState';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
 import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard';
 
@@ -485,6 +486,8 @@ export function SettingsView() {
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
   const { getAuthConfig, refreshAuthConfig } = useAuth();
+  // The first-run checklist keeps what it read; a save here has it read that row again.
+  const checklist = useFirstRunChecklistEntry();
   const getAuthConfigRef = useRef(getAuthConfig);
   useEffect(() => {
     getAuthConfigRef.current = getAuthConfig;
@@ -593,7 +596,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3" data-testid="settings-platform-managed">
           <CardContent className="py-8 text-center text-sm">
@@ -614,7 +617,7 @@ export function SettingsView() {
     return (
       <div className="p-6 max-w-3xl">
         <Button variant="ghost" size="sm" onClick={() => navigate(-1)}>
-          <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+          <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
         </Button>
         <Card className="mt-3">
           <CardContent className="py-8 text-center text-sm text-destructive">
@@ -722,6 +725,7 @@ export function SettingsView() {
       setDraft({});
       setFieldErrors({});
       toast.success(t('console.settingsView.saved'));
+      checklist?.settingsSaved(namespace);
       void reread(namespace);
     } catch (err: any) {
       const apiError = err?.payload?.error;
@@ -816,6 +820,7 @@ export function SettingsView() {
       const res = await saveSettingsNamespace(namespace, { [key]: null });
       setPayload({ ...payload, values: { ...values, ...res.values } });
       toast.success(t('console.settingsView.savedCleared'));
+      checklist?.settingsSaved(namespace);
       void reread(namespace);
     } catch (err: any) {
       // The pin itself never refuses a clear, so a refusal here is something
@@ -833,6 +838,7 @@ export function SettingsView() {
       const result = await runSettingsAction(namespace, actionId, draft);
       if (result.ok) {
         toast.success(result.message ?? t('console.settingsView.actionSucceeded'));
+        checklist?.settingsSaved(namespace);
         // An action does not save the draft, so the draft stays as it is.
         void reread(namespace);
       } else {
@@ -851,7 +857,7 @@ export function SettingsView() {
 
   return (
     // ADR-0167 D1 / D3 (objectstack#41436) — a settings namespace is a
-    // column page: the 44px bar names it, and its title, the Beta badge and
+    // column page: the 48px bar names it, and its title, the Beta badge and
     // the description with "All settings" as its first crumb (objectui#12606)
     // sit first in the centred 720px column.
     <ConsoleColumnPage
@@ -868,7 +874,7 @@ export function SettingsView() {
       }
       subtitle={description}
       breadcrumb={
-        <span className="mr-1.5 inline-flex items-center gap-1 align-top">
+        <span className="me-1.5 inline-flex items-center gap-1 align-top">
           <button
             type="button"
             className="hover:text-foreground hover:underline"
@@ -1019,10 +1025,10 @@ export function SettingsView() {
                 }}
                 disabled={saving}
               >
-                <RotateCcw className="h-4 w-4 mr-1" /> {t('console.settingsView.discard')}
+                <RotateCcw className="h-4 w-4 me-1" /> {t('console.settingsView.discard')}
               </Button>
               <Button onClick={onSave} disabled={saving}>
-                {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : null}
+                {saving ? <Loader2 className="h-4 w-4 me-1 animate-spin" /> : null}
                 {t('console.settingsView.saveChanges')}
               </Button>
             </div>

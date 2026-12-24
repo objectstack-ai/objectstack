@@ -997,7 +997,7 @@
       "title": "Job metadata schedules through every ScheduleSchema variant, executes with retry/timeout enforced, records sys_job/sys_job_run truth, and refuses the closed doors (id key, runtime create, missing handler)",
       "since": "v15",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "fixtures": {
@@ -1024,7 +1024,7 @@
         "author a job whose handler sleeps past a small `timeoutMs` — a `handler` compiled into the writable copy (defineStack({ functions })), not a sandboxed `body`: the body sandbox has no setTimeout (packages/cli/src/utils/detect-free-identifiers.ts#NODE_ONLY_GLOBALS); capture the run's status. Then author a SECOND timing-out job that also carries a retryPolicy and capture its attempts: only the second can show a timeout counting as a failure for the retry loop (QA run #24575: attempt 2 followed at +1.5 s)",
         "author a job with enabled:false and one whose handler string names NO registered function; boot; capture how each is skipped",
         "author a job carrying `id: 'x'` and one with a stray key; build EACH on its own (a build stops at the first refused job, so two bad jobs in one build print one error — QA run #24575); capture both errors",
-        "attempt to create a job at runtime through the meta door and capture the refusal (allowRuntimeCreate:false, #4509)"
+        "through PUT /api/v1/meta/job/<name>?package=<a writable base>, attempt a job with a `handler` and one with a `body`; capture both refusals and confirm no row. Then save one whose only run form is `pull` (ADR-0153 D11), confirm the answer's projectionApplied and a sys_job row named runtime:<package>:<name>, and delete it"
       ],
       "acceptance": [
         {
@@ -1058,7 +1058,7 @@
           "evidence": "log excerpts + absence of runs"
         },
         {
-          "clause": "the closed doors refuse loudly: authoring `id` errors with the #4667 prescription ('`job.id` was removed … `name` IS the job's identity everywhere … This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion …' — packages/spec/src/system/job.zod.ts, JOB_ID_RETIRED; the 16.x conversion has aged out of the tool, so the text no longer names `os migrate meta --from 16`); a stray key errors naming the key (aliases steer cron/interval→schedule, fn→handler); runtime create is refused (allowRuntimeCreate:false — handler strings cannot resolve outside the compiled bundle, #4509)",
+          "clause": "the closed doors refuse loudly: authoring `id` errors with the #4667 prescription ('`job.id` was removed … `name` IS the job's identity everywhere … This edit left `os migrate meta` with the protocol-16.x conversions: apply it by hand, or run the tool on a release that still carries the conversion …' — packages/spec/src/system/job.zod.ts, JOB_ID_RETIRED; the 16.x conversion has aged out of the tool, so the text no longer names `os migrate meta --from 16`); a stray key errors naming the key (aliases steer cron/interval→schedule, fn→handler); a runtime create of a job that runs code (`body` or `handler`) is refused 400 VALIDATION_ERROR and stores nothing, while a `pull` job is scheduled as it is saved (ADR-0153 D11)",
           "oracle": "build",
           "verify": "the parse errors + the runtime-create refusal",
           "evidence": "the error texts"
@@ -1066,7 +1066,7 @@
       ],
       "negative": [
         "a declared job that never runs WITHOUT one of the two loud skip lines is a FAIL against the scheduler, not thin data — 'nothing reports this' was the actual #4774 bug",
-        "a runtime-created job row saving cleanly is a FAIL (the #4509 door is closed precisely because such a job could never run)"
+        "a runtime-created job that saves cleanly and is neither scheduled nor named by projectionApplied is a FAIL (a stored job nobody runs, #4509)"
       ],
       "traps": [
         "stale-dist",
@@ -1074,7 +1074,7 @@
       ],
       "source": [
         "packages/spec/src/system/job.zod.ts#ScheduleSchema (ScheduleSchema discriminated union; JOB_ID_RETIRED; retryPolicy/timeoutMs docs incl. the 17.0.0 maxRetries default flip #4661; JobExecutionStatus)",
-        "packages/spec/liveness/job.json (per-prop verdicts + the #4509 closed-door rationale)",
+        "packages/spec/liveness/job.json (per-prop verdicts + the #4509 rationale, and what ADR-0153 D11 opened)",
         "packages/runtime/src/app-artifact-handlers.ts#scheduleAppArtifactJobs (registration, enabled/handler skip lines — the binder's job half, which every door that brings an artifact in calls)",
         "packages/services/service-job/src/cron-job-adapter.ts + db-job-adapter.ts (all three schedule shapes; sys_job/sys_job_run persistence) + run-with-policy.ts (retry/timeout enforcement, #3494)",
         "examples/app-showcase/src/automation/jobs/index.ts#showcase_health_sweep (showcase_health_sweep fixture + its #4774/#4888 history)"
@@ -1121,7 +1121,8 @@
           "date": "2026-11-14",
           "change": "fixture- and step-text correction, no clause change. fixtures.requires[1]: the writable copy's node_modules is an absolute symlink (cp -a keeps pnpm's relative links, which break under /tmp), and the cron variant pins its hour in a non-UTC zone. steps[4]: the sleeping probe is a compiled handler, since the body sandbox has no setTimeout (detect-free-identifiers.ts NODE_ONLY_GLOBALS). acceptance[3].verify: a body overrun may record 'failed' (sandbox CPU budget), so the clause is scored on the handler probe. Read from source at base 87330e89. Source records: QA records #33048 (comment 6846028996) and #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
-        }
+        },
+        { "revision": 8, "date": "2026-12-22", "change": "ADR-0153 D11: a pull job may be created at runtime and is scheduled as it is saved; a job that runs code is refused 400 VALIDATION_ERROR, no longer 403 NOT_CREATABLE. steps[7], the closed-doors acceptance clause and negative[1] say so", "ref": "#32063" }
       ]
     },
     {
@@ -3497,10 +3498,10 @@
     },
     {
       "id": "integration-system.mapping-pull-sync-lossless",
-      "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted and named rather than dropped, and every pull leaves one sys_sync_run row with its counts",
+      "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted, never silently dropped, and every pull leaves one sys_sync_run row with its counts",
       "since": "v18",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3538,9 +3539,9 @@
           "evidence": "the stub's request log and the target reads"
         },
         {
-          "clause": "a row the runner refuses is counted and named, never silently dropped, and the good rows still land",
+          "clause": "a row the runner refuses is counted on the run row, never silently dropped, and the good rows still land",
           "oracle": "api",
-          "verify": "the run row reads degraded with one refused row and its reason, and the other rows of that pull are written",
+          "verify": "the run row reads status degraded with refused_count 1, read_count includes the refused row, and the other rows of that pull are written. The run row holds counts, not a reason per refused row: failure_reason and failure say why a failed pull ended and are empty on a degraded one, so a missing per-row reason is not a FAIL (ADR-0153 D7; packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun)",
           "evidence": "the run row and the target read"
         },
         {
@@ -3557,6 +3558,7 @@
       ],
       "source": [
         "docs/NORTH-STAR.md, Product areas, area:workflow core feature 4: a sync loses nothing",
+        "docs/adr/0153-one-way-sync-in-beside-federation.md, D7: the run record and its counts",
         "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource",
         "packages/services/service-automation/src/connector-pull.ts#CONNECTOR_PULL_PROVIDERS",
         "packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun",
@@ -3575,6 +3577,12 @@
           "date": "2026-12-22",
           "change": "knownGaps: a pull now reads every page the mapping's connectorSource.paging declares, so a stub that pages is a fixture error only beside a mapping that declares no paging; no clause, oracle or step changed",
           "ref": "#32062"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-23",
+          "change": "title and acceptance[2] follow ADR-0153 D7: the run row records how many rows were refused, not which row or why, so the item no longer asks for a refused row to be named or for its reason; acceptance[2].verify names the fields read. No step, oracle or negative rule changed. Read from source at 00d973eda. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

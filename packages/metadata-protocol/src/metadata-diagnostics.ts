@@ -38,6 +38,7 @@ import { zodIssuesToMetadataIssues } from './protocol.js';
 // landed by #8300). Composed into `decorateMetadataItem` below — see the
 // ordering note there for why it is not applied per read exit.
 import { redactMetadataItem } from './metadata-redaction.js';
+import { webhookFindingsAsDraftWarnings, withWebhookCompletenessFindings } from './webhook-completeness-diagnostics.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 // [#26707] The snapshot key a write type's findings are spelled under — the
 // runtime gate's own answer, so the publish verdict below is re-spelled
@@ -404,7 +405,9 @@ function parseDiagnostics(schema: z.ZodType, candidate: unknown): MetadataDiagno
  */
 export function decorateMetadataItem<T>(type: string, item: T): T {
     if (!item || typeof item !== 'object') return item;
-    const diagnostics = computeMetadataDiagnostics(type, item);
+    const found = withWebhookCompletenessFindings(type, item, computeMetadataDiagnostics(type, item));
+    // [#43588] A draft previewed in a list or by name is tagged `_draft`.
+    const diagnostics = (item as { _draft?: unknown })._draft === true ? webhookFindingsAsDraftWarnings(found) : found;
     const served = redactMetadataItem(type, item);
     if (!diagnostics) return served;
     return { ...(served as Record<string, unknown>), _diagnostics: diagnostics } as T;
@@ -459,13 +462,18 @@ function itemRelativeIssuePath(type: string, name: string, path: string): string
  * not say it is valid while the publish says it is not. No issues: the schema
  * verdict is returned as it was. A type with no schema verdict (`undefined`)
  * gets one only when there is something to report.
+ *
+ * [#43588] A webhook's `webhook/without-triggers` finding, an error on the
+ * published item, is a warning here unless the publish refuses it ([#43823]):
+ * it does not when the live webhook it replaces already has no trigger.
  */
 export function withPublishVerdict(
     type: string,
     name: string,
-    diagnostics: MetadataDiagnostics | undefined,
+    itemDiagnostics: MetadataDiagnostics | undefined,
     issues: readonly RuntimeAuthoringIssue[],
 ): MetadataDiagnostics | undefined {
+    const diagnostics = webhookFindingsAsDraftWarnings(itemDiagnostics);
     if (issues.length === 0) return diagnostics;
     const refusals = issues.map((issue) => ({
         path: itemRelativeIssuePath(type, name, issue.path),
@@ -757,14 +765,14 @@ export async function withListViewFieldWarnings<T>(
 }
 
 // ---------------------------------------------------------------------------
-// [#34901, #42179] The universe the field names of a view, a form, a dataset,
-// a report and a dashboard are judged against while a package that extends
-// their object is disabled
+// [#34901, #42179, #44030] The universe the field names of a view, a form, a
+// dataset, a report, a dashboard and a page are judged against while a package
+// that extends their object is disabled
 // ---------------------------------------------------------------------------
 
 /**
- * [#34901, #42179] The objects a `view`, `form`, `dataset`, `report` or
- * `dashboard` write is judged against: each object a disabled package extends,
+ * [#34901, #42179, #44030] The objects a `view`, `form`, `dataset`, `report`,
+ * `dashboard` or `page` write is judged against: each object a disabled package extends,
  * with the fields that package alone adds folded IN
  * (`includeDisabledExtensions`, the fold the storage layer keeps), and every
  * other object exactly as served.
@@ -777,7 +785,8 @@ export async function withListViewFieldWarnings<T>(
  * withheld name is the real, stored field it is, wherever the item names it:
  * a view's column, sort, filter, grouping level or searchable field, a form's
  * section, a dataset's dimension or measure, a report's or a dashboard's
- * filter. A name no contributor declares is still unknown.
+ * filter, a page block's column or filter. A name no contributor declares is
+ * still unknown.
  *
  * [#42179] Of the fields, only the withheld names come from the storage fold
  * (what else it carries, a `.custom` pair's field groups say, stays). A field the

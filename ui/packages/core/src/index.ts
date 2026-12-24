@@ -70,6 +70,9 @@ export * from './utils/non-grid-row-ceiling.js';
 // the floor itself never grows past the four.
 export * from './utils/emptiness.js';
 export * from './utils/expand-fields.js';
+// A list column that shows a field of the related record (`<lookup>.<field>`):
+// the one reader of the form, and of what a request asks for because of it.
+export * from './utils/related-column.js';
 // The `enable`-block API denial predicate, read by `@object-ui/react` and
 // re-exported by `@object-ui/data-objectstack` (objectstack#25917).
 export * from './utils/api-access-denied.js';
@@ -152,6 +155,10 @@ export {
   compareSortValues,
   type SortValue,
   type SortValueOptions,
+  type OptionRanks,
+  compareByOptionOrder,
+  optionRanksOf,
+  singleChoiceOptions,
 } from './utils/sort-values.js';
 // Named, not `export *`: the module's `reset*` helper is test-only and stays off
 // the public barrel (objectui#13453); in-repo tests import it from the module.
@@ -334,6 +341,8 @@ export * from './utils/date-bucket-label.js';
 // re-exports these names unchanged.
 export * from './utils/native-date-value.js';
 export * from './utils/dataset-format.js';
+// Optional decimals of a numeral pattern (`0,0.[00]`), shared with the chart axis.
+export * from './utils/pattern-decimals.js';
 // Pivot lookup-key encoders, shared by every cross-tab renderer so the
 // dashboard widget and the report renderer key their buckets identically
 // (objectstack#5473 / objectstack#5665).
@@ -393,6 +402,7 @@ export * from './utils/parent-scope.js';
 // The other half of a view's field appetite: the fields its PREDICATES read,
 // which the column-derived `$select` never asked the server for.
 export * from './utils/predicate-fields.js';
+export * from './utils/served-fields.js';
 // Which unit a quantity is in and what it displays as (ADR-0158): the ONE
 // resolution every quantity face shares.
 export * from './utils/unit-display.js';

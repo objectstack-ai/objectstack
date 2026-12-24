@@ -241,6 +241,15 @@ const DOMAIN_LABELS_ZH: Record<string, string> = {
 // `./schema-field-label.ts`; re-exported here so every existing import keeps working.
 export { isZhLocale, translateSchemaFieldLabel, translateSchemaFieldHelp } from './schema-field-label.js';
 
+/** zh-CN overrides for one objectList column: label, help, prose placeholder, option labels, and a nested list's own columns. */
+export interface FlowColumnZh {
+  label?: string;
+  help?: string;
+  placeholder?: string;
+  opts?: Record<string, string>;
+  cols?: Record<string, FlowColumnZh>;
+}
+
 /** zh-CN overrides for one flow-node config field. English is the fallback. */
 interface FlowFieldZh {
   label?: string;
@@ -252,7 +261,7 @@ interface FlowFieldZh {
   /** select option value → zh label. */
   opts?: Record<string, string>;
   /** objectList column key → zh label (+ help, prose placeholder, nested option labels). */
-  cols?: Record<string, { label?: string; help?: string; placeholder?: string; opts?: Record<string, string> }>;
+  cols?: Record<string, FlowColumnZh>;
 }
 
 /**
@@ -487,14 +496,49 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
       cols: {
         name: { label: '名称' },
         label: { label: '标签' },
-        type: { label: '类型' },
+        type: {
+          label: '类型',
+          help: '用户填写什么。留空则为单行文本框。',
+          // The words the object designer uses for the same field types.
+          opts: {
+            text: '单行文本',
+            textarea: '多行文本',
+            email: '邮箱',
+            url: '网址',
+            phone: '电话',
+            number: '数字',
+            currency: '货币',
+            percent: '百分比',
+            date: '日期',
+            datetime: '日期时间',
+            boolean: '复选框',
+            select: '下拉选择',
+            lookup: '查找关系',
+            file: '文件',
+            record_link: '记录链接(只读)',
+          },
+        },
         required: { label: '必填' },
+        options: {
+          label: '选项',
+          help: '「下拉选择」字段的可选项。',
+          cols: {
+            value: { label: '值', help: '保存的值。' },
+            label: { label: '显示名' },
+          },
+        },
+        defaultValue: { label: '默认值', help: '预填的值:字面量,或显示页面时求值的公式。' },
+        placeholder: { label: '占位符' },
+        min: { label: '最小值', help: '允许的最小值(数字类字段)。提交时检查。' },
+        max: { label: '最大值', help: '允许的最大值(数字类字段)。提交时检查。' },
+        inlineHelpText: { label: '帮助文本', help: '显示在输入框下方。与占位符不同,用户输入后仍然可见。' },
+        reference: { label: '目标对象', help: '「查找关系」从这个对象的记录里选;「记录链接」指向这个对象的记录。两种类型都必填。' },
         visibleWhen: { label: '显示条件' },
       },
     },
     waitForInput: {
-      label: '等待输入',
-      help: '即使没有字段也暂停以展示此页面(消息 / 确认)。无字段且关闭此项则为服务端直通。',
+      label: '停下来等用户确认',
+      help: '默认开启。关闭后，只有文字的页面会直接跳过，用户看不到。',
     },
     objectName: { label: '对象表单', help: '渲染该对象完整的新建 / 编辑表单(含主从),而非扁平字段列表。' },
     idVariable: { label: '保存记录变量', help: '仅对象表单:绑定到已保存记录 id 的变量,供后续步骤使用。' },
@@ -628,6 +672,10 @@ const FLOW_FIELD_ZH: Record<string, Record<string, FlowFieldZh>> = {
     // objectui#11968 — keyed `actionUrl`, the key the contract declares and both
     // forms now write; the `url` spelling is the converted alias.
     actionUrl: { label: '链接 URL', help: '显式的点击跳转 URL;覆盖默认值。会渲染 {{ }} 占位。' },
+    dedupKey: {
+      label: '防重复标识',
+      help: '避免这一步重复发送同一条通知：以后运行时，这里得出的内容相同就不再发送，收件人变了也一样。请写上能区分新通知的内容，例如日期或状态。不填则每次运行都发送。',
+    },
     payload: { label: '附加数据', help: '随通知一起保存的额外数据，供模板使用。一般不用填写。' },
     // The engine-published descriptor's `template` / `templateData` carry no
     // title and a developer-length description; these rows say what the author
@@ -902,11 +950,26 @@ const ENUM_FIELD_TO_META: Record<string, keyof typeof FLOW_META_ZH> = {
 };
 
 /**
+ * Enum values the strings table names in every language it carries, English
+ * included: field name -> value -> key. For a value whose name the form cannot
+ * hold, because a form option's value has to start with a lower-case letter
+ * (`_self`, `_blank`). The menu link's `target` reads the words the app
+ * navigation inspector shows for the same setting.
+ */
+const ENUM_VALUE_NAME_KEY: Record<string, Record<string, string>> = {
+  target: {
+    _self: 'engine.inspector.appNav.urlTargetSelf',
+    _blank: 'engine.inspector.appNav.urlTargetBlank',
+  },
+};
+
+/**
  * Localized label for a raw JSON-Schema enum option in the metadata SchemaForm
  * (e.g. the flow `type` picker: `autolaunched` → 自动启动). Keyed by field name
  * so it's unambiguous; English (and any value not translated) shows the raw
- * value, so unknown enums across the metadata types are never hidden. Reuses
- * {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
+ * value, so unknown enums across the metadata types are never hidden, except a
+ * value {@link ENUM_VALUE_NAME_KEY} names, which reads its name in every
+ * language. Reuses {@link FLOW_META_ZH} for type/status/runAs, plus an `engine.enum.<field>.<value>`
  * strings-table extension point for anything else.
  */
 export function translateEnumOption(
@@ -914,6 +977,8 @@ export function translateEnumOption(
   value: string,
   locale?: SupportedLocale | string,
 ): string {
+  const nameKey = ENUM_VALUE_NAME_KEY[fieldName]?.[value];
+  if (nameKey) return lookupString(nameKey, locale) ?? value;
   if (!isZhLocale(locale)) return value;
   const kind = ENUM_FIELD_TO_META[fieldName];
   if (kind && FLOW_META_ZH[kind]?.[value]) return FLOW_META_ZH[kind][value];
@@ -1038,6 +1103,8 @@ export interface SchemaIssueDetail {
 const SPEC_PATTERN_ROWS: Readonly<Record<string, string>> = Object.freeze({
   '^[a-z][a-z0-9_]*$': 'engine.validation.spec.snakeCaseIdentifier',
   '^[a-z][a-z0-9_.]*$': 'engine.validation.spec.systemIdentifier',
+  // `METADATA_ITEM_NAME_PATTERN`, the server's rule for every item's name.
+  '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$': 'engine.validation.spec.systemIdentifier',
 });
 
 /** `/source/flags` or a bare `source` → `source`. */

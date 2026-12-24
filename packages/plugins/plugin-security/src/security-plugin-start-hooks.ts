@@ -9,7 +9,8 @@
  * hooks, the agent ceiling grant refusal, the platform bootstrap on
  * `kernel:ready` (the managed-object write
  * denies, the platform-admin bootstrap, the permission-door registrations and
- * the audience-binding sync), the boot reports on `kernel:bootstrapped`, the
+ * the audience-binding sync), the stored-reference passes on
+ * `kernel:bootstrapped`, the boot reports on the after-boot queue, the
  * middleware that replays the bootstrap after a qualifying write, the
  * `sys_member` middleware that reconciles `organization_admin` grants, and the
  * `organization_admin` backfill on `kernel:ready`.
@@ -44,7 +45,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { type PluginContext, createSecurityCatalogReader } from '@objectstack/core';
+import { type PluginContext, armDefaultOrganizationBootMemo, createSecurityCatalogReader, runAfterBoot } from '@objectstack/core';
 import type { IObjectQLEngine, SeedSettlementSnapshot } from '@objectstack/spec/contracts';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
@@ -70,6 +71,7 @@ import {
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
 import { AGENT_CEILING_PLAN_SERVICE, createAgentCeilingPlanService } from './access-upgrade-agent-ceiling.js';
+import { reportExternalGrantsWithoutRowRule, type ExternalRowRuleReportHost } from './external-row-rule-report.js';
 import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
@@ -92,14 +94,14 @@ import {
 
 /**
  * The `SecurityPlugin` members the function below reads or writes — every one
- * of them, and no other; the function's `this` is the `Pick` of them. Each is
- * typed AS the class member (an indexed access on the class), so a change to a
- * member's signature on the class is a change here too, and naming a member the
- * class does not have is a compile error. Fields the run only reads are
+ * of them, and no other, the ones the external row rule report asks included.
+ * Each is typed AS the class member (an indexed access on the class), so a
+ * change to a member's signature on the class is a change here too, and naming
+ * a member the class does not have is a compile error. Fields the run only reads are
  * `readonly` here; `claimTargetAdminUserId`, which it writes, is not. See the
  * module header for which members are getters and which is a get/set pair.
  */
-export interface StartHooksHost {
+export interface StartHooksHost extends ExternalRowRuleReportHost {
   readonly bootstrapPermissionSets: SecurityPlugin['bootstrapPermissionSets'];
   claimTargetAdminUserId: SecurityPlugin['claimTargetAdminUserId'];
   readonly metadata: SecurityPlugin['metadata'];
@@ -111,7 +113,7 @@ export interface StartHooksHost {
 
 /** The registrations `SecurityPlugin#start` makes after the authorization middleware, in that order; the comments inside are their contract. */
 export function registerStartHooks(
-  this: Pick<StartHooksHost, 'bootstrapPermissionSets' | 'claimTargetAdminUserId' | 'declareEveryone' | 'deploymentAcceptance' | 'deploymentOrgScopingEntitlement' | 'metadata' | 'tenancyPosture'>,
+  this: StartHooksHost,
   ctx: PluginContext,
   ql: IObjectQLEngine,
 ): void {
@@ -212,6 +214,13 @@ export function registerStartHooks(
   // can write its grant. Falls back to immediate execution when the
   // kernel does not expose `hook` (test stubs).
   let bootstrapRanOnce = false;
+  // A report goes to the kernel's after-boot queue. A context with no `hook`
+  // (test stubs) has no boot to wait for, so it runs at once.
+  const afterBoot = (name: string, task: () => Promise<void>): void => {
+    if (typeof (ctx as any).hook === 'function') runAfterBoot(ctx, name, task);
+    else void task();
+  };
+  armDefaultOrganizationBootMemo(ctx, ql);
   const readSeedSettlement = (): SeedSettlementSnapshot | undefined => readSeedSettlementSnapshot(ctx);
   // [#22801 → A] Same once-guard for the `permission` mutation listener
   // that re-derives `everyone` (registered in `runBootstrap`).
@@ -384,11 +393,14 @@ export function registerStartHooks(
         // Own try/catch, same discipline as its neighbours: a failure here
         // must never take down boot, and must never read as "the
         // reconciliation also failed".
-        try {
-          await reportPackagedPermissionSetOverlays(ql, { logger: ctx.logger });
-        } catch (e) {
-          ctx.logger.warn('[security] packaged permission-set overlay detection failed', { error: (e as Error).message });
-        }
+        // It only reports, so nothing waits for it.
+        afterBoot('security: packaged permission-set overlay report', async () => {
+          try {
+            await reportPackagedPermissionSetOverlays(ql, { logger: ctx.logger });
+          } catch (e) {
+            ctx.logger.warn('[security] packaged permission-set overlay detection failed', { error: (e as Error).message });
+          }
+        });
       } catch (e) {
         ctx.logger.warn('[security] permission-set door registration failed', { error: (e as Error).message });
       }
@@ -422,7 +434,7 @@ export function registerStartHooks(
   // confers nothing; this is what makes that loud. A grant written before
   // the name column existed is named by the v18 ceremony's verified
   // rewrite (`os migrate organization-ownership --apply`, ADR-0131 D10),
-  // never at boot. It writes nothing. Only at `kernel:bootstrapped`: run any earlier, it
+  // never at boot. It writes nothing. Only after the boot: run any earlier, it
   // would judge a catalog that is still being filled. See `catalog-reference-report.ts`.
   //
   // [#32983, #33238] The position-rename holder carry runs at `kernel:bootstrapped`
@@ -486,6 +498,10 @@ export function registerStartHooks(
           error: (e as Error)?.message,
         });
       }
+    });
+    // The four reports read and say; no request waits for what they find, so
+    // the boot does not either. After the boot, hence after the carry above.
+    afterBoot('security: catalog reference report', async () => {
       try {
         await reportCatalogReferences(ql as any, {
           catalog: createSecurityCatalogReader({ registry: (ql as any).registry, metadata: this.metadata }),
@@ -498,6 +514,22 @@ export function registerStartHooks(
           { error: (e as Error)?.message },
         );
       }
+    });
+    afterBoot('security: external row rule report', async () => {
+      // [ADR-0090 D11] The business objects without an owner that an external
+      // member holds read on and no row rule for. It writes and refuses
+      // nothing. See `external-row-rule-report.ts`.
+      try {
+        await reportExternalGrantsWithoutRowRule(ql as any, this, ctx.logger);
+      } catch (e) {
+        ctx.logger.warn(
+          '[security] the external row rule report did not run — an object external members hold read on and read no ' +
+            'record of goes unreported for this boot',
+          { error: (e as Error)?.message },
+        );
+      }
+    });
+    afterBoot('security: access upgrade report', async () => {
       // [ADR-0126 §6 wall 3] The access upgrade report: the customer's
       // switch-offs, clones and sharing rule rows against the registry this
       // boot registered, raised to the administrator (`single`) or the
@@ -530,6 +562,8 @@ export function registerStartHooks(
           { error: (e as Error)?.message },
         );
       }
+    });
+    afterBoot('security: upgrade impact report', async () => {
       // [#24447] The upgrade impact report: the same comparison for the
       // non-access classes — flow, action and webhook switches, stored
       // overlays and object rows, object extensions, navigation

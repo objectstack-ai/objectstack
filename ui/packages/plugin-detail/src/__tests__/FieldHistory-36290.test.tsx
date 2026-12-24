@@ -376,11 +376,11 @@ describe('FieldHistoryCard — an AI employee\'s write names the agent and the r
       </I18nProvider>,
     );
 
-  it('a zh reader reads the agent line in Chinese: 「AI 员工 工单摘要员（以Dev Admin身份） · 运行 run_try_7」', async () => {
+  it('a zh reader reads the agent line in Chinese: 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7」', async () => {
     const { container } = mountIn('zh', pagingSource([agentUpdated('u1', '2026-11-20T10:00:00.000Z', RUN)]));
     await waitFor(() => expect(container.querySelectorAll('[data-field-history-entry]')).toHaveLength(1));
     expect(entriesOf(container)).toEqual([
-      { actor: 'AI 员工 工单摘要员（以Dev Admin身份） · 运行 run_try_7', old: 'First', new: 'Second' },
+      { actor: 'AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7', old: 'First', new: 'Second' },
     ]);
   });
 
@@ -393,10 +393,10 @@ describe('FieldHistoryCard — an AI employee\'s write names the agent and the r
   it('a record an agent created names the agent in the 「created by」 line, in the reader\'s language', async () => {
     const { container } = mountIn('zh', pagingSource([agentCreated('2026-11-19T10:00:00.000Z')]));
     await waitFor(() => expect(container.querySelector('[data-field-history-none]')).not.toBeNull());
-    expect(container.textContent).toContain('AI 员工 工单摘要员（以Dev Admin身份） · 运行 run_bg_8');
+    expect(container.textContent).toContain('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_bg_8');
   });
 
-  it('CONTROL: a person\'s own write, and an MCP client\'s (performed_by with no agent mark), read as the person', async () => {
+  it('CONTROL: a person\'s own write, and a row that names a client and nobody it acted for, read as the person', async () => {
     const { container } = mountIn('zh', pagingSource([
       agentUpdated('u2', '2026-11-21T10:00:00.000Z', {}),
       agentUpdated('u1', '2026-11-20T10:00:00.000Z', { performed_by: 'oauth_client_1' }),

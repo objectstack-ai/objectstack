@@ -179,6 +179,19 @@ import type {
 } from '@objectstack/spec/marketplace';
 import type { ProtocolCheckSkipped } from './protocolCheckSkipped.js';
 
+/** One address an installed app opens to callers who are not signed in, as the install door lists it (objectstack#43415). */
+export interface OpenAddress {
+  /** What answers at the address: an endpoint, or a public form, whose `path` is the page it is filled in on. */
+  kind: 'endpoint' | 'form';
+  method: string;
+  path: string;
+  /** The endpoint's or form's own name, and the package that ships it. */
+  name: string;
+  packageId: string;
+  /** On the answer to an upgrade: the version it replaced had not opened this one. */
+  new?: true;
+}
+
 export interface MarketplacePackageVersion {
   id: string;
   version: string;
@@ -471,6 +484,13 @@ export async function getServedPackageBody(packageId: string, versionId = 'lates
 export interface InstallResponse {
   installation?: { id: string; environment_id: string; package_id: string; version: string };
   message?: string;
+  /**
+   * objectstack#43811 — the addresses the installed app opens to callers who
+   * are not signed in, as the environment answered the control plane. Omitted
+   * when there is none; `null` when they were not read, which is also the
+   * answer while the environment has not taken the version up yet.
+   */
+  openAddresses?: OpenAddress[] | null;
   [k: string]: any;
 }
 
@@ -790,6 +810,13 @@ export interface CloudInstallationInfo {
   installationId: string;
   version: string;
   withSampleData: boolean;
+  /** objectstack#43811 — as on {@link InstallResponse}: omitted when there is none, `null` when they were not read. */
+  openAddresses?: OpenAddress[] | null;
+}
+
+/** The answer's `openAddresses`, its `null` kept apart from an answer without the key. */
+function openAddressesIn(data: { openAddresses?: OpenAddress[] | null }): Pick<CloudInstallationInfo, 'openAddresses'> {
+  return data.openAddresses === undefined ? {} : { openAddresses: data.openAddresses };
 }
 
 export async function getCloudInstalledVersion(
@@ -903,6 +930,7 @@ export async function getCloudInstallState(
           installationId: String(data.installationId ?? ''),
           version: String(data.version ?? 'installed'),
           withSampleData: data.withSampleData === true,
+          ...openAddressesIn(data),
         },
         copy: null,
       };
@@ -935,6 +963,7 @@ export async function getCloudInstallState(
         installationId: String(data.installationId ?? ''),
         version: String(data.version ?? 'installed'),
         withSampleData: data.withSampleData === true,
+        ...openAddressesIn(data),
       },
       copy: null,
     };
@@ -986,8 +1015,16 @@ export async function reseedSampleData(installationId: string): Promise<SampleDa
   }
 }
 
-/** POST /api/v1/cloud/installations/:id/purge-sample-data */
-export async function purgeSampleData(installationId: string): Promise<SampleDataActionResult & { deleted?: number }> {
+/**
+ * POST /api/v1/cloud/installations/:id/purge-sample-data
+ *
+ * `kept` is the control plane's count of the sample rows it left in place, in
+ * the self-hosted purge's shape: present only when rows stayed. A control plane
+ * that predates it never sends one.
+ */
+export async function purgeSampleData(
+  installationId: string,
+): Promise<SampleDataActionResult & { deleted?: number; kept?: KeptSampleRows }> {
   if (!installationId) return { ok: false, error: 'installation id required' };
   const base = getCloudBase() || SERVER_URL;
   try {
@@ -1002,7 +1039,12 @@ export async function purgeSampleData(installationId: string): Promise<SampleDat
       const { code, message } = readApiError(payload, res);
       return { ok: false, error: message, code };
     }
-    return { ok: true, deleted: Number(payload?.data?.deleted ?? 0) };
+    const kept = payload?.data?.kept;
+    return {
+      ok: true,
+      deleted: Number(payload?.data?.deleted ?? 0),
+      ...(typeof kept?.count === 'number' ? { kept: kept as KeptSampleRows } : {}),
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || 'Network error' };
   }
@@ -1085,6 +1127,8 @@ export interface LocalInstallEntry {
    * install's rows. The page says so and offers the load.
    */
   sampleDataNotLoaded?: LocalSampleDataNotLoaded;
+  /** objectstack#43415 — the addresses the app opens now to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
+  openAddresses?: OpenAddress[] | null;
   /** Present only on a control-plane row ({@link listInstalledPackages}) that
    *  was uninstalled: the control plane's uninstall is a soft disable that
    *  keeps the installation row (its consent record and sample-data state)
@@ -1139,6 +1183,8 @@ export interface LocalManagedInstallResult {
    * `engines.protocol`, or one the runtime cannot read. Omitted when checked.
    */
   protocolCheckSkipped?: ProtocolCheckSkipped;
+  /** objectstack#43415 — the addresses the app opens to callers who are not signed in. Omitted when there is none; `null` when they could not be read. */
+  openAddresses?: OpenAddress[] | null;
   /** The install's sample-data report ({@link LocalInstallSeeded}). */
   seeded?: LocalInstallSeeded;
 }

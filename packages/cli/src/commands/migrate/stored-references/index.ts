@@ -250,7 +250,7 @@ function printReport(report: StoredPackageReferenceReport, database: string): vo
     for (const f of report.packageLessRows) {
       console.log(`  • ${f.table} "${f.id}" ${f.type} "${f.name}"${f.member ? ` member "${f.member}"` : ''}`);
       console.log(`      could be the customization of: ${f.candidates.map(describeCandidate).join('; ')}`);
-      console.log('      Where one of these packages ships the item, save the customization into its pair declaring it (overrides.package) and delete this row; otherwise no door binds the row to one package today, and it stays refused until it is deleted.');
+      console.log('      Where these packages ship the item, save the customization into the pair of the one it is for, declaring it (overrides.package), and delete this row; where none of them ships it, no door binds the row to one package today, and it stays refused until it is deleted.');
     }
     console.log('');
   }

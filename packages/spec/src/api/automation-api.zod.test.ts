@@ -928,7 +928,7 @@ describe('AutomationApiErrorCode', () => {
 // ==========================================
 
 describe('AutomationApiContracts', () => {
-  it('should define all 9 contract endpoints', () => {
+  it('should define all 11 contract endpoints', () => {
     // 9 -> 8: `listFlows` (`GET /api/v1/automation`) retired with its route
     // (#19543) — flows are listed through `GET /api/v1/meta/flow`.
     // 8 -> 9: `cloneFlow` (`POST /api/v1/automation/:name/clone`) gained its
@@ -937,7 +937,11 @@ describe('AutomationApiContracts', () => {
     // the record-update preview the stage-change confirms read (#35928).
     // 10 -> 9: `createFlow` (`POST /api/v1/automation`) retired with its route
     // (#38174, Q-g C) — a flow is created on the metadata door, in a package.
-    expect(Object.keys(AutomationApiContracts)).toHaveLength(9);
+    // 9 -> 10: `purgeSyncedRows` (`POST /api/v1/automation/_sync-purge`), the
+    // purge of one mapping's synced rows (ADR-0153 D4).
+    // 10 -> 11: `runPullJob` (`POST /api/v1/automation/_sync-run`), one pull
+    // job started outside its schedule (ADR-0153 D7).
+    expect(Object.keys(AutomationApiContracts)).toHaveLength(11);
     expect(AutomationApiContracts).toHaveProperty('cloneFlow');
     expect(AutomationApiContracts).toHaveProperty('listRecordUpdateStarts');
   });
@@ -981,6 +985,43 @@ describe('AutomationApiContracts', () => {
 // ==========================================
 // Record Update Starts (#35928)
 // ==========================================
+
+describe('RunPullJob request (ADR-0153 D7)', () => {
+  const accepts = (body: unknown) => AutomationApiModule.RunPullJobRequestSchema.safeParse(body).success;
+
+  it('takes a package and a job, and nothing that says what is pulled or for whom', () => {
+    const job = { package: 'com.example.erp', job: 'orders_hourly' };
+    expect(accepts(job)).toBe(true);
+    expect(accepts({ ...job, package: '_env' })).toBe(true);
+    expect(accepts({ job: 'orders_hourly' })).toBe(false);
+    expect(accepts({ package: 'com.example.erp' })).toBe(false);
+    expect(accepts({ ...job, package: '' })).toBe(false);
+    for (const extra of [{ organization: 'org_b' }, { organizationId: 'org_b' }, { mapping: 'orders_pull' }, { full: true }]) {
+      expect(accepts({ ...job, ...extra })).toBe(false);
+    }
+  });
+});
+
+describe('PurgeSyncedRows request (ADR-0153 D4)', () => {
+  const accepts = (body: unknown) => AutomationApiModule.PurgeSyncedRowsRequestSchema.safeParse(body).success;
+
+  it('takes a mapping with exactly one of its package and withoutPackage, and no organization', () => {
+    const rows = { object: 'erp_order', mapping: 'orders_pull' };
+    expect(accepts({ ...rows, package: 'com.example.erp' })).toBe(true);
+    expect(accepts({ ...rows, package: '_env' })).toBe(true);
+    expect(accepts({ ...rows, withoutPackage: true })).toBe(true);
+    expect(accepts({ object: 'erp_order', withoutSource: true })).toBe(true);
+    expect(accepts({ object: 'erp_order', withoutSource: false })).toBe(false);
+    expect(accepts({ ...rows, withoutSource: true })).toBe(false);
+    expect(accepts({ object: 'erp_order' })).toBe(false);
+    expect(accepts(rows)).toBe(false);
+    expect(accepts({ object: 'erp_order', package: 'com.example.erp' })).toBe(false);
+    expect(accepts({ ...rows, package: '' })).toBe(false);
+    expect(accepts({ ...rows, withoutPackage: false })).toBe(false);
+    expect(accepts({ ...rows, package: 'com.example.erp', withoutPackage: true })).toBe(false);
+    expect(accepts({ ...rows, package: 'com.example.erp', organizationId: 'org_b' })).toBe(false);
+  });
+});
 
 describe('RecordUpdateStarts schemas (#35928)', () => {
   it('accepts the proposed update of one record', () => {

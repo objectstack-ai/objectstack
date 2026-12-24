@@ -327,3 +327,83 @@ describe('DashboardRenderer: a global filter that declares no type (objectstack#
     expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"f"'))).toHaveLength(1);
   });
 });
+
+// objectstack#43733: the label in the control shows that the option is offered.
+describe('DashboardRenderer: a declared select or lookup, with its own options or none (objectstack#43733, #44061)', () => {
+  const select = (field: string, defaultValue?: string | boolean, options?: Array<{ value: string; label: string }>) =>
+    fixtureDashboard(undefined, {
+      globalFilters: [
+        { name: 'f', field, type: 'select', ...(defaultValue === undefined ? {} : { defaultValue }), ...(options ? { options } : {}) },
+      ],
+    });
+  const SCHEMAS: Record<string, unknown> = {
+    project: { ...PROJECT_SCHEMA, fields: { ...PROJECT_SCHEMA.fields, account: { type: 'lookup', reference: 'account' } } },
+    account: {
+      name: 'account',
+      fields: {
+        region: { type: 'select', options: [{ value: 'emea', label: 'Europe' }] },
+        parent: { type: 'lookup', reference: 'group' },
+        segments: { type: 'multiselect', options: [{ value: 'smb', label: 'Small business' }] },
+        partners: { type: 'lookup', reference: 'account', multiple: true },
+      },
+    },
+    group: { name: 'group', fields: [{ name: 'tier', type: 'select', options: [{ value: 'a', label: 'Tier A' }] }] },
+  };
+  const relatedSource = () => makeSource({ getObjectSchema: vi.fn(async (object: string) => SCHEMAS[object] ?? null) });
+
+  it('on a yes/no field shows the default as Yes and sends it', async () => {
+    const source = makeSource();
+    render(<DashboardRenderer schema={select('archived', true)} dataSource={source} />);
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('Yes'));
+    expect(runtimeFilters(source.queryDataset, 'project_metrics')).toContainEqual({ archived: 'true' });
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['account.region', 'emea', 'Europe'],
+    ['account.parent.tier', 'a', 'Tier A'],
+  ])('on `%s` offers the options the related object declares', async (path, value, label) => {
+    const source = relatedSource();
+    render(<DashboardRenderer schema={select(path, value)} dataSource={source} />);
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent(label));
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ [path]: value }]));
+  });
+
+  // objectstack#44061: these had no definition of the related field and sent the `=` the server refuses.
+  const OWN = [{ value: 'smb', label: 'Own' }];
+  const optionsFrom = { object: 'account', valueField: 'id', labelField: 'name' };
+  it.each([
+    ['a select with its own options', { field: 'account.segments', type: 'select', options: OWN }],
+    ['a select with optionsFrom', { field: 'account.segments', type: 'select', optionsFrom }],
+    ['a lookup', { field: 'account.partners', type: 'lookup', optionsFrom }],
+  ] as const)('%s on a related multi-value field sends $contains, never =', async (_shape, filter) => {
+    const source = relatedSource();
+    const schema = fixtureDashboard(undefined, {
+      globalFilters: [{ name: 'f', defaultValue: 'smb', ...filter }] as DashboardComponentSchema['globalFilters'],
+    });
+    render(<DashboardRenderer schema={schema} dataSource={source} />);
+    await waitFor(() =>
+      expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ [filter.field]: { $contains: 'smb' } }]),
+    );
+  });
+
+  it('a select with its own options on a related single-value field shows them and still sends =', async () => {
+    const source = relatedSource();
+    render(<DashboardRenderer schema={select('account.region', 'emea', [{ value: 'emea', label: 'Own' }])} dataSource={source} />);
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ 'account.region': 'emea' }]));
+    expect(screen.getByRole('combobox')).toHaveTextContent('Own');
+  });
+
+  it('says so when the related definition cannot be read, and still sends the value', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const source = makeSource({
+      getObjectSchema: vi.fn(async (object: string) => {
+        if (object === 'account') throw new Error('no access');
+        return SCHEMAS[object];
+      }),
+    });
+    render(<DashboardRenderer schema={select('account.region', 'emea')} dataSource={source} />);
+    await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([{ 'account.region': 'emea' }]));
+    expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"account.region"') && l.includes('no access'))).toHaveLength(1);
+  });
+});

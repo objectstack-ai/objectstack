@@ -14,6 +14,7 @@ import {
   AiAgentBackgroundErrorSchema,
   AiAgentBackgroundSchema,
   AiAgentBackgroundUpdateRequestSchema,
+  AiAgentRunQuerySchema,
   type AiAgentBackground,
 } from '@objectstack/spec/api';
 import {
@@ -1175,6 +1176,146 @@ describe('#43422 AgentBackgroundPanel — a name two packages hold', () => {
     await settled();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(notice()).toBeNull();
+  });
+
+  // #43845 — the bind dialog covers the tab's notice and hides it from a screen reader, so it says it itself.
+  describe('the bind dialog', () => {
+    const ACCOUNTS: AgentAccountOption[] = [{ id: 'usr_ai', name: 'Ticket AI', permissionSetCount: 1, suspended: false }];
+    const inDialog = () => screen.queryByTestId('agent-background-bind-name-shared');
+
+    /** Open the dialog from the unbound tab, and wait for its account list. */
+    async function openDialog(locale?: string) {
+      renderPanel(ready(background({ account: null, switch: { enabled: false }, notRunningReason: 'no_account' })), {
+        listAccounts: async () => ACCOUNTS,
+        locale,
+      });
+      await settled();
+      fireEvent.click(screen.getByTestId('agent-background-bind'));
+      const dialog = await screen.findByTestId('agent-background-bind-dialog');
+      await within(dialog).findAllByRole('radio');
+      return dialog;
+    }
+
+    /** What a screen reader reads as the dialog's description: each id must name an element. */
+    const descriptionOf = (dialog: Element) =>
+      (dialog.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)!.textContent);
+
+    const DESCRIPTION = {
+      en: /^In the background, Ticket Summarizer reads/,
+      'zh-CN': /^后台运行时，Ticket Summarizer/,
+    } as const;
+
+    it.each(['en', 'zh-CN'] as const)('%s: says it above the Bind button, and in the dialog’s description', async (locale) => {
+      agentList.list = async () => TWO_HOLDERS;
+      const dialog = await openDialog(locale);
+      const shown = within(dialog).getByTestId('agent-background-bind-name-shared');
+      expect(shown.textContent).toBe(NOTICE[locale]);
+      expect(before(shown, within(dialog).getByTestId('agent-background-bind-confirm'))).toBe(true);
+      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION[locale]), NOTICE[locale]]);
+    });
+
+    it.each([
+      ['one package holds the name', async () => ONE_HOLDER],
+      ['the list has not answered', () => new Promise<never>(() => undefined)],
+      ['the list cannot be read', () => Promise.reject(new Error('503'))],
+    ] as Array<[string, () => Promise<unknown[]>]>)('says nothing when %s, and keeps its own description', async (_what, list) => {
+      agentList.list = list;
+      const dialog = await openDialog();
+      expect(inDialog()).toBeNull();
+      expect(descriptionOf(dialog)).toEqual([expect.stringMatching(DESCRIPTION.en)]);
+    });
+
+    it('stays, above the refusal, when the bind is refused', async () => {
+      agentList.list = async () => TWO_HOLDERS;
+      stubPut(422, refusal({ code: 'VALIDATION_ERROR', message: 'suspended', details: { reason: 'account_suspended' } }));
+      const dialog = await openDialog();
+      fireEvent.click(within(dialog).getAllByRole('radio')[0]!);
+      fireEvent.click(within(dialog).getByTestId('agent-background-bind-confirm'));
+      const alert = await within(dialog).findByRole('alert');
+      expect(inDialog()?.textContent).toBe(NOTICE.en);
+      expect(before(inDialog()!, alert)).toBe(true);
+      expect(descriptionOf(dialog)).toContain(NOTICE.en);
+    });
+  });
+});
+
+// #44632 — the host refuses a name two packages hold unless the call names one of them.
+describe('#44632 the background calls name the package holding the agent', () => {
+  const SHARED =
+    'The agent "ticket_summarizer" is held by 2 packages in this environment and the caller names no package: package "app.support"; package "app.sales". Nothing picks one of them: address it by its package.';
+  /** The two routes, faked as the host answers a name `app.support` and `app.sales` both hold. */
+  function stubHost() {
+    const calls: Array<{ method: string; package?: string }> = [];
+    const runs: Record<string, number> = { 'app.support': 5, 'app.sales': 0 };
+    let enabled = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        const query = AiAgentRunQuerySchema.parse(Object.fromEntries(new URL(String(input), 'http://x').searchParams));
+        calls.push({ method, ...query });
+        if (!query.package) {
+          return new Response(JSON.stringify(refusal({ code: 'RESOURCE_CONFLICT', httpStatus: 409, message: SHARED })), { status: 409 });
+        }
+        if (method === 'PUT') enabled = AiAgentBackgroundUpdateRequestSchema.parse(JSON.parse(String(init?.body))).enabled ?? enabled;
+        const data = background({
+          switch: { enabled },
+          runsLast24Hours: runs[query.package],
+          ...(enabled ? {} : { notRunningReason: 'paused' as const }),
+        });
+        return new Response(JSON.stringify(ok(data)), { status: 200 });
+      }),
+    );
+    return calls;
+  }
+
+  /** The hook and the panel wired as the agent's page wires them. */
+  function Tab({ packageId }: { packageId?: string }) {
+    const { state, replace } = useAgentBackground('ticket_summarizer', true, 0, packageId);
+    return (
+      <AgentBackgroundPanel agentName="ticket_summarizer" agentLabel="T" packageId={packageId} writeBack={WRITE_BACK} state={state} onChanged={replace} />
+    );
+  }
+
+  it('reads and switches the agent of the package the page shows', async () => {
+    const calls = stubHost();
+    render(<Tab packageId="app.sales" />);
+    await waitFor(() => expect(screen.getByTestId('agent-background-running-meta').textContent).toContain('0 in the last 24 hours'));
+    fireEvent.click(switchEl());
+    expect(await screen.findByTestId('agent-background-reason-paused')).toBeTruthy();
+    expect(calls).toEqual([
+      { method: 'GET', package: 'app.sales' },
+      { method: 'PUT', package: 'app.sales' },
+    ]);
+  });
+
+  it('names no package for an agent that none holds, and says why when the host refuses the shared name', async () => {
+    const calls = stubHost();
+    render(<Tab />);
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-background-unreadable').textContent).toBe(`The background status could not be read: ${SHARED}`),
+    );
+    expect(calls).toEqual([{ method: 'GET' }]);
+  });
+
+  it('a refused write says so in the host’s words', async () => {
+    stubHost();
+    renderPanel(ready(background()));
+    fireEvent.click(switchEl());
+    await waitFor(() => expect(screen.getByTestId('agent-background-write-error').textContent).toBe(SHARED));
+  });
+
+  it('never shows one package’s state for the other: the state is dropped, and a late write answer is not installed', async () => {
+    stubHost();
+    const { result, rerender } = renderHook(({ pkg }) => useAgentBackground('ticket_summarizer', true, 0, pkg), {
+      initialProps: { pkg: 'app.support' },
+    });
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 5 } }));
+    const replaceSupport = result.current.replace;
+    rerender({ pkg: 'app.sales' });
+    expect(result.current.state).toEqual({ status: 'loading' });
+    act(() => replaceSupport(background({ runsLast24Hours: 5 })));
+    await waitFor(() => expect(result.current.state).toMatchObject({ status: 'ready', data: { runsLast24Hours: 0 } }));
   });
 });
 

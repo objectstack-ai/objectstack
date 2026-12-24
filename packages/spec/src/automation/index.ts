@@ -108,6 +108,9 @@ export * from './flow-text-slot-template';
 // option-collision parse refusal, `translateFlow`, the reference lint and the
 // i18n extractor alike.
 export * from './flow-screen-option-key';
+// The closed set of types a screen field renders: the parse, the `screen`
+// descriptor's designer form and the Studio's Type column read this one list.
+export * from './screen-field-types';
 // [#38876] The fan-out / sequential pause readings, over a type list or a node
 // predicate: the flow parse judges the always-pausing types, and the engine's
 // arming gate the same traversal with a `subflow` / `map` whose child suspends.

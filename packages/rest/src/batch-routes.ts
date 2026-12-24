@@ -181,6 +181,24 @@ function namesNoRow(action: 'update' | 'delete', address: unknown): boolean {
 }
 
 /**
+ * [#43693] Answers `400 VALIDATION_FAILED` for the first row of a per-object
+ * bulk request whose `expectedVersion` can never carry a version (empty or
+ * blank), as the single-record door refuses it (`versionTokenRefusal`), and
+ * says whether it did. Asked before any row runs, so a refused request wrote
+ * nothing. The spec has already refused a non-string. A create has no version
+ * to compare and ignores the key, so its rows are not asked.
+ */
+function refuseRowVersionToken(res: any, records: ReadonlyArray<{ expectedVersion?: string }>): boolean {
+    for (const [index, record] of records.entries()) {
+        const refusal = versionTokenRefusal(record.expectedVersion, `Record ${index}'s \`expectedVersion\``);
+        if (!refusal) continue;
+        sendError(res, 400, 'VALIDATION_FAILED', refusal, { details: { index } });
+        return true;
+    }
+    return false;
+}
+
+/**
  * The HTTP status of a per-object bulk door's answer: `207 Multi-Status` when
  * any row failed, `200` when none did. The three doors that answer a per-row
  * report (`POST /data/:object/batch`, `/updateMany`, `/deleteMany`) ask it,
@@ -640,10 +658,24 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             out.push(await ql.delete(op.object, { where: { id: batchOpRowAddress(op, data) }, context: trxCtx }));
                         }
                     }
-                    // Every op ran: a failure from here on (the commit) is no one op's.
+                    // Every op ran: a failure from here on (the roll-up
+                    // recompute, the commit) is no one op's.
                     failedOperation = undefined;
                     return out;
                 };
+                // [#44239] One roll-up batch: a header saved with ten lines
+                // recomputes its totals once, before the commit, where each
+                // line used to pay a recompute. `readsCurrent` keeps every
+                // answer what it was: an op, a hook, a filter or a sharing
+                // check that reads a total in the middle finds it current
+                // (the engine contract says when it recomputes early). A recompute that fails at
+                // the end leaves the transaction as an op's throw does, so
+                // the batch rolls back and the answer names no operation.
+                // Optional on the contract: an engine without the member
+                // recomputes after each op, the same values.
+                const runOnce = (trxCtx: any): Promise<any[]> => typeof ql.deferSummaryRecompute === 'function'
+                    ? ql.deferSummaryRecompute(() => runOps(trxCtx), { readsCurrent: true })
+                    : runOps(trxCtx);
                 let results: any[];
                 // Who owns this unit: with none open, the engine opens it and
                 // commits or rolls it back itself; inside a unit an outer
@@ -656,7 +688,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // never takes back a metadata write a cached read still serves.
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 try {
-                    results = await ql.transaction(runOps, context, { require: true });
+                    results = await ql.transaction(runOnce, context, { require: true });
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();
@@ -728,6 +760,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // [#3939] Cap AFTER the shape check, so a caller gets the
                     // more specific answer first.
                     if (this.enforceBatchSize(res, parsedBatch.data.records.length, maxBatch, req.params?.object)) return;
+                    if (parsedBatch.data.operation !== 'create' && refuseRowVersionToken(res, parsedBatch.data.records)) return;
                     const batchRequest: ServerScopedDataRequest<BatchDataRequest> = {
                         object: req.params.object,
                         request: req.body,
@@ -851,6 +884,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // [#3939] Cap AFTER the shape check, so a caller gets the
                     // more specific answer first.
                     if (this.enforceBatchSize(res, parsedUpdate.data.records.length, maxBatch, req.params?.object)) return;
+                    if (refuseRowVersionToken(res, parsedUpdate.data.records)) return;
                     const updateManyRequest: ServerScopedDataRequest<UpdateManyDataRequest> = {
                         ...parsedUpdate.data,
                         ...(environmentId ? { environmentId } : {}),

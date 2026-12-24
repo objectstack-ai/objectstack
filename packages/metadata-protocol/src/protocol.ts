@@ -1661,7 +1661,7 @@ export class ObjectStackProtocolImplementation implements
      *    here. A version restored after another owner took the name — its set
      *    deleted, then a package declaring the name installed — is refused
      *    rather than made a second holder;
-     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal});
+     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal}), a job that cannot run (`runtimeJobRefusal`);
      *  - a second default record page of an object
      *    ({@link defaultRecordPageSaveRefusal});
      *  - an `external` object binding on a datasource this environment holds as
@@ -1745,7 +1745,7 @@ export class ObjectStackProtocolImplementation implements
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
         };
-        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source);
+        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
 
     /**
@@ -1819,7 +1819,7 @@ export class ObjectStackProtocolImplementation implements
          * Absent, unknown to the registry, or the `sys_metadata` overlay
          * sentinel ⇒ nothing is narrowed.
          */
-        packageId?: string | null;
+        packageId?: string | null; /** [#43823] The active row's package, where a publish resolved it; see `judgeRuntimeAuthoringRules`. */ replacesPackageId?: string | null;
         /**
          * [#10377] The declarations this write's own BATCH is publishing
          * alongside it, when the caller HAS a batch: `publishPackageDrafts`, and a
@@ -1920,7 +1920,7 @@ export class ObjectStackProtocolImplementation implements
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
-            orgWallEnforced: (...a) => this.orgWallEnforced(...a),
+            orgWallEnforced: (...a) => this.orgWallEnforced(...a), packagelessDraftAddress: (...a) => this.packagelessDraftAddress(...a),
             resolveSduiManifest: (...a) => this.resolveSduiManifest(...a),
             resolveWritePackageScope: (...a) => this.resolveWritePackageScope(...a),
             rlsMembershipResolverKeys: (...a) => this.rlsMembershipResolverKeys(...a),
@@ -3512,9 +3512,9 @@ export class ObjectStackProtocolImplementation implements
      * override served over that package's own item, and [#29871] with a
      * DISABLED package's items kept: a disable hides them from every served
      * and executed read and leaves them stored (they come back on enable), so
-     * the package's own address still holds them. The same sources, the same
-     * merges, the same envelope; three steps of the effective read are not
-     * taken, and nothing else differs.
+     * the package's own address still holds them. Three effective-read steps are
+     * not taken; [#43916] `form` with no `packageId` also lists the stored rows
+     * that close a name (`declinedFormWithdrawals`). Nothing else differs.
      *
      * The list {@link getMetaItems} served before ADR-0146 D8, kept for its
      * two readers and no other:
@@ -5827,8 +5827,10 @@ export class ObjectStackProtocolImplementation implements
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runBatchDataLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
             get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runBatchDataLoop.call(host, args);
     }
@@ -6087,9 +6089,13 @@ export class ObjectStackProtocolImplementation implements
     }): Promise<BatchDataLoopOutcome> {
         // [#25467 cut 1] The body moved to `protocol-batch-data.ts` (see `BatchDataHost`).
         const readEngine = () => this.engine;
+        const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof runUpdateManyLoop> = {
             assertRecordExists: (...a) => this.assertRecordExists(...a),
+            assertVersionMatch: (...a) => this.assertVersionMatch(...a),
             get engine() { return readEngine(); },
+            get getServicesRegistry() { return readGetServicesRegistry(); },
+            probeRecord: (...a) => this.probeRecord(...a),
         };
         return runUpdateManyLoop.call(host, args);
     }
@@ -9598,7 +9604,7 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today those are the code-only types, `job` and `api` among them (see
+     *   Today those are the code-only types, `queue` and `api` among them (see
      *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
      *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
      *   now have the ordinary write path and migrate like any
@@ -9694,8 +9700,8 @@ export class ObjectStackProtocolImplementation implements
      *
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold, or one the bare plain read refuses, is refused `409` naming
-     * every holder when no package is named (but the row-held base the bare read serves is
-     * read as named, #34681), and `packageId` reads that holder's versions alone: its own,
+     * every holder when no package is named (but the row-held base, #34681, or the declared
+     * override, #43742, the bare read serves is read as named), and `packageId` reads that holder's versions alone: its own,
      * plus those attributed to no package or to the environment while it is the name's
      * only slot (`protocol-history-slots.ts`). A name one holder holds reads as before.
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`.
@@ -10517,10 +10523,10 @@ export class ObjectStackProtocolImplementation implements
      * whole identifier, never inside a longer one (`x_iojn_customer` stays).
      *
      * A form's public address belongs to one form of the deployment, so a copied
-     * form carries no `sharing.publicLink`, whether the source form is switched
-     * on or off; it is in `copied[]`, and `notes[]` names it. When the source
-     * holds exactly one app and the caller names the copy, that app takes the
-     * name (`package-duplicate-notes.ts`).
+     * form carries no `sharing.publicLink`. A copied webhook, and a copied flow that
+     * starts on a record or a schedule, are stored switched off. All are in `copied[]`,
+     * and `notes[]` names each one changed (`package-duplicate-notes.ts`). When the
+     * source holds one app and the caller names the copy, that app takes the name.
      */
     async duplicatePackage(request: {
         sourcePackageId: string;
@@ -10999,7 +11005,7 @@ export class ObjectStackProtocolImplementation implements
      * [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`, a
      * name two row slots hold is refused `409` naming every holder when no package is
      * named, with nothing written (so is a name the bare plain read refuses), but the
-     * row-held base the bare read serves is restored as named (#34681); `packageId`
+     * row-held base (#34681) or declared override (#43742) the bare read serves is restored as named; `packageId`
      * restores into that holder's row (its own, its pair's declared override, or the
      * package-less row its read falls back to), and the version must be that
      * holder's: another holder's, or one attributed to no package or to the

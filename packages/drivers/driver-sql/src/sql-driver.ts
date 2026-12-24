@@ -84,7 +84,7 @@ import { isListComparandOperator } from '@objectstack/spec/data';
 // compiles the same operator independently and calls the same two functions.
 // [#20041] And the U+0000 gate beside the dangling-escape one, for the same reason.
 import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/data';
-import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExternalSchemaModeViolationError } from '@objectstack/spec/shared';
@@ -259,6 +259,7 @@ import { CrudFacet } from './sql-driver-crud.js';
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
+import { incrementById } from './sql-driver-increment.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -396,12 +397,12 @@ export class SqlDriver implements IDataDriver {
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction
-      // (`lockRowsIfAsked`): measured on PostgreSQL, MySQL and SQLite only, not
-      // on SQL Server or Oracle (the bit's TSDoc in `data/driver.zod.ts`). A
-      // subclass whose transport takes no transaction handle (TursoDriver's
-      // remote mode, `transactionsUnsupported`) is never sent the key: the
-      // engine sends it only inside a transaction.
+      // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
+      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass
+      // whose transport takes no transaction handle (TursoDriver's remote mode) is
+      // never sent the key: the engine sends it only inside a transaction.
       lockRows: true,
+      atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the
       // server's tz database, `buildDateBucketExpr`). SQLite has no tz
@@ -686,7 +687,7 @@ export class SqlDriver implements IDataDriver {
    */
   protected autoNumberFields: Record<
     string,
-    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }>
+    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }>
   > = {};
 
   /** Whether the sequences table has been ensured this process. */
@@ -2444,12 +2445,11 @@ export class SqlDriver implements IDataDriver {
    * the full rendered prefix bootstraps the counter from existing data, and the
    * tenant scopes it for isolation.
    *
-   * Returns one {@link AutoNumberReservation} per field it actually generated —
-   * the collision path in `create()` needs to know which values on the row are
-   * this driver's own and which the caller supplied, and under what scan
-   * coordinates a stale counter would be re-seeded (#5495). A field the caller
-   * filled is not reported, because a duplicate on it is the caller's 409 to
-   * receive, not a sequence to re-seed.
+   * Returns one {@link AutoNumberReservation} per field it generated: what the
+   * collision path in `create()` may re-seed (#5495). A field the caller filled
+   * is not reported; a duplicate on it is the caller's 409 to receive.
+   * Inside a caller's transaction, which no retry can follow a refusal in, a
+   * unique number is looked up first and a stale counter re-seeded (#44558).
    */
   protected fillAutoNumberFields(
     object: string,
@@ -2461,8 +2461,10 @@ export class SqlDriver implements IDataDriver {
     const readPhysicalTableByObject = () => this.physicalTableByObject;
     const host: ThisParameterType<typeof fillAutoNumberFields> = {
       get autoNumberFields() { return readAutoNumberFields(); },
+      autoNumberValueExists: (...a) => this.autoNumberValueExists(...a),
       getNextSequenceValue: (...a) => this.getNextSequenceValue(...a),
       get physicalTableByObject() { return readPhysicalTableByObject(); },
+      resyncSequenceToDataMax: (...a) => this.resyncSequenceToDataMax(...a),
     };
     return fillAutoNumberFields.call(host, object, row, options);
   }
@@ -2543,8 +2545,8 @@ export class SqlDriver implements IDataDriver {
    * card required and the reason a blanket "retry any unique violation" is
    * wrong.
    *
-   * Costs one indexed lookup, on the failure path only. The happy path is
-   * unchanged.
+   * Costs one indexed lookup: on the failure path, and once per unique number
+   * inside a caller's transaction (#44558).
    *
    * The partition matches {@link scanMaxNumericTail} exactly — same tenant
    * column, same tenant value — so "exists here" and "would be re-seeded from
@@ -2607,12 +2609,11 @@ export class SqlDriver implements IDataDriver {
    * engine's seeding path is that a read failure must be type-discriminated
    * (`isMissingTableError`) and never folded into `0` or a stale value — the
    * #5979 family. Here the stronger form is available: there is nothing to
-   * discriminate, because a scan failure simply propagates. Note also that the
-   * benign case that rule exists for cannot arise on this path — we are here
-   * *because* an INSERT into this very table was refused by a constraint, so
-   * the table demonstrably exists.
+   * discriminate, because a scan failure simply propagates. The benign case
+   * that rule exists for cannot arise here: the number was found stored, or
+   * refused, in this very table. `parentTrx`: the caller's transaction (#44558).
    */
-  protected resyncSequenceToDataMax(reservation: AutoNumberReservation): Promise<void> {
+  protected resyncSequenceToDataMax(reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
     // [#25521 cut 11] The body moved to `sql-driver-autonumber.ts` (see `AutonumberHost`).
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
@@ -2624,7 +2625,7 @@ export class SqlDriver implements IDataDriver {
       sequenceKeyHash: (...a) => this.sequenceKeyHash(...a),
       get sequencesHasKeyHash() { return readSequencesHasKeyHash(); },
     };
-    return resyncSequenceToDataMax.call(host, reservation);
+    return resyncSequenceToDataMax.call(host, reservation, parentTrx);
   }
 
   /**
@@ -3443,6 +3444,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.updateMany.call(bulkOperationsHost.of(this), object, query, data, options);
   }
+  incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
 
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
@@ -5762,7 +5764,8 @@ export class SqlDriver implements IDataDriver {
    * [#32590] Bring one PUBLISHED object's table to its declaration, for every
    * column divergence that cannot lose data and cannot fail on existing rows:
    * the `safe` column entries — a `date` column under a field now declared
-   * `datetime` (`widen_date_to_datetime`), a varchar narrower than a declared
+   * `datetime` (`widen_date_to_datetime`), an integer column under a field that
+   * holds decimals (`widen_integer_to_numeric`), a varchar narrower than a declared
    * `maxLength` (`widen_varchar`), a stale column DEFAULT (`drop_column_default`,
    * `set_column_default`) — and a NOT NULL column under a field that
    * declares `storage: { notNull: false }` in words (`relax_not_null`, which
@@ -9853,6 +9856,10 @@ export class SqlDriver implements IDataDriver {
       get numericValueFields() { return driver.numericValueFields; },
       get organizationObjectRegistered() { return driver.organizationObjectRegistered; },
       set organizationObjectRegistered(v) { driver.organizationObjectRegistered = v; },
+      get columnFieldByObject() { return driver.columnFieldByObject; }, get fieldColumnByObject() { return driver.fieldColumnByObject; }, // [#43780]
+      get mssqlGuidColumnsByObject() { return driver.mssqlGuidColumnsByObject; }, get mssqlPagingKeyByObject() { return driver.mssqlPagingKeyByObject; },
+      get objectByPhysicalTable() { return driver.objectByPhysicalTable; }, get oracleRawUuidFieldsByObject() { return driver.oracleRawUuidFieldsByObject; },
+      get physicalSchemaByObject() { return driver.physicalSchemaByObject; }, get physicalTableByObject() { return driver.physicalTableByObject; },
       get physicalKeyIndexes() { return driver.physicalKeyIndexes; },
       reconcileAndWarnDrift: (...a) => driver.reconcileAndWarnDrift(...a),
       registerManagedObjectMetadata: (...a) => driver.registerManagedObjectMetadata(...a),

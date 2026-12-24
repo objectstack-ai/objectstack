@@ -47,6 +47,12 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+// The inspectors reach these through dynamic imports; their first load is paid
+// at collection and never inside a case's clock.
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 // The `engine.inspector.flowNode.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace (#25922 slice S2), whose `zh` catalogue is fetched on demand.
 // Resident before any case, so `zhRow` reads the zh row, never the en fallback
@@ -81,7 +87,7 @@ import { FlowNodeInspector } from './FlowNodeInspector';
 import { DashboardDefaultInspector } from './DashboardDefaultInspector';
 import { fieldsForNodeType, localizeFlowFields } from './flow-node-config';
 import { FlowPreview } from '../previews/FlowPreview';
-import { WIDGET_TYPE_META } from '../previews/widget-types';
+import { WIDGET_TYPE_META, widgetTypeChoices } from '../previews/widget-types';
 
 afterEach(() => {
   cleanup();
@@ -385,10 +391,10 @@ describe('the Problems panel — expression messages (objectui#10804)', () => {
 
 /**
  * Stored `type` → the catalogue row its picker entry displays — read off the
- * one widget registry (objectstack#26745), which derives the offered set from
- * the spec, so this suite covers every type the picker offers.
+ * one widget registry (objectstack#26745), so this suite covers every type the
+ * picker offers.
  */
-const WIDGET_TYPE_KEYS: ReadonlyArray<[string, string]> = Object.values(WIDGET_TYPE_META).map((m) => [m.id, m.labelKey]);
+const WIDGET_TYPE_KEYS: ReadonlyArray<[string, string]> = widgetTypeChoices().map((m) => [m.id, m.labelKey]);
 const CATEGORIES = ['kpi', 'chart', 'data'] as const;
 
 /** Mount the dashboard inspector with no widgets and open its add-widget picker. */

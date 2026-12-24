@@ -40,6 +40,8 @@ import {
   SidebarHeader,
   SidebarMenu,
   Skeleton,
+  PAGE_BAR_HEIGHT,
+  cn,
 } from '@object-ui/components';
 import { AppShell } from '@object-ui/layout';
 import { LoadingScreen } from '../chrome/LoadingScreen.js';
@@ -150,8 +152,8 @@ export function ConsoleBootShell() {
         navbar={
           <div className="flex w-full items-center gap-3">
             <Skeleton className="h-7 w-28 rounded-md" />
-            <Skeleton className="ml-auto hidden h-8 w-64 rounded-md sm:block" />
-            <Skeleton className="ml-auto size-8 rounded-full sm:ml-0" />
+            <Skeleton className="ms-auto hidden h-8 w-64 rounded-md sm:block" />
+            <Skeleton className="ms-auto size-8 rounded-full sm:ms-0" />
           </div>
         }
         sidebar={
@@ -160,15 +162,15 @@ export function ConsoleBootShell() {
             {desktopSidebar && (
               // Where the app menu (and the collapse button), the search and
               // the bell will be: grey, since the app list decides the app.
-              <SidebarHeader className="gap-1 p-2 pb-1" data-boot-sidebar-head="">
-                <div className="flex h-8 items-center gap-2 px-1.5">
+              <SidebarHeader className="gap-0 p-0" data-boot-sidebar-head="">
+                <div className={cn('flex shrink-0 items-center gap-2 border-b pl-3.5 pr-2', PAGE_BAR_HEIGHT)}>
                   <Skeleton className="size-5 rounded-md" />
                   <Skeleton className="h-4 w-24" />
-                  <Skeleton className="ml-auto size-7 rounded-md" />
+                  <Skeleton className="ms-auto size-7 rounded-md" />
                 </div>
-                <div className="flex items-center gap-1">
-                  <Skeleton className="h-8 flex-1 rounded-md" />
-                  <Skeleton className="size-8 rounded-md" />
+                <div className="flex items-center gap-1.5 px-2 pb-1 pt-2">
+                  <Skeleton className="h-7 flex-1 rounded-md" />
+                  <Skeleton className="size-7 rounded-md" />
                 </div>
               </SidebarHeader>
             )}
@@ -176,7 +178,7 @@ export function ConsoleBootShell() {
               <SidebarGroup>
                 <SidebarMenu>
                   {SIDEBAR_ROWS.map((width, i) => (
-                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2">
+                    <div key={i} className="flex h-8 items-center gap-2 rounded-md px-2 md:h-7">
                       <Skeleton className="size-4 rounded-md" />
                       <Skeleton className={`h-4 ${width}`} />
                     </div>

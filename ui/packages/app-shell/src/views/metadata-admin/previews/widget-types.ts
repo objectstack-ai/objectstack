@@ -1,15 +1,16 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The ONE registry of the Dashboard widget types Studio offers. Both pickers
- * read it: the designer's "Add widget" menu (`AddWidgetPicker`) and the widget
+ * The ONE registry of the Dashboard widget types Studio knows and offers. Both
+ * pickers read it: the designer's "Add widget" menu (`AddWidgetPicker`) and the widget
  * inspector's Type select (`DashboardWidgetInspector`).
  *
  * ## Derived from the spec, never hand-kept (objectstack#26745)
  *
- * The offered SET is `@objectstack/spec`'s `ChartTypeSchema` vocabulary, read
+ * The known SET is `@objectstack/spec`'s `ChartTypeSchema` vocabulary, read
  * at runtime ({@link WIDGET_TYPE_IDS}) — the closed set
- * `DashboardWidgetSchema.type` accepts. The two pickers used to keep their own
+ * `DashboardWidgetSchema.type` accepts. What is offered is that set without
+ * the rows marked `offered: false` (next section). The two pickers used to keep their own
  * lists, and drifted: the Add menu offered 11 types, the Type select 10 (no
  * `scatter`) and the spec accepts 20, so nine types every dashboard surface
  * draws had no Studio entry at all.
@@ -19,6 +20,16 @@
  * `widget-dispatch-spec-parity.test.ts` refuses a spec type that its dispatch
  * does not route. `AddWidgetPicker.oneRegistry-26745.test.tsx` re-checks that
  * from this side, through the real `DashboardRenderer`.
+ *
+ * ## Not offered yet (objectstack#43810)
+ *
+ * `gauge`, `solid-gauge` and `bullet` draw one number today, exactly as
+ * `metric` does (`METRIC_LIKE_TYPES` in `@object-ui/plugin-dashboard`), so an
+ * author who picks one gets something that does not look like its name. Their
+ * rows carry `offered: false`: neither picker offers them. A widget STORED with
+ * one keeps it, draws as before, and still reads its name in the Type select.
+ * When a type gets its own drawing, removing the flag from its row is the
+ * whole change here.
  *
  * What stays per type is PRESENTATION — its names, category and icon — in
  * {@link WIDGET_TYPE_PRESENTATION}, which is checked against the spec type
@@ -81,12 +92,14 @@ export interface WidgetTypeMeta {
   selectLabelKey: string;
   category: WidgetCategory;
   icon: LucideIcon;
+  /** `false`: known and drawn, but not offered to an author who has not stored it (objectstack#43810). */
+  offered?: false;
   /** Sensible defaults applied when this widget is added. */
   defaults?: Record<string, unknown>;
 }
 
 /**
- * The widget types Studio offers, in the spec's own order: `ChartTypeSchema`'s
+ * Every widget type a dashboard can store, in the spec's own order: `ChartTypeSchema`'s
  * vocabulary, read at runtime so this file restates no list of names.
  */
 export const WIDGET_TYPE_IDS: readonly ChartType[] = ChartTypeSchema.options;
@@ -115,26 +128,35 @@ const WIDGET_TYPE_PRESENTATION = {
   treemap: { label: 'Treemap', labelKey: 'engine.widgetPicker.type.treemap', selectLabelKey: 'engine.inspector.widget.type.treemap', category: 'chart', icon: LayoutGrid },
   sankey: { label: 'Sankey diagram', labelKey: 'engine.widgetPicker.type.sankey', selectLabelKey: 'engine.inspector.widget.type.sankey', category: 'chart', icon: Workflow },
   combo: { label: 'Combo chart', labelKey: 'engine.widgetPicker.type.combo', selectLabelKey: 'engine.inspector.widget.type.combo', category: 'chart', icon: ChartNoAxesCombined },
-  gauge: { label: 'Gauge', labelKey: 'engine.widgetPicker.type.gauge', selectLabelKey: 'engine.inspector.widget.type.gauge', category: 'kpi', icon: Gauge },
+  gauge: { label: 'Gauge', labelKey: 'engine.widgetPicker.type.gauge', selectLabelKey: 'engine.inspector.widget.type.gauge', category: 'kpi', icon: Gauge, offered: false },
   'solid-gauge': {
     label: 'Solid gauge',
     labelKey: 'engine.widgetPicker.type.solidGauge',
     selectLabelKey: 'engine.inspector.widget.type.solidGauge',
     category: 'kpi',
     icon: CircleGauge,
+    offered: false,
   },
   metric: { label: 'Metric (KPI)', labelKey: 'engine.widgetPicker.type.metric', selectLabelKey: 'engine.inspector.widget.type.metric', category: 'kpi', icon: Hash },
   kpi: { label: 'KPI', labelKey: 'engine.widgetPicker.type.kpi', selectLabelKey: 'engine.inspector.widget.type.kpi', category: 'kpi', icon: TrendingUp },
-  bullet: { label: 'Bullet chart', labelKey: 'engine.widgetPicker.type.bullet', selectLabelKey: 'engine.inspector.widget.type.bullet', category: 'kpi', icon: ChartBarBig },
+  bullet: { label: 'Bullet chart', labelKey: 'engine.widgetPicker.type.bullet', selectLabelKey: 'engine.inspector.widget.type.bullet', category: 'kpi', icon: ChartBarBig, offered: false },
   radar: { label: 'Radar chart', labelKey: 'engine.widgetPicker.type.radar', selectLabelKey: 'engine.inspector.widget.type.radar', category: 'chart', icon: Radar },
   table: { label: 'Data table', labelKey: 'engine.widgetPicker.type.table', selectLabelKey: 'engine.inspector.widget.type.table', category: 'data', icon: Table2 },
   pivot: { label: 'Pivot table', labelKey: 'engine.widgetPicker.type.pivot', selectLabelKey: 'engine.inspector.widget.type.pivot', category: 'data', icon: Database },
 } satisfies Record<ChartType, Omit<WidgetTypeMeta, 'id'>>;
 
-/** Each offered type's presentation, keyed by the stored `type`. */
+/** Each type's presentation, keyed by the stored `type` — the types not offered included. */
 export const WIDGET_TYPE_META: Record<string, WidgetTypeMeta> = Object.fromEntries(
   WIDGET_TYPE_IDS.map((id) => [id, { id, ...WIDGET_TYPE_PRESENTATION[id] }]),
 );
+
+/**
+ * The types a picker lists: the offered ones, and `stored` when the widget at
+ * hand already has a type that is not offered.
+ */
+export function widgetTypeChoices(stored?: string): WidgetTypeMeta[] {
+  return WIDGET_TYPE_IDS.map((id) => WIDGET_TYPE_META[id]).filter((m) => m.offered !== false || m.id === stored);
+}
 
 /** Designer catalogue key of each category heading the picker displays. */
 export const WIDGET_CATEGORY_LABEL_KEY: Record<WidgetCategory, string> = {
@@ -147,7 +169,7 @@ export const WIDGETS_BY_CATEGORY: Array<{ category: WidgetCategory; types: Widge
   ['kpi', 'chart', 'data'] as WidgetCategory[]
 ).map((category) => ({
   category,
-  types: Object.values(WIDGET_TYPE_META).filter((m) => m.category === category),
+  types: widgetTypeChoices().filter((m) => m.category === category),
 }));
 
 export const UnknownWidgetIcon = Activity;

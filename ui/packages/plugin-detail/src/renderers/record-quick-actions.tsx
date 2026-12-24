@@ -492,10 +492,10 @@ function QuickActionButton({
         try { await onRun(); } finally { setRunning(false); }
       }}
     >
-      {running && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+      {running && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
       {/* Resolved from the shared icon seam, not a component created during render. */}
       {/* eslint-disable-next-line react-hooks/static-components */}
-      {!running && ActionIcon && <ActionIcon className="mr-2 h-4 w-4" />}
+      {!running && ActionIcon && <ActionIcon className="me-2 h-4 w-4" />}
       {label}
     </Button>
   );

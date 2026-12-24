@@ -24,6 +24,7 @@ import { useMetadataItem, resolveInlineAriaProps } from '@object-ui/react';
 import {
   formatCurrency,
   formatNumber,
+  interpolateNames,
   resolveFieldCurrency,
   useDisplayLocale,
   useFlowLabelTranslations,
@@ -149,6 +150,17 @@ function withChips(text: string, chips: React.ReactNode[]): React.ReactNode {
     const at = (CHIP as readonly string[]).indexOf(part);
     return at === -1 ? part : <React.Fragment key={i}>{chips[at]}</React.Fragment>;
   });
+}
+
+/**
+ * `template`, whose hole `{{hole}}` is still open, with `CHIP[0]` standing where
+ * `label` goes: spaced from Chinese text as `label` itself would be.
+ */
+function chipForName(template: string, hole: string, label: unknown): string {
+  if (typeof label !== 'string' || !label.trim()) return interpolateNames(template, { [hole]: CHIP[0] });
+  const text = interpolateNames(template, { [hole]: label });
+  const at = text.indexOf(label, Math.max(0, template.indexOf(`{{${hole}}}`)));
+  return at === -1 ? text : text.slice(0, at) + CHIP[0] + text.slice(at + label.length);
 }
 
 /** The lines every view shares: a missing key, loading, a failed load, not found. */
@@ -338,7 +350,11 @@ function StateMachineView({ object, name }: ViewerProps) {
 
   const kind = t('element.metadataViewer.stateMachine', { defaultValue: 'State machine' });
   const lifecycle = withChips(
-    t('element.metadataViewer.lifecycle', { defaultValue: 'Lifecycle of {{object}}', object: CHIP[0] }),
+    chipForName(
+      t('element.metadataViewer.lifecycle', { defaultValue: 'Lifecycle of {{object}}', object: '{{object}}' }),
+      'object',
+      obj.label,
+    ),
     [<Named key="o" label={obj.label} name={object} />],
   );
   const onField = rule.field
@@ -610,7 +626,7 @@ function FlowView({ name, detail }: ViewerProps) {
                   t('element.metadataViewer.untitledStep', { defaultValue: '(step)' })}
               </span>
               {n?.type && (
-                <span className="ml-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                <span className="ms-auto rounded border bg-background px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                   {n.type}
                 </span>
               )}
@@ -680,7 +696,7 @@ function PermissionView({ name }: ViewerProps) {
         <table className="w-full border-separate border-spacing-0 text-xs">
           <thead>
             <tr className="text-muted-foreground">
-              <th className="border-b px-2 py-1.5 text-left font-medium">
+              <th className="border-b px-2 py-1.5 text-start font-medium">
                 {t('element.metadataViewer.object', { defaultValue: 'Object' })}
               </th>
               {CRUD.map((c) => (

@@ -27,6 +27,7 @@ import { useAuth, invitableOrgRoles, ORG_ROLE_MEMBER } from '@object-ui/auth';
 import type { AuthInvitation, DelegableScope, OrgRole } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check } from 'lucide-react';
+import { notifyDataChanged } from '@object-ui/react';
 import { toast } from 'sonner';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
@@ -123,6 +124,7 @@ export function InviteMemberDialog({
             ? { businessUnitId, positions }
             : {}),
         });
+        notifyDataChanged({ objectName: 'sys_invitation' });
         setCreatedInvitation(inv);
         onInvited?.(inv);
       } catch (err) {
@@ -346,7 +348,7 @@ export function InviteMemberDialog({
                 {t('common.cancel', { defaultValue: 'Cancel' })}
               </Button>
               <Button type="submit" disabled={isSubmitting || !email.trim()} data-testid="invite-submit">
-                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {isSubmitting && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
                 {t('organization.invitations.sendInvite', { defaultValue: 'Send invite' })}
               </Button>
             </DialogFooter>

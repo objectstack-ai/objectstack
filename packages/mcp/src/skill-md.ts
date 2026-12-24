@@ -209,12 +209,17 @@ ${bullets}
  */
 const FEDERATION_TOOL_LINES = `- **list_remote_tables({ datasource, schema? })** — the remote tables a
   federated datasource exposes (an OData datasource's entity sets), read live
-  from the remote schema.
-- **import_object({ datasource, remoteName, name?, writable? })** — import one
-  remote table as a federated object. It is saved at once, not as a draft, and
-  is read-only unless \`writable: true\`. A navigation becomes a lookup only
-  when its target is already imported, so import targets first; the result's
-  \`review\` names lossy columns and left-out navigations.
+  from the remote schema. A table's \`organizationColumn\` is its own
+  organization column: say so before importing that table as \`"shared"\`.
+- **import_object({ datasource, remoteName, name?, writable?, organizationScope? })** —
+  import one remote table as a federated object. It is saved at once, not as a
+  draft, and is read-only unless \`writable: true\`. A navigation becomes a
+  lookup only when its target is already imported, so import targets first; the
+  result's \`review\` names lossy columns and left-out navigations. Where the
+  deployment keeps its organizations apart, state \`organizationScope\`:
+  \`"shared"\` when every organization reads the same rows, or \`{ column }\`,
+  the remote column that holds each row's organization id. Ask which one is
+  true of the table; do not guess it.
 `;
 
 /** [#30892] `read_file`'s entry, rendered where `registerFileTools` registers it (`data:read`). */
@@ -529,9 +534,9 @@ create/update payload.
   action's declared parameters, whether it operates on a record, and whether
   it is flagged destructive. An action that carries \`unavailable\` is listed
   but \`run_action\` would refuse it for you (your credential, your role in
-  this organization, or this deployment): \`unavailable.reason\` says why and
-  what would let it run or where to make the change, so tell your human
-  instead of calling it.
+  this organization, this deployment, or an administrator turned it off):
+  \`unavailable.reason\` says why and what would let it run or where to make
+  the change, so tell your human instead of calling it.
 - **run_action({ actionName, objectName?, recordId?, params? })** —
   invoke a business action by name. Invocation is permission-gated, but the
   action body executes the app's registered logic as trusted code (it can

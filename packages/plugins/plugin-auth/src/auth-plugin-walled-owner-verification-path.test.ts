@@ -28,6 +28,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load of each is paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin';
 import {
   WALLED_OWNER_NO_VERIFICATION_PATH,
@@ -126,11 +128,6 @@ describe('#11640 — the dead-end shape warns, by name and with the remedy', () 
     expect(msg).toContain('Boot continues');
     expect(msg).not.toContain('Refusing to boot');
     expect(msg).not.toContain('REFUSING');
-  });
-
-  it('the other walled posture (`group`) is covered, and names itself', () => {
-    walledWithDeclaredOwner('group');
-    expect(resolveWalledOwnerVerificationPathWarning(NOTHING_WIRED)).toContain("'group'");
   });
 
   it('the legacy boolean spelling of a wall (OS_MULTI_ORG_ENABLED=true) is covered too', () => {

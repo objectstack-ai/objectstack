@@ -56,12 +56,17 @@ registerDefaultMetadataSchemas();
 // would be a placeholder reference. The picks are what the two widgets write
 // for "takes no parameters" and a picked flow. A flow binding also needs
 // `effect` (objectstack#40564): the probe's flow only reads.
+//
+// `webhook` (objectstack#43588): the author types the receiving URL and picks
+// at least one trigger event before the save is let through, and no default can
+// stand in for either.
 const REQUIRED_PICKS: Record<string, Record<string, unknown>> = {
   tool: {
     parameters: { type: 'object', properties: {} },
     binding: { type: 'flow', name: 'conf_flow' },
     effect: 'read',
   },
+  webhook: { url: 'https://hooks.example.com/conformance', triggers: ['create'] },
 };
 
 // A key the type declares as seed stand-in text (`createSeedPlaceholders`,

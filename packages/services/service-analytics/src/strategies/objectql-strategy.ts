@@ -11,6 +11,7 @@ import { assertDatasetGroupColumnsDistinct } from '../dataset-group-column-door.
 import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } from '../dataset-date-bucket-door.js';
 import {
   declaredDatetimeLowering,
+  queryDayZone,
   declaredDateColumn,
   invalidFilterError,
   lowerAnalyticsWhere,
@@ -30,6 +31,7 @@ import {
   READ_SCOPE_FIXED_READ_LEAF_BRANDS,
   assertReadScopePlaceholdersResolvable,
   compileScopedFilterToSql,
+  readScopeInContextDay,
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
 import { declaredValueShapeResolver, whereEmptyLeafSql } from '../empty-operator-sql.js';
@@ -52,6 +54,7 @@ import { projectedDimensions } from '../order-key-door.js';
 // dataset door's post-pass (#3588) — this face orders by it, never by a copy.
 import { applyOrdering, applyWindow, dateRangeWindowBounds } from '../dataset-executor.js';
 import { type LikeShape } from '../like-pattern.js';
+import { whereIntegerColumnComparison } from '../integer-column-comparison-sql.js';
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
 import { resolveAnalyticsDateRangeString } from '@objectstack/core';
 import { explicitDateRangeWindow } from '../date-range-array-arm.js';
@@ -599,6 +602,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       ctx,
       (member) => this.resolveStorageTarget(cube, member, objectName, relationshipReferenceOf(ctx)),
       'as-written',
+      queryDayZone(query, ctx),
     );
 
     // Build aggregations from measures.
@@ -736,7 +740,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       // contract types groupBy as string[]; the cast carries the richer shape.
       groupBy: groupBy.length > 0 ? (groupBy as unknown as string[]) : undefined,
       aggregations: aggregations.length > 0 ? aggregations : undefined,
-      filter: this.withReadScope(objectName, filter, ctx),
+      filter: this.withReadScope(objectName, filter, ctx, query.timezone),
       // ADR-0053 Phase 2 (D2): forward the reference tz so date buckets resolve
       // on that zone's calendar days. A non-UTC zone makes the engine bucket
       // in-memory (uniform across drivers); UTC/unset keeps the DB fast path.
@@ -1019,6 +1023,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       ctx,
       (member) => this.resolveStorageTarget(cube, member, this.extractObjectName(cube), relationshipReferenceOf(ctx)),
       'as-written',
+      queryDayZone(query, ctx),
     );
     const crossByDim = new Map((plan?.crossDims ?? []).map((cd) => [cd.outputName, cd]));
     // The time-dimension windows, read here and rendered below (see the
@@ -1358,6 +1363,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     objectName: string,
     filter: Record<string, unknown>,
     ctx: StrategyContext,
+    queryTimezone: string | undefined,
   ): Record<string, unknown> | undefined {
     // [#8220, A of #7929] This is the second read-scope MERGE BOUNDARY (the
     // first is plugin-security's CRUD injection), so the provenance mark is
@@ -1425,9 +1431,24 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // above refuse keeps their sentence; before the mark, like them. A host
     // that cannot answer is not judged, and keeps the guards above.
     assertReadScopeAdmittedByEngine(scope, objectName, ctx.context, ctx as DatasetScopedStrategyContext);
-    const scopeFilter = markFilterSubtreeProvenance(scope as Record<string, unknown>, 'policy');
+    // [ADR-0053 D-D1 item 14] …and, for a query that names a zone of its own,
+    // the scope's days read in the CONTEXT's zone here: the engine reads every
+    // bare day of this composed filter in the query's zone.
+    const dayBound = this.scopeInContextDay(scope as Record<string, unknown>, objectName, ctx, queryTimezone);
+    const scopeFilter = markFilterSubtreeProvenance(dayBound, 'policy');
     if (!userFilter) return scopeFilter;
     return { $and: [userFilter, scopeFilter] };
+  }
+
+  /** {@link readScopeInContextDay} for one object's scope in a query of `queryTimezone`, read with the object's declarations. */
+  private scopeInContextDay(
+    scope: Record<string, unknown>,
+    objectName: string,
+    ctx: StrategyContext,
+    queryTimezone: string | undefined,
+  ): Record<string, unknown> {
+    const options = { context: ctx.context, declaredValueShape: declaredValueShapeResolver(ctx, objectName) };
+    return readScopeInContextDay(scope, objectName, options, queryTimezone);
   }
 
   /**
@@ -1984,7 +2005,11 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       let index = relations.findIndex((r) => r.field === cd.fkField);
       if (index === -1) {
         index = relations.length;
-        const where = this.relatedReadScope(cd.refObject, ctx);
+        const related = this.relatedReadScope(cd.refObject, ctx);
+        // Read under this query's zone by the engine, as the base scope is.
+        const where = related === undefined ? undefined : markFilterSubtreeProvenance(
+          this.scopeInContextDay(related, cd.refObject, ctx, query.timezone), 'policy',
+        );
         relations.push({
           field: cd.fkField,
           object: cd.refObject,
@@ -2020,7 +2045,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       answer = await run.call(ctx, baseObject, {
         groupBy: joinGroupBy.length > 0 ? (joinGroupBy as unknown as string[]) : undefined,
         aggregations: aggregations.length > 0 ? aggregations : undefined,
-        filter: this.withReadScope(baseObject, filter, ctx),
+        filter: this.withReadScope(baseObject, filter, ctx, query.timezone),
         timezone: query.timezone,
         context: ctx.context,
       }, relations as readonly RelationGroupAggregateRelation[]);
@@ -2077,7 +2102,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     const baseRows = await ctx.executeAggregate!(baseObject, {
       groupBy: groupBy.length > 0 ? (groupBy as unknown as string[]) : undefined,
       aggregations: aggregations.length > 0 ? aggregations : undefined,
-      filter: this.withReadScope(baseObject, filter, ctx),
+      filter: this.withReadScope(baseObject, filter, ctx, query.timezone),
       timezone: query.timezone,
       context: ctx.context,
     });
@@ -2284,11 +2309,15 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
 
     if (!values || values.length === 0) return null;
 
+    // [#43343] The cast `NativeSQLStrategy` compares an integer-stored field
+    // with a fraction under, so the printed statement runs on PostgreSQL too.
+    const side = target && ctx ? whereIntegerColumnComparison(ctx, target, values) : (sql: string) => sql;
+
     if (operator === 'in' || operator === 'notIn') {
       const placeholders = values
-        .map((v) => { params.push(v); return `$${params.length}`; })
+        .map((v) => { params.push(v); return side(`$${params.length}`); })
         .join(', ');
-      return `${col} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
+      return `${side(col)} ${operator === 'in' ? 'IN' : 'NOT IN'} (${placeholders})`;
     }
 
     // The LIKE family binds its PATTERN, which is text by construction — same
@@ -2368,7 +2397,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       );
     }
     params.push(values[0]);
-    return `${col} ${op} $${params.length}`;
+    return `${side(col)} ${op} ${side(`$${params.length}`)}`;
   }
 
   /**

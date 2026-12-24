@@ -145,6 +145,7 @@ import { CatalogItemActiveSwitch } from './CatalogActiveSwitch.js';
 import { holdingOfRead, holdingPackage, type PermissionSetHolding } from './permission-set-holder.js';
 import { isEnvironmentScope, useWalledCatalogReadOnly } from './catalog-scope.js';
 import { useCanAuthorMetadata, useCanReadAuthoringTrail } from '../../hooks/useCanAuthorMetadata.js';
+import { withAdvisoriesHeldPerItem } from '../../providers/saveAdvisoryToast.js';
 import { errorCodeIs } from '@object-ui/types';
 import { formatMetadataError, readDraftChanges, type DraftChange, type MetadataError } from '@object-ui/data-objectstack';
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog.js';
@@ -171,6 +172,13 @@ import {
   type PermissionSetDraft,
   permissionObjectScopePackages,
 } from './permission-slice.js';
+import {
+  carrySuperUserUndo,
+  isSuperUserBit,
+  keepAsOwnGrant,
+  rememberSuperUserTick,
+  undoSuperUserTick,
+} from './superUserBitUndo.js';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
 
 /**
@@ -476,7 +484,7 @@ function ScopePicker({
             {OBJECT_ACCESS_SCOPES.map((s) => (
               <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
                 {label(s)}
-                {isHierarchyScope(s) && <span className="ml-1.5 text-[11px] text-muted-foreground">· {hint}</span>}
+                {isHierarchyScope(s) && <span className="ms-1.5 [unicode-bidi:isolate] text-[11px] text-muted-foreground">· {hint}</span>}
               </SelectItem>
             ))}
           </SelectContent>
@@ -1559,7 +1567,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   function updateObjectPerm(objectName: string, action: ObjectPermFlag, value: boolean) {
     setDraft((prev) => {
       const cur = objectEditSeed(prev, objectName);
-      const nextObj: ObjectPerm = { ...cur, [action]: value };
+      let nextObj: ObjectPerm = { ...cur, [action]: value };
+      // objectstack#43643 — unticking View All or Modify All puts back what its
+      // tick changed; a grant the admin ticks meanwhile stays, with its Read.
+      carrySuperUserUndo(prev.objects?.[objectName], nextObj);
+      if (value) keepAsOwnGrant(nextObj, action);
+      else if (isSuperUserBit(action)) nextObj = undoSuperUserTick(nextObj, action);
       // Cascade: viewAllRecords implies allowRead.
       if (action === 'viewAllRecords' && value) nextObj.allowRead = true;
       // An object permission that edits or deletes a record also reads it —
@@ -1568,7 +1581,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // All, Modify All) clears Edit and Delete once no bit that reads is left.
       // While one still is, the entry stays valid as it is (and clearing
       // Delete beside Modify All would author the refused #25575 pair).
-      if ((action === 'allowEdit' || action === 'allowDelete') && value) nextObj.allowRead = true;
+      if ((action === 'allowEdit' || action === 'allowDelete') && value) {
+        nextObj.allowRead = true;
+        keepAsOwnGrant(nextObj, 'allowRead');
+      }
       const unticksARead = !value && (action === 'allowRead' || action === 'viewAllRecords' || action === 'modifyAllRecords');
       if (unticksARead && !nextObj.allowRead && !nextObj.viewAllRecords && !nextObj.modifyAllRecords) {
         if (nextObj.allowEdit) nextObj.allowEdit = false;
@@ -1581,8 +1597,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       // objectstack#26187 — granting a super-user bit drops the scope it
       // already overrides (the #16870 pairs), so the row never holds a pair
       // the BASE schema refuses.
-      if (value && (action === 'viewAllRecords' || action === 'modifyAllRecords')) {
+      if (value && isSuperUserBit(action)) {
         dropScopesBypassedBySuperUserBits(nextObj);
+        rememberSuperUserTick(nextObj, cur, action);
       }
       return {
         ...prev,
@@ -1605,6 +1622,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       const next: ObjectPerm = objectEditSeed(prev, objectName);
       if (value === undefined) delete next[axis];
       else next[axis] = value;
+      carrySuperUserUndo(prev.objects?.[objectName], next);
       return { ...prev, objects: { ...prev.objects, [objectName]: next } };
     });
   }
@@ -2129,7 +2147,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // save reached the server anyway. Same label, same hint, same dialog.
   const cloneButton = (
     <Button size="sm" onClick={() => setCloneOpen(true)} disabled={cloneOpen} title={t('perm.clone.hint')}>
-      <Copy className="h-4 w-4 mr-1" />
+      <Copy className="h-4 w-4 me-1" />
       {t('perm.clone.action')}
     </Button>
   );
@@ -2153,9 +2171,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           }
         >
           {saving ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" />
           ) : (
-            <Save className="h-4 w-4 mr-1" />
+            <Save className="h-4 w-4 me-1" />
           )}
           {t('engine.edit.save')}
         </Button>
@@ -2291,7 +2309,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
             <span>{t('perm.save.locked')}</span>
           </div>
-          <div className="flex items-start gap-3 pl-6">
+          <div className="flex items-start gap-3 ps-6">
             {cloneButton}
             <span className="text-xs text-muted-foreground">{saveRefusedAsLocked}</span>
           </div>
@@ -2404,7 +2422,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     //    sentence, so badge and banner give one reason.
     <Badge
       variant="secondary"
-      className={studio ? 'shrink-0' : 'ml-auto shrink-0'}
+      className={studio ? 'shrink-0' : 'ms-auto shrink-0'}
       title={lockReason ?? undefined}
     >
       {readOnly
@@ -2525,8 +2543,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           </DialogHeader>
           <ul className="text-sm space-y-1 max-h-64 overflow-auto">
             {destructive?.issues.map((i, idx) => (
-              <li key={idx} className="border-l-2 border-amber-500 pl-2">
-                {i.kind && <Badge variant="outline" className="mr-2">{i.kind}</Badge>}
+              <li key={idx} className="border-s-2 border-amber-500 ps-2">
+                {i.kind && <Badge variant="outline" className="me-2">{i.kind}</Badge>}
                 {i.message ?? JSON.stringify(i)}
               </li>
             ))}
@@ -2535,10 +2553,10 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             <Button variant="ghost" onClick={() => setDestructive(null)}>{t('engine.cancel')}</Button>
             <Button
               variant="destructive"
-              onClick={() => destructive && doSave(true, destructive.pending)}
+              onClick={() => destructive && withAdvisoriesHeldPerItem(() => doSave(true, destructive.pending))}
               disabled={saving}
             >
-              {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              {saving && <Loader2 className="h-4 w-4 me-1 animate-spin" />}
               {t('engine.edit.forceSave')}
             </Button>
           </DialogFooter>
@@ -2705,7 +2723,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
               {/* The pillar's draft / read-only note, whole, at the tab row's
                   right: in the title row it squeezed the label and the counts
                   at the 1280 px design width. */}
-              {chrome.chips && <span className="ml-auto flex items-center self-center pl-3">{chrome.chips}</span>}
+              {chrome.chips && <span className="ms-auto flex items-center self-center ps-3">{chrome.chips}</span>}
             </>
           }
         />
@@ -2863,7 +2881,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
                   : navigate(`./history?type=${encodeURIComponent(type)}`)
               }
             >
-              <HistoryIcon className="h-4 w-4 mr-1" /> {t('engine.edit.history')}
+              <HistoryIcon className="h-4 w-4 me-1" /> {t('engine.edit.history')}
             </Button>
           )}
           {envSaveEl}
@@ -2894,12 +2912,12 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             type="button"
             onClick={() => setBasicsOpen((o) => !o)}
             aria-expanded={basicsOpen}
-            className="w-full px-6 py-2.5 flex items-center gap-2 text-left hover:bg-muted/50 transition-colors"
+            className="w-full px-6 py-2.5 flex items-center gap-2 text-start hover:bg-muted/50 transition-colors"
           >
             {basicsOpen ? (
               <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
             ) : (
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" />
             )}
             {/* The api-name already sits in the PageShell breadcrumb (font-mono),
                 so the summary carries the human label — no need to repeat it. */}
@@ -2936,7 +2954,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             />
             <Label htmlFor="only-enabled" className="text-xs">{t('perm.filter.onlyGranted')}</Label>
           </div>
-          <span className="text-xs text-muted-foreground ml-auto">
+          <span className="text-xs text-muted-foreground ms-auto">
             {filteredObjects.length} / {objects.length} {t('perm.stat.objectsSuffix')}
           </span>
         </div>
@@ -3138,7 +3156,7 @@ function PermissionTable({
     <table className="w-full min-w-[1304px] text-sm">
       <thead className="sticky top-0 bg-background border-b z-10">
         <tr className="h-9">
-          <th className={cn(STICKY_OBJECT_CELL, 'text-left px-4 py-2 font-medium w-36 sm:w-72 z-[1]')}>{t('perm.col.object')}</th>
+          <th className={cn(STICKY_OBJECT_CELL, 'text-start px-4 py-2 font-medium w-36 sm:w-72 z-[1]')}>{t('perm.col.object')}</th>
           {objectActions.map((a) => (
             <th
               key={a.key as string}
@@ -3149,11 +3167,11 @@ function PermissionTable({
             </th>
           ))}
           {SCOPE_AXES.map((s) => (
-            <th key={s.axis} className="px-2 py-2 font-medium text-left w-36" title={t(s.tipKey)}>
+            <th key={s.axis} className="px-2 py-2 font-medium text-start w-36" title={t(s.tipKey)}>
               {t(s.labelKey)}
             </th>
           ))}
-          <th className="px-2 py-2 font-medium w-44 text-right">{t('perm.col.bulk')}</th>
+          <th className="px-2 py-2 font-medium w-44 text-end">{t('perm.col.bulk')}</th>
         </tr>
       </thead>
       <tbody>
@@ -3181,12 +3199,12 @@ function PermissionTable({
                   <button
                     type="button"
                     onClick={() => onToggleExpand(o.name)}
-                    className="inline-flex items-center gap-1.5 text-left hover:text-foreground"
+                    className="inline-flex items-center gap-1.5 text-start hover:text-foreground"
                   >
                     {open ? (
                       <ChevronDown className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
                     )}
                     <span className="font-medium">{o.label ?? o.name}</span>
                     {/* A phone keeps the pinned column narrow: the label alone. */}
@@ -3197,7 +3215,7 @@ function PermissionTable({
                   {o.accessDefault === 'private' && (
                     <Badge
                       variant="outline"
-                      className="ml-2 border-amber-500/50 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0 align-middle"
+                      className="ms-2 border-amber-500/50 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0 align-middle"
                       title={t('perm.posture.private.tip')}
                     >
                       {t('perm.posture.private')}
@@ -3205,14 +3223,14 @@ function PermissionTable({
                   )}
                   {o.draft && (
                     // objectstack#26840 — the object picker's draft mark (`ObjectPicker`).
-                    <span data-draft-marker="" className="ml-2 align-middle text-[10px] text-muted-foreground">
+                    <span data-draft-marker="" className="ms-2 align-middle text-[10px] text-muted-foreground">
                       {t('engine.inspector.draftSuffix')}
                     </span>
                   )}
                   <Badge
                     variant="outline"
                     className={
-                      'ml-2 text-[10px] px-1.5 py-0 align-middle text-muted-foreground' +
+                      'ms-2 text-[10px] px-1.5 py-0 align-middle text-muted-foreground' +
                       (onOpenOwd
                         ? ' cursor-pointer hover:text-foreground hover:border-foreground/40 focus:outline-none focus:ring-1 focus:ring-primary'
                         : '')
@@ -3262,7 +3280,7 @@ function PermissionTable({
                     />
                   </td>
                 ))}
-                <td className="px-2 py-1.5 text-right space-x-1">
+                <td className="px-2 py-1.5 text-end space-x-1">
                   {PAGE_BULK.map((b) => (
                     <PermissionLockReasonControl key={b.action}>
                       {(describedBy) => (
@@ -3391,7 +3409,7 @@ function StudioObjectsToolbar({
       </div>
       {headersAbbreviate(legend, locale) && (
         <div
-          className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+          className="ms-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
           data-testid="perm-column-legend"
         >
           {legend.map((a) => (
@@ -3439,7 +3457,7 @@ function StudioObjectMatrix({
   onOpenOwd,
 }: PermissionTableProps) {
   const sharingStart = objectActions.findIndex((a) => a.key === STUDIO_SHARING_GROUP_START);
-  const divider = (i: number) => (i === 0 || i === sharingStart ? 'border-l' : '');
+  const divider = (i: number) => (i === 0 || i === sharingStart ? 'border-s' : '');
   // objectstack#35061 — below the fold width (`permissionMatrixFold.ts`) only
   // the four CRUD columns are drawn; the other six live in each row's "More
   // permissions" row. Both forms are in the DOM; the pane's width picks one.
@@ -3450,8 +3468,8 @@ function StudioObjectMatrix({
     >
       <thead className="sticky top-0 z-10">
         <tr className="h-9 border-y bg-sidebar text-xs font-medium text-muted-foreground">
-          <th className={cn(STICKY_OBJECT_CELL, 'pl-6 pr-3 text-left font-medium z-[1] bg-sidebar')}>{t('perm.col.object')}</th>
-          <th className="w-28 px-3 text-left font-medium">{t('engine.studio.access.colOwd')}</th>
+          <th className={cn(STICKY_OBJECT_CELL, 'ps-6 pe-3 text-start font-medium z-[1] bg-sidebar')}>{t('perm.col.object')}</th>
+          <th className="w-28 px-3 text-start font-medium">{t('engine.studio.access.colOwd')}</th>
           {objectActions.map((a, i) => (
             <th
               key={a.key as string}
@@ -3467,7 +3485,7 @@ function StudioObjectMatrix({
               key={s.axis}
               title={t(s.tipKey)}
               data-perm-fold="flat-only"
-              className={cn('w-36 px-2 text-left font-medium', i === 0 && 'border-l', PERM_FLAT_ONLY_CELL)}
+              className={cn('w-36 px-2 text-start font-medium', i === 0 && 'border-s', PERM_FLAT_ONLY_CELL)}
             >
               {t(s.labelKey)}
             </th>
@@ -3475,7 +3493,7 @@ function StudioObjectMatrix({
           <th
             data-perm-fold="folded-only"
             data-testid="perm-more-col"
-            className={cn('border-l px-3 text-left font-medium whitespace-nowrap', PERM_FOLDED_ONLY)}
+            className={cn('border-s px-3 text-start font-medium whitespace-nowrap', PERM_FOLDED_ONLY)}
           >
             {t('perm.more.col')}
           </th>
@@ -3600,7 +3618,7 @@ function StudioObjectRow({
         <td
           className={cn(
             STICKY_OBJECT_CELL,
-            'py-1 pl-6 pr-3 align-middle z-[1]',
+            'py-1 ps-6 pe-3 align-middle z-[1]',
             active && 'bg-gradient-to-r from-primary/5 to-primary/5',
           )}
         >
@@ -3612,20 +3630,20 @@ function StudioObjectRow({
             // machine name is the tooltip.
             title={o.label ? o.name : undefined}
             data-testid={`perm-object-name-${o.name}`}
-            className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-left"
+            className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-start"
           >
             {/* The chevron opens the object's field-level R/W, as on the page. */}
             {open ? (
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground rtl:rotate-180" />
             )}
             <span className="font-medium text-foreground">{o.label ?? o.name}</span>
           </button>
           {o.accessDefault === 'private' && (
             <Badge
               variant="outline"
-              className="ml-2 border-amber-500/50 px-1.5 py-0 align-middle text-[10px] text-amber-600 dark:text-amber-400"
+              className="ms-2 border-amber-500/50 px-1.5 py-0 align-middle text-[10px] text-amber-600 dark:text-amber-400"
               title={t('perm.posture.private.tip')}
             >
               {t('perm.posture.private')}
@@ -3633,7 +3651,7 @@ function StudioObjectRow({
           )}
           {o.draft && (
             // objectstack#26840 — the object picker's draft mark (`ObjectPicker`).
-            <span data-draft-marker="" className="ml-2 align-middle text-[10px] text-muted-foreground">
+            <span data-draft-marker="" className="ms-2 align-middle text-[10px] text-muted-foreground">
               {t('engine.inspector.draftSuffix')}
             </span>
           )}
@@ -3686,7 +3704,7 @@ function StudioObjectRow({
           <td
             key={s.axis}
             data-perm-fold="flat-only"
-            className={cn('px-2 py-1 align-middle', i === 0 && 'border-l', PERM_FLAT_ONLY_CELL)}
+            className={cn('px-2 py-1 align-middle', i === 0 && 'border-s', PERM_FLAT_ONLY_CELL)}
           >
             <ScopePicker
               objectName={o.name}
@@ -3699,7 +3717,7 @@ function StudioObjectRow({
             />
           </td>
         ))}
-        <td data-perm-fold="folded-only" className={cn('border-l px-2 py-1 align-middle', PERM_FOLDED_ONLY)}>
+        <td data-perm-fold="folded-only" className={cn('border-s px-2 py-1 align-middle', PERM_FOLDED_ONLY)}>
           {/* Open on a read-only row too: its boxes show the grants, locked as their flat twins are. */}
           <button
             type="button"
@@ -3711,7 +3729,7 @@ function StudioObjectRow({
             data-on={moreOn}
             className="inline-flex h-6 items-center gap-1 whitespace-nowrap rounded px-1.5 text-[12px] text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            {moreOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+            {moreOpen ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 rtl:rotate-180" />}
             <span className={cn(moreOn > 0 && 'font-medium text-foreground')}>{moreCount}</span>
           </button>
         </td>
@@ -3797,7 +3815,7 @@ function StudioObjectRow({
           data-testid={`perm-more-row-${o.name}`}
           data-perm-fold="folded-only"
         >
-          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-2.5 pl-12 pr-6">
+          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-2.5 ps-12 pe-6">
             <div className={cn('flex flex-wrap items-center gap-x-5 gap-y-2', FIELD_PANEL)}>
               {objectActions
                 .filter((a) => !isFlatKey(a.key))
@@ -3838,7 +3856,7 @@ function StudioObjectRow({
       )}
       {open && (
         <tr className="border-b bg-muted/10">
-          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-3 pl-12 pr-6">
+          <td colSpan={objectActions.length + SCOPE_AXES.length + 4} className="py-3 ps-12 pe-6">
             <FieldsSubTable
               objectName={o.name}
               objectPerm={perm}
@@ -4156,10 +4174,10 @@ function FieldsSubTable({
                   objectstack#27866 — the header pins under the matrix's own
                   (FIELD_HEAD_CELL), so a long field list scrolled into view is
                   labelled by its own columns, not by the object columns above. */}
-              <th className={cn('text-left py-1 pr-2 font-medium', FIELD_HEAD_CELL)}>{t('perm.field.col.name')}</th>
+              <th className={cn('text-start py-1 pe-2 font-medium', FIELD_HEAD_CELL)}>{t('perm.field.col.name')}</th>
               <th className={cn('px-2 py-1 font-medium w-16 text-center', FIELD_HEAD_CELL)} title={t('perm.field.read')}>{t('perm.field.read')}</th>
               <th className={cn('px-2 py-1 font-medium w-16 text-center', FIELD_HEAD_CELL)} title={t('perm.field.edit')}>{t('perm.field.edit')}</th>
-              <th className={cn('px-2 py-1 font-medium text-left', FIELD_HEAD_CELL)} title={t('perm.field.when.tip')}>{t('perm.field.when')}</th>
+              <th className={cn('px-2 py-1 font-medium text-start', FIELD_HEAD_CELL)} title={t('perm.field.when.tip')}>{t('perm.field.when')}</th>
             </tr>
           </thead>
           <tbody>
@@ -4177,7 +4195,7 @@ function FieldsSubTable({
                 <React.Fragment key={f.name}>
                   <tr className="border-t border-muted">
                     <td
-                      className="py-1 pr-2"
+                      className="py-1 pe-2"
                       data-testid={`perm-field-name-${objectName}-${f.name}`}
                       data-shared-label={sharesLabel(f) || undefined}
                     >
@@ -4185,7 +4203,7 @@ function FieldsSubTable({
                       {f.label && (
                         <span
                           className={cn(
-                            'ml-1',
+                            'ms-1 [unicode-bidi:isolate]',
                             sharesLabel(f) ? 'font-mono font-medium text-foreground' : 'text-muted-foreground',
                           )}
                         >
@@ -4222,7 +4240,7 @@ function FieldsSubTable({
                     {/* objectstack#25866 — the row condition on the edit vote.
                         Read off shows no affordance: the spec refuses `when`
                         beside `readable: false`, and the cascade has cleared it. */}
-                    <td className="px-2 py-1 text-left">
+                    <td className="px-2 py-1 text-start">
                       {readOff ? (
                         <span className="text-muted-foreground" title={t('perm.field.when.readOff')}>
                           —
@@ -4241,7 +4259,7 @@ function FieldsSubTable({
                               title={whenText === '' ? t('perm.field.when.add') : t('perm.field.when.edit')}
                               onClick={() => toggleWhen(key)}
                               className={cn(
-                                'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-left hover:bg-muted disabled:pointer-events-none disabled:opacity-50',
+                                'inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-start hover:bg-muted disabled:pointer-events-none disabled:opacity-50',
                                 whenText === '' ? 'text-muted-foreground' : 'font-mono text-foreground',
                               )}
                             >

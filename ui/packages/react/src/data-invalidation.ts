@@ -107,22 +107,28 @@ export function dataChangeMatches(
  * draws itself; a change naming a record held there does not move the nonce.
  * Pass a stable registry (`useMemo(createOwnWrites, [])`): a new one
  * resubscribes.
+ *
+ * A reader whose rows carry values of other objects too (a list with a column
+ * of the related record) passes every object name it reads. The list is
+ * compared by content, so a new array of the same names does not resubscribe.
  */
 export function useDataInvalidation(
-  objectName?: string,
+  objectName?: string | readonly string[],
   recordId?: string,
   ownWrites?: OwnWrites | null,
 ): number {
   const [nonce, setNonce] = useState(0);
+  const namesKey = JSON.stringify((typeof objectName === 'string' ? [objectName] : objectName ?? []).filter(Boolean));
   useEffect(() => {
-    if (!objectName) return;
+    const names = JSON.parse(namesKey) as string[];
+    if (names.length === 0) return;
     return subscribeDataChanges((change) => {
       if (ownWrites?.absorbs(change)) return;
-      if (dataChangeMatches(change, objectName, recordId)) {
+      if (names.some((name) => dataChangeMatches(change, name, recordId))) {
         setNonce((n) => n + 1);
       }
     });
-  }, [objectName, recordId, ownWrites]);
+  }, [namesKey, recordId, ownWrites]);
   return nonce;
 }
 

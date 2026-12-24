@@ -68,7 +68,7 @@ import {
   applyListStateParams,
   LIST_FILTER_PARAM,
   type ListStatePatch,
-  type ListUrlFieldGate,
+  listFieldGate,
   type ListUrlState,
 } from './userFilterUrlState.js';
 import {
@@ -79,6 +79,7 @@ import {
   URL_TRIPLE_OP_WORD,
   type FilterTriple,
 } from './drillUrlFilters.js';
+import { askMembershipOnMultiValueFields, holdsSeveralValues } from './multiValueAddressFilter.js';
 import {
   defaultColumnsFromObject,
   defaultKanbanFromObject,
@@ -89,6 +90,7 @@ import { RecordDetailView } from './RecordDetailView.js';
 import { AssistantIcon } from '../layout/assistantIcon.js';
 import { useChatDockControl } from '../layout/chatDockControl.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useRecordFormOpener } from './useRecordFormOpener.js';
 import { listOriginOf, listShownRowsOf, type ListShownRows } from './objectViewRecordNavigation.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
@@ -108,10 +110,12 @@ import {
 import { usePreviewListDataSource } from '../preview/unpublishedObjectReads.js';
 import { useTenancyPosture } from '../hooks/useTenancyPosture.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
+import { useToolbarFocusAfterReset } from './ListDraftActions.js';
 import { mayManageViews } from './objectViewViewSharing.js';
-import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
+import { metadataText, servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import type { RecordFormOpenOptions } from '../utils/recordFormNavigation.js';
 import { RECORD_PREVIEW_DEFAULT_WIDTH, RECORD_PREVIEW_WIDTH_KEY } from './recordDrawerContext.js';
 import {
   RECORD_FORM_LINK_PARAM,
@@ -438,9 +442,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     if (reset) {
       listSeedRef.current = { key: listSeedKey, state: {}, reset: true };
     } else {
-      const acceptField: ListUrlFieldGate = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+      const acceptField = listFieldGate(objectDef, perms);
       const state = parseListStateParams(searchParams, acceptField, listUrlSchemas);
       const carried = addressPanelFilterConditionCount(searchParams);
       const refusedPanelFilter = carried > 0 && (state.filters?.conditions.length ?? 0) < carried;
@@ -508,11 +510,14 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     // can carry `{current_user_id}`. Routed through the shared resolver so a
     // link also gets `{current_org_id}` and date macros, instead of the single
     // hard-coded token this used to compare against (objectstack-ai/objectstack#3574).
-    return resolveFilterPlaceholders(readable, {
+    const resolved = resolveFilterPlaceholders(readable, {
       currentUserId: user?.id ?? null,
       currentOrgId: activeOrganization?.id ?? null,
     }) as FilterTriple[];
-  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id]);
+    // objectstack#43869 — no list is drawn before `objectDef` is known, so no
+    // read goes out in the form a multi-value field refuses.
+    return askMembershipOnMultiValueFields(resolved, objectDef?.fields);
+  }, [filterParamsKey, canRead, user?.id, activeOrganization?.id, objectDef?.fields]);
 
   /**
    * objectstack#35601 — a list opened by a record's related list (「↗」)
@@ -580,7 +585,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
       (opt) => String(opt.value) === raw,
     );
     return option ? optionDisplayLabel(option) : raw;
-  });
+  }, (field) => holdsSeveralValues(objectDef?.fields, field));
 
   const conditionsAreSourced = sourceConditionOn
     && Array.from(searchParams.keys()).every((k) => k === sourceFilterKey || !(k.startsWith('filter[') || k.startsWith('uf_')));
@@ -600,6 +605,8 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     listResetPendingRef.current = true;
     setListGeneration((g) => g + 1);
   }, [source, sourceFilterKey, setSearchParams]);
+  // objectstack#44351 — the reset disables its own button and builds the list anew: the new toolbar takes the focus.
+  const { handleResetView, toolbarFocus } = useToolbarFocusAfterReset(resetToSource);
 
   const removeUrlFilter = React.useCallback(
     (field: string) => {
@@ -632,6 +639,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   // the server does not read one record of (`servesRecordRead`, a list-only
   // object) has no record surface: its rows open nothing.
   const recordServed = servesRecordRead(objectName, perms);
+  const openRecordForm = useRecordFormOpener();
   const phone = usePhoneViewport();
   const recordUrl = React.useCallback(
     (id: string | number) =>
@@ -1163,49 +1171,57 @@ export function ObjectDataPage({ dataSource, objects }: any) {
           <span className="text-xs text-muted-foreground">
             {t('console.objectData.filteredBy', { defaultValue: 'Filtered by' })}
           </span>
-          {filterChips.map(({ field, text, textKey }) => (
-            <span
-              key={field}
-              className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
-            >
-              <span className="font-medium">{fieldLabel(objectDef.name, field, field)}</span>
-              {/*
-                A chip carrying `textKey` is one whose text is PROSE rather than
-                the user's own comparand, so it is translated HERE — the same
-                half-chip seam that already draws the field name through
-                `fieldLabel` (objectui#9159). Passed bare, with no inline
-                `defaultValue`: all ten packs define this operator family and its
-                locale-parity pin holds them to it, so a default would only be an
-                unwatched second English spelling that hides a pack miss
-                (objectui#3469 deleted exactly that pattern from this console).
-              */}
-              <span className="text-muted-foreground">
-                {field === sourceField && sourceConditionOn
-                  ? source?.t || text
-                  : textKey && text !== undefined ? `${t(textKey)} ${text}` : textKey ? t(textKey) : text}
-              </span>
-              <button
-                type="button"
-                onClick={() => removeUrlFilter(field)}
-                className="ml-0.5 rounded-full hover:bg-muted p-0.5"
-                aria-label={t('console.objectData.removeFilter', {
-                  defaultValue: 'Remove filter {{field}}',
-                  field,
-                })}
-                data-testid={`object-data-remove-filter-${field}`}
+          {filterChips.map(({ field, text, textKey }) => {
+            // objectstack#44032 — the translation, else the declared label, as the
+            // column header reads. A key that is no field of the object (a dotted
+            // path, an unknown name) keeps its own text. The tag and its remove
+            // button name the field by this one value (objectstack#44352).
+            const fieldName = fieldLabel(objectDef.name, field, metadataText(objectDef.fields?.[field]?.label, language) ?? field);
+            return (
+              <span
+                key={field}
+                className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
               >
-                <X className="h-3 w-3" />
-              </button>
-            </span>
-          ))}
+                <span className="font-medium">{fieldName}</span>
+                {/*
+                  A chip carrying `textKey` is one whose text is PROSE rather than
+                  the user's own comparand, so it is translated HERE — the same
+                  half-chip seam that already draws the field name through
+                  `fieldLabel` (objectui#9159). Passed bare, with no inline
+                  `defaultValue`: all ten packs define this operator family and its
+                  locale-parity pin holds them to it, so a default would only be an
+                  unwatched second English spelling that hides a pack miss
+                  (objectui#3469 deleted exactly that pattern from this console).
+                */}
+                <span className="text-muted-foreground">
+                  {field === sourceField && sourceConditionOn
+                    ? source?.t || text
+                    : textKey && text !== undefined ? `${t(textKey)} ${text}` : textKey ? t(textKey) : text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeUrlFilter(field)}
+                  className="ml-0.5 rounded-full hover:bg-muted p-0.5"
+                  aria-label={t('console.objectData.removeFilter', {
+                    defaultValue: 'Remove filter {{field}}',
+                    field: fieldName,
+                  })}
+                  data-testid={`object-data-remove-filter-${field}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            );
+          })}
           {source && sourceField && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               className="ml-auto h-6 gap-1 px-1.5 text-xs text-muted-foreground"
-              onClick={resetToSource}
-              disabled={conditionsAreSourced}
+              onClick={handleResetView}
+              // Every reset ends here, before the address says so: focus is not held by it meanwhile.
+              disabled={conditionsAreSourced || !!toolbarFocus}
               data-testid="object-data-reset-source"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -1240,6 +1256,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
             onSortChange={(sort) => writeListUrlState({ sort: sort.length > 0 ? sort : null })}
             onGroupingChange={(grouping) => writeListUrlState({ grouping: grouping ?? null })}
             onRowClick={handleRecordClick}
+            conditionRowEnd={toolbarFocus}
             // objectstack#35854 — the name opens the full page; the icon
             // beside it, on hover, opens the record in the side drawer.
             recordLinkAdornment={recordLinkAdornment}
@@ -1281,7 +1298,15 @@ export function ObjectDataPage({ dataSource, objects }: any) {
               embedded
               dataSource={dataSource}
               objects={objects}
-              onEdit={() => {}}
+              // objectstack#43732 — the drawer's Edit opens the record form
+              // over the drawer. A record opened inside it may be another
+              // object's.
+              onEdit={(rec: any, recordObject?: string, options?: RecordFormOpenOptions) => {
+                const target = !recordObject || recordObject === objectDef.name
+                  ? objectDef
+                  : (objects || []).find((o: any) => o?.name === recordObject);
+                if (target && rec?.id != null) openRecordForm?.(target, rec.id, options);
+              }}
             />
           )}
         </NavigationOverlay>

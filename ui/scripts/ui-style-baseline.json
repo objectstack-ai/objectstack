@@ -160,7 +160,7 @@
       "packages/app-shell/src/views/studio-design/ObjectGroupInspector.tsx": 4,
       "packages/app-shell/src/views/studio-design/ObjectHooksPanel.tsx": 14,
       "packages/app-shell/src/views/studio-design/ObjectSettingsPanel.tsx": 19,
-      "packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx": 52,
+      "packages/app-shell/src/views/studio-design/ObjectValidationsPanel.tsx": 47,
       "packages/app-shell/src/views/studio-design/OrderedRowList.tsx": 2,
       "packages/app-shell/src/views/studio-design/PackageCustomizationsPanel.tsx": 6,
       "packages/app-shell/src/views/studio-design/PackageIdInput.tsx": 3,
@@ -573,7 +573,7 @@
       "packages/plugin-view/src/ManageViewsDialog.tsx": 2,
       "packages/plugin-view/src/SharedViewLink.tsx": 1,
       "packages/plugin-view/src/ViewTabBar.tsx": 4,
-      "packages/react/src/SchemaRenderer.tsx": 7,
+      "packages/react/src/SchemaRenderer.tsx": 4,
       "packages/react/src/element-data-source/ElementDataSourceGate.tsx": 9,
       "packages/runner/src/App.tsx": 1,
       "packages/runner/src/LayoutRenderer.tsx": 1

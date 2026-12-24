@@ -70,10 +70,10 @@ import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
  * ({@link PACKAGE_SCOPED_TYPES}) the registry does not open to an environment
  * overlay (`allowEnvironmentOverlay`: `dashboard`, `report`,
  * `email_template`, which the seal never judges) and an item of which can be
- * authored at runtime (`allowRuntimeCreate`). A code-only type (`job`,
- * `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`; `agent` left
- * this class when ADR-0164 D1 opened it to runtime authoring) is
- * left out: no item of it is authored as a stored row, so a stored row of one
+ * authored at runtime (`allowRuntimeCreate`). A code-only type
+ * (`sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`; `agent` left
+ * this class when ADR-0164 D1 opened it to runtime authoring, and `job` when
+ * ADR-0153 D11 opened its `pull` form) is left out: no item of it is authored as a stored row, so a stored row of one
  * is never a package's own item, and the reads keep declining it. Derived, so
  * a type that joins the package-scoped list, or a sealed type the static
  * registry does not list (`webhook`, `connector`, `analytics_cube`: the seal
@@ -207,6 +207,33 @@ export function isOwnPackageItemRow(
     if (row === null || row === undefined || typeof name !== 'string' || name === '') return false;
     const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
     return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {}, shippers);
+}
+
+/**
+ * [#43714] Does a stored row take its OWN package's slot in the registry: the
+ * hydration's one question of a bound row? It does when it is that package's
+ * own item ({@link isOwnPackageItemRow}), and, for a `flow`, also when no
+ * package ships the name (#42773, ADR-0150 D4): two packages may each store
+ * one, and in the one bare slot the last row read dropped the other, so one
+ * of the two flows never ran. A row declaring `overrides` is no own item.
+ *
+ * The flow arm is kept out of {@link isOwnPackageItem}: with no shipper there
+ * is nothing the seal or a delete could spare, and those doors keep the
+ * verdict they had. It does not ask whether the package is installed: the flow
+ * of a package that is not has always run while it is the name's one holder,
+ * and an `action` or a `permission` set of one takes its package's slot too.
+ */
+export function takesOwnPackageSlot(
+    engine: unknown,
+    type: string,
+    name: unknown,
+    row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+    shippers: ReadonlySet<string>,
+): boolean {
+    if (isOwnPackageItemRow(engine, type, name, row, shippers)) return true;
+    return ownPackageItemType(type) === 'flow' && shippers.size === 0
+        && typeof row?.package_id === 'string' && row.package_id !== ''
+        && !declaresOverride(row.metadata);
 }
 
 /**

@@ -73,7 +73,7 @@ const approvalFlow = {
 | `version` | `number` | optional | Version number (defaults to `1`) |
 | `status` | `enum` | optional | `'draft'`, `'active'`, `'obsolete'`, `'invalid'` (defaults to `'draft'`) |
 | `type` | `FlowType` | ✅ | Flow trigger type (see below) |
-| `runAs` | `enum` | optional | `'system'` (elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall, and a run that began for no caller is not judged by it; a record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and is judged by the guest's organization wall, as an elevated hook under the same write is, before and after a human decision; after an approval decision its attribution user is the decider, who never widens the organization boundary the run is judged by) or `'user'` (the default, RLS-respecting: the trigger user until a human decision, the decider after it, with the decider's permissions (through an OAuth-delegated agent: the agent's consented scope intersected with the decider's permissions)). A `'user'` run that resolved **no** trigger user has nothing to scope to, so its data operations are refused — declare `'system'` for schedule / time-relative / API triggers and for record-change flows fired by a write that carried no user. A sub-flow declared `'system'` and started from a `subflow` or `map` step is refused `PERMISSION_DENIED` for a run that began for a guest, a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), a run acting for an AI service account, and a run whose user's kind cannot be read; put the elevated steps in the entry flow itself (a record-change flow declared `'system'` runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared `'user'` does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow `'user'` |
+| `runAs` | `enum` | optional | `'system'` (elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall, and a run that began for no caller is not judged by it; a record-change run fired by a guest's write (a public form submission, a write through an anonymous door) keeps that guest origin and is judged by the guest's organization wall, as an elevated hook under the same write is, before and after a human decision; after an approval decision its attribution user is the decider, who never widens the organization boundary the run is judged by) or `'user'` (the default, RLS-respecting: the trigger user until a human decision, the decider after it, with the decider's permissions (through an OAuth-delegated agent: the agent's consented scope intersected with the decider's permissions)). A `'user'` run that resolved **no** trigger user has nothing to scope to, so its data operations are refused — declare `'system'` for schedule / time-relative / API triggers and for record-change flows fired by a write that carried no user. A sub-flow declared `'system'` and started from a `subflow` or `map` step is refused `PERMISSION_DENIED` for a run that began for a guest, a run that names no user and carries no system mark (a record-change run never carries it, whatever wrote the record), a run acting for an AI service account, and a run whose user's kind cannot be read; put the elevated steps in the entry flow itself (a record-change flow declared `'system'` runs them), or start them from an entry a signed-in user or a schedule reaches. For a run that began for a guest or names no user, a sub-flow declared `'user'` does the work only after a human decision, when it runs as the decider: before one the run still names no user, and its data steps are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can declare the sub-flow `'user'`. Under either value, a signed-in person who starts the flow by name is a member of an organization: one who is a member of none is refused `403` `PERMISSION_DENIED` until they are given a membership. An endpoint that needs no sign-in (`authRequired: false`) serves them as a guest, for a flow declared `'user'` only: the run names no user, so its data steps are refused before a human decision |
 | `requiredPermissions` | `string[]` | optional | Capabilities a caller must hold, every one listed, to START the flow. Checked at every door that starts a flow by name (the trigger route, a `type: 'flow'` action over REST and MCP `run_action`, a declared `type: 'flow'` endpoint): anyone else but the system principal is refused `403` `PERMISSION_DENIED` and nothing runs. An action that starts the flow inherits the list. A child flow started from a parent's `subflow` step, or from a `map` step for one of its items, is held to the same capability check against the user the run acts for, whatever the parent's `runAs`: a user missing a capability fails the step with the same `PERMISSION_DENIED` refusal (the run's `innerRefusal`) and the child never starts; a run that names a user is judged as that user; a run that names no user starts it as the system principal does only when it carries the system mark (`startedBySystem`) and did not begin for a guest; only the server's own system producers set the mark (a schedule, a time-relative sweep, a door the system principal calls), and a record-change run never carries it, whatever wrote the record; every other run that names no user (a signed inbound hook, every record-change run, a public form's submission) holds no capability there, so a child that names any capability fails the step with the same refusal. This is how to say who may start an elevated `screen` or `api` flow; `current_user.positions` is not an authorization input |
 | `variables` | `FlowVariable[]` | optional | Input/output variables |
 | `nodes` | `FlowNode[]` | ✅ | Flow nodes |
@@ -285,8 +285,8 @@ for some input, so the rewrite is yours to judge.
 | braces meant literally, `'{"a": 1}'` | `source: "'{\"a\": 1}'"` | a CEL string literal |
 | `'{$User.Id}'` | `source: 'current_user.id'` | `current_user` is the run's user, and `null` in a run with none (a schedule, a record change made by a system write), where this read fails the run. In a flow that can run without a user, write `current_user != null ? current_user.id : null`: it writes `null` where the template wrote nothing, which on `update_record` clears a stored value the template left alone — or skip the node on `current_user != null` |
 | `'{$User.Email}'`, `'{$User.Name}'`, any other `$User` path | read the user record by `current_user.id`: a `get_record` on `sys_user` with `filter: { id: { dialect: 'cel', source: 'current_user.id' } }` and `outputVariable: 'me'`, then `source: 'me.email'` | these never resolved in any shipped run — they wrote nothing. `current_user` carries only what the run holds: `id`, `positions`, `organizationId`, `isPlatformAdmin` |
-| `'{TODAY()}'` | `source: 'isoDate(today())'` | none: `isoDate` writes the `YYYY-MM-DD` text the macro wrote, on the UTC calendar |
-| `'{TODAY() + 7}'`, `'{TODAY() - 3}'` | `source: 'isoDate(daysFromNow(7))'`, `source: 'isoDate(daysAgo(3))'` | none for a whole number of days. A fraction (`'{TODAY() - 1.5}'`) is not: the template truncated the day of the month plus the offset, `addDays(today(), -1.5)` truncates the offset, so going back they land a day apart on most days of a month, and `daysAgo(1.5)` is refused at build. Write the whole number of days you mean |
+| `'{TODAY()}'` | `source: 'isoDate(today())'` | `isoDate` writes the `YYYY-MM-DD` text the macro wrote. The macro named the UTC day; `today()` names the day in the organization's time zone |
+| `'{TODAY() + 7}'`, `'{TODAY() - 3}'` | `source: 'isoDate(daysFromNow(7))'`, `source: 'isoDate(daysAgo(3))'` | the day only, as above, for a whole number of days. A fraction (`'{TODAY() - 1.5}'`) changes more: the template truncated the day of the month plus the offset, `addDays(today(), -1.5)` truncates the offset, so going back they land a day apart on most days of a month, and `daysAgo(1.5)` is refused at build. Write the whole number of days you mean |
 | `'{NOW()}'` | `source: 'isoDatetime(now())'` | none: `isoDatetime` writes the `YYYY-MM-DDTHH:mm:ss.sssZ` text the macro wrote |
 | `'{NOW() + 2}'`, `'{NOW() - 1}'` | `source: 'isoDatetime(addDays(now(), 2))'`, `source: 'isoDatetime(addDays(now(), -1))'` | none — `addDays` keeps the time of day, where `daysFromNow` would land on midnight |
 | `'{TODAY() + days}'` | `source: 'isoDate(addDays(today(), days))'` | the template added 0 days, without a word, when `days` was absent or not a number; CEL fails the run on either. It also looked the offset up as one name, so `'{TODAY() + record.days}'` added 0 where CEL reads the path |
@@ -348,9 +348,7 @@ any other `org:` value is no selector and reaches nobody, with a warning in the
 server log. Where there is none — a `schedule` flow that declares no
 `organization` and notifies about no record — the tenancy posture decides:
 under `single`, `org:members` reaches nobody, with a warning in the server log,
-and the step succeeds; under `group`, the notification itself is refused
-(`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`) and the step fails; under `isolated`,
-such a flow is never armed. Declare the flow's
+and the step succeeds; under `isolated`, such a flow is never armed. Declare the flow's
 [acting organization](#the-acting-organization) to reach its members. A
 selector that names a group of members (`org:members`, `team:ID`) reads
 every member, however many there are. An
@@ -413,6 +411,48 @@ an administrator adds and removes, so a name nobody holds yet saves, and it is
 resolved when the run reaches the node
 ([who an entry that resolves to nobody leaves on the slate](/docs/automation/approvals)).
 
+**A `notify` node with a `dedupKey` sends one notification per key.** Without
+one, a flow that runs again sends the same notice again: a record saved twice, a
+schedule that finds the same record every hour, a run started a second time.
+Write the text that is the same for a repeat and different for a new
+notification:
+
+```ts
+{
+  id: 'tell_buyer', type: 'notify', label: 'Tell the buyer',
+  config: {
+    recipients: { dialect: 'cel', source: 'record.buyer' },
+    title: 'Low stock: {{ record.name }}',
+    // One notice per product and restock date, however often the flow runs.
+    dedupKey: 'low-stock-{{ record.id }}-{{ record.restocked_on }}',
+  },
+}
+```
+
+- **What a repeat does.** The first run sends. A later run whose key renders the
+  same text sends nothing to anyone, on any channel. So does a run that overlaps the first
+  one: the database keeps the key unique. The step still succeeds, and its
+  warning in the run history says it was skipped as a duplicate key. It reports
+  `selected` recipients and `acted: 0`, like a step that reached nobody, so read
+  the warning to tell a repeat from a sweep that is broken.
+- **Where a key counts.** Within this step of this flow, and within the
+  notification's organization, so the same text in another step, flow or
+  organization sends its own. It does not look at the recipients: a repeat is
+  skipped even if they changed. In a `loop`, put the item into the key.
+- **How long it counts.** As long as the notification that used it is kept, which
+  is 90 days by default. The key is used once the notification is recorded, also
+  when it then reached nobody or its delivery failed: a later run does not send
+  it again.
+- **A key must have text.** It is a text slot (below), and a hole with no value
+  renders as nothing. A key that renders no text at all fails the node, and
+  nothing is sent; a blank `dedupKey` is refused when the flow is saved. An empty
+  hole beside other text is not caught: with `low-stock-{{ record.sku }}`, every
+  record without a `sku` shares the key `low-stock-`. Use a value every record
+  has, such as `record.id`.
+- **In a flow that runs before the save.** On PostgreSQL, two saves that overlap
+  with one new key can fail one of the two saves, which then has to be saved
+  again. A flow that runs after the save is not affected.
+
 **A `notify` node mails a person who is not a user through an email field.**
 An applicant who came in through a public form has no account, so no user id
 reaches them. Write `recipients: { emailField: 'applicant_email' }` — the whole
@@ -442,7 +482,7 @@ mail, and it is recorded like every notification: a `sys_notification` event
 and a `sys_notification_delivery` row whose recipient is the address. One
 address receives at most 5 such emails per hour, across every flow; a sixth
 fails the node, so a form a visitor fills in cannot mail one inbox without
-end. The limit is best-effort: when its counter in the kernel `cache` service
+end. A repeat that the node's `dedupKey` skips does not count. The limit is best-effort: when its counter in the kernel `cache` service
 faults, the send is admitted and a warning is logged once. `objectstack validate` refuses a field the object does not have, a field
 that is not `email`-typed, another channel, and a flow with no triggering
 record.
@@ -521,7 +561,7 @@ does evaluate:
 
 ### Text slots read double-brace holes
 
-A flow's **text** slots — a `notify` node's `title`, `message` and `actionUrl`
+A flow's **text** slots — a `notify` node's `title`, `message`, `dedupKey` and `actionUrl`
 (the link, since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939)), an `http` node's `url` and each of its `headers` values
 (since the same card), a `screen` node's `title` and `description`, and a
 refusing `end` node's `message` — render through the formula template engine
@@ -634,7 +674,7 @@ refuses it.
       title: { dialect: 'cel', source: "'Follow up on ' + record.name" },
       assignee: { dialect: 'cel', source: 'has(record.owner) ? record.owner : null' },
       estimate: { dialect: 'cel', source: 'round(record.amount * 0.15 * 100.0) / 100.0' },
-      // a date as its ISO text, on the UTC calendar — what `{TODAY() + 7}` wrote
+      // a date as its ISO text: seven days from today, in the organization's time zone
       due_date: { dialect: 'cel', source: 'isoDate(daysFromNow(7))' },
       status: 'open',              // a literal
     },
@@ -884,6 +924,40 @@ Two things worth knowing:
   `config.fields[N].visibleWhen` — but a predicate that *parses* and simply
   names the wrong field still shows up as a field that never hides.
 
+#### The types a field can have
+
+`type` takes one of the types a screen has a control for. Leave it out for a
+plain text input.
+
+| `type` | What the user gets |
+|:---|:---|
+| `text`, `url`, `phone` | One-line text input |
+| `email` | One-line input for an email address |
+| `textarea` | Multi-line text box |
+| `number`, `currency`, `percent` | Number input |
+| `date`, `datetime` | Date picker, with a time for `datetime` |
+| `boolean` | Checkbox |
+| `select` | Picker over the field's `options` |
+| `lookup` | Record picker over the object `reference` names |
+| `file` | File upload ([a file field](#a-file-field)) |
+| `record_link` | Read-only link to a record; it takes no input |
+
+A field that lists `options` draws the picker over them whatever its `type`,
+except a `file`, a `record_link` and a `lookup` with a `reference`.
+
+`checkbox` and `markdown` are also accepted: they draw what `boolean` and
+`textarea` draw, and Studio does not offer them.
+
+Any other word is **refused** when the flow is saved, by `os validate` and by
+`registerFlow()`, with the list above in the message. That includes a display
+label (`文本`) and an object field type no screen draws (`rating`,
+`multiselect`). ⚠️ This is a **narrowing**: `@objectstack/spec` 19.0.0
+and earlier accepted any word, and a word a screen did not know drew a plain
+text input. A stored flow keeps running and its fields keep the inputs they
+drew: when it is read, a case variant (`Number`) is lowercased and any other
+unknown word is dropped. A case variant on a field that lists `options` is
+dropped too, unless it is `Select`, `File` or a `Lookup` with a `reference`. `os migrate meta --from 19.0` lists the same edits for source files.
+
 #### A field's bound, help text and lookup target
 
 A screen field spells these three with **the object field's own key names** —
@@ -938,8 +1012,7 @@ again.
 **What these keys refuse:**
 
 - **A bound that is not a number.** `max: '20'` is refused at parse time
-  (`invalid_type`). The bound is a closed constraint even though the `type`
-  beside it is an open widget hint.
+  (`invalid_type`).
 - **The neighbouring spellings, by name and with their target.** `helpText`,
   `help`, `hint` and `tooltip` are refused and named onto `inlineHelpText`;
   `object`, `referenceTo`, `targetObject`, `lookupObject`, `relatedTo` and
@@ -961,11 +1034,9 @@ again.
 
 **What they deliberately do NOT refuse:**
 
-- **A bound on a non-numeric field.** A screen field's `type` has no closed
-  vocabulary, so this schema cannot judge which types a bound is meaningful on.
-  A bound on a `text` field constrains nothing and is not an error — the shape
-  check above reads the three numeric kinds alone (not `rating`, `slider` or
-  `progress`), never the presence of a bound.
+- **A bound on a non-numeric field.** A bound on a `text` field constrains
+  nothing and is not an error — the shape check above reads the three numeric
+  kinds alone, never the presence of a bound.
 - **An absent value.** A bound constrains a value that is present — an optional
   bounded field left empty is conformant. Presence is `required`'s question.
 - **A bound on a field the user was never shown.** Like `required`, a bound on a
@@ -1430,6 +1501,16 @@ decider — whoever sent the values. The route therefore admits only:
   runs it did not start;
 - a system context.
 
+The first two must also be a current member of the run's organization, or of any
+organization when the run names none; a platform administrator needs no
+membership. Anyone who is not is told nothing of the run: every answer is the one
+an unknown run id gets. Read access reaches the runs it reads: under the `isolated` tenancy
+posture, those of the organization the caller is active in. The user who started
+the run needs the membership alone. With an automation service that cannot say a
+run's organization (`suspendedRunOrganization`), nobody can be shown to be a
+member: every person but a platform administrator is refused, and the server log
+names the cause.
+
 Anyone else gets **403** `PERMISSION_DENIED` — "Resuming a paused run requires
 being the identity that triggered the run, or read access to
 'sys_automation_run'." — and nothing reaches the engine, so the run stays
@@ -1437,8 +1518,9 @@ parked for the person it is waiting on. This is the same rule, code and status
 as reading the run's screen (`GET /api/v1/automation/{flow}/runs/{runId}/screen`),
 checked by the same function. The check runs after the body checks, so a
 malformed body is still a `400` for every caller. If the run id does not
-resolve, only an admitted caller (a system context or a `sys_automation_run`
-reader) gets the engine's `404`. Everyone else gets the `403`, because a run
+resolve, or is a run the caller's memberships or read access do not reach, only
+an admitted caller (a system context or a `sys_automation_run` reader) gets the
+engine's `404`. Everyone else gets the `403`, because a run
 that is still paused can read as "not found" while the run store is degraded.
 The MCP `resume_run` tool is stricter: only the user who started the run, with
 no operator override (see [actions as tools](/docs/ai/actions-as-tools)).
@@ -1566,6 +1648,30 @@ its own instead of the engine's. It also counts a value of only spaces as no
 answer to a `required` field, as the server does, so that one never leaves the
 dialog.
 
+**A record the answer names is read as the person who sends it.** Before the
+run continues, the resume route and the MCP `resume_run` tool load the id under
+each `lookup` field from the field's `reference` object, and an object form's
+saved id (`idVariable`) from the form's object, in the caller's own scope and
+whatever the flow's `runAs`. An id the caller cannot read, or one that names no
+record, is refused `404` `RECORD_NOT_FOUND`: the flow receives nothing and the
+run stays parked. A value that is no id is `400` `VALIDATION_FAILED`, and a
+`lookup` field that names no `reference` object is `503`. A host that approves a
+held `resume_run` gets the same answers. An id the screen itself prefilled
+through `defaultValue` is read too; to carry a record the person may not see,
+keep it in a flow variable instead of a field. The system principal is not read.
+
+While the store that holds the paused run cannot be read, no answer is taken and
+the run stays parked. A caller the checks above admit is answered `503`
+`STORE_UNAVAILABLE`. One they cannot admit without reading that store gets their
+refusal instead.
+
+An object form saves its record **before** the run resumes. When the person who
+fills it in cannot read the record it just saved (it is routed to another owner
+on create, for example), the record stays saved and the run stays parked on that
+step; the Console says so and offers no second save. Use an object form only
+where its users can read what they create; otherwise collect the values on a
+flat screen and write the record with a `create_record` node.
+
 Three shapes declare no contract and so keep the pass-through — the same way an
 action with no `params` is untouched, unless it is a declarative
 `operation: 'update'`, whose empty list is an empty accept set:
@@ -1573,7 +1679,7 @@ action with no `params` is untouched, unless it is a declarative
 - an **object-form** screen (`config.objectName`), whose flat `fields` list is
   empty by construction; the client persists the record through the normal write
   path, which enforces that object's own `required` fields;
-- a **message-only** screen (`waitForInput: true` with no fields);
+- a **message-only** screen (no fields);
 - `signal.output`, which is the node-*output* namespace of the approval-style
   resume envelope rather than the screen's collected-values channel.
 
@@ -1616,8 +1722,10 @@ loop through a screen, a parallel fan-out or a `subflow` drops both. The engine
 never guesses which branch the run will take.
 
 What counts as "another screen": a `screen` node that pauses (it declares
-fields, sets `waitForInput: true`, or names an `objectName`). A field-less
-screen that passes through does not count, and a screen the caller may already
+fields, sets `waitForInput: true`, names an `objectName`, or, on a run a person
+started, has a title or text and no fields; see
+[below](#a-screen-with-only-text-stops-for-the-user)). A field-less screen that
+passes through does not count, and a screen the caller may already
 have answered ([below](#a-screen-the-caller-already-answered-does-not-pause))
 counts as possible, never certain. A screen inside a `subflow` carries only
 `nextScreen`, and only when its own flow shows another screen after it: the
@@ -1625,6 +1733,61 @@ parent may continue with screens of its own.
 
 So a wizard that should read Next, Next, Submit and count "Step N of 3" keeps
 its screens on one straight path, and branches only after its last screen.
+
+### A screen with only text stops for the user
+
+A `screen` with no fields that has a `title` or a `description` stops and waits
+for the user, so a confirmation the author wrote is shown before the flow goes
+on. "用时 2 小时，保存吗？" ("2 hours. Save?") is read, and Cancel saves nothing.
+
+```typescript
+{ id: 'confirm', type: 'screen', config: {
+  title: 'Please confirm',
+  description: '{{ hours }} hours. Save?',
+} }
+```
+
+- **Only on a run a person started.** A run started from the app, through the
+  trigger route or a `type: 'flow'` action (REST or MCP `run_action`), stops
+  there. A run with no person behind it passes through, so that it does not
+  wait for nobody: a record-change, schedule, time-relative or webhook run, a
+  call to a declared `type: 'flow'` endpoint (signed-in or guest; the run
+  carries the webhook's `api` event), and a run the system principal starts.
+  A `subflow` or `map` child answers as its parent's run does.
+- **`waitForInput: false` skips it** on every run. `waitForInput: true` stops
+  it on every run, as before. Studio's **Stop for the user to confirm** switch
+  shows what the screen does in its flow: ticked in a flow a person starts,
+  unticked in one a record change, schedule or webhook starts (an endpoint call
+  is not visible there and passes through). Turning it off
+  writes `false`; turning it back on removes the key again. Ticking it where it
+  is unticked writes `true`, and unticking that removes the key again rather
+  than writing `false`. On a screen with fields the switch keeps its old
+  meaning: ticked writes `true`, which stops even when the caller already
+  answered the screen ([below](#a-screen-the-caller-already-answered-does-not-pause)).
+- **Screens with fields are unchanged**, and so is a field-less screen with
+  neither a title nor a text: it has nothing to show and passes through.
+- **It counts as a step.** "Step 2 of 2" on the confirm screen, and the screen
+  before it says **Next**. On a run where it passes through it is not counted.
+- **A headless caller gets it back.** MCP `run_action` answers with the run
+  paused and the screen, whose `fields` is empty. `resume_run` with
+  `{ "runId": "…", "values": {} }` continues the run, under the same rules as
+  any paused screen (only the user who started it; see
+  [actions as tools](/docs/ai/actions-as-tools#completing-a-paused-screen-flow)).
+  So an MCP caller is not left with a run it cannot continue. The params of the
+  call never answer such a screen: it has no field to answer.
+- **An endpoint call passes it.** A declared `type: 'flow'` endpoint is an
+  API, so for its caller, signed-in or a guest of an `authRequired: false`
+  endpoint, a text-only screen with `waitForInput` unset passes through. A
+  screen set to stop (`waitForInput: true`, as a confirmation written before
+  this change usually is), a screen with fields the call did not answer, an
+  object form, an approval or a wait still parks the run there, and a guest
+  cannot continue a parked run (the resume door answers it `401`). Studio
+  cannot see which endpoints start a flow, so it draws the switch from the
+  flow's own start.
+
+Before this change, such a screen passed through unless its author set
+`waitForInput: true`. Existing flows now stop on it; set `waitForInput: false`
+on a screen that should keep passing through.
 
 ### A screen the caller already answered does not pause
 
@@ -1668,6 +1831,13 @@ Two screens never take this path, because they declare nothing to satisfy and a
 bag must not answer them vacuously: a **message-only** screen (no `fields`), and
 any screen whose author wrote `waitForInput: true` — that flag is an explicit
 "show this", and a confirmation step is not something a params bag may skip.
+
+**A record supplied this way is read as the caller.** At every door that starts
+the flow by name, an id the caller supplied under a `lookup` field's name is
+loaded from the field's `reference` object in the caller's own scope, whether or
+not the screen then pauses. One the caller cannot read, or one that names no
+record, is refused `404` `RECORD_NOT_FOUND`, and no run is created: the answer
+the resume route gives.
 
 **Interactive runs are unaffected.** A console launch carries the record it was
 launched from and that record's id — never a value for the screen's own fields —
@@ -1931,8 +2101,9 @@ route is refused **409 `RESUME_CHILD_PENDING`**, naming the item run to resume.
 
 **A cancelled item keeps its slot.** When an item's run is cancelled
 (`cancelRun`, which leaves the map's run parked), resuming the map's own run id
-moves the batch on, and that item's entry in `outputVariable` (and in the
-node's `results`) is the closed marker
+moves the batch on with its own values (nothing the resume sends is taken), and
+that item's entry in `outputVariable` (and in the node's `results`) is the
+closed marker
 `{ $status: 'cancelled', $itemRunId: '<the item run id>' }` instead of an
 output, so `results[i]` is still item `i`. The marker is never a run or a
 success: the node's `count` is the items that ran. A downstream step reads it
@@ -1942,7 +2113,10 @@ it). An item whose run is gone *without* a `cancelled` entry in its run history
 is refused with the same 409: the map has nothing true to record for it. A
 submitter's recall of a batch item from its revise window does this itself: the
 recall cancels the item's run and resumes the batch, so the item's slot holds
-the cancelled marker and the next item opens.
+the cancelled marker and the next item opens. A batch goes on only past an item
+it could read: while the store of paused runs cannot be read, a resume of the
+map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
+nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
 fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is the
@@ -1979,6 +2153,21 @@ child is paused at. While the child waits on anything else, such as an approval,
 there is no form to show and the answer is **404**; the parent is still waiting.
 When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
+
+**A child that ended with no result gives none.** A child that was cancelled is the
+usual case; one that failed while the parent still waits is another. A resume of
+the parent then moves it on along the way the flow has for no result.
+Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
+child's place. The step's output variable goes back to the `defaultValue` the flow
+declares for it, whatever it held: the result of an earlier call, or a value an
+earlier step set. With no `defaultValue` it has no value, and a condition that
+reads it ends the parent as failed. So declare one that no real result equals, and
+let the next condition compare with it: for a child whose output `decision` is
+`approved` or `rejected`, give the output variable `signoff` the default
+`{ decision: 'none' }` and test `signoff.decision == 'none'`. An edge with no
+condition is followed after no result too, so put that condition before any step
+that cannot be undone. A form the call first
+paused at is still checked: its required fields are sent, and are not taken either.
 
 **Who the parent continues as.** A parent woken by its child keeps the identity it
 paused with, except after a step an OAuth-delegated agent took for a user (an
@@ -2035,7 +2224,28 @@ of #15556 an approval `decide()` also reports the stranded parent on
 `resumeFailure` (`{ code: 'RESUME_FAILED', runId: '<parent>', status:
 'stranded', repairable: true }`). Repair it the same way: the same
 `restore-suspension` verb (`restoreConsumedSuspension` underneath), issued on
-the parent's run id — the `runId` `resumeFailure` names, not the child's.
+the parent's run id — the `runId` `resumeFailure` names, not the child's. Then
+resume the parent with nothing in the request: the child's result was kept with
+the parent's pause, and the parent goes on with it. Nothing the resume sends
+(`inputs`, `output`, `branchLabel`) is taken in its place, and none of it is judged:
+only a name reserved to the engine is still refused. A batch is repaired the
+same way when a step after the `map` node fails: the last item's output was kept,
+and the batch records it and goes on.
+
+A result is kept only of a child that completed. When the platform reads that the
+child completed, the parent goes on only with the result that was kept. If that
+result is not there, a resume of the parent is refused **409
+`RESUME_CHILD_PENDING`** and the parent stays parked. That is so for a pause kept
+before results were, for a store of your own that does not return the result, and
+for a child that ended before its parent's pause was stored. End the parent with
+`POST …/runs/{runId}/cancel` and start it again.
+
+A pause kept for a restore, with its variables and that result, is stored up to
+256 KB. A larger one is not stored: the server log says so at `warn`, with the
+size, and only the process whose resume failed can restore the run, while it is
+running. Anywhere else, and after a restart, `restore-suspension` is refused with
+`NO_CONSUMED_SUSPENSION` and a message that names the size and the limit. Start the
+flow again then.
 
 See the worked example pair in the showcase app:
 `showcase_project_closure` invokes the reusable `showcase_closure_signoff`
@@ -2063,9 +2273,24 @@ permissions: [{
 }]
 ```
 
-The screen re-fetch is deliberately **not** gated this way — it serves the end
-user the flow paused for, and its `resume` counterpart answers on the pause's
-own `resumeAuthority` instead.
+Who reads a flow's runs is a member of their organization: the grant is held by
+a current member of the run's organization, or of any organization when the run
+names none, and a platform administrator needs no membership. Under the
+`isolated` tenancy posture the grant and the run speak of one organization: the
+caller is served the runs of the organization they are active in, and no run
+that names none. The list fills its window with the runs the caller may read,
+and `hasMore` speaks of those; any other run answers `404`
+`Execution not found`, as an unknown id does. With an
+automation service that cannot narrow its reads (`runReadsWithin`), only the
+system and a platform administrator are served: the list answers
+`501 NOT_IMPLEMENTED`. The run's row in `sys_automation_run` keeps the same line
+wherever records are read: the data API, a search, an export or a report.
+
+The screen re-fetch is deliberately **not** gated on that grant alone: it serves
+the end user the flow paused for, so the user who started the run needs no grant.
+The membership is asked there too. Its `resume` counterpart admits the same
+callers, and then asks the pause's own `resumeAuthority`: see
+[Who may resume](#who-may-resume--the-caller-then-the-suspended-node).
 </Callout>
 
 Each run's `steps[]` records every executed node — including loop iterations,
@@ -2142,7 +2367,7 @@ instead:
 | `connector_action` | `unmeasured` |
 | `script`, function declared pure (the default) | nothing — a registered function is **contractually pure**: data I/O stays on the flow graph, so every write it causes is a downstream node that counts itself |
 | `script`, function declared `effect: 'writes'` | `unmeasured` — the function said it writes where the platform cannot see, so the run says the count is incomplete |
-| `notify` | `selected`: the recipient entries the node addressed, always. Then `acted: <delivered>` when the messaging stack delivered inline and knows the outcome, or `unmeasured` when it handed the deliveries to the outbox and the dispatcher decides later. A notify that reached **nobody** — an audience that resolved to no recipient, a preference filter that suppressed every pair, a dedup hit, no messaging service installed — reports `selected: N, acted: 0` and no `unmeasured`, which is what puts it inside the broken-sweep filter instead of leaving it silent |
+| `notify` | `selected`: the recipient entries the node addressed, always. Then `acted: <delivered>` when the messaging stack delivered inline and knows the outcome, or `unmeasured` when it handed the deliveries to the outbox and the dispatcher decides later. A notify that reached **nobody** — an audience that resolved to no recipient, a preference filter that suppressed every pair, a repeat of its `dedupKey`, no messaging service installed — reports `selected: N, acted: 0` and no `unmeasured`, which is what puts it inside the broken-sweep filter instead of leaving it silent |
 
 The `script` row is a contract, not a measurement: nothing stops a registered
 function from writing, so an **undeclared** writer still makes its run report
@@ -2501,7 +2726,7 @@ variables: [
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `name` | `string` | Variable name |
+| `name` | `string` | Variable name: letters, digits and `_`, read as `{{ name }}` |
 | `type` | `string` | `'text'`, `'number'`, `'boolean'`, `'object'`, `'list'` |
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
@@ -2515,6 +2740,27 @@ under), a declared `name`, an `assignment` target, a node's `outputVariable` /
 nor have one as any dot-separated part (`cfg.prototype`), judged with
 surrounding whitespace trimmed. Registration refuses such a flow and names each
 key; a name that only contains one of the words (`constructor_name`) is fine.
+
+Name a variable so that a text can read it: letters `A` to `Z`, digits and `_`,
+with no space, such as `total_amount`. A name a `{{ }}` hole cannot read (`金额`,
+`a b`, `a-b`) is refused by `objectstack validate` and `build`, and by the save
+and the publish, wherever the flow writes it: a declared `name`, an `assignment`
+target, one of the five `…Variable` keys above, or a `screen` field's `name`
+(rule `flow-variable-name-unreadable`). In Studio these boxes take only such
+characters, and a space becomes `_`; a step's boxes take the dots of a name like
+`cfg.mode` too.
+
+A flow published with such a name before the rule keeps loading, running and
+resuming, and an expression still reads it as `vars["金额"]`. Editing it saves and
+publishes with a warning for each name the live flow already has; a new one is
+refused. To rename it, change the name where it is bound and every place that
+reads it together: `{{ }}` holes, conditions and CEL values (`vars["金额"]`), script
+functions that read `variables`, the inputs a caller or a `subflow` passes, and
+the outputs they read. A run paused before the rename holds the old name, so let
+those runs finish first. Once the rename is published, a version of the flow that
+holds the old name can no longer be restored: a rollback to it is refused, as is
+writing the name back. So change every reader in the same release, and try the
+rename as a draft first.
 
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
@@ -2918,8 +3164,8 @@ stage confirm name those flows under their sentence (objectstack#35928).
 
 The answer is a preview, not a promise: the write itself is judged when it
 happens, and a condition that reads a field the caller cannot see is judged
-here on what the caller sees. Of the caller, the preview binds the user id and
-the tenant only. A live save also binds the writer's positions, the request's
+here on what the caller sees. Of the caller, the preview binds the user id, the
+tenant and the time zone only. A live save also binds the writer's positions, the request's
 params and its expand, so a condition that reads those is judged here without
 them, and the preview can differ from the save in either direction: it can miss
 a flow the save starts, or list one the save does not (a negated test of the
@@ -2929,7 +3175,7 @@ writer reads true here).
 
 A flow computes with **one expression dialect, CEL**: every condition is bare
 CEL, and every computed value (a field value, an assignment value) is a CEL
-value envelope. **Text** slots — a `notify` title, message or link, an `http`
+value envelope. **Text** slots — a `notify` title, message, link or `dedupKey`, an `http`
 url and header values, a screen title or description, a refusing `end` node's
 message — are `{{ }}` templates
 (see [text slots](#text-slots-read-double-brace-holes)). A CRUD `filter`
@@ -2944,15 +3190,27 @@ placeholder such as `{today}` among them, which the query engine resolves.
 | Field values and assignment values, as a **literal** | none — written as it is | `'open'`, `42`, `true`, `['a', 'b']` | — (a `{…}` template token is refused here since [#19939](https://github.com/objectstack-ai/objectstack/issues/19939), `{$User.*}` and the date macros `{NOW()}` / `{TODAY() ± N}` included: a date is `isoDate(today())` / `isoDatetime(now())` in an envelope) |
 | Field values and assignment values, as a **CEL value envelope** | **CEL** (in an envelope) | `{ dialect: 'cel', source: 'round(price * 100.0) / 100.0' }` | flow variables by name, `vars.*` and `current_user` — the whole CEL stdlib (`joinNonEmpty`, …) |
 | A CRUD `filter` operand — a field's value, an operator's comparand, a list comparand's element | **CEL** (in an envelope), or a literal — a query placeholder (`{current_user_id}`, `{today}`) included | `{ id: { dialect: 'cel', source: 'record.id' }, due_date: { $lt: '{today}' } }` | flow variables by name, `vars.*` and `current_user`; the placeholders are the query engine's |
-| Text slots — `notify` `title` / `message` / `actionUrl`, `http` `url` and `headers` values, `screen` `title` / `description`, `end` `message` | **template** (`{{ }}` holes) | `'Deal won: {{ record.name }} ({{ record.amount \| currency }})'` | flow variables by name (`$`-named ones too: `{{ $error.message }}`) — a path and an optional formatter, never logic |
+| Text slots — `notify` `title` / `message` / `actionUrl` / `dedupKey`, `http` `url` and `headers` values, `screen` `title` / `description`, `end` `message` | **template** (`{{ }}` holes) | `'Deal won: {{ record.name }} ({{ record.amount \| currency }})'` | flow variables by name (`$`-named ones too: `{{ $error.message }}`) — a path and an optional formatter, never logic |
 
 A value slot takes either form, chosen by shape: an object naming a `dialect`
 is a CEL envelope, everything else is a literal. The `{token}` template dialect
 it used to read is retired: `objectstack validate`, `registerFlow` and the
 executor refuse a `{…}` token in a value slot with its CEL spelling (see *The
 `{…}` template dialect is retired from value slots* above). A date macro is its
-CEL string form: `isoDate(today())` / `isoDatetime(now())` write the ISO text
-the macros wrote, where a bare `today()` / `now()` would write a timestamp.
+CEL string form: `isoDate(today())` / `isoDatetime(now())` write ISO text as
+the macros did, where a bare `today()` / `now()` would write a timestamp.
+
+**`today()` is the day in the run's organization**: the calendar day in its
+**Localization** time zone, else in the deployment's default. `daysFromNow(n)`
+and `daysAgo(n)` count from that day, and it is the day the query placeholder
+`{today}` names in the same run, so a condition and a filter name one day. The
+value is that day at UTC midnight, so compare it with a date, not with a
+date-time. A schedule's `timezone` decides when a flow runs, never which day
+this is. A run with no user (a schedule, a record change made by a system write)
+reads the organization's day too. The zone is read when the run starts and again
+each time it resumes after a pause. `now()` is an instant and has no zone, so
+`isoDate(now())` is always the UTC day. In a screen field's `visibleWhen` and an
+approval step's `expression` approver, `today()` is still the UTC day.
 
 Every CEL expression in a flow — a condition or a value envelope — sees
 **`current_user`**, the run's user: `current_user.id`, `current_user.positions`,
@@ -3076,10 +3334,10 @@ curl -b cookies.txt -X POST \
 | Endpoint | Purpose |
 |:---|:---|
 | `POST /api/v1/automation/:name/trigger` | Start a flow (canonical) |
-| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
-| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs` | List runs (`?limit` — 1–100, default 20, the window and the only way to ask for more; `?status` — narrow to one execution status; an undeclared value is refused `400 VALIDATION_FAILED`). `?cursor` was **removed in `@objectstack/spec` 17.5** (#19543): this door mints no continuation token, so a request still carrying it is ignored rather than refused — it used to answer `400 VALIDATION_FAILED` when repeated. The response `hasMore` is computed from the engine's truncation report rather than the constant `false` it used to be, so widen `?limit` when it is `true` — with `?status=`, a `false` means no further match inside the scanned window rather than none at all, because the window is taken before the filter is applied. `501 NOT_IMPLEMENTED` when the service does not declare `listRunsPage`. Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
+| `GET /api/v1/automation/:name/runs/:runId` | One run's detail (404 `Execution not found`). Requires read on `sys_automation_run` and a membership in the run's organization — see [Observing runs](#observing-runs) |
 | `POST /api/v1/automation/:name/runs/:runId/resume` | Resume a paused run — body `{ inputs, output, branchLabel }` |
-| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run |
+| `GET /api/v1/automation/:name/runs/:runId/screen` | The pending screen of a screen-flow run. `404` when there is none, for a run the caller is not served as well: one of an organization they are no member of, or one their read access does not reach |
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
@@ -3093,17 +3351,18 @@ front of the name to reach the one you mean:
 its own package's flow first, then the one its package's `dependencies` reach.
 
 **Failures answer real HTTP status codes.** A flow that does not run is not a
-`200`. The route classifies eight outcomes. Five of them it reads off the engine's
-own verdict — never the message text; the two `403`s and the record `404` are the
+`200`. The route classifies the outcomes below. Most it reads off the engine's
+own verdict — never the message text; the `403`s and the record `404` are the
 door's own admission check, made before anything is dispatched:
 
 | Status | `error.code` | What happened | What to do |
 |:---|:---|:---|:---|
+| `403` | `PERMISSION_DENIED` | The caller is a signed-in person who is a member of no organization, or an AI service account that holds no membership. The same answer at every door that starts a flow by name, checked before the name is looked up, so it says nothing about the flow. A member of any organization, a platform administrator, an external user (who has a membership) and the system principal are not refused by this row. An endpoint declared `authRequired: false` serves such a person, and no AI service account, as the guest it serves signed out | Give the person a membership (an invitation, or `POST /api/v1/auth/organization/add-member`). A `runAs: 'user'` flow with no data step to run before a human decision can also be started, as a guest, through an [endpoint that needs no sign-in](/docs/api/declarative-endpoints#anonymous-endpoints-are-an-open-execution-entry-point) |
 | `404` | — | No flow by that name is held in this deployment. A flow stored with no `start` node is never armed (see the `FLOW_NO_START_NODE` row), so it answers here too | Check the name; nothing was dispatched |
 | `403` | `PERMISSION_DENIED` | The caller is not the system principal, and the flow is declared `runAs: 'system'` with a self-triggered `type` (`autolaunched`, `record_change`, `schedule`). The same answer at every door that starts a flow by name: this route, a `type: 'flow'` action (REST and MCP `run_action`) and a declared `type: 'flow'` endpoint | Let it run on its own trigger, or call it from a parent flow's `subflow` node. If members are meant to start it, declare it `type: 'screen'` (or `'api'` for a signed inbound hook) |
 | `403` | `PERMISSION_DENIED` | The caller is an [AI service account](/docs/ai/agents) and the flow is declared `runAs: 'system'`. An account starts a flow that runs as the system only through an action its author opted into AI (`ai.exposed: true`). This route and a declared `type: 'flow'` endpoint start a flow by name with no action in hand, so they refuse an account every elevated flow; a `type: 'flow'` action (REST and MCP `run_action`) admits the account when the action declares the opt-in, and refuses it otherwise. Checked after the row above, at the same doors. A person, an agent acting for a person over OAuth and the system principal are not judged by this row, and neither is a flow that runs as the user | Declare `ai: { exposed: true, description: … }` on an action of `type: 'flow'` whose `target` is the flow, and have the account run that action (`POST /api/v1/actions/...` or MCP `run_action`). A flow the account should run under its own grants declares `runAs: 'user'` instead |
 | `403` | `PERMISSION_DENIED` | The flow declares `requiredPermissions` and the caller, not the system principal, does not hold every capability it names. Checked after the two rows above, at the same doors; the message names the declared and the missing capabilities | Grant the capability through a permission set's `systemPermissions`, or start the flow as someone who holds it |
-| `404` | `RECORD_NOT_FOUND` | The start names a record (`recordId`, or the object's id alias such as `crmLeadId`) that the caller, not the system principal, cannot read in its own scope, or that does not exist: the two get one answer, the one the action door gives. Checked after the three rows above, at the same doors. A record key that is not one id, or a record named with no `objectName` for a flow declared `runAs: 'system'`, is refused `400` `VALIDATION_FAILED` naming the key. Where the flow's own definition reads a start input as the id of a record of a fixed object (a `get_record`, `update_record` or `delete_record` node with a literal `objectName` whose `filter.id` or `filter.id.$eq` is the input, or whose `filter.id.$in` is; a `screen` node with a literal `objectName` whose `recordId` is the input; a `subflow` or `map` node that hands the input to a callee input the callee reads so), that input is also loaded in the caller's own scope from THAT object, whatever object the start names, or none, and whatever the flow runs as: a value the caller cannot read there gets this `404`, and a value that is not one id (or a list of ids, where the definition reads a list) is refused `400` `VALIDATION_FAILED` naming the input. An input the flow declares a record id (`objectName` on the variable, [above](#a-start-input-that-is-a-record-id)) is loaded from the declared object the same way, whether or not the definition reads it | Start the flow on a record the caller can read, and name the record's object (`objectName`) beside `recordId`. Hand an input the flow reads as a record id the id of a record the caller can read in the object the flow reads it from, in the shape the flow reads (one id, or a list of ids) |
+| `404` | `RECORD_NOT_FOUND` | The start names a record (`recordId`, or the object's id alias such as `crmLeadId`) that the caller, not the system principal, cannot read in its own scope, or that does not exist: the two get one answer, the one the action door gives. Checked after the three rows above, at the same doors. A record key that is not one id, or a record named with no `objectName` for a flow declared `runAs: 'system'`, is refused `400` `VALIDATION_FAILED` naming the key. Where the flow's own definition reads a start input as the id of a record of a fixed object (a `get_record`, `update_record` or `delete_record` node with a literal `objectName` whose `filter.id` or `filter.id.$eq` is the input, or whose `filter.id.$in` is; a `screen` node with a literal `objectName` whose `recordId` is the input; a `subflow` or `map` node that hands the input to a callee input the callee reads so), that input is also loaded in the caller's own scope from THAT object, whatever object the start names, or none, and whatever the flow runs as: a value the caller cannot read there gets this `404`, and a value that is not one id (or a list of ids, where the definition reads a list) is refused `400` `VALIDATION_FAILED` naming the input. A key that answers a screen's `lookup` field ahead of its pause is loaded the same way from the field's `reference` object, one id or a list of them; a flow action's param that declares `checkAsCaller: false` keeps its exemption. An input the flow declares a record id (`objectName` on the variable, [above](#a-start-input-that-is-a-record-id)) is loaded from the declared object the same way, whether or not the definition reads it | Start the flow on a record the caller can read, and name the record's object (`objectName`) beside `recordId`. Hand an input the flow reads as a record id the id of a record the caller can read in the object the flow reads it from, in the shape the flow reads (one id, or a list of ids) |
 | `409` | `FLOW_DISABLED` | The flow exists but is switched off | Enable it — the identical request then succeeds |
 | `422` | `FLOW_NO_START_NODE` | A defensive exit of the engine that no door reaches today. A flow with no `start` node is refused at registration (`PUT /api/v1/automation/:name` answers `400` `VALIDATION_FAILED`, the metadata door `422` `INVALID_METADATA`), and a stored one is not armed, so its trigger answers `404` above, not `422` | Add a `start` node to the flow; its metadata read shows `registration: refused` until then |
 | `422` | `FLOW_INPUT_SCHEMA_INVALID` | A node's `config` violates the `inputSchema` its own definition declares | Fix the flow; the refusal is non-retryable — even under `errorHandling.strategy: 'retry'` the engine refuses once and never enters the retry loop |
@@ -3332,9 +3591,7 @@ export const renewalReminder: Flow = {
         },
         // Required under `isolated`, and for a stronger reason than a plain
         // schedule flow — it bounds the sweep's query as well as its runs.
-        // Optional under `group` (an undeclared sweep reads group-wide and each
-        // run acts as its own record's organization) and not read under
-        // `single`. See "The acting organization" below.
+        // Not read under `single`. See "The acting organization" below.
         organization: '<sys_organization.id>',
         // schedule: { type: 'cron', expression: '0 8 * * *', timezone: 'UTC' } // optional; defaults to daily 08:00 UTC
       },
@@ -3353,6 +3610,16 @@ Exactly one of `offsetDays` (discrete T-minus days) or `withinDays` (a range) is
 required. Requires the `triggers` **and** `job` capabilities. The record is on
 the flow context (`record.*`), so the start `condition` and `{record.*}`
 interpolation work as in a record-change flow.
+
+Both modes count whole days from today, and **today is the day in the acting
+organization's time zone**: its own **Localization** setting, else the
+deployment's default. A sweep that names no organization uses the deployment's
+default, or the one organization's zone under `single`. On a `datetime` field a
+day runs from its first instant in that zone to its last; a `date` field is
+compared as the day itself. The zone in `schedule` decides only when the sweep
+runs, not which day it counts from, so pick an hour that suits the
+organization: `0 8 * * *` in `UTC` is 16:00 in Shanghai and 22:00 the day before
+in Honolulu.
 
 ### Does this deployment run scheduled work at all?
 
@@ -3445,32 +3712,6 @@ scheduled-work switch, and neither is visible from a stack. A lint rule that
 fired on the default posture would be wrong more often than right.
 </Callout>
 
-<Callout type="info">
-**Under `group` the declaration is optional, and an undeclared flow still
-runs.** `group` is one legal group over one shared database — group-wide
-visibility and cross-organization workflow are inherent to the shape, not
-violations of it — so a group-level batch job is a capability of the posture. An
-undeclared `timeRelative` sweep there **reads group-wide** and stamps each run it
-launches with **that record's own organization**: sweep a contracts table across
-four plants and each plant's contract produces a run acting as that plant, whose
-notifications land in that plant's inboxes.
-
-That is not a new rule so much as one being made consistent: the
-`sys_automation_run` history row was already stamped from the subject record,
-with the acting context only as a fallback. Before this, the history row and the
-inbox rows of the same run could disagree about who owned it.
-
-Declaring on a `group` flow still works and still **narrows**: the declaration
-bounds the sweep's query as well as its identity, exactly as under `isolated`.
-
-⚠️ A **record-less** flow — a plain `schedule` cron with no sweep — has nothing
-to derive an organization from. Under `group` it binds and runs, but its first
-tenant-scoped write is **refused**, by name, with the remedy. Declare
-`organization` on such a flow if it writes notifications, inbox messages or other
-per-organization rows. The bind line says so at boot rather than leaving it to
-surface at the first tick.
-</Callout>
-
 **Under `isolated`, a time-triggered flow that declares none is a declaration
 error**, refused at bind:
 
@@ -3489,11 +3730,8 @@ that summarises the run: the tick reports itself healthy and delivers nothing. A
 wrong `organization_id` is worse still, because it is silently authoritative to
 every report, export and cleanup script that filters by organization.
 
-⛔ The swept record's own `organization_id` is **not** such an invention, and it
-is used under `group` alone — there the row is the only honest owner available
-and the posture's reads already span the group. Under `single` the organization
-is **omitted**, never filled from the row; under `isolated` an undeclared flow
-never binds in the first place.
+Under `single` the organization is **omitted**, never filled from the swept
+record; under `isolated` an undeclared flow never binds in the first place.
 
 **No fan-out.** A single flow belongs to one organization. A sweep wanted in
 several organizations is declared once per organization.
@@ -3520,14 +3758,6 @@ The start node's `config` is an open record, so a near-miss spelling —
 happily and is then ignored. The bind-time refusal names the spelling you
 actually wrote — under `isolated`, which is the only posture where the key is
 required and therefore the only place a near-miss is unambiguously a mistake.
-</Callout>
-
-<Callout type="warn">
-Under `group` a near-miss is **not** reported, because an undeclared flow is a
-legal shape there and the trigger cannot tell "meant to declare, misspelled it"
-from "meant not to declare". The symptom to watch for instead is a sweep whose
-runs act per-record when you expected them all to act as one organization —
-check the bind line, which names which of the two shapes the flow bound as.
 </Callout>
 
 ### Update-triggered flow

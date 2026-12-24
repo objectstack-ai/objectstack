@@ -21,6 +21,12 @@
  * to the board repo, and `.github/workflows/fleet-write.yml` there executes
  * it as `objectstack-fleet[bot]` against `payload.repo`.
  *
+ * ## Two routes behind `dispatch`
+ *
+ * A stroke of comments and label changes goes to the always-on service while that says it is writing, and to the relay
+ * otherwise. `service-route.mjs` owns the choice, the service's event type and where its answer is read;
+ * `OS_FLEET_ROUTE=relay` keeps every stroke on the relay. What this file says of a run holds for the service's check run.
+ *
  * ## The transport selector — `OS_FLEET_TRANSPORT` ∈ direct | dispatch | auto
  *
  * `direct` is today's path (the tool's own requests with the token it holds);
@@ -131,6 +137,16 @@
  * fallen back from either — the relay refused or half-wrote, and a direct
  * retry would write twice. Every sender is held to this in ONE place: the
  * no-run conformance below.
+ *
+ * ## A lost answer is not a refusal
+ *
+ * Only a 4xx says that GitHub did not take the dispatch: `refused`, nothing ran, no run list read. No HTTP answer at
+ * all, or a 5xx, says nothing about it: GitHub may have taken the request and lost the answer on the way back, and a
+ * resend would write twice. So the poller goes on to look for the run (or the service's check run) by request id, in
+ * the same start window. A run that is found proves the dispatch was taken, and everything after it is as after a 204.
+ * None is `no-run` with `unacknowledged` naming what came back: exit 6, "read the target before any resend". ⛔ It is
+ * never NEVER STARTED, however late the reading: that sentence says a resend is safe, and it rests on a run list that
+ * is right about a dispatch GitHub is known to hold. Here the same outage may be hiding a run that has written.
  *
  * `write-pace.mjs` counts the dispatch as THE write — one POST, paced and
  * leased like any other; the runner's executor paces its own writes there.
@@ -461,7 +477,8 @@
  *     the process directly (`METHOD /path`), and what it printed;
  *   - the conformance drives each with a dispatch the platform ACCEPTS (204)
  *     and a run that never appears, under `auto` and under an explicit
- *     `dispatch`, and with a run that never completes under `auto`, through
+ *     `dispatch`, with a run that never completes under `auto`, and with a
+ *     dispatch whose answer was lost and no run under `auto`, through
  *     the real `sendFleetWrite` over a fake platform. Each must answer exit
  *     `EXIT_UNCONFIRMED`, after exactly ONE dispatch, with ZERO direct writes
  *     (any request but a GET), printing the shared `unconfirmedText` sentence;
@@ -626,13 +643,14 @@
  *       target the platform answers is an issue, an adding op refused by the
  *       kind rule, or a stroke refused by the stateless write (nothing sent).
  *   3   PREREQUISITE NOT MET — no token, no session in dispatch mode, the
- *       dispatch route dead (401/407/0), the run list unreadable, or the target
+ *       dispatch route dead (401/407), the run list unreadable, or the target
  *       of a trailer-signed `issue_patch` body, of a governed `labels_add` or of
  *       a card the stateless write judges unreadable (nothing sent).
  *   4   NOT STORED — the run succeeded and the read-back shows a body the board
  *       does not hold as sent (op, object and first differing byte printed).
  *       Go READ it; ⛔ do not retry.
  *   5   the platform REFUSED the dispatch (403/404/422), or the run FAILED.
+ *       A lost answer or a 5xx on the dispatch is no refusal: 6 without a run.
  *   6   UNCONFIRMED — no run in the start window, no completion within the
  *       ceiling, a body the read-back could not find or read, or a started
  *       run the workflow's run list did not carry within its window. The run
@@ -690,6 +708,7 @@ import {
 import { EVENT_PATH_ENV, main as validateMain, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
 import { DEAD_LETTER_MS_KEY, DEAD_LETTER_SEAT_BATTERY, DECLARED_DEAD_LETTER_MS, DECLARED_NEVER_STARTED_AFTER_MS, DISPATCHED_AT_KEY, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedAfterMs, neverStartedText, relayLimitMs } from './dead-letter.mjs';
+import { ANSWER_APP, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, SERVICE_LIMIT_MS, SERVICE_POLL_MS, STATUS_NAME, answerName, checkRunNamed, checkRunsPath, chooseRoute, statusId } from './service-route.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -1394,13 +1413,27 @@ export function ceilingsFrom(env = process.env) {
 /** The UNCONFIRMED sentence a tool prints on either ceiling. */
 export function unconfirmedText(result, tool = 'fleet-write') {
   const where = result.run?.url ? ` Run: ${result.run.url}` : ' No run carrying this request id appeared.';
+  if (result.interrupted === true) {
+    return (
+      `${tool}: UNCONFIRMED, INTERRUPTED — ${result.detail}.${where}\n` +
+      `  Some of its writes may have landed, and it is not run again. Go READ the target; ⛔ do not re-run this command\n` +
+      `  blind — what landed would be written twice. Exit ${EXIT_UNCONFIRMED}.`
+    );
+  }
   const what = result.state === 'no-run' ? `no run named after request ${result.requestId} appeared within ${result.startMs} ms of the dispatch` : `run ${result.run?.id ?? '?'} had not completed ${result.ceilingMs} ms after the dispatch (last status: ${result.run?.status ?? '?'})`;
+  if (result.state === 'no-run' && result.unacknowledged) {
+    return (
+      `${tool}: UNCONFIRMED — the dispatch ${result.unacknowledged}, and ${what}.\n` +
+      `  GitHub may have taken it all the same, and nothing here proves that it did not. ⛔ Go read the target before any resend:\n` +
+      `  if it was taken, a second dispatch is a second write. Exit ${EXIT_UNCONFIRMED}.`
+    );
+  }
   // A run read unstarted past the relay's dead-letter point will never write (`dead-letter.mjs`): say so, and that a
   // resend is safe — the one case the "do not re-run" sentence below does not cover.
   if (result.neverStarted === true) return `${tool}: UNCONFIRMED, NEVER STARTED — ${what}.${where}\n${neverStartedText(EXIT_UNCONFIRMED, result.deadLetterMs)}`;
   return (
     `${tool}: UNCONFIRMED — ${what}.${where}\n` +
-    `  The dispatch was ACCEPTED (HTTP ${result.status}) and may still run. Go READ the run and the target; ⛔ do not re-run this\n` +
+    `  The dispatch was ACCEPTED (${result.unacknowledged ? 'its run is there' : `HTTP ${result.status}`}) and may still run. Go READ the run and the target; ⛔ do not re-run this\n` +
     `  command blind — a second dispatch is a second write. Exit ${EXIT_UNCONFIRMED}.`
   );
 }
@@ -2668,7 +2701,9 @@ export function runReadBackLine(row) {
  * Returns `{ state, ok, status, verdict, run, requestId, dispatchedAt, startMs, ceilingMs, detail, readBack }` where `state` is one of
  * `success` (the run succeeded and every body reads back as sent) · `failure` (the run completed otherwise, or — `notStored:
  * true` — it succeeded and the read-back measured a body the board does not hold as sent) · `unverified` (it succeeded and a
- * body could not be read back) · `no-run` · `timeout` · `refused` (the dispatch itself). `readBack` is `readBackStroke`'s
+ * body could not be read back) · `no-run` · `timeout` · `refused` (a 4xx on the dispatch itself). A dispatch GitHub never
+ * acknowledged (no HTTP answer, a 5xx) is not `refused`: its run is looked for like any other's, and the result carries
+ * `unacknowledged`, the words for what came back. `readBack` is `readBackStroke`'s
  * answer, present once the run succeeded, and so is `annotations` — `{ state, rows, ignored, why }`, the run's
  * annotations matched to the stroke (`state` `none` when it carries no annotated op). Never throws on an HTTP status.
  * `reads` is `openRunAdvisoryReads`' answer for an `advisory_read` stroke, opened with `deps.advisoryReadKeys` (the
@@ -2683,16 +2718,20 @@ export async function sendFleetWrite(payload, deps = {}) {
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const log = deps.log ?? ((line) => console.error(line));
   const ceilings = deps.ceilings ?? ceilingsFrom(deps.env ?? process.env);
-  const { startMs, pollMs, notes } = ceilings;
-  for (const note of notes ?? []) log(`fleet-write: ${note}`);
+  for (const note of ceilings.notes ?? []) log(`fleet-write: ${note}`);
   // A batched stroke runs as long as the runner is told to pause (the header's batch-gap section): waited for, never
   // reported UNCONFIRMED for pausing as told.
   const pacing = strokePacing(payload);
   const ceilingMs = ceilings.ceilingMs + pacing.pacingMs;
   const t = { fetch: deps.fetch, token: deps.token, pace: deps.pace };
   const requestId = payload.request_id;
+  // The always-on service or the relay's workflow, decided here and never after the dispatch (`service-route.mjs`).
+  const route = await chooseRoute(payload, { batched: pacing.batched, get: (path) => rest(api, path, {}, t), now, env: deps.env ?? process.env });
+  if (route.service) log(`fleet-write: this stroke goes to the service — ${route.why}.`);
   // The limit the SENT payload declared (`undefined`: none, the legacy one): the never-started point is its own (`dead-letter.mjs`).
-  const deadLetterMs = payload[DEAD_LETTER_MS_KEY];
+  const deadLetterMs = route.service ? SERVICE_LIMIT_MS : payload[DEAD_LETTER_MS_KEY];
+  const startMs = route.service ? Math.min(ceilings.startMs, neverStartedAfterMs(SERVICE_LIMIT_MS)) : ceilings.startMs;
+  const pollMs = route.service ? Math.min(ceilings.pollMs, SERVICE_POLL_MS) : ceilings.pollMs;
   const base = { requestId, startMs, ceilingMs, run: null, deadLetterMs };
 
   // The age the relay dead-letters by is THIS reading, taken after the pace turn is held and immediately before the
@@ -2701,16 +2740,26 @@ export async function sendFleetWrite(payload, deps = {}) {
   let dispatchedAt = null;
   const stampNow = () => {
     dispatchedAt = now();
-    return { event_type: RELAY_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) } };
+    const stamped = { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) };
+    return route.service ? { event_type: SERVICE_EVENT_TYPE, client_payload: { ...stamped, [DEAD_LETTER_MS_KEY]: SERVICE_LIMIT_MS } } : { event_type: RELAY_EVENT_TYPE, client_payload: stamped };
   };
   const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: stampNow }, t);
   dispatchedAt ??= now();
   const verdict = classifyHttp({ status: sent.status, rateRemaining: sent.rateRemaining, body: sent.json });
-  if (sent.status !== 204) {
-    log(`fleet-write: ${sent.call} -> HTTP ${sent.status}${sent.detail ? ` (${sent.detail})` : ''} — the dispatch was NOT accepted (${verdict}); nothing ran.`);
+  const why = sent.detail ? ` (${sent.detail})` : '';
+  if (sent.status >= 400 && sent.status < 500) {
+    log(`fleet-write: ${sent.call} -> HTTP ${sent.status}${why} — the dispatch was NOT accepted (${verdict}); nothing ran.`);
     return { ...base, state: 'refused', ok: false, status: sent.status, verdict, dispatchedAt, detail: sent.detail };
   }
-  log(`fleet-write: dispatched request ${requestId} to ${RELAY_REPO} (HTTP 204) — ${payload.actions.length} action(s) for ${payload.repo}; waiting for its run.`);
+  // Only a 4xx is a refusal. Anything else that is not the 204 leaves it open whether GitHub took the dispatch, so its
+  // run is looked for like any other's (header: a lost answer is not a refusal). ⛔ The dispatch is never sent again.
+  if (sent.status !== 204) {
+    base.unacknowledged = sent.status === 0 ? `got no HTTP answer${why}` : `was answered HTTP ${sent.status}${why}`;
+    log(`fleet-write: ${sent.call} -> HTTP ${sent.status}${why} — request ${requestId} may or may not have been taken; looking for its run (⛔ not sent again).`);
+  } else {
+    log(`fleet-write: dispatched request ${requestId} to ${RELAY_REPO} (HTTP 204) — ${payload.actions.length} action(s) for ${payload.repo}; waiting for its run.`);
+  }
+  const acceptance = { status: sent.status, verdict };
   if (pacing.batched) log(`fleet-write: ${batchedStrokeText(pacing, ceilingMs)}`);
   // One progress line a minute while the run is awaited, so a runner backlog reads as a wait and not a hang.
   let nextProgressAt = dispatchedAt + WAIT_PROGRESS_MS;
@@ -2718,11 +2767,19 @@ export async function sendFleetWrite(payload, deps = {}) {
     const at = now();
     if (at < nextProgressAt) return;
     while (nextProgressAt <= at) nextProgressAt += WAIT_PROGRESS_MS;
-    log(waitProgressText({ elapsedMs: at - dispatchedAt, run: runNow, neverStartedAtMs: neverStartedAfterMs(relayLimitMs(deadLetterMs)), ceilingMs }));
+    log(waitProgressText({ elapsedMs: at - dispatchedAt, run: runNow, neverStartedAtMs: base.unacknowledged && !runNow ? null : neverStartedAfterMs(relayLimitMs(deadLetterMs)), startMs, ceilingMs }));
   };
 
-  // ── find the run ──────────────────────────────────────────────────────────
+  // ── find the run — the relay's workflow run, or the check run the service answers with ─────
   const since = new Date(dispatchedAt - 60_000).toISOString();
+  const listPath = route.service
+    ? checkRunsPath(answerName(requestId))
+    : `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=${RUN_LIST_PAGE}&created=%3E%3D${encodeURIComponent(since)}`;
+  const runIn = (json) => {
+    if (route.service) return { hit: checkRunNamed(answerName(requestId), json), full: false };
+    const rows = json?.workflow_runs ?? [];
+    return { hit: rows.find((r) => runMatches(r, requestId)), full: rows.length >= RUN_LIST_PAGE };
+  };
   let run = null;
   let listFailure = null;
   // When the reading the poller acts on was REQUESTED: an answer reflects a moment after it (`neverStarted`).
@@ -2731,24 +2788,24 @@ export async function sendFleetWrite(payload, deps = {}) {
   let listFull = false;
   while (run === null) {
     readAt = now();
-    const list = await rest(api, `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=${RUN_LIST_PAGE}&created=%3E%3D${encodeURIComponent(since)}`, {}, t);
-    if (list.status !== 200) {
+    const list = await rest(api, listPath, {}, t);
+    const found = list.status === 200 ? runIn(list.json) : { hit: undefined };
+    if (list.status !== 200 || (route.service && found.hit === undefined)) {
       listFailure = list;
     } else {
       listFailure = null;
-      const rows = list.json?.workflow_runs ?? [];
-      listFull = rows.length >= RUN_LIST_PAGE;
-      const hit = rows.find((r) => runMatches(r, requestId));
-      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null };
+      listFull = found.full;
+      const { hit } = found;
+      if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null, title: hit.output?.title ?? null };
     }
     if (run !== null) break;
     // The window closes on the reading's own time, so the last reading of a default window is the never-started one.
     if (readAt - dispatchedAt >= startMs) {
       if (listFailure) {
         log(`fleet-write: ${listFailure.call} -> HTTP ${listFailure.status}${listFailure.detail ? ` (${listFailure.detail})` : ''} — the run list could not be read, so the run cannot be found.`);
-        return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true, neverStarted: false };
+        return { ...base, state: 'no-run', ok: false, ...acceptance, dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true, neverStarted: false };
       }
-      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: listFull ? `no run appeared on a FULL page of ${RUN_LIST_PAGE}` : 'no run appeared', neverStarted: !listFull && neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, noRun: true, deadLetterMs }) };
+      return { ...base, state: 'no-run', ok: false, ...acceptance, dispatchedAt, detail: listFull ? `no run appeared on a FULL page of ${RUN_LIST_PAGE}` : 'no run appeared', neverStarted: !base.unacknowledged && !listFull && neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, noRun: true, deadLetterMs }) };
     }
     progress(null);
     await sleep(pollMs);
@@ -2757,22 +2814,28 @@ export async function sendFleetWrite(payload, deps = {}) {
 
   // ── wait for it ───────────────────────────────────────────────────────────
   while (run.status !== 'completed') {
-    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run ${run.id} ${run.status}`, neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: run.status, deadLetterMs }) };
+    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, ...acceptance, dispatchedAt, detail: `run ${run.id} ${run.status}`, neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: run.status, deadLetterMs }) };
     progress(run);
     await sleep(pollMs);
     const at = now();
-    const one = await rest(api, `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    // The service's is read by name each time: should it have made two, the completed one is the answer.
+    const one = await rest(api, route.service ? listPath : `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
+    if (route.service) one.json = one.status === 200 ? runIn(one.json).hit : null;
     if (one.status === 200 && one.json) {
-      run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
+      run = { id: one.json.id ?? run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null, title: one.json.output?.title ?? null };
       // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
       // old status to this later request would let a run read `queued` once count as unstarted at its never-started point (`neverStarted`).
       if (one.json.status != null) readAt = at;
     }
   }
   const ok = run.conclusion === 'success';
-  log(`fleet-write: run ${run.id} completed — conclusion ${run.conclusion}${run.url ? ` ${run.url}` : ''}.`);
-  const done = { ...base, run, status: 204, verdict: 'ok', dispatchedAt };
-  if (!ok) return { ...done, state: 'failure', ok: false, detail: `conclusion ${run.conclusion}` };
+  // The service says why in its check run's title; a workflow run has none.
+  const said = `conclusion ${run.conclusion}${run.title ? ` (${run.title})` : ''}`;
+  log(`fleet-write: run ${run.id} completed — ${said}${run.url ? ` ${run.url}` : ''}.`);
+  const done = { ...base, run, ...acceptance, dispatchedAt };
+  // Cut off after it had started: it may have written, which is the ceiling's answer and not a failure's.
+  if (route.service && run.conclusion === 'timed_out') return { ...done, state: 'timeout', ok: false, interrupted: true, neverStarted: false, detail: said };
+  if (!ok) return { ...done, state: 'failure', ok: false, detail: said };
 
   // ── the run's annotations — the numbers it created or moved, where a seat CAN read them (header) ─────
   const annotations = await runAnnotationsFor(payload, run, { api, fetch: deps.fetch, token: deps.token, log });
@@ -2804,10 +2867,13 @@ export async function sendFleetWrite(payload, deps = {}) {
   return { ...done, state: 'success', ok: true, readBack, runs, annotations, reads, notes: noted, detail: `conclusion ${run.conclusion}` };
 }
 
-/** The poller's once-a-minute line while it waits (`WAIT_PROGRESS_MS`): elapsed, what it sees, and when it stops. Pure. */
-export function waitProgressText({ elapsedMs, run, neverStartedAtMs, ceilingMs }) {
+/**
+ * The poller's once-a-minute line while it waits (`WAIT_PROGRESS_MS`): elapsed, what it sees, and when it stops. Pure.
+ * `neverStartedAtMs` null: a dispatch GitHub never acknowledged, whose silence proves nothing — the window's end is named.
+ */
+export function waitProgressText({ elapsedMs, run, neverStartedAtMs, startMs, ceilingMs }) {
   const what = run ? `run ${run.id} ${run.status ?? '?'}` : 'no run listed yet';
-  return `fleet-write: still waiting — ${Math.round(elapsedMs / 1000)} s since the dispatch, ${what}; NEVER STARTED reads at ${Math.round(neverStartedAtMs / 1000)} s, the ceiling ${Math.round(ceilingMs / 1000)} s (reads only; ⛔ the dispatch is not re-sent).`;
+  return `fleet-write: still waiting — ${Math.round(elapsedMs / 1000)} s since the dispatch, ${what}; ${neverStartedAtMs === null ? `the search for a run ends at ${Math.round(startMs / 1000)} s` : `NEVER STARTED reads at ${Math.round(neverStartedAtMs / 1000)} s`}, the ceiling ${Math.round(ceilingMs / 1000)} s (reads only; ⛔ the dispatch is not re-sent).`;
 }
 
 /** The exit a tool takes from a result that is not `success`. */
@@ -2867,6 +2933,7 @@ export async function resolveRoute(env = process.env, deps = {}) {
 
 const STATELESS_DOOR_BATTERY = "the stateless write at the relay's door: an actions file that takes a card's last pm state off, or parks it with a holder (an assign onto a parked card included), is refused before the dry-run exit with label-write's own sentence; the card read ONCE, shared with the kind rule; an unread card never a pass; a stroke closing its card reads nothing";
 const RECORD_TIER_BATTERY = "a raw comment carrying a record's tier: a comment or comment_edit whose body is a record naming the tier is refused before anything is packed unless its tier_evidence passes post-stamped's own reader, the key taken off so no path leaves; an off-tier, missing or unreadable transcript and a reader that does not load fail closed; a body that is no record, or names another tier, passes unchanged";
+const LOST_ANSWER_BATTERY = "the lost answer, on the relay's route and the service's alike: a dispatch with no HTTP answer, or a 5xx, is no refusal — its run is looked for by request id in the start window; found is what it is after a 204, none is UNCONFIRMED (6), never NEVER STARTED, after ONE dispatch; a 4xx stays refused with no run list read";
 const SELF_TEST_BATTERIES = Object.freeze({
   [RECORD_TIER_BATTERY]: 23,
   [STATELESS_DOOR_BATTERY]: 10,
@@ -2876,7 +2943,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "condition ③'s second half — the workflow's Actions state: active is live; disabled_manually is the one other DEFINITE signal (direct with the line); any other state, a missing state, another status or no answer is indeterminate and refuses; read once after the file, cached; explicit dispatch refuses": 11,
   'fail closed: an indeterminate liveness read — 401, 403, 5xx, a malformed answer, no answer, or a read this process must not make — refuses naming the status, under auto and explicit dispatch alike; only 404 and disabled_manually turn a seat direct': 10,
   'the packer: one payload per stroke, a fresh request id under the cap, judged by the shared validator': 6,
-  'the dispatch: one paced POST to the board repo with event_type and client_payload; 204 is acceptance, anything else a refusal': 7,
+  'the dispatch: one paced POST to the board repo with event_type and client_payload; 204 is acceptance, a 4xx a refusal': 7,
+  [LOST_ANSWER_BATTERY]: 17,
   'the run-poller: the run named after the request id, its completion, its conclusion': 6,
   'the ceilings: no run in the start window, no completion in the ceiling — UNCONFIRMED, never retried': 7,
   'the read-back targets: every op the table lets carry a body — derived, each with a locator — and no other op is read back': 8,
@@ -2887,7 +2955,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the run's annotations: after a success run carrying an op that creates or moves a card its check-run annotations are read first — an issue_create they name read back AT that number with NO re-list; absent, unreadable, ignored or past the cap, the re-list as before; a stroke with no such op reads none": 14,
   'the wiring: the POST is paced and on the roster, the reads are not, the token never reaches the log': 5,
   'the CLI: a dry run sends nothing, usage, the exit ladder, the session derived from the container, a route read behind a dead proxy refuses': 11,
-  'the no-run conformance: every sender — discovered from the source — answers an accepted dispatch with no run, or none completed, UNCONFIRMED (6) after ONE dispatch with ZERO direct writes, under auto and explicit dispatch alike; under direct its write is seen': 27,
+  'the no-run conformance: every sender — discovered from the source — answers an accepted dispatch with no run, or none completed, UNCONFIRMED (6) after ONE dispatch with ZERO direct writes, under auto and explicit dispatch alike, and so a dispatch whose answer was lost; under direct its write is seen': 27,
   "the started run: an action naming a workflow is read back as the newest workflow_dispatch run of that file created since the dispatch — the target repo's run list, read after the relay run completed and re-read within a bounded window; found is success naming id, url and actor; none in the window or an unreadable list is UNCONFIRMED (6) after ONE dispatch; a stroke naming no workflow reads none": 13,
   "the release.yml refresh at the seat: the stroke packs with inputs refresh_version_pr true and travels in ONE dispatch; its started run is read back from release.yml's own run list; force, false, absent or any other input is refused before anything is sent, exit 2": 6,
   "the batch gap at the seat: content creation read off the op table; a stroke at or above write-pace's threshold is batched through its last content-creating write and waited for exactly that much longer; a stroke whose pacing the relay job cannot hold is refused before anything is sent, naming the per-op doors; the job's timeout mirrors the workflow's": 13,
@@ -2911,8 +2979,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // battery, 26 → 27 with advisory_read's seat battery, 27 → 28 with the retired lane aliases battery, 29 → 30 with
 // advisory_list's seat battery, 30 → 31 with advisory_note's seat battery, 32 → 33 with the record tier's seat
 // battery: one battery, one row; 33 → 34 with advisory_rewrite's seat battery; 34 → 35 with dependabot_list's;
-// 35 → 36 with version_pr_runs_approve's (`version-pr-runs.mjs`); 36 → 37 with the dead-letter's (`dead-letter.mjs`).
-const SELF_TEST_BATTERY_FLOOR = 37;
+// 35 → 36 with version_pr_runs_approve's (`version-pr-runs.mjs`); 36 → 37 with the dead-letter's (`dead-letter.mjs`);
+// 37 → 38 with the lost answer's.
+const SELF_TEST_BATTERY_FLOOR = 38;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 const REWRITE_SEAT_BATTERY = "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints";
 
@@ -3212,7 +3281,7 @@ export async function selfTest() {
       }
       return { status: 404, headers, json: async () => ({ message: 'Not Found' }) };
     };
-    const drive = async (script, { file, ceilings, stroke = payload, keys, noted, paceWith } = {}) => {
+    const drive = async (script, { file, ceilings, stroke = payload, keys, noted, paceWith, env = { [ROUTE_ENV]: 'relay' } } = {}) => {
       const seen = [];
       const logs = [];
       let nowMs = T0;
@@ -3229,6 +3298,8 @@ export async function selfTest() {
             nowMs += ms;
           },
           log: (l) => logs.push(l),
+          // The relay's route unless a case says otherwise: the service's is driven end to end in `fleet-write-service/self-test.mjs`.
+          env,
           ceilings: ceilings ?? { startMs: 90_000, ceilingMs: 300_000, pollMs: 5_000, notes: [] },
           ...(keys ? { advisoryReadKeys: keys } : {}),
           ...(noted ? { advisoryNotes: noted } : {}),
@@ -3242,7 +3313,7 @@ export async function selfTest() {
     const RUN = (status, conclusion = null) => ({ id: 42, display_title: 'fleet-write fw-test-1', name: 'Fleet Write', html_url: 'https://github.test/run/42', status, conclusion });
 
     // ── the dispatch ────────────────────────────────────────────────────────
-    battery('the dispatch: one paced POST to the board repo with event_type and client_payload; 204 is acceptance, anything else a refusal');
+    battery('the dispatch: one paced POST to the board repo with event_type and client_payload; 204 is acceptance, a 4xx a refusal');
     {
       const ok = await drive({ runs: (ms) => (ms >= 10_000 ? [RUN('completed', 'success')] : []) }, { file: paceFile });
       t('the POST goes to the BOARD repo, whatever the target', ok.seen[0].call, DISPATCH);
@@ -3253,10 +3324,62 @@ export async function selfTest() {
       const dead = await drive({ dispatch: { status: 401, json: { message: 'Bad credentials' } } });
       t('a 401 is a prerequisite failure (exit 3)', [dead.state, exitForResult(dead)], ['refused', EXIT_PREREQUISITE]);
       const down = await drive({ dispatch: { throws: 'ECONNRESET' } });
-      t('an unreachable platform is refused with status 0, and the lease was released', [down.state, down.status, existsSync(`${down.pace.file}.lease`)], ['refused', 0, false]);
+      t('an unreachable platform is status 0, and the lease was released', [down.status, existsSync(`${down.pace.file}.lease`)], [0, false]);
       const exhausted = await drive({ dispatch: { status: 403, rateRemaining: '0', json: { message: 'API rate limit exceeded' } } });
       const after = await drive({ runs: () => [RUN('completed', 'success')] }, { file: exhausted.pace.file });
       t('a rate-limit refusal writes the stop marker and the NEXT dispatch on that log is refused before it leaves', [exitForResult(exhausted), after.throttled, after.seen.length], [EXIT_PREREQUISITE, true, 0]);
+    }
+
+    // ── the lost answer ─────────────────────────────────────────────────────
+    battery(LOST_ANSWER_BATTERY);
+    {
+      const wide = { startMs: DEFAULT_START_MS, ceilingMs: DEFAULT_CEILING_MS, pollMs: 5_000, notes: [] };
+      const ANSWERS = `GET ${checkRunsPath('x').split('?')[0]}`;
+      const checkRun = (name, status, conclusion, more = {}) => ({ id: 43, name, app: { slug: ANSWER_APP }, html_url: 'https://github.test/run/43', status, conclusion, ...more });
+      // One script on both routes: `runs(ms)` is `[status, conclusion]` of the request's run, or null while there is none.
+      const ROUTES = {
+        relay: (dispatch, runs) => drive({ dispatch, runs: (ms) => (runs(ms) ? [RUN(...runs(ms))] : []), one: (id, ms) => RUN(...runs(ms)) }, { ceilings: wide }),
+        service: (dispatch, runs) =>
+          drive(
+            {
+              dispatch,
+              store: {
+                ...DEFAULT_STORE,
+                [ANSWERS]: (query, ms) => {
+                  const name = query.get('check_name');
+                  const rows = name === STATUS_NAME ? [checkRun(name, 'completed', 'neutral', { external_id: statusId(SAYS.writing, T0 + ms) })] : runs(ms) ? [checkRun(name, ...runs(ms))] : [];
+                  return { status: 200, json: { check_runs: rows } };
+                },
+              },
+            },
+            { ceilings: wide, env: {} },
+          ),
+      };
+      const LOST = { 'no HTTP answer': [{ throws: 'ECONNRESET' }, 0, 'got no HTTP answer (ECONNRESET)'], 'a 502': [{ status: 502, json: { message: 'Bad Gateway' } }, 502, 'was answered HTTP 502 (Bad Gateway)'] };
+      const later = (ms) => (ms < 20_000 ? null : ms < 60_000 ? ['in_progress', null] : ['completed', 'success']);
+      for (const [route, send] of Object.entries(ROUTES)) {
+        const event = route === 'service' ? SERVICE_EVENT_TYPE : RELAY_EVENT_TYPE;
+        const sentTo = (r) => r.seen.filter((x) => x.call === DISPATCH).map((x) => x.body.event_type);
+        for (const [what, [dispatch, status, words]] of Object.entries(LOST)) {
+          const found = await send(dispatch, later);
+          t(`⭐ ${route}: ${what} and a run that appears 20 s later is that run's answer — success, exit 0, after ONE dispatch`, [found.state, found.ok, exitForResult(found), sentTo(found)], ['success', true, EXIT_OK, [event]], found.logs.join(' | '));
+          const none = await send(dispatch, () => null);
+          const text = unconfirmedText(none);
+          t(`⭐ ${route}: ${what} and no run in the whole start window is UNCONFIRMED — exit 6 after ONE dispatch, saying what came back and to read the target before any resend`, [none.state, exitForResult(none), none.status, sentTo(none), text.includes(words), text.includes('read the target before any resend')], ['no-run', EXIT_UNCONFIRMED, status, [event], true, true], text);
+          t(`⛔ …and never NEVER STARTED: not in the result, not in the sentence, not in a line printed while it waited`, [none.neverStarted, [text, ...none.logs].some((l) => /NEVER|resend is safe|ACCEPTED/u.test(l)), none.logs.some((l) => l.includes('the search for a run ends at'))], [false, false, true], none.logs.join(' | '));
+        }
+        const accepted = await send({ status: 204 }, () => null);
+        t(`…the control, ${route}: the same silence after a 204 IS never started — what differs is that GitHub is known to hold the dispatch`, [accepted.state, accepted.neverStarted, unconfirmedText(accepted).includes('A resend is safe')], ['no-run', true, true]);
+        const refusals = [];
+        for (const code of [401, 403, 404, 422, 429]) {
+          const no = await send({ status: code, json: { message: 'no' } }, later);
+          refusals.push([code, no.state, exitForResult(no), no.seen.length, no.logs.some((l) => l.includes('NOT accepted') && l.includes('nothing ran'))]);
+        }
+        const reads = route === 'service' ? 2 : 1; // the service's status is read before the dispatch, on either outcome
+        t(`⛔ ${route}: a real refusal is unchanged — refused, its own exit, "nothing ran", and no run looked for`, refusals, [[401, EXIT_PREREQUISITE], [403, EXIT_PLATFORM_REFUSAL], [404, EXIT_PLATFORM_REFUSAL], [422, EXIT_PLATFORM_REFUSAL], [429, EXIT_PREREQUISITE]].map(([code, exit]) => [code, 'refused', exit, reads, true]));
+      }
+      const stuck = await ROUTES.relay(LOST['a 502'][0], () => ['in_progress', null]);
+      t('a run found after a 502 that never completes is the ordinary timeout, and its sentence says the run is there — no HTTP status it never got', [stuck.state, exitForResult(stuck), unconfirmedText(stuck).includes('ACCEPTED (its run is there)')], ['timeout', EXIT_UNCONFIRMED, true]);
     }
 
     // ── the run-poller ──────────────────────────────────────────────────────
@@ -5075,17 +5198,19 @@ export async function selfTest() {
     }
 
     // ── the no-run conformance ──────────────────────────────────────────────
-    battery('the no-run conformance: every sender — discovered from the source — answers an accepted dispatch with no run, or none completed, UNCONFIRMED (6) after ONE dispatch with ZERO direct writes, under auto and explicit dispatch alike; under direct its write is seen');
+    battery('the no-run conformance: every sender — discovered from the source — answers an accepted dispatch with no run, or none completed, UNCONFIRMED (6) after ONE dispatch with ZERO direct writes, under auto and explicit dispatch alike, and so a dispatch whose answer was lost; under direct its write is seen');
     {
       const { readdirSync } = await import('node:fs');
       const { dirname, relative, resolve, sep } = await import('node:path');
       const { pathToFileURL } = await import('node:url');
       const REPO_ROOT = resolve(dirname(SELF_PATH), '../../..');
       const own = relative(REPO_ROOT, SELF_PATH).split(sep).join('/');
-      // The senders, from the SOURCE: every code file under scripts/ but this one that names the sender function.
+      // The senders, from the SOURCE: every code file under scripts/ but this one that names the sender function, and but
+      // the service's battery, which is a test with a pretend GitHub and no command line, named here by its exact path.
+      const TEST_ONLY = 'scripts/pm/fleet-write-service/writer.battery.mjs';
       const senders = readdirSync(join(REPO_ROOT, 'scripts'), { recursive: true })
         .map((f) => `scripts/${String(f).split(sep).join('/')}`)
-        .filter((f) => /\.(?:mjs|cjs|js|mts|ts)$/u.test(f) && !f.split('/').includes('node_modules') && f !== own)
+        .filter((f) => /\.(?:mjs|cjs|js|mts|ts)$/u.test(f) && !f.split('/').includes('node_modules') && f !== own && f !== TEST_ONLY)
         .filter((f) => /\bsendFleetWrite\b/u.test(readReal(join(REPO_ROOT, f), 'utf8')))
         .sort();
       // The discovery's floor, BY NAME: a scan gone blind — a moved root, a renamed import — finds fewer and reds here.
@@ -5103,15 +5228,15 @@ export async function selfTest() {
       // The tool-independent lines of the ONE sentence every sender prints — computed, so a sender's own copy of it cannot pass.
       const shared = (result) => unconfirmedText(result, '').split('\n').slice(1).join('\n');
       const freshPace = () => paceFor(join(dir, `pace-conformance-${paceCase++}.jsonl`));
-      // The REAL sender over a fake platform: the dispatch is accepted (204); its run never appears, or never completes.
-      const relayAnswering = (state, counter) => async (payload, opts = {}) => {
+      // The REAL sender over a fake platform: the dispatch is accepted (204), or its answer is lost; its run never appears, or never completes.
+      const relayAnswering = (state, counter, dispatch) => async (payload, opts = {}) => {
         counter.dispatches += 1;
         let nowMs = T0;
         const clock = { now: () => nowMs, elapsed: () => nowMs - T0 };
         const run = { id: 77, display_title: `fleet-write ${payload.request_id}`, name: 'Fleet Write', html_url: 'https://github.test/run/77', status: 'in_progress', conclusion: null };
         const script = state === 'no-run' ? { runs: () => [] } : { runs: () => [run], one: () => run };
         const r = await sendFleetWrite(payload, {
-          fetch: platform(script, [], clock),
+          fetch: platform({ ...script, dispatch }, [], clock),
           token: TOKEN,
           pace: freshPace(),
           now: clock.now,
@@ -5136,14 +5261,14 @@ export async function selfTest() {
         const probe = mod[RELAY_MISS_PROBE];
         t(`${sender} sends a relay dispatch and exports ${RELAY_MISS_PROBE} — a sender without it fails here until it answers like the rest`, typeof probe, 'function');
         if (typeof probe !== 'function') continue;
-        for (const [requested, state] of [['auto', 'no-run'], ['dispatch', 'no-run'], ['auto', 'timeout']]) {
+        for (const [requested, state, dispatch = { status: 204 }] of [['auto', 'no-run'], ['dispatch', 'no-run'], ['auto', 'timeout'], ['auto', 'no-run', { status: 502 }]]) {
           const counter = { dispatches: 0, results: [] };
-          const r = await drive(probe, { route: relayRoute(requested), send: relayAnswering(state, counter), pace: freshPace() });
+          const r = await drive(probe, { route: relayRoute(requested), send: relayAnswering(state, counter, dispatch), pace: freshPace() });
           const answered = counter.results[0] ?? null;
           t(
-            `⭐ ${sender}: ${requested} + an ACCEPTED dispatch + ${state} ⇒ exit ${EXIT_UNCONFIRMED} after ONE dispatch, ZERO direct writes, the shared UNCONFIRMED sentence printed`,
+            `⭐ ${sender}: ${requested} + ${dispatch.status === 204 ? 'an ACCEPTED dispatch' : 'a dispatch whose answer was lost'} + ${state} ⇒ exit ${EXIT_UNCONFIRMED} after ONE dispatch, ZERO direct writes, the shared UNCONFIRMED sentence printed`,
             [r.exit, counter.dispatches, answered?.status ?? null, answered?.state ?? null, r.calls.filter(isDirectWrite), answered ? r.text.includes(shared(answered)) : false],
-            [EXIT_UNCONFIRMED, 1, 204, state, [], true],
+            [EXIT_UNCONFIRMED, 1, dispatch.status, state, [], true],
             r.text.slice(-400),
           );
         }

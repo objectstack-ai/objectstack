@@ -210,9 +210,9 @@ export function BrandingLogoUpload({ children, value, onUploaded, disabled }: Br
           data-testid="branding-logo-upload"
         >
           {uploading ? (
-            <Loader2 className="h-4 w-4 mr-1 animate-spin" aria-hidden="true" />
+            <Loader2 className="h-4 w-4 me-1 animate-spin" aria-hidden="true" />
           ) : (
-            <Upload className="h-4 w-4 mr-1" aria-hidden="true" />
+            <Upload className="h-4 w-4 me-1" aria-hidden="true" />
           )}
           {uploading ? t('console.settingsView.logoUploading') : t('console.settingsView.logoUpload')}
         </Button>

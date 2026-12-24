@@ -287,7 +287,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           manager: {
             label: "Manager Email",
-            helpText: "Optional. The email address of this person's manager, a user of this environment."
+            helpText: "Optional. The email address of this person's manager, a user of this system."
           }
         },
         resultDialog: {
@@ -861,7 +861,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Leave Organization",
-        confirmText: "Leave this organization? You will lose access to its environments and members.",
+        confirmText: "Leave this organization? You will lose access to its system and members.",
         successMessage: "You have left the organization"
       }
     },
@@ -1323,7 +1323,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members."
       },
       effective_from: {
         label: "Effective From",
@@ -1401,10 +1401,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "When the user is in multiple business units, this marks the canonical one for reporting."
       },
       effective_from: {
-        label: "Effective From"
+        label: "Effective From",
+        help: "When this membership starts to count. Before this date it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or approval steps. Leave it empty if it counts already."
       },
       effective_to: {
-        label: "Effective To"
+        label: "Effective To",
+        help: "When this membership stops counting. From then on it gives nothing: no record access by unit, no records shared with the unit, no place in the unit's queues or new approval requests. Records shared by a rule follow within a few minutes, and a request already opened stays with its approver. Hand the person's records over first: they stop being the unit's."
       },
       created_at: {
         label: "Created At"
@@ -1784,7 +1786,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Name",
-        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+        help: "The calendar view's name in the language of the person this link belongs to; calendar apps show it as the calendar's name."
       },
       object_name: {
         label: "Object",
@@ -3617,6 +3619,92 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_identity_email: {
+    label: "Identity Email",
+    pluralLabel: "Identity Emails",
+    description: "Outbound identity mail log — verification, password reset and sign-in mail about a person, not an organization",
+    fields: {
+      id: {
+        label: "Email ID"
+      },
+      message_id: {
+        label: "Message-ID",
+        help: "RFC-5322 Message-ID assigned by the transport"
+      },
+      from_address: {
+        label: "From"
+      },
+      to_addresses: {
+        label: "To",
+        help: "Comma-separated recipient addresses"
+      },
+      cc_addresses: {
+        label: "Cc"
+      },
+      bcc_addresses: {
+        label: "Bcc"
+      },
+      reply_to: {
+        label: "Reply-To"
+      },
+      subject: {
+        label: "Subject"
+      },
+      body_text: {
+        label: "Body (text)"
+      },
+      body_html: {
+        label: "Body (HTML)"
+      },
+      headers_json: {
+        label: "Headers (JSON)",
+        help: "Custom headers supplied with the message when it was sent, as a JSON object of name → value. Written in both delivery modes (it is audit evidence as much as delivery input). Absent on rows written before this column existed, which read back as \"no custom headers\". Never returned on the generic data path — headers are the ordinary place a credential goes; the delivery paths recover it through the engine's privileged accessor."
+      },
+      attachments_json: {
+        label: "Attachments (JSON)",
+        help: "Attachments as a JSON array of { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Content up to the plugin-email budget (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB combined raw — ~350 KB of base64 at worst) is base64 in `inline`; larger content goes to the file-storage capability and the element carries `storageKey` instead, so the row stays bounded either way. filename/contentType/size/hash are PERMANENT audit evidence; out-of-row content is a delivery artifact and is deleted a grace window after the row reaches a terminal state, at which point `storageKey` is replaced by `contentReclaimedAt`."
+      },
+      status: {
+        label: "Status",
+        help: "Lifecycle state — queued when the message is submitted for sending, before the first delivery attempt",
+        options: {
+          queued: "queued",
+          sent: "sent",
+          logged: "logged (not delivered)",
+          failed: "failed"
+        }
+      },
+      error: {
+        label: "Error",
+        help: "Why the message failed — a transport error, or the validation that rejected it before delivery."
+      },
+      attempt_count: {
+        label: "Attempts",
+        help: "Number of delivery attempts performed by the service"
+      },
+      sent_at: {
+        label: "Sent At",
+        help: "Set when status transitions to \"sent\""
+      },
+      related_object: {
+        label: "Related Object",
+        help: "Object name of the related record (e.g. lead, opportunity)"
+      },
+      related_id: {
+        label: "Related Record",
+        help: "Record id within related_object"
+      },
+      sent_by: {
+        label: "Sent By"
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    }
+  },
   sys_email_template: {
     label: "Email Template",
     pluralLabel: "Email Templates",
@@ -4656,6 +4744,243 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       updated_at: {
         label: "Updated At"
+      }
+    }
+  },
+  sys_migration_journal: {
+    label: "Migration Journal Entry",
+    pluralLabel: "Migration Journal",
+    description: "Append-only trace of migration runs: which chunks committed, which were compensated, and where a killed run stopped.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      run_id: {
+        label: "Run ID",
+        help: "Identifies one run of one plan. Rows are keyed (run_id, seq)."
+      },
+      seq: {
+        label: "Sequence",
+        help: "Monotonic per-run sequence, from 0. The ORDERING AUTHORITY — created_at can tie at coarse clock resolution and can skew, so recovery never orders by it."
+      },
+      kind: {
+        label: "Kind",
+        help: "Event kind. See MIGRATION_JOURNAL_KINDS in @objectstack/spec/system.",
+        options: {
+          run_started: "run_started",
+          chunk_started: "chunk_started",
+          chunk_done: "chunk_done",
+          compensated: "compensated",
+          run_done: "run_done",
+          run_failed: "run_failed"
+        }
+      },
+      migration_id: {
+        label: "Migration ID",
+        help: "The named migration this run belongs to, when it has one — joins to sys_migration.id."
+      },
+      plan_hash: {
+        label: "Plan Hash",
+        help: "On run_started: hash of the plan shape. A resume whose plan hash differs REFUSES — resuming a changed plan against an old journal would apply chunk boundaries the journal never described."
+      },
+      chunk_index: {
+        label: "Chunk Index",
+        help: "On chunk_started / chunk_done / compensated: the run-global chunk index."
+      },
+      attempt: {
+        label: "Attempt",
+        help: "Which attempt produced this event. attempt > 1 means a prior outcome was unknown and the callback was asked to recheck by natural key before re-writing."
+      },
+      detail: {
+        label: "Detail (JSON)",
+        help: "JSON payload — the chunk plan on run_started, the error on run_failed or a failed compensation."
+      },
+      created_at: {
+        label: "Created At",
+        help: "Wall-clock stamp, for humans reading the trace. Never the ordering authority — that is seq."
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recent"
+      }
+    }
+  },
+  sys_metadata_activation: {
+    label: "Metadata Activation",
+    pluralLabel: "Metadata Activations",
+    description: "Activation ledger for metadata artifacts: one row per artifact whose armed state has been changed from its default. No row means the default — active. Packaged artifacts and positions or permission sets authored in this system are both recorded here.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      metadata_type: {
+        label: "Metadata Type",
+        help: "The artifact's registry type ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+      },
+      name: {
+        label: "Name",
+        help: "The artifact's machine name."
+      },
+      package_id: {
+        label: "Package",
+        help: "The package that ships the artifact. Empty when no package ships it: an item authored in this system."
+      },
+      active: {
+        label: "Active",
+        help: "Is the artifact armed for this scope."
+      }
+    }
+  },
+  sys_trusted_key: {
+    label: "Trusted Key",
+    pluralLabel: "Trusted Keys",
+    description: "Publisher public keys this environment accepts a plugin artifact's signature from. Public keys only; written by `os plugin trust`.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      key_id: {
+        label: "Key ID",
+        help: "The key id a signature names (`ed25519:KEYID:SIG`, set by `os plugin sign --key-id`). Unique in the environment and never reused, revoked rows included."
+      },
+      public_key: {
+        label: "Public Key",
+        help: "The Ed25519 public key, SPKI PEM. Never a private key."
+      },
+      fingerprint: {
+        label: "Fingerprint",
+        help: "sha256 of the key's SPKI DER bytes, `sha256:` + 64 lowercase hex digits."
+      },
+      source: {
+        label: "Source",
+        help: "Where the key came from. `local`: added on this host by `os plugin trust add`. `platform` and `cloud` are reserved for keys cached from the marketplace signing chain; nothing writes them yet.",
+        options: {
+          local: "Local",
+          platform: "Platform",
+          cloud: "Cloud"
+        }
+      },
+      status: {
+        label: "Status",
+        help: "`active` keys verify plugin signatures; a `revoked` key is refused by name and never re-activated.",
+        options: {
+          active: "Active",
+          revoked: "Revoked"
+        }
+      },
+      added_by: {
+        label: "Added By",
+        help: "Who added the key: for a `local` key, the operating-system account that ran `os plugin trust add`."
+      },
+      added_at: {
+        label: "Added At",
+        help: "When the key was added to this environment."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    },
+    _views: {
+      all: {
+        label: "All Trusted Keys"
+      }
+    }
+  },
+  sys_lifecycle_state: {
+    label: "Lifecycle State",
+    pluralLabel: "Lifecycle States",
+    description: "Clock state of the periodic passes: up to when each has done its work on this datastore. One row per clock.",
+    fields: {
+      id: {
+        label: "Clock ID",
+        help: "Well-known clock id: `lifecycle` is the ObjectQL lifecycle sweep, `sharing_passed_dates` the pass that applies unit membership and position assignment dates as they pass. One row per clock."
+      },
+      last_swept_at: {
+        label: "Last Swept At",
+        help: "`lifecycle`: when the sweep last completed with no policy error on this datastore; on a datastore the process created from empty, the time the store was found empty, since no row there can be older. `sharing_passed_dates`: the instant up to which every passed date has been applied."
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      }
+    }
+  },
+  sys_recycle_bin: {
+    label: "Recycle Bin Entry",
+    pluralLabel: "Recycle Bin",
+    description: "One entry per delete operation: the rows a delete removed, kept until their purge deadline so they can be restored under their original ids.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Entry id. One entry per delete operation."
+      },
+      object_name: {
+        label: "Object",
+        help: "The object the delete operation targeted: the master of the cascade set."
+      },
+      record_id: {
+        label: "Record ID",
+        help: "The id of the record the delete operation targeted, restored unchanged."
+      },
+      record_count: {
+        label: "Rows",
+        help: "How many rows the snapshot holds: the master and its cascaded details."
+      },
+      snapshot: {
+        label: "Snapshot",
+        help: "The cascade set as it stood at delete time, the master first, then its details in cascade order, plus the set_null references the delete cleared. Secret-channel refs are left out."
+      },
+      deleted_by: {
+        label: "Deleted By",
+        help: "The principal who deleted the rows. A person restores the entries they deleted."
+      },
+      deleted_at: {
+        label: "Deleted At",
+        help: "When the delete operation started, before its cascade walk: the instant its capture opened, not the instant the entry was written."
+      },
+      retention_days: {
+        label: "Retention (days)",
+        help: "The days the retention resolver answered at delete time, else the configured default: a positive whole number."
+      },
+      purge_after: {
+        label: "Purge After",
+        help: "The purge deadline, stamped at delete time as deleted_at plus retention_days. No entry is purged before it."
+      },
+      organization_id: {
+        label: "Organization",
+        help: "The organization whose record the entry holds. Deleting the organization deletes its entries."
+      }
+    }
+  },
+  sys_seed_landed_key: {
+    label: "Seed Landed Key",
+    pluralLabel: "Seed Landed Keys",
+    description: "Which declared seed rows have landed in this organization, one row per seed key: a seed replay does not insert a recorded key again once its row is gone.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      object_name: {
+        label: "Object",
+        help: "The seeded object the key belongs to."
+      },
+      seed_key: {
+        label: "Seed Key",
+        help: "The seed row's natural key: its dataset's externalId field names with the values the row was matched by, JSON-encoded (`[[\"name\",\"Acme\"]]`)."
+      },
+      organization_id: {
+        label: "Organization",
+        help: "The organization the seed row landed in. Deleting the organization deletes its rows."
+      },
+      created_at: {
+        label: "Landed At",
+        help: "When the seed loader first recorded the key in this organization."
       }
     }
   },

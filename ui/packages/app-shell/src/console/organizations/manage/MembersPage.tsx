@@ -30,6 +30,7 @@ import type { AuthOrganizationMember, OrgRole } from '@object-ui/auth';
 import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, MoreHorizontal, UserMinus, ShieldCheck } from 'lucide-react';
+import { notifyDataChanged } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useOrgContext } from './orgContext.js';
 import { InviteMemberDialog } from './InviteMemberDialog.js';
@@ -129,6 +130,7 @@ function MembersPageBody() {
   const handleChangeRole = async (member: AuthOrganizationMember, role: OrgRole) => {
     try {
       await updateMemberRole({ organizationId: org.id, memberId: member.id, role });
+      notifyDataChanged({ objectName: 'sys_member' });
       toast.success(t('organization.members.roleUpdated', { defaultValue: 'Role updated' }));
       fetchMembers();
     } catch (err) {
@@ -145,6 +147,7 @@ function MembersPageBody() {
     if (!removingMember) return;
     try {
       await removeMember({ organizationId: org.id, memberIdOrEmail: removingMember.id });
+      notifyDataChanged({ objectName: 'sys_member' });
       toast.success(t('organization.members.memberRemoved', { defaultValue: 'Member removed' }));
       setRemovingMember(null);
       fetchMembers();
@@ -170,7 +173,7 @@ function MembersPageBody() {
     return (
       <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-center text-sm text-destructive">
         {error}
-        <Button variant="outline" size="sm" className="ml-4" onClick={fetchMembers}>
+        <Button variant="outline" size="sm" className="ms-4" onClick={fetchMembers}>
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </div>
@@ -290,7 +293,7 @@ function MembersPageBody() {
                       disabled={member.role === role}
                       data-testid={`member-role-${role}`}
                     >
-                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      <ShieldCheck className="me-2 h-4 w-4" />
                       {t(ORG_ROLE_LABELS[role].key, {
                         defaultValue: ORG_ROLE_LABELS[role].defaultValue,
                       })}
@@ -306,7 +309,7 @@ function MembersPageBody() {
                       className="text-destructive focus:text-destructive"
                       onClick={() => setRemovingMember(member)}
                     >
-                      <UserMinus className="mr-2 h-4 w-4" />
+                      <UserMinus className="me-2 h-4 w-4" />
                       {t('organization.members.removeMember', { defaultValue: 'Remove member' })}
                     </DropdownMenuItem>
                   )}

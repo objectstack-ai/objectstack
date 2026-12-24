@@ -47,7 +47,7 @@ import {
 import { withVarcharWidths } from './sql-driver-value-refusal.js';
 import type { IntrospectedColumn, SqlDriver } from './sql-driver.js';
 import { isInstantColumnType } from './date-on-instant-column.js';
-import { declaresSqliteNowColumnDefault, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
+import { declaresSqliteNowColumnDefault, releaseExternalBinding, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
 import type { Knex } from 'knex';
 
 /**
@@ -122,6 +122,7 @@ export interface RotationHost {
   backfillCanonicalTimes: SqlDriver['backfillCanonicalTimes'];
   readonly booleanFields: SqlDriver['booleanFields'];
   carryDeclaredRenames: SqlDriver['carryDeclaredRenames'];
+  readonly columnFieldByObject: SqlDriver['columnFieldByObject'];
   computeAndRecordTenantField: SqlDriver['computeAndRecordTenantField'];
   computeTenantField: SqlDriver['computeTenantField'];
   createAuditTimestampColumn: SqlDriver['createAuditTimestampColumn'];
@@ -135,6 +136,7 @@ export interface RotationHost {
   ensureDatabaseExists: SqlDriver['ensureDatabaseExists'];
   ensureRotation: SqlDriver['ensureRotation'];
   ensureSequencesTable: SqlDriver['ensureSequencesTable'];
+  readonly fieldColumnByObject: SqlDriver['fieldColumnByObject'];
   readonly fractionalNumericFields: SqlDriver['fractionalNumericFields'];
   introspectColumns: SqlDriver['introspectColumns'];
   isJsonField: SqlDriver['isJsonField'];
@@ -150,11 +152,17 @@ export interface RotationHost {
   readonly mediaFields: SqlDriver['mediaFields'];
   migrateMysqlDatetimeColumns: SqlDriver['migrateMysqlDatetimeColumns'];
   migrateMysqlTimeColumns: SqlDriver['migrateMysqlTimeColumns'];
+  readonly mssqlGuidColumnsByObject: SqlDriver['mssqlGuidColumnsByObject'];
+  readonly mssqlPagingKeyByObject: SqlDriver['mssqlPagingKeyByObject'];
   nowColumnDefault: SqlDriver['nowColumnDefault'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
+  readonly objectByPhysicalTable: SqlDriver['objectByPhysicalTable'];
+  readonly oracleRawUuidFieldsByObject: SqlDriver['oracleRawUuidFieldsByObject'];
   organizationObjectRegistered: SqlDriver['organizationObjectRegistered'];
   readonly physicalKeyIndexes: SqlDriver['physicalKeyIndexes'];
+  readonly physicalSchemaByObject: SqlDriver['physicalSchemaByObject'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   reconcileAndWarnDrift: SqlDriver['reconcileAndWarnDrift'];
   registerManagedObjectMetadata: SqlDriver['registerManagedObjectMetadata'];
   registerObjectMetadata: SqlDriver['registerObjectMetadata'];
@@ -351,8 +359,11 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#registerManagedObjectMetadata`; the method's docblock there is its contract. */
-  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'physicalKeyIndexes' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields' | 'varcharColumnChars'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
+  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'columnFieldByObject' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fieldColumnByObject' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'mssqlGuidColumnsByObject' | 'mssqlPagingKeyByObject' | 'numericFields' | 'numericValueFields' | 'objectByPhysicalTable' | 'oracleRawUuidFieldsByObject' | 'physicalKeyIndexes' | 'physicalSchemaByObject' | 'physicalTableByObject' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields' | 'varcharColumnChars'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
     const tableName = StorageNameMapping.resolveTableName(obj);
+    // [#43780] An object that was external is served from its own table from here
+    // on: a kept binding sent its reads and writes to the old remote table.
+    releaseExternalBinding.call(this, tableName);
     // #2186: remember the authoritative metadata field set for this table so
     // drift detection / `os migrate` can diff the physical schema against it.
     this.managedObjectFields.set(tableName, obj.fields ?? {});
@@ -391,7 +402,7 @@ export class RotationFacet {
     const dateCols: string[] = [];
     const datetimeCols: string[] = [];
     const timeCols: string[] = [];
-    const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }> = [];
+    const autoNumberCols: Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }> = [];
     // Tenant-isolation column: explicit tenancy opt-out → declared field →
     // implicit `organization_id`. See {@link computeAndRecordTenantField}
     // (shared with registerExternalObject so the two paths can't drift).
@@ -442,7 +453,10 @@ export class RotationFacet {
           // field interpolation (`{island_zone}`) and the sequence slot at
           // fill time. The counter scopes to whatever renders before the slot.
           const tokens = parseAutonumberFormat(fmt);
-          autoNumberCols.push({ name, format: fmt, tokens, tenantField });
+          // [#44558] Whether a unique key covers the number: the field's own
+          // `unique`, or a declared unique index that lists it.
+          const unique = indexedKeyColumns({ table: tableName, fields: obj.fields, tenantField, declaredIndexes: obj.indexes }).get(name)?.unique === true;
+          autoNumberCols.push({ name, format: fmt, tokens, tenantField, unique });
         }
       }
     }

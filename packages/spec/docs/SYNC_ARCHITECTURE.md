@@ -255,6 +255,11 @@ Complete, production-grade integration with external systems. Includes authentic
 >   `apiKey` security scheme fills do not count. An unresolved `$ref` parameter leaves
 >   every parameter location open, so the watermark passes undeclared there. An
 >   operation with none of these is not judged until it gains one.
+>   A row the target refused below the committed position is not asked for again: it
+>   stays listed on the run that holds the position, by key and reason, and every pull
+>   of the mapping that does not fail is `degraded` until a pull writes the row or a
+>   full pull ends without refusing it. A full pull with no `paging` declared is not
+>   known to be complete, so it removes only the rows it wrote.
 > - **Paging — every page, then one commit.** `paging.style` says what each call sends as
 >   `query[paging.param]`: `page` 1, 2, …; `offset` the count of records read so far;
 >   `cursor` the value at `paging.nextPath` in the response before, and nothing on the
@@ -295,8 +300,9 @@ Complete, production-grade integration with external systems. Includes authentic
 >   `os validate`) refuses a `pull` naming a mapping the stack does not declare, or one
 >   with no `connectorSource`. Each run calls the `automation` service's
 >   `pullConnectorSource`; a refused pull records the run `failed` (retried per the
->   job's `retryPolicy`), a pull whose rows the import runner refused records it
->   `degraded` with the counts.
+>   job's `retryPolicy`); one whose rows the import runner refused, or that leaves
+>   rows an earlier pull refused still not written, records it `degraded` with the
+>   counts.
 > - **The organization it writes as.** The pull runs as the job's declared
 >   `organization` (`{ isSystem: true, tenantId }`). Under the `isolated` and `group`
 >   tenancy postures a pull job must declare one: a boot with packaged scheduled work

@@ -133,12 +133,12 @@ describe('SharedRecordPage — a shared non-chat record renders as read-only row
   });
 
   it('a redacted field stays absent, and the hidden-fields line still shows', async () => {
-    shareServer('account', ACCOUNT, ['ssn']);
+    shareServer('account', ACCOUNT, ['ssn', 'internal_notes']);
     renderLink();
 
     await screen.findByText('Shared account');
     expect(screen.queryByText('Ssn', { selector: 'dt' })).toBeNull();
-    expect(screen.getByText('Some fields are hidden by the owner: ssn')).toBeInTheDocument();
+    expect(screen.getByText('Some fields are hidden by the owner: Ssn, Internal Notes')).toBeInTheDocument();
   });
 
   it('a record with no fields left says so instead of an empty box', async () => {
@@ -169,9 +169,9 @@ describe('SharedRecordPage — a shared non-chat record renders as read-only row
     shareServer('account', { id: 'acc_1', is_active: true, is_vip: false }, ['ssn']);
     renderLink('zh');
 
-    expect(await screen.findByText('分享的account')).toBeInTheDocument();
+    expect(await screen.findByText('分享的 account')).toBeInTheDocument();
     expect(valueOf('Is Active')).toBe(zh.common.yes);
     expect(valueOf('Is Vip')).toBe(zh.common.no);
-    expect(screen.getByText(zh.sharedRecord.redactedFields.replace('{{fields}}', 'ssn'))).toBeInTheDocument();
+    expect(screen.getByText(zh.sharedRecord.redactedFields.replace('{{fields}}', 'Ssn'))).toBeInTheDocument();
   });
 });

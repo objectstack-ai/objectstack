@@ -62,6 +62,16 @@
       "types": "./dist/namespaces/calendar-subscription/index.d.ts",
       "import": "./dist/namespaces/calendar-subscription/index.js",
       "default": "./dist/namespaces/calendar-subscription/index.js"
+    },
+    "./namespaces/grid-import": {
+      "types": "./dist/namespaces/grid-import/index.d.ts",
+      "import": "./dist/namespaces/grid-import/index.js",
+      "default": "./dist/namespaces/grid-import/index.js"
+    },
+    "./namespaces/settings-pages": {
+      "types": "./dist/namespaces/settings-pages/index.d.ts",
+      "import": "./dist/namespaces/settings-pages/index.js",
+      "default": "./dist/namespaces/settings-pages/index.js"
     }
   },
   "scripts": {

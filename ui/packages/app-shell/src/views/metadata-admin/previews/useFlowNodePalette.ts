@@ -23,11 +23,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NODE_PALETTE, nodeCategory, type PaletteItem } from './flow-canvas-parts.js';
 import { apiBase } from '../../../utils/apiBase.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's one authenticated fetch: a read waits there while the system starts, a write is sent once (objectstack#44574). */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /** Minimal shape of an engine action descriptor we consume. */

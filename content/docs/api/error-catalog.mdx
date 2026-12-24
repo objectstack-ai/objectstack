@@ -380,6 +380,11 @@ array that is not a filter AST (a bad operator, a lone `["and"]`), a `filter`
 query parameter that is not valid JSON, and JSON that parses to something that
 is not a filter (`5`, `"done"`, `null`).  
 **Fix:** Use valid filter operators (`$eq`, `$ne`, `$gt`, `$lt`, `$in`, `$contains`, etc.) and a filter shape the [Data API](/docs/api/data-api) accepts — an object, or an array of `[field, operator, value]` conditions. The `error` message names the offending element.  
+**Details:** a condition on a field of a related record that the server refuses
+to run carries `details.reason` and `details.field`, the lookup the condition
+crosses. `relation_filter_limit` means more related records match than
+`details.limit`: narrow the condition. `relation_filter_unsupported` means the
+database cannot serve such a condition: remove it.  
 **Why it is an error and not an empty result:** a filter the server cannot run
 is never silently skipped, because skipping it would return the **unfiltered**
 result set — a response indistinguishable from a successful query.  
@@ -500,8 +505,8 @@ See [Read limits a deployment may set](/docs/api/data-api#read-limits-a-deployme
 **Retry:** `no_retry`
 
 ### `API_KEY_REVOKED`
-**Cause:** The API key was revoked by its owner or an administrator, suspended by a platform administrator, revoked by an administrator's forced password reset, or retired when the server started outside development mode while its account still had the development seed password, or suspended when the SSO provider its owner signed in through was deleted and left the owner no other sign-in method (the message says which).  
-**Fix:** Ask the key's owner or a platform administrator to restore it (the Restore API Key action on the API Keys list); the same key then works again at once. A key a platform administrator suspended (revoked when it was not their own), a forced password reset revoked, or the development-seed retirement revoked, is restored by a platform administrator only: its owner is refused `403 PERMISSION_DENIED`. A key suspended because the SSO provider its owner signed in through was deleted, leaving the owner no other sign-in method, is restored by its owner after signing in again, or by a platform administrator; anyone else is refused `403 PERMISSION_DENIED`. Otherwise create a new key and replace this one wherever it is configured.  
+**Cause:** The API key was revoked by its owner or an administrator, suspended by a platform administrator, revoked by an administrator's forced password reset, or retired when the server started outside development mode while its account still had the development seed password, or suspended when the SSO provider its owner signed in through was deleted and left the owner no other sign-in method, or revoked because its owner's membership in the organization ended or the organization's directory deactivated its owner (the message says which).  
+**Fix:** Ask the key's owner or a platform administrator to restore it (the Restore API Key action on the API Keys list); the same key then works again at once. A key a platform administrator suspended (revoked when it was not their own), a forced password reset revoked, or the development-seed retirement revoked, is restored by a platform administrator only: its owner is refused `403 PERMISSION_DENIED`. A key suspended because the SSO provider its owner signed in through was deleted, leaving the owner no other sign-in method, is restored by its owner after signing in again, or by a platform administrator; anyone else is refused `403 PERMISSION_DENIED`. A key revoked because its owner's membership ended, or because the directory deactivated its owner, is restored by no one. Otherwise create a new key and replace this one wherever it is configured.  
 **Retry:** `no_retry`
 
 These three are answered on every endpoint that accepts an API key: the endpoints the runtime serves (the MCP HTTP endpoint among them), the REST data API, the settings, file-download, datasource admin and share-link routes, the marketplace install routes and the MCP stdio transport. An unknown key is always the generic 401.
@@ -943,7 +948,7 @@ snake_case, so the code and the schema property are the same word.
 | Presence and shape | `required`, `invalid_type`, `invalid_shape`, `unknown_field` |
 | Per-type parse | `invalid_boolean`, `invalid_number`, `invalid_date`, `invalid_time`, `invalid_email`, `invalid_url`, `invalid_phone`, `invalid_json`, `invalid_format` |
 | Bounded ranges | `min_length`, `max_length`, `min_value`, `max_value`, `max_scale`, `max_precision`, `min_items`, `max_items` |
-| Closed sets and references | `invalid_option`, `value_domain` (the written value is not a member of the field's declared `valueDomain` standard), `invalid_value`, `reference_not_found`, `reference_ambiguous`, `reference_out_of_scope` (an import lookup cell whose value matches a record only under another parent than the row's own; the cell error's `scope` names the row's own scoping columns and the cells the row gave them) |
+| Closed sets and references | `invalid_option`, `value_domain` (the written value is not a member of the field's declared `valueDomain` standard), `invalid_value`, `reference_not_found`, `reference_ambiguous`, `reference_out_of_scope` (an import lookup cell whose value matches a record only under another parent than the row's own; the cell error's `scope` names the row's own scoping columns and the cells the row gave them), `reference_user_banned` (a user lookup names someone whose ban is in force), `unit_ambiguous` (an import cell names more than one unit of measure: write one unit's code) |
 | Declarative rules | `rule_violation`, `json_schema_violation`, `invalid_initial_state`, `invalid_transition` |
 
 Branch on `code` to decide *how* to mark an input; show `message` to the user.
