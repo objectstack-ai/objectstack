@@ -40,7 +40,7 @@ definition as code.
 Open the file before you write.
 
 - Flow types, control-flow nodes, triggers and `requires` capabilities, an
-  installed package's flow, the rest of each section below:
+  installed package's flow, assignment rules, the rest of each section below:
   [examples-flows.md](./references/examples-flows.md)
 - An approval, a send-back, an escalation, a state machine:
   [state-machines-and-approvals.md](./references/state-machines-and-approvals.md)
@@ -105,7 +105,7 @@ A human sign-off is a `type: 'approval'` node.
   `actionUrl` the notice links to the trigger record.
 - `dedupKey` — optional text slot: while the key's notification is kept
   (90 days by default), one send per key in this organization, flow and step,
-  so a flow that runs again on the same record (a second save, an hourly
+  so a rerun on the same record (a second save, an hourly
   schedule) needs no "already sent" field. Key on the record's id and what
   makes a notice new (a date, a status). A repeat skips the step on every
   channel, with a step warning.

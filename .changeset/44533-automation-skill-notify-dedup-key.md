@@ -30,7 +30,7 @@ Cut where the file itself says the same thing:
 - The link to `references/_index.md` repeated the directory in its text.
 - Item 1 of "Valid-but-silently-wrong" said that the refusal of a `{…}` token names its CEL spelling. The next sentence of the item gives that spelling, and `references/examples-flows.md` § Value slots and the other silent traps — the rest lists the others the refusal gives.
 - Item 3 there spelled the `fields` map of the `update_record` that persists a `script` node's `outputVariable`. Item 1 names `fields.*` as a value slot and gives the envelope it takes, and `references/examples-flows.md` shows that node whole, under the same item.
-- "Assignment rules" linked to `references/examples-flows.md` for the rest. The first entry of "Where to go" sends the reader to that file for the rest of each section, and the section there has the same name.
+- "Assignment rules" linked to `references/examples-flows.md` for the rest. The first entry of "Where to go" now names assignment rules among the things that file covers, and the section there has the same name.
 
 Cut where the other home is a reference file of the skill:
 
