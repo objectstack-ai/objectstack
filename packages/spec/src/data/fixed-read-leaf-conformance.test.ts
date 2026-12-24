@@ -22,17 +22,19 @@
 
 import { describe, it, expect } from 'vitest';
 import type { FilterCondition } from './filter.zod';
-import { fixedInnerReadOf, isFixedReadLeaf, type FixedInnerRead, type FixedReadLeaf } from './fixed-read-leaf';
+import { FIXED_READ_LEAF_NAMES, fixedInnerReadOf, isFixedReadLeaf, type FixedInnerRead, type FixedReadLeaf } from './fixed-read-leaf';
 import {
   FIXED_READ_LEAF_CASE_SETS,
   SHARED_RECORD_IDS_CASE_SET,
+  UNIT_SHARED_RECORD_IDS_CASE_SET,
   type FixedReadLeafCaseSet,
   type FixedReadLeafMatchesCase,
   type FixedReadLeafRow,
   type FixedReadLeafSeamCase,
 } from './fixed-read-leaf-conformance';
 import { isComposedReadableIds, type ComposedReadableIds } from './readable-ids';
-import { SHARED_RECORD_IDS_BRAND, isSharedRecordIds, type SharedRecordIds } from './shared-record-ids';
+import { SHARED_RECORD_IDS_BRAND, isSharedRecordIds } from './shared-record-ids';
+import { UNIT_SHARED_RECORD_IDS_BRAND, isUnitSharedRecordIds } from './unit-shared-record-ids';
 
 // ── A reference evaluator, compiled from each leaf's description ─────────────
 
@@ -57,6 +59,8 @@ type Reading =
   | 'object-unfixed'
   | 'recipient-type-unfixed'
   | 'recipient-unfixed'
+  | 'organization-unfixed'
+  | 'person-as-recipient'
   | 'levels-ignored'
   | 'levels-restated'
   | 'blank-guard-missing'
@@ -81,12 +85,18 @@ const rowsOf = (set: FixedReadLeafCaseSet, object: string): readonly FixedReadLe
 };
 
 /** The description, as the reading under test would compile it. */
-function compiled(read: FixedInnerRead, reading: Reading): FixedInnerRead {
+function compiled(leaf: FixedReadLeaf, reading: Reading): FixedInnerRead {
+  const read = fixedInnerReadOf(leaf);
   const equals: Record<string, string> = { ...read.equals };
   const memberOf: Record<string, readonly string[]> = { ...read.memberOf };
   if (reading === 'object-unfixed') delete equals.object_name;
   if (reading === 'recipient-type-unfixed') delete equals.recipient_type;
-  if (reading === 'recipient-unfixed') delete equals.recipient_id;
+  if (reading === 'recipient-unfixed') {
+    delete equals.recipient_id;
+    delete memberOf.recipient_id;
+  }
+  if (reading === 'organization-unfixed') delete equals.organization_id;
+  if (reading === 'person-as-recipient' && isUnitSharedRecordIds(leaf)) equals.recipient_id = leaf.user;
   if (reading === 'levels-ignored') delete memberOf.access_level;
   if (reading === 'levels-restated' && memberOf.access_level) memberOf.access_level = RESTATED_LEVELS;
   return { ...read, equals, memberOf };
@@ -94,7 +104,7 @@ function compiled(read: FixedInnerRead, reading: Reading): FixedInnerRead {
 
 /** The `column` values of the inner read's rows: the leaf's members, NULLs included when the guard is lost. */
 function innerMembers(leaf: FixedReadLeaf, ctx: EvalContext): unknown[] {
-  const read = compiled(fixedInnerReadOf(leaf), ctx.reading);
+  const read = compiled(leaf, ctx.reading);
   // `tenantScope: 'none'` is the only declared value: the inner read is unwalled
   // unless the reading under test walls it.
   const walled = ctx.reading === 'inner-read-walled' && ctx.tenantId !== undefined;
@@ -183,15 +193,17 @@ const READ_VERBS = new Set(['find', 'findOne', 'count', 'aggregate']);
 
 function seamVerdict(c: FixedReadLeafSeamCase, reading: SeamReading): 'admits' | 'refuses' {
   let refused = false;
-  const judge = (leaf: SharedRecordIds, op: string, field: string, object: string, nested: boolean) => {
+  const judge = (leaf: FixedReadLeaf, op: string, field: string, object: string, nested: boolean) => {
     const positioned = op === '$in' && field === 'id' && leaf.object === object;
     const writeForm = leaf.accessLevels !== undefined;
     const verbOk = c.clause === 'where' && (
       nested || READ_VERBS.has(c.operation) ? !writeForm : c.operation === 'update' && writeForm
     );
+    // The one identity each leaf names: the person a grant is to, or the person the units were read for.
+    const identity = isSharedRecordIds(leaf) ? leaf.recipient : leaf.user;
     const recipientOk = c.context.isSystem === true
-      || leaf.recipient === c.context.userId
-      || leaf.recipient === c.context.onBehalfOf?.userId;
+      || identity === c.context.userId
+      || identity === c.context.onBehalfOf?.userId;
     if ((reading !== 'no-position-rule' && !positioned)
       || (reading !== 'no-verb-rule' && !verbOk)
       || (reading !== 'no-recipient-rule' && !recipientOk)) refused = true;
@@ -202,14 +214,14 @@ function seamVerdict(c: FixedReadLeafSeamCase, reading: SeamReading): 'admits' |
   };
   const walk = (node: unknown, object: string, nested: boolean): void => {
     if (node === null || typeof node !== 'object') return;
-    if (isSharedRecordIds(node)) return misplaced();
+    if (isFixedReadLeaf(node)) return misplaced();
     for (const [key, value] of Object.entries(node)) {
       if (key === '$and' || key === '$or') (value as unknown[]).forEach((child) => walk(child, object, nested));
       else if (key === '$not') walk(value, object, nested);
-      else if (isSharedRecordIds(value)) misplaced();
+      else if (isFixedReadLeaf(value)) misplaced();
       else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
         for (const [op, comparand] of Object.entries(value)) {
-          if (op === '$in' && isSharedRecordIds(comparand)) judge(comparand, op, key, object, nested);
+          if (op === '$in' && isFixedReadLeaf(comparand)) judge(comparand, op, key, object, nested);
           else if (op === '$in' && isComposedReadableIds(comparand)) {
             if (reading !== 'no-descent') walk(comparand.scope, comparand.object, true);
           } else if (holdsLeaf(comparand)) misplaced();
@@ -225,17 +237,22 @@ function seamVerdict(c: FixedReadLeafSeamCase, reading: SeamReading): 'admits' |
 
 const set = SHARED_RECORD_IDS_CASE_SET;
 
-describe('SHARED_RECORD_IDS_CASE_SET — the evaluator cases agree with the leaf\'s own description', () => {
-  for (const c of set.cases) {
-    it(c.name, () => {
-      expect(answer(set, c, 'faithful')).toEqual([...c.expected]);
-    });
-  }
-});
+/** The cases of `s` an evaluator with this wrong reading answers wrongly, by name. */
+const failingIn = (s: FixedReadLeafCaseSet, reading: Reading): string[] =>
+  s.cases.filter((c) => JSON.stringify(answer(s, c, reading)) !== JSON.stringify([...c.expected])).map((c) => c.name);
+
+for (const s of FIXED_READ_LEAF_CASE_SETS) {
+  describe(`${s.leaf} — the evaluator cases agree with the leaf's own description`, () => {
+    for (const c of s.cases) {
+      it(c.name, () => {
+        expect(answer(s, c, 'faithful')).toEqual([...c.expected]);
+      });
+    }
+  });
+}
 
 describe('SHARED_RECORD_IDS_CASE_SET — each wrong reading of the leaf fails the table', () => {
-  const failing = (reading: Reading) =>
-    set.cases.filter((c) => JSON.stringify(answer(set, c, reading)) !== JSON.stringify([...c.expected])).map((c) => c.name);
+  const failing = (reading: Reading) => failingIn(set, reading);
   const READ_FORM = 'the read form: every record shared with the recipient, at any level';
   const WRITE_FORMS = [
     'the write form admits only the levels it carries',
@@ -279,6 +296,56 @@ describe('SHARED_RECORD_IDS_CASE_SET — each wrong reading of the leaf fails th
   });
 });
 
+describe('UNIT_SHARED_RECORD_IDS_CASE_SET — each wrong reading of the leaf fails the table', () => {
+  const failing = (reading: Reading) => failingIn(UNIT_SHARED_RECORD_IDS_CASE_SET, reading);
+  const READ_FORM = 'the read form: every record shared with one of the units, at any level';
+  const WRITE_FORMS = [
+    'the write form admits only the levels it carries',
+    'the write form with one level: membership is in the leaf\'s own levels',
+  ];
+
+  it('evaluating the leaf as "no restriction" fails, directly and inside a composed scope', () => {
+    expect(failing('leaf-as-no-restriction')).toEqual(expect.arrayContaining([
+      READ_FORM,
+      'inside a composed ReadableIds scope whose parent is the object it names: the subqueries nest',
+    ]));
+  });
+
+  it('dropping any one of the four predicates fails the read form', () => {
+    for (const reading of ['object-unfixed', 'recipient-type-unfixed', 'recipient-unfixed', 'organization-unfixed'] as const) {
+      expect(failing(reading), reading).toContain(READ_FORM);
+    }
+    expect(failing('recipient-type-unfixed')).toContain('the other row type reads its own rows only');
+    expect(failing('recipient-unfixed')).toContain('units that hold no grant: the leaf admits nothing');
+    expect(failing('organization-unfixed')).toContain('a row is matched under the organization it carries, and no other');
+  });
+
+  it('binding the person as the row\'s recipient fails: the row names a unit', () => {
+    expect(failing('person-as-recipient')).toContain('the person is no predicate: another person with the same units reads the same rows');
+  });
+
+  it('ignoring the write form\'s levels, or compiling a level list of its own, fails both write-form cases', () => {
+    expect(failing('levels-ignored')).toEqual(expect.arrayContaining(WRITE_FORMS));
+    expect(failing('levels-restated')).toEqual(expect.arrayContaining(WRITE_FORMS));
+  });
+
+  it('losing the blank-id guard fails exactly the negation', () => {
+    expect(failing('blank-guard-missing')).toEqual([
+      '$not over the leaf answers every record not shared, which needs the blank-id guard',
+    ]);
+  });
+
+  it('walling the inner read with the driver\'s tenant scope fails exactly the cases that say so', () => {
+    const requiring = UNIT_SHARED_RECORD_IDS_CASE_SET.cases.filter((c) => c.requiresUnwalledInnerRead === true).map((c) => c.name);
+    expect(requiring).toHaveLength(2);
+    expect(failing('inner-read-walled')).toEqual(requiring);
+  });
+
+  it('a join in place of the semi-join fails: a record granted to two units is answered twice', () => {
+    expect(failing('joined')).toEqual(expect.arrayContaining([READ_FORM, 'grant rows to several units on one record are one member']));
+  });
+});
+
 describe('SHARED_RECORD_IDS_CASE_SET — D-0, the same set as today\'s list', () => {
   it('the D-0 list is G read from the grant rows the way plugin-sharing reads it today, and the leaf answers its rows', () => {
     const grants = rowsOf(set, 'sys_record_share');
@@ -300,8 +367,8 @@ describe('SHARED_RECORD_IDS_CASE_SET — D-0, the same set as today\'s list', ()
   });
 });
 
-describe('SHARED_RECORD_IDS_CASE_SET — the seam cases agree with ADR-0155 D1 and D4', () => {
-  for (const c of set.seam) {
+for (const s of FIXED_READ_LEAF_CASE_SETS) describe(`${s.leaf} — the seam cases agree with ADR-0155 D1 and D4`, () => {
+  for (const c of s.seam) {
     it(`${c.verdict}: ${c.name}`, () => {
       expect(seamVerdict(c, 'faithful')).toBe(c.verdict);
     });
@@ -309,25 +376,35 @@ describe('SHARED_RECORD_IDS_CASE_SET — the seam cases agree with ADR-0155 D1 a
 
   it('a seam that forgets any one rule admits at least one case the table refuses', () => {
     for (const reading of ['no-position-rule', 'no-verb-rule', 'no-recipient-rule', 'no-descent'] as const) {
-      const flipped = set.seam.filter((c) => c.verdict === 'refuses' && seamVerdict(c, reading) === 'admits');
+      const flipped = s.seam.filter((c) => c.verdict === 'refuses' && seamVerdict(c, reading) === 'admits');
       expect(flipped.length, reading).toBeGreaterThan(0);
     }
   });
 });
 
 describe('FIXED_READ_LEAF_CASE_SETS — the tables are well-formed', () => {
-  it('holds one case-set per leaf, this leaf\'s under its own brand, frozen', () => {
-    expect(FIXED_READ_LEAF_CASE_SETS).toEqual([SHARED_RECORD_IDS_CASE_SET]);
+  it('holds one case-set per declared leaf, each under its own brand, frozen', () => {
+    expect(FIXED_READ_LEAF_CASE_SETS).toEqual([SHARED_RECORD_IDS_CASE_SET, UNIT_SHARED_RECORD_IDS_CASE_SET]);
+    expect(FIXED_READ_LEAF_CASE_SETS.map((s) => s.leaf)).toEqual([...FIXED_READ_LEAF_NAMES]);
     expect(new Set(FIXED_READ_LEAF_CASE_SETS.map((s) => s.brand)).size).toBe(FIXED_READ_LEAF_CASE_SETS.length);
     expect(set.brand).toBe(SHARED_RECORD_IDS_BRAND);
+    expect(UNIT_SHARED_RECORD_IDS_CASE_SET.brand).toBe(UNIT_SHARED_RECORD_IDS_BRAND);
     expect(Object.isFrozen(FIXED_READ_LEAF_CASE_SETS)).toBe(true);
-    expect(Object.isFrozen(set)).toBe(true);
-    expect(Object.isFrozen(set.cases)).toBe(true);
-    expect(Object.isFrozen(set.seam)).toBe(true);
-    for (const table of set.tables) {
-      expect(Object.isFrozen(table.rows), table.object).toBe(true);
-      for (const row of table.rows) expect(Object.isFrozen(row), `${table.object}.${row.id}`).toBe(true);
+    for (const s of FIXED_READ_LEAF_CASE_SETS) {
+      for (const part of [s, s.cases, s.seam]) expect(Object.isFrozen(part), s.leaf).toBe(true);
+      for (const table of s.tables) {
+        expect(Object.isFrozen(table.rows), table.object).toBe(true);
+        for (const row of table.rows) expect(Object.isFrozen(row), `${table.object}.${row.id}`).toBe(true);
+      }
     }
+  });
+
+  it('two sets seed side by side: they share only the grant table, and no row id', () => {
+    const [a, b] = [SHARED_RECORD_IDS_CASE_SET, UNIT_SHARED_RECORD_IDS_CASE_SET];
+    const shared = a.tables.map((t) => t.object).filter((name) => b.tables.some((t) => t.object === name));
+    expect(shared).toEqual(['sys_record_share']);
+    const ids = [a, b].flatMap((s) => rowsOf(s, 'sys_record_share').map((row) => row.id));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('seeds the inner read\'s own table, and every row carries an id and the tenant field', () => {
@@ -369,23 +446,31 @@ describe('FIXED_READ_LEAF_CASE_SETS — the tables are well-formed', () => {
   });
 
   it('holdsLeaf says what each where holds, so a refusing driver refuses exactly those cases', () => {
-    for (const c of set.cases) expect(holdsLeaf(c.where()), c.name).toBe(c.holdsLeaf);
+    for (const s of FIXED_READ_LEAF_CASE_SETS) for (const c of s.cases) expect(holdsLeaf(c.where()), c.name).toBe(c.holdsLeaf);
+    expect(UNIT_SHARED_RECORD_IDS_CASE_SET.cases.filter((c) => !c.holdsLeaf).map((c) => c.name)).toEqual([
+      'a plain list of the same ids answers the same rows',
+    ]);
     expect(set.cases.filter((c) => !c.holdsLeaf).map((c) => c.name)).toEqual([
       'D-0: today\'s list of the granted ids answers the same rows',
     ]);
   });
 
   it('a case that requires an unwalled inner read reads under a tenant', () => {
-    for (const c of set.cases.filter((x) => x.requiresUnwalledInnerRead === true)) expect(c.options?.tenantId, c.name).toBeTypeOf('string');
+    for (const c of FIXED_READ_LEAF_CASE_SETS.flatMap((s) => s.cases).filter((x) => x.requiresUnwalledInnerRead === true)) expect(c.options?.tenantId, c.name).toBeTypeOf('string');
   });
 
   it('every seam case holds at least one leaf, and both verdicts are represented', () => {
-    for (const c of set.seam) expect(holdsLeaf(c.filter()), c.name).toBe(true);
-    expect(new Set(set.seam.map((c) => c.verdict))).toEqual(new Set(['admits', 'refuses']));
+    for (const s of FIXED_READ_LEAF_CASE_SETS) {
+      for (const c of s.seam) expect(holdsLeaf(c.filter()), c.name).toBe(true);
+      expect(new Set(s.seam.map((c) => c.verdict)), s.leaf).toEqual(new Set(['admits', 'refuses']));
+    }
   });
 
   it('every factory builds fresh leaves: no two suites judge one object', () => {
-    const factories = [...set.cases.map((c) => [c.name, c.where] as const), ...set.seam.map((c) => [c.name, c.filter] as const)];
+    const factories = FIXED_READ_LEAF_CASE_SETS.flatMap((s) => [
+      ...s.cases.map((c) => [c.name, c.where] as const),
+      ...s.seam.map((c) => [c.name, c.filter] as const),
+    ]);
     for (const [name, build] of factories) {
       const a = build();
       const b = build();
@@ -395,7 +480,7 @@ describe('FIXED_READ_LEAF_CASE_SETS — the tables are well-formed', () => {
   });
 
   it('the fixture levels are not plugin-sharing\'s vocabulary, so an evaluator cannot pass by restating it', () => {
-    const levels = new Set(rowsOf(set, 'sys_record_share').map((g) => g.access_level));
+    const levels = new Set(FIXED_READ_LEAF_CASE_SETS.flatMap((s) => rowsOf(s, 'sys_record_share').map((g) => g.access_level)));
     for (const level of RESTATED_LEVELS) expect(levels.has(level), level).toBe(false);
   });
 });

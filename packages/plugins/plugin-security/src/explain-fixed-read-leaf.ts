@@ -2,14 +2,15 @@
 
 /**
  * [ADR-0155 D4, Q2 as ruled] The explainer's record pass over a FIXED-READ
- * LEAF (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`) in the
- * sharing service's read filter: **the leaf is resolved at the record.**
+ * LEAF (`@objectstack/spec/data`'s `isFixedReadLeaf`: `SharedRecordIds`, or
+ * `UnitSharedRecordIds`, ADR-0170 D3) in the sharing service's read filter:
+ * **the leaf is resolved at the record.**
  *
  * The record pass matches the read filter against the judged record in
  * process and publishes it as the sharing layer's `rowFilter`. A leaf is a
- * set the database holds ("the records of X shared with this user"), so the
- * pass asks it ONE question per explanation: which of the record ids it
- * judges does the leaf's fixed inner read hold? That is one indexed read
+ * set the database holds ("the records of X shared with this user", or with one
+ * of these business units), so the pass asks it ONE question per explanation:
+ * which of the record ids it judges does the leaf's fixed inner read hold? That is one indexed read
  * under the leaf's own fixed predicate (`fixedInnerReadOf`), keyed by those
  * ids, the read `checkEdit` makes for one (`{@link FixedReadLeafRecordResolver}`,
  * wired by the plugin). ⛔ No predicate restated by hand.
@@ -32,7 +33,7 @@
  */
 
 import { describeFixedReadLeaf, refuseFixedReadLeafOnce, type ReadableIdsRefusalLog } from '@objectstack/core';
-import { isComposedReadableIds, isFixedReadLeaf, type FixedReadLeaf } from '@objectstack/spec/data';
+import { fixedReadLeafNameOf, isComposedReadableIds, isFixedReadLeaf, type FixedReadLeaf } from '@objectstack/spec/data';
 
 /** The evaluator the explainer's refusals name. */
 export const EXPLAIN_FIXED_READ_LEAF_EVALUATOR = 'plugin-security explain';
@@ -148,7 +149,7 @@ function resolvableLeavesOf(filter: unknown, object: string, log: ReadableIdsRef
           throw refusal(
             `${at}.${op}`, comparand, object,
             ' in its WRITE form, which only a predicate update carries (ADR-0155 ③ ruled A). A read filter carries ' +
-              'SharedRecordIds.read(object, recipient).',
+              `the read form, ${fixedReadLeafNameOf(comparand)}.read(…).`,
             log,
           );
         }
