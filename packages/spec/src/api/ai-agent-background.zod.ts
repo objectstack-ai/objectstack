@@ -58,19 +58,10 @@ import { AiAgentRunStatusSchema } from './ai-agent-run.zod';
  * and a name two packages hold is refused 409 RESOURCE_CONFLICT with no
  * `details`, so the caller retries with `package`. The message names the holders
  * only to a caller who may author metadata, so a client shows it as it stands
- * and never matches on it.
- *
- * **One account and one switch for each agent name.** The host keeps one binding
- * and one switch for the agent's NAME, whichever package holds it. When two
- * packages hold an agent of the name, both agents share that one state:
- * `account` and `switch` read the same through either package, and a `PUT`
- * through one changes both, so a client that shows one of the two agents says
- * that a change applies to both. An agent that takes a name already held, as a
- * copied app's does, starts with the account and the switch the name has. The
- * rest of the answer is the addressed agent's own: `notRunningReason` reads its
- * trigger, its `active` and its activation switch, `writeBackAccess` its
- * `writeBack`, and `lastRun`, `runsLast24Hours` and `lastRefusal` its runs, as
- * its runs list does.
+ * and never matches on it. The answer describes the agent addressed:
+ * `notRunningReason` reads its trigger, its `active` and its activation switch,
+ * `writeBackAccess` its `writeBack`, and `lastRun`, `runsLast24Hours` and
+ * `lastRefusal` its runs, as its runs list does.
  *
  * **A binding grants nothing.** Binding an account adds no grant to it: a
  * background run reads and writes with the account's own grants (D4, "The

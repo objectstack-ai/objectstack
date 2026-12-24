@@ -33,8 +33,8 @@
  * packages hold it, whatever is changed here changes both agents
  * (objectstack#43422). The panel then says so above everything it is about,
  * the strip's Bind and Resume included, and the bind dialog, which covers that
- * notice, repeats it (objectstack#43845). The rest of the answer is one agent's:
- * the read and the write name the package holding this one (objectstack#44632).
+ * notice, repeats it (objectstack#43845). The read and the write name the
+ * package holding this agent (objectstack#44632).
  *
  * An edition that runs no agent in the background (`not_configured`: the
  * route answered 501 or 404 ROUTE_NOT_FOUND, or the host said so) shows the

@@ -47,10 +47,10 @@ preview, the start and the list of a name two packages hold are refused 409
 RESOURCE_CONFLICT with no `details`, so the caller retries with `package`. A
 batch names its package in `packageId`.
 
-**One batch at a time for each agent name.** The holders of one name share its
-account and its switch (`./ai-agent-background.zod.ts`), and their batches do
-not overlap either: a start is refused `batch_running` while a batch of the
-other package's agent runs, and that batch is not in this package's list.
+**One batch at a time for each agent name.** The batches of two packages that
+hold one name do not overlap: a start is refused `batch_running` while a batch
+of the other package's agent runs, and that batch is not in this package's
+list.
 
 **A preview starts nothing.** It counts the picked records and estimates the
 time, for the administrator to confirm.

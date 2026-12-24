@@ -337,8 +337,8 @@ export function readBackgroundAnswer(data: unknown): unknown {
 /**
  * `GET .../background`: the agent's background state as the host keeps it.
  * `packageId` is the package holding the agent, sent as `?package=`
- * (`AiAgentRunQuerySchema`): the account and the switch are the name's, and
- * the rest of the answer describes that package's agent.
+ * (`AiAgentRunQuerySchema`), so a name two packages hold is read as this
+ * one's agent.
  */
 export async function fetchAgentBackground(
   agentName: string,
