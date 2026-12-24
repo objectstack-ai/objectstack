@@ -440,6 +440,33 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_assignment_cursor: {
+    label: "Posición del reparto por turnos",
+    pluralLabel: "Posiciones del reparto por turnos",
+    description: "En qué miembro se quedó la asignación por turnos, por cada entrada de regla de asignación.",
+    fields: {
+      rule: {
+        label: "Regla de asignación",
+        help: "Nombre de la regla de asignación."
+      },
+      rule_package: {
+        label: "Aplicación de la regla de asignación",
+        help: "Aplicación de la que procede la regla de asignación."
+      },
+      entry: {
+        label: "Entrada de la regla",
+        help: "Nombre de la entrada de la regla a la que pertenece este turno."
+      },
+      last_user_id: {
+        label: "Último usuario asignado",
+        help: "Miembro al que esta entrada asignó un registro por última vez."
+      },
+      version: {
+        label: "Versión",
+        help: "Aumenta en uno con cada asignación; una asignación simultánea que haya leído un valor anterior se reintenta."
+      }
+    }
+  },
   sys_sharing_rule_backfill: {
     label: "Sharing Rule Backfill",
     pluralLabel: "Sharing Rule Backfills",

@@ -65,6 +65,8 @@ import { isPrincipalLessContext } from './security-plugin.js';
 import { RLS_DENY_FILTER } from './rls-compiler.js';
 import { andComposeLayers } from './tenant-layer.js';
 import { delegatedOrganizationRefusal, intersectDelegatedScope, resolveDelegatorContext } from './explain-engine.js';
+import { resolveRecordDepth } from './record-depth.js';
+import type { RecordDepth } from '@objectstack/spec/contracts';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 
 /**
@@ -238,21 +240,21 @@ export async function computeDelegatedReadFilter(
   const delegatorSets = await this.resolvePermissionSetsForContext(delegatorContext);
   if (delegatorSets.length === 0) return RLS_DENY_FILTER;
 
-  // Step 2.6's two depth stamps, from the same two evaluator calls.
+  // Step 2.6's two depth stamps, resolved as it resolves them.
   const meta = await this.getObjectSecurityMeta(object);
-  const delegatorScope = this.permissionEvaluator.getEffectiveScope('read', object, delegatorSets, { isPrivate: meta.isPrivate });
+  const delegatorDepth = await resolveRecordDepth(this, 'read', object, delegatorContext, delegatorSets, { isPrivate: meta.isPrivate });
   const declared = this.permissionEvaluator.getDeclaredScope('read', object, permissionSets, { isPrivate: meta.isPrivate });
-  const agentLegScope = intersectDelegatedScope(declared, delegatorScope).agentLegScope;
+  const agentLeg: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
 
   // Layers 5 and 6 — the sibling middleware's two calls. Resolved first, as
   // the non-delegated path resolves its one sharing layer first: a sharing
   // outage denies before any RLS layer is composed.
-  const sharingFilter = await this.resolveSharingReadFilter(object, context, permissionSets, agentLegScope);
+  const sharingFilter = await this.resolveSharingReadFilter(object, context, permissionSets, agentLeg);
   const delegatorSharingFilter = await this.resolveSharingReadFilter(
     object,
     { ...context, userId: delegatorContext.userId, onBehalfOf: undefined },
     delegatorSets,
-    delegatorScope,
+    delegatorDepth,
   );
 
   // Layers 1 to 4 — the security middleware's own four, in its order.

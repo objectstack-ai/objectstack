@@ -129,6 +129,7 @@ import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { syncSourceOf, syncSourceRowsOf, type OwnSyncRuns } from './sync-source-identity.js';
+import { writesInOrganization } from './sync-organization-wall.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
@@ -626,6 +627,7 @@ function countsOf(result: ConnectorPullResult): SyncRunCounts {
         updated: Number(s?.updated ?? 0),
         refused: Number(s?.errors ?? 0),
         marked: Number(result.deletes?.marked ?? 0),
+        cleared: Number(result.deletes?.cleared ?? 0),
     };
 }
 
@@ -1234,12 +1236,15 @@ async function pullOnce(
     const declared = provider === 'openapi'
         ? declaredRecordFields(declaredOutputSchema(registry, connector, action, instancePackage), recordsPath)
         : undefined;
-    const undeclared = declared ? [...mapped.keys()].filter((field) => !declared.has(field)) : [];
+    const deletedField = deletePolicy.policy === 'mark' ? deletePolicy.deletedField : undefined;
+    const undeclared = declared
+        ? [...new Set([...mapped.keys(), ...(deletedField === undefined ? [] : [deletedField])])].filter((field) => !declared.has(field)) : [];
     if (undeclared.length > 0) {
         return refuse('INTEGRATION_ERROR', 502, 'source_column_missing', connectorColumnMissing(
             mappingName, undeclared, mapped,
             `the response '${connector}.${action}' declares in its OpenAPI document gives a record at "${recordsPath}" no field`,
             'If the source still sends it, declare it in the document; if not, restore it',
+            deletedField,
         ));
     }
 
@@ -1254,6 +1259,8 @@ async function pullOnce(
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(readContext) : context;
     const metaMap = buildFieldMetaMap(schema);
+    // [ADR-0153 D8] A row that names another organization than the job's is refused.
+    const writes = writesInOrganization(protocol, schema, writeContext, mappingName);
     // [ADR-0153 D2, D3] Taken before the first call: every row the run writes is
     // stamped at or after it, and no date position is committed past it.
     const runStartedAt = new Date().toISOString();
@@ -1286,7 +1293,7 @@ async function pullOnce(
             : page.rows;
         await run.exclusively(async () => {
             const ran = await runImport({
-                p: protocol,
+                p: writes,
                 objectName,
                 environmentId,
                 context: writeContext,
@@ -1314,6 +1321,9 @@ async function pullOnce(
             run.progress.updated = summary.updated;
             run.progress.refused = summary.errors;
             // [ADR-0153 D3] `deletedField` marks and clears, row by row.
+            if (deletedField !== undefined && (declared || page.records.some((record) => Object.prototype.hasOwnProperty.call(record, deletedField)))) {
+                marker?.sawDeletedField();
+            }
             try {
                 await marker?.afterBatch(page.records, rows, rows.map((_, i) => {
                     const r = refused.summary.results[i];
@@ -1322,6 +1332,7 @@ async function pullOnce(
             } finally {
                 // Counted also where the marking stopped part-way: those rows stay marked.
                 run.progress.marked = marker?.marked ?? 0;
+                run.progress.cleared = marker?.cleared ?? 0;
             }
         });
     };
@@ -1399,9 +1410,11 @@ async function pullOnce(
             } finally {
                 // Counted also where the marking stopped part-way: those rows stay marked.
                 run.progress.marked = marker.marked;
+                run.progress.cleared = marker.cleared;
             }
             note = 'judged';
         }
+        note = marker.noteOf(note);
         deletes = { note, marked: marker.marked, cleared: marker.cleared };
     }
     if (blankKeys > 0) {
