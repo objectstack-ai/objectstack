@@ -3723,6 +3723,7 @@ const en = {
       delete: 'Delete',
       deleteViewTitle: 'Delete view',
       deleteViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This cannot be undone.',
+      deleteDefaultViewConfirm: 'Are you sure you want to delete the view "{{name}}"? This list opens on it by default. Without it, the list opens on "{{next}}" for everyone who has not pinned another view. This cannot be undone.',
       restoreFactory: 'Restore',
       restoreFactoryTitle: 'Restore factory version',
       restoreFactoryConfirm: 'Restore the view "{{name}}" to the version its package ships? Everyone who uses this view will see the factory version again, and the name, pin and default changed here are removed.',

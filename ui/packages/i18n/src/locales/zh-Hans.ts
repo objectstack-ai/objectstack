@@ -3174,6 +3174,7 @@ const zh = {
       delete: '删除',
       deleteViewTitle: '删除视图',
       deleteViewConfirm: '确定要删除视图 "{{name}}" 吗？此操作无法撤销。',
+      deleteDefaultViewConfirm: '确定要删除视图 "{{name}}" 吗？它是这个列表的默认视图。删除后，没有固定其他视图的人打开列表时，看到的是 "{{next}}"。此操作无法撤销。',
       restoreFactory: '恢复',
       restoreFactoryTitle: '恢复出厂版本',
       restoreFactoryConfirm: '将视图 "{{name}}" 恢复为其包自带的版本？此视图的所有用户都将重新看到出厂版本，在此处修改的名称、固定和默认设置将被移除。',

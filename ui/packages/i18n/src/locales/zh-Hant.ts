@@ -3174,6 +3174,7 @@ const zhHant = {
       delete: '刪除',
       deleteViewTitle: '刪除檢視',
       deleteViewConfirm: '確定要刪除檢視 "{{name}}" 嗎？此操作無法撤銷。',
+      deleteDefaultViewConfirm: '確定要刪除檢視 "{{name}}" 嗎？它是這個列表的預設檢視。刪除後，沒有固定其他檢視的人開啟列表時，看到的是 "{{next}}"。此操作無法撤銷。',
       restoreFactory: '恢復',
       restoreFactoryTitle: '恢復出廠版本',
       restoreFactoryConfirm: '將檢視 "{{name}}" 恢復為其包自帶的版本？此檢視的所有使用者都將重新看到出廠版本，在此處修改的名稱、固定和預設設定將被移除。',

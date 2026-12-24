@@ -3116,6 +3116,7 @@ const es = {
       delete: "Eliminar",
       deleteViewTitle: "Eliminar vista",
       deleteViewConfirm: "¿Eliminar la vista \"{{name}}\"? Esto no se puede deshacer.",
+      deleteDefaultViewConfirm: "¿Eliminar la vista \"{{name}}\"? Es la vista predeterminada de esta lista. Sin ella, la lista se abre en \"{{next}}\" para todos los que no hayan fijado otra vista. Esto no se puede deshacer.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versión de fábrica",
       restoreFactoryConfirm: "¿Restaurar la vista \"{{name}}\" a la versión que incluye su paquete? Todos los que usan esta vista volverán a ver la versión de fábrica, y se quitarán el nombre, la fijación y la vista predeterminada cambiados aquí.",

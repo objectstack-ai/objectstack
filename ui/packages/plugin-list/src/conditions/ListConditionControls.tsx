@@ -91,6 +91,20 @@ function optionLabel(field: ConditionField | undefined, raw: unknown): string {
   return hit ? hit.label : String(raw);
 }
 
+/**
+ * A boolean condition's value: Yes and No for the spellings the server reads
+ * as one (`booleanComparandDoorVerdict` in `@objectstack/spec/data`: the
+ * boolean, `1` / `0`, and each as a string), and any other value as it was
+ * written. Such a value is refused by the server, so the chip must show what
+ * the view holds, never a No nobody wrote.
+ */
+function booleanWord(value: unknown, t: Translate): string {
+  const written = String(value);
+  if (written === 'true' || written === '1') return t('listConditions.filter.yes');
+  if (written === 'false' || written === '0') return t('listConditions.filter.no');
+  return written;
+}
+
 /** The name of the record a lookup value points at, or `undefined` while it is not read. */
 export type LookupValueName = (field: string, id: string) => string | undefined;
 
@@ -121,7 +135,7 @@ export function describeConditionValue(
   if (window) return quickDateWindowLabel(window, t);
   const shown = family === 'date' ? (v: unknown) => formatConditionDate(v, field?.type, locale, operator) : String;
   if (family === 'boolean') {
-    text = list.map((v) => (v === true || v === 'true' ? t('listConditions.filter.yes') : t('listConditions.filter.no'))).join(joiner);
+    text = list.map((v) => booleanWord(v, t)).join(joiner);
   } else if (operator === 'between') {
     // A bound not filled in yet is named as missing, so 「Dec 1 – …」 never reads as a range in force.
     text = list.map((v) => (v === '' ? '…' : shown(v))).join(' – ');

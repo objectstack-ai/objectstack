@@ -3111,6 +3111,7 @@ const pt = {
       delete: "Excluir",
       deleteViewTitle: "Excluir exibição",
       deleteViewConfirm: "Excluir a exibição \"{{name}}\"? Isso não pode ser desfeito.",
+      deleteDefaultViewConfirm: "Excluir a exibição \"{{name}}\"? Ela é a exibição padrão desta lista. Sem ela, a lista abre em \"{{next}}\" para todos que não fixaram outra exibição. Isso não pode ser desfeito.",
       restoreFactory: "Restaurar",
       restoreFactoryTitle: "Restaurar versão de fábrica",
       restoreFactoryConfirm: "Restaurar a exibição \"{{name}}\" para a versão que o pacote fornece? Todos que usam esta exibição verão a versão de fábrica novamente, e o nome, a fixação e o padrão alterados aqui serão removidos.",

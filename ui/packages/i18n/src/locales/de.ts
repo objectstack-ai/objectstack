@@ -3048,6 +3048,7 @@ const de = {
       delete: "Löschen",
       deleteViewTitle: "Ansicht löschen",
       deleteViewConfirm: "Möchten Sie die Ansicht „{{name}}“ wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
+      deleteDefaultViewConfirm: "Möchten Sie die Ansicht „{{name}}“ wirklich löschen? Sie ist die Standardansicht dieser Liste. Ohne sie öffnet die Liste „{{next}}“ für alle, die keine andere Ansicht angeheftet haben. Dies kann nicht rückgängig gemacht werden.",
       restoreFactory: "Wiederherstellen",
       restoreFactoryTitle: "Werksversion wiederherstellen",
       restoreFactoryConfirm: "Die Ansicht „{{name}}“ auf die Version zurücksetzen, die das Paket mitliefert? Alle, die diese Ansicht verwenden, sehen wieder die Werksversion; der hier geänderte Name, die Anheftung und der Standard werden entfernt.",

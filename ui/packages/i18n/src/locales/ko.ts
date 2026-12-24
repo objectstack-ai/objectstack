@@ -3048,6 +3048,7 @@ const ko = {
       delete: "삭제",
       deleteViewTitle: "보기 삭제",
       deleteViewConfirm: "\"{{name}}\" 보기를 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
+      deleteDefaultViewConfirm: "\"{{name}}\" 보기를 삭제하시겠습니까? 이 목록의 기본 보기입니다. 삭제하면 다른 보기를 고정하지 않은 모든 사용자에게 목록이 \"{{next}}\" 보기로 열립니다. 이 작업은 취소할 수 없습니다.",
       restoreFactory: "복원",
       restoreFactoryTitle: "기본 제공 버전으로 복원",
       restoreFactoryConfirm: "\"{{name}}\" 보기를 패키지에 포함된 버전으로 복원하시겠습니까? 이 보기를 사용하는 모든 사용자가 다시 기본 제공 버전을 보게 되며, 여기에서 변경한 이름, 고정 및 기본값이 제거됩니다.",
