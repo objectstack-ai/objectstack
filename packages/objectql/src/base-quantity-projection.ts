@@ -129,8 +129,11 @@ function baseUnitOf(unitConfig: unknown): BaseQuantityPlanEntry['baseUnit'] | un
  * Every `baseQuantity` declaration of an object's field map, in declaration
  * order. An incomplete one is answered with its {@link BaseQuantityPlanEntry.fault},
  * never left out: a quantity stored with no base quantity would make a total
- * short in silence. An output belongs to the first declaration that names it,
- * as the spec judges it. Empty for an object declaring none (the common case),
+ * short in silence. The faults are those of the spec's own judge of an object,
+ * `refuseDishonestBaseQuantity` (`packages/spec/src/data/base-quantity.ts`,
+ * which no entry point exports), that would store a wrong number: keep the two
+ * lists together. An output belongs to the first declaration that names it, as
+ * there. Empty for an object declaring none (the common case),
  * so an ordinary write pays one loop over its fields.
  */
 export function planBaseQuantities(schema: unknown): BaseQuantityPlanEntry[] {
