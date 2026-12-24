@@ -533,7 +533,7 @@ export function PermissionSetPage(): React.ReactElement {
             </Badge>
           )}
           {isHighPrivilege(base, declared) && <HighPrivilegeTag />}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ms-auto flex items-center gap-1.5">
             {canAdjust && !adjusting && (
               <Button size="sm" onClick={() => setAdjusting(true)} data-testid="permission-set-adjust">
                 {c('adj.adjust')}
@@ -558,7 +558,7 @@ export function PermissionSetPage(): React.ReactElement {
                   <DropdownMenuTrigger asChild>
                     <Button size="sm" variant="outline" data-testid="permission-set-more">
                       {c('page.more')}
-                      <ChevronDown className="ml-1 h-3.5 w-3.5" />
+                      <ChevronDown className="ms-1 h-3.5 w-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -696,7 +696,7 @@ export function PermissionSetPage(): React.ReactElement {
               <>
                 {people === null ? c('save.dirtyNoCount') : c(oneOrganization ? 'save.dirty' : 'save.dirtyHere', { n: people })}
                 {becameHighBit && (
-                  <b className="ml-1 text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
+                  <b className="ms-1 [unicode-bidi:isolate] text-red-700 dark:text-red-300" data-testid="permission-set-became-high">
                     {c('save.becameHigh', { what: bitWords(becameHighBit, c, objectLabel) })}
                   </b>
                 )}
