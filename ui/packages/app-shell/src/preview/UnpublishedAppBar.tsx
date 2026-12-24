@@ -176,12 +176,12 @@ export function UnpublishedAppBar() {
             onClick={() => setHistoryOpen(true)}
             data-testid="unpublished-app-history"
           >
-            <History className="mr-1 h-3.5 w-3.5" />
+            <History className="me-1 h-3.5 w-3.5" />
             {t('preview.history.button', { defaultValue: 'History' })}
           </Button>
         ) : null}
         <Button size="sm" onClick={publish} disabled={publishing} data-testid="unpublished-app-publish">
-          <Rocket className="mr-1 h-3.5 w-3.5" />
+          <Rocket className="me-1 h-3.5 w-3.5" />
           {publishing
             ? t('preview.unpublishedBar.publishing', { defaultValue: 'Publishing…' })
             : t('preview.unpublishedBar.publish', { defaultValue: 'Publish' })}

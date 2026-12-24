@@ -857,7 +857,7 @@ function MarketplacePageBody() {
             size="sm"
             onClick={() => navigate(packagesHref(basePath || '/apps/setup', 'marketplace'))}
           >
-            <Settings className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            <Settings className="h-4 w-4 me-1.5" aria-hidden="true" />
             {installed.length > 0
               ? t('marketplace.installedCount', { count: installed.length })
               : t('marketplace.installed')}
@@ -960,18 +960,18 @@ function MarketplacePageBody() {
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                       {pkg.latest_version && (
                         <Badge variant="outline" className="text-xs">
-                          <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                          <Package className="h-3 w-3 me-1" aria-hidden="true" />
                           {t('marketplace.versionBadge', { version: pkg.latest_version })}
                         </Badge>
                       )}
-                      <div className="ml-auto">
+                      <div className="ms-auto">
                         {notLoaded ? (
                           <Badge variant="destructive" className="text-xs">
                             {t('marketplace.notLoaded.badge')}
                           </Badge>
                         ) : isInstalled ? (
                           <Badge variant="default" className="text-xs bg-green-600 hover:bg-green-600">
-                            <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                            <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                             {t('marketplace.org.installedBadge', { defaultValue: 'Installed' })}
                           </Badge>
                         ) : (
@@ -1121,7 +1121,7 @@ function MarketplacePageBody() {
                         className="text-xs bg-green-600 hover:bg-green-600"
                         data-testid="marketplace-card-installed"
                       >
-                        <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <CheckCircle2 className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.installedBadge', { version: installEntry.version })}
                       </Badge>
                     ))}
@@ -1134,7 +1134,7 @@ function MarketplacePageBody() {
                     )}
                     {pkg.latest_version?.version && (
                       <Badge variant="outline" className="text-xs">
-                        <Package className="h-3 w-3 mr-1" aria-hidden="true" />
+                        <Package className="h-3 w-3 me-1" aria-hidden="true" />
                         {t('marketplace.versionBadge', { version: pkg.latest_version.version })}
                       </Badge>
                     )}
@@ -1151,7 +1151,7 @@ function MarketplacePageBody() {
                       </Badge>
                     )}
                     {pkg.latest_version?.published_at && (
-                      <span className="text-xs text-muted-foreground ml-auto">
+                      <span className="text-xs text-muted-foreground ms-auto">
                         {formatRelative(pkg.latest_version.published_at)}
                       </span>
                     )}

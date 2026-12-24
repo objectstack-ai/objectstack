@@ -20,6 +20,7 @@ import {
   ORG_AXIS_PERMISSION_INHERITANCE,
   ORG_AXIS_CROSS_ORG_BU_GRANT,
 } from './validate-org-axis-red-lines.js';
+import { withPlainReads } from './subject-reads.test-util.js';
 import { explainRule } from './rule-explanations.js';
 
 // [#22161] Each `org-axis-cross-org-bu-grant` finding is one verdict sentence;
@@ -690,7 +691,7 @@ describe('validateOrgAxisRedLines — ② business-unit trees stay org-internal'
 const RULE_SOURCE = readFileSync(new URL('./validate-org-axis-red-lines.ts', import.meta.url), 'utf8');
 
 /** The rule's CODE — comments stripped, since the guards below scan reads, not prose. */
-const RULE_CODE = RULE_SOURCE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const RULE_CODE = withPlainReads(RULE_SOURCE).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
 
 /** Distinct property names read off `receiver` in the rule's code. */
 function keysReadOff(receiver: string): string[] {

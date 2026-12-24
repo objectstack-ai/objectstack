@@ -1141,7 +1141,7 @@ function NestedChildren({
       : 1;
   const colsClass = GRID_COLS_CLASS[gridCols] ?? 'grid-cols-1';
   return (
-    <div className="ml-5 mt-1.5 space-y-2.5 border-l border-dashed border-border pl-3">
+    <div className="ms-5 mt-1.5 space-y-2.5 border-s border-dashed border-border ps-3">
       {groups.map((g, gi) => (
         <div key={gi} className="space-y-1.5">
           <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">{g.label}</div>
@@ -1259,7 +1259,7 @@ function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => voi
                     >
                       <Icon className={cn('h-3.5 w-3.5 shrink-0', tone.icon)} />
                       <span className="truncate">{tr(m.labelKey, locale)}</span>
-                      <code className="ml-auto text-[10px] text-muted-foreground/70 font-mono truncate">{id}</code>
+                      <code className="ms-auto text-[10px] text-muted-foreground/70 font-mono truncate">{id}</code>
                     </button>
                   );
                 })}

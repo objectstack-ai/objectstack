@@ -38,6 +38,7 @@ const result = JoinedReportBlockSchema.parse(data);
 | **values** | `string[]` | optional | Measure names to show (dataset-bound) |
 | **runtimeFilter** | `any` | optional | Render-time scope filter (dataset-bound) |
 | **order** | `{ by: string; direction?: Enum<'asc' \| 'desc'> }[]` | optional | Result ordering, most significant key first |
+| **hideZeroRows** | `boolean` | optional | Leave out the rows of this block whose every number is 0 or empty; totals are unchanged; omitted = off |
 
 ### Nested Shape: `JoinedReportBlock.order[number]`
 
@@ -65,9 +66,10 @@ const result = JoinedReportBlockSchema.parse(data);
 | **values** | `string[]` | optional | Measure names to show |
 | **runtimeFilter** | `any` | optional | Render-time scope filter |
 | **order** | `{ by: string; direction?: Enum<'asc' \| 'desc'> }[]` | optional | Result ordering, most significant key first |
+| **hideZeroRows** | `boolean` | optional | Leave out the rows whose every number is 0 or empty (all measures, matrix cells and comparison columns of the row); a sum is judged at the decimal places its field declares; totals and subtotals are unchanged; the embedded chart follows, except line, area, radar and combo; refused with `chart.showEmptyGroups`, and on a joined report, which sets it per block; omitted = off |
 | **drilldown** | `boolean` | optional (default: `true`) | Click-through to underlying records |
 | **chart** | `{ type: Enum<'bar' \| 'horizontal-bar' \| 'column' \| 'line' \| 'area' \| 'pie' \| 'donut' \| …>; title?: string \| Record<string, string>; subtitle?: string \| Record<string, string>; description?: string \| Record<string, string>; … }` | optional | Embedded chart configuration (refused on a joined report, which draws tables only) |
-| **dateRange** | `{ dimension?: string; defaultRange?: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …>; allowCustomRange?: boolean }` | optional | Report date range: a window over one dataset date dimension (refused on a joined report) |
+| **dateRange** | `{ dimension?: string; defaultRange?: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …>; allowCustomRange?: boolean }` | optional | Report date range: a window over one dataset date dimension; a custom period may name one date — an end date alone counts everything up to and including that day, a start date alone everything from that day on (refused on a joined report) |
 | **exportOptions** | `{ formats?: Enum<'csv' \| 'xlsx'>[]; includeHeaders?: boolean; fileNamePrefix?: string }` | optional | Report export control: `{ formats?, includeHeaders?, fileNamePrefix? }`, csv / xlsx, on by default; who may export is the base object's export permission (refused on a joined report) |
 | **blocks** | `{ name: string; label?: string \| Record<string, string>; description?: string \| Record<string, string>; type?: Enum<'tabular' \| 'summary' \| 'matrix'>; … }[]` | optional | Sub-reports for type=joined |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this report. |
@@ -138,6 +140,7 @@ const result = JoinedReportBlockSchema.parse(data);
 | **values** | `string[]` | optional | Measure names to show (dataset-bound) |
 | **runtimeFilter** | `any` | optional | Render-time scope filter (dataset-bound) |
 | **order** | `{ by: string; direction?: Enum<'asc' \| 'desc'> }[]` | optional | Result ordering, most significant key first |
+| **hideZeroRows** | `boolean` | optional | Leave out the rows of this block whose every number is 0 or empty; totals are unchanged; omitted = off |
 
 ### Nested Shape: `Report.protection`
 

@@ -343,6 +343,25 @@ export function setShowEmptyGroups(report: ReportDraft, on: boolean): ReportDraf
   return { ...report, chart: next };
 }
 
+/** Whether the report leaves out the rows whose every number is 0 (`hideZeroRows`). */
+export function hidesZeroRows(report: ReportDraft): boolean {
+  return report.hideZeroRows === true;
+}
+
+/**
+ * Turn "Hide rows where every number is 0" on or off. Off removes the key. On
+ * takes `chart.showEmptyGroups` off: the schema refuses the two together, and
+ * `offersShowEmptyGroups` withdraws that switch while this one is on.
+ */
+export function setHideZeroRows(report: ReportDraft, on: boolean): ReportDraft {
+  if (!on) {
+    const next = { ...report };
+    delete next.hideZeroRows;
+    return next;
+  }
+  return { ...setShowEmptyGroups(report, false), hideZeroRows: true };
+}
+
 /** The target line's value, when the chart draws one. */
 export function targetLine(report: ReportDraft): number | undefined {
   const annotations = chartOf(report)?.annotations;
@@ -387,13 +406,14 @@ export function chartShowsEmptyGroups(chartType: string): boolean {
 
 /**
  * Whether the builder shows the switch for this report: a category-axis chart
- * type (`chartShowsEmptyGroups`) over an axis that is not a date. A date axis
+ * type (`chartShowsEmptyGroups`) over an axis that is not a date, on a report
+ * that does not leave its zero rows out. A date axis
  * declares no options, and the executor already answers every bucket of the
  * report's period, so the switch would change nothing there. The builder does
  * not read a dimension's options, so a text or lookup axis still shows it.
  */
 export function offersShowEmptyGroups(report: ReportDraft, members: ReportBuilderMembers | undefined): boolean {
-  if (!chartShowsEmptyGroups(selectedChartType(report))) return false;
+  if (hidesZeroRows(report) || !chartShowsEmptyGroups(selectedChartType(report))) return false;
   const axis = chartOf(report)?.xAxis;
   const xAxis = typeof axis === 'string' && axis ? axis : selectedGrouping(report).first;
   return !isDateDimension(members, xAxis);

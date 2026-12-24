@@ -181,5 +181,185 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Criado em"
       }
     }
+  },
+  sys_automation_run: {
+    label: "Execução de automação",
+    pluralLabel: "Execuções de automação",
+    description: "Execuções de automação pausadas que aguardam a retomada e o histórico recente das execuções encerradas.",
+    fields: {
+      id: {
+        label: "ID da execução"
+      },
+      display_title: {
+        label: "Título",
+        help: "Título do registro: o fluxo e, quando conhecido, o nó. Calculado na leitura."
+      },
+      organization_id: {
+        label: "Organização",
+        help: "A organização do registro que disparou esta execução. Sem um registro, a organização em que ela foi iniciada; vazia se também não houver."
+      },
+      flow_name: {
+        label: "Fluxo"
+      },
+      flow_package: {
+        label: "Aplicativo do fluxo",
+        help: "O aplicativo de onde vem o fluxo. Preenchido pela plataforma; vazio para fluxos criados aqui."
+      },
+      flow_version: {
+        label: "Versão do fluxo"
+      },
+      flow_checksum: {
+        label: "Soma de verificação do fluxo",
+        help: "Soma de verificação da definição do fluxo com que a execução começou. Uma execução pausada continua com essa definição, mesmo que o fluxo tenha sido publicado de novo. Vazia nas execuções registradas antes de esse dado ser guardado."
+      },
+      node_id: {
+        label: "Nó",
+        help: "Em uma execução pausada, o nó em que ela está parada; em uma encerrada, o último nó alcançado. Se a execução falhou depois de retomada, aqui fica o nó da pausa, para permitir a restauração. Nesse caso, o último nó alcançado é a última entrada de “Etapas” e a causa está em “Erro”."
+      },
+      node_type: {
+        label: "Tipo de nó",
+        help: "O tipo do nó em que a execução foi pausada, por exemplo aprovação, tela ou espera. Define quem pode continuá-la: uma pausa de aprovação só continua pela própria aprovação. Vazio nas execuções encerradas, exceto se ela falhou depois de retomada e pode ser restaurada. Também vazio nos registros antigos."
+      },
+      status: {
+        label: "Status",
+        help: "Uma execução “Pausada” está esperando e pode continuar. “Concluída”, “Falhou”, “Cancelada”, “Tempo esgotado”, “Recusada” e “Perdida” são execuções encerradas, mantidas como histórico. “Recusada”: o fluxo rodou corretamente e respondeu não. Não é uma falha; o motivo está em “Mensagem de recusa”. “Perdida”: uma execução agendada cujo horário chegou quando o ambiente não estava em funcionamento. Ela é registrada depois e nunca é executada: “Iniciada em” é o horário previsto e “Encerrada em”, quando ela foi encontrada.",
+        options: {
+          running: "Executando",
+          paused: "Pausada",
+          completed: "Concluída",
+          failed: "Falhou",
+          cancelled: "Cancelada",
+          timed_out: "Tempo esgotado",
+          refused: "Recusada",
+          missed: "Perdida"
+        }
+      },
+      correlation: {
+        label: "Chave de correlação",
+        help: "A chave informada pelo nó em pausa, por exemplo o ID da solicitação de aprovação."
+      },
+      user_id: {
+        label: "Usuário",
+        help: "O ID do usuário que disparou a execução."
+      },
+      trigger_type: {
+        label: "Gatilho",
+        help: "O evento que disparou a execução, por exemplo `record-after-update` (após atualizar um registro), `schedule` (agendamento), `api`, `time_relative` (data de um registro) ou `manual` (à mão). Vazio nos registros antigos, quando o gatilho ainda não era guardado. Isso não significa que não havia um."
+      },
+      trigger_object: {
+        label: "Objeto do gatilho",
+        help: "O objeto do registro que disparou a execução. Vazio quando não há registro envolvido, por exemplo em um agendamento."
+      },
+      trigger_record_id: {
+        label: "Registro do gatilho",
+        help: "O ID do registro que disparou a execução. Serve para encontrar a causa. Vazio nas execuções sem registro e nos registros antigos."
+      },
+      trigger_origin: {
+        label: "Origem do gatilho",
+        help: "`guest` quando a execução se deve a um convidado: ele enviou um formulário público ou gravou um registro por um acesso sem login. Vazio nas demais execuções e nos registros antigos."
+      },
+      variables_json: {
+        label: "Variáveis",
+        help: "Os valores das variáveis do fluxo no momento da pausa, em JSON. Entre as execuções encerradas, só as que falharam depois de retomadas os mantêm, para permitir a restauração. Se eram grandes demais para guardar, aqui há apenas um aviso. São apagados quando a execução é restaurada e termina; por isso, um campo vazio não significa que ela nunca foi pausada."
+      },
+      steps_json: {
+        label: "Etapas",
+        help: "O registro das etapas, em JSON. Em uma execução pausada, as etapas executadas até agora; em uma encerrada, o registro de cada nó, com tamanho limitado."
+      },
+      context_json: {
+        label: "Contexto",
+        help: "O contexto em que a execução foi disparada, em JSON."
+      },
+      screen_json: {
+        label: "Tela",
+        help: "A tela cuja entrada a execução aguarda, em JSON."
+      },
+      started_at: {
+        label: "Iniciada em"
+      },
+      start_time: {
+        label: "Horário de início (tempo Unix em ms)",
+        help: "O início da execução em tempo Unix, em milissegundos. Usado na retomada para calcular a duração."
+      },
+      active_ms: {
+        label: "Tempo de execução antes da pausa (ms)",
+        help: "Em uma execução pausada, os milissegundos em que ela esteve de fato executando, sem contar pausas anteriores. Na retomada, serve para calcular o “Tempo de espera”. Se a execução falhou depois de retomada, o valor é mantido para permitir a restauração. Vazio nos demais casos e nos registros antigos."
+      },
+      finished_at: {
+        label: "Encerrada em",
+        help: "Quando a execução terminou. Vazio enquanto ela está executando ou pausada."
+      },
+      duration_ms: {
+        label: "Duração (ms)",
+        help: "O tempo total de uma execução encerrada, do início ao fim."
+      },
+      wait_ms: {
+        label: "Tempo de espera (ms)",
+        help: "A parte da “Duração” em que a execução esteve pausada, por exemplo em uma tela, uma aprovação ou um nó de espera, somando todas as pausas. “Duração” menos este valor é o tempo real de execução. 0 se nunca houve pausa. Vazio nos registros antigos, o que não significa 0."
+      },
+      error: {
+        label: "Erro",
+        help: "Por que a execução falhou, para que quem criou o fluxo possa corrigir o problema."
+      },
+      refusal_message: {
+        label: "Mensagem de recusa",
+        help: "A mensagem de uma execução “Recusada”: a do nó final, com os valores das variáveis naquele momento. Vazia em qualquer outro status. O motivo de uma falha está em “Erro”."
+      },
+      selected_count: {
+        label: "Registros lidos",
+        help: "Quantos registros a execução leu em seus nós de dados. Vazio nos registros antigos, o que não significa 0."
+      },
+      acted_count: {
+        label: "Registros processados",
+        help: "Quantos registros a execução criou, atualizou e excluiu, mais as notificações entregues. Se registros foram lidos, mas este valor e “Ações não contáveis” são ambos 0, pode haver um problema. Também pode ser que todos já estivessem processados. O “Resumo da execução” esclarece: se foram pulados com razão, a busca de que a condição depende foi executada e leu registros; se a condição está com problema, a busca não foi executada ou não leu nada."
+      },
+      skipped_count: {
+        label: "Pulos por condição",
+        help: "Quantas vezes um nó não foi executado porque uma condição não foi atendida; em um laço, cada iteração conta. Muitos pulos sem nenhuma gravação: verifique primeiro a condição. O “Resumo da execução” mostra qual aresta foi pulada e quantas vezes."
+      },
+      unmeasured_count: {
+        label: "Ações não contáveis",
+        help: "Quantas ações a plataforma não consegue contar: ações de conector, chamadas HTTP de gravação sem resposta recebida e notificações aguardando envio. Se for maior que 0, “Registros processados” está incompleto e não deve ser lido como 0. Vazio nos registros antigos."
+      },
+      summary_json: {
+        label: "Resumo da execução",
+        help: "O resumo em JSON: de cada nó, o status, as execuções, as falhas e os registros lidos e processados; além disso, quais condições causaram pulos e quantos, e os totais da execução. O número de execuções de nó que falharam (`failed`) está só aqui, e uma execução concluída também pode tê-lo. Se não aparece, não foi contado; não significa 0. Os números são exatos mesmo quando “Etapas” foi abreviado."
+      },
+      created_at: {
+        label: "Criado em"
+      },
+      updated_at: {
+        label: "Atualizado em"
+      }
+    }
+  },
+  sys_flow_dispatch: {
+    label: "Disparo de fluxo",
+    pluralLabel: "Disparos de fluxos",
+    description: "Registra quais gatilhos já iniciaram um fluxo, para que ele não seja executado duas vezes. Nos fluxos que dependem da data de um registro, há uma entrada por fluxo, registro e período; nos fluxos agendados, uma por fluxo e horário previsto. Uma nova busca, uma reinicialização ou uma repetição manual não inicia o fluxo de novo para um período já concluído.",
+    fields: {
+      id: {
+        label: "Chave de disparo"
+      },
+      dispatched_at: {
+        label: "Disparado em",
+        help: "Quando o disparo foi anotado, logo antes de iniciar o fluxo."
+      },
+      outcome: {
+        label: "Resultado",
+        help: "Só para fluxos agendados. “Concluído”: o fluxo foi executado, e o período só é repetido se for forçado. “Falhou”: houve um erro no fluxo, e uma repetição o executa de novo. Uma falha posterior não altera “Concluído”. Vazio significa não concluído: nenhum resultado chegou, a entrada é anterior a este campo, ou o fluxo depende da data de um registro e nunca tem resultado.",
+        options: {
+          succeeded: "Concluído",
+          failed: "Falhou"
+        }
+      },
+      settled_at: {
+        label: "Resultado anotado em",
+        help: "Quando o resultado foi anotado, logo depois do retorno do fluxo iniciado. Vazio enquanto “Resultado” estiver vazio."
+      },
+      created_at: {
+        label: "Criado em"
+      }
+    }
   }
 };
