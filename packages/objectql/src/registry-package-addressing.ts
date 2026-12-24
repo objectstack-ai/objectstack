@@ -41,6 +41,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, readDiscriminatorValue as discriminatorValue, isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
 import { customizationBasePackageId } from '@objectstack/spec/kernel';
+import type { InstalledPackage } from '@objectstack/spec/kernel';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
 import type { PackageScopedResolvableType } from '@objectstack/core';
 import { isPackageScopedReadType } from './package-scoped-read.js';
@@ -93,6 +94,11 @@ export interface PackageAddressingHost {
   resolveOwnerLayer: SchemaRegistry['resolveOwnerLayer'];
   retirePackagelessActionSlot: SchemaRegistry['retirePackagelessActionSlot'];
   settledPairRowBinding: SchemaRegistry['settledPairRowBinding'];
+}
+
+/** Whether a package's row says it is disabled; an unknown package reads enabled. */
+export function isDisabledPackageRow(row: InstalledPackage | undefined): boolean {
+  return row?.enabled === false || row?.status === 'disabled';
 }
 
 /** The bodies of the "Package-scoped addressing" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
@@ -776,7 +782,7 @@ export class PackageAddressingFacet {
     // organization customization package, whose seed is not replayed, is never
     // delivered through a door that asks this.
     if (onInstall && pkg === undefined) return this.initialDisabledPackageIds.has(packageId);
-    return pkg?.enabled === false || pkg?.status === 'disabled';
+    return isDisabledPackageRow(pkg);
   }
 
   /** The body of `SchemaRegistry#isObjectPackageDisabled`; the method's docblock there is its contract. */
