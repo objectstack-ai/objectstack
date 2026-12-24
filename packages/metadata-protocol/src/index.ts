@@ -279,6 +279,7 @@ export { captureUninstallDeclared } from './protocol.js';
 // against the producer's contract instead of restating it locally.
 export type { DeletePackageRequest, DeletePackageResponse } from './protocol.js';
 export type { MetadataMutationEvent, MetadataMutationProjector, MutationProjectionOutcome } from './protocol.js';
+export type { MutationProjectionReport } from './protocol-mutation-events.js';
 // [#13331] The cross-node half of the mutation notification: the cluster
 // channel the protocol publishes post-persistence mutations on, and its
 // address-only payload. Exported for the bridge's tests and for any peer-side
@@ -383,7 +384,8 @@ export type { MetadataHostEngine } from './host-engine.js';
 // "which packages are read-only" has ONE definition rather than two that drift.
 export { isWritablePackage, READ_ONLY_PACKAGE_SCOPES } from './package-writability.js';
 export { refuseNamespaceObjectNameClashes } from './protocol-save-door-refusals.js';
-export { judgeMetaItemSave, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
+export { judgeMetaItemSave, type EarlierMetaItem, type JudgedMetaItemSave, type MetaItemSaveVerdict } from './protocol-save-judge.js';
+export { undoableMetaItemSaves, type LeftBehind, type MetaItemSavesUndo, type NotUndoneItem, type NotUndoneReason, type UndoableMetaItemSaves, type UndoneItem } from './protocol-undo-saves.js';
 // [ADR-0150 D5, epic #31527 child G1] The qualified by-name path's reading:
 // the sub-resource literals that keep their route (`/meta/:type/:name/history`),
 // and the address shape `resolveMetaItemAddress` answers. Both transports read them.

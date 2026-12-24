@@ -303,7 +303,7 @@ describe('data-table sizes a column from its measured drawn content, where the p
 });
 
 describe('data-table stacks right-pinned columns instead of overlaying them (objectui#11682)', () => {
-  const PINNED = 'sticky right-0 z-10 bg-background border-l border-border';
+  const PINNED = 'sticky end-0 z-10 bg-background border-s border-border';
   /** Header widths the mocked layout reports: the four data columns, in order. */
   const WIDTHS = [150, 120, 110, 67];
 
@@ -335,15 +335,15 @@ describe('data-table stacks right-pinned columns instead of overlaying them (obj
 
   it('an inner right pin sticks beside the outer one, at the outer one\'s measured width', () => {
     renderPinned(2);
-    expect(header('Due').style.right, 'the inner pin clears the 67px outer pin').toBe('67px');
-    expect(bodyCells('Due')[0].style.right).toBe('67px');
-    expect(header('Actions').style.right, 'the outermost pin stays at right-0').toBe('');
-    expect(bodyCells('Actions')[0].style.right).toBe('');
+    expect(header('Due').style.insetInlineEnd, 'the inner pin clears the 67px outer pin').toBe('67px');
+    expect(bodyCells('Due')[0].style.insetInlineEnd).toBe('67px');
+    expect(header('Actions').style.insetInlineEnd, 'the outermost pin stays at end-0').toBe('');
+    expect(bodyCells('Actions')[0].style.insetInlineEnd).toBe('');
   });
 
   it('CONTROL: one right pin renders exactly as before', () => {
     renderPinned(1);
-    expect(header('Actions').style.right).toBe('');
-    expect(header('Due').style.right).toBe('');
+    expect(header('Actions').style.insetInlineEnd).toBe('');
+    expect(header('Due').style.insetInlineEnd).toBe('');
   });
 });

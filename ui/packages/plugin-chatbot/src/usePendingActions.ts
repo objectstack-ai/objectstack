@@ -29,6 +29,7 @@
  */
 
 import * as React from 'react';
+import { announceActionWrite } from '@object-ui/core';
 import { SchemaRendererContext, type ApiFetch } from '@object-ui/react';
 
 import type {
@@ -405,6 +406,7 @@ export function usePendingActions(
       const out = await call<ApproveOutcome>(doFetch, url, { method: 'POST', body: '{}' }, headers);
       return out;
     } finally {
+      announceActionWrite(); // it may have written, also when it failed (objectstack#44165)
       void refresh();
     }
   }, [refresh]);

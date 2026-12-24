@@ -42,7 +42,7 @@ writes carry*:
 | | `job` | `schedule`-type flow |
 |:---|:---|:---|
 | What runs | a sandboxed `body`, a mapping `pull`, or (deprecated) one TypeScript function from `defineStack({ functions })` | a node graph — record operations, `notify`, `http`, approvals, subflows |
-| Changeable after deploy | **No.** `job` is `allowRuntimeCreate: false` and `allowEnvironmentOverlay: false` — there is no "create job" in Studio and no per-tenant fork | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
+| Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
 | Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
 | Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
@@ -52,10 +52,10 @@ declare a job. If the work is a sequence of record operations that an
 administrator may reasonably need to re-sequence without a deploy, build a
 schedule-triggered flow.
 
-The "no runtime create" restriction is a consequence, not a policy preference:
-`handler` names a key in the compiled bundle's function table, so a job created
-through the runtime API could only ever name a function that the writer's process
-does not have. Both doors were closed rather than left to fail silently at boot.
+A job that runs code ships in a package, where it is reviewed with the package.
+`handler` names a key in the compiled bundle's function table, which a runtime
+writer cannot reach, and a `body` is code. Both are refused through the metadata
+API with `400 VALIDATION_ERROR`, never stored to fail later.
 
 ## Where a job lives
 
@@ -330,6 +330,14 @@ export const OrdersPullJob = defineJob({
     every run of a mapping that declares `full: true`, and a run whose mapping
     now reads another source object or field, or writes another target, read
     from `watermark.start`; a run never reads below it.
+  - **A table with no change-time column can be pulled with `full: true`.** Its
+    `watermark.field` may then be an integer or date column that never changes and
+    is never empty, such as the table's own integer key (`watermark: { field: 'id',
+    start: 0 }`), with `start` at or below its lowest value. Every run reads the
+    whole table, and finds changed and deleted rows that way, so keep it to small
+    tables and declare an index on the target's `upsertKey` field. If the source is
+    emptied and loaded again, a run that reads it while it is empty marks every row
+    deleted; the next run that reads the rows clears the marks.
   - **A `connectorSource` run with a `watermark` reads on from there too.** It
     stores one position, after its last page: the highest watermark value it
     wrote, and on a date or date-time field never past the moment the run began
@@ -357,8 +365,8 @@ export const OrdersPullJob = defineJob({
     Truthy is JavaScript's: the text `'false'` or `'0'` marks the row, so map a
     real boolean or a deleted-at value. A source that no longer has the field would
     show every row it deleted as live again, so a run that can tell is refused
-    (`source_column_missing`, below): on a `datasourceSource` whose driver can list
-    the table's columns, and on an `openapi`
+    (`source_column_missing`, below): on a `datasourceSource`, except on a plugin
+    driver that cannot list the table's columns, and on an `openapi`
     connector whose document declares the record. A `rest` connector cannot tell,
     because many sources send the flag on deleted records only: the run clears the
     marks of the rows it read, and where no record carried the field it records
@@ -464,8 +472,9 @@ export const OrdersPullJob = defineJob({
     position is gone by then, so the next pull reads from the start even when no
     row was removed. For the direct ones the run row names the referencing fields
     and how many rows, and only the answer names the rows.
-  - **The count and that check run before the answer**, page by page, so a mapping
-    with very many rows holds the request until both are done.
+  - **The count and that check run before the answer**, page by page: allow up to
+    20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
+    purge; its `sys_sync_run` row says how it went.
   - **The mapping's read position goes too**, so its next pull reads from the
     start and writes the source's rows again. The answer's `jobs` lists the jobs
     that will do so. To remove the rows for good, disable those jobs first. The
@@ -549,10 +558,11 @@ export const OrdersPullJob = defineJob({
     read position stored yet). A field no record carries is gone; a field left out
     of some records is ordinary data, and so is one sent as `null`. This is known
     only after the last page, so pages are held in memory until every mapped field
-    has been seen, usually on the first one. A source that leaves out empty fields
-    can hold a whole run: about 35 to 200 MB for 100,000 records of 10 to 60
-    fields. Past 100,000 records the run logs one warning naming the field. Have
-    such a source send `null`. The field that fills `upsertKey` is not checked
+    has been seen, usually on the first one. At most 10,000 records are held. Past
+    them the run logs one warning naming the field and reads on without keeping the
+    pages. If a later record carries the field, the run reads the source a second
+    time from its start and writes it then. A source that leaves out empty fields
+    can cause that second read: have it send `null`. The field that fills `upsertKey` is not checked
     here: records without it are refused one by one.
 
   A run that could not check says so in its record (`drift`, below).
@@ -577,7 +587,10 @@ export const OrdersPullJob = defineJob({
   (`skipped_null_watermark`, a datasource source only), the position it
   committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
-  (`interrupted`) at the next start. A purge leaves a row of the same object
+  (`interrupted`) at the next start. In a cluster, a server that starts leaves the
+  pulls and purges the other servers are running, by the lock each of them holds
+  (above), and one that stopped is closed within a minute.
+  A purge leaves a row of the same object
   (`operation`: `purge`, `purge_without_package` or `purge_without_source`, whose
   `mapping` reads `(no source)`). Rows are kept 30 days, except the one
   holding each mapping's read position.
@@ -636,6 +649,53 @@ export const OrdersPullJob = defineJob({
   would read, the pull answers `404` as if the mapping did not exist, as every
   other read of it does.
 
+## Adding a pull job to a running system
+
+A `pull` job is data, so it can be created, changed and deleted without a restart,
+as can the [mapping](#pulling-a-mapping) it names:
+
+```bash
+curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "name": "orders_pull_hourly",
+    "label": "Pull orders",
+    "schedule": { "type": "cron", "expression": "0 * * * *", "timezone": "UTC" },
+    "pull": { "mapping": "orders_pull" }
+  }'
+```
+
+- **When it takes effect.** The answer comes back once the job service holds the
+  new schedule. A changed schedule replaces the old one, a delete or
+  `enabled: false` stops it, and a restart schedules it again. Saving a draft
+  changes nothing until it is published. In a cluster every node follows the write.
+- **What the answer says.** `projectionApplied` reports the scheduling half of the
+  write. `success: true` with a `notice` means the job is stored and the deployment
+  does not run it (packaged scheduled work is
+  [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
+  is scheduled and its mapping is not there yet. `success: false` with an `error`
+  means the job is stored and may not run as it is written. Saving, publishing and
+  deleting one job answer it, about that job only. Publishing a package's drafts
+  answers it on the job's entry in `published`, as an advisory: `job-not-scheduled`
+  or `job-schedule-notice`. Restoring an older version of a job, or reverting a
+  package's commit, does not say why a job is not scheduled: read the server log.
+- **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
+  (`400`; beside a `pull`, `422`). Under the `isolated` posture, a job that
+  declares no `organization`, and, except in a draft, one naming an organization
+  that does not exist (`422`). Any job, on a host that does not schedule stored jobs
+  (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
+  `StoredPullJobsPlugin` from `@objectstack/runtime`.
+- **Its name on the job service.** `sys_job` holds it as
+  `runtime:<packageId>:<name>`, or as `runtime:<name>` when it is bound to no package,
+  so it never replaces a packaged job of the same name.
+- **Two packages may each hold a job of one name.** They are two jobs with two
+  schedules. Name the package to read, delete or roll back such a job, or to read its
+  history or compare its versions (`?package=<packageId>`); without it, a name two
+  packages hold is refused (`409`), naming both. This holds for jobs that ship in packages too.
+- **One name in a package is one job.** Saving it with another `organization` moves
+  the job there, and `projectionApplied` carries a `notice` that it no longer runs in
+  the first. To pull into two organizations, save two jobs under two names.
+
 ## The organization a job runs as
 
 A scheduled run has no session to inherit an organization from. A job declares the
@@ -668,6 +728,9 @@ A `body` or `handler` job follows the rule
 |:---|:---|:---|
 | `single` | runs with none; the install's one organization is resolved beneath each write | the same |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
+
+A boot that can arm no pull is not refused over one: a server with no job service, or
+whose automation service serves no pull, starts, and its log says the job does not run.
 
 A `pull` job is judged at two more places:
 

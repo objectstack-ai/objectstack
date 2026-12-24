@@ -151,11 +151,11 @@ function boundView<T extends object>(service: T, slots: FlowSlotEntries, slot: {
         if (k !== undefined && held === k) return k === name ? entry : { ...entry, flowName: name };
         return held === name ? { ...entry, flowName: `\u0000${name}` } : entry;
     };
-    const runsOf = async (member: 'listRuns' | 'listRunsPage', flowName: string, options?: unknown) => {
-        if (flowName !== name) return target[member](flowName, options);
+    const runsOf = async (source: Record<string, any>, member: 'listRuns' | 'listRunsPage', flowName: string, options?: unknown) => {
+        if (flowName !== name) return source[member](flowName, options);
         const k = key();
         if (k === undefined) return member === 'listRuns' ? [] : { runs: [], hasMore: false };
-        const answer = await target[member](k, options);
+        const answer = await source[member](k, options);
         if (Array.isArray(answer)) return answer.map(asNamed);
         return answer && Array.isArray(answer.runs) ? { ...answer, runs: answer.runs.map(asNamed) } : answer;
     };
@@ -169,9 +169,17 @@ function boundView<T extends object>(service: T, slots: FlowSlotEntries, slot: {
         flowCredentialHoldings: (flowName: string) => target.flowCredentialHoldings(flowName === name ? (key() ?? name) : flowName),
         toggleFlow: (flowName: string, enabled: boolean, caller?: unknown) =>
             flowName === name ? slots.toggleFlowSlot(packageId, name, enabled, caller) : target.toggleFlow(flowName, enabled, caller),
-        listRuns: (flowName: string, options?: unknown) => runsOf('listRuns', flowName, options),
-        listRunsPage: (flowName: string, options?: unknown) => runsOf('listRunsPage', flowName, options),
+        listRuns: (flowName: string, options?: unknown) => runsOf(target, 'listRuns', flowName, options),
+        listRunsPage: (flowName: string, options?: unknown) => runsOf(target, 'listRunsPage', flowName, options),
         getRun: async (runId: string) => asNamed(await target.getRun(runId)),
+        // [ADR-0093 D8.1] The run reads within `organizations` stay the service's narrowed ones, bound to this slot as the two above.
+        runReadsWithin: (organizations: ReadonlyArray<string | null>) => {
+            const reads = target.runReadsWithin(organizations);
+            return {
+                listRunsPage: (flowName: string, options?: unknown) => runsOf(reads, 'listRunsPage', flowName, options),
+                getRun: async (runId: string) => asNamed(await reads.getRun(runId)),
+            };
+        },
         listSuspendedRuns: () => {
             const parked = target.listSuspendedRuns();
             return Array.isArray(parked) ? parked.map(asNamed) : parked;
@@ -363,9 +371,13 @@ export function runSlotPackage(service: unknown, name: string, key: unknown, hol
  * {@link runSlotPackage}. `undefined` — the door keeps its `409` naming every
  * holder — for a run it cannot read, a run of another flow, a key no one
  * holder's slot is filed under, or an engine with no slot entries.
+ *
+ * `reads` is what the run is looked up through, the service itself unless the
+ * door serves runs: then the caller's own run reads (`runReadsFor`), so a run
+ * the caller is not served is one this cannot read.
  */
-export async function runSlotView<T extends object>(service: T, name: string, runId: string, holders: readonly string[] = []): Promise<T | undefined> {
-    const packageId = runSlotPackage(service, name, await runFlowKeyOf(service, runId), holders);
+export async function runSlotView<T extends object>(service: T, name: string, runId: string, holders: readonly string[] = [], reads: object = service): Promise<T | undefined> {
+    const packageId = runSlotPackage(service, name, await runFlowKeyOf(reads, runId), holders);
     return packageId === undefined ? undefined : flowSlotView(service, packageId, name);
 }
 

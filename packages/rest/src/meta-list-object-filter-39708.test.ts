@@ -99,7 +99,8 @@ const STORE: Record<string, any[]> = {
     agent: [{ name: 'helper', skills: ['lead_skill'] }],
     // (A book's `audience.permissionSet` reaches objects; the fixture states none, so the caller is in its audience.)
     book: [{ name: 'sales_handbook', groups: [] }],
-    package: [{ id: 'crm', name: 'crm', manifest: { id: 'crm', data: [{ object: 'lead', records: [] }] } }],
+    // An installed-package record: its identity is on its manifest.
+    package: [{ manifest: { id: 'crm', name: 'CRM', data: [{ object: 'lead', records: [] }] } }],
     position: [{ name: 'sales_rep', permissionSets: ['lead_editor'] }],
     queue: [{ name: 'intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     report: [{ name: 'by_stage', dataset: 'lead_metrics' }],

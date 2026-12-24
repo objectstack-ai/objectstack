@@ -5,7 +5,8 @@
  * `drillRanges` entry selects the same records, and leaves every other
  * condition where it was.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { setDisplayTimeZone } from '@object-ui/core';
 import { metricDrillFilter, withoutRangeWindows } from '../metricDrill';
 
 const Q4 = { $gte: '2026-10-01', $lte: '2026-12-31' };
@@ -13,6 +14,8 @@ const day = { close: { field: 'close_date', gte: '2026-10-01', lt: '2027-01-01' 
 const instant = { opened: { field: 'created_at', gte: '2026-10-01T00:00:00.000Z', lt: '2027-01-01T00:00:00.000Z' } };
 
 describe('withoutRangeWindows (#42903)', () => {
+  afterEach(() => setDisplayTimeZone(undefined));
+
   it('drops the window a date range restates, at the top level and through $and', () => {
     expect(withoutRangeWindows({ stage: 'won', close_date: Q4 }, day)).toEqual({ stage: 'won' });
     expect(withoutRangeWindows({ $and: [{ stage: 'won' }, { close_date: Q4 }] }, day)).toEqual({ $and: [{ stage: 'won' }] });
@@ -21,6 +24,19 @@ describe('withoutRangeWindows (#42903)', () => {
 
   it('drops the window a date-time range restates as UTC instants', () => {
     expect(withoutRangeWindows({ created_at: Q4 }, instant)).toBeUndefined();
+  });
+
+  // objectstack#42999: the server cuts a bare day at the organization's midnight.
+  it.each([
+    ['Asia/Shanghai', '2026-09-30T16:00:00.000Z', '2026-12-31T16:00:00.000Z'],
+    // October and January sit on either side of the change to winter time.
+    ['America/New_York', '2026-10-01T04:00:00.000Z', '2027-01-01T05:00:00.000Z'],
+  ])('drops the window a date-time range restates as instants of %s, and no other', (zone, gte, lt) => {
+    setDisplayTimeZone(zone);
+    expect(withoutRangeWindows({ created_at: Q4 }, { opened: { field: 'created_at', gte, lt } })).toBeUndefined();
+    expect(withoutRangeWindows({ close_date: Q4 }, day)).toBeUndefined();
+    const filter = { created_at: Q4 };
+    expect(withoutRangeWindows(filter, instant)).toBe(filter);
   });
 
   it.each([

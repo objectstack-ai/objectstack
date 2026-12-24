@@ -56,19 +56,17 @@ export interface SuspendedRunOrganization {
  * membership against (who continues a run of an organization is a member of
  * it).
  *
- * `organizationOf` is the answer the store stamps on the run's own row (the
- * organization of the record the run is about, then the acting tenant), so
- * the door and the row name one organization. Read-only and strict, as
+ * The organization is the one the run's own row is stamped with
+ * (`runOrganizationOf`, ./run-organization-scope.ts), so the door and the row
+ * name one organization. Read-only and strict, as
  * {@link suspendedRunDelegation}: an outage throws, and a door admits nobody
  * on it.
  */
 export async function suspendedRunOrganization(
     load: (runId: string) => Promise<SuspendedRun | null>,
-    organizationOf: ((run: SuspendedRun) => string | null) | undefined,
+    organizationOf: (run: SuspendedRun) => string | null,
     runId: string,
 ): Promise<SuspendedRunOrganization | null> {
     const run = await load(runId);
-    if (!run) return null;
-    const named = organizationOf ? organizationOf(run) : run.context?.tenantId;
-    return { organizationId: typeof named === 'string' && named !== '' ? named : null };
+    return run ? { organizationId: organizationOf(run) } : null;
 }

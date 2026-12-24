@@ -78,7 +78,7 @@ import { useAuth } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
+import { useAdapter, useMetadata } from '@object-ui/react';
 import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
@@ -87,6 +87,7 @@ import { setCarriesAdministratorCapability } from '../../permission-sets/permiss
 import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
+import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
 import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
@@ -102,23 +103,18 @@ import {
   filterCounts,
   inFilter,
   delegatePlaceableUnits,
-  isAuthorityRefusal,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
   matchesSearch,
   memberRowsOf,
-  newRowPayload,
   outsideDelegatedPositionScope,
-  planAdditions,
   rowInDelegateScope,
   planEdit,
   planMove,
   planReAdd,
   statusOf,
-  validUntilForEndDay,
   ENDING_SOON_DAYS,
-  type MemberBatchOp,
   type MemberBatchPlan,
   type MemberFilter,
   type MemberRow,
@@ -144,27 +140,14 @@ export interface MembersTabProps {
   position: MembersTabPosition;
 }
 
-type DataSource = {
+type DataSource = AddMembersTarget & {
   find: (object: string, query?: Record<string, unknown>) => Promise<unknown>;
-  create: (object: string, body: Record<string, unknown>) => Promise<unknown>;
   update: (object: string, id: string, body: Record<string, unknown>) => Promise<unknown>;
   delete: (object: string, id: string) => Promise<unknown>;
-  /** The cross-object `POST /batch`: every op commits, or none does. */
-  batchTransaction: (operations: MemberBatchOp[]) => Promise<unknown>;
 };
 
 const isRegistered = (objects: readonly unknown[] | null | undefined, name: string) =>
   (objects ?? []).some((o) => (o as { name?: unknown } | null)?.name === name);
-
-/** The server's sentence out of a refused call, or `''` when it gave none. */
-const said = (err: unknown): string => extractWriteErrorMessage(err) ?? '';
-
-/** A refused write's reason: the caller's authority in the UI's words, otherwise the server's sentence. */
-const reasonOf = (err: unknown, c: MembersCopy): string => {
-  const detail = said(err);
-  if (!isAuthorityRefusal(err)) return detail || c('write.refused');
-  return detail ? c('write.outsideAuthorityDetail', { detail }) : c('write.outsideAuthority');
-};
 
 function positionLabelOf(position: MembersTabPosition): string {
   return typeof position.label === 'string' && position.label.trim() ? position.label : position.name;
@@ -322,43 +305,22 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         .sort((a, b) => (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0))
     : [];
 
-  /** Write an add (module doc): an ended row of the person is removed first, then the fresh row is written. */
+  /** Write an add (module doc), then re-read. */
   const add = React.useCallback(
     async (choice: AddMembersChoice): Promise<string | null> => {
       if (!adapter) return c('write.refused');
       setNotice(null);
-      const validUntil = choice.endDay ? validUntilForEndDay(choice.endDay, zone) : null;
-      const now = Date.now();
-      const plan = planAdditions(choice.userIds, rows, now, activeOrganizationId);
-      const failures: string[] = [];
-      let conflict = plan.length < new Set(choice.userIds).size;
-      let added = 0;
-      for (const step of plan) {
-        const who = members?.people.get(step.userId)?.label ?? choice.labels[step.userId] ?? step.userId;
-        try {
-          if (step.replaces) {
-            // One request: the ended row goes and the fresh one lands, or neither.
-            await adapter.batchTransaction(
-              planReAdd(name, step.userId, step.replaces, choice, zone).operations,
-            );
-          } else {
-            await adapter.create(
-              MEMBER_OBJECT,
-              newRowPayload(name, step.userId, { validUntil, businessUnitId: choice.businessUnitId, reason: choice.reason }),
-            );
-          }
-          added += 1;
-        } catch (err) {
-          if (isRowAlreadyThere(err) || isRowAlreadyGone(err)) conflict = true;
-          else failures.push(c('add.failedLine', { name: who, reason: reasonOf(err, c) }));
-        }
-      }
+      const { added, refusal } = await addMembers(adapter, choice, {
+        position: name,
+        rows,
+        activeOrganizationId,
+        zone,
+        nameOf: (userId) => members?.people.get(userId)?.label,
+        c,
+      });
       await reloadAfterWrite();
-      if (added > 0) toast.success(c('add.done', { n: added }));
-      const lines: string[] = [];
-      if (conflict) lines.push(c('write.conflict'));
-      if (failures.length > 0) lines.push(c('add.someFailed', { n: failures.length }), ...failures);
-      return lines.length > 0 ? lines.join('\n') : null;
+      if (added.length > 0) toast.success(c('add.done', { n: added.length }));
+      return refusal;
     },
     [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
   );
