@@ -102,6 +102,44 @@ function extractText(msg: AnyUIMessage, parts: AnyPart[]): string {
     .join('');
 }
 
+/** What stands between an answer and the text a resume added: a Markdown paragraph break. */
+const RESUMED_TEXT_BREAK = '\n\n';
+
+/** Whether `part` is a turn end that offered Continue, the only end a resume carries on. */
+function offersResume(part: AnyPart): boolean {
+  const end = part.type === TURN_END_PART_TYPE ? extractTurnEnd([part]) : undefined;
+  return end !== undefined && end.resumable && end.resumesLeft > 0;
+}
+
+/**
+ * objectstack#44703 — a resume streams into the answer it carries on, so that
+ * answer's parts are its first text, the turn end that offered Continue, then
+ * the new text. The first text after such a turn end starts a paragraph of its
+ * own here, before anything reads the parts, so the joined `content` and the
+ * chart offsets into it (`extractCharts`) count the same characters. Text
+ * parts with no such turn end between them join as they came.
+ *
+ * `continued` is true once a resume has added text to an answer that had some.
+ */
+function startResumedText(parts: AnyPart[]): { parts: AnyPart[]; continued: boolean } {
+  let hasText = false;
+  let resumed = false;
+  let continued = false;
+  const out = parts.map((part) => {
+    if (offersResume(part)) {
+      resumed = hasText;
+      return part;
+    }
+    if (part.type !== 'text' || !part.text?.trim()) return part;
+    hasText = true;
+    if (!resumed) return part;
+    resumed = false;
+    continued = true;
+    return { ...part, text: RESUMED_TEXT_BREAK + part.text };
+  });
+  return continued ? { parts: out, continued } : { parts, continued };
+}
+
 function extractReasoning(parts: AnyPart[]): string | undefined {
   const joined = parts
     .filter((p) => p.type === 'reasoning' || p.type === 'reasoning-delta')
@@ -166,9 +204,14 @@ export interface RecordWriteField {
   name: string;
   label: string;
   type: string;
+  /** The value to write, in its stored form: the full form is prefilled with it. */
   value: unknown;
+  /** What a person reads for `value` (a select option's label); absent when the server names none. */
+  valueLabel?: string;
   /** The stored value an update replaces; absent on a create. */
   current?: unknown;
+  /** What a person reads for `current`; absent when the server names none. */
+  currentLabel?: string;
 }
 
 export interface RecordWrite {
@@ -179,7 +222,11 @@ export interface RecordWrite {
   label?: string;
   reason?: string;
   fields: RecordWriteField[];
-  dropped: Array<{ field: string; reason: string; detail?: string }>;
+  /**
+   * `label` is the field's own label, absent when the server names none.
+   * `detail` is an English sentence written for the model, not the person.
+   */
+  dropped: Array<{ field: string; label?: string; reason: string; detail?: string }>;
 }
 
 export function detectRecordWrite(result: unknown): RecordWrite | undefined {
@@ -206,7 +253,9 @@ export function detectRecordWrite(result: unknown): RecordWrite | undefined {
         label: str(r.label) ?? name,
         type: str(r.type) ?? 'text',
         value: r.value,
+        ...(str(r.valueLabel) ? { valueLabel: str(r.valueLabel) } : {}),
         ...('current' in r ? { current: r.current } : {}),
+        ...(str(r.currentLabel) ? { currentLabel: str(r.currentLabel) } : {}),
       },
     ];
   });
@@ -218,7 +267,14 @@ export function detectRecordWrite(result: unknown): RecordWrite | undefined {
     const field = str(r.field);
     const reason = str(r.reason);
     if (!field || !reason) return [];
-    return [{ field, reason, ...(str(r.detail) ? { detail: str(r.detail) } : {}) }];
+    return [
+      {
+        field,
+        ...(str(r.label) ? { label: str(r.label) } : {}),
+        reason,
+        ...(str(r.detail) ? { detail: str(r.detail) } : {}),
+      },
+    ];
   });
   return {
     operation,
@@ -643,7 +699,7 @@ export function uiMessageToChatMessage(
   const allParts = Array.isArray(msg.parts) ? msg.parts : [];
   const narration = extractNarration(allParts);
   // Every read below is of the answer: its text, and the chart offsets into it.
-  const parts = allParts.filter((p) => !isRoundNarrationPart(p));
+  const { parts, continued } = startResumedText(allParts.filter((p) => !isRoundNarrationPart(p)));
   // Only the live streaming tail may keep tools in a "Running" state; for any
   // other (historical) message a dangling tool state is stale by definition.
   const tools = extractToolInvocations(parts, { liveTail: opts.streaming });
@@ -673,6 +729,8 @@ export function uiMessageToChatMessage(
     ...(draftReview ? { draftReview } : {}),
     // Why the turn ended, and whether Continue is offered under it.
     ...(turnEnd ? { turnEnd } : {}),
+    // objectstack#44703 — Continue added text to it, so it is not folded when it ends.
+    ...(continued ? { continued } : {}),
     // objectstack#39249 — the files a user turn carries, drawn in its bubble.
     ...(attachments.length > 0 ? { attachments } : {}),
     ...(localAttachments.length > 0 ? { localAttachments } : {}),

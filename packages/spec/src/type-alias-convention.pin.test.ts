@@ -458,6 +458,7 @@ export type Iso_api_aiAgentBatch__AiAgentBatchErrorSchema = Assert<Eq< z.input< 
 export type Iso_api_aiAgentBatch__AiAgentBatchPreviewSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchPreviewSchema >, z.infer< typeof M211.AiAgentBatchPreviewSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchProblemReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemReasonSchema >, z.infer< typeof M211.AiAgentBatchProblemReasonSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchProblemSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchProblemSchema >, z.infer< typeof M211.AiAgentBatchProblemSchema > >>;
+export type Iso_api_aiAgentBatch__AiAgentBatchQuerySchema = Assert<Eq< z.input< typeof M211.AiAgentBatchQuerySchema >, z.infer< typeof M211.AiAgentBatchQuerySchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchRefusalReasonSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRefusalReasonSchema >, z.infer< typeof M211.AiAgentBatchRefusalReasonSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchRequestSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchRequestSchema >, z.infer< typeof M211.AiAgentBatchRequestSchema > >>;
 export type Iso_api_aiAgentBatch__AiAgentBatchSchema = Assert<Eq< z.input< typeof M211.AiAgentBatchSchema >, z.infer< typeof M211.AiAgentBatchSchema > >>;
@@ -1037,7 +1038,6 @@ export type Iso_data_hookBody__HookBodyCapability = Assert<Eq< z.input< typeof M
 export type Iso_data_hookBodyDoors__BodyDoorRecordRefSchema = Assert<Eq< z.input< typeof M206.BodyDoorRecordRefSchema >, z.infer< typeof M206.BodyDoorRecordRefSchema > >>;
 
 // data/hook.zod.ts
-export type Iso_data_hook__HookContextSchema = Assert<Eq< z.input< typeof M69.HookContextSchema >, z.infer< typeof M69.HookContextSchema > >>;
 export type Iso_data_hook__HookEvent = Assert<Eq< z.input< typeof M69.HookEvent >, z.infer< typeof M69.HookEvent > >>;
 export type Iso_data_hook__HookRefusalSchema = Assert<Eq< z.input< typeof M69.HookRefusalSchema >, z.infer< typeof M69.HookRefusalSchema > >>;
 export type Iso_data_hook__HookTextSchema = Assert<Eq< z.input< typeof M69.HookTextSchema >, z.infer< typeof M69.HookTextSchema > >>;
@@ -3130,6 +3130,14 @@ describe('ADR-0122 type-alias convention', () => {
     // `ConversationWindowSchema` (`ai/conversation-window.zod.ts`), a strict
     // object of one string with no default or transform
     // (Iso_ai_conversationWindow__ConversationWindowSchema). +1 added.
+    // 934 -> 935 is #43769: the batch routes' query, `AiAgentBatchQuerySchema`
+    // (`api/ai-agent-batch.zod.ts`), a strict object of one optional string
+    // with no coercion, default or transform
+    // (Iso_api_aiAgentBatch__AiAgentBatchQuerySchema). +1 added.
+    // 935 -> 934 is #44648: `HookContext` takes an object name and is no longer
+    // a bare alias, so `HookContextSchema` needs no pin
+    // (Iso_data_hook__HookContextSchema). `app-objects.test.ts` holds the type
+    // with no parameter equal to the schema's input. -1 removed.
     expect(pins).toHaveLength(934);
 
     // The count is stated in PROSE twice as well — this case's title and the

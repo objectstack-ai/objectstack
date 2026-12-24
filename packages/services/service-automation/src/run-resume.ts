@@ -28,6 +28,7 @@
 import { decisionEndsAgentChain } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
 import { withFlowRunSlot } from './flow-slots.js';
+import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
@@ -47,6 +48,7 @@ import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
 import { noteTenantCurrencyReadFault } from './builtin/template.js';
 import { HeldValueCycleError, RESERVED_VARIABLE_KEY_REFUSAL, copyHeldValue, scopeContainer } from './scope-key-segments.js';
 import { mapItemCancelledVariable, type MapItemCancelledMarker } from './builtin/map-node.js';
+import { failedAtOrAfter, takesConsumedSuspension } from './suspension-park-if-absent.js';
 // The values below (`buildRunTrigger`, `FlowRefusalSignal`, `isRefusalSignal`,
 // `isSuspendSignal`, `isRetryableResumeRefusal`, `carriesSubflowChildOutput`,
 // `applyResumeSignal`, `reservedResumeSignalKeys`, `engineBuilt`, `activeMsAtPause` and `waitOfPausedRun`) are read only inside the function bodies, at call
@@ -183,7 +185,9 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // every data node's ObjectQL context by `resolveRunDataContext`, and
     // persisted with a suspended run so it survives pause/resume — including a
     // cold resume after a restart (#3456). Provenance, not authorization.
-    const runContext: AutomationContext = {
+    // Whose flow it is shares it too, and is this flow's whatever `context`
+    // brought (`./flow-body-owner.ts`).
+    const runContext: AutomationContext = stampFlowBodyOwner<AutomationContext>({
         ...(context ?? {}),
         runAs: flow.runAs ?? 'user',
         // `flowName` shares the same lifetime and construction point: it feeds
@@ -191,7 +195,7 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
         // runs that resolve no user (#4366).
         flowName: flow.name,
         ...(runId ? { flowRunId: runId } : {}),
-    };
+    }, flow);
     // The run's own copy of a plain record it was handed (`copyHeldValue`).
     // When the start node declares lookups (`expandDeclaredLookups`, at the
     // end), they are grafted into a new top-level record that replaces this
@@ -1197,10 +1201,19 @@ export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' |
     // lost durability at `error`).
     if (this.cacheOnlySuspensions.has(runId)) {
         // Unless its history says it has ended: then the save did land, and
-        // another process ended the run. `failed` does not say so, since a
-        // run put back by an operator keeps that record while it waits again.
-        const ended = await this.store.loadTerminal?.(runId).catch(() => null);
-        if (!ended || ended.status === 'failed') return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
+        // another process ended the run. `failed` alone does not say so, since
+        // a run put back by an operator keeps that record while it waits again.
+        // It does where the pause it consumed is the held one or a later one
+        // (`failedAtOrAfter`), over a store that takes that pause off the
+        // record when it puts the run back.
+        // A history that cannot be read says neither, so its error is thrown
+        // as the read above throws its own, and the held pause and its mark
+        // stay for the next read.
+        const ended = await this.store.loadTerminal?.(runId);
+        const held = this.suspendedRuns.get(runId);
+        const hasEnded = ended != null
+            && (ended.status !== 'failed' || (takesConsumedSuspension(this.store) && failedAtOrAfter(held, ended)));
+        if (!hasEnded) return heldSuspensionCopy(held, this.logger);
         this.cacheOnlySuspensions.delete(runId);
     }
     // [#15832] The store ANSWERED, and the answer is "no row". Any entry
@@ -2467,7 +2480,9 @@ export async function resumeInternal(
         // the run's own stamp, the pin of a run parked before the stamp, or
         // none once the pinned body was lost and the run moved bodies.
         const context = resumeRunFlowChecksum(
-            withFlowRunSlot(segmentContext, run.flowName),
+            // A persisted context keeps no owner stamp either: the body this
+            // segment runs is asked again whose it is.
+            withFlowRunSlot(stampFlowBodyOwner(segmentContext, target.flow), run.flowName),
             runId,
             run.flowChecksum,
             target.unrecovered !== undefined,

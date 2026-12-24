@@ -2690,8 +2690,15 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const perms = usePermissions();
 
   const [loading, setLoading] = useState(true);
-  /** One string, or one line per reason a server refusal marked on no row. */
-  const [error, setError] = useState<string | string[] | null>(null);
+  /**
+   * One string, or one line per reason a server refusal marked on no row. A
+   * refusal that is ONLY about marked rows is kept as those rows and how to say
+   * the ones still marked; read {@link banner}, which drops the answered ones
+   * (objectstack-ai/objectstack#44753).
+   */
+  const [error, setError] = useState<
+    string | string[] | { rows: string[]; say: (left: string[]) => string | string[] } | null
+  >(null);
   /** The "not submitted" line while it is what `error` says: drawn as a warning. */
   const [notExecutedNotice, setNotExecutedNotice] = useState<string | null>(null);
   /**
@@ -2715,9 +2722,15 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
    * `visibleWhen`), so the control points at the banner instead of repeating
    * it. Written by every refusal — {@link reportRefusals} for this page's own
    * checks, the submit's catch for the server's — and an edit to a row clears
-   * that row's mark.
+   * that row's mark ({@link answerRow}).
    */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  /** What the banner says now: `error`, less the rows answered since the refusal. */
+  const rowRefusal = error && typeof error === 'object' && !Array.isArray(error) ? error : null;
+  const rowsLeft = rowRefusal ? rowRefusal.rows.filter((name) => name in fieldErrors) : [];
+  const banner = rowRefusal
+    ? rowsLeft.length > 0 ? rowRefusal.say(rowsLeft) : null
+    : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -2974,13 +2987,15 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       // One catalogue frame around the labels (objectui#11071), joined with
       // the pack's own list separator: the colon, its spacing and the order of
       // the words are the locale's, not a concatenation of English.
-      const msg = t('publicForm.requiredFields', {
+      const rows = missing.map((f) => f.name);
+      const say = (left: string[]) => t('publicForm.requiredFields', {
         fields: missing
+          .filter((f) => left.includes(f.name))
           .map((f) => rowLabel(object, f))
           .join(t('validation.formInvalidJoiner')),
       });
-      setError(msg);
-      toast.error(msg, { id: outcomeToastId });
+      setError({ rows, say });
+      toast.error(say(rows), { id: outcomeToastId });
       // The record form's message for an empty required field, per row.
       setFieldErrors(Object.fromEntries(missing.map((f) => [
         f.name,
@@ -3009,6 +3024,25 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       setInvalidSteps(new Set(refusedRows.map(stepOf).filter((at) => at >= 0)));
       if (first && stepOf(first) >= 0) setWizardStep(stepOf(first));
     }
+  };
+
+  /**
+   * An edit answers its row's refusal; the next submit judges again. The mark
+   * goes, and with it what repeated it (objectstack-ai/objectstack#44753): the
+   * banner is drawn from the marks left, the toast that named the row is
+   * dismissed, and a wizard step with no other marked row is no longer refused.
+   */
+  const answerRow = (field: RenderableField) => {
+    if (!(field.name in fieldErrors)) return;
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next[field.name];
+      return next;
+    });
+    if (rowRefusal?.rows.includes(field.name)) toast.dismiss(outcomeToastId);
+    const at = stepOf(field);
+    if (sections[at]?.fields.some((f) => f !== field && f.name in fieldErrors)) return;
+    setInvalidSteps((prev) => new Set([...prev].filter((step) => step !== at)));
   };
 
   /** Opens a wizard step, from the indicator or Back (objectstack-ai/objectstack#27224). */
@@ -3246,7 +3280,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       // reader (see `WriteRefusal`), marked where this form draws them. A
       // field the form does not draw marks nothing; the banner still says it.
       const drawn = sections.flatMap((s) => s.fields);
-      const named = (extractFieldErrors(err) ?? []).filter((fe) =>
+      const entries = extractFieldErrors(err) ?? [];
+      const named = entries.filter((fe) =>
         drawn.some((f) => f.name === fe.field),
       );
       // A refusal listing one entry per failed rule says each entry no row
@@ -3259,7 +3294,23 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         err instanceof WriteRefusal
           ? refusalText(err, unmarked, t)
           : err?.message ?? String(err);
-      setError(msg);
+      // A refusal every entry of which marks a row is over once those rows are
+      // answered; a denial is not, whatever fields it lists.
+      setError(
+        named.length > 0
+          && named.length === entries.length
+          && !unmarked?.length
+          && !isPermissionError(err)
+          ? {
+              rows: named.map((fe) => fe.field),
+              say: (left) => {
+                const lines = named.filter((fe) => left.includes(fe.field)).map((fe) => fe.message);
+                if (lines.length === named.length || !lines.every(Boolean)) return msg;
+                return lines.length === 1 ? lines[0] : lines;
+              },
+            }
+          : msg,
+      );
       toast.error(refusalContent(msg), { id: outcomeToastId });
       setFieldErrors(Object.fromEntries(
         named.map((fe) => [fe.field, fe.message || t('form.submitFailed')]),
@@ -3322,11 +3373,11 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       </div>
     );
   }
-  if (error && !loaded) {
+  if (banner && !loaded) {
     return (
       <div className="mx-auto max-w-2xl p-6">
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          {refusalContent(error)}
+          {refusalContent(banner)}
         </div>
       </div>
     );
@@ -3459,7 +3510,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           const refusal = mark === undefined
             ? undefined
             : mark === null
-              ? { message: [error ?? ''].flat().join(' '), describedBy: errorBannerId }
+              ? { message: [banner ?? ''].flat().join(' '), describedBy: errorBannerId }
               : { message: mark, describedBy: errorIdOf(f.name) };
           const spanClass =
             f.colSpan === 2 ? 'sm:col-span-2'
@@ -3510,13 +3561,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               values={values}
               onChange={(v) => {
                 setValues((prev) => ({ ...prev, [f.name]: v }));
-                // An edit answers the row's refusal; the next submit judges again.
-                setFieldErrors((prev) => {
-                  if (!(f.name in prev)) return prev;
-                  const next = { ...prev };
-                  delete next[f.name];
-                  return next;
-                });
+                answerRow(f);
               }}
               refusal={refusal}
               onUploadingChange={(u) =>
@@ -3759,17 +3804,17 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           </section>
           );
         })}
-        {error && (
+        {banner && (
           <div
             id={errorBannerId}
-            role={error === notExecutedNotice ? 'alert' : undefined}
+            role={banner === notExecutedNotice ? 'alert' : undefined}
             className={
-              error === notExecutedNotice
+              banner === notExecutedNotice
                 ? 'rounded-md border border-warning/40 bg-warning-subtle p-3 text-sm text-warning-subtle-foreground'
                 : 'rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive'
             }
           >
-            {refusalContent(error)}
+            {refusalContent(banner)}
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
