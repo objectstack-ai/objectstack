@@ -515,6 +515,29 @@ describe('hr switched off: the read naming no package gives the version of the r
         }
       }
 
+      if (type === 'dashboard') for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order} · two packages switched off, each storing its own X: the environment's row is read, with its version, and saved`, async () => {
+          const rows: readonly Stored[] = [...ACTIVE, [OPS, 'active']];
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows, disabled: [HR, OPS] });
+          const read = await p.protocol.getMetaItem({ type, name: X });
+          expect([read.item.label, read.version]).toEqual([ENV, await p.protocol.receiptVersion(checksumOf([null, 'active']))]);
+          await p.protocol.saveMetaItem({ type, name: X, mode: 'publish', item: bodyOf(type, EDITED), parentVersion: read.version });
+          expect(await rowsOf(p, 'active')).toEqual(after(rows, [null, 'active'], EDITED));
+        }, 60_000);
+
+        it(`${type} · ${kernel} · ${order} · a draft save after the save is refused naming no package, as before the save, and accepted naming crm`, async () => {
+          const p = await compose({ type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] });
+          const save = (mode: 'draft' | 'publish', at: Row = {}) => p.protocol.saveMetaItem({ type, name: X, mode, item: bodyOf(type, EDITED), ...at });
+          const refused = { code: 'RESOURCE_CONFLICT', status: 409 };
+          await expect(save('draft')).rejects.toMatchObject(refused);
+          await save('publish');
+          await expect(save('draft')).rejects.toMatchObject(refused);
+          expect(await rowsOf(p, 'draft')).toEqual([]);
+          await save('draft', { packageId: CRM });
+          expect(await rowsOf(p, 'draft')).toEqual([`crm: ${EDITED}`]);
+        }, 60_000);
+      }
+
       for (const order of ORDERS) {
         it(`${type} · ${kernel} · ${order}: the save naming no version, the save sending the layered read's, and the delete sending the read's act on the served row`, async () => {
           const cell = { type, environmentId, ships: [[CRM, order]], rows: ACTIVE, disabled: [HR] } as const;
