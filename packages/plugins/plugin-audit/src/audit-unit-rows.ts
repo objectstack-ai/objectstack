@@ -164,11 +164,12 @@ export function createAuditUnitRows(report: ReportLostAuditRow): AuditUnitRows {
     const writing = writingHeldRows.run(times, async () => {
       for (const { sys, entries } of callers) await writeEntries(sys, entries, report);
     });
-    held.writing.add(writing);
+    const running: Set<Promise<void>> = held.writing;
+    running.add(writing);
     try {
       await writing;
     } finally {
-      held.writing.delete(writing);
+      running.delete(writing);
     }
   };
 
