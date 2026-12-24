@@ -40,6 +40,7 @@ export interface IDataEngine {
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<any>;
+  updateEach?(objectName: string, entries: readonly EngineUpdateEachEntry[], options?: BaseEngineOptions): Promise<EngineUpdateEachResult>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -761,6 +762,22 @@ There is no `batch` member: it was never implemented by any engine and was retir
 (ADR-0119 D3). In process, wrap the writes in `IObjectQLEngine.transaction(cb)`;
 for a batch over one object use the metadata protocol's `batchData` with
 `options.atomic: true`; over the wire, `POST {basePath}/batch`.
+
+To change many rows of one object, each to its own values, call `updateEach`:
+
+```typescript
+const { changed, unchanged } = await engine.updateEach('stock', [
+  { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+  { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+], { context });
+```
+
+Each entry runs as `update(data, { where, multi: true })` on its one row. `unchanged`
+holds the positions of the entries whose row no longer met its conditions. A
+refused entry fails the whole call. With no transaction open, the call opens one, where
+the object is on the default datasource and its driver has transactions, and undoes it on
+a refusal. In a transaction you opened, rolling back is yours.
+The member is optional: an engine that is not the platform's may not have it.
 
 ### execute (Raw Command)
 
