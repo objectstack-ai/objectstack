@@ -69,4 +69,4 @@ by hand when reporting.
 node scripts/pm/topic-board.mjs --self-test   # offline, no network, no token
 ```
 
-CI runs the same self-test through `pnpm check:pm-board-snapshot`.
+CI runs the same self-test through `pnpm check:pm-topic-board`.

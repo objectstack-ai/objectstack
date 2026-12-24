@@ -25,4 +25,5 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_connector_credential.fields.revision.label": "9736a257b7ba380b",
   "objects.sys_connector_credential.fields.status.label": "64a420165247654b",
   "objects.sys_flow_credential.fields.flow_name.label": "fb6fd8c8577665ec",
+  "objects.sys_sync_run.fields.status.label": "64a420165247654b",
 };

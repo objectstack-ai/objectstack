@@ -24,7 +24,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import type { ObjectGridSchema, DataSource, ViewData, TableSortItem, DataTableSchema, ListViewExportFormat, ListViewExportOptions, RecordNavigateAction } from '@object-ui/types';
 import { isSystemManagedField, detectStatusField } from '@object-ui/types';
-import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites } from '@object-ui/react';
+import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, useAction, useSafeFieldLabel, usePredicateScope, useCapabilityGate, useRelatedRecordActions, notifyDataChanged, useMetadata, claimAnswerWarnings, toastRecordSave, useOwnWrites, createOwnWrites, useActionTextLocalizer } from '@object-ui/react';
 // objectui#8920 — the grid reaches a cell renderer through THIS module and
 // nowhere else. `getCellRenderer` / `resolveCellRendererType` are deliberately
 // NOT imported here: six sites spelling the resolve three different ways is
@@ -75,7 +75,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnRequestFields, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -106,7 +106,7 @@ import { RowActionMenu, formatActionLabel } from './components/RowActionMenu';
 import { BulkActionBar, FloatingSelectionBarAnchor } from './components/SelectionBar';
 import { RowContextMenuItems, SelectionContextMenuItems } from './components/RowContextMenu';
 import { BulkActionDialog } from './components/BulkActionDialog';
-import type { BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
+import type { AggregateSuccessReport, BulkRecordVerdict, BulkResult } from './hooks/useBulkExecutor';
 import type { BulkActionDef } from '@object-ui/types';
 import { type ObjectGridColumnDraft, normalizeColumns } from './objectGridColumns';
 import { awaitRelatedRecords, relatedRecordRefused, useRelatedColumns } from './relatedColumns';
@@ -1096,6 +1096,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const displayLocale = useDisplayLocale();
   const { t, language: uiLanguage } = useGridTranslation();
   const { fieldLabel: resolveFieldLabel, fieldOptionLabel: resolveFieldOptionLabel, translateOptions, actionLabel: resolveActionLabel } = useSafeFieldLabel();
+  const localizeActionTexts = useActionTextLocalizer();
   // The session's object metadata (objectui#12105) — what a promoted bulk
   // action's `objectOverride` param resolves against, as on the record page.
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
@@ -2402,9 +2403,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
     if (serverEligible) {
       const cols = generateColumns().filter((c) => c.accessorKey !== '_actions');
-      // The export door serves no field of a related record, and one such
-      // name fails the whole file, so the file carries the lookup in its place.
-      const fields = columnRequestFields(cols.map((c) => c.accessorKey), objectSchema?.fields);
+      const { fields, leftOut } = columnExportFields(cols.map((c) => c.accessorKey), objectSchema?.fields, relatedColumn, perms);
+      const labelsOf = (names: readonly string[]) => names
+        .map((name) => cols.find((c) => c.accessorKey === name)?.header || name)
+        .join(t('validation.formInvalidJoiner'));
+      const nothingToExport = fields.length === 0 && columnsLeftOutText(leftOut, false, t, labelsOf);
+      if (nothingToExport) {
+        setExportError(nothingToExport);
+        return;
+      }
 
       // Same lowered value the fetch above sends, which is what keeps the
       // downloaded file agreeing with the screen: both read `schemaFilter`
@@ -2446,14 +2453,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           a.remove();
           URL.revokeObjectURL(url);
           setShowExport(false);
+          // On a toast: the menu that ran the export has closed by now.
+          const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
+          if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
           console.error('ObjectGrid export failed:', err);
-          // A refusal says the Console's sentence, never the server's text.
-          setExportError(isPermissionError(err)
-            ? t('view.exportNotPermitted')
-            : err instanceof Error ? err.message : String(err));
+          // A refusal says the Console's sentence, never the server's text, and
+          // names the related column it is about when there is one.
+          const refused = relatedColumnRefused(err);
+          setExportError(refused ? columnsLeftOutText(refused, false, t, labelsOf)
+            : isPermissionError(err) ? t('view.exportNotPermitted')
+              : err instanceof Error ? err.message : String(err));
         } finally {
           setExportBusy(false);
         }
@@ -2511,7 +2523,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t]);
+  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, perms, relatedColumn]);
 
   // objectstack#40303 — the selection holds only rows the grid holds
   // (`./objectGridSelection`): a selected record deleted through the row
@@ -3236,14 +3248,19 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // per-record rationale (one modal per record stalls the run) does not
   // apply to a single call, and a one-shot reveal of the aggregate result
   // (download URL, generated codes) is exactly this mode's use case.
+  // Nor is the action's success copy: the call ran once, so there is one
+  // message, and `reportsSuccess` has the runner hand it over as it would
+  // toast it on one record (objectstack#44799). Its texts are localized first,
+  // as every surface that dispatches an action does.
   const runBulkActionAggregate = async (
     def: BulkActionDef,
     rows: Array<Record<string, unknown>>,
     params: Record<string, unknown>,
+    reportSuccess: (report: AggregateSuccessReport) => void,
   ): Promise<unknown> => {
     const source = def.actionDef as Record<string, any> | undefined;
     if (!source) return undefined;
-    const rest = stripCollectedActionKeys(source);
+    const rest = stripCollectedActionKeys(localizeActionTexts(schema.objectName, source));
     const ids = rows.map((r) => (r.id != null ? String(r.id) : '')).filter(Boolean);
     // Publish the EXPANDED, eligibility-filtered rows the run actually covers
     // — the standing selection effect only carries the current page's ticks,
@@ -3251,11 +3268,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // change the real set. Handlers and `${ctx.selection.*}` interpolation
     // read this. The next selection change re-publishes, so no cleanup here.
     updateActionContext({ selectedRecords: rows });
-    const res = await executeAction({
+    const res = await actionRunner.execute({
       ...rest,
       params: { ...params, _selectedIds: ids },
-      toast: { showOnSuccess: false, showOnError: false },
-    } as any);
+      toast: { ...source.toast, showOnError: false },
+    } as any, { reportsSuccess: true });
     if (!res?.success) {
       // The refusal's producer-marked `userMessage` rides on the rejection,
       // so the result reports the ONE outcome for the selection in the words
@@ -3264,6 +3281,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       const error = new Error(res?.error || `Action ${def.name} failed`);
       throw res?.userMessage ? Object.assign(error, { userMessage: res.userMessage }) : error;
     }
+    if (res.successReport) reportSuccess(res.successReport);
     // The handler's own return value, one level below the action envelope:
     // the executor reads a `BulkActionResult` (`{ succeeded, failed }`) in it
     // per row.
