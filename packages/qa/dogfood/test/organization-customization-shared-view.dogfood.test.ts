@@ -62,9 +62,9 @@ const codeOf = (answer: Answer): unknown => answer.body?.code ?? answer.body?.er
 /** `[name, package]` of each view the list read answers for the object. */
 async function servedViews(stack: VerifyStack, token: string, object: string): Promise<Array<[string, unknown]>> {
   const { body } = await call(stack, token, 'GET', `/meta/view?object=${object}`);
-  const rows = body?.data?.items ?? body?.data ?? body?.items ?? body;
+  const rows: any[] = body?.data?.items ?? body?.data ?? body?.items ?? body;
   expect(Array.isArray(rows), JSON.stringify(body)).toBe(true);
-  return rows.map((row: any): [string, unknown] => [row.name, row._packageId]).sort(([a], [b]) => a.localeCompare(b));
+  return rows.map((row): [string, unknown] => [row.name, row._packageId]).sort(([a], [b]) => a.localeCompare(b));
 }
 
 async function objectListViewKeys(stack: VerifyStack, token: string, object: string): Promise<string[]> {
