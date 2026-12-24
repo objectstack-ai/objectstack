@@ -7,7 +7,7 @@ import net from 'net';
 import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
-import { bundleHandlers } from '../utils/bundle-handlers.js';
+import { bundleHandlers, unbundledHandlers } from '../utils/bundle-handlers.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
 import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
 import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
@@ -2920,6 +2920,15 @@ export default class Serve extends Command {
         }
         for (const warning of bundling.warnings) printWarning(warning.message);
         config = withBodies;
+      } else {
+        // A `--prebuilt` config has no `logic/` files left to bundle from. A
+        // hook of this form would run in this process, outside the sandbox and
+        // without its list, and an action or a job would do nothing.
+        const unbundled = unbundledHandlers(config);
+        if (unbundled.length > 0) {
+          throw new Error('`--prebuilt` cannot run `handler` functions that only a build turns into scripts: '
+            + `${unbundled.join(', ')}. Run \`os build\` and start what it wrote with \`os start\`.`);
+        }
       }
 
       // Package docs (ADR-0046): flat `src/docs/*.md` are collected into the

@@ -482,7 +482,7 @@ Write `handler` without `body` or `target`: the build writes the `body`. There i
 - a file anywhere in `src/` that holds nothing but types and `export const` literals;
 - any type, as `import type`.
 
-**What the build refuses.** Each refusal names the definition, the file with its line, and the reason, and `objectstack validate`, `lint`, `dev` and `serve` say the same. Unlike an [inline handler](#build-pipeline), this form is never left to run outside the sandbox: a function that cannot be bundled stops the build.
+**What the build refuses.** Each refusal names the definition, the file with its line, and the reason, and `objectstack validate`, `lint`, `dev` and `serve` say the same. `serve --prebuilt` has no sources to bundle from and refuses the boot: build, then start the artifact. Unlike an [inline handler](#build-pipeline), this form is never left to run outside the sandbox: a function that cannot be bundled stops the build.
 
 - An npm package, a Node module, a path alias, a file outside `src/`, a definition file (`*.object.ts` and the like), the `logic/` of another package, or an import cycle.
 - A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.

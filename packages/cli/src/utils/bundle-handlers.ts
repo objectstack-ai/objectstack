@@ -623,6 +623,31 @@ function goesBy(entry: unknown, folder: string): boolean {
 }
 
 /**
+ * Is this definition's code a function to bundle? A hook function says so with
+ * `capabilities` beside it, and `body` has always won over a hook function.
+ */
+function namesHandlerFunction(slot: HandlerSlot, item: Definition, logicExports?: LogicExports): boolean {
+  if (typeof item.handler !== 'function') return false;
+  return slot !== 'hook' || item.capabilities !== undefined
+    || (item.body === undefined && logicExports?.has(item.handler) === true);
+}
+
+/**
+ * The definitions of `config` that still wait for a build to write their
+ * `body`, for a load that has no sources to bundle from.
+ */
+export function unbundledHandlers(config: unknown): string[] {
+  const found = new Set<string>();
+  if (isRecord(config)) {
+    mapDefinitions(config, (slot, item, name) => {
+      if (item.body === undefined && namesHandlerFunction(slot, item)) found.add(`${slot} ${name}`);
+      return item;
+    });
+  }
+  return [...found];
+}
+
+/**
  * Bundle every `handler` function of the new form in `config`. Answers the
  * config itself, the same object, when it has none.
  */
@@ -637,11 +662,7 @@ export async function bundleHandlers(
   interface Found { slot: HandlerSlot; item: Definition; name: string; packages: Set<number> }
   const found = new Map<Definition, Found>();
   mapDefinitions(config, (slot, item, name, packageIndex) => {
-    if (typeof item.handler !== 'function') return item;
-    const isNewForm = slot !== 'hook' || item.capabilities !== undefined
-      // A `body` beside a hook function has always won over it.
-      || (logicExports.has(item.handler) && item.body === undefined);
-    if (!isNewForm) return item;
+    if (!namesHandlerFunction(slot, item, logicExports)) return item;
     const entry = found.get(item) ?? { slot, item, name, packages: new Set<number>() };
     if (packageIndex >= 0) entry.packages.add(packageIndex);
     found.set(item, entry);
