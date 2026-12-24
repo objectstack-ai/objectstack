@@ -696,13 +696,13 @@ export function AppManagementPage() {
           <label htmlFor="app-search" className="sr-only">
             {t('appManagement.searchLabel', { defaultValue: 'Search apps' })}
           </label>
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Search className="pointer-events-none absolute start-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input
             id="app-search"
             placeholder={t('appManagement.searchPlaceholder', { defaultValue: 'Search apps…' })}
             value={searchQuery}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-            className="pl-8"
+            className="ps-8"
             data-testid="app-search-input"
           />
         </div>
