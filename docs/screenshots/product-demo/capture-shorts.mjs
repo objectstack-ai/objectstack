@@ -182,7 +182,11 @@ export async function captureShorts({ browser, base, storyboard, text, dir, log,
       const list = await as('admin');
       list.at('leadBack');
       await list.open('/crm_lead');
-      await list.shoot([], { row: await list.box(row(list.page, lost.company), `${title} back in the list`) });
+      await list.exact(lost.name).first().click();
+      await list.settle();
+      await (await list.must(list.tab('营销活动成员'), 'the tab "营销活动成员"')).click();
+      await list.settle();
+      await list.shoot([title], { related: await list.box(row(list.page, /CM-/), 'the campaign member back on the lead') });
       await list.context.close();
       a.at('audit');
       await a.open('/component/audit/log');
