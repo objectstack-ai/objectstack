@@ -108,6 +108,8 @@ function mountPanel(columns: unknown[], index: number) {
           setDraft((d) => ({ ...d, ...patch }));
         }}
         onClearSelection={closed}
+        readOnly={false}
+        locale="en-US"
       />
     );
   }
@@ -138,7 +140,8 @@ describe('the field picker of a list view offers the fields of related records',
     // The text the list's own "Add column" saves.
     expect(saved).toHaveBeenLastCalledWith([{ field: 'name' }, { field: 'account.industry' }]);
     // The row names it as the list heads it, and the picker marks it added.
-    expect(await screen.findByText('Account › Industry')).toHaveAttribute('title', 'account.industry');
+    await waitFor(() =>
+      expect(screen.getByText('Account › Industry')).toHaveAttribute('title', 'account.industry'));
     expect(within(under).getByRole('button', { name: /Industry/ })).toHaveTextContent('Added');
   });
 
