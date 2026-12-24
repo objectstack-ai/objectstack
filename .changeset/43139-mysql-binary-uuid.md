@@ -21,5 +21,5 @@ MySQL has no uuid type, so many tables keep one as its 16 bytes. The driver answ
 
 On an external table of any SQL database:
 
-- FROM a create that sends `id: null` being stored without a key where the column allows it, or failing with a 500, TO the same create without an `id`: the row gets a key, or a `400` where nothing can make one. On Oracle an empty text counts as `null` too.
+- FROM a create that sends `id: null` or `id: ''` being stored without a key, under an empty text or as row 0, or failing with a 500, TO the same create without an `id`: the row gets a key, or a `400` where nothing can make one.
 - FROM a create that sends a number as the id being refused with "id is required" on SQL Server and Oracle, where the key is a number column that may be empty, TO the row stored under that id.

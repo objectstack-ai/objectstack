@@ -530,7 +530,7 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
 `AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
-An `id` sent as `null` counts as none.
+An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**

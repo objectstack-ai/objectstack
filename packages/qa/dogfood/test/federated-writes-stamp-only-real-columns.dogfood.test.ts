@@ -279,6 +279,9 @@ for (const dialect of DIALECTS) {
         // An empty id is no id, so the row is not stored without a key.
         const created = await call('POST', `/data/${f.object}`, { id: null, title: 'listed' });
         expect(created.status, JSON.stringify(created.body)).toBe(201);
+        const blank = await call('POST', `/data/${f.object}`, { id: '', title: 'blank' });
+        expect(blank.status, JSON.stringify(blank.body)).toBe(201);
+        expect(String(recordOf(blank.body).id)).not.toMatch(/^0?$/);
         const get = async (path: string): Promise<{ status: number; body: any }> => {
           const res = await stack.apiAs(token, 'GET', path);
           return { status: res.status, body: await res.json() };

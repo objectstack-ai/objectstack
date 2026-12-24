@@ -37,8 +37,8 @@
  * because the catalog does not say what the row gets: a view, and a table with
  * a trigger that may set the key.
  *
- * An id sent as `null` is no key either, so a row of an external table carrying
- * one is a row without a key ({@link dropEmptyKey}).
+ * An id sent as `null` or as an empty text is no key either, so a row of an
+ * external table carrying one is a row without a key ({@link dropEmptyKey}).
  *
  * The module imports `sql-driver.ts` for types only, so the two modules form no
  * evaluation cycle. `index.ts` re-exports nothing from this module.
@@ -273,15 +273,13 @@ async function oracleKeySource(runner: Pick<Knex, 'raw'>, path: string[], column
 
 /**
  * Take an empty `id` off a row of an external table, so the row counts as one
- * without a key: `null` on every dialect, and on Oracle an empty text too, which
- * it stores as NULL. The database would store the row with no key where the
- * column allows it. On another dialect an empty text is a value of its own.
+ * without a key: `null`, or an empty text. The database would store the row
+ * with no key where the column allows it, under an empty text, or as row 0 on a
+ * number key.
  */
 export function dropEmptyKey(host: InsertKeyHost, object: string, row: Record<string, any>): void {
   if (row.id !== null && row.id !== '') return;
-  if (host.physicalTableByObject[object] === undefined) return;
-  const client = (host.getBuilder(object) as unknown as { client: { dialect?: unknown } }).client;
-  if (row.id === null || client.dialect === 'oracle') delete row.id;
+  if (host.physicalTableByObject[object] !== undefined) delete row.id;
 }
 
 /** Give `row` the key `source` makes, or none at all where the database makes it. */

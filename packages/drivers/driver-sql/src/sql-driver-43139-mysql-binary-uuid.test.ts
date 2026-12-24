@@ -60,7 +60,7 @@ describe('[#43139] decided without a server', () => {
     expect(await insertKeySource(host('mysql', [[{ type, length, extra: '' }]]), 'ext')).toBe(source);
   });
 
-  it('a null id is no key on an external table, and an empty text only where the database stores it as NULL', () => {
+  it('a null id and an empty text are no key on an external table', () => {
     const kept = (dialect: string, object: string, id: unknown) => {
       const row: Record<string, unknown> = { id };
       dropEmptyKey(host(dialect), object, row);
@@ -68,9 +68,10 @@ describe('[#43139] decided without a server', () => {
     };
     for (const dialect of ['sqlite3', 'postgresql', 'mysql', 'mssql', 'oracle']) {
       expect(kept(dialect, 'ext', null), dialect).toBe(false);
-      expect(kept(dialect, 'ext', ''), dialect).toBe(dialect !== 'oracle');
+      expect(kept(dialect, 'ext', ''), dialect).toBe(false);
       expect(kept(dialect, 'ext', 0), dialect).toBe(true);
       expect(kept(dialect, 'managed', null), dialect).toBe(true);
+      expect(kept(dialect, 'managed', ''), dialect).toBe(true);
     }
   });
 
@@ -85,11 +86,11 @@ describe('[#43139] decided without a server', () => {
     await expect(insertKeySource(host(dialect, answer), 'ext')).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
   });
 
-  it('a batch gives a key to the row that sent an empty one, and leaves its other rows', async () => {
+  it('a batch gives a key to each row that sent an empty one, and leaves its other rows', async () => {
     const rows = [{ id: null }, { id: 'mine' }, { title: 'no id' }, null, { id: '' }] as Array<Record<string, unknown> | null>;
     await textKeyFromNumber(host('mssql', [{ type: 'uniqueidentifier' }]), 'ext', rows);
-    expect(rows[0]!.id).toMatch(UUID);
-    expect(rows.slice(1)).toEqual([{ id: 'mine' }, { title: 'no id' }, null, { id: '' }]);
+    expect([rows[0]!.id, rows[4]!.id]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)]);
+    expect(rows.slice(1, 4)).toEqual([{ id: 'mine' }, { title: 'no id' }, null]);
   });
 
   it('reads uuid text and 16 bytes, and nothing else', () => {
@@ -185,11 +186,14 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
       const made = [
         await driver.create(ROWS, { title: 'made' }, BYPASS),
         await driver.create(ROWS, { id: null, title: 'made' }, BYPASS),
+        await driver.create(ROWS, { id: '', title: 'made' }, BYPASS),
+        await driver.upsert(ROWS, { id: null, title: 'made' }, undefined, BYPASS),
+        await driver.upsert(ROWS, { id: '', title: 'made' }, undefined, BYPASS),
         ...(await driver.bulkCreate(ROWS, [{ title: 'made' }, { id: undashed(NEW).replace(/d$/, 'e'), title: 'made' }], BYPASS)),
         await driver.upsert(ROWS, { sku: 'new', title: 'made' }, ['sku'], BYPASS),
         await driver.upsert(ROWS, { title: 'made' }, ['sku'], BYPASS),
       ];
-      expect(new Set(made.map((row) => row.id)).size).toBe(6);
+      expect(new Set(made.map((row) => row.id)).size).toBe(9);
       const table = await stored();
       for (const row of made) {
         expect(String(row.id)).toMatch(UUID);
@@ -301,9 +305,12 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
         await expect(driver.updateMany(ROWS, { where: { id } } as never, { title: 'x' }, BYPASS), label).rejects.toMatchObject(refusedFilter);
         await expect(driver.deleteMany(ROWS, { where: { id } } as never, BYPASS), label).rejects.toMatchObject(refusedFilter);
         for (const call of [
-          () => driver.create(ROWS, { id, title: 'x' }, BYPASS),
-          () => driver.bulkCreate(ROWS, [{ id: NEW, title: 'x' }, { id, title: 'x' }], BYPASS),
-          () => driver.upsert(ROWS, { id, title: 'x' }, undefined, BYPASS),
+          // To a create an empty text is no id: the row is given one instead.
+          ...(id === '' ? [] : [
+            () => driver.create(ROWS, { id, title: 'x' }, BYPASS),
+            () => driver.bulkCreate(ROWS, [{ id: NEW, title: 'x' }, { id, title: 'x' }], BYPASS),
+            () => driver.upsert(ROWS, { id, title: 'x' }, undefined, BYPASS),
+          ]),
           () => driver.update(ROWS, id, { title: 'x' }, BYPASS),
           () => driver.delete(ROWS, id, BYPASS),
           () => driver.bulkDelete(ROWS, [A, id], BYPASS),
@@ -349,9 +356,9 @@ declareDialectCell(MYSQL_CELL, 'a uuid key kept as bytes', (cell) => {
   });
 });
 
-/** A nullable key of each kind a dialect may hold. A null id must end as a key, or be refused, never be stored. */
+/** A nullable key of each kind a dialect may hold. An empty id must end as a key, or be refused, never be stored. */
 interface EmptyKeyCell { config(): ConstructorParameters<typeof SqlDriver>[0]; keys: Record<string, string>; text: string }
-function declareEmptyKeys(label: string, cell: EmptyKeyCell, empties: unknown[]): void {
+function declareEmptyKeys(label: string, cell: EmptyKeyCell): void {
   describe(`[#43139] no create stores an empty key (${label})`, { timeout: LIVE_CELL_TIMEOUT_MS }, () => {
     let driver: SqlDriver;
     let knex: Knex;
@@ -380,7 +387,7 @@ function declareEmptyKeys(label: string, cell: EmptyKeyCell, empties: unknown[])
       ['bulkCreate', async (shape, row) => (await driver.bulkCreate(shape, [row], BYPASS))[0]!],
     ];
     it.each(doors.flatMap(([door, write]) => shapes.map((shape) => [door, shape, write] as const)))('%s, %s', async (_door, shape, write) => {
-      for (const empty of empties) {
+      for (const empty of [null, '']) {
         for (const row of [{ id: empty, title: 'one' }, { _id: empty, title: 'one' }]) {
           const outcome = await write(shape, row).then((stored) => ({ stored }), (error) => ({ error }));
           // Only a number nothing fills in has no key to give (part A's refusal).
@@ -389,7 +396,8 @@ function declareEmptyKeys(label: string, cell: EmptyKeyCell, empties: unknown[])
           else expect(await driver.findOne(shape, { where: { id: outcome.stored.id } } as never, BYPASS)).toEqual(outcome.stored);
         }
       }
-      expect(await knex(table(shape)).whereNull('KEY_COL')).toEqual([]);
+      const keys = (await knex(table(shape)).select('KEY_COL')).map((row) => row.KEY_COL);
+      expect(keys.filter((key) => key === null || key === '' || key === 0)).toEqual([]);
     });
   });
 }
@@ -400,12 +408,12 @@ const EMPTY_KEYS: Record<string, Record<string, string>> = {
   mysql: { auto_key: 'bigint AUTO_INCREMENT PRIMARY KEY', text_key: 'varchar(100)', uuid_key: 'binary(16)' },
 };
 for (const dialect of DIALECT_CELLS) {
-  declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)' }, [null]));
+  declareDialectCell(dialect, 'an empty key at create', (c) => declareEmptyKeys(c.label, { config: () => c.config(), keys: EMPTY_KEYS[c.id]!, text: 'varchar(50)' }));
 }
 
 const mssqlKeys = { identity: 'int IDENTITY(1,1)', number_key: 'int NULL', text_key: 'nvarchar(100) NULL', uuid_key: 'uniqueidentifier NULL' };
 if (MSSQL_FEDERATION_CELL.available) {
-  declareEmptyKeys(MSSQL_FEDERATION_CELL.label, { config: () => MSSQL_FEDERATION_CELL.config() as never, keys: mssqlKeys, text: 'nvarchar(50)' }, [null]);
+  declareEmptyKeys(MSSQL_FEDERATION_CELL.label, { config: () => MSSQL_FEDERATION_CELL.config() as never, keys: mssqlKeys, text: 'nvarchar(50)' });
 } else {
   (EXPECT_MSSQL_FEDERATION ? it : it.skip)('[#43139] SQL Server: OS_TEST_MSSQL_URL names no server, the cell did not run', () => {
     expect.fail('OS_EXPECT_MSSQL_FEDERATION=1 but OS_TEST_MSSQL_URL is unset');
@@ -414,4 +422,4 @@ if (MSSQL_FEDERATION_CELL.available) {
 
 const oracleKeys = { identity: 'NUMBER GENERATED ALWAYS AS IDENTITY', number_key: 'NUMBER', text_key: 'VARCHAR2(100)', uuid_key: 'RAW(16)' };
 declareDialectCell(ORACLE_CELL, 'an empty key at create', (c) =>
-  declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)' }, [null, '']));
+  declareEmptyKeys(c.label, { config: () => c.config(), keys: oracleKeys, text: 'VARCHAR2(50)' }));
