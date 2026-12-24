@@ -292,10 +292,37 @@ describe('a wait that runs out', () => {
         expect(errors).toHaveLength(1);
         expect(errors[0]).toContain(`run '${ended}' failed`);
         expect(errors[0]).toContain(`cancelRun('${waits!.runId}')`);
+        expect(errors[0]).toContain('Do not resume the parent');
 
         // What the line says holds: it is still parked, is not taken past the failed run, and cancelling ends it.
         expect((await engine.resume(waits!.runId)).success).toBe(false);
         expect(await engine.cancelRun(waits!.runId)).toBe(true);
+        expect(await store.list()).toEqual([]);
+        expect(afterRuns).toBe(0);
+    });
+
+    it('names the run one level up when that one does not park in time: the flow that called the batch', async () => {
+        const late = store.hold('round');
+        const started = engine.execute('round', {} as never);
+        await late.reached;
+
+        const item = await waiting();
+        const [batch] = await parked('batch');
+        vi.useFakeTimers();
+        const answered = answer(item, 'bad');
+        await vi.advanceTimersByTimeAsync(11_000);
+        expect((await answered).error).toContain('boom');
+        vi.useRealTimers();
+        late.release();
+        await started;
+
+        // The batch had parked, so it failed with its item; only its caller is left.
+        expect(await failed('batch')).toEqual([expect.stringContaining('boom')]);
+        const [round] = await parked('round');
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toContain(`run '${batch!.runId}' failed`);
+        expect(errors[0]).toContain(`cancelRun('${round!.runId}')`);
+        expect(await engine.cancelRun(round!.runId)).toBe(true);
         expect(await store.list()).toEqual([]);
         expect(afterRuns).toBe(0);
     });

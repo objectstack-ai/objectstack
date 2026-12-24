@@ -139,11 +139,15 @@ export class SubflowBubbleModule {
     /**
      * The parked run `parentRunId`, which waits for the failed run
      * `childRunId`, read once it is not under way here. `null` when it is not
-     * parked, or did not store its pause by `deadline` (epoch ms): it then goes
-     * on waiting, and is not taken past the failed run. Never throws.
+     * parked, or did not store its pause by `deadline` (epoch ms). Never throws.
      *
-     * No other resume takes the parent meanwhile: one of a run that waits for
-     * a failed `map` item, or for a called run still marked here, is refused.
+     * A parent that did not park in time goes on waiting. A resume of it is
+     * refused when it waits for a failed `map` item, or for a called run that is
+     * still marked here: the run whose own resume failed. A called run further
+     * up was failed by this walk and has no mark, so a resume can take its
+     * caller past it, after a wait that ran out and during one. The log line
+     * says to cancel, not to resume.
+     *
      * A run resumed through its parent never asks: that parent's own frame
      * fails it, under the gate this would wait for.
      */
@@ -153,8 +157,8 @@ export class SubflowBubbleModule {
         this.logger.error(
             `[automation] ${childRunId === undefined ? 'a nested run' : `run '${childRunId}'`} failed, but its parent run '${parentRunId}' did ` +
                 `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the failure was not handed to it and the parent stays ` +
-                `parked, waiting for a run that has ended; nothing hands it over later. End the parent with ` +
-                `cancelRun('${parentRunId}') and start it again.`,
+                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which can take it ` +
+                `past the failed run: end it with cancelRun('${parentRunId}') and start it again.`,
         );
         return null;
     }
