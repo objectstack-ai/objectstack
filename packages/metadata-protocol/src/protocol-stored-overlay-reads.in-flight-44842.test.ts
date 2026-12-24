@@ -9,6 +9,8 @@
 // while an older read is still under way.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// The protocol loads this package inside its bodies; loading it here keeps that out of a case's clock.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { META_OVERLAY_CACHE_TTL_ENV } from './meta-overlay-cache.js';
 
