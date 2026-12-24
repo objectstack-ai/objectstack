@@ -350,7 +350,7 @@ function automationDoor(holders: Record<string, string[]>, namespaces: Record<st
     const holderTable = new Map(Object.entries(holders));
     const holdersOf = (type: string, name: string) => holderTable.get(`${type}:${name}`) ?? [];
     const registry = {
-        getNamespaceOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
+        getNamespaceAddressOwners: (ns: string) => Object.keys(namespaces).filter((id) => namespaces[id] === ns),
         packageScopedHoldersOf: holdersOf,
         getPackageScopedItem: (type: string, name: string, packageId: string) =>
             (holdersOf(type, name).includes(packageId) ? { name, _packageId: packageId } : undefined),
