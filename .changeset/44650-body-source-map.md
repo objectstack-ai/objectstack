@@ -1,5 +1,5 @@
 ---
-'@objectstack/cli': minor
+'@objectstack/cli': patch
 '@objectstack/runtime': patch
 '@objectstack/verify': patch
 ---
