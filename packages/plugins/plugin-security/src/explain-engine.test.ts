@@ -483,7 +483,11 @@ describe('explainAccess — fls reports partial masking (#9127)', () => {
 });
 
 describe('explainAccess — record-grained (C2 / ADR-0095)', () => {
-  const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+  // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
 
   function recDeps(opts: {
     layered?: { layer0: any; layer1: any };
@@ -1211,7 +1215,7 @@ describe('buildContextForUser', () => {
     const ctx = await buildContextForUser(ql, 'u2', NOW, ORG);
     expect(ctx).toEqual({
       // [ADR-0150 D3] The address of the set the grant conferred; the catalog here serves it from no package.
-      permissionSetAddresses: [{ packageId: null, name: 'payroll_reader' }],
+      permissionSetAddresses: [{ packageId: null, name: 'payroll_reader', posts: [{ position: null, unit: null }] }],
       userId: 'u2',
       positions: ['hr_specialist', 'everyone'],
       permissions: ['payroll_reader'],
@@ -1966,7 +1970,11 @@ describe('explainAccess — fail-closed RLS denial (#13639)', () => {
   // (green with and without the repair), the `detail` assertions are the ones
   // the repair moves.
   describe('record-grained attribution (the isDenyAll call sites)', () => {
-    const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+    // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
     const recOf = async (layered: { layer0: any; layer1: any }) =>
       explainAccess(
         {
@@ -2223,7 +2231,11 @@ describe('explainAccess — a transfer is reported only where the record could b
     },
     'read and the transfer grant': { sets: [grantSet('read_transfer', { allowRead: true, allowTransfer: true })], transfers: false },
   } as const;
-  const REC_CTX = { userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [] };
+  // The address states where its set is held, as the request prelude's do.
+  const REC_CTX = {
+    userId: 'u1', tenantId: 'org1', positions: ['sales_rep', 'everyone'], permissions: [],
+    permissionSetAddresses: [{ packageId: null, name: 'member_default', posts: [{ position: null, unit: null }] }],
+  };
   /** The record write gate admits the row: the record verdict is the object grant's to decide. */
   const recordDeps = (sets: any[]): ExplainEngineDeps => ({
     ...makeDeps({ sets }),
