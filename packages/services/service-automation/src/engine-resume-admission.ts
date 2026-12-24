@@ -458,9 +458,15 @@ export class ResumeAdmissionModule {
      * treated as hidden: the client decides what the user saw, and a broken
      * predicate is not evidence a field was shown.
      *
-     * For the same reason its `today()` is the UTC day, not the run's: the
-     * console judges the predicate with no zone, and a day read here on
-     * another calendar would demand a field the user was not shown.
+     * For the same reason its `today()` is the day in the zone the screen was
+     * served with (`ScreenSpec.timezone`), which the console judges the
+     * predicate in, and not in the run's or in the setting as it stands now: a
+     * day read here on another calendar would demand a field the user was not
+     * shown. A screen that carries no zone (one served before the member
+     * existed, or by a run with none) is judged on the UTC day, as the console
+     * judges it. Each side reads its own clock, so the zone's midnight can
+     * still fall between the render and the submit; the refusal then leaves
+     * the run parked.
      */
     refuseInvalidScreenInput(
         run: SuspendedRun,
@@ -478,7 +484,7 @@ export class ResumeAdmissionModule {
         const scope = new Map<string, unknown>(Object.entries(run.variables));
         for (const [k, v] of Object.entries(bag)) scope.set(k, v);
 
-        const asRendered = { ...run.context, timezone: undefined };
+        const asRendered = { ...run.context, timezone: run.screen!.timezone };
         const visibility = (field: ScreenFieldSpec): ScreenFieldVisibility => {
             try {
                 return this.evaluateCondition(String(field.visibleWhen), scope, asRendered);

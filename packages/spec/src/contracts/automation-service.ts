@@ -515,6 +515,9 @@ export interface ScreenFieldSpec {
      * either — a client that renders this predicate but validates over the full
      * field list dead-ends the run: Submit blocks on a field the user was never
      * shown, and no resume is ever issued (#3528).
+     *
+     * `today()`, `daysFromNow()` and `daysAgo()` in it name the day in
+     * {@link ScreenSpec.timezone}, for the client and for the submit check.
      */
     visibleWhen?: string;
 }
@@ -583,6 +586,19 @@ export interface ScreenSpec {
      * it drew before this member existed.
      */
     progress?: ScreenProgressSpec;
+    /**
+     * The IANA time zone whose calendar day `today()`, `daysFromNow()` and
+     * `daysAgo()` name in this screen's {@link ScreenFieldSpec.visibleWhen}
+     * predicates: the run's {@link AutomationContext.timezone} at the pause
+     * (ADR-0053 D-D1 item 16). Absent is UTC.
+     *
+     * The submit is judged in the zone served here, not in the setting as it
+     * stands by then, so a client that evaluates the predicates in it and the
+     * server read one calendar. A client that ignores it shows the fields of
+     * the UTC day, and in the hours where the two days differ its submit can be
+     * refused for a field it did not show.
+     */
+    timezone?: string;
 }
 
 /**

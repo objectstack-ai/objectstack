@@ -246,6 +246,11 @@ export function screenFields(screen: ScreenSpec): ScreenFieldSpec[] {
  * spelling resolves. A broken predicate **fails open** (field stays visible),
  * matching `resolveFieldRuleState`: hiding an input on a typo would silently
  * drop data the flow is waiting for.
+ *
+ * `today()`, `daysFromNow()` and `daysAgo()` name the day in the zone the
+ * screen was served with (`ScreenSpec.timezone`, objectstack#44540), never the
+ * browser's: the server judges the submit in that same zone. A screen that
+ * carries none names the UTC day.
  */
 export function visibleScreenFields(
   screen: ScreenSpec,
@@ -256,7 +261,7 @@ export function visibleScreenFields(
     f.visibleWhen
       ? evalFieldPredicate(f.visibleWhen, scope, true, undefined, scope, {
           context: `visibleWhen of screen field '${f.name}'`,
-        })
+        }, screen.timezone)
       : true,
   );
 }

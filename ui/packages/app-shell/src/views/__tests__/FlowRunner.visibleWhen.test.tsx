@@ -14,7 +14,7 @@
  * The server half now forwards the predicate (objectstack#3771). This is the
  * client half: honour it in both places, from one helper, so they cannot drift.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FlowRunner, type ScreenFlowState } from '../FlowRunner';
@@ -162,5 +162,49 @@ describe('screen field visibleWhen (#3528)', () => {
     expect(JSON.parse(String(authFetch.mock.calls[0][1]?.body))).toMatchObject({
       inputs: { new_assignee: 'ada@example.com' },
     });
+  });
+});
+
+/**
+ * objectstack#44540 — a day in `visibleWhen` is the day in the zone the screen
+ * was served with, the one the engine judges the submit in. The clock stands at
+ * 2026-10-01T17:00Z: 10-02 01:00 in Shanghai.
+ */
+describe('screen field visibleWhen names the day in the served zone (objectstack#44540)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-01T17:00:00.000Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const DAY = (timezone?: string): ScreenFlowState => ({
+    flowName: 'day_flow',
+    runId: 'run-1',
+    screen: {
+      nodeId: 'ask',
+      title: 'Ask',
+      fields: [
+        { name: 'local', label: 'On 2 October', type: 'text', required: true, visibleWhen: 'today() == date("2026-10-02")' },
+        { name: 'utc', label: 'On 1 October', type: 'text', required: true, visibleWhen: 'today() == date("2026-10-01")' },
+      ],
+      ...(timezone ? { timezone } : {}),
+    },
+  });
+
+  it.each([
+    ['Asia/Shanghai', 'Asia/Shanghai', 'local', 'On 2 October', 'On 1 October'],
+    ['no zone, as an older server serves it', undefined, 'utc', 'On 1 October', 'On 2 October'],
+  ])('%s: draws, requires and posts only the field of that day', async (_case, timezone, name, shown, hidden) => {
+    const user = userEvent.setup();
+    const authFetch = okResume();
+    setup(DAY(timezone), authFetch);
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText(`${shown} is required`)).toBeInTheDocument();
+    expect(authFetch).not.toHaveBeenCalled();
+
+    await user.type(screen.getByRole('textbox'), 'x');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(authFetch.mock.calls[0][1]?.body))).toEqual({ inputs: { [name]: 'x' } });
   });
 });
