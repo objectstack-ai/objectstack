@@ -23,7 +23,7 @@ export function VectorField({ value, field, ...props }: FieldWidgetComponentProp
   return (
     <div className={`text-sm ${props.className || ''}`}>
       <span className="font-mono text-gray-700">[{preview}...]</span>
-      <span className="text-gray-500 ml-2">({dimensions}D)</span>
+      <span className="text-gray-500 ms-2 [unicode-bidi:isolate]">({dimensions}D)</span>
     </div>
   );
 }

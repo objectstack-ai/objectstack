@@ -397,7 +397,7 @@ export function ForgotPasswordForm({
         {loginUrl && (
           <p className="text-center text-sm text-muted-foreground">
             <LinkComp href={loginUrl} className={`${AUTH_LINK_CLASS} inline-flex items-center ${AUTH_TOUCH_TARGET_CLASS}`}>
-              ← {l.backToSignInText}
+              <span><span className="rtl:inline-block rtl:-scale-x-100">←</span> {l.backToSignInText}</span>
             </LinkComp>
           </p>
         )}
@@ -443,7 +443,7 @@ export function ForgotPasswordForm({
         {loginUrl && (
           <p className="text-center text-sm text-muted-foreground">
             <LinkComp href={loginUrl} className={`${AUTH_LINK_CLASS} inline-flex items-center ${AUTH_TOUCH_TARGET_CLASS}`}>
-              ← {l.backToSignInText}
+              <span><span className="rtl:inline-block rtl:-scale-x-100">←</span> {l.backToSignInText}</span>
             </LinkComp>
           </p>
         )}

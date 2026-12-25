@@ -65,9 +65,29 @@ export interface DrillDefaults {
   columnField?: string;
   /** Chart group-by field (xAxisKey / aggregate.groupBy). */
   groupByField?: string;
+  /**
+   * The list condition the clicked `category` stands for, when its value alone
+   * is none: a month bucket's key (`2026-11`) equals no stored date, so the
+   * chart hands the bucket's span here, and it says the empty text a record
+   * stores (`{ $eq: '' }`), which would read as "no value" here. It takes the category's place wherever
+   * the filter compares a field with it for equality. The event keeps the key,
+   * which is what a title reads.
+   */
+  categoryCondition?: Record<string, unknown>;
 }
 
 const TEMPLATE = /\$\{event\.([a-zA-Z0-9_]+)\}/g;
+const WHOLE_TEMPLATE = /^\$\{event\.([a-zA-Z0-9_]+)\}$/;
+
+/**
+ * "The field has no value". A bare `null` under a field is a cleared filter to
+ * the converter every list request goes through (`convertFiltersToAST`), which
+ * drops it, and the list would show every record.
+ */
+const NO_VALUE = { $null: true } as const;
+
+/** Whether an event value is the empty group's. A pivot spells it `''`. */
+const isEmptyGroup = (raw: unknown): boolean => raw === null || raw === '';
 
 /**
  * Substitute `${event.x}` placeholders in a string with values from the
@@ -88,15 +108,37 @@ export function interpolate(template: string, event: DrillEvent): string {
 }
 
 /**
+ * What a whole-string template (`"${event.rowKey}"`) means where a field is
+ * compared with it for equality, when its bare value is no such condition: a
+ * category with a `categoryCondition` is that condition, and the empty group is
+ * "has no value". `undefined` for anything else. A key the event does not name
+ * states no group, so it is not the empty one.
+ */
+function equalityCondition(
+  value: unknown,
+  event: DrillEvent,
+  categoryCondition: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const key = typeof value === 'string' ? WHOLE_TEMPLATE.exec(value)?.[1] : undefined;
+  if (key === undefined) return undefined;
+  if (key === 'category' && categoryCondition) return categoryCondition;
+  return isEmptyGroup(event[key]) ? { ...NO_VALUE } : undefined;
+}
+
+/**
  * Recursively walk a filter object/value and replace `${event.*}` strings
  * with the event values. Whole-string templates that resolve to a single
  * event field preserve the original (typed) value — e.g. `"${event.value}"`
  * stays a number — so backend filters can compare against the right type.
  */
-function interpolateValue(value: unknown, event: DrillEvent): unknown {
+function interpolateValue(
+  value: unknown,
+  event: DrillEvent,
+  categoryCondition: Record<string, unknown> | undefined,
+): unknown {
   if (typeof value === 'string') {
     // Whole-string template (e.g. "${event.rowKey}") → keep typed value
-    const m = value.match(/^\$\{event\.([a-zA-Z0-9_]+)\}$/);
+    const m = WHOLE_TEMPLATE.exec(value);
     if (m) {
       const raw = event[m[1]];
       // Convert empty string sentinel back to null for SQL filter friendliness
@@ -106,12 +148,17 @@ function interpolateValue(value: unknown, event: DrillEvent): unknown {
     return interpolate(value, event);
   }
   if (Array.isArray(value)) {
-    return value.map(v => interpolateValue(v, event));
+    return value.map(v => interpolateValue(v, event, categoryCondition));
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = interpolateValue(v, event);
+      // A field is compared for equality by the bare value, or by `$eq` alone.
+      const comparand = v && typeof v === 'object' && Object.keys(v).join() === '$eq'
+        ? (v as { $eq: unknown }).$eq
+        : v;
+      const condition = k.startsWith('$') ? undefined : equalityCondition(comparand, event, categoryCondition);
+      out[k] = condition ?? interpolateValue(v, event, categoryCondition);
     }
     return out;
   }
@@ -128,6 +175,9 @@ function interpolateValue(value: unknown, event: DrillEvent): unknown {
  *    - `columnField` + event.colKey  (pivot)
  *    - `groupByField` + event.category  (chart)
  *
+ * A category that `defaults.categoryCondition` spells out is that condition in
+ * both, and the group without a value is `{ $null: true }`.
+ *
  * Pivot scope shortcuts:
  *   - scope === 'row'    → only rowField filter
  *   - scope === 'column' → only columnField filter
@@ -139,23 +189,25 @@ export function computeDrillFilter(
   defaults: DrillDefaults = {},
 ): Record<string, unknown> {
   if (config?.filter) {
-    return interpolateValue(config.filter, event) as Record<string, unknown>;
+    return interpolateValue(config.filter, event, defaults.categoryCondition) as Record<string, unknown>;
   }
 
   const out: Record<string, unknown> = {};
-  const { rowField, columnField, groupByField } = defaults;
+  const { rowField, columnField, groupByField, categoryCondition } = defaults;
   const scope = event.scope ?? 'cell';
 
   if (scope === 'total') return out;
 
+  const matching = (raw: unknown): unknown => (raw === undefined || isEmptyGroup(raw) ? { ...NO_VALUE } : raw);
+
   if ((scope === 'cell' || scope === 'row') && rowField && 'rowKey' in event) {
-    out[rowField] = event.rowKey === '' ? null : event.rowKey;
+    out[rowField] = matching(event.rowKey);
   }
   if ((scope === 'cell' || scope === 'column') && columnField && 'colKey' in event) {
-    out[columnField] = event.colKey === '' ? null : event.colKey;
+    out[columnField] = matching(event.colKey);
   }
   if (groupByField && 'category' in event) {
-    out[groupByField] = event.category === '' ? null : event.category;
+    out[groupByField] = categoryCondition ?? matching(event.category);
   }
   return out;
 }

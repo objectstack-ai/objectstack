@@ -8,10 +8,11 @@
 
 import { useDeferredValue, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, BookOpen, Loader2, Search } from 'lucide-react';
+import { BookOpen, Loader2, Search } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { filterActiveApps, useMetadata, useServedAppLabel } from '@object-ui/app-shell';
 import { DocShell } from './DocShell';
+import { DocsLoadFailure } from './DocsLoadFailure';
 import { useBookData } from './use-book-data';
 import { buildBookCards, type BookCard } from './book-nav';
 import { groupBooksByApp, searchDocs, type DocsIndexApp, type DocSearchHit } from './docs-index';
@@ -89,13 +90,7 @@ export default function DocsIndex() {
   }
 
   if (state === 'error') {
-    return (
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
-        <AlertCircle className="h-10 w-10 text-destructive" />
-        <h1 className="text-lg font-semibold">{t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}</h1>
-        {error ? <p className="text-sm text-muted-foreground">{error}</p> : null}
-      </div>
-    );
+    return <DocsLoadFailure message={error} />;
   }
 
   const searchLabel = t('help.searchAllDocs', { defaultValue: 'Search all documentation' });

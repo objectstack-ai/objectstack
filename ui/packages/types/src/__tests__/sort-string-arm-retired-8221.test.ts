@@ -12,7 +12,8 @@
  * `z.union([z.string(), …])` accepting the retired clause at parse — which is
  * exactly the declared-vs-enforced split this card exists to close, and it
  * would be invisible to a reader of the interface. So both halves are asserted
- * here, on the same three nodes, in the same file.
+ * here, on the same nodes, in the same file (`object-tree` joined them when it
+ * gained its `sort`, objectstack#43597).
  *
  * ## Non-vacuity
  *
@@ -30,11 +31,13 @@ import {
   ObjectGridSchema,
   ObjectMapSchema,
   ObjectGanttSchema,
+  ObjectTreeSchema,
 } from '../zod/objectql.zod';
 import type {
   ObjectGridSchema as TsObjectGridSchema,
   ObjectMapSchema as TsObjectMapSchema,
   ObjectGanttSchema as TsObjectGanttSchema,
+  ObjectTreeSchema as TsObjectTreeSchema,
   SortConfig,
 } from '../objectql';
 
@@ -53,6 +56,9 @@ export type _MapSortIsArrayOnly = Expect<
 export type _GanttSortIsArrayOnly = Expect<
   Equal< NonNullable< TsObjectGanttSchema['sort'] >, SortConfig[] >
 >;
+export type _TreeSortIsArrayOnly = Expect<
+  Equal< NonNullable< TsObjectTreeSchema['sort'] >, SortConfig[] >
+>;
 
 /**
  * And the mirror's AUTHORING face agrees with the interface, key for key — read
@@ -69,6 +75,7 @@ const NODES = [
   ['object-grid', ObjectGridSchema, { type: 'object-grid', objectName: 'task' }],
   ['object-map', ObjectMapSchema, { type: 'object-map', objectName: 'store' }],
   ['object-gantt', ObjectGanttSchema, { type: 'object-gantt', objectName: 'task' }],
+  ['object-tree', ObjectTreeSchema, { type: 'object-tree', objectName: 'unit' }],
 ] as const;
 
 const ARRAY_ARM = [{ field: 'name', order: 'desc' }] as const;

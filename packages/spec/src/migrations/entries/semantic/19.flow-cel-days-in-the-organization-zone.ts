@@ -4,6 +4,8 @@ import type { SemanticMigration } from '../../types.js';
 
 // The D3 entry for the days a flow's CEL names (#44135, ADR-0053 D-D1 item
 // 16): today(), daysFromNow() and daysAgo() read the organization's calendar.
+// A screen field's visibleWhen reads it too (#44540), in the zone the paused
+// screen is served with.
 // No stored flow is rewritten and there is no D2 conversion: whether an
 // expression meant the UTC day or the organization's is the author's to say.
 export const entry: SemanticMigration = {
@@ -11,8 +13,8 @@ export const entry: SemanticMigration = {
   surface:
     'today(), daysFromNow() and daysAgo() in the CEL of a flow: a start condition, an edge condition, a decision '
     + 'branch, and every CEL value envelope (record field values, assignment values, filter operands, and the inputs '
-    + 'handed to a subflow, map, script, notify or http node), and an approval step\'s expression approver. Not a screen '
-    + 'field\'s visibleWhen: there they still name the UTC day',
+    + 'handed to a subflow, map, script, notify or http node), an approval step\'s expression approver, and a '
+    + 'screen field\'s visibleWhen',
   replacement:
     'Nothing to rewrite where the expression means the organization\'s own calendar day: that is what it now names. To '
     + 'keep the UTC day, read it off the instant: isoDate(now()) in place of isoDate(today()), isoDate(addDays(now(), 7)) '
@@ -26,6 +28,8 @@ export const entry: SemanticMigration = {
     + 'names no organization, under the single tenancy posture with exactly one organization, that organization\'s). It '
     + 'holds for a run with no user too, and is read again when a paused run resumes. An expression approver that '
     + 'chooses by the day could name the neighbouring day\'s person; it now reads the day the rest of its flow reads. '
+    + 'A screen field shown by the day appeared or hid on the neighbouring day, in the browser and at the submit; both '
+    + 'now read the zone the screen is served with. '
     + 'Where the zone is UTC every flow answers as before. ADR-0053 D-D1 item 16.',
   acceptanceCriteria:
     'Read the effective time zone first; if it is UTC, nothing to check. Otherwise search the flows for today(), '

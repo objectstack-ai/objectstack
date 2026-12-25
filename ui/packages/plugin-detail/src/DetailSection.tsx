@@ -1136,7 +1136,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             transform, which only Latin text takes, so a translated label and
             an untranslated one beside it read in one style. */}
         <div
-          id={drawsInput ? labelId : undefined}
+          id={drawsInput || inPlace ? labelId : undefined}
           className={
             frameless
               ? labelOnTop
@@ -1235,6 +1235,8 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
                 writer={inPlaceWriter}
                 toggle={isToggleFieldType(enrichedField.type)}
                 label={fieldLabelText}
+                aria-labelledby={labelId}
+                aria-required={objectDefField?.required === true}
                 onClose={() => closeInPlace(field.name)}
               />
             )}
