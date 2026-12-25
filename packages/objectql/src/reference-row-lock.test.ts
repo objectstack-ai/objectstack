@@ -51,7 +51,7 @@ function store(name: string, holds: boolean) {
   const rows = new Map<string, Map<string, Row>>();
   const of = (object: string) => { if (!rows.has(object)) rows.set(object, new Map()); return rows.get(object)!; };
   const calls: string[] = [];
-  const meets = (row: Row, where: Row = {}) => Object.entries(where).every(([key, want]) => (want && typeof want === 'object' ? want.$in.includes(row[key]) : row[key] === want));
+  const meets = (row: Row, where: Row = {}): boolean => Object.entries(where).every(([key, want]) => (key === '$and' ? want.every((one: Row) => meets(row, one)) : want && typeof want === 'object' ? want.$in.includes(row[key]) : row[key] === want));
   let next = 0;
   const within = (options: Row | undefined) => (options?.transaction ? 'in' : 'outside');
   const driver: any = {
@@ -166,6 +166,8 @@ describe('[#44795] a save holds the records its links name', () => {
     await engine.update('offer', { id: 'o1', customer: 'c1' }, { increment: { count: { by: 1 } }, ...USER } as any);
     expect(driver.calls.splice(0).slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
     await engine.update('offer', { id: 'o1', customer: 'c1', price: 3 }, USER);
+    expect(driver.calls.splice(0).slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
+    await engine.update('offer', { customer: 'c1', price: 4 }, { where: { id: { $in: ['o1'] } }, multi: true, ...USER } as any);
     expect(driver.calls.slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
   });
 

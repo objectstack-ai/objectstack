@@ -284,6 +284,7 @@
     "InboxListResult": "src/contracts/notification-service.ts#InboxListResult (interface)",
     "InboxNotification": "src/contracts/notification-service.ts#InboxNotification (interface)",
     "InboxQuery": "src/contracts/notification-service.ts#InboxQuery (interface)",
+    "InsertManyOutcome": "src/contracts/data-engine.ts#InsertManyOutcome (type)",
     "InstallPackageInput": "src/contracts/package-service.ts#InstallPackageInput (interface)",
     "InstallPackageResult": "src/contracts/package-service.ts#InstallPackageResult (interface)",
     "InternalFieldEvaluationOptions": "src/contracts/objectql-engine.ts#InternalFieldEvaluationOptions (interface)",

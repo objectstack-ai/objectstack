@@ -2719,7 +2719,11 @@ export class UpdateFacet {
                if (!noOpUpdate && storesAnExpression(storedExpressionPlan, hookContext.input.data as Record<string, unknown>)) {
                    await onFreshMatchedRows({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, ast,
-                     first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, read: findMatchedRows,
+                     first: priorRowsRead ? priorRows ?? [] : null, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                     read: async (reach, locked) => {
+                       if (locked) await holdFirst(hookContext.input.data, null);
+                       return findMatchedRows(reach, locked);
+                     },
                    }, async (fresh, options) => {
                      // The memo answers these rows from here on, and `afterUpdate`
                      // is handed them: those the first read had, so a row that

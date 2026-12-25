@@ -424,13 +424,14 @@ function declareCell(cell: DialectCell): void {
         it.each([
             ['reads its row again for a stored expression', { counted: 7 }, {}],
             ['counts a number up', {}, { increment: { counted: { by: 2 } } }],
+            ['reads the matched rows again for a stored expression', { counted: 7 }, { where: { name: 'c' }, multi: true }],
         ] as const)('it sends its link back and %s', async (_label, payload, options) => {
             const ql = await rig();
             const source = await add(ql, 'zs_order', { name: 'o' });
             const id = await add(ql, 'zs_count', { name: 'c', counted: 5, system: 1, source });
             // Stopped with the order held and the link not yet cleared.
             const [removal, saved] = await meet({ method: 'update', object: 'zs_count' }, removeOrder(ql, source),
-                () => ql.update('zs_count', { id, source, ...payload }, { ...options, ...USER } as any));
+                () => ql.update('zs_count', { ...('multi' in options ? {} : { id }), source, ...payload }, { ...options, ...USER } as any));
             expect(refusalOf(removal)).toBeNull();
             expect(refusalOf(saved)).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'source', code: 'reference_not_found' }] });
             expect(await stored('zs_order', { id: source })).toHaveLength(0);
