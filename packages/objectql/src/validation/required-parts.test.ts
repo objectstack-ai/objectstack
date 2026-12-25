@@ -43,7 +43,7 @@ describe.each([['required', required], ['optional', optional]])('a listed part m
 describe('an address with no filled part', () => {
   it.each([['null', null], ['{}', {}], ['blank parts', { street: '', city: '' }]])('%s is refused only where the field is required', (_label, addr) => {
     expect(refusals(optional, { addr }, 'insert')).toEqual([]);
-    expect(refusals(required, { addr }, 'insert')).toEqual([expect.objectContaining({ code: 'required', message: 'Ship to is required' })]);
+    expect(refusals(required, { addr }, 'insert')).toEqual([expect.objectContaining({ field: 'addr', code: 'required', message: 'Ship to is required' })]);
   });
 });
 

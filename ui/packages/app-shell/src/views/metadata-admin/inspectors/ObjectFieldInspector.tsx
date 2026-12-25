@@ -3146,7 +3146,7 @@ function RequiredPartsField({
           </label>
         ))}
       </div>
-      <p id={`${id}-help`} className="text-[10px] leading-snug text-muted-foreground">
+      <p id={`${id}-help`} className="text-3xs leading-snug text-muted-foreground">
         {t('designer.field.address.requiredParts.help', locale)}
       </p>
     </fieldset>

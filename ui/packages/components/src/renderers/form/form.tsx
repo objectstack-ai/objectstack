@@ -4256,9 +4256,16 @@ ComponentRegistry.register('form',
           if (previousRecord && valuesEqualForDirty(previousRecord[name], value)) return null;
           const missing = missingRequiredParts(requiredParts, value);
           if (missing.length === 0) return null;
+          const partNames: Record<string, string> = {
+            street: t('fields.address.street'),
+            city: t('fields.address.city'),
+            state: t('fields.address.state'),
+            postalCode: t('fields.address.postalCode'),
+            country: t('fields.address.country'),
+          };
           return t('validation.requiredParts', {
             field: label || name,
-            parts: missing.map((part) => t(`fields.address.${part}`)).join(t('validation.formInvalidJoiner')),
+            parts: missing.map((part) => partNames[part] ?? part).join(t('validation.formInvalidJoiner')),
           });
         });
       } else {

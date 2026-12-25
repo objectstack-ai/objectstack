@@ -152,13 +152,21 @@ export function AddressField({ value, onChange, field, readonly, error, ...props
   const partsNeeded = !isEmpty || !!field?.required || isTrue(props['aria-required']);
   const missingParts = !error ? [] : isEmpty ? requiredParts : missingRequiredParts(requiredParts, listed);
 
+  const partLabels: Record<AddressPart, string> = {
+    street: t('fields.address.street'),
+    city: t('fields.address.city'),
+    state: t('fields.address.state'),
+    postalCode: t('fields.address.postalCode'),
+    country: t('fields.address.country'),
+  };
+
   const partInput = (
     part: AddressPart,
     partValue: string | undefined,
     { 'aria-describedby': describedBy, ...inputProps }: React.ComponentProps<typeof Input> = {},
   ) => {
     const id = subId(part);
-    const label = t(`fields.address.${part}`);
+    const label = partLabels[part];
     const starred = partsNeeded && requiredParts.includes(part);
     const missing = missingParts.includes(part);
     const errorId = `${id}-error`;

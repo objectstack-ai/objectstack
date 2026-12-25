@@ -18,6 +18,8 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // collection, not inside a case's bounded wait.
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/metadata-core';
 
 const h = vi.hoisted(() => {
