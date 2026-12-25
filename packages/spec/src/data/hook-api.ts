@@ -287,12 +287,12 @@ export interface HookObjectApi {
    * conditions, or every field of `data` was dropped as read-only. A refused
    * entry fails the whole call; to take back the entries before it, let the
    * refusal end the transaction. Prefer it to a loop of `update` calls: in a
-   * transaction on SQLite, PostgreSQL or MySQL the rows are read together, and
-   * on PostgreSQL written in one statement too. Not on an object that
-   * refers to itself, nor on one whose rules, field conditions or stored
-   * computed fields read a related record or `parent`, nor on a platform object
-   * (`sys_*`), nor with a condition on a related record: there the entries run
-   * one by one.
+   * transaction of the object's own datasource, on SQLite, PostgreSQL or MySQL,
+   * the rows are read together, and on PostgreSQL written in one statement too.
+   * Not on an object that refers to itself or adds up its own records in a
+   * roll-up, nor on one whose rules, field conditions or stored computed fields
+   * read a related record or `parent`, nor on a platform object (`sys_*`), nor
+   * with a condition on a related record: there the entries run one by one.
    */
   updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult>;
 

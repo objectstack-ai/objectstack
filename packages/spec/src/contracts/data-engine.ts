@@ -707,6 +707,8 @@ export interface IDataEngine {
    * entries wrote. So does every list on:
    *
    * - an object with a reference to itself (`lookup`, `master_detail`, `tree`);
+   * - an object whose own records are added up in a roll-up of it, directly or
+   *   through the roll-ups of other objects;
    * - an object with a validation rule that reads a related record
    *   (`record.account.status`), with a `readonlyWhen`, a `requiredWhen` or the
    *   `visibleWhen` of a required field that reads `parent`, or with a stored

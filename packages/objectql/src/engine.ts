@@ -4870,7 +4870,7 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** Change many rows, each with its own values and condition: see `IDataEngine.updateEach` and `engine-update-each.ts`. */
-  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), this, object, entries, options); }
+  updateEach(object: string, entries: readonly EngineUpdateEachEntry[], options?: { context?: ExecutionContext }): Promise<EngineUpdateEachResult> { return updateEach(updateHost.of(this), hooksAndFunctionsHost.of(this), summariesAndExpansionHost.of(this), this, object, entries, options); }
 
   private planCascadeAtomicity(object: string): 'none' | 'split' | 'atomic' {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).

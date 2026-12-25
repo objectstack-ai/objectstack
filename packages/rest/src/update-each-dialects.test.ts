@@ -61,10 +61,17 @@ const parcelOf = (way: string) => `rest_each_parcel${Object.keys(PARCELS).indexO
 const shelfOf = (way: string) => `rest_each_shelf${Object.keys(PARCELS).indexOf(way)}_44290`;
 /** Adds up the weight of the crates that stand on it, and its rule reads that sum. */
 const CRATE = 'rest_each_crate_44290';
+/** The same, with a text column for the link: a roll-up may name one. */
+const BOX = 'rest_each_box_44290';
+/** Two objects that add each other up: a ring's sum is of tags, and a tag's of rings. */
+const RING = 'rest_each_ring_44290';
+const TAG = 'rest_each_tag_44290';
 /** A chapter of a closed one is closed too. */
 const CHAPTER = 'rest_each_chapter_44290';
 /** Kept in a database of its own, outside the caller's transaction. */
 const LEDGER = 'rest_each_ledger_44290';
+/** Its entries are closed with it, and the store of an entry cannot ask the ledger's for that. */
+const ENTRY = 'rest_each_entry_44290';
 const UNIT = 'sys_business_unit';
 /** A platform object with no reference of its own; its hook lets one layout be the standard one. */
 const LAYOUT = 'sys_each_layout_44290';
@@ -100,20 +107,40 @@ const OBJECTS = [
   },
   {
     name: LEDGER, label: 'Ledger', datasource: 'ledger', lifecycle: { class: 'audit' as const, retention: { maxAge: '90d' } },
-    fields: { amount: { name: 'amount', type: 'number' as const }, seen: { name: 'seen', type: 'number' as const } },
+    closedStates: { state: ['closed'] },
+    fields: {
+      amount: { name: 'amount', type: 'number' as const },
+      state: { name: 'state', type: 'select' as const, options: [{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }] },
+    },
   },
   {
-    name: CRATE, label: 'Crate',
+    name: ENTRY, label: 'Entry',
+    fields: { ledger: { name: 'ledger', type: 'master_detail' as const, reference: LEDGER }, amount: { name: 'amount', type: 'number' as const } },
+  },
+  ...[CRATE, BOX].map((name) => ({
+    name, label: 'Crate',
     fields: {
-      on: { name: 'on', type: 'lookup' as const, reference: CRATE },
+      on: name === CRATE ? { name: 'on', type: 'lookup' as const, reference: CRATE } : { name: 'on', type: 'text' as const },
       weight: { name: 'weight', type: 'number' as const },
-      carries: { name: 'carries', type: 'summary' as const, summaryOperations: { object: CRATE, function: 'sum', field: 'weight', relationshipField: 'on' } },
+      carries: { name: 'carries', type: 'summary' as const, summaryOperations: { object: name, function: 'sum', field: 'weight', relationshipField: 'on' } },
     },
     validations: [{
       name: 'crate_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
       message: 'It carries too much.', condition: 'record.weight < record.carries',
     }],
-  },
+  })),
+  ...[[RING, TAG], [TAG, RING]].map(([name, other]) => ({
+    name: name!, label: 'Ring',
+    validations: name === TAG ? [] : [{
+      name: 'ring_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+      message: 'It carries too much.', condition: 'record.weight < record.carries',
+    }],
+    fields: {
+      on: { name: 'on', type: 'text' as const },
+      weight: { name: 'weight', type: 'number' as const },
+      carries: { name: 'carries', type: 'summary' as const, summaryOperations: { object: other!, function: 'sum', field: name === TAG ? 'weight' : 'carries', relationshipField: 'on' } },
+    },
+  })),
   {
     name: RATE, label: 'Rate',
     fields: {
@@ -356,6 +383,16 @@ const CASES: readonly Case[] = [
     refused: { code: 'RECORD_LOCKED' },
   },
   {
+    title: 'a before hook closes a LATER row of the list, and that entry has read-only fields alone: it is refused too',
+    entries: () => [{ where: { id: 'l1' }, data: { qty: 5 } }, { where: { id: 'l2' }, data: { origin: 'elsewhere' } }],
+    context: { userId: 'u9' },
+    hook: async (phase, id, ctx) => {
+      if (phase !== 'before' || id !== 'l1') return;
+      for (const state of ['open', 'closed']) await ctx.api.sudo().object(LOT).update({ id: 'l2', state });
+    },
+    refused: { code: 'RECORD_LOCKED' },
+  },
+  {
     title: 'a before hook writes the row of its own entry: a stored computed value is worked out from what it left',
     entries: () => [{ where: { id: 'l1', qty: 10 }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { qty: 19 } }],
     hook: async (phase, id, ctx) => {
@@ -395,6 +432,8 @@ for (const cell of CELLS) {
       let driver: SqlDriver;
       let hook: Case['hook'];
       let ledgerHook: ((ctx: any) => Promise<void>) | undefined;
+      /** How often an update of the ledger set out. */
+      let ledgerUpdates = 0;
       let calls: Array<{ phase: Phase; id: string; seen: unknown }>;
       let events: unknown[];
       /** Whether the driver refuses every write of a bin, a roll-up's among them. */
@@ -404,7 +443,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE, UNIT, LAYOUT, CRATE, CHAPTER, ...Object.keys(PARCELS).flatMap((way) => [parcelOf(way), shelfOf(way)])]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE, UNIT, LAYOUT, CRATE, BOX, RING, TAG, ENTRY, CHAPTER, ...Object.keys(PARCELS).flatMap((way) => [parcelOf(way), shelfOf(way)])]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -472,6 +511,10 @@ for (const cell of CELLS) {
           if (op.operation === 'update' && op.context?.userId === 'only-b2') op.ast.where = { $and: [op.ast.where, { bin: 'b2' }] };
           await next();
         }, { object: LOT });
+        engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+          if (op.operation === 'update') ledgerUpdates += 1;
+          await next();
+        }, { object: LEDGER });
         for (const phase of ['before', 'after'] as const) {
           engine.registerHook(`${phase}Update`, async (ctx: any) => {
             const id = String(ctx.input.id ?? ctx.previous?.id);
@@ -479,7 +522,7 @@ for (const cell of CELLS) {
             await hook?.(phase, id, ctx);
           }, { object: LOT, packageId: PACKAGE });
         }
-        engine.registerHook('beforeUpdate', (ctx: any) => ledgerHook?.(ctx), { object: LEDGER, packageId: PACKAGE });
+        for (const object of [LEDGER, ENTRY]) engine.registerHook('beforeUpdate', (ctx: any) => ledgerHook?.(ctx), { object, packageId: PACKAGE });
         engine.registerHook('beforeUpdate', async (ctx: any) => {
           const [taken] = ctx.input.data.standard ? await ctx.api.object(LAYOUT).find({ where: { standard: true } }) : [];
           if (taken) throw Object.assign(new Error('There is a standard layout.'), { code: 'LAYOUT_TAKEN', status: 409 });
@@ -653,9 +696,22 @@ for (const cell of CELLS) {
           expect(each.refused).toEqual(single.refused);
         });
 
-        it('a roll-up over records of the same object', async () => {
-          const crates = () => insert(CRATE, [{ id: 'c1', weight: 5 }]).then(() => insert(CRATE, [{ id: 'c2', weight: 1, on: 'c1' }]));
-          const [single, each] = await bothWays(CRATE, crates, [{ where: { id: 'c2' }, data: { weight: 4 } }, { where: { id: 'c1' }, data: { weight: 3 } }]);
+        it.each([['a reference', CRATE], ['a text column', BOX]])('a roll-up over records of the same object, through %s', async (_link, object) => {
+          const crates = () => insert(object, [{ id: 'c1', weight: 5 }]).then(() => insert(object, [{ id: 'c2', weight: 1, on: 'c1' }]));
+          const [single, each] = await bothWays(object, crates, [{ where: { id: 'c2' }, data: { weight: 4 } }, { where: { id: 'c1' }, data: { weight: 3 } }]);
+          expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+          expect(each.refused).toEqual(single.refused);
+        });
+
+        it('a roll-up that leads back to the object through a second one', async () => {
+          // r2 weighs on t1, and t1 on r1: what r1 carries is what r2 weighs.
+          const rings = async () => {
+            await driver.execute(`delete from ${TAG}`);
+            await insert(RING, [{ id: 'r1', weight: 5 }]);
+            await insert(TAG, [{ id: 't1', on: 'r1' }]);
+            await insert(RING, [{ id: 'r2', weight: 1, on: 't1' }]);
+          };
+          const [single, each] = await bothWays(RING, rings, [{ where: { id: 'r2' }, data: { weight: 4 } }, { where: { id: 'r1' }, data: { weight: 3 } }]);
           expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
           expect(each.refused).toEqual(single.refused);
         });
@@ -685,8 +741,32 @@ for (const cell of CELLS) {
           found.push(Number(other.amount));
         };
         const entries = ['e1', 'e2'].map((id) => ({ where: { id }, data: { amount: 10 } }));
+        ledgerUpdates = 0;
         await engine.transaction((tx: any) => engine.updateEach(LEDGER, entries as never, { context: tx } as never), system as never);
         expect(found).toEqual([2, 10]);
+        // Known before the first entry starts, so none starts twice.
+        expect(ledgerUpdates).toBe(2);
+      });
+
+      it('a before hook closes the record above the entries, which another store holds: refused in the words of the single call', async () => {
+        const refusal = async (write: (tx: any) => Promise<unknown>) => {
+          ledgerHook = undefined;
+          for (const object of [ENTRY, LEDGER]) await engine.delete(object, { where: { id: { $ne: '' } }, multi: true, context: system } as never);
+          await engine.insert(LEDGER, { id: 'open', state: 'open' } as never, { context: system } as never);
+          await engine.insert(ENTRY, ['n1', 'n2'].map((id) => ({ id, ledger: 'open', amount: 1 })) as never, { context: system } as never);
+          ledgerHook = async (ctx) => {
+            if (ctx.previous?.id !== 'n1') return;
+            await ctx.api.sudo().object(BIN).update({ id: 'b1', name: 'Closing' });
+            await ctx.api.sudo().object(LEDGER).update({ id: 'open', state: 'closed' });
+          };
+          return engine.transaction(write, { userId: 'u9' } as never)
+            .then(() => undefined, (e: any) => plain({ message: e.message, code: e.code, status: e.status, reason: e.reason, userMessage: e.userMessage }));
+        };
+        const single = await refusal(async (tx) => {
+          for (const id of ['n1', 'n2']) await engine.update(ENTRY, { amount: 2 }, { where: { id: { $in: [id] } }, multi: true, context: tx } as never);
+        });
+        expect(single).toMatchObject({ code: 'RECORD_LOCKED', reason: 'master_closed' });
+        expect(await refusal((tx) => engine.updateEach(ENTRY, ['n1', 'n2'].map((id) => ({ where: { id }, data: { amount: 2 } })), { context: tx } as never))).toEqual(single);
       });
 
       it('writes of other callers in the meantime do not split the list', async () => {

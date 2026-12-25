@@ -594,6 +594,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
   },
+  'engine-update-each.ts#isReferenceTo :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a field refers to its own object, to decide if the entries of an updateEach run one by one; it reads no row',
+  },
+  'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
+  },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
   'declared-read-columns.ts#<module> :: created_at': { disposition: 'not-a-read', why: VOCABULARY },
