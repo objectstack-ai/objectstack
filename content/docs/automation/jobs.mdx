@@ -808,9 +808,13 @@ every pull.
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
 as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
-external data** makes the external object, the synced object, the mapping and the
-job for one table of a connected database, publishes them and starts the first
-copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
+external data** makes the synced object, the mapping and the job, publishes them
+and starts the first copy; the object's **Sync** tab shows its runs and starts
+another. The source is one table of a connected database, for which the external
+object is made too, or one address or operation of a web service that a `rest` or
+`openapi` [connector](/docs/automation/connectors) describes. For a web service the
+wizard sends the [test](#testing-a-source-before-you-save-the-mapping) above and
+goes on only when every page can be read. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \

@@ -26,6 +26,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     if (path.startsWith('/data/sys_sync_run')) return json({ records: state.runs }, state.runsStatus);
     if (path === '/datasources') return json({ data: { datasources: [{ name: 'erp', label: 'ERP' }] } });
     if (path === '/meta/object/orders_source') return json({ item: { external: { remoteName: 'orders' } } });
+    if (path === '/automation/connectors') return json({ data: { connectors: [{ name: 'orders_api', label: 'Orders service', actions: [] }] } });
     if (path === '/automation/_status') return json({ data: { flows: [], scheduledWork: state.scheduledWork } });
     if (path === '/automation/_sync-run') return json(state.start.body, state.start.status);
     return json({}, 404);
@@ -40,6 +41,7 @@ const LISTS: Record<string, unknown[]> = {
   job: [{ name: 'orders_sync_job', _packageId: 'com.acme.crm', pull: { mapping: 'orders_sync' } }],
 };
 const client = { list: async (type: string) => LISTS[type] };
+const FROM_SERVICE = { name: 'orders_sync', targetObject: 'orders', _packageId: 'com.acme.crm', connectorSource: { connector: 'orders_api', action: 'request', input: { path: '/orders' } } };
 vi.mock('../metadata-admin/useMetadata.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataClient: () => client,
@@ -68,6 +70,23 @@ it('shows the last run and where it reads from, and asks for pulls only', async 
   expect((await screen.findAllByText(t('engine.studio.sync.completed', L))).length).toBeGreaterThan(0);
   expect(await screen.findByText(/ERP · orders/)).toBeInTheDocument();
   expect(state.asked.find((a) => a.includes('sys_sync_run'))).toContain('"operation":"pull"');
+});
+
+it('names the web service a run reads from, and what it was asked for', async () => {
+  const databases = LISTS.mapping;
+  LISTS.mapping = [FROM_SERVICE];
+  state.runs = [run({ source: 'orders_api', datasource: null })];
+  try {
+    render(<SyncRunsPanel objectName="orders" locale={L} />);
+    expect(await screen.findByText(/Orders service · \/orders/)).toBeInTheDocument();
+  } finally { LISTS.mapping = databases; }
+});
+
+it('says when the service did not tell whether it has more records', async () => {
+  state.runs = [run({ status: 'degraded', deletes: 'unjudged, next page marker not found' })];
+  render(<SyncRunsPanel objectName="orders" locale={L} />);
+  expect(await screen.findByText(t('engine.studio.sync.moreUnknown', L))).toBeInTheDocument();
+  expect(screen.queryByText(t('engine.studio.sync.deletesUnjudged', L))).toBeNull();
 });
 
 it('counts the records it skipped for an empty change time, and only then', async () => {
