@@ -73,8 +73,16 @@ function door(protocol: OpenAuthoringProtocol) {
 
 type Stored = Record<string, unknown> & { name: string; _packageId?: string; _draft?: boolean };
 
-/** A store of apps and drafts that answers the four protocol calls the door makes; `appReads` counts the app list reads. */
-function standIn(opts: { apps?: Stored[]; onStrictRead?: () => void } = {}) {
+/** One row of the installed-package list, as the protocol serves it. */
+const installed = (id: string, namespace: string, more: { enabled?: boolean; type?: string } = {}) => ({
+  manifest: { id, name: id, version: '1.0.0', type: more.type ?? 'app', namespace },
+  enabled: more.enabled ?? true,
+  writable: true,
+});
+const PACKAGES = [installed(PKG, 'expense'), installed('com.acme.crm', 'crm'), installed('com.acme.leads', 'leads')];
+
+/** A store of apps and drafts that answers the protocol calls the door makes; `appRequests` holds the app list reads. */
+function standIn(opts: { apps?: Stored[]; packages?: unknown[]; onStrictRead?: () => void } = {}) {
   const apps: Stored[] = [...(opts.apps ?? [])];
   const drafts: Array<{ type: string; packageId: string; item: Stored }> = [];
   const calls: string[] = [];
@@ -83,6 +91,7 @@ function standIn(opts: { apps?: Stored[]; onStrictRead?: () => void } = {}) {
     async getMetaItems(request: any) {
       calls.push(`list:${request.type}`);
       if (request.type === 'app') appRequests.push(request);
+      if (request.type === 'package') return { type: 'package', items: opts.packages ?? PACKAGES } as any;
       const drafted = drafts.filter((d) => d.type === request.type).map((d) => ({ ...d.item, _packageId: d.packageId, _draft: true }));
       return { type: request.type, items: [...(request.type === 'app' ? apps : []), ...(request.previewDrafts ? drafted : [])] } as any;
     },
@@ -174,9 +183,56 @@ describe('[#44744] save_metadata_draft says when nothing opens what was drafted 
     for (const app of [{ navigation: nested }, { navigation: [], areas: [{ id: 'a', navigation: nested }] }]) {
       const { protocol } = standIn({ apps: [{ name: 'finance', _packageId: 'com.acme.finance', ...app }] });
       expect('menuAdvisory' in (await door(protocol).save('object', 'expense_claim')).body).toBe(false);
-      // The control: the same app names no dashboard of that name.
-      expect((await door(protocol).save('dashboard', 'expense_claim')).body.menuAdvisory).toBeDefined();
     }
+    // The control: the same app with nothing in its menu.
+    const { protocol } = standIn({ apps: [{ name: 'finance', _packageId: 'com.acme.finance', navigation: [] }] });
+    expect((await door(protocol).save('object', 'expense_claim')).body.menuAdvisory).toBeDefined();
+  });
+
+  it('a package whose other objects another app already opens gets none, and that app is not named', async () => {
+    const { protocol } = standIn({ apps: [{ name: 'finance', _packageId: 'com.acme.finance', requiredPermissions: ['finance.access'], ...claimApp }] });
+    for (const [type, name] of [['object', 'expense_type'], ['dashboard', 'expense_board']] as const) {
+      const saved = await door(protocol).save(type, name);
+      expect('menuAdvisory' in saved.body, name).toBe(false);
+      expect(saved.text).not.toContain('finance');
+    }
+  });
+
+  it('an object is its own package\'s: the longest namespace its name carries, not a shorter one it starts with', async () => {
+    const { protocol } = standIn({
+      apps: [{ name: 'pro', _packageId: 'com.acme.pro', navigation: [{ id: 'n', type: 'object', label: 'Audits', objectName: 'expense_pro_audit' }] }],
+      packages: [...PACKAGES, installed('com.acme.pro', 'expense_pro')],
+    });
+    expect((await door(protocol).save('object', 'expense_claim')).body.menuAdvisory).toContain(PKG);
+  });
+
+  it('where the list cannot tell that an app opens the package, the entry in such an app is offered before a new `app`', async () => {
+    // The entry names a page, and no page's name says whose it is.
+    const { protocol } = standIn({ apps: [{ name: 'finance', _packageId: 'com.acme.finance', navigation: [{ id: 'n', type: 'page', label: 'Home', pageName: 'expense_home' }] }] });
+    const said: string = (await door(protocol).save('object', 'expense_type')).body.menuAdvisory;
+    const [entry, newApp] = [said.indexOf('add an entry'), said.indexOf('save an `app` item')];
+    expect(entry).toBeGreaterThan(-1);
+    expect(newApp).toBeGreaterThan(entry);
+    expect(said).not.toContain('finance');
+  });
+
+  it.each([
+    ['is switched off', [installed(PKG, 'expense', { enabled: false })]],
+    ['declares itself a code library', [installed(PKG, 'expense', { type: 'module' })]],
+    ['is not in the package list', [installed('com.acme.crm', 'crm')]],
+  ])('a package that %s gets none, from a save or a list', async (_what, packages) => {
+    const { protocol } = standIn({ packages });
+    expect('menuAdvisory' in (await door(protocol).save('object', 'expense_claim')).body).toBe(false);
+    expect('menuAdvisory' in (await door(protocol).listDrafts()).body).toBe(false);
+  });
+
+  it('reads the packages only when it is about to speak', async () => {
+    const { protocol, calls } = standIn({ apps: [{ name: 'crm', _packageId: 'com.acme.crm', navigation: [] }] });
+    await door(protocol).save('object', 'crm_lead', {}, 'com.acme.crm');
+    await door(protocol).save('flow', 'expense_intake');
+    expect(calls).not.toContain('list:package');
+    expect((await door(protocol).save('object', 'expense_claim')).body.menuAdvisory).toBeDefined();
+    expect(calls.filter((c) => c === 'list:package')).toHaveLength(1);
   });
 
   it('what no menu opens is not asked about, and no app list is read for it or for an `app`', async () => {
@@ -231,9 +287,19 @@ describe('[#44744] save_metadata_draft says when nothing opens what was drafted 
     expect(failed.warnings).toHaveLength(1);
     expect(saved.text).not.toContain('connection reset');
 
-    const partial = standIn();
-    partial.protocol.getMetaItems = async () => ({ type: 'app' }) as any;
-    expect('menuAdvisory' in (await door(partial.protocol).save('object', 'expense_claim')).body).toBe(false);
+    // Either list: the apps, or the packages after them.
+    for (const [type, answer] of [
+      ['app', async () => ({ type: 'app' })],
+      ['package', async () => ({ type: 'package' })],
+      ['package', async () => { throw new Error('connection reset'); }],
+    ] as const) {
+      const { protocol } = standIn();
+      const list = protocol.getMetaItems!.bind(protocol);
+      protocol.getMetaItems = (async (request: any) => (request.type === type ? answer() : list(request))) as any;
+      const { isError, body } = await door(protocol).save('object', 'expense_claim');
+      expect(isError).toBe(false);
+      expect('menuAdvisory' in body, type).toBe(false);
+    }
   });
 
   it('a verdict that could not be read does not take the advisory with it', async () => {
@@ -248,7 +314,7 @@ describe('[#44744] save_metadata_draft says when nothing opens what was drafted 
 describe('[#44744] list_drafts says it once for each package', () => {
   const count = (text: string, part: string) => text.split(part).length - 1;
 
-  it('over two packages without an app: each named once, ahead of the rows; one read, after the last verdict', async () => {
+  it('over two packages without an app: each named once, ahead of the rows; one read of each list, after the last verdict', async () => {
     const { protocol, calls } = standIn();
     const { save } = door(protocol);
     for (const name of ['expense_claim', 'expense_type', 'expense_policy', 'expense_rate']) await save('object', name);
@@ -260,8 +326,8 @@ describe('[#44744] list_drafts says it once for each package', () => {
     expect(count(body.menuAdvisory, PKG)).toBe(1);
     expect(count(body.menuAdvisory, 'com.acme.crm')).toBe(1);
     expect(body.menuAdvisory).not.toContain('com.acme.leads');
-    expect(calls.filter((c) => c === 'list:app')).toHaveLength(1);
-    expect(calls.at(-1)).toBe('list:app');
+    expect(calls.slice(calls.lastIndexOf('judge') + 1)).toEqual(['list:app', 'list:package']);
+    expect(calls.filter((c) => c === 'list:app' || c === 'list:package')).toHaveLength(2);
     expect(body.drafts.every((d: any) => d.verdict.publishable === true)).toBe(true);
   });
 
@@ -364,6 +430,54 @@ describe('[#44744] over the real metadata protocol', () => {
     expect('menuAdvisory' in (await door(protocol).save('object', 'expense_rate', { ...claim, label: 'Rate' })).body).toBe(false);
   });
 
+  it('a change to a published item: the list is silent about it, and the save says that it needs no step', async () => {
+    const { protocol, impl } = await realProtocol();
+    await door(protocol).save('object', 'expense_claim', claim);
+    const published = await impl.publishPackageDrafts({ packageId: PKG, actor: 'u1' } as any);
+    expect((published as any).failed ?? [], JSON.stringify(published)).toEqual([]);
+
+    const edited = { ...claim, fields: { ...claim.fields, amount: { type: 'number', label: 'Amount' } } };
+    const { body, text } = await door(protocol).save('object', 'expense_claim', edited);
+    // Nothing the save has read tells this from a new item, so the words do.
+    expect(body.menuAdvisory, text).toContain('An edit of a published item needs neither');
+    expect('menuAdvisory' in (await door(protocol).listDrafts()).body).toBe(false);
+
+    // Beside it, a new item is named and the changed one is not.
+    await door(protocol).save('object', 'expense_type', { ...claim, label: 'Type' });
+    const said: string = (await door(protocol).listDrafts()).body.menuAdvisory;
+    expect(said).toContain('`expense_type`');
+    expect(said).not.toContain('`expense_claim`');
+  });
+
+  it('a package that is switched off gets none: its own app is not in the list, and it gets none once it is on again', async () => {
+    const { protocol, impl, engine } = await realProtocol();
+    await door(protocol).save('object', 'expense_claim', claim);
+    await door(protocol).save('app', 'expense_app', app);
+    const published = await impl.publishPackageDrafts({ packageId: PKG, actor: 'u1' } as any);
+    expect((published as any).failed ?? [], JSON.stringify(published)).toEqual([]);
+
+    engine.registry.disablePackage(PKG);
+    const { items } = await impl.getMetaItems({ type: 'app', previewDrafts: true });
+    expect(items).toEqual([]);
+    const off = await door(protocol).save('object', 'expense_type', { ...claim, label: 'Type' });
+    expect(off.isError, off.text).toBe(false);
+    expect('menuAdvisory' in off.body, off.text).toBe(false);
+
+    engine.registry.enablePackage(PKG);
+    expect('menuAdvisory' in (await door(protocol).save('object', 'expense_type', { ...claim, label: 'Type' })).body).toBe(false);
+    expect('menuAdvisory' in (await door(protocol).listDrafts()).body).toBe(false);
+  });
+
+  it('a new object of a package whose published object another app opens gets none, from the save or the list', async () => {
+    const { protocol, impl, engine } = await realProtocol();
+    await door(protocol).save('object', 'expense_claim', claim);
+    await impl.publishPackageDrafts({ packageId: PKG, actor: 'u1' } as any);
+    engine.registry.installPackage({ id: 'com.acme.finance', name: 'Finance', version: '1.0.0', type: 'app', scope: 'project', namespace: 'finance' } as any, 'code' as never);
+    engine.registry.registerApp({ name: 'finance', label: 'Finance', navigation: app.navigation } as any, 'com.acme.finance');
+    expect('menuAdvisory' in (await door(protocol).save('object', 'expense_type', { ...claim, label: 'Type' })).body).toBe(false);
+    expect('menuAdvisory' in (await door(protocol).listDrafts()).body).toBe(false);
+  });
+
   it('an entry another package contributes into its app counts', async () => {
     const { protocol, engine } = await realProtocol();
     engine.registry.installPackage({ id: 'com.acme.finance', name: 'Finance', version: '1.0.0', type: 'app', scope: 'project' } as any, 'code' as never);
@@ -373,27 +487,27 @@ describe('[#44744] over the real metadata protocol', () => {
     expect('menuAdvisory' in (await door(protocol).save('object', 'expense_claim', claim)).body).toBe(false);
   });
 
-  it('costs a save one list read of the apps: at most four statements, all on sys_metadata by type and state; an `app` save none', async () => {
+  it('costs a save that speaks one list read of the apps and one of the packages, all on sys_metadata by type and state; an `app` save none', async () => {
     const { protocol, statements } = await realProtocol();
-    const perRead: string[][] = [];
+    const perRead: Array<{ type: string; sql: string[] }> = [];
     const list = protocol.getMetaItems!.bind(protocol);
     protocol.getMetaItems = async (request) => {
       const from = statements.length;
       const answer = await list(request);
-      if (request.type === 'app' && request.previewDrafts) perRead.push(statements.slice(from));
+      if (request.type === 'package' || (request.type === 'app' && request.previewDrafts)) perRead.push({ type: request.type, sql: statements.slice(from) });
       return answer;
     };
     const { save } = door(protocol);
     await save('object', 'expense_claim', claim);
     await save('object', 'expense_type', { ...claim, label: 'Type' });
-    expect(perRead).toHaveLength(2);
-    for (const sql of perRead) {
-      // The published rows and the drafts, each asked under the type's other spelling when it holds none.
-      expect(sql.length).toBeLessThanOrEqual(4);
-      expect(new Set(sql)).toEqual(new Set(['select * from `sys_metadata` where `type` = ? and `state` = ?']));
+    expect(perRead.map((read) => read.type)).toEqual(['app', 'package', 'app', 'package']);
+    for (const { type, sql } of perRead) {
+      // The published rows, and for the apps the drafts, each asked under the type's other spelling when it holds none.
+      expect(sql.length, type).toBeLessThanOrEqual(type === 'app' ? 4 : 2);
+      expect(sql.every((one) => one === 'select * from `sys_metadata` where `type` = ? and `state` = ?'), sql.join('\n')).toBe(true);
     }
     await save('app', 'expense_app', app);
     await save('object', 'expense_rate', { ...claim, label: 'Rate' });
-    expect(perRead).toHaveLength(2);
+    expect(perRead).toHaveLength(4);
   });
 });

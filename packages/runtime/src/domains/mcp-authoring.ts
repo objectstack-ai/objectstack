@@ -140,12 +140,15 @@
  *  - A save and `list_drafts` answer `menuAdvisory` when nothing opens what was
  *    drafted from a menu, because its package holds no `app` item
  *    (`../mcp-authoring-menu-advisory.ts` says when, and when not). It costs one
- *    list read of the apps with their drafts, at most four statements (the
- *    published rows and the drafts of the type, each asked under its other
- *    spelling when it holds none): after the verdict of a saved object, page,
- *    dashboard or report, and after the last verdict of a list, so it spends
- *    none of the verdict budget. No read is made for any other save, nor for a
- *    package this registry already saw an app in.
+ *    list read of the apps with their drafts, and one of the installed packages
+ *    when it is about to speak. On the metadata store the first is at most four
+ *    statements (the published rows and the drafts of the type, each asked under
+ *    its other spelling when it holds none) and the second at most two; a host
+ *    with a metadata service adds what that service's own list reads. It is asked
+ *    after the verdict of a saved object, page, dashboard or report, and after
+ *    the last verdict of a list, so it spends none of the verdict budget. No read
+ *    is made for any other save, nor for a package this registry already saw an
+ *    app in.
  *  - `delete_metadata_draft` discards a pending draft through `deleteMetaItem`
  *    with `state: 'draft'`, never an active item.
  *  - Both ask the `/meta` type-level write admission (`metaTypeWriteRefusal`,
@@ -220,7 +223,7 @@ import type { ExplainDecision } from '@objectstack/spec/security';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
-import { mayOweAnApp, menuAdvisoryOf, opensFromMenu, packagesHoldingAnApp, type MenuCandidate } from '../mcp-authoring-menu-advisory.js';
+import { editsPublished, mayOweAnApp, menuAdvisoryOf, opensFromMenu, packagesHoldingAnApp, withoutMenu, type MenuCandidate } from '../mcp-authoring-menu-advisory.js';
 import { FLOW_RUNTIME_STATE_KEY, flowRuntimeStateOf, studioChangesReviewLink, studioItemReviewLink } from '@objectstack/types';
 
 /** The read tools' names, in the order the registry lists them. */
@@ -1306,24 +1309,31 @@ export function createOpenAuthoringRegistry(opts: {
             }
 
             /**
-             * `menuAdvisory`, or nothing. One read, of the apps with their
-             * drafts in place of the published versions, and only for a
-             * package not known to hold an app. A read that is refused or
-             * fails, or an answer with no list, says nothing: the reply it
-             * rides on stands without it.
+             * `menuAdvisory`, or nothing. One read of the apps with their drafts
+             * in place of the published versions, only for a package not known
+             * to hold an app; then, only when the sentence is about to be said,
+             * one of the installed packages, which says whether the package is
+             * switched on and what it declares itself to be. That list is read
+             * as the missing-package refusal reads it, and nothing of it is told.
+             * A read that is refused or fails, or an answer with no list, says
+             * nothing: the reply it rides on stands without it.
              */
             async function menuAdvice(p: OpenAuthoringProtocol, candidates: readonly MenuCandidate[]): Promise<{ menuAdvisory?: string }> {
                 const asked = candidates.filter(({ packageId }) => !packagesWithApp.has(packageId) && mayOweAnApp(packageId));
                 if (asked.length === 0 || typeof p.getMetaItems !== 'function') return {};
                 try {
                     if (await typeAdmission('read', 'app')) return {};
-                    const listed = await p.getMetaItems({ type: 'app', previewDrafts: true });
-                    if (!Array.isArray(listed?.items)) return {};
-                    for (const holder of packagesHoldingAnApp(listed.items)) packagesWithApp.add(holder);
-                    const menuAdvisory = menuAdvisoryOf(asked, listed.items);
+                    const apps = (await p.getMetaItems({ type: 'app', previewDrafts: true }))?.items;
+                    if (!Array.isArray(apps)) return {};
+                    for (const holder of packagesHoldingAnApp(apps)) packagesWithApp.add(holder);
+                    const unopened = withoutMenu(asked, apps);
+                    if (unopened.length === 0) return {};
+                    const packages = (await p.getMetaItems({ type: 'package' }))?.items;
+                    if (!Array.isArray(packages)) return {};
+                    const menuAdvisory = menuAdvisoryOf(unopened, apps, packages);
                     return menuAdvisory ? { menuAdvisory } : {};
                 } catch (error) {
-                    (opts.logger ?? console).warn?.(`${logPrefix} ${toolCall.toolName}: the apps could not be read, so the reply says nothing about the menu`, {
+                    (opts.logger ?? console).warn?.(`${logPrefix} ${toolCall.toolName}: the apps or the packages could not be read, so the reply says nothing about the menu`, {
                         error: error instanceof Error ? error.message : String(error),
                     });
                     return {};
@@ -1371,7 +1381,7 @@ export function createOpenAuthoringRegistry(opts: {
                                 : { code: refusal.code, message: refusal.message, status: refusal.status },
                         };
                     }
-                    if (draft.packageId && opensFromMenu(draft.type, read.item)) {
+                    if (draft.packageId && opensFromMenu(draft.type, read.item) && !editsPublished(read.draftChanges)) {
                         menuCandidates.push({ packageId: draft.packageId, type: draft.type, name: draft.name });
                     }
                     const judgement = await p.draftPublishJudgement!({
