@@ -391,6 +391,8 @@ function OptionRowLine({ name, children }: { name: React.ReactNode; children: Re
 export function LookupField({ value, onChange, field, readonly, error: fieldError, inCell, onCommit, ...props }: FieldWidgetComponentProps<any>) {
   // objectstack#35688 — in a list cell the candidate list is open from the start.
   const [isOpen, setIsOpen] = useState(!!inCell);
+  // State for the full Record Picker dialog (Level 2)
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // Below the phone breakpoint the candidate panel opens in a bottom drawer
   // instead of the anchored popover (objectstack#36832), at the width the
   // search-first variant's own sheet switches at.
@@ -643,21 +645,28 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * record leaves the resolved list, and so every query, as it was.
    *
    * Opt-in by the host: only a field a record form stamped
-   * (`withRecordBeingEdited`) resolves against the values it is handed. On any
-   * other host — a bulk action over selected rows, an action's parameter
-   * dialog — those values are not the record the path names, so every
+   * (`withRecordBeingEdited`), or a line grid's column stamped the same way,
+   * resolves against the values it is handed. On any other host — a bulk
+   * action over selected rows, an action's parameter dialog — those values are
+   * not the record the path names, so every
    * `{ $record }` entry is left out, as on a picker given no record at all.
    * An action param's OWN entries never arrive here as `{ $record }`: the
    * dialog's resolver (`actionParamLookupFilters`) has already put the value
    * of the row the dialog was opened on in their place.
    *
    * Filters that read no record pass through as authored, the same array.
+   *
+   * A line grid draws one picker per line (`compact`), so its hop is read when
+   * the cell is first opened, not at mount: a grid of twenty lines asks for no
+   * row until somebody opens a picker (objectstack#44929).
    */
   const filtersReadRecord = readsRecord(lookupFilters);
   const recordBeingEdited = readRecordBeingEdited(fieldMeta);
   const editedRecord = recordBeingEdited ? resolvedDependentValues : NO_EDITED_RECORD;
+  const [hopsWanted, setHopsWanted] = useState(!props.compact);
+  if (!hopsWanted && filtersReadRecord && (isOpen || isPickerOpen)) setHopsWanted(true);
   const recordHops = useRecordHopRows(
-    filtersReadRecord ? lookupFilters : undefined,
+    filtersReadRecord && hopsWanted ? lookupFilters : undefined,
     editedRecord,
     recordBeingEdited?.hopObjects,
     dataSource,
@@ -855,8 +864,6 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const onCreateNew: ((searchQuery: string) => void) | undefined =
     props.onCreateNew ?? lookupField?.onCreateNew;
 
-  // State for the full Record Picker dialog (Level 2)
-  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // The search a scanned code opens the search-first picker with; cleared when
   // that picker closes, so the next ordinary open starts with an empty box.
   const [pickerInitialSearch, setPickerInitialSearch] = useState<string | undefined>(undefined);

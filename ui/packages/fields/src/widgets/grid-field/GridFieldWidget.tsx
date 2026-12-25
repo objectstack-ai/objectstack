@@ -19,7 +19,7 @@ import { formatDate, formatDateTime, getDisplayTimeZone, resolveFieldRuleState, 
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
-import type { LookupFilterEntry } from '../lookupRecordReference.js';
+import { RECORD_BEING_EDITED_KEY, type LookupFilterEntry } from '../lookupRecordReference.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
@@ -1548,9 +1548,12 @@ function GridFieldBody({
       // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
       // spec's inline column declares neither): the cell's candidates and its
       // "+ New" follow the field's declaration, as on the record form. A
-      // `{ $record }` entry is left out by the picker: this cell carries no
-      // record-form stamp.
-      const picker = c as GridColumn & { lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean };
+      // `{ $record }` entry reads the line being edited, unsaved cells
+      // included, where that derivation stamped the column
+      // (objectstack#44929); on any other column the picker leaves it out.
+      const picker = c as GridColumn & {
+        lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean; [RECORD_BEING_EDITED_KEY]?: unknown;
+      };
       return (
         <LookupField
           value={val}
@@ -1563,7 +1566,9 @@ function GridFieldBody({
           field={{
             reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
             lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
+            [RECORD_BEING_EDITED_KEY]: picker[RECORD_BEING_EDITED_KEY],
           } as any}
+          dependentValues={ruleRecordOf(booleanColumns, row)}
           disabled={locked}
           // The published `error` slot, not a hand-rolled attribute: LookupField
           // already puts `aria-invalid` on its own focusable trigger from it.

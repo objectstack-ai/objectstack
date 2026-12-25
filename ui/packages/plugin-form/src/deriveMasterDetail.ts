@@ -23,7 +23,7 @@ import {
   fieldGroupsPlaceRelationship,
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
-import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
+import { summaryDeclaresCurrency, withRecordBeingEdited, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
 import {
   declaresUnitCode,
   effectiveUiReadonlyWhen,
@@ -234,13 +234,20 @@ function applyPickerColumnProps(col: GridColumn, d: any): void {
  *
  * Carried only onto a column over the field's own target: the filters name
  * fields of that object, and a column an author pointed at another object
- * would send them to the wrong one. A `{ $record }` entry rides along as
- * declared; the cell is not a record form, so its picker leaves the entry out
- * (the spec's `lookupFilters` contract).
+ * would send them to the wrong one.
+ *
+ * A line is one record being edited, so filters that read `{ $record }` get
+ * the record form's own stamp (`withRecordBeingEdited`, objectstack#44929),
+ * each hop's object named off the child's field map: the cell resolves the
+ * entries against its line, unsaved cells included, as the line's form does.
  */
 type LookupColumnPicker = Pick<SpecField, 'lookupFilters' | 'allowCreate'>;
 
-function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | undefined): GridColumn {
+function withLookupPicker(
+  col: GridColumn,
+  d: Record<string, unknown> | null | undefined,
+  childSchema: ChildObjectSchemaLike | undefined,
+): GridColumn {
   if (col.type !== 'lookup' || !d || d.reference == null || col.reference !== d.reference) return col;
   const lookupFilters = Array.isArray(d.lookupFilters) && d.lookupFilters.length > 0
     ? (d.lookupFilters as LookupColumnPicker['lookupFilters'])
@@ -250,7 +257,7 @@ function withLookupPicker(col: GridColumn, d: Record<string, unknown> | null | u
   const next = { ...col } as GridColumn & LookupColumnPicker;
   if (lookupFilters !== undefined) next.lookupFilters = lookupFilters;
   if (allowCreate !== undefined) next.allowCreate = allowCreate;
-  return next;
+  return withRecordBeingEdited(next, childSchema?.fields);
 }
 
 /**
@@ -411,7 +418,7 @@ function deriveColumn(
     col.required = false; // computed → never user-entered, so never required
     if (typeof d?.scale === 'number') col.scale = d.scale;
   }
-  return withNumberField(withUnitCode(withLookupPicker(col, d), d, childSchema), d);
+  return withNumberField(withUnitCode(withLookupPicker(col, d, childSchema), d, childSchema), d);
 }
 
 /**
@@ -510,7 +517,7 @@ export function hydrateColumns(
       // its lookup's picker keys and its unit code, which no column declares
       // (objectstack#41749, objectstack#44333)
       const def = (fields as any)[col.name];
-      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def), def, childSchema), def);
+      return withNumberField(withUnitCode(withLookupPicker(withHandLock(col, def, childSchema), def, childSchema), def, childSchema), def);
     }
     const d = (fields as any)[col.name];
     if (!d) return col; // unknown field — leave as-is (grid falls back to text)
@@ -541,7 +548,7 @@ export function hydrateColumns(
       next.required = false; // computed → never user-entered, so never required
       if (typeof d?.scale === 'number') next.scale = d.scale;
     }
-    return withNumberField(withUnitCode(withLookupPicker(next, d), d, childSchema), d);
+    return withNumberField(withUnitCode(withLookupPicker(next, d, childSchema), d, childSchema), d);
   });
 }
 

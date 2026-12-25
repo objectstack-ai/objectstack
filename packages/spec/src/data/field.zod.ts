@@ -1514,7 +1514,7 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
 
 /**
  * [#34009] A `lookupFilters` comparand that reads the RECORD BEING EDITED —
- * the form's own record — instead of a literal:
+ * the form's own record, or the line of a line grid — instead of a literal:
  *
  * ```ts
  * // a quote's Price Book picker: only books valid on the quote's date,
@@ -1556,10 +1556,16 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   left out by the picker, as a list under a scalar comparison is, and a hop
  *   THROUGH a multi-valued lookup reads no one row under either. The
  *   reference is the whole value: never a member of an `in` / `notIn` list.
- * - **Where it resolves.** Two hosts, each holding ONE record:
+ * - **Where it resolves.** Three hosts, each holding ONE record:
  *   - a record form, whatever its layout (the auto layout, authored or
  *     field-group sections, a modal, drawer, tabbed or wizard form, a
  *     master-detail header form) — the record being edited;
+ *   - a line grid that edits child records in place (a master-detail entry
+ *     form's lines, a record page's body table in its edit state,
+ *     `record:line_items`), in the cell of a lookup field of the child object
+ *     — the record being edited is the LINE, the cells not saved yet
+ *     included. A line that is not saved yet does not hold its parent, so a
+ *     path through its relationship to the parent is empty there;
  *   - an action's parameter dialog opened on one record — from a record
  *     page's header or from a list row — where a param's own `lookupFilters`
  *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
@@ -1577,9 +1583,9 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   edit on a record page, a record page's related list, and a picker with no
  *   single record (a bulk action over selected rows, an action dispatched
  *   with no record). A field's own `lookupFilters` resolve in a record form
- *   only: an action param that borrows the field keeps them, and its dialog
- *   leaves their `{ $record }` entries out, since the row it holds is not a
- *   record being edited.
+ *   and in a line grid only: an action param that borrows the field keeps
+ *   them, and its dialog leaves their `{ $record }` entries out, since the row
+ *   it holds is not a record being edited.
  * - **An empty value.** When the referenced value is empty (null, unset, an
  *   empty string, an empty list, or a hop whose lookup is unset) or cannot be read (the
  *   hop's row or field does not come back, no object is named for the hop,
@@ -1731,7 +1737,8 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     + 'host\'s one record — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
     + 'with eq, ne, gt, lt, gte or lte when the path names one value, or with notIn when it names a list (the whole '
     + 'list is sent; an empty one leaves the entry out). In a record form, whatever its layout, the picker sends the referenced '
-    + 'value of the record being edited in place of the reference; in an action\'s parameter dialog opened on one '
+    + 'value of the record being edited in place of the reference, and in a line grid the value of the line being '
+    + 'edited; in an action\'s parameter dialog opened on one '
     + 'record, a param\'s own entries read the row the dialog was opened on, as served (a path may also name '
     + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
@@ -2760,8 +2767,11 @@ export const FieldSchema = lazySchema(() => {
     + 'Each entry compares a column of the CANDIDATE record (`field`, on the referenced object) with `value`. A value may '
     + 'read the record being edited as { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup '
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
-    + 'referenced field changes; every other picker host leaves every { $record } entry out: inline edit on a record '
-    + 'page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
+    + 'referenced field changes. A line grid that edits child records in place (a master-detail entry form\'s lines, a '
+    + 'record page\'s body table in its edit state, `record:line_items`) does the same in a lookup cell: '
+    + 'the record it reads is the line being edited, unsaved cell values included (a line not saved yet does not hold '
+    + 'its parent, so a path through that relationship is empty there). Every other picker host leaves every '
+    + '{ $record } entry out: inline edit on a record page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
     + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
     + 'bulk action over selected rows). The referenced fields '
     + 'are implied: do not list them in `dependsOn`, which also scopes the candidate query by equality '
