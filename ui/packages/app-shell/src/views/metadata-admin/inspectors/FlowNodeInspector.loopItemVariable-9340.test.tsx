@@ -48,6 +48,11 @@
  * restated here (AGENTS.md #9).
  */
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 
@@ -67,7 +72,7 @@ import { fieldsForNodeType, localizeFlowFields, FLOW_NODE_CONFIG_TYPES } from '.
 import type { MetadataSelection } from '../preview-registry';
 // ⛔ The `/automation` subpath is load bearing — these read `undefined` off the
 // package root, and any `.parse` on them then throws.
-import { LoopConfigSchema, MapConfigSchema } from '@objectstack/spec/automation';
+import { CreateRecordConfigSchema, LoopConfigSchema, MapConfigSchema } from '@objectstack/spec/automation';
 
 /* ── The `meta/*` double ───────────────────────────────────────────────────
  * `FlowNodeInspector` renders `FlowReferenceField` for reference-kind keys, and
@@ -130,10 +135,23 @@ function appliedIterator(schema: { safeParse: (v: unknown) => { success: boolean
 const LOOP_BASE = { collection: { dialect: 'cel', source: 'vars.leadList' } };
 const MAP_BASE = { collection: { dialect: 'cel', source: 'vars.items' }, flowName: 'one_task_signoff' };
 
+/**
+ * `create_record` carries no schema default for the key: one would add the key to
+ * every config that creates a single record, which the schema then refuses. The
+ * identifier a blank box yields is stated in the key's own description instead.
+ */
+function describedIterator() {
+  const description = CreateRecordConfigSchema.shape[ITERATOR_KEY].description ?? '';
+  const stated = /default `([^`]+)`/.exec(description)?.[1];
+  expect(stated, 'the spec still states the identifier create_record applies to the omitted key').toBeDefined();
+  return stated;
+}
+
 /** The spec-applied identifier per node type — the sweep's right-hand side. */
 const APPLIED_BY_TYPE: Record<string, () => unknown> = {
   loop: () => appliedIterator(LoopConfigSchema, LOOP_BASE),
   map: () => appliedIterator(MapConfigSchema, MAP_BASE),
+  create_record: describedIterator,
 };
 
 /* ── 1. The contract, read off the installed spec ─────────────────────────── */

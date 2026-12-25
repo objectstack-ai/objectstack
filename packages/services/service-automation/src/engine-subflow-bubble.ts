@@ -88,6 +88,9 @@ export class SubflowBubbleModule {
         private readonly readResuming: () => SuspensionModule['resuming'],
         private readonly keepAdvance: ResumeAdmissionModule['keepAdvance'],
         private readonly storedUnderWay: ResumeAdmissionModule['storedUnderWay'],
+        private readonly claimFailedAncestor: ResumeAdmissionModule['claimFailedAncestor'],
+        private readonly releaseFailedAncestor: ResumeAdmissionModule['releaseFailedAncestor'],
+        private readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'],
     ) {}
 
     private get logger(): Logger { return this.collaborators.logger; }
@@ -173,11 +176,9 @@ export class SubflowBubbleModule {
      * parked, or did not store its pause by `deadline` (epoch ms). Never throws.
      *
      * A parent that did not park in time goes on waiting. A resume of it is
-     * refused when it waits for a failed `map` item, or for a called run that is
-     * still marked here: the run whose own resume failed. A called run further
-     * up was failed by this walk and has no mark, so a resume can take its
-     * caller past it, after a wait that ran out and during one. The log line
-     * says to cancel, not to resume.
+     * refused, now and later: it waits for a failed `map` item, or for a called
+     * run whose mark is kept here, whether that run's own resume failed or this
+     * walk failed it. The log line says to cancel, not to resume.
      *
      * A run resumed through its parent never asks: that parent's own frame
      * fails it, under the gate this would wait for.
@@ -188,7 +189,7 @@ export class SubflowBubbleModule {
         this.logger.error(
             `[automation] ${childRunId === undefined ? 'a nested run' : `run '${childRunId}'`} failed, but its parent run '${parentRunId}' did ` +
                 `not store its pause within ${PARENT_GATE_WAIT_MS} ms, so the failure was not handed to it and the parent stays ` +
-                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which can take it ` +
+                `parked, waiting for a run that has ended; nothing hands it over later. Do not resume the parent, which does not take it ` +
                 `past the failed run: end it with cancelRun('${parentRunId}') and start it again. If no such run is parked, the ` +
                 `process that had it under way has stopped: only start it again.`,
         );
@@ -451,7 +452,7 @@ export class SubflowBubbleModule {
      *   completed, and an operator acting on that promise resumes the ancestor
      *   past a nested node whose child never ran.
      * @param durableRecordAlreadyConsumed - `forgetSuspendedRun`'s own: the
-     *   delegation path has claimed this pause, so its stored row is gone.
+     *   caller has claimed this pause, so its stored row is gone.
      *
      * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
      * traversal has touched: this seam is reached with no node run since the
@@ -486,6 +487,12 @@ export class SubflowBubbleModule {
      * is waited for ({@link SubflowBubbleModule.loadParkedAncestor}), with one
      * deadline for the whole walk.
      *
+     * Each ancestor is claimed under a mark before it is failed, and marked
+     * until the walk is over, so the run that waits for it reads it as going
+     * on, never as ended without a result: a resume of that run is refused, in
+     * any process, until the walk has failed it too. An ancestor that somebody
+     * else consumed first is left as that ending recorded it, and ends the walk.
+     *
      * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
      * journalled for as long as the thing under it is repairable — the leaf on
      * the first hop, the ancestor this walk just journalled on every hop after
@@ -505,6 +512,10 @@ export class SubflowBubbleModule {
         const deadline = Date.now() + PARENT_GATE_WAIT_MS;
         const host: ThisParameterType<typeof failAncestors> = {
             loadParkedAncestor: (parentRunId, childRunId) => this.loadParkedAncestor(parentRunId, childRunId, deadline),
+            claimFailedAncestor: (...a) => this.claimFailedAncestor(...a),
+            releaseFailedAncestor: (...a) => this.releaseFailedAncestor(...a),
+            keepUndelivered: (...a) => this.keepUndelivered(...a),
+            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
         };

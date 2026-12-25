@@ -72,6 +72,8 @@ import {
   notExecutedSaveMessage,
   useDroppableRecordChanges,
   useInlineEdit,
+  useOpenRowEdit,
+  useRecordChangesHold,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
@@ -339,6 +341,11 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   // `canEdit` admits it on the render that set `active`), and leave the edit
   // state if the session ends some other way.
   const editing = !!inline?.editing;
+  // The page is not read again over an edit (objectstack#44608): the whole page
+  // is one edit while the state is open, and outside it so is whatever a part
+  // of the page reports as unsaved or saving, such as typed lines.
+  const changesHold = useRecordChangesHold();
+  useOpenRowEdit(recordId, active || changesHold !== null);
   const canEdit = !!inline?.canEdit;
   const enter = inline?.enter;
   const enteredRef = useRef(false);

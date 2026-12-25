@@ -592,6 +592,32 @@ describe('operation message catalog — the duplicate refusal', () => {
 });
 
 /**
+ * A delete refused because the caller may not delete the records its cascade
+ * removes. The emitter is pinned over the real REST door in
+ * `packages/rest/src/data-delete-cascade-child-refusal.test.ts`.
+ */
+describe('operation message catalog — the cascaded child refusal', () => {
+  it('every locale defines both: the named form takes {{dependentObject}} only, the opaque form no placeholder', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      expect(new Set(catalog.cascade_delete_denied?.match(/\{\{\w+\}\}/g)), locale).toEqual(new Set(['{{dependentObject}}']));
+      expect(catalog.cascade_delete_denied_opaque, locale).toBeTypeOf('string');
+      expect(catalog.cascade_delete_denied_opaque, `${locale} placeholder-free`).not.toMatch(/[{}]/);
+    }
+  });
+
+  it('is translated, and is not the grant refusal or the row refusal restated', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of ['cascade_delete_denied', 'cascade_delete_denied_opaque'] as const) {
+        if (locale !== 'en') expect(catalog[key], `${locale}.${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+        for (const sibling of ['permission_denied', 'record_access_denied', 'record_write_denied']) {
+          expect(catalog[key], `${locale}.${key} vs ${sibling}`).not.toBe(catalog[sibling]);
+        }
+      }
+    }
+  });
+});
+
+/**
  * The master-detail write gate's refusal (ADR-0055 §3): the user's half of a
  * `controlled_by_parent` write refused for want of edit (or read) access on
  * the master record. The named forms carry the master's label; the opaque
@@ -851,6 +877,25 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
     const title = 'Q{{object}}';
     expect(renderOperationMessage({ messageKey: 'record_closed', params: { object: '发票', title } }, { locale: 'zh-CN', translate }))
       .toBe(`发票《${title}》已归档`);
+  });
+});
+
+describe('operation message catalog — a write that is stored and could not be answered', () => {
+  const NAMED = ['record_saved_unanswered', 'record_deleted_unanswered'] as const;
+
+  it('every locale says it, the named form with {{object}} alone and the opaque form with nothing', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of NAMED) {
+        expect(catalog[key]?.match(/\{\{\w+\}\}/g), `${locale}.${key}`).toEqual(['{{object}}']);
+        const opaque = catalog[`${key}_opaque`];
+        expect(opaque, `${locale}.${key}_opaque`).toBeTypeOf('string');
+        expect(opaque, locale).not.toContain('{{');
+        if (locale !== 'en') expect(opaque, locale).not.toBe(BUILTIN_OPERATION_MESSAGES.en[`${key}_opaque`]);
+        // It is a hook's doing, which is nothing the reader can act on.
+        expect(catalog[key] + opaque, locale).not.toMatch(/hook|ctx\.|result\b.*cannot be carried/i);
+      }
+      expect(catalog.record_saved_unanswered, locale).not.toBe(catalog.record_deleted_unanswered);
+    }
   });
 });
 

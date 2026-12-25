@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import * as React from 'react';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { PrintPageProvider } from '@object-ui/react';
@@ -101,6 +101,32 @@ describe('a line table over a field that stores an object (objectstack#45162)', 
     cleanup();
     render(session(<GridField {...gridOf(undefined, ['a', 'b'])} onChange={() => {}} />));
     expect(screen.getAllByRole('textbox')).toHaveLength(2);
+  });
+
+  it('a key typed in one line draws no other line, on a host that builds its definitions map on every render', () => {
+    const drawn: string[] = [];
+    const lines = ['l0', 'l1', 'l2'].map((id, i) =>
+      Object.defineProperty({ id, item: `Item ${i}` } as Record<string, unknown>, 'v', { get: () => { drawn.push(id); return ADDRESS; } }));
+    const def = { type: 'address', label: 'V' };
+    const Host = () => {
+      const [rows, setRows] = React.useState(lines);
+      return <GridField value={rows} onChange={setRows} field={{ columns: COLUMNS } as never} columnFields={{ v: def }} />;
+    };
+    render(session(<Host />));
+    expect(new Set(drawn).size).toBe(3);
+    drawn.length = 0;
+    fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: 'Bolt' } });
+    expect(screen.getAllByRole<HTMLInputElement>('textbox')[1].value).toBe('Bolt');
+    expect(drawn.filter((id) => id !== 'l1')).toEqual([]);
+  });
+
+  it('every line follows the definitions: a field named later as an address closes its text box', () => {
+    const { value, field, columnFields } = gridOf('address', null);
+    const grid = (defs?: typeof columnFields) => session(<GridField value={value} field={field} onChange={() => {}} columnFields={defs} />);
+    const { rerender } = render(grid());
+    expect(screen.getAllByRole('textbox')).toHaveLength(2);
+    rerender(grid(columnFields));
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
   });
 
   it('gives a printed address the width of its text, and coordinates the room to stay in one piece', () => {

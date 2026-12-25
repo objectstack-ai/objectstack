@@ -189,10 +189,15 @@ and narrow to that.
 sort: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'asc' }]  // `order` is required
 ```
 
+A single-value `select` / `radio` field sorts in its declared option order, so
+declare stages in pipeline order; `desc` reverses it. Values no option lists,
+then empty ones, come last either way. A multi-value field sorts by what it
+stores.
+
 ### Grouping
 
 `grouping.fields[]` nests levels, outermost first. A `select` level keeps its
-option order (declare stages in pipeline order); others sort by label.
+option order; others sort by label.
 `orderBy` orders a level's groups by a number, date or boolean field of the
 same object instead — text or a select is refused
 (`list-view-group-order-unorderable`). On a grid (the default `type`) a
