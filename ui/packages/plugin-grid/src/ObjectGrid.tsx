@@ -5329,6 +5329,13 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     schema.operations?.export !== false &&
     objectExportOffered;
   const hasToolbar = exportEnabled || showRowHeightToggle;
+  const rowHeightLabel = {
+    compact: t('grid.rowHeight.compact'),
+    short: t('grid.rowHeight.short'),
+    medium: t('grid.rowHeight.medium'),
+    tall: t('grid.rowHeight.tall'),
+    extra_tall: t('grid.rowHeight.extraTall'),
+  }[rowHeightMode];
   const gridToolbar = hasToolbar ? (
     <div className="flex items-center justify-end gap-1 px-2 py-1">
       {/* Row height toggle */}
@@ -5338,10 +5345,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           size="sm"
           className="h-7 px-2 text-muted-foreground hover:text-primary text-xs"
           onClick={cycleRowHeight}
-          title={`Row height: ${rowHeightMode}`}
+          title={t('grid.rowHeight.current', { mode: rowHeightLabel })}
         >
           <RowHeightIcon className="h-3.5 w-3.5 me-1.5" />
-          <span className="hidden sm:inline capitalize">{rowHeightMode}</span>
+          <span className="hidden sm:inline">{rowHeightLabel}</span>
         </Button>
       )}
 

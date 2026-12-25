@@ -9872,12 +9872,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         <div
           className="border-t border-primary/30 px-4 py-2 flex items-center gap-2 text-xs bg-primary/10 text-foreground shrink-0 shadow-sm"
           role="region"
-          aria-label="Bulk actions"
+          aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
           data-testid="bulk-actions-bar"
         >
           <CheckSquare className="h-3.5 w-3.5 text-primary shrink-0" />
           <span className="font-medium">
-            {selectedRows.length} {selectedRows.length === 1 ? 'item' : 'items'} selected
+            {t('grid.bulkSelected', { count: selectedRows.length, defaultValue: '{{count}} selected' })}
           </span>
           <div className="flex items-center gap-1.5 ms-3">
             {nonGridBulkBar.drawn.map(({ name: action, label }) => {
@@ -9940,7 +9940,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             onClick={() => setSelectedRows([])}
           >
             <X className="h-3 w-3" />
-            Clear
+            {t('list.clear')}
           </Button>
         </div>
       )}

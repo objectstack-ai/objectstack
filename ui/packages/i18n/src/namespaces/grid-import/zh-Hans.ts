@@ -79,6 +79,7 @@ const zh = {
       rowsCorrected_one: '已修正 {{count}} 行',
       rowsCorrected_other: '已修正 {{count}} 行',
       clickToFix: '— 点击高亮单元格可直接修改。',
+      cellForRow: '第 {{row}} 行的{{field}}',
       showingRows: '显示第 {{shown}} 行，共 {{total}} 行',
       importing: '导入中… {{progress}}%',
       importComplete: '导入完成',
