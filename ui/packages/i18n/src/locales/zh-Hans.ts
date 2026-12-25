@@ -943,6 +943,9 @@ const zh = {
     groupBy: '分组依据',
     export: '导出',
     exportAs: '导出为 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '导出需要单独授权，可在权限集里开启。',
+    openPermissionSets: '打开权限集',
     color: '颜色',
     rowColor: '行颜色',
     colorByField: '按字段着色',

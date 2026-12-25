@@ -1007,6 +1007,9 @@ const es = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "La exportación necesita su propio permiso. Puede activarlo en un conjunto de permisos.",
+    openPermissionSets: "Abrir conjuntos de permisos",
     color: "Color",
     rowColor: "Color de fila",
     colorByField: "Colorear por campo",

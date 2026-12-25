@@ -984,6 +984,9 @@ const ja = {
     groupBy: "グループ化",
     export: "エクスポート",
     exportAs: "{{format}}としてエクスポート",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "エクスポートには専用の権限が必要です。権限セットでオンにできます。",
+    openPermissionSets: "権限セットを開く",
     color: "色",
     rowColor: "行の色",
     colorByField: "フィールドで色分け",

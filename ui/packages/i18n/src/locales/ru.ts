@@ -1026,6 +1026,9 @@ const ru = {
     groupBy: "Группировать по",
     export: "Экспорт",
     exportAs: "Экспорт в {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "Для экспорта нужно отдельное разрешение. Его можно включить в наборе разрешений.",
+    openPermissionSets: "Открыть наборы разрешений",
     color: "Цвет",
     rowColor: "Цвет строки",
     colorByField: "Окраска по полю",

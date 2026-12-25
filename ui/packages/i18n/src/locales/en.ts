@@ -1251,6 +1251,9 @@ const en = {
     groupBy: 'Group By',
     export: 'Export',
     exportAs: 'Export as {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: 'Exporting needs its own permission. You can turn it on in a permission set.',
+    openPermissionSets: 'Open permission sets',
     color: 'Color',
     rowColor: 'Row Color',
     colorByField: 'Color by field',

@@ -943,6 +943,9 @@ const zhHant = {
     groupBy: '分組依據',
     export: '匯出',
     exportAs: '匯出為 {{format}}',
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: '匯出需要單獨授權，可在權限集裡開啟。',
+    openPermissionSets: '開啟權限集',
     color: '顏色',
     rowColor: '行顏色',
     colorByField: '按欄位著色',

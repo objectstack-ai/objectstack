@@ -12,7 +12,7 @@
  * value is passed in as a prop.
  */
 
-import { createContext, useCallback, useContext, useLayoutEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import {
@@ -476,6 +476,36 @@ export function ObjectViewMoreMenuEntries({
  * (`ListExportDoor`).
  */
 function ExportMenuItems({ exportDoor, t }: { exportDoor: ListExportDoor; t: ObjectViewPageBarProps['t'] }) {
+    const reasonId = useId();
+    // objectstack#44901 — this reader lacks only the export grant and may give
+    // it: Export stands disabled, its reason in view and the link beneath it.
+    if (exportDoor.grantLink) {
+        return (
+            <>
+                <DropdownMenuItem disabled aria-describedby={reasonId} data-testid="object-view-export-grant-entry">
+                    <Download className="h-4 w-4" />
+                    <span>{t('list.export', { defaultValue: 'Export' })}</span>
+                </DropdownMenuItem>
+                <DropdownMenuLabel
+                    id={reasonId}
+                    className="py-0 text-xs font-normal leading-5 text-muted-foreground whitespace-normal"
+                    data-testid="object-view-export-grant-reason"
+                >
+                    {t('list.exportGrantNeeded')}
+                </DropdownMenuLabel>
+                <DropdownMenuItem asChild className="text-xs text-primary">
+                    <a
+                        href={exportDoor.grantLink.href}
+                        onClick={exportDoor.grantLink.onClick}
+                        aria-describedby={reasonId}
+                        data-testid="object-view-export-grant-link"
+                    >
+                        {t('list.openPermissionSets')}
+                    </a>
+                </DropdownMenuItem>
+            </>
+        );
+    }
     return (
         <>
             {exportDoor.formats.map((format) => (

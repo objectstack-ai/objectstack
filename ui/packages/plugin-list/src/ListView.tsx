@@ -30,6 +30,7 @@ import {
   PHONE_TOUCH_TARGET,
   useBelowSm,
 } from './components/ViewSettingsPopover';
+import { ExportGrantNotice, isExportGrantMissing, type ExportGrantLink } from './exportGrant';
 import type { RelatedFieldGroup } from './conditions/FieldList';
 import {
   ListPhonePanelsContext,
@@ -584,6 +585,15 @@ export interface ListViewProps {
    * A HOST prop, never a schema key.
    */
   toolbarTrailing?: (tools: React.ReactNode, state: ListToolbarTrailingState) => React.ReactNode;
+  /**
+   * objectstack#44901 — where the export right is given. A host passes it only
+   * for a reader who may edit permission sets: a list that would offer Export
+   * but for this reader's missing grant then draws the entry disabled, with
+   * the reason and this link. Absent ⇒ no Export entry for that reader.
+   *
+   * A HOST prop, never a schema key: the list knows no host address.
+   */
+  exportGrantLink?: ExportGrantLink;
   /**
    * objectstack#35878 — the right end of the condition row under the view
    * bar, drawn by the host: the console's 「Personalized · Reset」. Given, it
@@ -1714,6 +1724,9 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'list.groupBy': 'Group By',
   'list.export': 'Export',
   'list.exportAs': 'Export as {{format}}',
+  // The disabled Export entry's reason and link (objectstack#44901, `./exportGrant`).
+  'list.exportGrantNeeded': 'Exporting needs its own permission. You can turn it on in a permission set.',
+  'list.openPermissionSets': 'Open permission sets',
   // The export doors' refusal sentence, shared with `ObjectGrid` and
   // `RelatedList`. Byte-identical to the `en` pack.
   'view.exportNotPermitted': 'You don’t have permission to export these records. Contact your administrator if you think you should be able to.',
@@ -2594,11 +2607,17 @@ export interface ListExportDoor {
   busy: boolean;
   /** The last export's failure, said in the list's words; `null` ⇒ none. A toast says it too, the menu having closed. */
   error: string | null;
+  /**
+   * objectstack#44901 — the host's own `exportGrantLink`, handed back where
+   * this reader lacks only the export grant: `formats` is then empty, and the
+   * host draws Export disabled, with the reason and this link.
+   */
+  grantLink?: ExportGrantLink;
 }
 
 /** What `toolbarTrailing` is called with besides the tools (objectstack#36113). */
 export interface ListToolbarTrailingState {
-  /** Absent ⇒ no format is offered or the reader may not export. */
+  /** Absent ⇒ no format is offered, or the reader may not export and is offered no `grantLink`. */
   export?: ListExportDoor;
 }
 
@@ -2643,6 +2662,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   initialSearchTerm,
   toolbarLeading,
   toolbarTrailing,
+  exportGrantLink,
   conditionRowEnd,
   rowAdornment,
   recordLinkAdornment,
@@ -3686,9 +3706,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // down. A missing set (unrestricted object / old backend / no provider) and
   // an object definition still in flight keep the default, which offers
   // export in every bucket. The frontend consumes the effective set the server
-  // resolved; it never reads the raw `apiMethods`. Every export door below —
-  // the wide toolbar, the Display panel's footer and `handleExport` — reads
-  // this one name.
+  // resolved; it never reads the raw `apiMethods`. `handleExport` reads this
+  // name, and every spot that draws the entry reads `exportOffered` /
+  // `exportGrant` below, which fold it with the view's formats.
   const affordancePerms = usePermissions();
   const { getObjectApiOperations } = affordancePerms;
   const effectiveApiOps = schema.objectName ? getObjectApiOperations(schema.objectName) : undefined;
@@ -3938,6 +3958,24 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       console.warn(`[ObjectUI] ListView export: unsupported format(s) hidden from the menu: ${dropped.join(', ')}`);
     }
   }, [resolvedExportOptions, exportableFormats]);
+
+  // The one verdict every spot that draws the Export entry reads: offered, or
+  // (objectstack#44901) drawn disabled with its reason, where the view offers
+  // a format, only the caller's export grant is missing, and the host says
+  // this reader may give it. `exportOptions: { formats: [] }`,
+  // `allowExport: false`, `operations.export: false` and the object's
+  // `userActions.exportCsv: false` leave neither.
+  const exportOffered = exportPermitted && exportableFormats.length > 0;
+  const exportGrant = !exportOffered
+    && exportGrantLink
+    && exportableFormats.length > 0
+    && schema.allowExport !== false
+    && schema.operations?.export !== false
+    && !!schema.objectName
+    && isExportGrantMissing(objectDef as SchemaLike | null, effectiveApiOps, affordancePerms.can(schema.objectName, 'read'))
+    ? exportGrantLink
+    : undefined;
+  const exportEntryShown = exportOffered || !!exportGrant;
 
   // Toolbar density, resolved from the spec-canonical `rowHeight` (#2890). The
   // legacy `densityMode` is folded into it by `normalizeListViewSchema` above —
@@ -7974,7 +8012,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayOffered = toolbarFlags.compactToolbar && !!(
     viewSwitcherOffered || toolbarFlags.showGroup || toolbarFlags.showColor || toolbarFlags.showDensity
     || toolbarFlags.showHideFields || currentView === 'grid'
-    || (resolvedExportOptions && exportPermitted && exportableFormats.length > 0)
+    || exportEntryShown
   );
   // The condition controls (objectstack#35549, objectstack#35550): the Filter
   // and Sort triggers open the shared field list, and the condition row under
@@ -8450,7 +8488,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onReset={onResetView ?? (onPersonalizationChange ? () => {} : resetDisplayToViewDefault)}
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
-      exportFormats={resolvedExportOptions && exportPermitted && exportableFormats.length > 0 ? exportableFormats : undefined}
+      exportFormats={exportOffered ? exportableFormats : undefined}
+      exportGrantLink={exportGrant}
       onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
       exportError={exportError}
@@ -8458,7 +8497,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   );
   // objectstack#36113 — the same door, for a host that draws it at the view
   // bar's end too (`toolbarTrailing`'s state).
-  const exportDoor: ListExportDoor | undefined = resolvedExportOptions && exportPermitted && exportableFormats.length > 0
+  const exportDoor: ListExportDoor | undefined = exportGrant
+    ? { formats: [], run: () => {}, busy: false, error: null, grantLink: exportGrant }
+    : exportOffered
     ? {
         formats: exportableFormats,
         // A format outside `formats` (one the server cannot stream, say) is
@@ -8976,7 +9017,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
 
 
           {/* --- Separator: Appearance | Export (wide form) --- */}
-          {!toolbarFlags.compactToolbar && (toolbarFlags.showColor || toolbarFlags.showDensity) && resolvedExportOptions && exportPermitted && exportableFormats.length > 0 && (
+          {!toolbarFlags.compactToolbar && (toolbarFlags.showColor || toolbarFlags.showDensity) && exportEntryShown && (
             <div className="h-5 w-px bg-border/50 mx-1 shrink-0" />
           )}
 
@@ -9001,7 +9042,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           )}
 
           {/* Export — wide form only; the Display form's footer carries it. */}
-          {!toolbarFlags.compactToolbar && resolvedExportOptions && exportPermitted && exportableFormats.length > 0 && (
+          {!toolbarFlags.compactToolbar && exportEntryShown && (
             <Popover open={showExport} onOpenChange={setShowExport}>
               <PopoverTrigger asChild>
                 <Button
@@ -9014,9 +9055,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   <span className="hidden sm:inline">{t('list.export')}</span>
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-48 p-2">
+              <PopoverContent align="start" className={cn('p-2', exportGrant ? 'w-64' : 'w-48')}>
                 <div className="space-y-1">
-                  {exportableFormats.map((format: any) => (
+                  {exportGrant && <ExportGrantNotice link={exportGrant} t={t} />}
+                  {exportOffered && exportableFormats.map((format: any) => (
                     <Button
                       key={format}
                       variant="ghost"
@@ -9096,7 +9138,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {/* --- Separator: Print/Share/Export | Search --- */}
           {(() => {
             const hasLeftSideItems = schema.allowPrinting || sharingLockedBy(schema.sharing) !== undefined
-              || (!toolbarFlags.compactToolbar && resolvedExportOptions && exportPermitted && exportableFormats.length > 0);
+              || (!toolbarFlags.compactToolbar && exportEntryShown);
             return toolbarFlags.showSearch && hasLeftSideItems ? (
               <div className="h-5 w-px bg-border/50 mx-1 shrink-0" />
             ) : null;

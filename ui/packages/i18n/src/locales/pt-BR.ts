@@ -1002,6 +1002,9 @@ const pt = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "A exportação precisa de uma permissão própria. Você pode ativá-la em um conjunto de permissões.",
+    openPermissionSets: "Abrir conjuntos de permissões",
     color: "Cor",
     rowColor: "Cor da linha",
     colorByField: "Colorir por campo",
