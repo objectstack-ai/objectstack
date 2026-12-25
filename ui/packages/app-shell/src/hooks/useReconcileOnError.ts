@@ -31,7 +31,9 @@ export const STOP_RECONCILE_DELAYS_MS: readonly number[] = [0, 2_000, 5_000, 10_
  * being written; the server finishes that round and stores it afterwards. So
  * when the first look after an error finds no answer, the banner shows and the
  * same looks a Stop runs go on for the turn the stored thread ends on: its
- * answer, once stored, replaces the banner.
+ * answer, once stored, replaces the banner. When that first look fails, as it
+ * does while the connection is down, they go on for the turn the broken request
+ * named, by the rule a Stop reads by.
  *
  * The agent runtime persists the final assistant reply BEFORE it streams it
  * (framework `service-ai`), so a network drop AFTER the turn completed leaves a
@@ -157,6 +159,9 @@ export function useReconcileOnError(opts: {
         setErrorSuppressed(false);
         return;
       }
+      // The turn whose answer to look for next. It is the one the request named
+      // when this read fails too, as it does while the connection is down.
+      let unanswered = turn;
       try {
         const conv = await fetchConversation(aiBase, conversationId);
         const ui = toUIMessages(conv?.messages);
@@ -174,13 +179,13 @@ export function useReconcileOnError(opts: {
           setErrorSuppressed(true);
           return;
         }
-        // The turn has no answer yet: the server may still be finishing it.
-        const unanswered: StoppedTurn = resumed ?? { turnId: ui[ui.length - 1]?.turnId ?? null };
-        if (unanswered.turnId && run === lookRunRef.current) {
-          lookForAnswer(aiBase, conversationId, unanswered, 1, () => setErrorSuppressed(true));
-        }
+        unanswered = resumed ?? { turnId: ui[ui.length - 1]?.turnId ?? null };
       } catch {
         /* fall through to the normal error banner */
+      }
+      // The turn has no answer yet: the server may still be finishing it.
+      if (unanswered?.turnId && run === lookRunRef.current) {
+        lookForAnswer(aiBase, conversationId, unanswered, 1, () => setErrorSuppressed(true));
       }
       setErrorSuppressed(false);
     },

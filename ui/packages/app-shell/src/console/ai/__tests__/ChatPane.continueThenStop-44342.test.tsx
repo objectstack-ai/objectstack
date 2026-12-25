@@ -65,6 +65,10 @@ let onChat: (turnId: string) => void;
 let stream: { breaks: () => void; words: string; ends?: Row };
 let servesStop: boolean;
 let reads: number;
+/** The connection is down: a read of the conversation fails. */
+let down: boolean;
+/** The turn each chat request named, and whether it was a resume. */
+let sentTurns: { turnId?: string; resume?: { turnId: string } }[];
 
 const enc = new TextEncoder();
 const sse = (chunk: unknown) => enc.encode(`data: ${JSON.stringify(chunk)}\n\n`);
@@ -76,6 +80,8 @@ beforeEach(() => {
   purgeChatCaches();
   reads = 0;
   servesStop = false;
+  down = false;
+  sentTurns = [];
   rows = [QUESTION, earlier(end())];
   onChat = () => {};
   stream = { breaks: () => {}, words: STREAMED };
@@ -83,6 +89,7 @@ beforeEach(() => {
     const url = String(input);
     if (url.endsWith('/conversations/conv-1')) {
       reads += 1;
+      if (down) throw new TypeError('Failed to fetch');
       return json({ id: 'conv-1', messages: rows });
     }
     if (url.endsWith('/stop') && servesStop) {
@@ -90,6 +97,7 @@ beforeEach(() => {
     }
     if (url.endsWith('/agents/ask/chat')) {
       const sent = JSON.parse(String(init?.body)) as { turnId?: string; resume?: { turnId: string } };
+      sentTurns.push({ turnId: sent.turnId, resume: sent.resume });
       onChat(sent.resume?.turnId ?? sent.turnId ?? '');
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -241,6 +249,40 @@ describe.each([
     await looks(1);
     expectText(EARLIER, STORED);
   });
+
+  it('after an earlier Continue that broke off: its text is no part of the answer the turn had', async () => {
+    await pressContinue([QUESTION, earlier(end())]);
+    await breakOff();
+    await looks(1);
+    stream = { breaks: () => {}, words: 'Three are past their close date, and' };
+    onChat = () => {
+      rows = [QUESTION, earlier(TAKEN)];
+    };
+    fireEvent.click(continueButton()!);
+    await screen.findByText(stream.words);
+    await leave();
+    await looks(2);
+    expectText(EARLIER, STREAMED, stream.words);
+    rows = ANSWERED;
+    await looks(1);
+    expectText(EARLIER, STORED);
+    expect(screen.queryByText(stream.words)).toBeNull();
+  });
+
+  it('the first looks fail with the connection: the stored answer still replaces the text', async () => {
+    await pressContinue();
+    down = true;
+    await leave();
+    await looks(1);
+    expectText(EARLIER, STREAMED);
+    down = false;
+    await looks(1);
+    expectText(EARLIER, STREAMED);
+    rows = ANSWERED;
+    await looks(1);
+    expectText(EARLIER, STORED);
+    expect(retryButton()).toBeNull();
+  });
 });
 
 it('an answer that streamed in this chat keeps its text the same way (objectstack#44342)', async () => {
@@ -294,6 +336,45 @@ it('a Continue the person stopped is labelled Stopped, and offers no Continue (o
   expect(continueButton()).toBeNull();
 });
 
+describe('a turn opened from the store runs again under its own id, never its row (objectstack#44342)', () => {
+  const regenerate = () => screen.findByRole('button', { name: 'Regenerate' });
+
+  it('Retry after a Continue that broke off', async () => {
+    await pressContinue();
+    await breakOff();
+    await waitFor(() => expect(retryButton()).toBeInTheDocument());
+    fireEvent.click(retryButton()!);
+    await waitFor(() => expect(sentTurns).toHaveLength(2));
+    expect(sentTurns).toEqual([{ resume: { turnId: TURN } }, { turnId: TURN }]);
+  });
+
+  it('Regenerate, and the Stop of that run', async () => {
+    servesStop = true;
+    await open();
+    fireEvent.click(await regenerate());
+    await screen.findByText(STREAMED);
+    expect(sentTurns).toEqual([{ turnId: TURN }]);
+    rows = [QUESTION];
+    await pressStop();
+    await screen.findByText(/^Stopped/);
+  });
+
+  it('Regenerate once the stored thread has replaced the streamed one', async () => {
+    rows = [];
+    await open([]);
+    ask(String(QUESTION.content));
+    await screen.findByText(STREAMED);
+    const { turnId } = sentTurns[0];
+    rows = [{ ...QUESTION, turnId }, { id: 'r2', role: 'assistant', content: STORED, turnId }];
+    await breakOff();
+    await screen.findByText(STORED);
+    fireEvent.click(await regenerate());
+    await waitFor(() => expect(sentTurns).toHaveLength(2));
+    expect(turnId).toBeTruthy();
+    expect(sentTurns[1]).toEqual({ turnId });
+  });
+});
+
 describe('a first run answers as before (objectstack#44342)', () => {
   /** Ask a new question; `after` gives the store's rows from the moment the turn runs. */
   async function askNext(after: (turnId: string) => Row[]) {
@@ -330,5 +411,17 @@ describe('a first run answers as before (objectstack#44342)', () => {
     expect(reads - before).toBe(STOP_RECONCILE_DELAYS_MS.length);
     expectText(STREAMED);
     expect(retryButton() !== null).toBe(offersRetry);
+  });
+
+  it('a stream that breaks off with the connection: the looks go on for the turn that was asked', async () => {
+    await askNext(answered);
+    down = true;
+    await breakOff();
+    await looks(1);
+    expect(retryButton()).toBeInTheDocument();
+    down = false;
+    await looks(1);
+    expectText(EARLIER, STORED);
+    expect(retryButton()).toBeNull();
   });
 });

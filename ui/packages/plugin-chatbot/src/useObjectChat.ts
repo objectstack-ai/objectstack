@@ -14,7 +14,7 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
-import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { assignTurnIds, questionTurnId, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { inFlightTurnOf, markStoppedTurns, requestTurnStop, turnStopUrl, type InFlightTurn } from './stopTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
@@ -147,6 +147,8 @@ export async function sendAwareFetch(
  * turnId — is identical across the original send and the retry. The server
  * dedups the inbound user message by (conversationId, turnId) and
  * short-circuits a completed turn instead of re-running tools / replanning.
+ * A restored question's id is its store row's, so `restoredTurnIds` gives the
+ * turn that row was stored under (`questionTurnId`).
  *
  * Used as `DefaultChatTransport.prepareSendMessagesRequest`. IMPORTANT: when
  * that hook returns a `body`, the SDK sends it VERBATIM — the default body
@@ -157,8 +159,7 @@ export async function sendAwareFetch(
  * A resume (`body.resume`, `AiChatRequestSchema.resume`) gets NO `turnId`: it
  * names its turn itself, and the top-level key is not read on a resume. Here
  * it would be wrong besides: live it is the id of the very turn being resumed,
- * which the D1 dedup answers from store instead of running, and after a reload
- * it is a store row id, not a turn id.
+ * which the D1 dedup answers from store instead of running.
  *
  * Exported for unit testing.
  */
@@ -168,6 +169,7 @@ export function withTurnId(req: {
   messages: Array<{ id: string; role: string }>;
   trigger?: unknown;
   messageId?: string;
+  restoredTurnIds?: ReadonlyMap<string, string | null>;
 }): { body: Record<string, unknown> } {
   const lastUser = [...req.messages].reverse().find((m) => m.role === 'user');
   const resuming = typeof req.body?.resume === 'object' && req.body.resume !== null;
@@ -180,7 +182,7 @@ export function withTurnId(req: {
       trigger: req.trigger,
       messageId: req.messageId,
       // …then add the per-turn idempotency key (never on a resume).
-      ...(lastUser && !resuming ? { turnId: lastUser.id } : {}),
+      ...(lastUser && !resuming ? { turnId: questionTurnId(lastUser.id, req.restoredTurnIds) } : {}),
     },
   };
 }
@@ -888,10 +890,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
 
   // The turn each restored message was stored under, by the id it enters the
   // store with, read once on first render like `aiInitialMessages` (a state
-  // initializer, so a discarded memo can never re-read a later prop). A message
-  // with no `turnId` maps to null, never to its own id: a restored id is the
-  // store row's.
-  const [restoredTurnIds] = useState(
+  // initializer, so a discarded memo can never re-read a later prop), and again
+  // on every `setMessages`. A message with no `turnId` maps to null, never to
+  // its own id: a restored id is the store row's.
+  const [restoredTurnIds, setRestoredTurnIds] = useState<ReadonlyMap<string, string | null>>(
     () =>
       new Map<string, string | null>(
         (initialMessages ?? []).map((msg, idx) => [msg.id || `msg-${idx}`, msg.turnId ?? null]),
@@ -919,6 +921,9 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   // prepareSendMessagesRequest (the hook closes over this stable ref).
   const modelRef = useRef(model);
   modelRef.current = model;
+  // Read at send time for the same reason: a Retry names the turn its question was stored under.
+  const restoredTurnIdsRef = useRef(restoredTurnIds);
+  restoredTurnIdsRef.current = restoredTurnIds;
 
   // ADR-0057 P4 / cloud#817 — the handed-off `ask` conversation id, sent as
   // `context.parentConversationId` on the handoff turn: armed here, consumed once
@@ -1014,6 +1019,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
           messages: withoutNarration(messages),
           trigger,
           messageId,
+          restoredTurnIds: restoredTurnIdsRef.current,
         });
         // objectstack#40245 — this client can take a round's text back.
         (req.body as Record<string, unknown>).streamRounds = true;
@@ -1239,6 +1245,10 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     (messages: unknown[]) => {
       const taken = takeRowIds(narrowToSdkChatMessages(messages));
       if (taken.rowIds.size > 0) setRowIds((held) => new Map([...held, ...taken.rowIds]));
+      const turnIds = taken.messages.flatMap(({ id, turnId }: { id: string; turnId?: string | null }) =>
+        turnId === undefined ? [] : [[id, turnId] as const],
+      );
+      if (turnIds.length > 0) setRestoredTurnIds((held) => new Map([...held, ...turnIds]));
       aiSetMessages(taken.messages);
     },
     [aiSetMessages],

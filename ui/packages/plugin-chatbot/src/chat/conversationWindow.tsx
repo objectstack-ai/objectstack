@@ -68,6 +68,8 @@ export interface SentTurn {
 /** The answer a resume carries on, as it was when Continue was pressed. */
 export interface ResumedAnswer {
   words: string;
+  /** Its words up to its last turn end. An earlier resume that broke off left the words after it, and no end. */
+  endedWords: string;
   turnEnd?: unknown;
 }
 

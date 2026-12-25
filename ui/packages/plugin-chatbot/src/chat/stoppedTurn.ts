@@ -64,11 +64,14 @@ export function resumedAnswerOf(
   messages: ReadonlyArray<StoredMessage & { role: string }>,
 ): ResumedAnswer | undefined {
   if (typeof body?.resume !== 'object' || body.resume === null) return undefined;
-  const resumed: ResumedAnswer = { words: '' };
+  const resumed: ResumedAnswer = { words: '', endedWords: '' };
   const answer = messages.slice(messages.map((message) => message.role).lastIndexOf('user') + 1);
   for (const part of answer.flatMap((message) => message.parts)) {
     if (part.type === 'text') resumed.words += wordsOf(part.text);
-    if (part.type === TURN_END_PART_TYPE) resumed.turnEnd = part.data;
+    if (part.type === TURN_END_PART_TYPE) {
+      resumed.turnEnd = part.data;
+      resumed.endedWords = resumed.words;
+    }
   }
   return resumed;
 }
@@ -79,11 +82,15 @@ export function resumedAnswerOf(
  * rule the conversation window reads by), and that end closes words the answer
  * did not have either. The second half is needed because the server also
  * rewrites the end in place, on the earlier answer: when it takes the resume,
- * and when the person stops it. An end after a tool step closes no answer.
+ * and when the person stops it. The words are compared up to the last end on
+ * the screen as well: the text an earlier resume left when it broke off is on
+ * the screen alone, never in the stored answer. An end after a tool step closes
+ * no answer.
  */
 function holdsResumedAnswer(messages: readonly StoredMessage[], sent: SentTurn): boolean {
+  const { resumed } = sent;
   const last = messages[messages.length - 1];
-  if (!sent.resumed || !last || last.turnId !== sent.turnId) return false;
+  if (!resumed || !last || last.turnId !== sent.turnId) return false;
   let words = '';
   let ended: ResumedAnswer | undefined;
   for (const part of last.parts) {
@@ -95,7 +102,8 @@ function holdsResumedAnswer(messages: readonly StoredMessage[], sent: SentTurn):
     ended !== undefined &&
     holdsTurnEnd([{ turnId: last.turnId, turnEnd: ended.turnEnd }], sent) &&
     ended.words !== '' &&
-    !sent.resumed.words.endsWith(ended.words)
+    !resumed.words.endsWith(ended.words) &&
+    !resumed.endedWords.endsWith(ended.words)
   );
 }
 
