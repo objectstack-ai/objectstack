@@ -236,11 +236,13 @@ describe('ctx.timezone in a hook, an action and a job body', () => {
     it('is the one the context names; a request that found none reads nothing again', async () => {
       const hookAndAction = async (context: Record<string, unknown>) =>
         [await fromHook(context), await fromAction({ ...context, isSystem: true }, CURRENCY)];
-      await everywhere(ORG); // binds the hook
+      await everywhere('org_zone_c'); // binds the hook
+      // An organization each, whose system answer no run has asked for yet: a second read would show.
       const none = await signedIn(ORG);
+      const named = { userId: 'u_1', tenantId: OTHER_ORG, timezone: WEST, currency: 'JPY' };
       const reads = vi.spyOn(settings, 'getMany');
       expect(await hookAndAction(none)).toEqual(['undefined', 'undefined']);
-      expect(await hookAndAction({ ...none, currency: 'JPY' })).toEqual(['JPY', 'JPY']);
+      expect(await hookAndAction(named)).toEqual(['JPY', 'JPY']);
       expect(reads).toHaveBeenCalledTimes(0);
     }, 30_000);
 
