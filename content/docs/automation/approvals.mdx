@@ -25,6 +25,8 @@ A flow declares `runAs`, and for approvals this is the decision that keeps it sa
 
 In Studio, open the flow and, with no step selected, set **Run as** in the Configuration panel. **User** is `runAs: 'user'` and **System** is `runAs: 'system'`.
 
+When you save the flow, the platform warns about a step that writes something the person it runs as may not write, and names the step and the person (`flow-decider-write-ungranted`). When you save a permission set, it warns the same way about the flows of the set's own package that the change breaks. It is a warning, not a refusal, and it does not see everything, such as a permission set granted directly to a person, or a change made in Setup to an installed app's permission set or position: `os explain flow-decider-write-ungranted` lists what is not judged.
+
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
 
 This is **not** a schedule-only concern, and for approvals it is the common case: the approvals service mirrors a decision back onto the target record with a **system** write, which carries no user. Any record-change flow bound to that object then runs with no triggering user — so a flow left at the default `runAs: 'user'` is refused. Nothing can flag that at authoring time (whether a given write carries a user is only knowable at run time), so declare `runAs: 'system'` on record-change flows that react to approval outcomes.
@@ -980,7 +982,9 @@ row: `actor_id` is the user who decided, and `acted_as` is the slot the decision
 took, in that slot's stored spelling — the multi-approver tally counts approvals
 by matching `acted_as` against the slate. A `reassign` row records the slot it
 moved the same way: `reassign_from` and `reassign_to` hold slot addresses (a
-user id, an email or a position address), not users. Always go through
+user id, an email or a position address), not users. An administrator who holds
+no slot and names no `from` replaces everyone still pending, and the log keeps
+one `reassign` row per slot replaced. Always go through
 these endpoints — never resume the flow run directly, and you
 **cannot**: `POST /api/v1/automation/{flow}/runs/{runId}/resume` answers 403 for
 a run parked on an `approval` node (including via a `subflow` pause) and changes
@@ -1088,7 +1092,7 @@ continuity levers on the same request. All are `POST
 | Verb | Route | Who | Effect |
 |:---|:---|:---|:---|
 | `approve` / `reject` | `/approve` `/reject` | pending approver | Records the decision (finalizes per `behavior`). Accepts `comment` (a reject's reason — required at every human door, see below), `attachments`, and — when the node declares `decisionOutputs` — structured `outputs` handed to the flow as `<nodeId>.<key>` variables. |
-| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. |
+| `reassign` | `/reassign` | pending approver | Hands their own slot to another user (`to`); the request stays pending. A `from` naming a slot the acting approver does not hold is refused `403 FORBIDDEN`; an administrator (the override) or the system may move any pending slot. An administrator who holds no slot and names no `from` hands over every pending slot. |
 | `revise` (send back) | `/revise` | pending approver | Ends this round as **`returned`**, unlocks the record for rework. Not through an OAuth-delegated agent: see below. |
 | `request-info` | `/request-info` | pending approver | Asks the submitter for more info; the request **stays pending**. `comment` required. |
 | `remind` | `/remind` | submitter | Nudges the pending approvers (publishes a notification topic). |

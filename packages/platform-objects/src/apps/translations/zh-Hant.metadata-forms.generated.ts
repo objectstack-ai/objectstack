@@ -3364,21 +3364,140 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
   },
   job: {
     label: "背景工作",
-    fields: {
-      name: {
-        label: "名稱"
-      },
-      label: {
-        label: "顯示名稱"
+    sections: {
+      basics: {
+        label: "基礎資訊",
+        description: "工作叫什麼，是否執行。"
       },
       schedule: {
-        label: "排程"
+        label: "何時執行",
+        description: "工作會在這些時間自動執行。"
       },
-      enabled: {
-        label: "已啟用"
+      pull: {
+        label: "要匯入的資料",
+        description: "工作每次執行做什麼。在這裡建立的工作依一個匯入對應匯入資料。"
+      },
+      limits: {
+        label: "時限與重試",
+        description: "一次嘗試最多用多久，執行失敗後怎麼辦。"
+      },
+      code: {
+        label: "套件中的程式碼",
+        description: "顯示套件提供的工作所執行的程式碼。帶程式碼的工作在套件裡編寫，不能在這裡儲存。"
+      }
+    },
+    fields: {
+      label: {
+        label: "顯示名稱",
+        helpText: "給人看的名稱，例如「夜間匯入訂單」。"
+      },
+      name: {
+        label: "名稱",
+        helpText: "唯一識別碼，使用 snake_case。工作建立後不能修改。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "寫明工作做什麼、為什麼需要它，方便維護的人查看。"
+      },
+      enabled: {
+        label: "已啟用",
+        helpText: "關閉後保留工作，但不再執行。"
+      },
+      schedule: {
+        label: "排程",
+        helpText: "先選擇工作怎樣重複，再填寫隨之出現的各項。"
+      },
+      "schedule.type": {
+        label: "重複方式",
+        helpText: "依 cron 運算式、依固定間隔，或只執行一次。",
+        options: {
+          cron: "Cron 運算式",
+          interval: "固定間隔",
+          once: "僅一次"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 運算式",
+        helpText: "依序為分鐘、小時、日、月、星期，用空格隔開。例如 0 2 * * * 表示每天 02:00 執行。"
+      },
+      "schedule.timezone": {
+        label: "時區",
+        helpText: "依哪個時區解讀 cron 運算式，例如 Asia/Shanghai 或 America/New_York。留空則為 UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "間隔（毫秒）",
+        helpText: "兩次執行之間的時間，以毫秒計。一小時是 3600000。"
+      },
+      "schedule.at": {
+        label: "執行時間",
+        helpText: "執行的日期和時間，使用 UTC，例如 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "匯入",
+        helpText: "每次執行依哪個匯入對應取回資料。"
+      },
+      "pull.mapping": {
+        label: "匯入對應",
+        helpText: "匯入對應的名稱，使用 snake_case。它必須從連接器或資料來源讀取資料；資料寫入哪個物件、怎樣寫入，都由它決定。"
+      },
+      organization: {
+        label: "組織",
+        helpText: "工作以哪個組織的身分執行，填寫組織 ID。系統中有多個組織時，匯入資料必須填寫；否則請留空。"
+      },
+      timeoutMs: {
+        label: "時限（毫秒）",
+        helpText: "一次嘗試最多用多久，以毫秒計。留空表示工作不設時限。"
+      },
+      retryPolicy: {
+        label: "重試",
+        helpText: "執行失敗或逾時後再試。各項都留空則只執行一次，不重試。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "重試次數",
+        helpText: "最多再試幾次，1 到 10。只要填寫了這裡的其他項，就必須填寫此項。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "首次等待（毫秒）",
+        helpText: "第一次重試前等待多久，以毫秒計。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "等待倍數",
+        helpText: "之後每次等待都是上一次乘以這個數。填 1 則每次等待相同。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最長等待（毫秒）",
+        helpText: "兩次重試之間的等待不會超過這個時長，以毫秒計。"
+      },
+      "retryPolicy.jitter": {
+        label: "隨機調整等待",
+        helpText: "隨機縮短每次等待，避免同時失敗的工作在同一時刻一起重試。"
+      },
+      body: {
+        label: "指令碼",
+        helpText: "工作執行的指令碼，用來代替匯入。"
+      },
+      "body.language": {
+        label: "語言",
+        helpText: "工作只能執行 JavaScript。",
+        options: {
+          js: "JavaScript（沙箱）"
+        }
+      },
+      "body.source": {
+        label: "原始碼",
+        helpText: "指令碼本身。不能引用其他檔案。"
+      },
+      "body.capabilities": {
+        label: "能力",
+        helpText: "指令碼可以使用的能力：api.read、api.write、api.transaction、crypto.uuid、log、email.send 或 activity.append。"
+      },
+      "body.memoryMb": {
+        label: "記憶體上限（MB）",
+        helpText: "一次執行最多使用多少記憶體，以 MB 計，最大 256。"
+      },
+      handler: {
+        label: "處理器",
+        helpText: "工作所執行的套件函式的名稱。這是提供程式碼的舊方式；同時設定了指令碼時，執行的是指令碼。"
       }
     }
   },

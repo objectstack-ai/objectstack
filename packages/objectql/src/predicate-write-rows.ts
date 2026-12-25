@@ -23,6 +23,7 @@
  *   follows. No other writer reaches a locked row in between. This read serves
  *   the statement only: the hooks and validation keep the one read of D7, as
  *   they do beside the locked read of a predicate delete that walks a cascade.
+ *   (An update that stores an expression is the exception, below.)
  *
  * What stays undecided, and dispatches for every row read as before: several
  * rows read, a count above 0 and below that number, and no row lock (the
@@ -32,6 +33,10 @@
  * A federated object is never addressed by a second read of its ids here. Its
  * remote role may hold no privilege to lock (`DriverCapabilities.lockRows`),
  * which would refuse a delete that works today.
+ *
+ * [#44793] An update that stores an expression has read its matched rows again
+ * already (`stored-expression-fresh-row.ts`) and hands them over as `settled`:
+ * the write follows on those rows, and nothing is read here.
  */
 
 import { driverSupportsTransactions } from '@objectstack/spec/data';
@@ -51,6 +56,12 @@ export interface PredicateWrite {
   driverOptions: DriverOptions | undefined;
   /** The rows read before the write, when the object has `after*` hooks; `null` when nothing asks which were written. */
   matched: Row[] | null;
+  /**
+   * [#44793] The rows the payload was settled on, read again just before this
+   * call and held where the driver locks rows. The write reaches these and no
+   * other ({@link reachOf}).
+   */
+  settled?: Row[];
   /** The most ids one statement binds. */
   idLimit: number;
   /**
@@ -72,7 +83,12 @@ export interface PredicateWriteOutcome {
 
 /** Issue the write, and say which of the matched rows it wrote. */
 export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWriteOutcome> {
-  const { matched, ast, driverOptions } = w;
+  const { matched, ast, driverOptions, settled } = w;
+  if (settled) {
+    if (settled.length === 0) return { result: 0, written: matched && [] };
+    const result = await w.write(reachOf(ast, settled, w.schema, w.idLimit), driverOptions);
+    return matched === null ? { result, written: null } : byCount(matched, result);
+  }
   if (matched === null || matched.length === 0) {
     return { result: await w.write(ast, driverOptions), written: matched };
   }
@@ -144,6 +160,17 @@ async function writeLocked(w: PredicateWrite, matched: Row[], driverOptions: Dri
 /** The rows the count accounts for. An answer that is no count is left for the caller's shape check. */
 function byCount(matched: Row[], result: unknown): PredicateWriteOutcome {
   return { result, written: result === 0 ? [] : matched };
+}
+
+/**
+ * `ast`, reaching none but `rows` where their ids can say so. The condition
+ * runs alone past the ids one statement binds, for rows that carry no id, and
+ * on a federated object, as in {@link writeMatchedRows}.
+ */
+export function reachOf(ast: QueryAST, rows: Row[], schema: unknown, idLimit: number): QueryAST {
+  const byCondition = rows.length === 0 || rows.length > idLimit || isFederatedObject(schema)
+    || rows.some((row) => row?.id === undefined || row?.id === null);
+  return byCondition ? ast : withinIds(ast, rows.map((row) => row.id));
 }
 
 /** `ast`, reaching none but the rows named. */

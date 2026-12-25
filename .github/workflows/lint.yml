@@ -3422,6 +3422,8 @@ jobs:
           # Not a moved body either: it cancels the runs of dead merge groups, and
           # runs only when a new merge group starts (#43279).
           run_self_test node scripts/ci/cancel-stale-queue-runs.mjs --self-test
+          # Nor is this: it deletes landed backup branches, once a week (#38313).
+          run_self_test node scripts/ci/wip-branch-reaper.mjs --self-test
           if [ -n "$failed" ]; then
             echo ""
             echo "Moved workflow step bodies self-tests — the following FAILED:"
