@@ -273,12 +273,45 @@ describe('[ADR-0117] the company of a new record', () => {
       expect(d.reads.filter((r) => r.object === 'sys_business_unit')).toEqual([]);
     });
 
+    it('on update, by a system write, by id and by predicate', async () => {
+      const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
+      d.reads.length = 0;
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context: SYSTEM } as any));
+      await sameButForTheId((unit) => engine.update('opportunity', { owning_business_unit_id: unit } as any, { where: { name: 'a' }, multi: true, context: SYSTEM } as any));
+      noForeignRead();
+      expect(markOf('opportunity', row.id)).toBe('east');
+    });
+
+    it('by a system write that names no organization: the record\'s decides', async () => {
+      const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
+      const context = { isSystem: true, positions: [], permissions: [] };
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context } as any));
+      await engine.update('opportunity', { id: row.id, owning_business_unit_id: 'south' } as any, { context } as any);
+      expect(markOf('opportunity', row.id)).toBe('south');
+    });
+
     it('by a system write on a deployment without a wall, where the driver scopes no read', async () => {
       engine.setTenancyPostureProvider(() => 'single');
+      const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
+      d.reads.length = 0;
       await sameButForTheId((unit) => create('opportunity', { name: 'b', owning_business_unit_id: unit }, SYSTEM));
+      await sameButForTheId((unit) => engine.update('opportunity', { id: row.id, owning_business_unit_id: unit } as any, { context: SYSTEM } as any));
       expect(d.reads.filter((r) => r.object === 'sys_business_unit').map((r) => r.options?.tenantId)).not.toContain(ORG);
       noForeignRead();
     });
+  });
+
+  it('a system update to a company of the organization lands; one to a department is refused; the stored value passes', async () => {
+    const row = await create('opportunity', { name: 'a', owner_id: 'zhang' }, as('zhang'));
+    const update = (patch: Row) => engine.update('opportunity', { id: row.id, ...patch } as any, { context: SYSTEM } as any);
+    await update({ owning_business_unit_id: 'south' });
+    expect(markOf('opportunity', row.id)).toBe('south');
+    expect((await refusalOf(update({ owning_business_unit_id: 'finance' }))).fields).toEqual([['owning_business_unit_id', 'invalid_value']]);
+    d.storeFor('sys_business_unit').get('south')!.kind = 'division';
+    await update({ owning_business_unit_id: 'south', name: 'b' });
+    expect(d.storeFor('opportunity').get(row.id)!.name).toBe('b');
+    await update({ owning_business_unit_id: null });
+    expect(markOf('opportunity', row.id)).toBeNull();
   });
 
   it('leaves the objects the platform stamps no company on alone', async () => {

@@ -14,7 +14,7 @@
 
 **New key.** `owningBusinessUnit: { inheritFrom: ['sales_order', 'contract'] }` on an object: single-value lookups of that object, asked in order. An object extension adds lookups of its own at a place in the list: `owningBusinessUnit: { inheritFrom: [{ field: 'quote', before: 'contract' }] }`.
 
-**Refused.** A create that names a unit which is not a company, or the top unit of a group, answers `400 VALIDATION_FAILED` on `owning_business_unit_id`. A unit is looked up inside the organization of the write only, so another organization's unit answers as one that does not exist.
+**Refused.** A create or a system update that names a unit which is not a company, or the top unit of a group, answers `400 VALIDATION_FAILED` on `owning_business_unit_id`. A unit is looked up inside the organization of the write only, so another organization's unit answers as one that does not exist.
 
 **BREAKING, FROM → TO.** An app's own field named `owning_business_unit_id`, on an object the platform adds that column to or in an object extension, is refused at `defineStack`, `os build`, `os validate`, on save and at registration.
 

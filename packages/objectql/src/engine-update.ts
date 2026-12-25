@@ -47,6 +47,7 @@ import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-interna
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
 import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { assertOwningCompanyOnUpdate } from './owning-company-stamp.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { recordNotFoundError } from '@objectstack/core';
 import { SummaryRecomputeError } from './summary-errors.js';
@@ -1946,12 +1947,20 @@ export class UpdateFacet {
                // [#29029] Before the record's validation rules unless this is a
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
-               const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema,
-                 referencesBesideStoredMembers(hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field),
-                 opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
-                 async () => [priorRecord],
-               );
+               const checkReferences = async () => {
+                 await this.assertReferencesResolve(
+                   updateSchema,
+                   referencesBesideStoredMembers(hookContext.input.data as Record<string, unknown>, priorRecord, opCtx.referentialClear?.field),
+                   opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
+                   async () => [priorRecord],
+                 );
+                 // [ADR-0117] A system write that moves the record to another
+                 // company names a company, or is refused.
+                 await assertOwningCompanyOnUpdate(
+                   { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never) },
+                   updateSchema, hookContext.input.data as Record<string, unknown>, async () => [priorRecord], opCtx.context, updateMsgCtx,
+                 );
+               };
                if (referencesFirst) await checkReferences();
                emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: priorRecord, logger: this.logger, currentUser: this.buildEvalUser(opCtx.context), skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, parent: roWhenParent, previousParent: roWhenPreviousParent, related: relatedForUpdate, permissions: permissionsForUpdate, formulaValues: formulaValuesFor(updateSchema, opCtx.context, permissionsForUpdate), timezone: opCtx.context?.timezone }), this.logger, object);
                if (!referencesFirst) await checkReferences();
@@ -2517,11 +2526,18 @@ export class UpdateFacet {
                // [#29029] Before the record's validation rules unless this is a
                // system write, as on insert (`referencesCheckedBeforeRules`).
                const referencesFirst = referencesCheckedBeforeRules(opCtx.context);
-               const checkReferences = () => this.assertReferencesResolve(
-                 updateSchema, hookContext.input.data as Record<string, unknown>,
-                 opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
-                 readPriorRows,
-               );
+               const checkReferences = async () => {
+                 await this.assertReferencesResolve(
+                   updateSchema, hookContext.input.data as Record<string, unknown>,
+                   opCtx.data as Record<string, unknown>, opCtx.context, updateMsgCtx,
+                   readPriorRows,
+                 );
+                 // [ADR-0117] …and on the predicate path, for every row the value would move.
+                 await assertOwningCompanyOnUpdate(
+                   { getObject: (name) => this._registry.getObject(name), find: (o, q) => this.facade.find(o, q as never) },
+                   updateSchema, hookContext.input.data as Record<string, unknown>, readPriorRows, opCtx.context, updateMsgCtx,
+                 );
+               };
                if (referencesFirst) await checkReferences();
                // One formula closure for the batch: its plan is built once.
                const bulkFormulaValues = formulaValuesFor(updateSchema, opCtx.context, bulkPermissions);

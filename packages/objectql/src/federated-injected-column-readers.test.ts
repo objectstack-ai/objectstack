@@ -505,6 +505,10 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'the organization on the previewed row in hand',
   },
+  'owning-company-stamp.ts#assertOwningCompanyOnUpdate :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the stored rows the update has already read',
+  },
   'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
     disposition: 'author-declared',
     why: "the target of a lookup the object's own `owningBusinessUnit.inheritFrom` names",

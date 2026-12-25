@@ -38,11 +38,12 @@
  *
  * A company of the write's organization, or nothing. The top unit of a group and
  * a unit of another kind are refused (`VALIDATION_FAILED` on the field), in
- * every context, on insert. A value the caller supplied on an
+ * every context, on insert and on update. A value the caller supplied on an
  * insert is also judged as the lookup it is, by the engine's reference check,
  * which runs first: a unit the caller cannot read answers there as one that does
  * not exist, so this refusal tells nobody about a unit they cannot see. On an
- * update a non-system caller's value is taken by the read-only strip.
+ * update a non-system caller's value is taken by the read-only strip, so only a
+ * system write is judged here.
  *
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
@@ -332,4 +333,26 @@ export async function judgeNamedOwningCompany(
   if (idOf(row[COMPANY_FIELD]) === undefined) return;
   const organizationId = idOf(row[SystemFieldName.ORGANIZATION_ID]);
   (await stampOwningCompanies(host, schema, [{ row, organizationId }], context))?.(0, messages);
+}
+
+/**
+ * The update's half: refuse a patch that puts a value naming no company into
+ * the mark of a matched row (`readStored`). Asks nothing for a patch that does
+ * not write the column or clears it, nor for a row that already holds the value.
+ */
+export async function assertOwningCompanyOnUpdate(
+  host: OwningCompanyHost,
+  schema: unknown,
+  patch: Row | null | undefined,
+  readStored: () => Promise<ReadonlyArray<Row | null> | null>,
+  context: ExecutionContext | undefined,
+  messages: ValidationMessageContext | undefined,
+): Promise<void> {
+  const value = idOf(patch?.[COMPANY_FIELD]);
+  if (value === undefined || !carriesOwningCompany(schema) || !holdsUnits(host)) return;
+  const moved = ((await readStored()) ?? []).filter((row): row is Row => row !== null && idOf(row[COMPANY_FIELD]) !== value);
+  const organizations = new Set(moved.map((row) => organizationOf(context, idOf(row[SystemFieldName.ORGANIZATION_ID]))));
+  for (const organizationId of organizations) {
+    if ((await companiesAmong(host, organizationId, context, [value])).get(value) !== true) throw refusal(schema, value, messages);
+  }
 }
