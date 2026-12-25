@@ -674,6 +674,14 @@ export const FLOW_NODE_EXPRESSION_PATHS: readonly FlowNodeExpressionPath[] = [
     role: 'value',
     label: 'connector_action input value',
   },
+  {
+    // The `loop` and `map` slot on `create_record`: the list it creates one record per item
+    // of. Declared on the `create_record` descriptor's `collection`.
+    nodeType: 'create_record',
+    path: 'collection',
+    role: 'value',
+    label: 'create_record collection',
+  },
 ];
 
 /** The block `entry`'s path is rooted in. */

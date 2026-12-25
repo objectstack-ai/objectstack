@@ -2227,6 +2227,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} app has a newer version in the marketplace.',
   'engine.packages.installedApps.updatesSummary': '{count} apps have a newer version in the marketplace.',
   'engine.packages.installedApps.updatesUnavailable': 'Update information can’t be read from the marketplace right now, so this list can’t say which apps have a newer version.',
+  'engine.packages.installedApps.localListUnread': 'The list of apps installed directly on this system can’t be read right now, so some apps may be missing here, or have no Details or Uninstall.',
   'engine.packages.installedApps.modulesOne': '{count} module',
   'engine.packages.installedApps.modules': '{count} modules',
   'engine.packages.installedApps.showModules': 'Show the {count} modules of {name}',
@@ -5322,6 +5323,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowSim.note.loopCollection': 'Collection "{ref}" has {count} item(s); simulated as a single pass.',
   'engine.flowSim.note.loopNotArray': 'Collection "{ref}" is not an array; loop may not run at runtime.',
   'engine.flowSim.note.loopCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails the loop here.',
+  'engine.flowSim.note.createCollectionNotList': 'Collection "{ref}" is not a list; the runtime fails this step here and creates nothing.',
   'engine.flowSim.note.mockedCall': "Mocked call to '{fn}' (no function executed).",
   'engine.flowSim.note.retiredAction':
     "Retired '{action}' action — it never delivered anything; use a notify node (or a connector for Slack).",
