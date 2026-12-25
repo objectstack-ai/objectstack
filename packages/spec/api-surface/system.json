@@ -907,6 +907,7 @@
     "isPullOnlyJob (function)",
     "itemOwnerPackageId (function)",
     "itemTranslateOptions (function)",
+    "jobForm (const)",
     "minioStorageExample (const)",
     "normalizeSupportedLocales (function)",
     "objectFieldLabelKey (function)",
