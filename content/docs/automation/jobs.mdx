@@ -545,8 +545,12 @@ export const OrdersPullJob = defineJob({
     that next pull reads them again and lists the ones it still refuses.
   - **A pull of another mapping can run beside the purge.** Rows it had read before
     can be among the removed ones, so the position it reaches is recorded on its run
-    but not used (`holds_position` stays false), and its next pull reads from the
-    start.
+    but not used (`holds_position` ends false), and its next pull reads from the
+    start. That goes by which purges had ended when the pull opened its run, not by
+    the servers' clocks. A purge that is refused has the same effect on a pull beside
+    it, except that an earlier position stays and the next pull starts from that one.
+    While a purge row a stopped server left `running` is open, no pull into the
+    object keeps the position it reaches.
   - **Links that pointed at a removed record stay empty.** A record the source still
     sends comes back as a new record with a new id. The purge empties a lookup with
     `deleteBehavior: 'set_null'` when it deletes the record, and no pull fills it again.

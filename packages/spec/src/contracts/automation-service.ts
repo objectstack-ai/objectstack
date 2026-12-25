@@ -1616,7 +1616,8 @@ export interface SyncPurgeStarted {
     /**
      * [ADR-0153 D3] The enabled jobs that write the same records through
      * another mapping. Records of theirs can be among the removed rows, and
-     * their next pull, which reads from the start, brings those back.
+     * their next pull, which reads from the start, brings back those its
+     * source still sends.
      * Absent when there is none, and when no row is removed.
      */
     sharedWith?: SyncPurgeSharingJob[];

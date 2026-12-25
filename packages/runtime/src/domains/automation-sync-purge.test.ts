@@ -66,7 +66,7 @@ describe('POST /automation/_sync-purge', () => {
         expect(message).toContain('{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }');
         expect(message).toContain('com.acme.erp/nightly');
         expect(message).toContain('The next pull of every mapping into the object reads from the start.');
-        expect(message).toContain('links that pointed at the removed record stay empty');
+        expect(message).toContain("links that pointed at the removed record stay empty, and records deleted along with it (`deleteBehavior: 'cascade'`) are gone");
         expect(message).not.toContain('other job(s)');
     });
 

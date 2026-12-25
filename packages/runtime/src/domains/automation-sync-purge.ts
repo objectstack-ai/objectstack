@@ -59,7 +59,8 @@ function startedMessage(started: SyncPurgeStarted): string {
             : `Removing ${rows} row(s) of mapping '${mapping}'${holder} from '${object}'. This cannot be undone.`,
         `The next pull of every mapping into the object reads from the start. How the purge goes is on sys_sync_run ${started.runId}.`,
     ];
-    if (rows > 0) said.push('A record that comes back is a new one: links that pointed at the removed record stay empty.');
+    if (rows > 0) said.push('A record that comes back is a new one: links that pointed at the removed record stay empty, '
+        + 'and records deleted along with it (`deleteBehavior: \'cascade\'`) are gone.');
     if (started.left > 0) {
         said.push(
             `${started.left} older row(s) stay: they name the mapping but no package, and no run record says which one wrote them. `

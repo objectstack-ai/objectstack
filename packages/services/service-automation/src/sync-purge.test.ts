@@ -390,9 +390,9 @@ describe('sync purge: the read positions on the object', () => {
         return release;
     };
     /** A pull that has started and read, and commits when told to. */
-    const pulling = async (h: Harness, mappingPackage: string, organizationId = ORG, targetObject = TARGET) => {
+    const pulling = async (h: Harness, mappingPackage: string, organizationId = ORG, targetObject = TARGET, startedAt = new Date()) => {
         const scope = { mapping: NAME, organizationId, mappingPackage };
-        const { id } = await h.ledger.open(scope, new Date());
+        const { id } = await h.ledger.open(scope, startedAt, undefined, targetObject);
         await h.ledger.describe(id, { sourceKind: 'connector', source: 'erp', targetObject, mappingPackage });
         return {
             id, scope,
@@ -442,10 +442,49 @@ describe('sync purge: the read positions on the object', () => {
         const h = await harness();
         await h.rows(PKG, ['A-1']);
         await h.ended((await h.purger.start(request())).runId);
-        await new Promise((resolve) => setTimeout(resolve, 5));
         const next = await pulling(h, 'com.other');
         await next.commit();
         expect((await h.ledger.lastCommitted(next.scope))?.runId).toBe(next.id);
+    });
+
+    it('the clocks of the two servers do not matter: which purges had ended when the pull opened does', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const minute = 60_000;
+        // The purge's server is a minute behind the pull's: by the clocks, the purge ended before the pull started.
+        const beside = await pulling(h, 'com.beside', ORG, TARGET, new Date(Date.now() + minute));
+        await h.ended((await h.purger.start(request())).runId);
+        await beside.commit();
+        expect(await h.ledger.lastCommitted(beside.scope)).toBeUndefined();
+        // And a minute ahead of it: by the clocks, the purge ended after the pull started.
+        const next = await pulling(h, 'com.next', ORG, TARGET, new Date(Date.now() - minute));
+        await next.commit();
+        expect((await h.ledger.lastCommitted(next.scope))?.runId).toBe(next.id);
+    });
+
+    it.each([
+        ['nobody can say whether a purge ran beside it', 'find'],
+        ['a purge ran beside it, and the write that lets it go fails too', 'update'],
+    ] as const)('the position a pull stored is not held where %s', async (_what, fails) => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const pull = await pulling(h, 'com.other');
+        if (fails === 'update') await h.ended((await h.purger.start(request())).runId);
+        let armed = true;
+        const real = h.ql[fails].bind(h.ql) as (...args: unknown[]) => Promise<unknown>;
+        const spy = vi.spyOn(h.ql, fails as 'find').mockImplementation((async (...args: unknown[]) => {
+            // The read of the purges, or the second write of the commit.
+            const [object, second] = args as [string, Record<string, any>];
+            const it = fails === 'find' ? second?.where?.operation !== undefined : second?.holds_position === false && second?.status === undefined;
+            if (armed && object === 'sys_sync_run' && it) { armed = false; throw new Error('the store did not answer'); }
+            return real(...args);
+        }) as never);
+        await expect(pull.commit()).rejects.toThrow('the store did not answer');
+        await pull.end();
+        spy.mockRestore();
+        expect(armed).toBe(false);
+        expect(await h.ledger.lastCommitted(pull.scope)).toBeUndefined();
+        expect(await h.run(pull.id)).toMatchObject({ status: 'completed', holds_position: false, open_refused_rows: null });
     });
 
     it('a purge that was refused leaves the position a pull beside it had started from', async () => {
