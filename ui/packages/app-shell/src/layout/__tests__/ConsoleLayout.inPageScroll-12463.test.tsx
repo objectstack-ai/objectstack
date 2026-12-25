@@ -56,6 +56,12 @@ vi.mock('../ConsoleNotificationBanners', () => ({
 vi.mock('../../preview/DraftPreviewBar', () => ({ DraftPreviewBar: () => <div data-testid="draft-preview-bar" /> }));
 vi.mock('../../preview/UnpublishedAppBar', () => ({ UnpublishedAppBar: () => null }));
 
+// The shell loads these lazily; loading them here keeps that time out of a case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+
 import { ConsoleLayout } from '../ConsoleLayout';
 import { NavigationProvider } from '../../context/NavigationContext';
 
