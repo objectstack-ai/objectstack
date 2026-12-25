@@ -56,6 +56,8 @@ export interface InspectorComboOption {
   hint?: string;
   /** Optional group heading; options sharing a group render together. */
   group?: string;
+  /** Kept off the list until its value or label is typed in full (objectstack#45137). */
+  typedOnly?: boolean;
 }
 
 /**
@@ -163,6 +165,7 @@ export type InspectorComboFieldProps = InspectorComboFieldNaming & {
 };
 
 function matches(option: InspectorComboOption, q: string): boolean {
+  if (option.typedOnly) return !!q.trim() && matchRank(option, q) <= 0;
   if (!q) return true;
   const needle = q.toLowerCase();
   return (

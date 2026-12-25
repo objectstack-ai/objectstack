@@ -104,7 +104,8 @@ const FLOW_TRIGGER_CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: stri
  *
  * objectstack#45137 — a `filter` offers the record's own `id` (`offersId`): an
  * ordinary object does not declare it, so the metadata read does not serve it.
- * A map of values to write never offers it.
+ * A map of values to write never offers it: there, a declared `id` (an identity
+ * object's, or an external object's key) is taken only when typed in full.
  */
 const FIELD_VALUE_MAPS: ReadonlyArray<{
   nodeType: string;
@@ -155,12 +156,13 @@ function FieldValueMapField({
   const { fields } = useObjectFields(objectName || undefined);
   // The hint names the object by its label, not its machine name.
   const objectLabel = useObjectDisplayName(objectName || undefined);
-  // `id` reads the same on every object, also on one that declares it (the
-  // platform's identity objects). With no fields to list, the key is typed.
+  // In a filter `id` reads the same on every object, also on one that declares
+  // it. With no fields to list, the key is typed.
   const idLabel = t('engine.inspector.fieldMap.recordId', locale);
   const keyOptions = React.useMemo(() => {
-    const listed = fields.filter((f) => f.name !== 'id').map((f) => ({ value: f.name, label: f.label || f.name }));
-    return offersId && fields.length > 0 ? [{ value: 'id', label: idLabel }, ...listed] : listed;
+    const served = fields.map((f) => ({ value: f.name, label: f.label || f.name, typedOnly: f.name === 'id' }));
+    if (!offersId || fields.length === 0) return served;
+    return [{ value: 'id', label: idLabel }, ...served.filter((o) => o.value !== 'id')];
   }, [fields, offersId, idLabel]);
   const choicesOf = (key: string): ValueChoices | undefined => {
     const field = fields.find((f) => f.name === key);

@@ -51,6 +51,7 @@ vi.mock('../previews/useObjectFields', () => ({
           objectName === 'sys_team'
           ? [
               { name: 'name', label: 'Name', type: 'text', hidden: false },
+              { name: 'organization_id', label: 'Organization', type: 'lookup', hidden: true, system: true },
               { name: 'id', label: 'Team ID', type: 'text', hidden: false },
             ]
           : [],
@@ -243,7 +244,26 @@ describe('objectstack#44784 — a record node picks a field, not a key', () => {
     const map = block(label);
     add(map);
     fireEvent.click(within(map).getByRole('combobox', { name: 'Field' }));
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([...(path === 'filter' ? ['Record ID id'] : []), 'Name name']);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      ...(path === 'filter' ? ['Record ID id'] : []),
+      'Name name',
+      'Organization organization_id',
+    ]);
+  });
+
+  it.each(
+    FIELD_MAPS.filter((m) => m.path === 'fields').flatMap((m) => ['id', 'team id'].map((typed) => ({ ...m, typed }))),
+  )('$type $label — a declared id typed in full ($typed) and Enter stores id, though the list does not offer it', async ({ type, label, typed }) => {
+    const user = userEvent.setup();
+    const { config } = mount('offline', { id: 'write', type, label: 'Write', config: { objectName: 'sys_team' } });
+    const map = block(label);
+    add(map);
+    await user.click(within(map).getByRole('combobox', { name: 'Field' }));
+    await user.keyboard(`${typed}{Enter}`);
+    const val = within(map).getByPlaceholderText('Value');
+    fireEvent.change(val, { target: { value: 'team_1' } });
+    fireEvent.blur(val);
+    expect(config().fields).toEqual({ id: 'team_1' });
   });
 
   it('a filter with no object chosen is still a plain box', () => {
