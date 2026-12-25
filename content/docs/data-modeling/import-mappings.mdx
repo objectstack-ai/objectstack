@@ -327,8 +327,15 @@ the first run (a status, a flag) keeps its current value.
 }
 ```
 
-A create-only column is still read for matching: the match key a row was found by stays
-in that row's update, with the value it was found by.
+A create-only column is still read for matching.
+
+### The match key in an update
+
+The key finds the record, and an update writes it only where it differs. A key field whose value the
+record holds already is left out of the update, so a person who may edit the price but not the code can
+import new prices by code. Where the record holds the value in another form, such as another letter
+case on a database that does not tell cases apart, the file's value is written, and needs the right to
+edit that field. A record the import creates always gets its key from the row.
 
 ### A key field left blank: `blankKeyFields`
 
