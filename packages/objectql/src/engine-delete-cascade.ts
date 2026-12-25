@@ -52,6 +52,9 @@
  * object-level closure `ObjectQL.getCascadeDeleteObjects` serves to the
  * metadata read) reads relations through it too, never through a copy.
  *
+ * [#45044] Also added after the move: `nameRefusedCascadeChild`, which words a
+ * cascaded child's access refusal for the person who deleted the parent.
+ *
  * ## Module helpers
  *
  * The bodies read four top-level `engine.ts` helpers that staying bodies
@@ -79,6 +82,7 @@
 import type { ServiceObject } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { renderOperationMessage } from '@objectstack/spec/system';
+import { messagesFor, objectLabelOf } from './closed-state-lock.js';
 import { resolveFieldLabel } from './validation/record-validator.js';
 import {
   cascadeMemberKey,
@@ -97,6 +101,7 @@ import type { CascadeDeleteSet, ObjectQL } from './engine.js';
  * members are getters.
  */
 export interface DeleteCascadeHost {
+  readonly _registry: ObjectQL['_registry'];
   readonly logger: ObjectQL['logger'];
   cascadeRelationBehavior: ObjectQL['cascadeRelationBehavior'];
   fileReferenceCheckElevation: ObjectQL['fileReferenceCheckElevation'];
@@ -106,6 +111,7 @@ export interface DeleteCascadeHost {
   validationMessageContext: ObjectQL['validationMessageContext'];
   dependentCountIsDisclosable: ObjectQL['dependentCountIsDisclosable'];
   objectDisplayLabel: ObjectQL['objectDisplayLabel'];
+  find: ObjectQL['find'];
 }
 
 /**
@@ -719,4 +725,83 @@ export async function deleteRestrictedError(
   // the client as an absent key rather than as a lie.
   if (discloseCount) err.dependentCount = dependents.length;
   return err;
+}
+
+/**
+ * The refusal codes a data middleware answers a write the caller may not make
+ * with: plugin-security's object and row gates, plugin-sharing's by-id gate.
+ */
+const ACCESS_REFUSAL_CODES: ReadonlySet<unknown> = new Set(['PERMISSION_DENIED', 'FORBIDDEN']);
+
+/**
+ * May the refusal name `object` to this caller? Only when the caller may read
+ * it, asked as {@link ObjectQL.dependentCountIsDisclosable} asks for the
+ * `delete_restricted` pair: the public `find()` under the caller's OWN context.
+ * It fails closed as that one does: any throw, a denial or a fault, answers no.
+ * The refusal itself is already in hand and does not depend on this.
+ */
+async function objectIsDisclosable(host: Pick<DeleteCascadeHost, 'find' | 'logger'>, object: string, context: ExecutionContext | undefined): Promise<boolean> {
+  try {
+    await host.find(object, { fields: ['id'], limit: 1, context });
+    return true;
+  } catch (error) {
+    host.logger.warn(
+      `[cascade-delete] '${object}' could not be read under the caller's own identity, so the refusal of its ` +
+      `cascaded delete does not name it (the refusal itself stands)`,
+      { object, error: error instanceof Error ? error.message : String(error) },
+    );
+    return false;
+  }
+}
+
+/**
+ * [#45044] Reword the refusal of a cascaded child's delete so the person who
+ * deleted the PARENT learns what stands in the way.
+ *
+ * A child is deleted with the caller's own rights, so the gate that refuses it
+ * answers the sentence it answers a direct delete ("You do not have permission
+ * to perform this action"), and the doors report the object of the ROUTE: a
+ * person who may delete the parent read that they may not, and nothing named
+ * the child. The walk is the one place that knows both, so it puts the child
+ * object's LABEL in the sentence, in the caller's locale, as
+ * {@link deleteRestrictedError} names its dependent object.
+ *
+ * The child object is named only to a caller who may READ it: the walk asks the
+ * read door under the caller's own context, and an object it refuses, like one
+ * with no label, gets the sentence that names nothing.
+ *
+ * Only `message` moves. `code`, status, `details` and `developerMessage` stay
+ * as the gate raised them, so positions and permission sets reach nobody they
+ * did not reach before.
+ *
+ * Left exactly as raised:
+ *  - a refusal of anything but a delete of `childName` (a write a child's hook
+ *    made to another object, or a grandchild's refusal, which the walk that
+ *    deleted the grandchild has already worded);
+ *  - one whose `message` is not the end user's half. A gate that localized its
+ *    `message` carries `developerMessage` beside it; one that did not is
+ *    speaking to a developer, or is an app's own words.
+ */
+export async function nameRefusedCascadeChild(
+  host: Pick<DeleteCascadeHost, '_registry' | 'find' | 'logger' | 'validationMessageContext'>,
+  childName: string,
+  error: unknown,
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  const refusal = error as {
+    code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown };
+  } | null | undefined;
+  if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
+  if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
+  const messages = messagesFor(host, childName, context);
+  const label = await objectIsDisclosable(host, childName, context) ? objectLabelOf(host, childName, messages) : undefined;
+  const sentence = renderOperationMessage(
+    label === undefined
+      ? { messageKey: 'cascade_delete_denied_opaque' }
+      : { messageKey: 'cascade_delete_denied', params: { dependentObject: label } },
+    { locale: messages?.locale, translate: messages?.translate },
+  );
+  // plugin-sharing's `CODE: sentence` idiom (ADR-0111) keeps its prefix.
+  const prefix = `${String(refusal.code)}: `;
+  refusal.message = String(refusal.message).startsWith(prefix) ? `${prefix}${sentence}` : sentence;
 }

@@ -572,6 +572,32 @@ describe('operation message catalog — the duplicate refusal', () => {
 });
 
 /**
+ * A delete refused because the caller may not delete the records its cascade
+ * removes. The emitter is pinned over the real REST door in
+ * `packages/rest/src/data-delete-cascade-child-refusal.test.ts`.
+ */
+describe('operation message catalog — the cascaded child refusal', () => {
+  it('every locale defines both: the named form takes {{dependentObject}} only, the opaque form no placeholder', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      expect(new Set(catalog.cascade_delete_denied?.match(/\{\{\w+\}\}/g)), locale).toEqual(new Set(['{{dependentObject}}']));
+      expect(catalog.cascade_delete_denied_opaque, locale).toBeTypeOf('string');
+      expect(catalog.cascade_delete_denied_opaque, `${locale} placeholder-free`).not.toMatch(/[{}]/);
+    }
+  });
+
+  it('is translated, and is not the grant refusal or the row refusal restated', () => {
+    for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
+      for (const key of ['cascade_delete_denied', 'cascade_delete_denied_opaque'] as const) {
+        if (locale !== 'en') expect(catalog[key], `${locale}.${key}`).not.toBe(BUILTIN_OPERATION_MESSAGES.en[key]);
+        for (const sibling of ['permission_denied', 'record_access_denied', 'record_write_denied']) {
+          expect(catalog[key], `${locale}.${key} vs ${sibling}`).not.toBe(catalog[sibling]);
+        }
+      }
+    }
+  });
+});
+
+/**
  * The master-detail write gate's refusal (ADR-0055 §3): the user's half of a
  * `controlled_by_parent` write refused for want of edit (or read) access on
  * the master record. The named forms carry the master's label; the opaque
