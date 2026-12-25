@@ -718,15 +718,15 @@ evidence of one stall, and `os migrate apply` is re-runnable anyway.
 
 ## Transaction isolation
 
-A save that runs in a transaction locks its record and then reads other records,
-for example the sharing rules that apply to it. Those reads must see what others
-have committed in the meantime. So the platform opens its transactions at **read
-committed**, whatever the server or the session has as its own default:
+A save that runs in a transaction locks its record and then reads other records.
+Those reads must answer current data. So the platform opens its transactions at
+**read committed**, whatever the server or the session has as its own default:
 
 | Database | Its own default | A transaction the platform opens |
 | :--- | :--- | :--- |
 | PostgreSQL | read committed | read committed |
 | MySQL | repeatable read | read committed |
+| SQL Server, Oracle | read committed | read committed |
 | SQLite, local Turso | serializable, the only one | unchanged |
 | MongoDB | the client's read concern | unchanged |
 | In-memory | none | unchanged |
@@ -756,6 +756,11 @@ setting. Set `binlog_format` to `ROW`, the default since MySQL 5.7, or to `MIXED
 and restart the platform so that its connections pick it up. A server without a
 binary log is not affected, nor is a datasource that is only read.
 
+A server can also keep single databases out of its binary log, with
+`binlog-do-db` or `binlog-ignore-db`. A database left out takes the writes and is
+not refused, if the user the platform connects with has the `REPLICATION CLIENT`
+privilege. Without it the platform cannot see the setting, and refuses.
+
 ### Asking for a level yourself
 
 `driver.beginTransaction({ isolationLevel })` runs the transaction at the level
@@ -766,6 +771,8 @@ opened. Without the option the database's own default applies.
 | Driver | Levels it gives |
 | :--- | :--- |
 | PostgreSQL, MySQL | `read_uncommitted`, `read_committed`, `repeatable_read`, `serializable` |
+| SQL Server | the same four and `snapshot` |
+| Oracle | `read_uncommitted` and `read_committed`, both as read committed |
 | SQLite, local Turso | every level, as serializable |
 | MongoDB | `read_uncommitted`, `read_committed`, `repeatable_read`, `snapshot` |
 | In-memory | takes every level and isolates nothing |

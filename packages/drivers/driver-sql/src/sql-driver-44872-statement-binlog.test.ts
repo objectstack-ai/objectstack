@@ -85,22 +85,51 @@ declareDialectCell(MYSQL_CELL, 'the statement binary log (#44872)', (c: DialectC
     expect(await admin.findOne(T, { where: { id: name } })).toMatchObject({ status: 'new' });
   });
 
+  /** Puts what another server answers on this MySQL session: rows for a statement, or a refusal. */
+  const answering = (answers: Array<[RegExp, Array<Record<string, string>> | null]>, asked: string[] = []) => (connection: Session) => {
+    const query = connection.query.bind(connection) as (...args: unknown[]) => unknown;
+    connection.query = (...args: unknown[]) => {
+      const sql = (args[0] as { sql?: string }).sql ?? '';
+      const answer = answers.find(([statement]) => statement.test(sql));
+      if (!answer) return query(...args);
+      asked.push(sql);
+      const done = args[args.length - 1] as (error: unknown, rows?: unknown, ...rest: unknown[]) => void;
+      return query({ sql: 'select 1' }, (error: unknown, _rows: unknown, ...rest: unknown[]) =>
+        (answer[1] ? done(error, answer[1], ...rest) : done(new Error('refused'))));
+    };
+  };
+  const VARIABLES = /^show session variables/;
+  const variables = (values: Record<string, string>) => Object.entries(values).map(([Variable_name, Value]) => ({ Variable_name, Value }));
+  /** The session itself is not logged, so it takes the write whenever the driver lets it through. */
+  const UNLOGGED = [`set session binlog_format = 'STATEMENT'`, 'set session sql_log_bin = 0'];
+
   it('a server that answers STATEMENT and has no `log_bin` (TiDB) takes the write', async () => {
-    let asked = 0;
-    // What TiDB v8.5.0 answers, put on a MySQL session that takes the write.
-    const on = await withSession(`set session binlog_format = 'STATEMENT'`, 'set session sql_log_bin = 0', (connection) => {
-      const query = connection.query.bind(connection) as (...args: unknown[]) => unknown;
-      connection.query = (...args: unknown[]) => {
-        const done = args[args.length - 1] as (error: unknown, rows: unknown, ...rest: unknown[]) => void;
-        if (!/^show session variables/.test((args[0] as { sql?: string }).sql ?? '')) return query(...args);
-        asked++;
-        return query(...args.slice(0, -1), (error: unknown, _rows: unknown, ...rest: unknown[]) =>
-          done(error, [{ Variable_name: 'binlog_format', Value: 'STATEMENT' }], ...rest));
-      };
-    });
+    const asked: string[] = [];
+    const on = await withSession(...UNLOGGED, answering([[VARIABLES, variables({ binlog_format: 'STATEMENT' })]], asked));
     await save(on, 'no-log-bin', 'read_committed');
-    expect(asked).toBe(1);
+    expect(asked).toHaveLength(1);
     expect(await admin.findOne(T, { where: { id: 'no-log-bin' } })).toMatchObject({ status: 'new' });
+  });
+
+  // `binlog-do-db` / `binlog-ignore-db` are set when a server starts, so the answers are put here.
+  // Measured on a server started with `--binlog-ignore-db`: the database it names takes the
+  // write, every other one answers 1665.
+  const logged: [RegExp, Array<Record<string, string>>] = [VARIABLES, variables({ binlog_format: 'STATEMENT', log_bin: 'ON', sql_log_bin: 'ON' })];
+  const DATABASE: [RegExp, Array<Record<string, string>>] = [/^select database\(\)/, [{ db: 'app' }]];
+  const MASTER = /^show master status/;
+  const BINARY = /^show binary log status/;
+  it.each<[string, Parameters<typeof answering>[0], boolean]>([
+    ['ignores this database', [[MASTER, [{ Binlog_Do_DB: '', Binlog_Ignore_DB: 'other,app' }]]], true],
+    ['logs only other databases', [[MASTER, [{ Binlog_Do_DB: 'other', Binlog_Ignore_DB: '' }]]], true],
+    ['ignores it, asked in the spelling of 8.4', [[MASTER, null], [BINARY, [{ Binlog_Do_DB: '', Binlog_Ignore_DB: 'app' }]]], true],
+    ['logs this database', [[MASTER, [{ Binlog_Do_DB: 'app', Binlog_Ignore_DB: 'app' }]]], false],
+    ['has no filter', [[MASTER, [{ Binlog_Do_DB: '', Binlog_Ignore_DB: '' }]]], false],
+    ['does not say, for want of the privilege', [[MASTER, null], [BINARY, null]], false],
+  ])('a STATEMENT log that %s', async (name, status, takes) => {
+    const on = await withSession(...UNLOGGED, answering([logged, DATABASE, ...status]));
+    const answer = await save(on, name, 'read_committed').then(() => 'stored', (error: { code?: string }) => error.code);
+    expect(answer).toBe(takes ? 'stored' : 'NOT_IMPLEMENTED');
+    expect(await admin.count(T, { where: { id: name } })).toBe(takes ? 1 : 0);
   });
 
   it('a connection is asked once', async () => {

@@ -130,6 +130,29 @@ function knexLevelFor(dialect: string, asked: string | null | undefined): Knex.I
 const takesRowWrites = new WeakSet<object>();
 
 /**
+ * Whether the server's `binlog-do-db` / `binlog-ignore-db` leaves out the
+ * database this session is in. MySQL then logs nothing for it and takes its row
+ * writes. No variable shows the two settings, and the statement that does asks
+ * for the REPLICATION CLIENT privilege: without it the answer here is `false`.
+ */
+async function binlogSkipsDatabase(trx: Knex.Transaction): Promise<boolean> {
+  // MySQL 8.4 took away the first spelling; 8.0 does not know the second.
+  for (const statement of ['show master status', 'show binary log status']) {
+    try {
+      const [[status]] = await trx.raw(statement);
+      const [[{ db }]] = await trx.raw('select database() as db');
+      const names = (list?: string) => (list ? list.toLowerCase().split(',') : []);
+      const only = names(status?.Binlog_Do_DB);
+      const lists = (list: string[]) => list.includes(String(db).toLowerCase());
+      return only.length > 0 ? !lists(only) : lists(names(status?.Binlog_Ignore_DB));
+    } catch {
+      // Not this spelling, or not allowed to ask.
+    }
+  }
+  return false;
+}
+
+/**
  * [#44872] Refuse a level below repeatable read on a MySQL session that logs
  * its writes as statements.
  *
@@ -155,7 +178,7 @@ async function refuseStatementBinlog(trx: Knex.Transaction, level: Knex.Isolatio
     throw error;
   }
   const is = (name: string, value: string) => rows.some((row) => row.Variable_name === name && row.Value.toUpperCase() === value);
-  if (!is('binlog_format', 'STATEMENT') || !is('log_bin', 'ON') || is('sql_log_bin', 'OFF')) {
+  if (!is('binlog_format', 'STATEMENT') || !is('log_bin', 'ON') || is('sql_log_bin', 'OFF') || (await binlogSkipsDatabase(trx))) {
     takesRowWrites.add(connection);
     return;
   }

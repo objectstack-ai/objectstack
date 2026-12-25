@@ -35,6 +35,9 @@ export function namesRows(where: unknown): boolean {
 /**
  * Issue `builder`, whose condition names the rows, as a DELETE and answer its count.
  *
+ * The builder must already be tenant-scoped (`applyTenantScope`); this function
+ * applies no scope itself.
+ *
  * Not on a federated object: its `id` may be another column than the primary
  * key of the remote table. A server that does not know the hint (MariaDB, MySQL
  * before 8.0.20) reads it as a comment or answers a warning, and deletes as before.

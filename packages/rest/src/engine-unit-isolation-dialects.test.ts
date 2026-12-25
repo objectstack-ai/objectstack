@@ -2,9 +2,8 @@
 
 /**
  * [#44872] Work in an engine transaction that locks its record and then reads a
- * second table sees what others have committed there, whatever isolation level
- * the server or the operator has as its default. On MySQL's default a sharing
- * rule created during a save was missed without an error.
+ * second table reads current data there, whatever isolation level the server or
+ * the operator has as its default.
  *
  * Through a real `ObjectQL` on real servers, at each way the engine opens a
  * transaction.
