@@ -45,7 +45,7 @@ import { artifactPackageId } from '@objectstack/core';
 import { collectManifestPicklistNames, collectPicklistReferences, describePicklistReferencesBrokenByInstall, describeUnresolvedPicklistReferences, duplicatePicklistValueError, findDuplicatePicklistValue, mergePicklistOptions, resolvePicklistFieldsOnto } from './picklist-resolution.js';
 import type { DisagreeingPicklistReference, PicklistArrivalAct, PicklistContribution, PicklistOptionLike, UnresolvedPicklistExtension, UnresolvedPicklistReference } from './picklist-resolution.js';
 import type { PackageScopedHolder, PackageScopedRefusal, PackageScopedRegistry } from './package-scoped-resolver.js';
-import { PackageAddressingFacet } from './registry-package-addressing.js';
+import { isDisabledPackageRow } from './registry-package-addressing.js';
 import { NO_PACKAGE_REFERRER, picklistReferrerOf, sameHolder } from './registry-top-level.js';
 import type { PicklistReferrer } from './registry-top-level.js';
 import type { SchemaRegistry } from './registry.js';
@@ -173,11 +173,11 @@ export class PicklistsFacet {
     // A disabled package's extension (a code `picklistExtensions` entry or a
     // stored `picklist_extension` row) is withheld from the served list, as
     // its `objectExtensions` are withheld from the served object
-    // (`withholdDisabledExtensions`): the same reading, the body of
-    // `SchemaRegistry#isPackageDisabled` itself. Only here: the registration
+    // (`withholdDisabledExtensions`): the same reading as
+    // `SchemaRegistry#isPackageDisabled`. Only here: the registration
     // stays, so an enable serves it again, and the additive rule
     // ({@link picklistContributions}) still counts its values.
-    const disabled = (packageId: string | undefined) => PackageAddressingFacet.isPackageDisabled.call(this, packageId);
+    const disabled = (packageId: string | undefined) => !!packageId && isDisabledPackageRow(this.getPackage(packageId));
     return mergePicklistOptions(contributions.filter((c) => c.kind !== 'extension' || !disabled(c.packageId)));
   }
 

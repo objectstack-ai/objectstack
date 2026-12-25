@@ -2214,7 +2214,8 @@ function handoffPullView(pull, labels, assignees) {
 /**
  * The `now H43` / `④ H43` and `H48` lines: each row's own finding sentence, or ✓ when it has none. `bounce` is
  * `h48BounceReading`'s answer, handed to H43 AND H48 exactly as the patrol hands it (header: `--handoff`, bounce), so a
- * pull sent back for changes never prints the approver request the patrol stays quiet on. `suites` is
+ * pull sent back for changes never prints the approver request the patrol stays quiet on. `authors` is the record-author
+ * binding H48 reads the seat's verdict through, the one `handoff` was read with. `suites` is
  * `handoffSuitesReading`'s answer, handed to both the same way (header: `--handoff`, suites): H43, and H48's label
  * half, are owed only once the test side is met — a ready pull with both suites green on its head, or a repository
  * that carries neither suite. H43 is the request row or, on a due hand-off that is still a draft where the suites are
@@ -2223,9 +2224,9 @@ function handoffPullView(pull, labels, assignees) {
  * older than the head, a PASS below its tier or naming an open finding) that the patrol's reading still calls due, and
  * "mark it ready" beside that refusal would be advice the red line does not allow. Pure.
  */
-export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites, recordsStand = false }) {
+export function handoffRowLines({ pull, matched, approvers, reviewed, handoff, rows, bounce, suites, authors, recordsStand = false }) {
   const h43 = h43GovernedReviewRequestGap(pull, matched, approvers, reviewed, handoff, bounce, suites) ?? (recordsStand === true ? h43DueHandoffStillDraft(pull, matched, approvers, handoff, bounce, suites, true) : null);
-  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce, suites);
+  const h48 = h48GovernedVerdictWithoutBrief(pull, matched, rows, bounce, suites, authors);
   return { h43, h48, clean: h43 === null && h48 === null };
 }
 
@@ -2317,7 +2318,7 @@ async function handoffGate(c) {
   // is true only past the gate's own records check, below: every `stop` short of it prints no draft clause.
   let nowClean = false;
   const printNow = (handoff, recordsStand = false) => {
-    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce, suites, recordsStand });
+    const now = handoffRowLines({ pull: handoffPullView(pull.json, labels, assigned), matched: slice, approvers, reviewed, handoff, rows, bounce, suites, authors, recordsStand });
     nowClean = now.clean;
     record(`[${stamp()}] ② now H43 ${now.h43 === null ? '✓' : '✗'} · now H48 ${now.h48 === null ? '✓' : '✗'} — ${repo}#${issue} as it stands, head \`${headSha.slice(0, 12)}\`${now.h43 ? `\n      H43: ${now.h43}` : ''}${now.h48 ? `\n      H48: ${now.h48}` : ''}`);
   };
@@ -2401,7 +2402,7 @@ async function handoffGate(c) {
   const plan = handoffReviewPlan({ approvers, author: pull.json.user?.login ?? null, requested: (pull.json.requested_reviewers ?? []).map((u) => u?.login).filter(Boolean), assigned, reviewed });
   const named = (l) => (l.length ? l.map((x) => `\`${x}\``).join(', ') : 'none');
   record(`[${stamp()}] ② hand-off plan — covered ${named(plan.covered)} · request ${named(plan.toRequest)} · assign the author ${named(plan.toAssign)} · \`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` ${labels.includes(GOVERNED_PR_AWAITING_MERGE_LABEL) ? 'already on' : 'to add'}`);
-  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, suites, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
+  return { ok: true, plan, tier, slice, pull: pull.json, reviewed, rows, handoff, headSha, approvers, nowClean, bounce, suites, authors, hasBrief: latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null };
 }
 
 /** How many check runs of one suite name the hand-off reads on a head; a full page is TRUNCATED and reads as unread. */
@@ -2709,7 +2710,7 @@ async function foldStroke(c) {
     const pending = (pullRead.json?.requested_reviewers ?? []).map((u) => String(u?.login ?? '').toLowerCase());
     const unasked = gate.plan.toRequest.filter((a) => !pending.includes(a.toLowerCase()));
     record(`[${stamp()}] ④ reviewers ${mark(unasked.length === 0)} — pending ${render((pullRead.json?.requested_reviewers ?? []).map((u) => u?.login))} · requested by this stroke ${render(gate.plan.toRequest)}${unasked.length ? ` · NOT pending: ${render(unasked)}` : ''}`);
-    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows, bounce: gate.bounce, suites: gate.suites });
+    const rows = handoffRowLines({ pull: handoffPullView(pullRead.json ?? {}, backLabels, backAssignees), matched: gate.slice, approvers: gate.approvers, reviewed: gate.reviewed, handoff: gate.handoff, rows: hit ? [...gate.rows, hit] : gate.rows, bounce: gate.bounce, suites: gate.suites, authors: gate.authors });
     record(`[${stamp()}] ④ H43 ${mark(rows.h43 === null)} — ${rows.h43 ?? 'every GOVERNED_APPROVERS account is requested, assigned or has reviewed'}`);
     record(`[${stamp()}] ④ H48 ${mark(rows.h48 === null)} — ${rows.h48 ?? `\`${GOVERNED_PR_AWAITING_MERGE_LABEL}\` and a \`## 维护者速读\` brief both on the pull`}`);
     handoffClean = unasked.length === 0 && rows.clean;
@@ -4871,7 +4872,7 @@ export async function selfTest() {
     const rowsOn = (b, slice = H_SLICE, handoff = handoffOf(b)) => {
       const pull = { number: b.number, state: b.state, user: { login: b.author }, requested_reviewers: b.requested.map((login) => ({ login })), assignees: b.assignees.map((login) => ({ login })), labels: b.labels.map((name) => ({ name })), head: b.head };
       const suites = handoffSuitesReading({ draft: b.draft, runs: Object.fromEntries(HANDOFF_SUITES.map((name) => [name, (b.checkRuns?.[b.head.sha] ?? []).filter((r) => r.name === name)])) });
-      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff, undefined, suites), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments, bounceOf(b), suites) };
+      return { h43: h43GovernedReviewRequestGap(pull, slice, PAIR, [], handoff, undefined, suites), h48: h48GovernedVerdictWithoutBrief(pull, slice, b.comments, bounceOf(b), suites, RELAY_AUTHORS) };
     };
 
     // The CLI owns the plan.

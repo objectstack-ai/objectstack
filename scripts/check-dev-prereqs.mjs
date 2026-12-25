@@ -119,8 +119,8 @@
  *       rebuild of the amplifier every time — the routine false red this design
  *       exists to avoid — while the failure it would catch (a dependency's types
  *       changing under a dist that is otherwise current) is not the #5726 shape.
- *       `pnpm install --frozen-lockfile && pnpm build` (AGENTS.md §9) stays the
- *       remedy for that one.
+ *       `pnpm install --frozen-lockfile`, then the build AGENTS.md §9 names, stays
+ *       the remedy for that one.
  *     - TOOLCHAIN DRIFT. A dist emitted by an older tsup/tsc from byte-identical
  *       sources reads fresh. Same argument: node_modules is not hashable at this
  *       price, and the lie it produces is not the one #5726 documented.

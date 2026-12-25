@@ -2,9 +2,10 @@
  * Tests for createAuthClient (backed by official better-auth client)
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { organization } from 'better-auth/plugins';
 import { createAuthClient, TokenStorage } from '../createAuthClient';
+import { stateConsoleLanguage } from '../consoleLanguageHeader';
 
 /**
  * Helper: creates a mock fetch that routes requests based on URL
@@ -762,5 +763,89 @@ describe('createAuthClient — removeMember sends the body remove-member reads (
 
   it('CONTROL: that schema refuses a body keyed memberIdOrUserId', () => {
     expect(removeMemberBody.safeParse({ organizationId: 'org_1', memberIdOrUserId: 'mem_1' }).success).toBe(false);
+  });
+});
+
+// objectstack#45074 — the server words a refusal in the request's language, so
+// the auth client states the console's (`<html lang>`), not the browser's.
+describe('createAuthClient — requests carry the console language (objectstack#45074)', () => {
+  const BASE = 'http://localhost/api/v1/auth';
+  /** The part of the page the rule reads; this file runs without a DOM. */
+  const page = { documentElement: { lang: '' } };
+
+  beforeEach(() => {
+    TokenStorage.clear();
+    vi.stubGlobal('document', page);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    TokenStorage.clear();
+  });
+
+  /** A client whose wire is recorded: the `Accept-Language` of every request, in order. */
+  function recordingClient(baseURL: string = BASE, answer: unknown = {}) {
+    const sent: Array<{ path: string; language: string | null; bearer: string | null }> = [];
+    const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const headers = new Headers(init?.headers);
+      sent.push({
+        path: new URL(url, 'http://localhost').pathname,
+        language: headers.get('Accept-Language'),
+        bearer: headers.get('Authorization'),
+      });
+      return new Response(JSON.stringify(answer), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    return { client: createAuthClient({ baseURL, fetchFn }), sent };
+  }
+
+  it('a password change states it, signed in or not', async () => {
+    page.documentElement.lang = 'ja';
+    const { client, sent } = recordingClient();
+    await client.changePassword('wrong', 'new-password');
+    expect(sent).toEqual([{ path: '/api/v1/auth/change-password', language: 'ja', bearer: null }]);
+
+    TokenStorage.set('tok');
+    await client.changePassword('wrong', 'new-password');
+    expect(sent[1]).toEqual({ path: '/api/v1/auth/change-password', language: 'ja', bearer: 'Bearer tok' });
+  });
+
+  it('a language switch between two requests: the second carries the new one', async () => {
+    const { client, sent } = recordingClient();
+    page.documentElement.lang = 'ja';
+    await client.forgotPassword('a@example.test');
+    page.documentElement.lang = 'zh-Hans';
+    await client.forgotPassword('a@example.test');
+    expect(sent.map((call) => call.language)).toEqual(['ja', 'zh-Hans']);
+  });
+
+  it('a document that names no language: no header, the browser states its own', async () => {
+    page.documentElement.lang = '';
+    const { client, sent } = recordingClient();
+    await client.forgotPassword('a@example.test');
+    expect(sent.map((call) => call.language)).toEqual([null]);
+  });
+
+  it('a base URL outside the API gets no header', async () => {
+    page.documentElement.lang = 'ja';
+    TokenStorage.set('tok');
+    const { client, sent } = recordingClient('http://localhost/auth');
+    await client.forgotPassword('a@example.test');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ language: null, bearer: null });
+  });
+
+  it('the cookie retry of a stale bearer states it too', async () => {
+    page.documentElement.lang = 'ja';
+    TokenStorage.set('stale');
+    const { client, sent } = recordingClient(BASE, null);
+    await client.getSession();
+    expect(sent.map(({ language, bearer }) => [language, bearer])).toEqual([['ja', 'Bearer stale'], ['ja', null]]);
+  });
+
+  it('the rule both wrappers share leaves the caller\'s own Accept-Language', () => {
+    page.documentElement.lang = 'ja';
+    const headers = new Headers({ 'accept-language': 'fr' });
+    stateConsoleLanguage(headers, `${BASE}/get-session`);
+    expect(headers.get('Accept-Language')).toBe('fr');
   });
 });

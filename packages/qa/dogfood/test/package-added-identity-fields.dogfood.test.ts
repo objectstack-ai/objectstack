@@ -12,6 +12,10 @@
  * The package's set `acme_everyone` locks `acme_lock` for everyone, and
  * `acme_hr` keeps it. Both are only suggested until an administrator accepts
  * them, so on install day the lock is not in force.
+ *
+ * [#44451, ADR-0146 D3] The second suite, on the same server, is the same for
+ * the fields an administrator adds in the interface: an `object_extension`
+ * stored in the organization customization package.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -257,7 +261,7 @@ describe('#42790: fields a code package adds to Users and Organizations', () => 
     }
   }, 120_000);
 
-  it('a field added through the interface stays refused', async () => {
+  it('a stored extension\'s field in any package but the organization\'s stays refused', async () => {
     const custom = `${APP}.custom`;
     ql.registry.registerObject(
       { name: 'sys_user', _provenance: 'org', fields: { zz_stored: { type: 'text', label: 'Stored' } } }, custom, undefined, 'extend', 400,
@@ -315,5 +319,158 @@ describe('#42790: fields a code package adds to Users and Organizations', () => 
     expect(await patchUser('admin', 'alice', { acme_badge: 'x', name: 'Alice Four' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });
     expect(await stored('sys_user', uid.alice, 'name')).toBe('Alice Two');
     expect(await patchOrg('admin', { acme_code: 'x' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });
+  });
+});
+
+describe('#44451: fields an administrator adds to Users and Organizations in the interface', () => {
+  const ORG = 'com.objectstack.organization-customization';
+  const text = (label: string, more: Record<string, unknown> = {}) => ({ type: 'text', label, ...more });
+  const AREA = { type: 'lookup', label: 'Area', reference: 'showcase_category' };
+  const put = (type: string, name: string, body: Record<string, unknown>) =>
+    call('admin', 'PUT', `/meta/${type}/${name}?package=${ORG}`, body);
+  const lockSet = (name: string, everyone: boolean, field: Record<string, boolean>) => put('permission', name, {
+    name, label: name, ...(everyone ? { isDefault: true } : {}), objects: {}, fields: { [`sys_user.${name.split('_')[1]}__c`]: field },
+  });
+
+  it('an administrator saves it, alone and with a platform field', async () => {
+    expect((await call('admin', 'POST', '/packages/ensure-organization-customization', {})).status).toBe(201);
+    for (const [object, fields] of [
+      ['sys_user', { number__c: text('Employee number'), lock__c: text('Grade'), hide__c: text('Note'), ro__c: text('Synced', { readonly: true }), area__c: AREA }],
+      ['sys_organization', { region__c: text('Region') }],
+    ] as const) {
+      expect(await put('object_extension', object, { extend: object, fields })).toMatchObject({ status: 200 });
+    }
+
+    expect(await patchUser('admin', 'alice', { number__c: 'E-1' })).toMatchObject({ status: 200, dropped: [] });
+    expect(await patchUser('admin', 'alice', { name: 'Alice Five', number__c: 'E-2' })).toMatchObject({ status: 200, dropped: [] });
+    expect(await stored('sys_user', uid.alice, 'number__c')).toBe('E-2');
+    expect(await stored('sys_user', uid.alice, 'name')).toBe('Alice Five');
+    // A colleague who may read the row reads the value.
+    expect(await readUser('bob', 'alice', 'number__c')).toBe('E-2');
+
+    expect(await patchOrg('admin', { region__c: 'EMEA' })).toMatchObject({ status: 200, dropped: [] });
+    expect(await stored('sys_organization', org, 'region__c')).toBe('EMEA');
+    expect(await patchOrg('alice', { region__c: 'member' })).toMatchObject(GUARD);
+  });
+
+  it('a person edits it on their own row only, and nobody writes a read-only one', async () => {
+    expect((await patchUser('alice', 'alice', { number__c: 'mine' })).status).toBe(200);
+    expect(await stored('sys_user', uid.alice, 'number__c')).toBe('mine');
+    expect(await patchUser('alice', 'bob', { number__c: 'theirs' })).toMatchObject(GUARD);
+    expect(await stored('sys_user', uid.bob, 'number__c')).toBeNull();
+    expect(await patchUser('admin', 'alice', { ro__c: 'x' })).toMatchObject(guardRefusal('ro__c'));
+  });
+
+  it('a reference is emptied when the record it names is deleted, on every person that names it', async () => {
+    const made = await call('admin', 'POST', '/data/showcase_category', { name: 'Area 1' });
+    expect(made.status, made.message).toBe(201);
+    const area = String((made.body.record ?? made.body.data?.record ?? made.body.data).id);
+    for (const who of ['alice', 'bob'] as const) {
+      const saved = await patchUser('admin', who, { area__c: area });
+      expect(saved.status, saved.message).toBe(200);
+      expect(await stored('sys_user', uid[who], 'area__c')).toBe(area);
+    }
+    const number = await stored('sys_user', uid.alice, 'number__c');
+    // The platform empties it as the person who deletes; the guard sees that write too.
+    const deleted = await call('admin', 'DELETE', `/data/showcase_category/${area}`);
+    expect(deleted.status, deleted.message).toBe(200);
+    expect(await stored('sys_user', uid.alice, 'area__c')).toBeNull();
+    expect(await stored('sys_user', uid.bob, 'area__c')).toBeNull();
+    expect(await stored('sys_user', uid.alice, 'number__c')).toBe(number);
+  });
+
+  it('every other door answers the same: a batch, an API key, a flow that runs as the person', async () => {
+    const key = String((await call('alice', 'POST', '/keys', { name: 'added-fields' })).body.data.key);
+    const automation: any = await stack.kernel.getServiceAsync('automation');
+    let flows = 0;
+    const doors: Record<string, (data: Record<string, unknown>) => Promise<{ status: number; text: string }>> = {
+      batch: async (data) => {
+        const res = await stack.apiAs(tok.alice, 'POST', '/batch', { operations: [{ action: 'update', object: 'sys_user', id: uid.alice, data }] });
+        return { status: res.status, text: await res.text() };
+      },
+      key: async (data) => {
+        const res = await stack.api(`/data/sys_user/${uid.alice}`, {
+          method: 'PATCH', headers: { 'x-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+        });
+        return { status: res.status, text: await res.text() };
+      },
+      flow: async (data) => {
+        const name = `added_fields_${flows++}`;
+        automation.registerFlow(name, {
+          name, label: name, description: 'One update.', type: 'autolaunched', status: 'active', runAs: 'user',
+          nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'save', type: 'update_record', label: 'Save', config: { objectName: 'sys_user', filter: { id: uid.alice }, fields: data } },
+            { id: 'end', type: 'end', label: 'End' },
+          ],
+          edges: [{ id: 'e1', source: 'start', target: 'save' }, { id: 'e2', source: 'save', target: 'end' }],
+        });
+        const res = await stack.apiAs(tok.alice, 'POST', `/automation/${name}/trigger`, {});
+        return { status: res.status, text: await res.text() };
+      },
+    };
+    const email = await stored('sys_user', uid.alice, 'email');
+    for (const [door, send] of Object.entries(doors)) {
+      expect((await send({ number__c: door })).status, door).toBe(200);
+      expect(await stored('sys_user', uid.alice, 'number__c')).toBe(door);
+      for (const field of ['ro__c', 'email']) {
+        const refused = await send({ [field]: 'x@y.test' });
+        expect(refused.status, `${door} ${field}: ${refused.text}`).toBe(door === 'flow' ? 400 : 403);
+        expect(refused.text).toContain(`None of the submitted fields (${field}) are editable`);
+      }
+    }
+    expect(await stored('sys_user', uid.alice, 'ro__c')).toBeNull();
+    expect(await stored('sys_user', uid.alice, 'email')).toBe(email);
+  });
+
+  it('a self-registration that names an added field creates the account and saves none of them', async () => {
+    const opened = await stack.raw('/api/settings/auth', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok.admin}` },
+      body: JSON.stringify({ values: { audience_posture: 'open', audience_self_registration_permission_set: 'showcase_contributor' } }),
+    });
+    expect(opened.status, await opened.clone().text()).toBe(200);
+    const email = 'self@package-fields.test';
+    const signedUp = await stack.api('/auth/sign-up/email', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'Member!Pass123', name: 'self', number__c: 'S-1', ro__c: 'S-2' }),
+    });
+    expect(signedUp.status, await signedUp.clone().text()).toBe(200);
+    const row = await ql.findOne('sys_user', { where: { email }, context: SYS });
+    expect(row).toMatchObject({ email, number__c: null, ro__c: null });
+  });
+
+  it('a set of the same package locks the field once everyone holds it, and the administrator\'s set keeps it', async () => {
+    expect(await lockSet('org_lock_everyone', true, { readable: true, editable: false })).toMatchObject({ status: 200 });
+    expect(await lockSet('org_lock_hr', false, { readable: true, editable: true })).toMatchObject({ status: 200 });
+    // Saved is not in force: nobody holds the set yet.
+    expect((await patchUser('alice', 'alice', { lock__c: 'open' })).status).toBe(200);
+
+    await accept('org_lock_everyone');
+    await grant('admin', 'org_lock_hr');
+    expect(await patchUser('alice', 'alice', { lock__c: 'late' })).toMatchObject(permissionRefusal('lock__c'));
+    expect(await stored('sys_user', uid.alice, 'lock__c')).toBe('open');
+    expect((await patchUser('admin', 'alice', { lock__c: 'by-admin' })).status).toBe(200);
+    expect(await stored('sys_user', uid.alice, 'lock__c')).toBe('by-admin');
+    expect((await patchUser('alice', 'alice', { number__c: 'still mine' })).status).toBe(200);
+  });
+
+  it('with the read withheld, the person does not see their own value', async () => {
+    expect((await patchUser('admin', 'alice', { hide__c: 'secret' })).status).toBe(200);
+    expect(await readUser('alice', 'alice', 'hide__c')).toBe('secret');
+    expect(await lockSet('org_hide_everyone', true, { readable: false, editable: false })).toMatchObject({ status: 200 });
+    await accept('org_hide_everyone');
+    expect(await readUser('alice', 'alice', 'hide__c')).toBeNull();
+    expect(await stored('sys_user', uid.alice, 'hide__c')).toBe('secret');
+  });
+
+  it('a field taken out is refused at once, and no identity column ends in the suffix an added name needs', async () => {
+    expect(await put('object_extension', 'sys_user', { extend: 'sys_user', fields: { lock__c: text('Grade'), hide__c: text('Note') } })).toMatchObject({ status: 200 });
+    expect(await patchUser('admin', 'alice', { number__c: 'late' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });
+    expect((await call('admin', 'DELETE', `/meta/object_extension/sys_organization?package=${ORG}`)).status).toBe(200);
+    expect(await patchOrg('admin', { region__c: 'late' })).toMatchObject({ status: 400, code: 'INVALID_FIELD' });
+    for (const object of ['sys_user', 'sys_organization']) {
+      expect(Object.keys(ql.registry.getPackagedObjectOwner(object).definition.fields).filter((name) => name.endsWith('__c'))).toEqual([]);
+    }
   });
 });
