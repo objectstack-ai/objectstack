@@ -126,6 +126,45 @@ function knexLevelFor(dialect: string, asked: string | null | undefined): Knex.I
   return told ? KNEX_LEVELS[level] : undefined;
 }
 
+/** Connections that were asked, and whose row writes MySQL takes at any level. */
+const takesRowWrites = new WeakSet<object>();
+
+/**
+ * [#44872] Refuse a level below repeatable read on a MySQL session that logs
+ * its writes as statements.
+ *
+ * With `binlog_format=STATEMENT` MySQL answers reads at such a level and
+ * refuses every row write with error 1665. Left alone, that error would come
+ * from the first write, in the middle of a save, and name no setting. So the
+ * session is asked once, when its transaction has opened and holds nothing yet.
+ * A connection on which no level is asked for is never asked, nor refused.
+ *
+ * `SHOW VARIABLES` and not `@@…`, because a server that has no such variable
+ * then answers no row instead of an error.
+ */
+async function refuseStatementBinlog(trx: Knex.Transaction, level: Knex.IsolationLevels | undefined): Promise<void> {
+  if (trx.client.dialect !== 'mysql' || (level !== 'read committed' && level !== 'read uncommitted')) return;
+  const connection: object = await trx.client.acquireConnection();
+  if (takesRowWrites.has(connection)) return;
+  let rows: Array<{ Variable_name: string; Value: string }>;
+  try {
+    [rows] = await trx.raw(`show session variables where variable_name in ('binlog_format', 'log_bin', 'sql_log_bin')`);
+  } catch (error) {
+    await trx.rollback().catch(() => undefined);
+    throw error;
+  }
+  const is = (name: string, value: string) => rows.some((row) => row.Variable_name === name && row.Value.toUpperCase() === value);
+  if (!is('binlog_format', 'STATEMENT') || is('log_bin', 'OFF') || is('sql_log_bin', 'OFF')) {
+    takesRowWrites.add(connection);
+    return;
+  }
+  await trx.rollback();
+  throw notImplemented(
+    `This MySQL server is set to binlog_format=STATEMENT and then refuses every row write at the isolation level "${level}". ` +
+      'Nothing was written. Set binlog_format to ROW, the default of MySQL, or to MIXED, and reconnect.',
+  );
+}
+
 /** The answer to a request the contract declares and this database cannot meet. */
 function notImplemented(message: string): Error {
   const err = new Error(message) as Error & { code?: string; status?: number };
@@ -141,6 +180,7 @@ export async function beginTransaction(
 ): Promise<Knex.Transaction> {
   const isolationLevel = knexLevelFor(this.knex.client.dialect, options?.isolationLevel);
   const trx = await this.knex.transaction(isolationLevel && { isolationLevel });
+  await refuseStatementBinlog(trx, isolationLevel);
   this.openTransactions.add(trx as unknown as object);
   this.activeTransactions++;
   await watchTransaction(trx);
