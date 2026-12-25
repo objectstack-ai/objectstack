@@ -21,6 +21,7 @@ import { FilterConditionSchema } from './filter.zod';
 import { fieldKeyGuidanceAsStrictOptions, fieldSchemaAliases, SELECT_OPTION_ALIASES } from './field-key-aliases';
 import { DEFAULT_AUTONUMBER_FORMAT } from './autonumber-format';
 import { refuseSuggestFromOnUnwritableField, SuggestFromSchema } from './field-suggest-from';
+import { BaseQuantitySchema } from './base-quantity';
 import { findRepeatedOptionValue, repeatedOptionValueMessage } from './option-values-distinct';
 // #7127 — the `defaultValue` authoring gate: shape discrimination (literal /
 // runtime token / CEL envelope), the per-token × per-type table, and the
@@ -1015,6 +1016,9 @@ const UNIT_OFF_MODE =
   '`unit` is read only under `unitMode: \'fixed\'`, where it is the field\'s one standard unit: under '
   + '`\'record\'` each record names its own unit in the field `unitField` names, and a `\'code\'` field holds the '
   + 'code itself. Delete `unit`, or use `unitMode: \'fixed\'`.';
+const BASE_QUANTITY_OFF_MODE =
+  '`baseQuantity` is read only under `unitMode: \'record\'`: only a quantity whose records each name their own unit '
+  + 'is converted at write. Set `unitMode: \'record\'` with its `unitField`, or delete `baseQuantity`.';
 
 /**
  * [ADR-0158 U4, L3] A `fixed` quantity: one standard unit for every record,
@@ -1027,6 +1031,7 @@ const FixedUnitConfigSchema = strictObject({
   aliases: { mode: 'unitMode', defaultUnit: 'unit', unitCode: 'unit', code: 'unit', uom: 'unit' },
   guidance: {
     unitField: UNIT_FIELD_OFF_MODE,
+    baseQuantity: BASE_QUANTITY_OFF_MODE,
     unitDimension:
       '`unitDimension` is not read under `unitMode: \'fixed\'`: the standard unit table already gives `unit` its '
       + 'dimension (`KGM` is a mass). Delete `unitDimension`.',
@@ -1055,6 +1060,9 @@ const RecordUnitConfigSchema = strictObject({
     .describe('The name of the `text` field on the same object that holds each record\'s unit code, in exact uppercase (conventionally `unit_code`; the name is a convention, never a contract). One segment: a unit cannot follow a parent through `master_detail` yet. Required under `record`.'),
   unitDimension: unitDimensionSchema().optional()
     .describe('Optional restriction: the dimension every record\'s unit must have (`mass`, `length`, `area`, `volume`, `time`, `count` or `package`). A write naming a unit of another dimension is refused. Absent: any dimension.'),
+  // [ADR-0158 U7 R2] Declared in `base-quantity.ts`; what its pointers name is the object's to judge.
+  baseQuantity: BaseQuantitySchema.optional()
+    .describe('Optional: store this quantity converted into its base unit when it is written (1.5 boxes of 200 pieces as 300 pieces), together with the factor used. Names fields of the same object: `field` for the result, `factorUsedField` for the factor, and `factorField` where the app supplies its own factor.'),
 });
 
 /**
@@ -1077,6 +1085,7 @@ const CodeUnitConfigSchema = strictObject({
   aliases: { mode: 'unitMode', dimension: 'unitDimension' },
   guidance: {
     unit: UNIT_OFF_MODE,
+    baseQuantity: BASE_QUANTITY_OFF_MODE,
     unitField:
       '`unitField` is not read under `unitMode: \'code\'`: this field holds the unit code itself and points at '
       + 'nothing. Delete `unitField`.',
@@ -1113,7 +1122,8 @@ function unitModeMessage(input: unknown): string {
  *
  * - `fixed` (on `number`): `unit`, a standard code (U1), checked at build.
  * - `record` (on `number`): `unitField`, the sibling `text` field holding each
- *   record's code, and an optional `unitDimension`.
+ *   record's code, an optional `unitDimension`, and an optional `baseQuantity`
+ *   (U7 R2: the quantity converted into its base unit at write).
  * - `code` (on `text`): this field holds a unit code itself (Open item 8), with
  *   an optional `unitDimension`.
  *
@@ -2949,7 +2959,7 @@ export const FieldSchema = lazySchema(() => {
   // `record` pointer names is `ObjectSchema`'s. Read at write by the engine's
   // unit membership check (`@objectstack/objectql`, U5): the key ships with
   // its reader (U8).
-  unitConfig: UnitConfigSchema.optional().describe('Which unit a quantity is in, or that a text field holds a unit code (units of measure). On a `number` field: `{ unitMode: \'fixed\', unit }`, one standard UN/ECE Recommendation 20 code checked at build (e.g. `KGM`, `MTR`, `H87`), or `{ unitMode: \'record\', unitField, unitDimension? }`, where each record names its own unit in the sibling `text` field `unitField` names. On a `text` field that holds a unit code with no quantity pointing at it: `{ unitMode: \'code\', unitDimension? }`. The quantity stays a bare number; a record stores the unit CODE in exact uppercase, never an id. At write, a code must be a standard code or one of the organization\'s own non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a quantity beside a blank code is refused. Refused on every other field type, `formula` and `summary` included. Absent: the number has no unit.'),
+  unitConfig: UnitConfigSchema.optional().describe('Which unit a quantity is in, or that a text field holds a unit code (units of measure). On a `number` field: `{ unitMode: \'fixed\', unit }`, one standard UN/ECE Recommendation 20 code checked at build (e.g. `KGM`, `MTR`, `H87`), or `{ unitMode: \'record\', unitField, unitDimension?, baseQuantity? }`, where each record names its own unit in the sibling `text` field `unitField` names and `baseQuantity` also stores the quantity in its base unit. On a `text` field that holds a unit code with no quantity pointing at it: `{ unitMode: \'code\', unitDimension? }`. The quantity stays a bare number; a record stores the unit CODE in exact uppercase, never an id. At write, a code must be a standard code or one of the organization\'s own non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a quantity beside a blank code is refused. Refused on every other field type, `formula` and `summary` included. Absent: the number has no unit.'),
 
   // Vector field — flat dimensionality (the live authoring path).
   // The renderer reads this flat sibling (read point recorded in

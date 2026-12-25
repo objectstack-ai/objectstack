@@ -41,7 +41,7 @@ import {
   Button,
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
-import { usePositionsCopy } from './positionsCopy.js';
+import { sentenceGap, usePositionsCopy } from './positionsCopy.js';
 import { AccessImpactPanel, type AccessImpactChange, type AccessImpactNoticeCode, type ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
@@ -124,7 +124,7 @@ export interface ConfirmWriteDialogProps {
 
 /** The delegate warning, shared by the save dialog and the single-permission dialog. */
 export function DelegateReachWarning({ losses }: { losses: readonly DelegateReachLossShown[] }): React.ReactElement | null {
-  const { c } = usePositionsCopy();
+  const { locale, c } = usePositionsCopy();
   if (losses.length === 0) return null;
   return (
     <Alert className="border-warning/30 bg-warning-subtle text-warning-subtle-foreground" data-testid="position-delegate-warning">
@@ -136,7 +136,7 @@ export function DelegateReachWarning({ losses }: { losses: readonly DelegateReac
               delegate: loss.delegate,
               sets: loss.offList.map((set) => c('adjust.quoted', { set })).join(c('ops.sep')),
             })}
-            {loss.holders && loss.holders.length > 0 ? ` ${c('delegate.holders', { people: loss.holders.join(c('ops.sep')) })}` : null}
+            {loss.holders && loss.holders.length > 0 ? `${sentenceGap(locale)}${c('delegate.holders', { people: loss.holders.join(c('ops.sep')) })}` : null}
           </p>
         ))}
         <p className="text-xs">{c('delegate.waysBack')}</p>

@@ -73,12 +73,15 @@ describe('import and REST writes convert through the same engine path', () => {
   /** What the settings service was asked, and what it answers. */
   let settingsAsked: Array<{ ns: string; key: string | string[]; tenantId?: unknown }>;
   let home: string | undefined;
+  /** One organization's own answer, over `home`. */
+  let homeOf: Record<string, string>;
   let timezone: string | undefined;
 
   /** `grouped`: the settings service offers `getMany` (the real one does); otherwise `get` alone. */
   async function bootKernel(withSettings: boolean, grouped = true) {
     settingsAsked = [];
     home = 'CNY';
+    homeOf = {};
     timezone = undefined;
     kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     stub = makeStubDriver();
@@ -90,16 +93,16 @@ describe('import and REST writes convert through the same engine path', () => {
       await kernel.use({
         name: 'fake-settings', type: 'standard', version: '1.0.0',
         init: async (ctx: any) => {
-          const value = (key: string) => (key === 'currency' ? home : key === 'timezone' ? timezone : undefined);
+          const value = (key: string, tenantId: unknown) => (key === 'currency' ? homeOf[String(tenantId)] ?? home : key === 'timezone' ? timezone : undefined);
           ctx.registerService('settings', {
             async get(ns: string, key: string, c?: { tenantId?: unknown }) {
               settingsAsked.push({ ns, key, tenantId: c?.tenantId });
-              return { value: value(key) };
+              return { value: value(key, c?.tenantId) };
             },
             ...(grouped ? {
               async getMany(ns: string, keys: string[], c?: { tenantId?: unknown }) {
                 settingsAsked.push({ ns, key: keys, tenantId: c?.tenantId });
-                return Object.fromEntries(keys.map((k) => [k, { value: value(k) }]));
+                return Object.fromEntries(keys.map((k) => [k, { value: value(k, c?.tenantId) }]));
               },
             } : {}),
           });
@@ -201,6 +204,111 @@ describe('import and REST writes convert through the same engine path', () => {
         .then(() => null, (e: { code?: string }) => e);
       expect(err?.code).toBe('ERR_HOME_CURRENCY_UNSET');
       expect(stub.storeFor(OBJECT).size).toBe(0);
+    });
+  });
+
+  // [#44741, ADR-0144 D3] A rate is for a foreign currency: a row for the home
+  // currency is refused at every door, and never refused for another reason.
+  describe('a rate row for the home currency', () => {
+    const RATE = 'sys_exchange_rate';
+    const CALLER = { userId: 'u1', tenantId: 'org_a' };
+    const LEGACY = { id: 'cny', currency: 'CNY', effective_date: '2026-01-01', rate: 1, organization_id: 'org_a', created_by: 'gone' };
+    const refusal = {
+      code: 'VALIDATION_FAILED',
+      fields: [{ field: 'currency', code: 'invalid_value', message: expect.stringContaining("CNY is the organization's home currency") }],
+    };
+    const rates = () => Array.from(stub.storeFor(RATE).values());
+    const create = (data: Record<string, unknown>, context: Record<string, unknown> = CALLER) =>
+      protocol().createData({ object: RATE, data: { effective_date: '2026-02-01', rate: 2, ...data }, context });
+    const update = (id: string, data: Record<string, unknown>) =>
+      protocol().updateData({ object: RATE, id, data, context: CALLER });
+
+    beforeEach(async () => { await bootKernel(true); });
+
+    it('is refused on create, and a foreign currency is accepted', async () => {
+      await expect(create({ currency: 'CNY' })).rejects.toMatchObject(refusal);
+      await create({ currency: 'EUR' });
+      expect(rates().map((r) => r.currency)).toEqual(['USD', 'EUR']);
+      // Whose home currency: the organization's the row is written for.
+      expect(settingsAsked.every((a) => a.tenantId === 'org_a')).toBe(true);
+    });
+
+    it('is refused on an edit that makes a rate one, or that edits the rate of a stored one', async () => {
+      await expect(update('usd', { currency: 'CNY' })).rejects.toMatchObject(refusal);
+      expect(stub.storeFor(RATE).get('usd')).toMatchObject({ currency: 'USD' });
+      stub.storeFor(RATE).set('cny', { ...LEGACY });
+      await expect(update('cny', { rate: 1.5 })).rejects.toMatchObject(refusal);
+      stub.driver.updateMany = async () => { throw new Error('the driver was reached'); };
+      await expect(objectql.update(RATE, { rate: 1.5 }, { where: { currency: 'CNY' }, multi: true, context: CALLER } as any)).rejects.toMatchObject(refusal);
+      expect(stub.storeFor(RATE).get('cny')).toMatchObject({ rate: 1 });
+    });
+
+    it('stored before the rule can be given a foreign currency, written in its other fields, and deleted', async () => {
+      stub.storeFor(RATE).set('cny', { ...LEGACY });
+      await objectql.update(RATE, { created_by: null }, { where: { id: 'cny' }, context: { isSystem: true } } as any);
+      expect(stub.storeFor(RATE).get('cny')).toMatchObject({ currency: 'CNY' });
+      await update('cny', { currency: 'JPY', rate: 21 });
+      expect(stub.storeFor(RATE).get('cny')).toMatchObject({ currency: 'JPY' });
+      stub.storeFor(RATE).set('cny2', { ...LEGACY, id: 'cny2' });
+      await objectql.delete(RATE, { where: { id: 'cny2' }, context: CALLER } as any);
+      expect(stub.storeFor(RATE).has('cny2')).toBe(false);
+    });
+
+    const metaMap = new Map<string, any>(Object.entries({
+      currency: { name: 'currency', type: 'text', valueDomain: 'iso_4217_currency' },
+      rate: { name: 'rate', type: 'number' },
+      effective_date: { name: 'effective_date', type: 'date' },
+    }));
+    for (const [label, over] of [
+      ['batched', {}], ['per-row', { p: 'perRow' }], ['dry-run', { dryRun: true }],
+    ] as const) {
+      it(`fails its own line of an import, ${label}`, async () => {
+        const p = 'p' in over ? perRow() : protocol();
+        const summary = await importRows(p, [
+          { currency: 'EUR', rate: '0.13', effective_date: '2026-02-01' },
+          { currency: 'CNY', rate: '1', effective_date: '2026-02-01' },
+          { currency: 'JPY', rate: '21', effective_date: '2026-02-01' },
+        ], { objectName: RATE, metaMap, matchFields: ['currency'], dryRun: 'dryRun' in over });
+        expect(summary.results.map((r: any) => r.ok), JSON.stringify(summary.results)).toEqual([true, false, true]);
+        expect(JSON.stringify(summary.results[1])).toContain('home currency');
+        expect(rates().map((r) => r.currency)).toEqual('dryRun' in over ? ['USD'] : ['USD', 'EUR', 'JPY']);
+      });
+    }
+
+    it.each([
+      ['a system write under isolated', 'isolated', { isSystem: true }],
+      ['a caller active in another organization, under single', 'single', CALLER],
+    ])('is judged by the organization the row names, for %s', async (_who, posture, context) => {
+      objectql.setTenancyPostureProvider(() => posture);
+      homeOf = { org_b: 'EUR' };
+      await create({ currency: 'CNY', organization_id: 'org_b' }, context);
+      await expect(create({ currency: 'EUR', organization_id: 'org_b' }, context)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+      expect(rates().map((r) => r.currency)).toEqual(['USD', 'CNY']);
+    });
+
+    it('a system create that names no organization is judged under the single posture only', async () => {
+      const bare = { isSystem: true };
+      objectql.setTenancyPostureProvider(() => 'isolated');
+      // The engine asks for the organization; no organization's home currency is read for it.
+      await expect(create({ currency: 'CNY' }, bare)).rejects.toThrow('must carry an organization');
+      expect(settingsAsked.filter((a) => a.tenantId === undefined)).toEqual([]);
+      objectql.setTenancyPostureProvider(() => 'single');
+      await expect(create({ currency: 'CNY', effective_date: '2026-03-01' }, bare)).rejects.toMatchObject(refusal);
+    });
+
+    it.each([['isolated'], ['single']])('the preview answers a row that names no organization as the write does, under %s', async (posture) => {
+      objectql.setTenancyPostureProvider(() => posture);
+      const row = { currency: 'CNY', effective_date: '2026-03-01', rate: 1 };
+      const preview = JSON.stringify(await objectql.validate(RATE, row, { context: { userId: 'u1' } } as any));
+      expect(preview.includes('home currency')).toBe(posture === 'single');
+      const write = await objectql.insert(RATE, row, { context: { userId: 'u1' } } as any).then(() => 'stored', (e: Error) => e.message);
+      expect(write.includes('home currency')).toBe(posture === 'single');
+    });
+
+    it('with no home currency set, every currency is accepted', async () => {
+      home = undefined;
+      await create({ currency: 'CNY' });
+      expect(rates().map((r) => r.currency)).toEqual(['USD', 'CNY']);
     });
   });
 

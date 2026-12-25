@@ -530,6 +530,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   onColumnHide?: (field: string) => void;
   /**
+   * [objectstack#43834] The action of the column menu's "Filter by this
+   * column", by the column's field (a related column's path included), or
+   * `undefined` for a column the host offers no filter on.
+   *
+   * A RUNTIME prop, never authored metadata, as `onColumnHide` is.
+   */
+  onColumnFilter?: (field: string) => (() => void) | undefined;
+  /**
    * [objectstack#36015] Opens a record that a lookup cell's chip names, in
    * place, as the HOST that owns the page does it (the list page opens it in
    * its side drawer). With {@link cellSelection}, a single click on such a
@@ -1035,6 +1043,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
+  onColumnFilter: hostOnColumnFilter,
   openReferencedRecord,
   onBulkDelete,
   onBulkChangeOwner,
@@ -3051,6 +3060,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     variant: 'danger',
   });
 
+  // objectstack#45103 — the read after a bulk run that was refused, or whose
+  // answer says nothing certain about the rows. It is declared on the
+  // data-invalidation bus, the path a successful action's refresh takes (the
+  // host's `onRefresh`; a refused action calls none): on a list page the list
+  // holds the rows, and `refreshKey` reads only where this grid loads its own.
+  const rereadAfterRefusal = () => {
+    if (objectName) notifyDataChanged({ objectName });
+  };
+
   const dispatchBulkAction = (action: string, rows: any[]) => {
     void (async () => {
       const expanded = await resolveBulkRows(rows);
@@ -3123,6 +3141,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       if (res?.success) {
         resetSelection();
         setRefreshKey(k => k + 1);
+      } else {
+        // One call for every selected record: it may have written some of them
+        // before it was refused. The selection stays, for the retry.
+        rereadAfterRefusal();
       }
     })();
   };
@@ -3309,9 +3331,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     } else if (result?.aggregateRejection || result?.aggregateUnreadable || result?.aggregateUnconfirmed?.length) {
       // A rejected or unreadable aggregate run is ONE call that may have
       // written rows nobody counted, as may one that left rows unconfirmed,
-      // so the grid re-reads them by the same path. The selection stays:
-      // re-running the whole action is the retry, as for a total failure.
-      setRefreshKey(k => k + 1);
+      // so whoever holds the rows re-reads them. The selection stays, without
+      // the rows that left the list: re-running the whole action is the retry,
+      // as for a total failure.
+      rereadAfterRefusal();
     }
   };
 
@@ -4315,6 +4338,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // objectstack#35955 — the column menu's "Hide column", to the host that
     // keeps the columns shown.
     ...(hostOnColumnHide ? { onColumnHide: hostOnColumnHide } : {}),
+    ...(hostOnColumnFilter ? { onColumnFilter: hostOnColumnFilter } : {}),
     onColumnsReorder: (newColumns: any[]) => {
       const order = newColumns
         .map((c) => c?.accessorKey)

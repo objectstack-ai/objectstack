@@ -27,13 +27,14 @@ import {
   cn,
 } from '@object-ui/components';
 import { LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, useBooleanValueLabel, type GridColumn } from '@object-ui/fields';
-import type { GridFieldMetadata } from '@object-ui/types';
-import { createSafeTranslation, useLocalization } from '@object-ui/i18n';
-import { isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
+import type { GridFieldMetadata, I18nLabel } from '@object-ui/types';
+import { createSafeTranslation, pickLocalized, useLocalization } from '@object-ui/i18n';
+import { answeredLoadFailure, isNotExecutedAnswer, notExecutedSaveMessage, useSchemaContext, useRecordContext, useReportRecordChanges, useFilterScope, useResolvedFilter, useDataInvalidation, usePrintPage, usePredicateScope, NonGridRowCeilingNote } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { buildMasterDetailEditBatch, editBatchParentIndex, sumRows } from './masterDetailTx';
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { useOccSave } from './occSave';
+import { LinesLoadFailed } from './linesRead';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { hydrateColumns, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
@@ -116,7 +117,12 @@ export interface LineItemsPanelSchema {
   amountField?: string;
   /** PARENT field that receives that sum on save, e.g. `'total_amount'`. */
   totalField?: string;
-  title?: string;
+  /**
+   * Heading of the panel: plain text, or an inline per-locale map
+   * (`{ en: 'Invoice lines', 'zh-CN': '发票明细' }`), resolved against the
+   * session language. Without it the heading is the localized "Line Items".
+   */
+  title?: I18nLabel;
   readonly?: boolean;
   minRows?: number;
   maxRows?: number;
@@ -227,7 +233,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // while the child schema is fetched, so the grid is there before its columns.
   preloadGridField();
   const ctx = useSchemaContext() as any;
-  const { t } = useLineItemsTranslation();
+  const { t, language } = useLineItemsTranslation();
   // The session's word for a boolean value, which draws a hydrated `boolean` /
   // `toggle` column's two option labels (objectui#12924). The grid memo below
   // is keyed on the two WORDS, not on the function, which is a new one every
@@ -272,11 +278,11 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // while it was in flight) does neither. Held in a ref: nothing renders from it.
   const loadSeqRef = useRef(0);
   // objectui#10740 — the parent the held `rows` / `original` belong to. Written
-  // wherever the rows are written: beside a load's commit (that run's parent),
-  // and beside an edit made while nothing is held yet (a grid offered with no
-  // adapter, so no load has settled: the parent on screen). The CURRENT load
-  // that fails while nothing is held adopts its parent too, since the empty
-  // rows it leaves on screen are that parent's. A load for ANOTHER parent that
+  // beside a load's commit and nowhere else, so it also says whose lines were
+  // READ: while it is not the parent on screen (`linesRead`), the panel takes
+  // no line and Save writes neither lines nor a total (objectstack#45161). A
+  // failed first load used to adopt the empty rows it left on screen, and the
+  // sum of one new line replaced the stored total. A load for ANOTHER parent that
   // fails or declines leaves it where it was, so the rows and this value keep
   // agreeing after `parentId` has moved on. That disagreement is
   // `heldForAnotherParent`: the grid is not drawn from those rows, the Save
@@ -289,6 +295,10 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // enabled over the same held rows.
   const [rowsHeldFor, setRowsHeldFor] = useState<string | undefined>(undefined);
   const heldForAnotherParent = rowsHeldFor !== undefined && rowsHeldFor !== parentId;
+  const linesRead = rowsHeldFor !== undefined && rowsHeldFor === parentId;
+  // The parent whose lines a read failed to bring. It stands in the grid's
+  // place, with Retry; a failed RE-read over lines that were read is `error`.
+  const [failedRead, setFailedRead] = useState<{ parentId: string; reason?: string } | null>(null);
 
   // objectui#10712 (R3) — the same rule the default form applies to its own
   // background re-read (`ObjectForm.tsx`, `formDirtyRef` / `heldChangeRef`:
@@ -667,12 +677,14 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
       }
     } catch (e: any) {
       if (isCurrent()) {
-        setError(panelError(e, 'load'));
-        // Nothing held yet: the empty rows on screen are this parent's from
-        // here on, so a line added under this failure is saved to it and to no
-        // parent the panel moves to later (objectui#10740). Rows already held
-        // for another parent stay that parent's: this failure adopts nothing.
-        setRowsHeldFor((held) => held ?? parentId);
+        if (heldEditsRef.current.rowsHeldFor === parentId) {
+          setError(panelError(e, 'load'));
+        } else {
+          // No line of this parent was read (objectstack#45161). Rows held for
+          // another parent stay that parent's (objectui#10740).
+          setFailedRead({ parentId, reason: answeredLoadFailure(e)?.message });
+          setError(null);
+        }
       }
     } finally {
       // Only the current run ends the loading state (objectui#10712): a
@@ -722,25 +734,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const onChange = useCallback((next: Record<string, any>[]) => {
     setRows(next);
     setDirty(true);
-    // An edit made while nothing is held yet gives the rows their owner, the
-    // parent on screen (objectui#10740). The grid this was found on is the one
-    // drawn when the load declined for want of an adapter; a line typed into it
-    // stayed ownerless, and the first parent whose load later failed adopted it
-    // and could save it as its own. Written in the same
-    // handler as the rows rather than in that decline, so that no other way of
-    // offering the grid before a settle (a superseded run releasing `loading`,
-    // objectui#10712's surface) can leave an edited row without an owner. Rows
-    // already held keep their parent. `parentId` is narrowed to a string before
-    // the updater closes over it: the setter's state is `string | undefined`,
-    // and `parentId` is `string | null | undefined` here (there is no `load`
-    // guard above this handler to narrow it), so a bare `held ?? parentId`
-    // would widen the updater's result to include `null`. A grid is only
-    // offered with a parent bound anyway (the `!parentId` branch draws no grid).
-    if (parentId) {
-      const owner = parentId;
-      setRowsHeldFor((held) => held ?? owner);
-    }
-  }, [parentId]);
+  }, []);
 
   const save = useCallback(async () => {
     // `childObject` joins this guard for the same reason both reads decline
@@ -755,11 +749,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // write contract is not the render tree's to keep: this is the same one-line
     // guard `load` takes, on the component's other data-layer entry point.
     if (!dataSource || !parentId || !schema.childObject) return;
-    // The held rows are another parent's (objectui#10740): the batch below
-    // would carry them under THIS `parentId` and move that parent's lines here.
+    // This parent's lines were not read. Rows held for another parent would be
+    // moved here by the batch below (objectui#10740), and a total summed
+    // without the stored lines would replace the right one (objectstack#45161).
     // The Save button is off in this state; this is the write contract's own
     // guard, on the function every caller of it reaches.
-    if (heldForAnotherParent) return;
+    if (!linesRead) return;
     // objectui#10712 — the parent this save is for. Its batch may land after
     // the host has moved the panel to another parent, whose own load has by
     // then committed (or failed) over these rows. The save's reload and its
@@ -840,7 +835,25 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     } finally {
       setSaving(false);
     }
-  }, [dataSource, parentId, heldForAnotherParent, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+  }, [dataSource, parentId, linesRead, rows, original, schema, parentObject, childSchema, recordIsParent, record?.data, saveBatchWithOcc, perms]);
+
+  // objectstack#44855 — the page is told of lines not saved and of a save under
+  // way: its record actions wait, and leaving it (or its Edit) asks first.
+  useReportRecordChanges({
+    unsaved: dirty,
+    saving,
+    discard: () => {
+      setRows(original.map((r) => ({ ...r })));
+      setDirty(false);
+      // A refused save spoke of the lines dropped here.
+      setError(null);
+      // A re-read held for those lines runs now (objectui#10712 R3).
+      if (heldReloadRef.current) {
+        heldReloadRef.current = false;
+        setHeldReplay((n) => n + 1);
+      }
+    },
+  });
 
   // objectui#12082 — adding and removing a line are rows of the
   // affordance-to-grant map (`resolveAffordance` in `@object-ui/core`), asked
@@ -983,13 +996,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   return (
     <Card className={cn('shadow-none')}>
       <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
-        <CardTitle className="text-sm font-medium">{schema.title || t('form.lineItems.title')}</CardTitle>
+        <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
         {!schema.readonly && (
           <Button
             type="button"
             size="sm"
             onClick={save}
-            disabled={saving || loading || !dirty || !parentId || heldForAnotherParent}
+            disabled={saving || loading || !dirty || !linesRead}
           >
             {saving ? t('detail.saving') : t('common.save')}
           </Button>
@@ -1069,12 +1082,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
           <p className="py-6 text-center text-sm text-muted-foreground">
             {t('form.lineItems.saveRecordFirst')}
           </p>
+        ) : !linesRead && failedRead?.parentId === parentId ? (
+          <LinesLoadFailed reason={failedRead.reason} onRetry={() => void load('inputs')} />
         ) : heldForAnotherParent ? (
-          /* The held rows were loaded for, or edited under, another parent
-             (objectui#10740): this parent's load failed or declined. They are
-             not drawn as this record's lines, editable or otherwise, and Save
-             is off above. The banner above this branch carries the failure;
-             a load for this parent that commits takes the grid back. */
+          /* The held rows are another parent's (objectui#10740) and no read
+             was sent for this one (no adapter). They are not drawn as this
+             record's lines, editable or otherwise, and Save is off above; a
+             load for this parent that commits takes the grid back. */
           <p
             className="py-6 text-center text-sm text-muted-foreground"
             data-testid="line-items-held-for-another-parent"
@@ -1103,7 +1117,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               // meantime was overwritten by that reload and the panel read clean.
               // The same holds while an in-place re-read is in flight
               // (objectui#10814): its commit replaces the rows drawn here.
-              disabled={saving || refreshing}
+              // And with no adapter to read the lines with (objectstack#45161).
+              disabled={saving || refreshing || !linesRead}
             />
             {rowCap && (
               <NonGridRowCeilingNote

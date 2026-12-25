@@ -432,6 +432,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "結束委派",
+        successMessage: "此委派將在你設定的時間結束。",
+        params: {
+          valid_until: {
+            helpText: "新的失效時間必須早於目前的失效時間。若要移除尚未開始的委派，請將其刪除。"
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

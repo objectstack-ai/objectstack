@@ -59,6 +59,7 @@ import {
   toPredicateInput,
   usePredicateRecordContext,
   useActionTextLocalizer,
+  useRecordActionHold,
 } from '@object-ui/react';
 import { asksBeforeRunning, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
@@ -700,13 +701,17 @@ const DeclaredActionButton: React.FC<{
   // a fact about the record, so only it earns the "not available" reason. A
   // button greyed out while its own action runs already says why — the spinner.
   const disabledByPredicate = hasDeclaredVisibilityGate(action.disabled) ? isDisabledPred : false;
+  // objectstack#44855 — on a record page it waits while the page holds unsaved
+  // changes or a save is under way. No page around it (the inbox), no hold.
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = disabledByPredicate || heldReason !== undefined || loading;
   // The action's declared `disabledReason` (objectstack#26619), localized
   // above, else the generic reason (objectui#11811).
   const disabledReason = disabledByPredicate
     ? (declaredReason.trim() !== ''
       ? declaredReason
       : String(t('actions.notAvailableForRecord', { defaultValue: 'Not available for this record' })))
-    : undefined;
+    : heldReason;
 
   // objectstack#43809 — the lever as the header draws it, for the ⌘K palette:
   // the same label, icon, verdict, reason and click as the control below.
@@ -720,7 +725,7 @@ const DeclaredActionButton: React.FC<{
           label,
           icon: isOverride ? 'shield-alert' : iconName,
           destructive: !isOverride && action.variant === 'danger',
-          disabled: disabledByPredicate || loading,
+          disabled: isDisabled,
           disabledReason,
           run: () => { void handleClick(); },
         }]
@@ -770,7 +775,7 @@ const DeclaredActionButton: React.FC<{
       || ((routeVerb === 'approve' || routeVerb === 'reject') && decisionOutputDefs(recordData).length > 0);
     return (
       <DropdownMenuItem
-        disabled={disabledByPredicate || loading}
+        disabled={isDisabled}
         aria-labelledby={disabledReason ? labelId : undefined}
         aria-describedby={disabledReason ? reasonId : undefined}
         onSelect={(event) => {
@@ -808,7 +813,7 @@ const DeclaredActionButton: React.FC<{
       type="button"
       size="sm"
       variant={variant as any}
-      disabled={disabledByPredicate || loading}
+      disabled={isDisabled}
       aria-describedby={disabledReason ? reasonId : undefined}
       aria-pressed={pressed}
       onClick={handleClick}

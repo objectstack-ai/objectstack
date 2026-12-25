@@ -861,7 +861,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "مغادرة المؤسسة",
-        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى نظامها وأعضائها.",
+        confirmText: "هل تريد مغادرة هذه المؤسسة؟ ستفقد الوصول إلى نظامها وأعضائها. ستتوقف نهائيًا مفاتيح API وروابط التقويم والتطبيقات المتصلة الخاصة بك في هذه المؤسسة: إذا انضممت مرة أخرى فعليك إعدادها من جديد.",
         successMessage: "لقد غادرت المؤسسة"
       }
     },
@@ -982,7 +982,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "إزالة العضو",
-        confirmText: "هل تريد إزالة هذا العضو من المؤسسة؟ سيفقد الوصول إلى جميع موارد المؤسسة.",
+        confirmText: "هل تريد إزالة هذا العضو من المؤسسة؟ سيفقد الوصول إلى جميع موارد المؤسسة. ستتوقف نهائيًا مفاتيح API وروابط التقويم والتطبيقات المتصلة الخاصة به في هذه المؤسسة: إذا أُضيف مرة أخرى فعليه إعدادها من جديد.",
         successMessage: "تمت إزالة العضو"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "سبب الفشل"
+      },
+      error_code: {
+        label: "رمز الفشل",
+        help: "رمز يرافق سبب الفشل، ويُعيَّن عند انقطاع الاستيراد (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "نتائج الصفوف (عينة)",

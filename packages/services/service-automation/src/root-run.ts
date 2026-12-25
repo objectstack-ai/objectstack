@@ -75,6 +75,8 @@ export interface RecordRun {
 
 /** The context key the root run rides on. Engine-owned, like `$parentRunId`. */
 export const ROOT_RUN_CONTEXT_KEY = '$rootRun';
+/** The context key the steps ride on that judge whether a run goes on (./resume-judges.ts). Engine-owned as well. */
+export const PASSED_STEPS_CONTEXT_KEY = '$passedSteps';
 /** The context key the record run rides on. Engine-owned, like `$parentRunId`. */
 export const RECORD_RUN_CONTEXT_KEY = '$recordRun';
 
@@ -119,7 +121,7 @@ export function hasParentRun(context: unknown): boolean {
 }
 
 /** The record a run's context names: its object and its record's id, each `null` when absent. */
-function recordOf(context: unknown): { object: string | null; recordId: string | null } {
+export function recordOf(context: unknown): { object: string | null; recordId: string | null } {
     const ctx = context as { object?: unknown; record?: { id?: unknown } } | undefined;
     const id = ctx?.record?.id;
     return {
@@ -128,7 +130,7 @@ function recordOf(context: unknown): { object: string | null; recordId: string |
     };
 }
 
-function sameRecord(a: { object: string | null; recordId: string | null }, b: { object: string | null; recordId: string | null }): boolean {
+export function sameRecord(a: { object: string | null; recordId: string | null }, b: { object: string | null; recordId: string | null }): boolean {
     return a.object === b.object && a.recordId === b.recordId;
 }
 
@@ -166,6 +168,7 @@ export function stampRootRun(
             : recordRunOf(self.runId, runContext);
         return;
     }
+    delete stamped[PASSED_STEPS_CONTEXT_KEY];
     stamped[ROOT_RUN_CONTEXT_KEY] = {
         runId: self.runId,
         flowName: self.flowName,

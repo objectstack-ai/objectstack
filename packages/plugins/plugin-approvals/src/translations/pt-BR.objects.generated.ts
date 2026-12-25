@@ -432,6 +432,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Encerrar delegação",
+        successMessage: "A delegação agora termina no momento que você definiu.",
+        params: {
+          valid_until: {
+            helpText: "O novo término deve ser anterior ao atual. Para remover uma delegação que ainda não começou, exclua-a."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

@@ -53,6 +53,16 @@ interface AdapterWhere {
   operator?: string;
 }
 
+/**
+ * The slice of the data engine the grant rows are read and deleted through.
+ * An optional member that is missing fails the call that needs it.
+ */
+export interface OAuthGrantEngine {
+  find(object: string, query?: unknown, options?: unknown): Promise<unknown>;
+  findOne?(object: string, query?: unknown, options?: unknown): Promise<unknown>;
+  delete?(object: string, options?: unknown): Promise<unknown>;
+}
+
 interface ModelMapping {
   object: string;
   /** Provider field → column. */
@@ -123,8 +133,9 @@ const rowsOf = (result: unknown): unknown[] => {
  * The OAuth provider's grant rows over `engine`, in the provider's dialect.
  * See the module header.
  */
-export function oauthGrantEngineStore(engine: IDataEngine): OAuthGrantStore {
-  const data: IDataEngine = withSystemContext(engine);
+export function oauthGrantEngineStore(engine: OAuthGrantEngine): OAuthGrantStore {
+  // The wrapper only forwards: of the full engine it names, the three members above are all that is called here.
+  const data = withSystemContext(engine as IDataEngine);
   const find = async (model: string, where: readonly AdapterWhere[]) => {
     const mapping = mappingOf(model);
     const rows = rowsOf(await data.find(mapping.object, { where: filterOf(model, mapping, where) }));

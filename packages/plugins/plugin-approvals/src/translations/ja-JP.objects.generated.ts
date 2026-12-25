@@ -432,6 +432,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "委任を終了",
+        successMessage: "委任は設定した日時に終了します。",
+        params: {
+          valid_until: {
+            helpText: "新しい終了日時は現在の終了日時より早くする必要があります。まだ始まっていない委任を取りやめるには、削除してください。"
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
         message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."

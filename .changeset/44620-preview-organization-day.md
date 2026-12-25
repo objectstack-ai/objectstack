@@ -11,4 +11,4 @@ A save completes a context built without a time zone with the organization's bef
 
 The preview now takes the zone by the same step, so an object's validation rules, a field's `requiredWhen` and `visibleWhen`, an option's `visibleWhen` and a default of `today()` name the same day in both. When the context names no organization, the zone is the deployment's default.
 
-This reaches server code that calls `validate()` with a context it built itself. Unchanged: a context that carries a time zone (a signed-in request's does, so an import's "Validate data" already agreed with the save), a context that names no user, a system context, and an organization on UTC. Nothing to migrate.
+This reaches server code that calls `validate()` with a context it built itself. Unchanged: a context that carries a time zone (a signed-in request's does, so an import's "Validate data" already agreed with the save), a context that names neither a user nor the system, and an organization on UTC. Nothing to migrate.

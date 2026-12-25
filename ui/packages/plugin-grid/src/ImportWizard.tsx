@@ -253,6 +253,8 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.undoPartial': '{{count}} rows were not undone. Undo again to retry only those rows.',
   'grid.import.undoPartial_one': '{{count}} row was not undone. Undo again to retry only that row.',
   'grid.import.undoPartial_other': '{{count}} rows were not undone. Undo again to retry only those rows.',
+  // An interrupted import: rows whose changes its undo log may leave out.
+  'grid.import.undoUnrecorded': 'The import was undone as far as possible. It was cut off while it was writing rows {{from}} to {{to}} of the file, so the records in those rows may still hold imported values. Please check them.',
   'grid.import.jobStatus.pending': 'Pending',
   'grid.import.jobStatus.running': 'Running',
   'grid.import.jobStatus.succeeded': 'Succeeded',
@@ -778,8 +780,8 @@ function importRequiresValue(field: ImportTargetField): boolean {
   return field.required === true && !importFillsDefault(field);
 }
 
-/** The only comma a numeric cell may carry: a thousands grouping of its integer part. */
-const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
+/** The only comma a numeric cell may carry: a thousands grouping of its integer part, which never begins with `0`. */
+const THOUSANDS_GROUPED_INTEGER = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])[^,]*$/;
 
 /**
  * A numeric cell read the way the server's `parseNumberCell` reads it, or
@@ -1471,7 +1473,8 @@ const UNDO_REFUSAL_LIMIT = 10;
  *  then lists each refusal sentence the answer carries — the app's own words,
  *  a hook's or a rule's. Rows refused with the same sentence share one line,
  *  since one hook typically refuses many rows alike; the count above covers
- *  them all. */
+ *  them all. The undo of an interrupted import also names the rows it cannot
+ *  vouch for, with or without a refusal, as a note rather than an error. */
 const ImportUndoOutcomeNotice: React.FC<{
   outcome: ImportUndoOutcome;
   t: (key: string, vars?: Record<string, unknown>) => string;
@@ -1482,14 +1485,23 @@ const ImportUndoOutcomeNotice: React.FC<{
     return <p className="text-xs text-destructive" data-testid={errorTestId}>{outcome.message}</p>;
   }
   const refusals = [...new Set(outcome.answer.failures.map((failure) => failure.error))];
+  const { unrecorded } = outcome.answer;
   return (
     <div className="text-xs text-destructive" role="alert" data-testid={partialTestId}>
-      <p>{t('grid.import.undoPartial', { count: outcome.answer.failed })}</p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-4">
-        {refusals.slice(0, UNDO_REFUSAL_LIMIT).map((refusal) => <li key={refusal}>{refusal}</li>)}
-      </ul>
+      {outcome.answer.failed > 0 && <p>{t('grid.import.undoPartial', { count: outcome.answer.failed })}</p>}
+      {refusals.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          {refusals.slice(0, UNDO_REFUSAL_LIMIT).map((refusal) => <li key={refusal}>{refusal}</li>)}
+        </ul>
+      )}
       {refusals.length > UNDO_REFUSAL_LIMIT && (
         <p className="text-muted-foreground">{t('grid.import.moreErrors', { count: refusals.length - UNDO_REFUSAL_LIMIT })}</p>
+      )}
+      {unrecorded && (
+        <p className="mt-3 flex items-start gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3 text-warning-subtle-foreground first:mt-0">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{t('grid.import.undoUnrecorded', { from: unrecorded.fromRow, to: unrecorded.toRow })}</span>
+        </p>
       )}
     </div>
   );

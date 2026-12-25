@@ -861,7 +861,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "退出組織",
-        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。",
+        confirmText: "要退出該組織嗎？退出後你將失去對其系統和成員的存取權限。你在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "你已退出該組織"
       }
     },
@@ -982,7 +982,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "移除成員",
-        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。",
+        confirmText: "要將該成員移出組織嗎？移除後其將失去對該組織所有資源的存取權限。其在該組織的 API 金鑰、行事曆連結和已連接的應用程式將永久失效，重新加入後需要重新設定。",
         successMessage: "成員已移除"
       },
       transfer_ownership: {
@@ -4049,6 +4049,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失敗原因"
+      },
+      error_code: {
+        label: "失敗代碼",
+        help: "失敗原因旁的代碼，匯入被中斷時設定（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "列結果（樣本）",
