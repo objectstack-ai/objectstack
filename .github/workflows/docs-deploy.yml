@@ -432,7 +432,8 @@ jobs:
       - name: Read the address the way a reader does
         env:
           ORIGIN: ${{ steps.plan.outputs.origin }}
-        run: node "$RUNNER_TEMP/main/apps/docs/scripts/docs-channel.mjs" live --channel "${{ matrix.channel }}" --origin "$ORIGIN"
+        working-directory: ${{ runner.temp }}/main
+        run: node apps/docs/scripts/docs-channel.mjs live --channel "${{ matrix.channel }}" --origin "$ORIGIN"
 
       - name: Publish the run to the summary
         if: always()
