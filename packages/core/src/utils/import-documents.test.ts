@@ -1,11 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * [#44963] `runDocumentImport` against a store held in memory: which rows are
- * one document, what a refusal undoes and names, and what it does when the
- * database answers badly. The real engine, SQLite and PostgreSQL are in
- * `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`.
- */
+/** [#44963] `runDocumentImport` against a store held in memory; a real stack is in `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`. */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMPORT_DOCUMENT_MAX_LINES, runDocumentImport, type RunDocumentImportOptions } from './import-documents.js';

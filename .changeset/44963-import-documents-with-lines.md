@@ -3,6 +3,7 @@
 '@objectstack/core': minor
 '@objectstack/rest': minor
 '@objectstack/platform-objects': minor
+'@object-ui/plugin-grid': patch
 ---
 
 Clause-②: yes (widening)
@@ -16,4 +17,4 @@ One import file can bring a document together with its lines, such as an order w
 - The report of such an import has two more counts, `documents` and `lines`, on the response, on the job and in `sys_import_job.document_counts`.
 - `defineStack` refuses a mapping whose lines object is not a `master_detail` of the document, or whose columns do not exist. A database that cannot undo a write answers `501 NOT_IMPLEMENTED`.
 
-A mapping without `children` imports as before.
+The import wizard does not list a mapping with `children` yet: use the import route. A mapping without `children` imports as before.

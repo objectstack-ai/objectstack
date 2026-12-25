@@ -464,7 +464,9 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
     + 'the verdict accepted: the write would store the row, except that a row with a blank named here is stored '
     + 'only if the app fills that blank with a value the write accepts. A committed row does not carry '
     + 'it: the import does not copy a write answer\'s `warnings` onto the row. In an async job\'s `results`, an '
-    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample.',
+    + 'ok row\'s warnings reach the reader only if the row falls inside that capped, failures-first sample. '
+    + 'With a mapping that declares `children`, the first row of a document also carries the import\'s own `judged_on_import`: '
+    + 'what reads the stored document was not checked, so the write may still refuse it.',
   ),
   droppedFields: z.array(DroppedFieldsEventSchema).optional().describe(
     'Write-observability: caller-supplied fields the engine LEGALLY strips from THIS row, one event per '
@@ -480,12 +482,7 @@ export const ImportRowResultSchema = lazySchema(() => z.object({
 }));
 export type ImportRowResult = z.input<typeof ImportRowResultSchema>;
 
-/**
- * [#44963] The two counts an import carries beside its row counts when its
- * mapping brings documents together with their lines (`children`): a row is then
- * one line of a document, so no row count says how many records were written.
- * On a dry run, what the import would do.
- */
+/** [#44963] Beside the row counts of a mapping with `children`, whose rows are lines. On a dry run, what the import would do. */
 const importDocumentCounts = () => ({
   documents: z.object({
     total: z.number().int().describe('Documents the rows were read as'),
@@ -493,11 +490,11 @@ const importDocumentCounts = () => ({
     updated: z.number().int().describe('Stored documents changed'),
     skipped: z.number().int().describe('Documents skipped whole: in `update` mode, one that is not stored'),
     failed: z.number().int().describe('Documents refused whole: neither the document nor any line of it was written'),
-  }).optional().describe('What became of the documents. Only on an import whose mapping declares `children`'),
+  }).optional().describe('What became of the documents. Only on an import whose mapping declares `children`; on a job, once its import has ended or was cancelled'),
   lines: z.object({
     created: z.number().int().describe('Lines created'),
     deleted: z.number().int().describe('Stored lines removed, because the lines of the file take their place (`absentLines`)'),
-  }).optional().describe('What became of their lines. Only on an import whose mapping declares `children`'),
+  }).optional().describe('What became of their lines. There whenever `documents` is'),
 });
 
 /**

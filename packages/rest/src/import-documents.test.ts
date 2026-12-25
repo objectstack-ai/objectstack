@@ -1,10 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * [#44963] What an import of documents asks before its first row, where the
- * database cannot undo a document. The rest of the door runs over a real stack
- * in `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`.
- */
+/** [#44963] What an import of documents asks before its first row; the rest of the door is in `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`. */
 
 import { describe, expect, it, vi } from 'vitest';
 import '@objectstack/objectql'; // paid at collection, not in the first case that reaches it

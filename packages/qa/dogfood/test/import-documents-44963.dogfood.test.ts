@@ -1,13 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// [#44963] One file brings orders together with their lines: a mapping with
-// `children`, imported over the real HTTP stack by ordinary signed-in people,
-// with security, sharing, flows and webhooks on.
-//
-//   WHERE it runs: SQLite always; PostgreSQL where `OS_TEST_POSTGRES_URL` names
-//   an empty database, and a named skip otherwise. PostgreSQL is the harder
-//   cell: after one failed statement it refuses every later one of the
-//   transaction.
+// [#44963] A mapping with `children`, imported over the real HTTP stack by ordinary
+// signed-in people, with security, sharing, flows and webhooks on: on SQLite always, on
+// PostgreSQL where `OS_TEST_POSTGRES_URL` names an empty database.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';

@@ -513,6 +513,7 @@ again**, so give the mapping a key wherever the file has one.
 | `absentLines` | `'delete'` | Required with `upsert` and `update`, refused with `insert`. The lines must take their access from the document (`sharingModel: 'controlled_by_parent'` on that field), so that a person never replaces lines they cannot see. |
 
 One child per mapping, and none on a mapping with a `connectorSource` or a `datasourceSource`.
+The import wizard does not list a mapping with `children` yet: name it in the import request.
 `defineStack()` and the import both check these rules. An object of a sibling package that the stack
 only names in `artifactObjects` is checked by the import alone.
 
@@ -534,12 +535,12 @@ documents and of their lines:
 ```
 
 A row's `id` is the id of its document. `documents` and `lines` are there only for a mapping with
-`children`, on the job's progress and results as well.
+`children`. A job has them once its import has ended or was cancelled, not while it runs.
 
 A dry run writes nothing, so it cannot see everything. It judges the document as any import does,
-and each line cell by cell. Totals, rules that read the stored document, and whether the lines of a
-stored document may be changed are checked when the import runs, and a warning on the document's
-first row says so.
+and each line cell by cell. Totals, the validation and state rules of a line, and whether the lines
+of a stored document may be changed are checked when the import runs. The document's first row says
+so in a warning with the code `judged_on_import`, and the import may still refuse the document.
 
 One large document is quick: 1,000 lines take about a second, replaced or new. Many documents take
 longer, because each is a transaction of its own with its flows and webhooks. Import a file with
