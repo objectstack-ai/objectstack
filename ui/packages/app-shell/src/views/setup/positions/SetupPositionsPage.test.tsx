@@ -697,6 +697,20 @@ describe('an accepted app suggestion an upgrade took out of 全体成员 (object
     await waitFor(() => expect(api.dismissSuggestedBinding).toHaveBeenCalledWith('w1'));
   });
 
+  it('its app switched off while the definition still names the set: one card, under the section that says why', async () => {
+    catalog.positions = POSITIONS.map((p) =>
+      p.name === 'everyone'
+        ? { ...p, permissionSets: ['member_default', 'crm_export'], _grantedPermissionSets: [{ name: 'member_default' }] }
+        : p,
+    );
+    api.listSuggestedBindings.mockResolvedValue([withheld({ not_in_force: { kind: 'not_served' } })]);
+    await mount('/everyone/sets');
+    const cards = screen.getAllByTestId('position-set-card');
+    expect(cards.map((card) => card.getAttribute('data-set'))).toEqual(['member_default', 'crm_export']);
+    expect(screen.getByTestId('position-suggestions-not-in-force')).toContainElement(cards[1]);
+    expect(screen.getAllByTestId('position-set-remove')).toHaveLength(1);
+  });
+
   it('CONTROL: an acceptance in force draws no such card', async () => {
     api.listSuggestedBindings.mockResolvedValue([withheld({ in_force: true })]);
     await mount('/everyone/sets');

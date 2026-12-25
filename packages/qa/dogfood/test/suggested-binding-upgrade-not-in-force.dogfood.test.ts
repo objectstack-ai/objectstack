@@ -49,11 +49,11 @@ describe('#45238 — an accepted default that an upgrade takes out of everyone s
     memberToken = await stack.signIn(MEMBER[0], MEMBER[1]);
   };
   const memberRead = async () => (await stack!.apiAs(memberToken, 'GET', `/data/${OBJECT}`)).status;
-  const listedRow = async () => {
+  const listedRow = async (set = DEFAULT_SET) => {
     const res = await stack!.apiAs(adminToken, 'GET', '/security/suggested-bindings');
     expect(res.status, await res.clone().text()).toBe(200);
-    const row = (await res.json()).data.suggestions.find((r: any) => r.permission_set_name === DEFAULT_SET);
-    expect(row, `no suggestion row for ${DEFAULT_SET}`).toBeTruthy();
+    const row = (await res.json()).data.suggestions.find((r: any) => r.permission_set_name === set);
+    expect(row, `no suggestion row for ${set}`).toBeTruthy();
     return row;
   };
   const act = async (id: string, what: 'confirm' | 'dismiss') => {
@@ -96,5 +96,33 @@ describe('#45238 — an accepted default that an upgrade takes out of everyone s
     const { suggestion } = await act((await listedRow()).id, 'dismiss');
     expect(suggestion.status).toBe('dismissed');
     expect(await listedRow()).not.toHaveProperty('in_force');
+  });
+
+  // Last: it needs a member whom no other accepted set lets read the object.
+  it('a package switched off while the server runs: the member is refused at once, and the row says so with no restart', async () => {
+    const PKG = 'com.example.switchoff45238';
+    const SET = 'switchoff45238_reader';
+    const land = async (method: string, path: string, body: unknown = {}) => {
+      const res = await stack!.apiAs(adminToken, method, path, body as never);
+      expect(res.status, `${method} ${path}: ${await res.text()}`).toBeLessThan(300);
+    };
+    await land('POST', '/packages', { id: PKG, name: 'Switch off', version: '1.0.0', type: 'app', namespace: 'switchoff45238' });
+    await land('PUT', `/meta/permission/${SET}?package=${PKG}`, {
+      name: SET, label: 'Reader', isDefault: true, objects: { [OBJECT]: { allowRead: true } },
+    });
+    expect(await memberRead()).toBe(403);
+    await act((await listedRow(SET)).id, 'confirm');
+    expect(await memberRead()).toBe(200);
+    expect(await listedRow(SET)).toMatchObject({ in_force: true });
+
+    await land('PATCH', `/packages/${PKG}/disable`);
+    expect(await memberRead()).toBe(403);
+    expect(await listedRow(SET)).toMatchObject({ status: 'confirmed', in_force: false, not_in_force: { kind: 'not_served' } });
+
+    await land('PATCH', `/packages/${PKG}/enable`);
+    expect(await memberRead()).toBe(200);
+    const back = await listedRow(SET);
+    expect(back).toMatchObject({ status: 'confirmed', in_force: true });
+    expect(back).not.toHaveProperty('not_in_force');
   });
 });

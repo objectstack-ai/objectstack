@@ -33,9 +33,10 @@
  *    to give a set to everyone is accepted or declined on the suggestion
  *    record (`/security/suggested-bindings`), and an accepted one removed is
  *    a revoke, which puts it under "Declined" where it can be reconsidered.
- *    An accepted one the server no longer gives, most often since an app
- *    upgrade, keeps a card in a section of its own that says why and can be
- *    removed, although the definition does not name it (objectstack#45238).
+ *    An accepted one the server no longer gives, since an app upgrade or
+ *    while its app is switched off, keeps one card, in a section of its own
+ *    that says why and can be removed, whether or not the definition still
+ *    names it (objectstack#45238).
  *    Every refusal is the server's sentence.
  *  - Guest: the platform's guest set, read-only.
  *  - Platform administrator: held through derived standing, it can always
@@ -79,6 +80,7 @@ import {
   nextExtension,
   rowsAfter,
   supplementalSetName,
+  withoutNotInForce,
   type ExtensionChange,
   type PositionSource,
   type ServedPermissionSet,
@@ -213,11 +215,12 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const orgAdminIdentity = ORG_ADMIN_IDENTITIES.has(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
-  const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
   const addedByOrg = new Set(adjustedRows?.filter((r) => r.origin === 'added').map((r) => r.name) ?? []);
   const holders = holderCountOf(position);
   const label = positionLabelOf(position);
   const suggestions = everyone && data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows) : null;
+  const named = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
+  const names = suggestions ? withoutNotInForce(named, suggestions, granted) : named;
   const setSource = (name: string): PositionSource | null => {
     const set = data.setsByName.get(name);
     return set ? sourceOf.set(set) : null;

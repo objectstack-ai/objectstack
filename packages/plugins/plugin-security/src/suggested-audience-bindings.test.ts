@@ -525,6 +525,17 @@ describe('an acceptance says whether it is in force, and why not (#45238)', () =
     expect(await listed()).toMatchObject({ status: 'confirmed', deployment_decision: true, in_force: false, not_in_force: cause });
   });
 
+  it('switched off with no derivation since: the definition still names the set, and the row says it grants nothing', async () => {
+    const { ql, listed } = await acceptedDeployment();
+    ql.registry.getAllPackages = () => [{ ...crm(), enabled: false }];
+    expect(everyoneSets(ql)).toContain('crm_readonly');
+    expect(await listed()).toMatchObject({ status: 'confirmed', in_force: false, not_in_force: { kind: 'not_served' } });
+    ql.registry.getAllPackages = () => [crm()];
+    const row = await listed();
+    expect(row).toMatchObject({ in_force: true });
+    expect(row).not.toHaveProperty('not_in_force');
+  });
+
   it('a set another package, or no package, declares now is named so', async () => {
     const { upgrade, listed } = await acceptedDeployment();
     const other = crm();

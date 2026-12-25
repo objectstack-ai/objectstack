@@ -291,7 +291,7 @@ export interface EveryoneSuggestions {
  * counts as an acceptance only with `deployment_decision` — the same reading
  * the server branches on (a `confirmed` row without it is one the deployment's
  * baseline names, which it refuses to dismiss). An acceptance the server says is not in
- * force is kept apart: the position's definition does not name its set.
+ * force is kept apart, whether or not the position's definition still names its set.
  */
 export function everyoneSuggestions(rows: readonly SuggestedBinding[]): EveryoneSuggestions {
   const out: EveryoneSuggestions = { pending: [], declined: [], accepted: new Map(), notInForce: [] };
@@ -305,6 +305,21 @@ export function everyoneSuggestions(rows: readonly SuggestedBinding[]): Everyone
     }
   }
   return out;
+}
+
+/**
+ * `names` less the sets a not-in-force acceptance already has a card for. The
+ * definition may still name such a set: switching an app off takes it from
+ * everyone at once, and the definition follows at the next derivation. A set
+ * another acceptance gives, or one the server lists as granted, stays.
+ */
+export function withoutNotInForce(
+  names: readonly string[],
+  suggestions: EveryoneSuggestions,
+  granted: readonly string[] | null,
+): string[] {
+  const withheld = new Set(suggestions.notInForce.map((row) => row.permission_set_name));
+  return names.filter((name) => !withheld.has(name) || suggestions.accepted.has(name) || granted?.includes(name) === true);
 }
 
 /**

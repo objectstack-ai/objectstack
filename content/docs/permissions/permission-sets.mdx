@@ -406,8 +406,8 @@ uninstall and package publish. No caller writes the definition itself (see
   if a later publish adds such a bit to an accepted set, the derivation
   withholds it and logs why.
 - **An acceptance can stop being in force.** An accepted set also leaves
-  `everyone` when its package no longer marks it `isDefault` or no longer
-  ships it. The decision stays on record, and an accepted row in the list says
+  `everyone` when its package no longer marks it `isDefault`, no longer
+  ships it, or is switched off. The decision stays on record, and an accepted row in the list says
   whether the set is given now (`in_force`) and, when it is withheld, why
   (`not_in_force.kind`: `forbidden_bit`, `not_default`, `not_served`,
   `other_package` or `name_refused`). Studio, the Marketplace and the Everyone

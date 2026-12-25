@@ -53,9 +53,13 @@ export interface EveryoneStanding {
  * `not_in_force`, its cause.
  *
  * `in_force` is asked of the DEFINITION. A withheld set the definition still
- * names is in force, because the deployment's baseline gives it, unless the
- * name is there for another row's acceptance (two packages may each ship a set
- * of one name). `in_force: false` with no cause is an acceptance the
+ * names is in force, because the deployment's baseline gives it, with two
+ * exceptions. The name may be there for another row's acceptance (two packages
+ * may each ship a set of one name). And a reference that reaches no set now
+ * (`not_served`, `name_refused`) grants nothing, whatever the definition names:
+ * switching a package off does not derive `everyone` again, so the definition
+ * names its set until the next derivation while the resolver already finds
+ * none. `in_force: false` with no cause is an acceptance the
  * derivation takes and the definition does not name yet: the derivation did
  * not complete, and the server log says why.
  */
@@ -67,6 +71,7 @@ export function withAcceptanceStanding<R extends Record<string, unknown>>(
   const cause = standing.withheld.find((w) => w.suggestionId !== undefined && w.suggestionId === String(row.id))?.cause;
   const named = standing.definitionSets.has(set);
   if (cause === undefined) return { ...row, in_force: named };
-  if (named && !standing.accepted.includes(set)) return { ...row, in_force: true };
+  const reachesNoSet = cause.kind === 'not_served' || cause.kind === 'name_refused';
+  if (named && !reachesNoSet && !standing.accepted.includes(set)) return { ...row, in_force: true };
   return { ...row, in_force: false, not_in_force: cause };
 }
