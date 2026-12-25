@@ -11,7 +11,7 @@
  * `packages[i].manifest` could never be constructed by a loader, so a reader
  * that resolved it there would register garbage where it used to skip in
  * silence.」 Of {@link AssembledPackageBodySchema}'s members exactly three
- * have a callable branch — `functions` (`z.function()`), `hooks` and `jobs`
+ * have no JSON Schema form — `functions` (`z.function()`), `hooks` and `jobs`
  * (`z.custom()` each) — and one unrepresentable member costs
  * EVERY embedder its whole JSON Schema. That is why the installed-package read
  * responses could only carry the body with both keys written `z.unknown()`:

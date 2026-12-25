@@ -40,7 +40,7 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
 import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
-import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
+import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
@@ -619,6 +619,15 @@ function isPlainObjectValue(value: unknown): value is Record<string, unknown> {
 
 import { resolveFieldCurrency, summaryDeclaresCurrency } from './currency.js';
 export { withFollowedParentObject, FOLLOWED_PARENT_OBJECT_KEY } from './currency.js';
+// ADR-0144 D6, ADR-0158 U7 R1 — which totals are honest over a measure whose
+// unit each record names, for every face that totals one.
+export {
+  isMeasureAggregate,
+  recordMeasureUnit,
+  recordMeasureUnitField,
+  requiredAggregateGrouping,
+  type MeasureFieldLike,
+} from './recordMeasureUnit.js';
 import { resolveFormulaValueType } from './formulaValueType.js';
 // The face a `formula` / `summary` cell draws its result as, for a surface
 // that decides something before the cell draws (objectstack#37008).
@@ -654,7 +663,7 @@ export { formatNumberFieldValue };
  * the one formatter. Exported so a host face that draws a quantity outside a
  * cell makes the same calls.
  */
-export { QuantityText, UnitCodeText };
+export { QuantityFace, QuantityText, UnitCodeText };
 export { formatQuantity, quantityDisplayPlaces, type QuantityDisplay } from './widgets/quantity-format.js';
 export { useQuantityUnit, useStandardUnitLabel, useUnitCatalog, readUnitCatalog } from './widgets/useQuantityUnit.js';
 export { UnitCodeField } from './widgets/UnitCodeField.js';
@@ -5432,7 +5441,7 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
 export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
@@ -5521,6 +5530,10 @@ export { useUploadingScope, UploadingScopeProvider } from './widgets/uploadingSc
 // "tell my host I am uploading" would reach only half the sinks.
 export { useUploadingSignal } from './widgets/useUploadingSignal.js';
 export type { UploadingScope } from './widgets/uploadingScope.js';
+// What a host that saves a record does with that answer: the gate, the Save
+// label and the visible reason, one copy for the record forms and the record page.
+export { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './widgets/uploadGate.js';
+export type { UploadGate } from './widgets/uploadGate.js';
 
 // The headings a markdown value's `document` face draws, read from the face's
 // own parse (`./widgets/markdownHeadings.ts`, objectstack#37562): a reader that

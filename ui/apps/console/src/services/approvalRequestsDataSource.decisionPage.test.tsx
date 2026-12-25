@@ -158,8 +158,22 @@ const INVOICE_DEF = {
   label: 'Invoice',
   nameField: 'subject',
   highlightFields: ['amount'],
-  fields: { subject: { label: 'Subject', type: 'text' }, amount: { label: 'Amount', type: 'number' } },
+  fields: {
+    subject: { label: 'Subject', type: 'text' },
+    amount: { label: 'Amount', type: 'number' },
+    approval_status: {
+      label: 'Approval Status', type: 'select',
+      options: [
+        { value: 'draft', label: 'Draft' }, { value: 'pending', label: 'Pending' },
+        { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' },
+      ],
+    },
+    approved_amount: { label: 'Approved Amount', type: 'number' },
+  },
 };
+/** The invoice as the server stores it now; a decision may move it. */
+const STORED_INVOICE = { id: 'inv_1', subject: 'Laptop refresh', amount: 4200 };
+let INVOICE: Record<string, unknown> = STORED_INVOICE;
 const DEFS: Record<string, unknown> = {
   [APPROVAL_REQUEST_OBJECT]: REQUEST_DEF,
   [APPROVAL_ACTION_OBJECT]: ACTION_DEF,
@@ -199,6 +213,9 @@ function json(status: number, body: unknown): Response {
 }
 
 const APPROVE_DOOR = `/api/v1/actions/${APPROVAL_REQUEST_OBJECT}/approval_approve`;
+const REJECT_DOOR = `/api/v1/actions/${APPROVAL_REQUEST_OBJECT}/approval_reject`;
+/** What a decision writes before its door answers; nothing unless a test sets it. */
+let onDecision: ((door: string) => void) | undefined;
 
 /** Every request the page sent over HTTP: method, path and query, body. */
 let wire: Array<{ method: string; path: string; body?: unknown }> = [];
@@ -214,7 +231,8 @@ const transport = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Pr
   if (method === 'GET' && url.pathname === `/api/v1/approvals/requests/${REQ}/actions`) return json(200, { data: TIMELINE });
   // The decision goes through the action door (objectstack#27611), which
   // forwards to the approve route and answers its payload as `data`.
-  if (method === 'POST' && url.pathname === APPROVE_DOOR) {
+  if (method === 'POST' && (url.pathname === APPROVE_DOOR || url.pathname === REJECT_DOOR)) {
+    onDecision?.(url.pathname);
     return json(200, { success: true, data: { request: ROW, finalized: false } });
   }
   return json(200, { success: true, data: [] });
@@ -225,7 +243,7 @@ vi.stubGlobal('fetch', transport);
 const host = {
   find: vi.fn(async (_resource: string, _params?: unknown) => ({ data: [], total: 0 })),
   findOne: vi.fn(async (resource: string, id: string) =>
-    resource === 'invoice' && id === 'inv_1' ? { id: 'inv_1', subject: 'Laptop refresh', amount: 4200 } : null),
+    resource === 'invoice' && id === 'inv_1' ? INVOICE : null),
   create: vi.fn(), update: vi.fn(), delete: vi.fn(),
   getObjectSchema: vi.fn(async (name: string) => DEFS[name] ?? null),
 };
@@ -270,6 +288,8 @@ const requestGets = () => wire.filter((w) => w.method === 'GET' && w.path === `/
 afterEach(() => {
   cleanup();
   ROW = PENDING_ROW;
+  INVOICE = STORED_INVOICE;
+  onDecision = undefined;
   wire = [];
   host.find.mockClear();
   host.findOne.mockClear();
@@ -386,6 +406,42 @@ describe('record:approval_decision on a decided request, and for a viewer who ma
     expect(await within(panel).findByTestId('declared-action-approval_approve', undefined, { timeout: 8000 })).toBeTruthy();
     expect(within(panel).getByTestId('declared-action-approval_reject')).toBeTruthy();
     expect(within(panel).queryByTestId('declared-action-approval_recall')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#45025 — the decision writes the business record (the status field,
+ * then the flow's own steps) before its door answers, so the submitted record's
+ * "Current value" follows it without a reload and without a remount.
+ */
+describe('after a decision, the submitted record shows the current values as stored', () => {
+  it.each([
+    ['Approve', 'approval_approve', APPROVE_DOOR, 'approved', 'Approved', { approved_amount: 4200 }],
+    ['Reject', 'approval_reject', REJECT_DOOR, 'rejected', 'Rejected', { approved_amount: 0 }],
+  ])('%s', async (_label, action, door, status, statusLabel, written) => {
+    const submitted = { ...STORED_INVOICE, approval_status: 'draft', approved_amount: null };
+    ROW = { ...PENDING_ROW, payload: submitted };
+    INVOICE = { ...submitted, approval_status: 'pending' };
+    onDecision = (posted) => {
+      if (posted !== door) return;
+      INVOICE = { ...INVOICE, approval_status: status, ...written };
+      ROW = { ...DECIDED_ROW, status, payload: submitted };
+    };
+    openRequestPage();
+    const panel = await screen.findByTestId('approval-decision-panel', undefined, { timeout: 8000 });
+    const field = (key: string) => panel.querySelector(`[data-submitted-field="${key}"]`);
+    await waitFor(() => expect(field('approval_status')?.textContent).toContain('Pending'), { timeout: 8000 });
+    expect(field('approved_amount')?.getAttribute('data-changed')).not.toBe('true');
+
+    fireEvent.click(await within(panel).findByTestId(`declared-action-${action}`, undefined, { timeout: 8000 }));
+    const dialog = await screen.findByRole('dialog', undefined, { timeout: 8000 });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Confirm/ }, { timeout: 8000 }));
+
+    await waitFor(() => expect(field('approval_status')?.textContent).toContain(statusLabel), { timeout: 8000 });
+    expect(field('approval_status')?.textContent).not.toContain('Pending');
+    expect(field('approved_amount')?.getAttribute('data-changed')).toBe('true');
+    expect(field('approved_amount')?.textContent).toContain(written.approved_amount === 0 ? '0' : '4,200');
+    expect(screen.getByTestId('approval-decision-panel'), 'the page did not remount').toBe(panel);
   });
 });
 

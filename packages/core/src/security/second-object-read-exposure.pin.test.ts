@@ -444,6 +444,14 @@ const CALLERS: Record<string, Classification> = {
       'registry, only to decide whether a roll-up recompute inside a bulk update runs at once or at the end of the ' +
       'batch; it reads no record and serves nothing of the target to any caller',
   },
+  // [#44447] The judge of a roll-up an administrator declares.
+  'packages/objectql/src/roll-up-refusal.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a roll-up's written `relationshipField` refers to, only to refuse at the metadata save a field " +
+      'that is no reference to the object declaring the roll-up; it reads declarations from the registry, no record, ' +
+      'and serves nothing of the target. Pinned by `packages/objectql/src/roll-up-refusal.test.ts`',
+  },
   // ADR-0100: the credential-column guard's filter / sort half.
   'packages/objectql/src/credential-evaluation-guard.ts': {
     kind: 'not-a-served-read',

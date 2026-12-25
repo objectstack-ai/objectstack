@@ -18,7 +18,6 @@
  */
 
 export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
-  "objects.sys_webhook._validations.active_webhook_has_trigger.message": "247f8ea1815300f6",
   "objects.sys_webhook.fields.method.options.delete": "f59e059ed51f9bfc",
   "objects.sys_webhook.fields.method.options.patch": "7de3603749decb30",
   "objects.sys_webhook.fields.method.options.post": "004b24eab36d26a4",

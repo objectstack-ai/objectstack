@@ -98,6 +98,8 @@ export const Invoice = ObjectSchema.create({
   // child no group names is only a tab of the record page.
   fieldGroups: [
     { key: 'invoice', label: 'Invoice' },
+    // The seller's profile, read through `seller_company` (#44078).
+    { key: 'seller', label: 'Seller' },
     {
       key: 'lines',
       // The grid's heading on the New / Edit Invoice form (#41414). On the
@@ -198,6 +200,53 @@ export const Invoice = ObjectSchema.create({
     // lines follow automatically (ADR-0055). Mirror of `project.owner`, and
     // labelled apart from the platform-injected `owner_id` lookup ("Owner").
     owner: Field.text({ label: 'Owner Email', maxLength: 200, group: 'invoice' }),
+    // [#44078] The company that issues this invoice: a business unit of kind
+    // `company` (Setup → Business Units). The five formula fields below read its
+    // profile through this lookup, one hop, for the invoice's print page
+    // (`ui/pages/invoice-document.page.ts`), so the page prints the seller the
+    // invoice names and not a name written into the page.
+    //
+    // Read live, as the person opening the invoice: a company renamed today
+    // reads its new name on an old invoice. An app whose signed documents must
+    // not change stores the values on the document instead.
+    seller_company: Field.lookup('sys_business_unit', {
+      group: 'invoice',
+      label: 'Seller Company',
+      lookupFilters: [{ field: 'kind', operator: 'eq', value: 'company' }],
+    }),
+    // Empty when the invoice names no seller, and when the company left the
+    // value blank. The name falls back to the unit's own name, so a document
+    // never prints without a seller once one is chosen.
+    seller_legal_name: Field.formula({
+      group: 'seller',
+      label: 'Seller',
+      returnType: 'text',
+      expression: cel`isBlank(record.seller_company.?legal_name.orValue(null)) ? record.seller_company.?name.orValue(null) : record.seller_company.?legal_name.orValue(null)`,
+    }),
+    seller_tax_id: Field.formula({
+      group: 'seller',
+      label: 'Tax Number',
+      returnType: 'text',
+      expression: cel`record.seller_company.?tax_id.orValue(null)`,
+    }),
+    seller_address: Field.formula({
+      group: 'seller',
+      label: 'Registered Address',
+      returnType: 'text',
+      expression: cel`record.seller_company.?registered_address.orValue(null)`,
+    }),
+    seller_bank_name: Field.formula({
+      group: 'seller',
+      label: 'Bank',
+      returnType: 'text',
+      expression: cel`record.seller_company.?bank_name.orValue(null)`,
+    }),
+    seller_bank_account: Field.formula({
+      group: 'seller',
+      label: 'Bank Account',
+      returnType: 'text',
+      expression: cel`record.seller_company.?bank_account.orValue(null)`,
+    }),
     // Region the sale was booked in — the invoice-side target of the Revenue
     // Pulse dashboard's shared "region" filter (framework#2501): accounts map
     // the same filter to their own `sales_region` via `filterBindings`.

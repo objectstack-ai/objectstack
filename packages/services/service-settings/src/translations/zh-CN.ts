@@ -582,7 +582,21 @@ export const zhCN: PlatformTranslationData = {
         cloudflare_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
         siliconflow_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
         openrouter_models: { label: '更多模型', help: '该提供商的其他模型 ID，每行一个。上面的模型排在最前。' },
-        structured_output_provider: { label: '提供商', help: '一个已开启的提供商。留空则使用默认提供商。' },
+        structured_output_provider: {
+          label: '提供商',
+          help: '一个已开启的提供商。留空则使用默认提供商。',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek（OpenAI 兼容）',
+            dashscope: '阿里通义 DashScope（OpenAI 兼容）',
+            cloudflare: 'Cloudflare AI Gateway（OpenAI 兼容）',
+            siliconflow: '硅基流动 SiliconFlow（OpenAI 兼容）',
+            openrouter: 'OpenRouter（OpenAI 兼容）',
+          },
+        },
         structured_output_model: { label: '模型', help: '该提供商的模型之一。留空则使用其第一个模型。' },
         embedder_provider: {
           label: '提供商',

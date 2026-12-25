@@ -212,6 +212,18 @@ describe("page:header — a host button declaring `variant: 'primary'` is the pr
     expect(buttons.map(isFilled)).toEqual([false, false, false, true]);
   });
 
+  it('a busy host button spins in place of its icon; an authored action cannot ask for it', () => {
+    renderEditState(
+      [act('log_call', 'Log a Call', { icon: 'phone', busy: true })],
+      EDIT_STATE.map((a) => (a.name === 'sys_record_edit_save' ? { ...a, label: 'Uploading…', disabled: true, busy: true } : a)),
+    );
+    expect(rowButtons().map((b) => [nameOf(b), b.querySelector('[data-header-action-pending]') !== null, b.getAttribute('aria-busy')])).toEqual([
+      ['Log a Call', false, null],
+      ['Cancel', false, null],
+      ['Uploading…', true, 'true'],
+    ]);
+  });
+
   it('CONTROL: with no host primary, the first page action still leads as the primary', () => {
     renderEditState([act('log_call', 'Log a Call')], EDIT_STATE.map((a) => (a.name === 'sys_record_edit_save' ? { ...a, variant: undefined } : a)));
     const buttons = rowButtons();

@@ -203,7 +203,9 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.view.sections.gantt.label": "57ffc6ef520edfc5",
   "metadataForms.view.sections.kanban.label": "dd95c452aa71459e",
   "objects.sys_api_key.fields.name.label": "5274417ff1ccaf01",
+  "objects.sys_business_unit.fields.bank_name.label": "f52112e1c48f14ec",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",
+  "objects.sys_business_unit.fields.logo.label": "0ec59ac84fe9aecc",
   "objects.sys_business_unit.fields.name.label": "5274417ff1ccaf01",
   "objects.sys_calendar_feed.fields.label.label": "5274417ff1ccaf01",
   "objects.sys_device_code.fields.status.label": "64a420165247654b",
@@ -340,4 +342,5 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_work_calendar.fields.id.label": "00b0385c9c152888",
   "objects.sys_work_calendar.fields.name.label": "5274417ff1ccaf01",
   "objects.sys_work_calendar_exception.fields.id.label": "00b0385c9c152888",
+  "objects.sys_write_receipt.fields.id.label": "00b0385c9c152888",
 };
