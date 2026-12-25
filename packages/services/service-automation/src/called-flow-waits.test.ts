@@ -22,7 +22,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -202,19 +202,29 @@ const working = () => vi.waitFor(() => expect(trail).toContain('work'), { timeou
 let a: Process;
 let b: Process;
 
-beforeEach(async () => {
+/** Set while the cases of one describe share its two processes. */
+let shared = false;
+
+async function bootBoth() {
     dir = mkdtempSync(join(tmpdir(), 'os-called-flow-'));
+    a = await boot();
+    b = await boot();
+}
+async function shutBoth() {
+    for (const kernel of kernels.splice(0)) await kernel.shutdown().catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+}
+
+beforeEach(async () => {
     trail = [];
     hold = undefined;
     broken = laterFails = false;
     names = [];
-    a = await boot();
-    b = await boot();
+    if (!shared) await bootBoth();
 });
 
 afterEach(async () => {
-    for (const kernel of kernels.splice(0)) await kernel.shutdown().catch(() => {});
-    rmSync(dir, { recursive: true, force: true });
+    if (!shared) await shutBoth();
 });
 
 async function start(name: string, inner = 'inner') {
@@ -634,6 +644,17 @@ describe('a restored pause keeps the result that was handed to it', () => {
         const kinds = Object.keys(READS) as (keyof typeof READS)[];
         const rounds = kinds.flatMap((kind) => ['alone', 'and all after it'].flatMap((which) =>
             Array.from({ length: READS[kind] }, (_, i) => [kind, i + 1, which] as const)));
+
+        // Each round strands a run of its own, so one pair of processes serves them all.
+        beforeAll(async () => {
+            await bootBoth();
+            shared = true;
+        });
+        afterEach(() => { vi.restoreAllMocks(); });
+        afterAll(async () => {
+            shared = false;
+            await shutBoth();
+        });
 
         /** A restored batch, and its row. */
         async function restored(kind: keyof typeof READS) {
