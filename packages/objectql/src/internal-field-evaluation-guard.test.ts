@@ -292,9 +292,9 @@ describe('internal: true — the public face (QueryEvaluationGate) binds every c
 });
 
 /**
- * Three objects in a row. `code` and `label_text` are ordinary fields of the related
- * objects and `internal: true` on the queried one; `badge` and `seal` are the
- * related objects' own flagged fields.
+ * Three objects in a row: a ticket's person, and that person's site. `code` is
+ * internal on the ticket and ordinary on the other two, `badge` is internal on the
+ * person and ordinary on the site, `seal` is internal on the site.
  */
 const COMPARED = [
   {
@@ -302,6 +302,7 @@ const COMPARED = [
     fields: {
       name: { name: 'name', label: 'Name', type: 'text' as const },
       code: { name: 'code', label: 'Code', type: 'text' as const },
+      badge: { name: 'badge', label: 'Badge', type: 'text' as const },
       seal: { name: 'seal', label: 'Seal', type: 'text' as const, internal: true },
     },
   },
@@ -389,7 +390,7 @@ describe('internal: true — a compared name is judged on the object it is read 
 
   it('judges an expand entry\'s own filter the same way, on the target', async () => {
     const expand = (where: Record<string, unknown>) => ({ expand: { person: { object: 'ifg_person', where } } });
-    expect(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ site: { name: same('code') } }))).not.toThrow();
+    expect(() => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ site: { name: same('badge') } }))).not.toThrow();
     await expectRefused(
       () => engine.assertNoInternalFieldEvaluated('ifg_ticket', expand({ site: { name: same('seal') } })), 'ifg_site', 'seal', "expand['person'].filter.site",
     );
