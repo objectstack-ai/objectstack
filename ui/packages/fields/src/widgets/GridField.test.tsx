@@ -2448,6 +2448,7 @@ describe('a line keeps its own cells while it is drawn', () => {
     fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
     expect(grid.texts()).toEqual(['C', 'C', 'A', 'B']);
     expect(document.activeElement).toBe(cell);
+    expect(cell.value).toBe('C');
   });
 
   it('removing a line hands the focus to the Remove button now in its place, then to the last line\'s, then to Add', () => {
@@ -2467,12 +2468,13 @@ describe('a line keeps its own cells while it is drawn', () => {
     expect(document.activeElement).toBe(screen.getByTestId('line-items-add'));
   });
 
-  it('CONTROL: removing a line leaves the focus where it is when it stands elsewhere', () => {
+  it('removing a line leaves the focus in the cell of another line, and that line', () => {
     const grid = mount(lines());
     const cell = grid.cells()[2];
     cell.focus();
     fireEvent.click(screen.getByTestId('line-items-remove-0'));
     expect(document.activeElement).toBe(cell);
+    expect(cell.value).toBe('C');
     expect(grid.texts()).toEqual(['B', 'C']);
   });
 
