@@ -174,7 +174,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Beansprucht von",
-        help: "Knoten-ID während in_flight"
+        help: "Knoten-ID, solange der Status \"in Zustellung\" ist"
       },
       claimed_at: {
         label: "Beansprucht am (ms)"

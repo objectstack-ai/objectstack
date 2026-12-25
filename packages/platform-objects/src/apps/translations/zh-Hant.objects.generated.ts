@@ -408,12 +408,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       register_service_account: {
         label: "註冊 AI 服務帳號",
-        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧代理提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
+        description: "在此組織中註冊一個 AI 服務帳號：為無人值守執行的智慧體提供獨立身分，它只能透過為其建立的 API 金鑰行事。在被授予權限集之前它什麼都不能做，而且永遠不會擁有管理員權限。",
         successMessage: "AI 服務帳號已註冊",
         params: {
           name: {
             label: "名稱",
-            helpText: "說明這個智慧代理是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
+            helpText: "說明這個智慧體是什麼、用來做什麼。使用者清單與稽核記錄中以此名稱辨識該帳號。"
           },
           ownerId: {
             label: "負責人",
