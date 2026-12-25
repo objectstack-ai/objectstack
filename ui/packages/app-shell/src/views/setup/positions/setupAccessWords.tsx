@@ -133,8 +133,10 @@ export function useSetupAccessWords<G extends SetupAccessGroup>(group: G): { loc
     if (!framed || t('setupAccess.positions.list.title') === SETUP_ACCESS_NAMESPACE_PROBE_KEY) {
       return { locale: designerLocale, say: twoLanguageSay(group, designerLocale) };
     }
-    const say: SetupAccessSay<G> = (key, values) =>
-      t(`setupAccess.${group}.${key}`, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
+    const say: SetupAccessSay<G> = (key, values) => {
+      const path = `setupAccess.${group}.${key}`;
+      return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
+    };
     return { locale: language, say };
   }, [framed, t, language, designerLocale, group]);
 }
