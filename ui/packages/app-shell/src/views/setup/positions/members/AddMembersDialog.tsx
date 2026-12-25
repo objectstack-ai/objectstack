@@ -26,6 +26,7 @@ import {
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
 import { useMembersCopy } from './membersCopy.js';
+import { sentenceGap } from '../positionsCopy.js';
 import { dayOf, isPickableEndDay, matchesSearch } from './membersModel.js';
 import type { MemberCandidates, MemberUnit } from './membersReads.js';
 
@@ -80,7 +81,7 @@ export function AddMembersDialog({
   onClose,
   said,
 }: AddMembersDialogProps): React.ReactElement {
-  const { c } = useMembersCopy();
+  const { locale, c } = useMembersCopy();
   const [candidates, setCandidates] = React.useState<MemberCandidates | null>(null);
   const [candidatesFailed, setCandidatesFailed] = React.useState<string | null>(null);
   const [units, setUnits] = React.useState<MemberUnit[] | null>(null);
@@ -153,7 +154,7 @@ export function AddMembersDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-members-add-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('add.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
 
@@ -205,7 +206,7 @@ export function AddMembersDialog({
               )}
             </div>
             {candidates?.truncated && (
-              <p className="text-xs text-muted-foreground">{c('add.truncated', { n: candidates.people.length })}</p>
+              <p className="text-xs text-muted-foreground">{c('add.truncated', { count: candidates.people.length })}</p>
             )}
           </div>
 
@@ -314,7 +315,7 @@ export function AddMembersDialog({
           {administrator && <AdministratorCapabilityNotice />}
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             {c(unitRequired ? 'add.whereDelegate' : 'add.where')}
-            {organizationMembersOnly ? c('add.whereOrganization') : ''}
+            {organizationMembersOnly ? `${sentenceGap(locale)}${c('add.whereOrganization')}` : ''}
           </p>
 
           {error && (
