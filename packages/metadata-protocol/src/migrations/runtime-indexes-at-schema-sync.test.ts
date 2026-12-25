@@ -98,6 +98,26 @@ describe('createRuntimeIndexesAtSchemaSync', () => {
         expect(ddl()).toEqual([]);
     });
 
+    it('a pass over standing indexes costs one catalog read for each table, and so does a table an earlier pass found absent', async () => {
+        createTables();
+        await createRuntimeIndexesAtSchemaSync(engineOver(driver()), logger())();
+
+        // A later boot. On a remote database each statement is a round trip its first visitor waits for.
+        const ensure = createRuntimeIndexesAtSchemaSync(engineOver(driver()), logger());
+        for (const pass of ['first', 'second']) {
+            statements.length = 0;
+            expect(new Set(Object.values(await ensure())), pass).toEqual(new Set(['created']));
+            expect(statements, pass).toHaveLength(4);
+        }
+
+        db.exec(`DROP TABLE ${SYS_SETTING_TABLE}`);
+        const without = createRuntimeIndexesAtSchemaSync(engineOver(driver()), logger());
+        expect((await without())[SYS_SETTING_TABLE]).toBe('absent');
+        statements.length = 0;
+        expect((await without())[SYS_SETTING_TABLE]).toBe('absent');
+        expect(statements).toHaveLength(4);
+    });
+
     it('a table rebuild that puts the declared index back is tightened again by the next pass', async () => {
         createTables();
         const ensure = createRuntimeIndexesAtSchemaSync(engineOver(driver()), logger());

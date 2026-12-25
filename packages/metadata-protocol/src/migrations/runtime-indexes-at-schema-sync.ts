@@ -27,7 +27,11 @@
  * pass (`skipSchemaSync`).
  *
  * A pass over a table an index already stands on reads the catalog and sends no
- * DDL (`readIndexStanding`, `readIndexPresence`). MySQL is the exception for the
+ * DDL (`readIndexStanding`, `readIndexPresence`). That is one statement on SQLite
+ * and PostgreSQL: the index is asked for first, and one that stands says its
+ * table does too. A boot runs several passes, and on a remote database each
+ * statement is a round trip its first visitor waits for (dogfood
+ * `boot-rebuild-round-trips`). MySQL is the exception for the
  * two NULL-safe keys, whose check builds a probe index, so one build per kernel
  * is enough there: only a SQLite table rebuild loses an index.
  *
@@ -271,16 +275,24 @@ export function createRuntimeIndexesAtSchemaSync(
     logger: IndexMigrationLogger,
 ): () => Promise<Record<string, RuntimeIndexPassOutcome>> {
     const settled = new Map<string, 'refused-earlier' | 'built-earlier'>();
+    /** Tables the last pass did not find: `ensure` asks for the table first, which is the one read they cost. */
+    const absent = new Set<string>();
 
-    const ensureOne = async ({ table, ensure, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
+    const ensureOne = async ({ table, ensure, standing, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
         const earlier = settled.get(table);
         if (earlier) return earlier;
         try {
             if (isSchemaDdlHeldBackForTable(engine, table)) return 'held-back';
             const seam = resolveIndexSeamForTable(engine, table);
+            const family = catalogFamilyOf(seam?.client);
+            if (seam?.exec && (family === 'sqlite' || family === 'postgres') && !absent.has(table)) {
+                if ((await standing(seam.exec, seam.client)).verdict === 'stands') return 'created';
+            }
             const { status } = await ensure(seam?.exec, logger, { client: seam?.client });
+            if (status === 'absent') absent.add(table);
+            else absent.delete(table);
             if (REFUSALS.has(status)) settled.set(table, 'refused-earlier');
-            else if (status === 'created' && catalogFamilyOf(seam?.client) === 'mysql') settled.set(table, 'built-earlier');
+            else if (status === 'created' && family === 'mysql') settled.set(table, 'built-earlier');
             return status;
         } catch (err: unknown) {
             settled.set(table, 'refused-earlier');

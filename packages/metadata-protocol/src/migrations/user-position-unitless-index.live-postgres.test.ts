@@ -5,7 +5,9 @@
  * on a LIVE PostgreSQL, the dialect whose answer the SQLite suite cannot give:
  * the partial form is built, it admits what names a unit and refuses what the old
  * `(user_id, position, organization_id)` key refused among the rest, a second boot
- * sends no DDL, and existing duplicates fail the build with no row touched.
+ * sends no DDL, and existing duplicates fail the build with no row touched. The
+ * schema-sync pass, which asks for the index before the table, answers for its own
+ * schema alone.
  *
  * Needs `OS_TEST_POSTGRES_URL` and reports a named SKIP without one;
  * `OS_EXPECT_LIVE_DIALECT_MATRIX=1` turns a missing URL into a failure. Runs in its
@@ -17,6 +19,7 @@ import pg from 'pg';
 
 import { currentLiveMysqlDatabase } from './live-mysql-database.testkit.js';
 import type { IndexExec } from './partial-index-probe.js';
+import { createRuntimeIndexesAtSchemaSync } from './runtime-indexes-at-schema-sync.js';
 import {
     USER_POSITION_TABLE,
     USER_POSITION_UNITLESS_INDEX_NAME,
@@ -107,5 +110,48 @@ describe.skipIf(!PG_URL)('assignment index without a unit on a LIVE PostgreSQL',
         expect((await ensureUserPositionUnitlessIndex(exec, log, { client: 'pg' })).status).toBe('conflict');
         expect((await client.query(`SELECT id FROM ${USER_POSITION_TABLE} ORDER BY id`)).rows).toEqual([{ id: 'a' }, { id: 'b' }]);
         expect(String(log.error.mock.calls[0]?.[0] ?? '')).toContain('organization_id=org_1 (2 assignments)');
+    });
+
+    it('the schema-sync pass is not answered by the same index in another schema, and an absent table costs no refused statement', async () => {
+        const other = `${schema}_other`;
+        const refused: string[] = [];
+        const driver = {
+            config: { client: 'pg' },
+            schemaDdlDeferred: false,
+            execute: async (sql: string) => {
+                try {
+                    return await client.query(sql);
+                } catch (err) {
+                    refused.push(sql);
+                    throw err;
+                }
+            },
+        };
+        const engine = { getDriverForObject: () => driver };
+        const log = quietLogger();
+        const pass = async () => (await createRuntimeIndexesAtSchemaSync(engine, log)())[USER_POSITION_TABLE];
+        const indexIn = async (name: string) =>
+            (await client.query('SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2', [name, USER_POSITION_UNITLESS_INDEX_NAME])).rowCount;
+        await client.query(`CREATE SCHEMA "${other}"`);
+        try {
+            await client.query(`SET search_path TO "${other}"`);
+            await client.query(`CREATE TABLE ${USER_POSITION_TABLE} (LIKE "${schema}".${USER_POSITION_TABLE})`);
+            expect(await pass()).toBe('created');
+            expect(await indexIn(other)).toBe(1);
+
+            // The other schema has the table and its index; this one has the table alone, then neither.
+            await client.query(`SET search_path TO "${schema}"`);
+            expect(await indexIn(schema)).toBe(0);
+            expect(await pass()).toBe('created');
+            expect(await indexIn(schema)).toBe(1);
+
+            await client.query(`DROP TABLE ${USER_POSITION_TABLE}`);
+            expect(await pass()).toBe('absent');
+            expect(refused).toEqual([]);
+            expect(log.error).not.toHaveBeenCalled();
+        } finally {
+            await client.query(`SET search_path TO "${schema}"`);
+            await client.query(`DROP SCHEMA "${other}" CASCADE`);
+        }
     });
 });
