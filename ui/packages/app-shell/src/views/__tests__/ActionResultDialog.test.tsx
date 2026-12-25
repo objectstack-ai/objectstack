@@ -683,7 +683,7 @@ describe('ActionResultDialog — the cross and Escape close it, a click outside 
 
   it('a click outside keeps it open', async () => {
     const onAcknowledge = openWithSpy();
-    // Radix starts listening for presses outside one tick after the dialog mounts.
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields the one macrotask after which Radix listens for a press outside; there is nothing to poll for
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     fireEvent.pointerDown(document.body);
     fireEvent.click(document.body);
