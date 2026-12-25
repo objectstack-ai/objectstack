@@ -11,7 +11,9 @@
  * instance: a process that shuts a kernel down and builds it again pays for the
  * storages of every kernel it ever had, on every `await`, until it restarts.
  * (Node 24, and Node 22 under `--experimental-async-context-frame`, keep the
- * context elsewhere and have no such list; `disable()` is harmless there.)
+ * context elsewhere and have no such list; `disable()` is harmless there. On
+ * Cloudflare Workers there is no list either, and `disable()` always throws:
+ * there a release does nothing.)
  *
  * ## Why not just `disable()`
  *
@@ -26,12 +28,15 @@
  *   storage back on the list, and it leaves again when that run settles.
  *
  * A run is in flight until its callback returned and, for a callback that
- * answered a promise, until that promise settled. Work a callback started and
- * did not await is outside its run. Before a release it keeps reading the store
- * after the run settled; once the storage is released and idle it reads none.
- * An owner has to be content with that answer: such a write then reads as one
- * nothing encloses. A release is for good, so an owner used again afterwards
- * keeps this behaviour.
+ * answered a native `Promise`, until that promise settled. Any other thenable
+ * counts as finished when the callback returns, so wrap one in an `async`
+ * callback.
+ *
+ * Work a callback started and did not await is outside its run. Before a
+ * release it keeps reading the store after the run settled; once the storage is
+ * released and idle it reads none. An owner has to be content with that answer:
+ * such a write then reads as one nothing encloses. A release is for good, so an
+ * owner used again afterwards keeps this behaviour.
  *
  * For instance fields only. A storage at module scope is shared by every kernel
  * of the process and is never released.
@@ -95,6 +100,13 @@ export class ReleasableAsyncLocalStorage<T> extends AsyncLocalStorage<T> {
   }
 
   private disableWhenIdle(): void {
-    if (this.released && this.inFlight === 0) this.disable();
+    if (!this.released || this.inFlight > 0) return;
+    try {
+      this.disable();
+    } catch {
+      // Cloudflare Workers: `disable()` is there and always throws, and there is
+      // no list to leave. The owner's teardown and later runs must not fail for it.
+      this.released = false;
+    }
   }
 }

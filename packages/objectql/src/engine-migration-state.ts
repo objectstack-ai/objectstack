@@ -493,8 +493,9 @@ export class MigrationStateFacet {
    * `destroy()` calls it, and so does `ObjectQLPlugin.destroy`, because a kernel
    * shutdown never calls `destroy()`. A unit still in flight keeps its
    * transaction to its end, and an engine asked again afterwards works as before
-   * for awaited work. Work nobody awaited may read no ambient store any more: its
-   * `async` hook then starts at once instead of waiting for the unit's commit.
+   * for work awaited inside its unit. Other work may read no ambient store any
+   * more: an `async` hook of an unawaited write then starts at once instead of
+   * waiting for the unit's commit.
    */
   static releaseAmbientStores(this: Pick<MigrationStateHost, 'cascadeDeleteSets' | 'cascadeIssuedDeletes' | 'summaryBatchStore' | 'txStore'>): void {
     for (const store of [this.txStore, this.cascadeDeleteSets, this.summaryBatchStore, this.cascadeIssuedDeletes]) store.release();

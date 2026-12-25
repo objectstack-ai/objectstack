@@ -50,6 +50,23 @@ describe('ReleasableAsyncLocalStorage', () => {
     expect(await storage.run('late', async () => { await null; return storage.getStore(); })).toBe('late');
   });
 
+  // Cloudflare Workers has the method, and it always throws.
+  it('releases and keeps serving where the runtime cannot disable a storage', async () => {
+    class OnWorkers<T> extends ReleasableAsyncLocalStorage<T> {
+      override disable(): void { throw new Error('asyncLocalStorage.disable() is not implemented'); }
+    }
+    const storage = new OnWorkers<string>();
+    const gate = deferred();
+    const running = storage.run('running', async () => { await gate.opened; return storage.getStore(); });
+    expect(() => storage.release()).not.toThrow();
+    gate.open();
+    expect(await running).toBe('running');
+    expect(() => storage.release()).not.toThrow();
+    expect(storage.run('sync', () => storage.getStore())).toBe('sync');
+    expect(await storage.run('late', async () => { await null; return storage.getStore(); })).toBe('late');
+    await expect(storage.run('late', async () => { await null; throw new Error('own'); })).rejects.toThrow('own');
+  });
+
   describe.runIf(hasList)('on Node 22\'s process-wide list', () => {
     it('leaves it at once when nothing runs, and stays on it unreleased', async () => {
       const storage = new ReleasableAsyncLocalStorage<string>();

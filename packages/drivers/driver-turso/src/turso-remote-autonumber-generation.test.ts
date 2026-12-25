@@ -615,4 +615,13 @@ describe('a driver that was disconnected gives back the storage its numbering us
     await driver.disconnect();
     if (listed) expect(storage.enabled).toBe(false);
   });
+
+  // Remote mode runs on Cloudflare Workers, whose `disable()` always throws.
+  it('still closes its connection where the runtime cannot disable a storage', async () => {
+    const { driver } = await makeRemote();
+    (driver as any).rowsBeingNumbered.disable = () => { throw new Error('asyncLocalStorage.disable() is not implemented'); };
+    await driver.bulkCreate('crm_case', [{ organization_id: 'org_a', title: 'one' }]);
+    await driver.disconnect();
+    expect((driver as any).libsqlClient).toBeNull();
+  });
 });
