@@ -504,7 +504,7 @@ export function ExplainAccessDialog({ open, onOpenChange, objects, positionLabel
             data-testid="explain-access-person"
             disabled={people.state !== 'ready'}
           >
-            <option value="">{people.state === 'loading' ? t('common.loading') : c('explain.person')}</option>
+            <option value="">{people.state === 'loading' ? t('common.loading', { defaultValue: 'Loading…' }) : c('explain.person')}</option>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.text}

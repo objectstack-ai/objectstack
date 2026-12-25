@@ -377,7 +377,7 @@ function AccessOverview(): React.ReactElement {
 
   let body: React.ReactNode;
   if (!adapter || read.state === 'loading') {
-    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={t('common.loading')} />;
+    body = <Skeleton className="h-40 w-full" data-testid="access-overview-loading" aria-label={t('common.loading', { defaultValue: 'Loading…' })} />;
   } else if (read.state === 'unserved') {
     body = <p className="text-sm text-muted-foreground" data-testid="access-overview-unserved">{c('unserved')}</p>;
   } else if (read.state === 'failed') {
@@ -493,7 +493,7 @@ function AccessOverview(): React.ReactElement {
     const name = (labelCounts.get(label) ?? 0) > 1
       ? c('object.source', { object: label, source: sourceLabel(sourceOf(p, positionsData.packages, { position: true }), positionsC) })
       : label;
-    return n === null ? name : `${name} · ${c('people', { count: n })}`;
+    return n === null ? name : c('positionOption', { position: name, count: n });
   };
   // objectstack#41687 — the picker groups as the table classifies: the apps,
   // then the platform objects the table shows, then the ones it folds, last.

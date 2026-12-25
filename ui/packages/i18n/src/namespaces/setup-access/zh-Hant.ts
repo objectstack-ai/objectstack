@@ -561,7 +561,7 @@ const zhHant = {
       subtitle: "每個物件誰能用、預設誰能看到記錄。管理員始終可以訪問，不在此列出。",
       search: "搜尋物件或應用",
       filter: { all: "全部 {{n}}", adminOnly: "僅管理員 {{n}}" },
-      byPosition: "按職位檢視…",
+      byPosition: "按職位檢視…", positionOption: "{{position}} · {{count}} 人", positionOption_one: "{{position}} · {{count}} 人", positionOption_other: "{{position}} · {{count}} 人",
       col: { object: "物件", who: "誰能用", default: "預設誰能看到記錄" },
       app: { platform: "平台", otherSystem: "其他系統物件（{{n}}）", none: "其他物件" },
       object: { source: "{{object}}（{{source}}）" },

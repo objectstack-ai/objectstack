@@ -366,7 +366,7 @@ describe('the access overview in a language that is neither Chinese nor English'
     expect(await screen.findByText(words.subtitle)).toBeInTheDocument();
     await screen.findByTestId('access-overview-owd-restore');
     await waitFor(() => expect(screen.getByTestId('upgrade-notice-link')).toHaveTextContent(notices));
-    expect(screen.getByTestId('access-overview-by-position')).toHaveTextContent(people);
+    expect(within(screen.getByTestId('access-overview-by-position')).getByText(/P1/).textContent).toBe(`${language === 'ar' ? '\u2068P1\u2069' : 'P1'} · ${people}`);
     await user.click(screen.getByTestId('access-overview-system-toggle'));
     expect(latin(container).filter((word) => word !== 'sys')).toEqual([]);
 

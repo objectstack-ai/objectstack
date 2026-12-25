@@ -564,7 +564,7 @@ const ja = {
       subtitle: "各オブジェクトを使える人と、既定でそのレコードが見える人の一覧です。管理者は常にすべてにアクセスできるため、ここには表示しません。",
       search: "オブジェクトまたはアプリを検索",
       filter: { all: "すべて {{n}}", adminOnly: "管理者のみ {{n}}" },
-      byPosition: "役職で表示…",
+      byPosition: "役職で表示…", positionOption: "{{position}} · {{count}} 人", positionOption_one: "{{position}} · {{count}} 人", positionOption_other: "{{position}} · {{count}} 人",
       col: { object: "オブジェクト", who: "使える人", default: "既定でレコードが見える人" },
       app: { platform: "プラットフォーム", otherSystem: "その他のシステムオブジェクト（{{n}}）", none: "その他のオブジェクト" },
       object: { source: "{{object}}（{{source}}）" },

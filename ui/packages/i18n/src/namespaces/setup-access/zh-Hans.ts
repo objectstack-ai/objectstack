@@ -564,7 +564,7 @@ const zh = {
       subtitle: "每个对象谁能用、默认谁能看到记录。管理员始终可以访问，不在此列出。",
       search: "搜索对象或应用",
       filter: { all: "全部 {{n}}", adminOnly: "仅管理员 {{n}}" },
-      byPosition: "按岗位查看…",
+      byPosition: "按岗位查看…", positionOption: "{{position}} · {{count}} 人", positionOption_one: "{{position}} · {{count}} 人", positionOption_other: "{{position}} · {{count}} 人",
       col: { object: "对象", who: "谁能用", default: "默认谁能看到记录" },
       app: { platform: "平台", otherSystem: "其他系统对象（{{n}}）", none: "其他对象" },
       object: { source: "{{object}}（{{source}}）" },

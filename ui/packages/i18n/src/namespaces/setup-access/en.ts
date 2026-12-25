@@ -564,7 +564,7 @@ const en = {
       subtitle: "Who can use each object, and who sees its records by default. Administrators can always access everything and are not listed.",
       search: "Search objects or apps",
       filter: { all: "All {{n}}", adminOnly: "Admins only {{n}}" },
-      byPosition: "View by position…",
+      byPosition: "View by position…", positionOption: "{{position}} · {{count}} people", positionOption_one: "{{position}} · {{count}} person", positionOption_other: "{{position}} · {{count}} people",
       col: { object: "Object", who: "Who can use it", default: "Who sees records by default" },
       app: { platform: "Platform", otherSystem: "Other system objects ({{n}})", none: "Other objects" },
       object: { source: "{{object}} ({{source}})" },

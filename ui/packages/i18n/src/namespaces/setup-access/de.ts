@@ -564,7 +564,7 @@ const de = {
       subtitle: "Wer jedes Objekt nutzen kann und wer dessen Datensätze standardmäßig sieht. Administratoren haben immer Zugriff auf alles und werden nicht aufgeführt.",
       search: "Objekte oder Apps suchen",
       filter: { all: "Alle {{n}}", adminOnly: "Nur Administratoren {{n}}" },
-      byPosition: "Nach Position anzeigen…",
+      byPosition: "Nach Position anzeigen…", positionOption: "{{position}} · {{count}} Personen", positionOption_one: "{{position}} · {{count}} Person", positionOption_other: "{{position}} · {{count}} Personen",
       col: { object: "Objekt", who: "Wer es nutzen kann", default: "Wer Datensätze standardmäßig sieht" },
       app: { platform: "Plattform", otherSystem: "Weitere Systemobjekte ({{n}})", none: "Weitere Objekte" },
       object: { source: "{{object}} ({{source}})" },
@@ -674,7 +674,7 @@ const de = {
         systemObjectsMore: "Bei welchen Systemobjekten Personen möglicherweise mehr Datensätze sehen",
         src: {
           position: "„{{set}}“ aus der Position „{{position}}“", direct: "„{{set}}“ aus einer persönlichen Ausnahme",
-          baseline: "„{{set}}“, das alle Mitglieder haben", derived: "„{{set}}“, das sich aus dem Status der Person ergibt",
+          baseline: "„{{set}}“ als Grundberechtigung aller Mitglieder", derived: "„{{set}}“ aufgrund des Status der Person",
         },
         cell: {
           allowRead: "ansehen", allowCreate: "erstellen", allowEdit: "bearbeiten", allowDelete: "löschen", allowExport: "exportieren",
@@ -682,7 +682,7 @@ const de = {
           viewAllRecords: "alle Datensätze ansehen", modifyAllRecords: "alle Datensätze bearbeiten", viewAllFields: "alle Felder ansehen", other: "weitere Berechtigungen nutzen",
         },
         notice: {
-          sharing_rule_without_read: "Freigaberegel „{{rule}}“ gibt „{{object}}“ für die Position „{{position}}“ frei; ohne die Berechtigung zum Ansehen zeigt sie einem Teil der Personen in dieser Position nichts mehr. Betroffene Personen: {{n}}.",
+          sharing_rule_without_read: "Freigaberegel „{{rule}}“ gibt „{{object}}“ für die Position „{{position}}“ frei. Personen in dieser Position, denen sie ohne die Berechtigung zum Ansehen nichts mehr zeigt: {{n}}.",
           app_still_shown: "{{count}} Personen sehen die App „{{app}}“ weiterhin, weil andere ihrer Berechtigungssätze sie anzeigen: {{sets}}.",
           app_still_shown_one: "{{count}} Person sieht die App „{{app}}“ weiterhin, weil andere ihrer Berechtigungssätze sie anzeigen: {{sets}}.",
           app_still_shown_other: "{{count}} Personen sehen die App „{{app}}“ weiterhin, weil andere ihrer Berechtigungssätze sie anzeigen: {{sets}}.",
@@ -730,7 +730,7 @@ const de = {
           widenEdit: "Nach der Erweiterung sieht jedes Mitglied, das „{{object}}“ ansehen darf, alle Datensätze davon, und wer sie bearbeiten darf, bearbeitet alle; heute sehen sie nur die Eigentümer und die Personen, für die sie freigegeben sind.",
           widenEditFromRead: "Nach der Erweiterung bearbeitet jedes Mitglied, das „{{object}}“ bearbeiten darf, alle Datensätze davon; heute tun das nur die Eigentümer und die Personen, für die sie zur Bearbeitung freigegeben sind.",
           external: "Externe Mitglieder und Gäste sind von dieser Erweiterung nicht betroffen.",
-          detailsTighten: "Folgt „{{object}}“ und wird mit eingeschränkt: {{details}}.", detailsWiden: "Folgt „{{object}}“ und wird mit erweitert: {{details}}.",
+          detailsTighten: "Objekte, die „{{object}}“ folgen und mit eingeschränkt werden: {{details}}.", detailsWiden: "Objekte, die „{{object}}“ folgen und mit erweitert werden: {{details}}.",
         },
         confirm: "Ich bestätige die Erweiterung: Mehr Mitglieder sehen diese Datensätze",
         confirmEdit: "Ich bestätige die Erweiterung: Mehr Mitglieder können diese Datensätze bearbeiten",
