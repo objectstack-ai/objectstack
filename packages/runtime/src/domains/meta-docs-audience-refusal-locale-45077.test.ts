@@ -50,7 +50,7 @@ async function read(
                 if (opts.notHeldBy !== undefined && packageId === opts.notHeldBy) {
                     throw Object.assign(new Error(`"${name}" is held by crm`), {
                         status: 409, code: 'RESOURCE_CONFLICT',
-                        refusal: { reason: 'not-held-by-qualifier', candidates: [{ kind: 'package', packageId: 'crm' }] },
+                        refusal: { status: 'refused', reason: 'not-held-by-qualifier', candidates: [{ kind: 'package', packageId: 'crm' }] },
                     });
                 }
                 const found = find(type, name);
