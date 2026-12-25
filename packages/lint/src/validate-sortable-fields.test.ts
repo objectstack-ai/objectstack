@@ -1205,6 +1205,46 @@ describe('validateSortableFields — a sort by a field that holds a record id (#
     ]);
   });
 
+  it('offers grouping, and is silent for it, only on a view that can group', () => {
+    const viewOf = (type: string | undefined, grouping?: string[]) => validateSortableFields({
+      objects: [{
+        ...task,
+        listViews: { all: { type, sort: [{ field: 'project' }], ...(grouping && { grouping: { fields: grouping.map((field) => ({ field })) } }) } },
+      }],
+    }).map((f) => f.userTextParams?.kind);
+    for (const type of [undefined, 'grid', 'gallery', 'kanban']) {
+      expect(viewOf(type), String(type)).toEqual(['groupable']);
+      expect(viewOf(type, ['project']), String(type)).toEqual([]);
+    }
+    // These read no `grouping`, so one left there groups nothing.
+    for (const type of ['calendar', 'timeline', 'gantt', 'map', 'tree', 'timesheet', 'chart']) {
+      expect(viewOf(type), type).toEqual(['plain']);
+      expect(viewOf(type, ['project']), type).toEqual(['plain']);
+    }
+    // A grid groups by every level, a board by the first alone.
+    expect(viewOf('grid', ['stage', 'project'])).toEqual([]);
+    expect(viewOf('kanban', ['stage', 'project'])).toEqual(['groupable']);
+  });
+
+  it('reads the grouping of a page block for its `dataSource.sort` too', () => {
+    const gridOf = (type: string, properties: Record<string, unknown>) => validateSortableFields({
+      objects: [task],
+      pages: [region({ type, dataSource: { object: 'pm_task', sort: [{ field: 'project' }] }, properties })],
+    }).map((f) => [f.path.replace(/^.*components\[0\]\./, ''), f.userTextParams?.kind]);
+    const grouping = { fields: [{ field: 'project' }] };
+    for (const type of ['object-grid', 'list-view']) {
+      expect(gridOf(type, { grouping }), type).toEqual([]);
+      expect(gridOf(type, {}), type).toEqual([['dataSource.sort[0]', 'groupable']]);
+    }
+    expect(gridOf('list-view', { type: 'gantt', grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
+    expect(gridOf('object-gantt', { grouping })).toEqual([['dataSource.sort[0]', 'plain']]);
+  });
+
+  it('is silent on an object with no authored field map, for a column the platform adds too', () => {
+    const { fields: _fields, ...bare } = task;
+    expect(validateSortableFields({ objects: [{ ...bare, listViews: { all: { type: 'grid', sort: [{ field: 'owner_id' }] } } }] })).toEqual([]);
+  });
+
   it('controls: other types and another package\'s object are silent, and a refused sort is reported once', () => {
     expect(listOf([{ field: 'name' }, { field: 'stage' }, { field: 'created_at' }])).toEqual([]);
     expect(validateSortableFields({
@@ -1252,6 +1292,19 @@ describe('validateSortableFields — a page block sort beside inline rows or ano
       const data = { provider: 'object', object: 'crm_opportunity' };
       expect(sortOf(type, 'amount', { data })).toEqual([]);
       expect(sortOf(type, 'amount', {})).toEqual([PAGE_FIELD_UNKNOWN]);
+    });
+
+  it.each(['object-grid', 'object-gantt', 'object-map'])(
+    '%s that carries both `data.object` and `staticData` reads the object, so its sort is judged', (type) => {
+      const both = (object: string) => ({ data: { provider: 'object', object }, staticData: rows });
+      expect(sortOf(type, 'row_rank', both('help_ticket'))).toEqual([PAGE_FIELD_UNKNOWN]);
+      expect(validateSortableFields(pageStack(region({
+        type,
+        dataSource: { object: 'help_ticket' },
+        properties: { ...both('help_ticket'), sort: [{ field: 'row_rank' }] },
+      }))).map((f) => f.rule)).toEqual([PAGE_FIELD_UNKNOWN]);
+      // Control: another object under `data` is still not the one judged here.
+      expect(sortOf(type, 'amount', both('crm_opportunity'))).toEqual([]);
     });
 
   it('an object-timeline with `staticData`, which it does not read, is still judged against its object', () => {

@@ -663,6 +663,19 @@ function unsortableFinding(
 }
 
 /**
+ * The fields a list view or grid groups its rows by, or `undefined` where it
+ * cannot group. The list hands its `grouping` to a grid (the kind of a view that
+ * names none), a gallery and a kanban board, and the board reads the first level
+ * alone, as its swimlane. No other kind reads the key.
+ */
+function groupingFieldsOf(list: AnyRec | undefined): ReadonlySet<unknown> | undefined {
+  const kind = list?.type ?? 'grid';
+  if (!list || (kind !== 'grid' && kind !== 'gallery' && kind !== 'kanban')) return undefined;
+  const levels = valuesAtSlot(list, 'grouping.fields[]', '').map(({ value }) => (isRec(value) ? value.field : value));
+  return new Set(kind === 'kanban' ? levels.slice(0, 1) : levels);
+}
+
+/**
  * [#44945] The keys of one `sort` whose field stores another record's id, as
  * warnings. `reported` is what the refusing checks found on the same
  * declaration: a key they name (unknown, `sortable: false`, no storage) is not
@@ -677,25 +690,23 @@ function recordIdSortFindings(
   where: string,
   path: string,
   subject: string,
-  /** The list view or grid that carries the sort, which can group by the field instead. */
+  /** The list view or grid the sort orders, which may group by the field instead. */
   list: AnyRec | undefined,
 ): SortableFieldFinding[] {
   if (!objectName) return [];
   // Rows grouped by the field are already kept together, each group under its
   // name, and inside one group the sort by it orders nothing.
-  const groupedBy = new Set(
-    valuesAtSlot(list ?? {}, 'grouping.fields[]', '').map(({ value }) => (isRec(value) ? value.field : value)),
-  );
+  const groupedBy = groupingFieldsOf(list);
   return readSortKeys(declared).flatMap((key): SortableFieldFinding[] => {
     const name = key.field;
     const at = `${path}${key.at}`;
-    if (name.includes('.') || groupedBy.has(name) || reported.some((f) => f.path === at)) return [];
+    if (name.includes('.') || groupedBy?.has(name) || reported.some((f) => f.path === at)) return [];
     const verdict = resolveFieldPath(graph(), objectName, name);
     if (verdict?.kind !== 'ok') return [];
     const type = verdict.meta?.type;
     if (!type || !RELATIONSHIP_FIELD_TYPES.has(type)) return [];
     // The engine refuses to group by a field that holds several records.
-    const groupable = list !== undefined && !verdict.meta?.multiple;
+    const groupable = groupedBy !== undefined && !verdict.meta?.multiple;
     return [{
       severity: 'warning',
       rule: SORT_FIELD_BY_RECORD_ID,
@@ -744,8 +755,11 @@ export const PAGE_BLOCK_SORT_OBJECT_PROP: Readonly<Record<string, string>> = {
  * is still not judged here, except on an `object-tree`.
  */
 function blockSortObject(type: string, props: AnyRec, dataSource: AnyRec | undefined): string | undefined {
-  const read = blockObjectBinding(type, props, dataSource)?.object;
-  if (type === 'object-tree') return read;
+  if (type === 'object-tree') return blockObjectBinding(type, props, dataSource)?.object;
+  // These three read an object under `data` before `staticData`, which is then unread.
+  const readsData = (type === 'object-grid' || type === 'object-gantt' || type === 'object-map')
+    && isRec(props.data) && props.data.provider === 'object';
+  const read = blockObjectBinding(type, readsData ? { ...props, staticData: undefined } : props, dataSource)?.object;
   const named = strName(dataSource?.object) ?? strName(valueAt(props, PAGE_BLOCK_SORT_OBJECT_PROP[type]!));
   // A timeline's inline rows are `items`, or a `data` prop; it declares no
   // `staticData`, and one written there leaves it reading the object.
@@ -894,9 +908,12 @@ function validatePageSorts(
       const where = `page "${pageName}" · ${type}`;
       const props = isRec(component.properties) ? component.properties : undefined;
       const dataSource = isRec(component.dataSource) ? component.dataSource : undefined;
+      // The two blocks that can group. The data-source gate writes `dataSource.sort`
+      // onto the block, so its `grouping` answers for that sort as well.
+      const list = type === 'list-view' || type === 'object-grid' ? props ?? {} : undefined;
 
       if (dataSource) {
-        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown);
+        check(dataSource.sort, strName(dataSource.object), where, `${path}.dataSource.sort`, `${type} dataSource sort`, pageShown, list);
       }
       if (!props) continue;
       if (PAGE_BLOCK_SORT_OBJECT_PROP[type]) {
@@ -907,7 +924,7 @@ function validatePageSorts(
           `${path}.properties.sort`,
           `${type} sort`,
           pageShown,
-          type === 'list-view' || type === 'object-grid' ? props : undefined,
+          list,
         );
       }
       // The PARENT binding is declared on `record:related_list` alone.

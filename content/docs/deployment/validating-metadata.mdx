@@ -253,8 +253,10 @@ A `sort` and a `dataSource.filter` are checked too:
 - **A `sort` by a linked field is a warning** (`sort-field-by-record-id`), in the
   same places and on every list view. A `lookup`, `master_detail`, `user` or
   `tree` field stores the linked record's ID, so the rows follow that ID and not
-  the name shown. Group by the field, or sort by a value stored on the object
-  itself. A list that already groups by the field is not warned.
+  the name shown. This includes the columns the platform adds, such as `owner_id`.
+  Sort by a value stored on the object itself, or group by the field: a grid, a
+  gallery and a kanban board can group, and one that already groups by the field
+  is not warned.
 - **`dataSource.filter` is an error** on a block that reads its records through
   `dataSource`.
 
@@ -297,7 +299,7 @@ field, as it does when you save a view. A misspelled name is refused either way.
 
 Skipped, to keep false positives at zero: relationship paths (`account.name`,
 resolved by the query engine), registry-injected system fields (`created_at`,
-`owner_id`, …), rows written into the page or read from an API, a control that a
+`owner_id`, …) except in the warning on a `sort` by a linked field, rows written into the page or read from an API, a control that a
 form defines inline, components bound to an object another package defines, and
 unregistered component types.
 

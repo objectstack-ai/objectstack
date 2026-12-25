@@ -140,6 +140,13 @@ const CASES: readonly Case[] = [
     run: (s) => validateSortableFields(s),
   },
   {
+    label: 'gantt list-view sort on a field that links to another record, which cannot group',
+    rule: SORT_FIELD_BY_RECORD_ID,
+    stack: linkedSortStack({ listViews: { plan: { type: 'gantt', sort: [{ field: 'project', order: 'asc' }] } } }),
+    params: { object: '任务', field: '所属项目', kind: 'plain' },
+    run: (s) => validateSortableFields(s),
+  },
+  {
     label: 'page sort on a field that links to another record',
     rule: SORT_FIELD_BY_RECORD_ID,
     stack: {
@@ -247,7 +254,8 @@ describe('data-model advisories user text · rendered from the rules\' real find
   it('renders the two autonumber token arms, the two search roles and the two linked sorts apart in every platform locale', () => {
     for (const rule of [AUTONUMBER_LITERAL_TOKEN, SEARCHABLE_FIELD_UNPROVISIONED, SORT_FIELD_BY_RECORD_ID]) {
       const findings = CASES.filter((c) => c.rule === rule).map(findingOf);
-      expect(findings, rule).toHaveLength(2);
+      // Two arms each; the linked sort has a third case, which shares an arm.
+      expect(findings.length, rule).toBeGreaterThanOrEqual(2);
       for (const tag of PLATFORM_LOCALE_TAGS) {
         // Same names, so only the arm selector tells the two apart.
         const texts = findings.map((f) =>
