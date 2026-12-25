@@ -37,7 +37,7 @@ const pt = {
       manage_metadata: "Criar e publicar objetos, visualizações, fluxos e outros metadados. Quem a possui pode alterar o que cada conjunto de permissões e cada cargo concede; por isso, conceda-a somente a pessoas que você tornaria administradoras.",
       manage_platform_settings: "Configurar as configurações globais da plataforma (e-mail, armazenamento, IA, licenciamento, …) e as páginas de configuração exclusivas da plataforma.",
       setup_access: "Entrar no aplicativo de configuração.",
-      setup_write: "Salvar alterações nas páginas de configurações do locatário e da configuração e remover as linhas gravadas por uma sincronização de dados.",
+      setup_write: "Salvar alterações nas páginas de configurações do locatário e da configuração, iniciar agora uma sincronização de dados e remover as linhas gravadas por uma sincronização de dados.",
       studio_access: "Entrar nas superfícies de design de metadados do App Studio.",
       manage_sharing: "Administrar o compartilhamento de registros: criar e avaliar regras de compartilhamento e gerenciar o compartilhamento de registros individuais além dos próprios.",
       view_all_audit_log: "Ler cada linha do registro de conformidade (sys_audit_log) alcançada pela permissão de registro e pelo escopo de linhas do titular, além do controle de leitura do registro pai: linhas sobre registros excluídos, sessões encerradas e registros que o titular não consegue abrir. Sob um isolamento por organização, o escopo de linhas de um leitor da organização são as linhas sobre a sua organização (tenant_id); um administrador da plataforma lê todas as linhas, incluindo as de nível de implantação. Também no modo de locatário único, em que nenhum isolamento é aplicado, as linhas de nível de implantação (sem tenant_id) são servidas apenas ao administrador da plataforma. A segurança em nível de campo continua restringindo os instantâneos de antes e depois de cada linha.",
@@ -1009,6 +1009,9 @@ const pt = {
     groupBy: "Agrupar por",
     export: "Exportar",
     exportAs: "Exportar como {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "A exportação precisa de uma permissão própria. Você pode ativá-la em um conjunto de permissões.",
+    openPermissionSets: "Abrir conjuntos de permissões",
     color: "Cor",
     rowColor: "Cor da linha",
     colorByField: "Colorir por campo",
@@ -4502,7 +4505,7 @@ const pt = {
     description: "Insira as informações necessárias para continuar.",
     selectPlaceholder: "Selecionar {{label}}",
     requiredError: "{{label}} é obrigatório",
-    placementIncomplete: "Escolha também {{label}}: uma alocação precisa de uma unidade de negócio e pelo menos um cargo, ou nenhum dos dois.",
+    placementIncomplete: "Escolha também {{label}}: os cargos precisam de uma unidade de negócio. Para convidar sem alocação, deixe os cargos vazios.",
     unresolvedParam: 'Não é possível exibir este parâmetro: o campo em que ele se baseia não está nos metadados do objeto, portanto o controle necessário não pode ser construído. Peça a um administrador para corrigir a definição da ação.',
     carryOverHint: 'Mantido sem alterações (somente leitura)',
     preflight: {

@@ -46,6 +46,7 @@ import {
 import { useViewTabsFit } from './objectViewChrome.js';
 import { ListRecordCountContext } from './objectViewTitleSwitcher.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import { RowCommentDots, type RowCommentDotHandoff } from './objectViewRowCommentDot.js';
 import type { useObjectViewIdentity } from './objectViewIdentity.js';
 import type { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
@@ -284,6 +285,7 @@ export function useObjectViewListRenderer({
         rowEndStore.set(conditionRowEnd);
     });
     const hasViewBarTrailing = viewBarTrailing != null;
+    const exportGrantLink = useExportGrantLink();
     // objectui#10694 — does the active view, as AUTHORED, declare a non-empty
     // `columns`? Booleans, so the relay keys on values and not on the memo's
     // Set (AGENTS.md #10).
@@ -1310,6 +1312,7 @@ export function useObjectViewListRenderer({
                 // the page's acts; and the condition row's right end.
                 toolbarTrailing={hasViewBarTrailing ? (tools, state) => <ViewBarTrailing store={trailStore} tools={tools} state={state} /> : undefined}
                 conditionRowEnd={hasPhoneTitle ? <ViewBarLead store={rowEndStore} /> : undefined}
+                exportGrantLink={exportGrantLink}
                 dataSource={ds}
             />
         );
@@ -1332,7 +1335,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

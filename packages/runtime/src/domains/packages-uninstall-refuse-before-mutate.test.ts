@@ -314,8 +314,8 @@ describe('[ADR-0131 D6] DELETE /packages/:id names no organization, whoever the 
             const answer = await r.call('DELETE', who, `/packages/${PKG}`);
             expect(answer.status).toBe(200);
             expect(answer.body?.data).toMatchObject({ packageId: PKG, success: true, registryRemoved: true });
-            // [#31023] The signed-in operator is the actor; still no organization.
-            expect(r.deleteRequests).toEqual([{ packageId: PKG, actor: 'u_admin' }]);
+            // [#31023] The signed-in operator is the actor; still no organization. The languages are the answer's.
+            expect(r.deleteRequests).toEqual([{ packageId: PKG, actor: 'u_admin', userTextLocales: ['en-US', 'en-US'] }]);
             expect(await observed(r)).toEqual({
                 detailStatus: 404,
                 listed: false,

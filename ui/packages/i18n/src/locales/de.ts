@@ -37,7 +37,7 @@ const de = {
       manage_metadata: "Objekte, Ansichten, Flows und andere Metadaten erstellen und veröffentlichen. Wer sie besitzt, kann ändern, was jeder Berechtigungssatz und jede Position gewährt; vergeben Sie sie daher nur an Personen, die Sie zu Administratoren machen würden.",
       manage_platform_settings: "Globale Plattformeinstellungen (E-Mail, Speicher, KI, Lizenzierung, …) und nur der Plattform vorbehaltene Einrichtungsseiten konfigurieren.",
       setup_access: "Die Einrichtungs-App öffnen.",
-      setup_write: "Änderungen an Mandanten- und Einrichtungsseiten speichern und die von einer Datensynchronisierung geschriebenen Zeilen entfernen.",
+      setup_write: "Änderungen an Mandanten- und Einrichtungsseiten speichern, eine Datensynchronisierung sofort starten und die von einer Datensynchronisierung geschriebenen Zeilen entfernen.",
       studio_access: "Die Metadaten-Designflächen von App Studio öffnen.",
       manage_sharing: "Datensatzfreigaben verwalten: Freigaberegeln erstellen und auswerten sowie Freigaben einzelner Datensätze über die eigenen Datensätze hinaus verwalten.",
       view_all_audit_log: "Jede Zeile des Compliance-Protokolls (sys_audit_log) lesen, die die Protokollberechtigung und der Zeilenbereich des Inhabers erreichen, vorbei an der Lesesperre des übergeordneten Datensatzes: Zeilen zu gelöschten Datensätzen, beendeten Sitzungen und Datensätzen, die der Inhaber nicht öffnen kann. Hinter einer Organisationsgrenze umfasst der Zeilenbereich eines Organisationslesers die Zeilen zu seiner Organisation (tenant_id); ein Plattformadministrator liest jede Zeile, einschließlich der Zeilen auf Bereitstellungsebene. Auch im Einzelmandantenbetrieb, in dem keine Grenze durchgesetzt wird, werden Zeilen auf Bereitstellungsebene (ohne tenant_id) nur dem Plattformadministrator geliefert. Die Sicherheit auf Feldebene schränkt die Vorher-/Nachher-Momentaufnahmen jeder Zeile weiterhin ein.",
@@ -991,6 +991,9 @@ const de = {
     groupBy: "Gruppieren nach",
     export: "Exportieren",
     exportAs: "Exportieren als {{format}}",
+    // objectstack#44901 — the disabled Export entry: its reason, and the link that gives the right.
+    exportGrantNeeded: "Der Export braucht eine eigene Berechtigung. Sie können sie in einem Berechtigungssatz aktivieren.",
+    openPermissionSets: "Berechtigungssätze öffnen",
     color: "Farbe",
     rowColor: "Zeilenfarbe",
     colorByField: "Nach Feld einfärben",
@@ -4422,7 +4425,7 @@ const de = {
     description: "Bitte geben Sie die erforderlichen Informationen ein, um fortzufahren.",
     selectPlaceholder: "{{label}} auswählen",
     requiredError: "{{label}} ist erforderlich",
-    placementIncomplete: "Wählen Sie auch {{label}}: Eine Zuordnung braucht eine Geschäftseinheit und mindestens eine Position – oder keins von beiden.",
+    placementIncomplete: "Wählen Sie auch {{label}}: Positionen brauchen eine Geschäftseinheit. Für eine Einladung ohne Zuordnung lassen Sie die Positionen leer.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
     carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
     preflight: {

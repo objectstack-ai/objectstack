@@ -25,11 +25,11 @@
  * ⛔ Not a data-exposure boundary. The rows are already in the authored schema;
  * what is wrong is that the tree answers a question nobody asked.
  *
- * ## Two keys, not three
+ * ## Two keys here, the third elsewhere
  *
- * `ObjectTree` reads `schema.sort` on NO provider, so there is no `inlineSort`
- * row here, unlike the twins. Sort on the tree is a question about the OBJECT
- * path as well, and it is not this card's.
+ * There is no `inlineSort` row here, unlike the twins: `ObjectTree` read
+ * `schema.sort` on no provider when this was written. Both arms read it since
+ * objectstack#43597, pinned in `ObjectTree.sort-43597.test.tsx`.
  *
  * ## The two-sided reading is the finding
  *

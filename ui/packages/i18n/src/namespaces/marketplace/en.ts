@@ -70,6 +70,8 @@ const en = {
         upToDate: 'Up to date',
         about: 'About',
         noReadme: 'No readme provided.',
+        unlisted: 'The marketplace does not list this app, for example because it was installed from a file. This page shows what this system knows about it.',
+        disabledBadge: 'Disabled',
         versions: 'Versions',
         noApprovedVersions: 'No approved versions.',
         prerelease: 'pre',

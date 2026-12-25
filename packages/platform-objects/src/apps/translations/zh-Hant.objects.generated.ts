@@ -191,11 +191,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -830,11 +830,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -950,11 +950,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "業務單位",
-            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+            helpText: "選填。對方接受邀請後加入的業務單位。可以不選職位。只列出你可以安置人員的單位。"
           },
           positions: {
             label: "職位",
-            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
+            helpText: "選填。對方接受邀請後擔任的職位。選了職位也要選業務單位。只列出你可以分配的職位。"
           }
         }
       },
@@ -1422,7 +1422,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主任職",
-        help: "此人的主業務單位，每人在一個組織內最多一個。此人在該組織加入的第一個業務單位就是主業務單位。在這裡開啟後，此人在該組織其他業務單位的這一項會自動關閉。"
+        help: "此人的主業務單位，每人在一個組織內最多一個。此人在該組織加入的第一個業務單位就是主業務單位。主業務單位的任職結束後，下一個加入的業務單位成為主業務單位。在這裡開啟後，此人在該組織其他業務單位的這一項會自動關閉。"
       },
       effective_from: {
         label: "生效時間",

@@ -5017,16 +5017,15 @@ export class ObjectQL implements IObjectQLEngine {
    * what came back, or `null` when no entry with that id is visible to the
    * caller's organization, or the composition registers no bin.
    *
-   * The entry is the unit: a restore that would write what it should not is
-   * refused `409` with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` and writes
-   * nothing; each reason is named in `recycle-bin/restore.ts`.
+   * The entry is the unit: a restore that would write what it should not is refused
+   * before it writes, with one of `RECYCLE_BIN_RESTORE_REFUSAL_CODES` (409) or, for a
+   * parent loop, `400 VALIDATION_FAILED`; each reason is named in `recycle-bin/restore.ts`.
    *
    * Authorized as the `restore` operation on the object of the entry's master
    * row (`@objectstack/plugin-security` maps it to `allowRestoreOwnDeleted`);
    * a caller then restores only an entry it deleted unless it holds
    * `manageRecycleBin` on the object, asked of the registered
-   * effective-permission resolver and refused when none answers. The body
-   * lives in `recycle-bin/restore.ts`, its docblock with it.
+   * effective-permission resolver and refused when none answers. Body: `recycle-bin/restore.ts`.
    */
   restore(entryId: string | number, options?: RecycleBinRestoreOptions): Promise<RecycleBinRestoreResult | null> {
     const readRegistry = () => this._registry;
@@ -5043,6 +5042,7 @@ export class ObjectQL implements IObjectQLEngine {
       executeWithMiddleware: (...a) => this.executeWithMiddleware(...a),
       engineLayer0Verdict: (...a) => this.engineLayer0Verdict(...a),
       transaction: (...a) => this.transaction(...a),
+      find: (...a) => this.find(...a),
       update: (...a) => this.update(...a),
       recomputeSummaries: (...a) => this.recomputeSummaries(...a),
       publishDataEvent: (...a) => this.publishDataEvent(...a),

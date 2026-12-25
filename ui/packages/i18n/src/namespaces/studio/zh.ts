@@ -2054,7 +2054,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.remove': '移除依赖',
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
+  'engine.packages.dependencies.rangeRequired': '请输入版本范围。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
+  'engine.packages.dependencies.pick': '选择软件包…',
+  'engine.packages.dependencies.search': '搜索软件包或输入 ID…',
+  'engine.packages.dependencies.noMatch': '没有匹配的已安装软件包。',
+  'engine.packages.dependencies.installed': '已安装 {version}',
   // `add10d8f9` — help text for the package manifest form.
   //
   // The LABELS above have always been translated while the help line under
@@ -3908,6 +3913,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
   'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需运行，请在副本的「{place}」中打开该流程并启用。',
   'engine.studio.packageMenu.duplicateJobsOff': '以下后台任务会自动运行，因此在副本中保存为关闭状态：{jobs}。如需运行，请在副本的「{place}」中打开该任务并启用。',
+  'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的字段映射改为写入单独的对象。',
+  'engine.studio.packageMenu.duplicateJobInto': '{job}（写入{object}）',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',

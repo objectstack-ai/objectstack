@@ -419,7 +419,9 @@ const de = {
         title: "{{name}} aus „{{position}}“ entfernen?",
         titleDelegation: "Vertretung durch {{name}} vorzeitig beenden?",
         body: "{{name}} verliert sofort, was diese Position gewährt.",
+        bodyKeeps: "Nur diese Zuweisung endet. {{name}} behält die Position durch:",
         done: "{{name}} wurde entfernt",
+        doneKeeps: "Diese Zuweisung von {{name}} wurde entfernt; eine andere für diese Position bleibt bestehen",
         doneDelegation: "Die Vertretung durch {{name}} ist beendet",
       },
       edit: {
@@ -429,6 +431,7 @@ const de = {
         done: "Gespeichert",
         reAddDone: "{{name}} wurde erneut hinzugefügt, ab sofort wirksam",
         unchanged: "Es wurde nichts geändert.",
+        holdsThere: "{{name}} hat für die gewählte Abteilung bereits eine Zuweisung zu dieser Position.",
         reAddWhere: "Der beendete Eintrag wird in derselben Anfrage durch einen neuen ersetzt: Entweder geschieht beides, oder es ändert sich nichts.",
       },
       move: {
@@ -442,6 +445,7 @@ const de = {
         holds: "bereits inne",
         outsideScope: "außerhalb dessen, was Sie zuweisen dürfen",
         where: "Eine Anfrage: {{name}} verlässt „{{position}}“ und übernimmt die neue Position. Wird einer der Schritte abgelehnt, ändert sich nichts.",
+        whereKeeps: "Eine Anfrage: Nur diese Zuweisung wechselt in die neue Position. Wird einer der Schritte abgelehnt, ändert sich nichts. {{name}} behält „{{position}}“ durch:",
         confirm: "Verschieben",
         done: "{{name}} wurde nach „{{position}}“ verschoben",
       },
@@ -461,6 +465,7 @@ const de = {
         outsideAuthority: "Das liegt außerhalb dessen, was Sie verwalten dürfen; ein Administrator der gesamten Organisation kann es ändern.",
         outsideAuthorityDetail: "Das liegt außerhalb dessen, was Sie verwalten dürfen; ein Administrator der gesamten Organisation kann es ändern. (Server: {{detail}})",
         conflict: "Jemand anderes hat gerade die Mitglieder dieser Position geändert; sie wurden neu gelesen. Bitte versuchen Sie es noch einmal.",
+        oneRowPerPerson: "Diese Person hat bereits eine Zuweisung zu dieser Position, und derzeit ist nur eine pro Person möglich, unabhängig von der Abteilung. Sie können die Abteilung der bestehenden Zuweisung ändern; ist sie beendet, nutzen Sie dort „Erneut hinzufügen“. Damit eine Person die Position in mehreren Abteilungen innehaben kann, muss die für den Betrieb des Systems zuständige Person zuerst die Datenbank aktualisieren („os migrate apply“).",
         working: "Wird gespeichert…",
       },
     },

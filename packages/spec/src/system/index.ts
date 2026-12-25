@@ -75,7 +75,9 @@ export * from './fate-supplement.zod';
 // Security & Compliance
 export * from './auth-config.zod';
 export * from './doc.zod';
+export * from './doc.metadata-form';
 export * from './book.zod';
+export * from './book.metadata-form';
 export * from './email-config.zod';
 export * from './email-template.zod';
 export * from './email-template.metadata-form';

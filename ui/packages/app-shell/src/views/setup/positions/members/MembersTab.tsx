@@ -40,7 +40,12 @@
  * A move, and a re-add of a person whose row has ended — from the row or from
  * Add members — is ONE atomic batch (`planMove`, `planReAdd`): the old row is
  * removed and the new one written, or nothing changes, and a refusal names
- * the step the server refused. The server's delegated-administration gate
+ * the step the server refused. A person may hold the position in several
+ * departments, a row each (objectstack#44073): saving compares by the chosen
+ * department (`planSettings`), and Remove, End early and Move name the
+ * assignments that stay in force (`otherHoldings`), both by the person's rows
+ * read again at that moment (`readPersonAssignments`): the tab's list may be
+ * older, or stop short of them. The server's delegated-administration gate
  * judges every op on its own; Edit is offered only to a caller whose report
  * says the gate admits an update (`editsInPlace`: an organization
  * administrator creates and removes rows, never edits one). A delegation row
@@ -94,8 +99,8 @@ import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
 import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
-import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
-import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
+import { addMembers, heldToOneRow, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
+import { KeptAssignments, MemberSettingsDialog, MoveMemberDialog, type KeptAssignment } from './MemberSettingsDialogs.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
   MEMBER_FILTERS,
@@ -110,6 +115,7 @@ import {
   filterCounts,
   inFilter,
   delegatePlaceableUnits,
+  holdsInUnit,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
@@ -117,9 +123,9 @@ import {
   memberRowsOf,
   outsideDelegatedPositionScope,
   rowInDelegateScope,
-  planEdit,
+  otherHoldings,
   planMove,
-  planReAdd,
+  planSettings,
   statusOf,
   ENDING_SOON_DAYS,
   type MemberBatchPlan,
@@ -132,6 +138,8 @@ import {
   readAnchorUnits,
   readCandidates,
   readMembersData,
+  readPersonAssignments,
+  readUnitNames,
   type MemberPerson,
   type MembersData,
 } from './membersReads.js';
@@ -336,9 +344,27 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
   );
 
+  /** What the person keeps of this position when `view`'s row goes, by `own`, the person's rows of it. */
+  const keepsOf = async (view: RowView, own: readonly MemberRow[]): Promise<KeptAssignment[]> => {
+    if (!adapter || !members) return [];
+    const now = Date.now();
+    const kept = otherHoldings(view.row, own, now);
+    // A row past the tab's list may name a department whose name was not read with it.
+    const unnamed = kept.flatMap((r) => (r.businessUnitId && !members.units.has(r.businessUnitId) ? [r.businessUnitId] : []));
+    const more = unitsRegistered ? await readUnitNames(adapter, unnamed) : new Map<string, string>();
+    const named = { ...members, units: new Map([...members.units, ...more]) };
+    return kept.map((r) => {
+      const { department, validity } = viewOf(r, named, now, zone, c);
+      return { id: r.id, department, validity };
+    });
+  };
+  /** The same for Remove and End early, which only say it: when the read is refused they go by the tab's list. */
+  const loadKeeps = async (view: RowView): Promise<KeptAssignment[]> =>
+    keepsOf(view, adapter ? await readPersonAssignments(adapter, name, view.row.userId).catch(() => rows) : rows);
+
   /** Remove a row (or end a delegation early): the row is deleted, as Setup did before. */
   const remove = React.useCallback(
-    async (view: RowView): Promise<string | null> => {
+    async (view: RowView, keepsAnother: boolean): Promise<string | null> => {
       if (!adapter) return c('write.refused');
       setNotice(null);
       try {
@@ -355,7 +381,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       toast.success(
         view.row.delegatedFrom
           ? c('remove.doneDelegation', { name: view.personLabel })
-          : c('remove.done', { name: view.personLabel }),
+          : c(keepsAnother ? 'remove.doneKeeps' : 'remove.done', { name: view.personLabel }),
       );
       return null;
     },
@@ -388,14 +414,19 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       if (!adapter) return c('write.refused');
       setNotice(null);
       const reAdd = statusOf(view.row, Date.now()) === 'ended';
-      const plan = reAdd ? planReAdd(name, view.row.userId, view.row.id, choice, zone) : null;
-      const patch = reAdd ? null : planEdit(view.row, choice, zone);
-      if (!reAdd && patch === null) return c('edit.unchanged');
+      // When this read is refused nothing is known to stand in the way, and the server judges the write.
+      const own = await readPersonAssignments(adapter, name, view.row.userId).catch((): MemberRow[] => []);
+      const plan = planSettings(view.row, name, own, choice, Date.now(), zone);
+      if (plan === 'unchanged') return c('edit.unchanged');
+      if (plan === 'alreadyHolds') {
+        await reloadAfterWrite();
+        return c('edit.holdsThere', { name: view.personLabel });
+      }
       try {
-        if (plan) await adapter.batchTransaction(plan.operations);
-        else await adapter.update(MEMBER_OBJECT, view.row.id, patch!);
+        if ('batch' in plan) await adapter.batchTransaction(plan.batch.operations);
+        else await adapter.update(MEMBER_OBJECT, view.row.id, plan.patch);
       } catch (err) {
-        return refusalOf(err, plan, { from: label, to: label });
+        return refusalOf(err, 'batch' in plan ? plan.batch : null, { from: label, to: label });
       }
       await reloadAfterWrite();
       toast.success(reAdd ? c('edit.reAddDone', { name: view.personLabel }) : c('edit.done'));
@@ -415,6 +446,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       try {
         await adapter.batchTransaction(plan.operations);
       } catch (err) {
+        if (isRowAlreadyThere(err)) {
+          const held = await heldToOneRow(adapter, target.name, [view.row.userId], choice.businessUnitId, view.row.organizationId);
+          if (held.size > 0) return c('write.failed', { reason: c('write.oneRowPerPerson') });
+        }
         return refusalOf(err, plan, { from: label, to: target.label });
       }
       await reloadAfterWrite();
@@ -452,9 +487,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [positions.positions, name, delegable, givesAdministrator],
   );
 
-  const holding = React.useMemo(
-    () => new Set(rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
-    [rows, nowMs],
+  // Where departments exist a holder may be added in another one, so the dialog lists them too (objectstack#44073).
+  const leftOut = React.useMemo(
+    () => new Set(unitsRegistered ? [] : rows.filter((r) => isHolding(r, nowMs)).map((r) => r.userId)),
+    [rows, nowMs, unitsRegistered],
   );
   const readOnly = !canAdd && !canRemove;
 
@@ -475,7 +511,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       onEdit: mine && !delegation && !ended && canEdit ? open(setEditing) : null,
       onReAdd: mine && !delegation && ended && canReplace ? open(setEditing) : null,
       onMove: mine && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
-      onRemove: mine && !ended && canRemove ? () => setPendingRemove(v) : null,
+      onRemove: mine && !ended && canRemove ? open(setPendingRemove) : null,
     };
   };
   /** The departments an edit or a move may anchor at, or `undefined` where the composition has none. */
@@ -666,7 +702,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           nowMs={nowMs}
           organizationMembersOnly={memberOrganization !== null}
           administrator={givesAdministrator(name)}
-          loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
+          loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding: leftOut, unitsRegistered })}
+          holdsIn={(userId, unitId) => holdsInUnit(rows, userId, unitId, activeOrganizationId, nowMs)}
           loadUnits={unitsRegistered ? () => readAnchorUnits(adapter, placeable) : undefined}
           unitRequired={placeable !== null}
           said={said}
@@ -698,11 +735,12 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           units={members?.units ?? new Map()}
           loadUnits={loadUnits}
           unitRequired={placeable !== null}
-          loadPersonRows={async () =>
-            memberRowsOf(
+          loadPersonRows={async () => {
+            const held = memberRowsOf(
               await adapter.find(MEMBER_OBJECT, { $filter: { user_id: moving.row.userId }, $top: MEMBER_PAGE_SIZE }),
-            )
-          }
+            );
+            return { rows: held, keeps: await keepsOf(moving, held.filter((r) => r.position === name)) };
+          }}
           said={said}
           onMove={(target, rowsOfPerson, choice) => move(moving, target, rowsOfPerson, choice)}
           onClose={() => setMoving(null)}
@@ -711,8 +749,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       {pendingRemove && (
         <RemoveMemberDialog
           view={pendingRemove}
+          loadKeeps={() => loadKeeps(pendingRemove)}
           positionLabel={label}
-          onConfirm={() => remove(pendingRemove)}
+          onConfirm={(keepsAnother) => remove(pendingRemove, keepsAnother)}
           onClose={() => setPendingRemove(null)}
         />
       )}
@@ -849,18 +888,30 @@ function TableRowActions({ more, ...props }: RowActionsProps & { more: string })
 /** The confirm Remove (or End early) asks; the write runs while it stays open, and a refusal is shown in it. */
 function RemoveMemberDialog({
   view,
+  loadKeeps,
   positionLabel,
   onConfirm,
   onClose,
 }: {
   view: RowView;
+  /** Reads the person's other assignments of the position, which stay in force. Never rejects. */
+  loadKeeps: () => Promise<KeptAssignment[]>;
   positionLabel: string;
-  onConfirm: () => Promise<string | null>;
+  onConfirm: (keepsAnother: boolean) => Promise<string | null>;
   onClose: () => void;
 }): React.ReactElement {
   const { c } = useMembersCopy();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [keeps, setKeeps] = React.useState<KeptAssignment[] | null>(null);
+  const loadRef = React.useRef(loadKeeps);
+  React.useEffect(() => {
+    let cancelled = false;
+    void loadRef.current().then((answer) => !cancelled && setKeeps(answer));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const delegation = view.row.delegatedFrom !== null;
   return (
     <AlertDialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -871,8 +922,13 @@ function RemoveMemberDialog({
               ? c('remove.titleDelegation', { name: view.personLabel })
               : c('remove.title', { name: view.personLabel, position: positionLabel })}
           </AlertDialogTitle>
-          <AlertDialogDescription>{c('remove.body', { name: view.personLabel })}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {keeps === null ? c('loading') : c(keeps.length > 0 ? 'remove.bodyKeeps' : 'remove.body', { name: view.personLabel })}
+          </AlertDialogDescription>
         </AlertDialogHeader>
+        <div className="text-sm">
+          <KeptAssignments keeps={keeps ?? []} />
+        </div>
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="position-members-remove-error">
             {error}
@@ -884,13 +940,14 @@ function RemoveMemberDialog({
           </AlertDialogCancel>
           <Button
             variant="destructive"
-            disabled={busy}
+            disabled={busy || keeps === null}
             data-testid="position-members-remove-confirm"
             onClick={async () => {
+              if (keeps === null) return;
               setBusy(true);
               setError(null);
               try {
-                const refusal = await onConfirm();
+                const refusal = await onConfirm(keeps.length > 0);
                 if (refusal === null) onClose();
                 else setError(refusal);
               } finally {
