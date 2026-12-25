@@ -615,7 +615,34 @@ export class ProtocolPackageCommitsFacet {
         // row waits on a page. A page whose object the copy could not write is
         // then judged without it, and is in `failed[]` with the save's reason.
         const isPageRow = (row: any): boolean => (PLURAL_TO_SINGULAR[String(row?.type)] ?? String(row?.type)) === 'page';
-        for (const row of [...rows.filter((r) => !isPageRow(r)), ...rows.filter(isPageRow)]) {
+        // [#44817] The save refuses a row naming an item the target does not hold
+        // yet: a list view, dataset, action, flow or permission set on an object,
+        // a report or dashboard on a dataset. The stored order need not hold the
+        // named item first, and no order by type does it either (an object's own
+        // list view may chart a dataset, which is over an object). So a row
+        // refused as INVALID_METADATA is in `failed[]` and also goes back to the
+        // end of its queue: it is tried again if anything was copied since, and
+        // otherwise stays in `failed[]` with its last refusal. A growing array's
+        // iterator reaches what is pushed onto it.
+        const otherRows = rows.filter((r) => !isPageRow(r));
+        const pageRows = rows.filter(isPageRow);
+        const writeOrder = function* (): Generator<any> {
+            yield* otherRows;
+            yield* pageRows;
+        };
+        // The first try's order, which `failed[]` is answered in whenever a row is given up.
+        const firstTry = new Map([...writeOrder()].map((r, i) => [`${r?.type}/${r?.name}`, i]));
+        const firstTryOf = (f: { type: string; name: string }): number => firstTry.get(`${f.type}/${f.name}`) ?? 0;
+        /** Each refused row's `failed[]` entry, and how many items were copied by then. */
+        const lastRefusal = new Map<unknown, { entry: (typeof failed)[number]; copiedByThen: number }>();
+        /** The save's own message behind a `failed[]` entry, logged once the row is given up. */
+        const saveFailures = new Map<(typeof failed)[number], unknown>();
+        for (const row of writeOrder()) {
+            const refused = lastRefusal.get(row);
+            if (refused) {
+                if (refused.copiedByThen === copied.length) continue;
+                failed.splice(failed.indexOf(refused.entry), 1);
+            }
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
             if (refusal !== undefined) {
                 failed.push({ type: row.type, name: row.name, error: refusal });
@@ -859,15 +886,26 @@ export class ProtocolPackageCommitsFacet {
                 // are deliberately untouched: they interpolate authored
                 // schema-validation text, not driver text, and #8333 records
                 // them as examined-and-left.
-                failed.push({
+                const entry = {
                     type: row.type, name: row.name,
                     error: clientFacingFailureText(e, 'copy failed'),
-                });
-                console.warn(
-                    `[protocol.duplicatePackage] copy failed for ${row.type}/${row.name} → `
-                    + `'${request.targetPackageId}': ${e?.message ?? e}`,
-                );
+                };
+                failed.push(entry);
+                saveFailures.set(entry, e?.message ?? e);
+                // [#44817] What it names may still be on its way in.
+                if (e?.code === 'INVALID_METADATA') {
+                    lastRefusal.set(row, { entry, copiedByThen: copied.length });
+                    (isPageRow(row) ? pageRows : otherRows).push(row);
+                }
             }
+        }
+        failed.sort((a, b) => firstTryOf(a) - firstTryOf(b));
+        for (const entry of failed) {
+            if (!saveFailures.has(entry)) continue;
+            console.warn(
+                `[protocol.duplicatePackage] copy failed for ${entry.type}/${entry.name} → `
+                + `'${request.targetPackageId}': ${saveFailures.get(entry)}`,
+            );
         }
         // [#38595] The flow plan, settled. The publish gate passed every
         // copied caller on the plan's word, but this copy is best-effort: a
