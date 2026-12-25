@@ -1537,6 +1537,7 @@ const en = {
     itemTitle: 'Timeline Item',
   },
   gantt: {
+    loading: 'Loading Gantt chart…',
     column: {
       taskName: 'Task Name',
       start: 'Start',

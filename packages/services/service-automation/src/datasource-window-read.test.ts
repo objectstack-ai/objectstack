@@ -24,6 +24,7 @@ import {
     readSourceInWindows,
     canonOf,
     canonOfStart,
+    rereadFrom,
     spellCanon,
     type SyncWindow,
     type SyncWindowQuery,
@@ -607,6 +608,50 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         expect(report.highWater).toBeUndefined();
         expect(report.windows).toBe(1);
         expect(rec.commits).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D2] a read that starts a stretch below the position it resumed from', () => {
+    const T = Date.UTC(2026, 0, 1);
+
+    it('builtin: windows inside the stretch store nothing, so a run stopped there keeps the earlier position', async () => {
+        // Resumed from 5000, read from 1000: the bounded windows below 5000 land rows and commit none of them.
+        const { find } = await builtinEngine([1000, 2000, 3000, 6000, 9000].map((ms) => ({ no: `k${ms}`, at: at(ms) })));
+        const rec = recorder();
+        const report = await readSourceInWindows(BUILTIN_SOURCE, { find, ...rec }, { path: 'builtin', from: T + 1000, resumed: T + 5000, pageSize: 2 });
+        expect(rec.written).toHaveLength(5);
+        expect(rec.commits.length).toBeGreaterThan(0);
+        expect(rec.commits.every((c) => c.position >= T + 5000)).toBe(true);
+        expect(report).toMatchObject({ from: T + 1000, committed: T + 9000 });
+
+        const stopped = recorder();
+        const failing = { ...stopped, write: async (rows: Row[]) => {
+            if (rows.some((r) => String(r.id) === 'k6000')) throw new Error('store down');
+            return stopped.write(rows);
+        } };
+        await expect(readSourceInWindows(BUILTIN_SOURCE, { find, ...failing }, { path: 'builtin', from: T + 1000, resumed: T + 5000, pageSize: 2 }))
+            .rejects.toThrow('store down');
+        expect(stopped.written.length).toBeGreaterThan(0);
+        expect(stopped.commits).toEqual([]);
+    });
+
+    it('floored: rows of the stretch alone store nothing, a row at the resumed position stores it again', async () => {
+        const run = async (values: number[]) => {
+            const { engine } = flooredEngine({ rows: seqRows(values) });
+            const rec = recorder();
+            const report = await readSourceInWindows(FLOORED_SOURCE, { find: (q) => engine.find('wh_order', q), ...rec }, { path: 'floored', from: 90, resumed: 100 });
+            return [rec.written.length, rec.commits.map((c) => c.position), report.committed];
+        };
+        expect(await run([91, 99])).toEqual([2, [], undefined]);
+        expect(await run([91, 100])).toEqual([2, [100], 100]);
+    });
+
+    it('the stretch is taken off in canon steps: milliseconds, whole days rounded up, the field\'s own units', () => {
+        expect(rereadFrom('datetime', T, { seconds: 600 })).toBe(T - 600_000);
+        const day = T / 86_400_000;
+        expect([1, 86_400, 86_401].map((seconds) => day - rereadFrom('date', day, { seconds }))).toEqual([1, 1, 2]);
+        expect(rereadFrom('integer', 100, { amount: 500 })).toBe(-400);
+        expect((['datetime', 'date', 'integer'] as const).map((kind) => rereadFrom(kind, 12, {}))).toEqual([12, 12, 12]);
     });
 });
 

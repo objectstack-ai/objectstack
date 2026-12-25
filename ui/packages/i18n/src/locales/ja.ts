@@ -1198,6 +1198,7 @@ const ja = {
     itemTitle: "タイムラインの項目",
   },
   gantt: {
+    loading: "ガントチャートを読み込み中…",
     viewMode: {
       day: "日",
       week: "週",

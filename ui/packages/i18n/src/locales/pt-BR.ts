@@ -1217,6 +1217,7 @@ const pt = {
     itemTitle: "Item da linha do tempo",
   },
   gantt: {
+    loading: "Carregando gráfico de Gantt…",
     viewMode: {
       day: "Dia",
       week: "Semana",

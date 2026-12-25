@@ -1222,6 +1222,7 @@ const es = {
     itemTitle: "Elemento de la línea de tiempo",
   },
   gantt: {
+    loading: "Cargando diagrama de Gantt…",
     viewMode: {
       day: "Día",
       week: "Semana",

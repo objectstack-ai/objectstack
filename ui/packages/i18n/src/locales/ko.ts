@@ -1198,6 +1198,7 @@ const ko = {
     itemTitle: "타임라인 항목",
   },
   gantt: {
+    loading: "간트 차트 로딩 중…",
     viewMode: {
       day: "일",
       week: "주",

@@ -53,7 +53,9 @@
  * watermark value written in the run and (b), on a `builtin` window read in
  * more than one page, the high-water value read before that window's first
  * page. A run that writes no row commits nothing, so the position stays where
- * it was. The next run reads `field >= committed`, so rows sharing the
+ * it was. Nor does a window that would commit below the position the run
+ * resumed from (`resumed`): a read may start a re-read stretch below it
+ * ({@link rereadFrom}), and the position itself never moves back. The next run reads `field >= committed`, so rows sharing the
  * committed step are read again, which the keyed upsert makes harmless.
  *
  * ## Exact values (invariant 7)
@@ -135,8 +137,13 @@ export interface SyncWindowReadDeps {
 
 export interface SyncWindowReadOptions {
     path: SyncReadPath;
-    /** The canon position the read starts at: the committed position, else `watermark.start` ({@link canonOfStart}). */
+    /** The canon position the read starts at: the committed position less the re-read stretch, else `watermark.start` ({@link canonOfStart}). */
     from: number;
+    /**
+     * The canon position the run resumed from, when `from` lies a re-read
+     * stretch below it: nothing below it is committed. Absent: `from`.
+     */
+    resumed?: number;
     /** `builtin` only: rows per page. */
     pageSize?: number;
 }
@@ -218,6 +225,35 @@ export function spellCanon(kind: SyncWatermarkKind, canon: number): string | num
     return new Date(canon * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** The re-read stretch a `watermark` states (`rereadSeconds` / `rereadAmount`), once it is judged. */
+export interface RereadStretch {
+    seconds?: number;
+    amount?: number;
+}
+
+/** The stretch of a watermark block {@link rereadStretchRefusal} has passed. */
+export function stretchOf(watermark: Row | undefined): RereadStretch {
+    return {
+        ...(typeof watermark?.rereadSeconds === 'number' ? { seconds: watermark.rereadSeconds } : {}),
+        ...(typeof watermark?.rereadAmount === 'number' ? { amount: watermark.rereadAmount } : {}),
+    };
+}
+
+/** The first moment and the first day a four-digit year spells, as canon: no stretch reaches below them. */
+const EARLIEST = { datetime: Date.parse('0001-01-01T00:00:00.000Z'), date: Date.parse('0001-01-01T00:00:00.000Z') / DAY_MS };
+
+/**
+ * [ADR-0153 D2, amendment 2026-12-24] Where an incremental read starts: the
+ * committed position `canon` less the stretch, floored to the canon step. So on
+ * a `date` any seconds at all start at least one whole day lower.
+ */
+export function rereadFrom(kind: SyncWatermarkKind, canon: number, stretch: RereadStretch): number {
+    if (kind === 'integer') return canon - (stretch.amount ?? 0);
+    const seconds = stretch.seconds ?? 0;
+    const below = kind === 'datetime' ? canon - seconds * 1000 : canon - Math.ceil(seconds * 1000 / DAY_MS);
+    return Math.min(canon, Math.max(EARLIEST[kind], below));
+}
+
 /** How one canon step is named in a sentence. */
 function stepName(kind: SyncWatermarkKind): string {
     return kind === 'datetime' ? 'millisecond' : kind === 'date' ? 'day' : 'integer value';
@@ -279,6 +315,8 @@ class WindowRun {
     /** The largest canon watermark value written in this run — (a) of invariant 9. */
     private maxWritten: number | undefined;
     private readonly pageSize: number;
+    /** The position nothing below is committed: the one the run resumed from. */
+    private readonly floor: number;
 
     constructor(
         private readonly source: SyncWindowSource,
@@ -286,6 +324,7 @@ class WindowRun {
         options: SyncWindowReadOptions,
     ) {
         this.report = { path: options.path, from: options.from, read: 0, written: 0, windows: 0, reads: 0, halvings: 0 };
+        this.floor = Math.max(options.resumed ?? options.from, options.from);
         const size = options.pageSize ?? BUILTIN_PAGE_SIZE;
         this.pageSize = Number.isInteger(size) && size > 0 ? size : BUILTIN_PAGE_SIZE;
     }
@@ -490,13 +529,17 @@ class WindowRun {
      * run has written no row. [S1] Never below `from`: every row the run read
      * held a value at or above it, and under invariant 2 its update does too, so
      * a high-water value read below `from` (the source's maximum sat under the
-     * starting position) caps nothing the next run would miss.
+     * starting position) caps nothing the next run would miss. Nor below the
+     * position the run resumed from, when `from` lies a re-read stretch under
+     * it: such a window stores nothing, so the run that holds that position
+     * keeps it, and the next run reads the stretch again.
      */
     private async commitWindow(window: SyncWindow, highWater: number | undefined): Promise<void> {
         this.report.windows++;
         if (this.maxWritten === undefined) return;
         const capped = highWater === undefined ? this.maxWritten : Math.min(this.maxWritten, highWater);
         const position = Math.max(capped, this.report.from);
+        if (position < this.floor) return;
         await this.deps.commit(position, window);
         this.report.committed = position;
     }

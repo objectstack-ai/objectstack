@@ -73,6 +73,11 @@
       "import": "./dist/namespaces/settings-pages/index.js",
       "default": "./dist/namespaces/settings-pages/index.js"
     },
+    "./namespaces/chart-notes": {
+      "types": "./dist/namespaces/chart-notes/index.d.ts",
+      "import": "./dist/namespaces/chart-notes/index.js",
+      "default": "./dist/namespaces/chart-notes/index.js"
+    },
     "./namespaces/setup-access": {
       "types": "./dist/namespaces/setup-access/index.d.ts",
       "import": "./dist/namespaces/setup-access/index.js",
