@@ -313,8 +313,8 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
   });
 
   // [#44696] A container that names its object only in its `listViews` binds to it, so its lists are
-  // names to resolve against wherever it sits. In each pair the right stack was refused, and the
-  // misspelt one passed, while the rules were handed that container as written.
+  // names to resolve against wherever it sits. Handed to the rules as written, it made a right entry
+  // refused where the object has another list, and let a misspelt one pass where it has none.
   const boundByLists = (...keys: string[]) => ({ listViews: lists('pp_order', ...keys).listViews });
   const ordersAndDesk = (orders: Rec, desk: Rec, top: Rec = {}): Rec => ({
     manifest: manifest('app'),
