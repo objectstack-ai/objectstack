@@ -73,12 +73,12 @@ export async function bootUnitShares(options: UnitShareOptions = {}) {
     ql,
     service,
     /** Units under one organization, each `[id, the unit above it]`. */
-    async units(organization: string | null, tree: ReadonlyArray<readonly [string, (string | null)?]>) {
+    async units(organization: string, tree: ReadonlyArray<readonly [string, (string | null)?]>) {
       for (const [id, parent] of tree) {
         await create('sys_business_unit', { id, name: id, kind: 'department', active: true, parent_business_unit_id: parent ?? null, organization_id: organization });
       }
     },
-    member: (user: string, unit: string, organization: string | null) =>
+    member: (user: string, unit: string, organization: string) =>
       create('sys_business_unit_member', { id: `${user}-${unit}`, user_id: user, business_unit_id: unit, organization_id: organization }),
     leave: (user: string, unit: string) => driver.delete('sys_business_unit_member', `${user}-${unit}`),
     /** Records owned by `owner`, one for each id. */

@@ -75,7 +75,7 @@ describe('[ADR-0170 D3] the arms of the scopes', () => {
     const BEN = { userId: 'ben' };
     const before = [
       { owner_id: 'ben' },
-      { owner_id: null, queue: { $in: [QUEUE] } },
+      { owner_id: null, queue: QUEUE },
     ];
     expect(await t.service.buildReadFilter(DEAL, BEN as never)).toEqual({ $or: [...before, { id: { $in: SharedRecordIds.read(DEAL, 'ben') } }] });
     expect(await t.service.buildWriteFilter(DEAL, BEN as never, 'update'))
@@ -101,14 +101,14 @@ describe('[ADR-0170 D3] the arms of the scopes', () => {
     expect(await t.service.buildWriteFilter(DEAL, ANN as never, 'delete')).toEqual({ owner_id: 'ann' });
   });
 
-  it('a composition with no organizations matches a row without one', async () => {
+  it('a composition with no organizations matches by the unit alone', async () => {
     t = await bootUnitShares({ organizations: false });
-    await t.units(null, [['top'], ['low', 'top']]);
-    await t.member('ann', 'low', null);
-    await t.records(DEAL, ['r_low', 'r_top', 'r_none'], { organization_id: null });
-    await t.share('r_low', 'low', { organization_id: null, access_level: 'edit' });
-    await t.share('r_top', 'top', { organization_id: null, recipient_type: 'unit_and_subordinates' });
-    await t.share('r_none', 'top', { organization_id: null });
+    await t.units(A, [['top'], ['low', 'top']]);
+    await t.member('ann', 'low', B); // no organization object, so no organization is compared
+    await t.records(DEAL, ['r_low', 'r_top', 'r_none']);
+    await t.share('r_low', 'low', { access_level: 'edit' });
+    await t.share('r_top', 'top', { organization_id: B, recipient_type: 'unit_and_subordinates' });
+    await t.share('r_none', 'top');
     expect(await t.list(ANN)).toEqual(['r_low', 'r_top']);
     expect(await t.service.checkEditMany(DEAL, ['r_low', 'r_top', 'r_none'], ANN as never)).toEqual(['allow', 'deny', 'deny']);
   });
@@ -287,7 +287,7 @@ describe('[ADR-0170 D4] a record\'s share list', () => {
     await boot();
     for (const user of ['p1', 'p2', 'p3']) await t.member(user, 'a_mid', A);
     await t.driver.create('sys_sharing_rule', {
-      id: 'srule_1', name: 'east_deals', label: 'East', object_name: DEAL, recipient_type: 'business_unit', recipient_id: 'a_mid', access_level: 'read', active: true,
+      id: 'srule_1', name: 'east_deals', label: 'East', object_name: DEAL, recipient_type: 'business_unit', recipient_id: 'a_mid', access_level: 'read', active: true, organization_id: A,
     } as never);
     await t.records(DEAL, ['r1', 'r2']);
     await t.share('r1', 'a_mid', { source_id: 'srule_1' });
