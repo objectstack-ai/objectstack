@@ -475,7 +475,8 @@ describe('avatar-stack', () => {
 
   it('draws the binding\'s error face when items resolves to something other than a list', async () => {
     renderBlock({ type: 'avatar-stack', dataSource: BINDING, properties: { items: '${data.team.count}' } });
-    expect((await screen.findByTestId('avatar-stack-datasource-error')).getAttribute('role')).toBe('alert');
+    await screen.findByTestId('avatar-stack-datasource-error');
+    expect(screen.queryByTestId('avatar-stack-block')).toBeNull();
   });
 
   it('computes the drawn avatars and the count', () => {
