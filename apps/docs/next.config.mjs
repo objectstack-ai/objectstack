@@ -1,4 +1,5 @@
 import { createMDX } from 'fumadocs-mdx/next';
+import { docsVersionInputs } from './docs-version-inputs.mjs';
 import { referenceRedirects } from './reference-redirects.mjs';
 import { toNextRedirects } from './redirects.mjs';
 
@@ -29,6 +30,9 @@ const config = {
   // keeps its copies until they are removed once by hand
   // (`rm -f apps/docs/AGENTS.md apps/docs/CLAUDE.md`).
   agentRules: false,
+  // The channel and the latest release, written into the bundle at build time.
+  // `lib/version.ts` owns what they mean and refuses a build without them.
+  env: docsVersionInputs(),
   // No `output: 'standalone'` here on purpose. The standalone packer
   // (`writeStandaloneDirectory` -> `copyTracedFiles`) opens
   // `.next/next-server.js.nft.json`, and that open is the ONLY thing in a

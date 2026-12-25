@@ -16,7 +16,8 @@ import { standardUnitMessages } from './standard-unit-names.js';
  *   - `apps.setup.label` / `description`
  *   - `apps.setup.navigation.<id>.label` for every group AND leaf
  *   - `dashboards.system_overview.*`
- *   - `datasets.<name>.{measures,dimensions}.<member>.{label,description}` for
+ *   - `datasets.<name>.label` and
+ *     `datasets.<name>.{measures,dimensions}.<member>.{label,description}` for
  *     the System Overview's datasets
  *
  * Object-level labels (Users, Roles, Audit Logs, …) are owned by the
@@ -323,10 +324,13 @@ export const en: TranslationData = {
   // dataset AI tools list beside it. Mirrors `dashboards/system.datasets.ts`
   // verbatim; keyed `datasets.<name>.{measures,dimensions}.<member>.{label,description}`,
   // and served wherever the saved definition is localized before it is read.
+  // Each dataset's own `label` is its name in a data source list (a report's, a
+  // dashboard widget's), keyed `datasets.<name>.label`.
   // The members' `synonyms` have no key here: they are match input in every
   // language at once, never translated (ADR-0149 D1).
   datasets: {
     sys_user_metrics: {
+      label: 'User Metrics',
       measures: {
         user_count: {
           label: 'Users',
@@ -335,6 +339,7 @@ export const en: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Organization Metrics',
       measures: {
         org_count: {
           label: 'Organizations',
@@ -343,6 +348,7 @@ export const en: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Session Metrics',
       measures: {
         session_count: {
           label: 'Sessions',
@@ -351,6 +357,7 @@ export const en: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Package Installation Metrics',
       measures: {
         package_count: {
           label: 'Installations',
@@ -359,6 +366,7 @@ export const en: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Audit Log Metrics',
       dimensions: {
         action: {
           label: 'Action',

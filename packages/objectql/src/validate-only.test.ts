@@ -251,4 +251,60 @@ describe('engine.validate() — validate-only (#6037)', () => {
     expect(out.valid).toBe(false);
     expect(out.results![0].errors.some((e) => e.message.includes('must carry an email'))).toBe(true);
   });
+
+  // The preview judges the same image of the row as the write: each row reduced
+  // to its own columns. A value a row carries only through its prototype is not
+  // the row's own, so neither the preview nor the write reads it — a dry run and
+  // the write reach one verdict.
+  describe('the preview judges a row by its own columns, as the write does', () => {
+    class ShadowBad {
+      company = 'Acme';
+      // Not an own column: a value the row presents through its prototype.
+      get email() { return 'not-an-email'; }
+    }
+
+    it('a value supplied only through the prototype raises no finding — it is not the row’s column', async () => {
+      const { engine } = makeEngine();
+      const out = await engine.validate('lead', new ShadowBad() as any);
+      expect(out.results![0].errors.some((e) => e.field === 'email')).toBe(false);
+      expect(out.valid).toBe(true);
+    });
+
+    it('agrees with the write on that row — preview and insert, one engine', async () => {
+      const { engine, writes } = makeEngine();
+      const previewValid = (await engine.validate('lead', new ShadowBad() as any)).valid;
+      let writeSucceeded = true;
+      try { await engine.insert('lead', new ShadowBad() as any); } catch { writeSucceeded = false; }
+      expect(previewValid).toBe(writeSucceeded);
+      expect(writeSucceeded).toBe(true);
+      // The stored row carries no `email`: the column was never the row's own.
+      expect(writes).toContain('create:lead');
+    });
+
+    // An update-mode preview judges the supplied keys, so a value the row
+    // carries only through its prototype is not one of them, exactly as the
+    // write reads only the row's own columns.
+    it('in update mode too — a value only on the prototype raises no finding', async () => {
+      const { engine } = makeEngine();
+      const out = await engine.validate('lead', new ShadowBad() as any, { mode: 'update' });
+      expect(out.results![0].errors.some((e) => e.field === 'email')).toBe(false);
+      expect(out.valid).toBe(true);
+    });
+
+    // The preview hands the write-gate probe the same rows the write's gate
+    // judges — the row reduced to its own columns. A value the row carries only
+    // through its prototype is not among them, so the probe never reads it.
+    it('the write-gate probe sees the row’s own columns only', async () => {
+      const { engine } = makeEngine();
+      let seenEmail: unknown = 'unset';
+      (engine as any).registerWriteGateProbe(
+        async (_o: string, _op: string, _ctx: unknown, data: unknown) => {
+          seenEmail = (data as Array<Record<string, unknown>>)[0]?.email;
+          return true;
+        },
+      );
+      await engine.validate('lead', new ShadowBad() as any, { mode: 'insert' });
+      expect(seenEmail).toBeUndefined();
+    });
+  });
 });

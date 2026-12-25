@@ -507,8 +507,9 @@ report again and skips an orphan whose master now exists, and it skips one whose
 now reaches a record the export does not hold. Each delete is the engine's own
 system-context delete, so a `restrict` dependent refuses it (reported as failed, with
 nothing of that orphan removed) and a `set_null` reference to a deleted row is cleared.
-A roll-up on the missing master cannot be recomputed, and the run says so. Keep the
-export until you are certain the sweep was right: it is the only copy.
+When a roll-up on a record that does exist could not be recomputed, the run names it as
+possibly stale. Keep the export until you are certain the sweep was right: it is the only
+copy.
 
 #### Console UI
 
@@ -967,7 +968,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (104)...
+  → Running author-time rules (105)...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -2837,7 +2838,7 @@ either way takes it off the list.
 Modify All stopped reading fields at protocol 19.** Before protocol 19,
 `viewAllRecords` and `modifyAllRecords` also opened every field of the object;
 from 19 they widen records only. A stored permission set takes that new meaning
-as it stands, by ruling, and no pass rewrites it. So the report lists each
+as it stands, and no pass rewrites it. So the report lists each
 `objects` entry (the `'*'` entry included) that carries View All or Modify All
 and no `viewAllFields` under `viewAllFieldsReview`: the set's name, its scope
 (organization or env-wide, package, draft), the object entry and which of the
@@ -3226,7 +3227,7 @@ the platform's. To extend chat, author a skill as
 <Callout type="warn" title="`os generate schema` is retired">
 There is no `schema` type. Running `os generate schema` (or `os g schema`) fails
 and writes nothing, not even `objectstack.schema.json`. The message says it was
-retired by maintainer ruling and points at [`os validate`](#os-validate) and the
+retired and points at [`os validate`](#os-validate) and the
 per-type schemas `@objectstack/spec` publishes, rather than the generic "unknown
 type" listing. No replacement file is generated.
 
@@ -4827,8 +4828,8 @@ checked.
 of `com.objectstack.organization-customization`, the deployment's one package for the
 positions, permission sets and shared views its administrators create (`GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
 into the target's package of that id, which the install creates when absent, and saves
-each item through the save door. It takes positions, permission sets and views only: a body
-carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
+each item through the save door, object extensions first. It takes positions, permission sets,
+views and object extensions only: a body carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
 manifest other than the one its ensure door writes is refused
 `400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
 never inside a multi-package artifact (`422`), and never as an unmanaged copy or a dry

@@ -113,7 +113,6 @@
  * reported at `error`, unlike the session half: no later check makes up for it.
  */
 
-import type { IDataEngine } from '@objectstack/spec/contracts';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { storedHookRow } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
@@ -167,6 +166,12 @@ type LoggerLike = {
 export interface MembershipEndedSessionEngine {
   find(object: string, query: unknown, options?: unknown): Promise<unknown>;
   update(object: string, data: unknown, options?: unknown): Promise<unknown>;
+  /**
+   * Deletes the calendar links and connected apps that end with a membership.
+   * An engine without it ends neither: a removal that finds one still succeeds,
+   * and logs at `error` what to end by hand.
+   */
+  delete?(object: string, options?: unknown): Promise<unknown>;
   registerHook(event: string, handler: (ctx: any) => unknown, options?: unknown): void;
   unregisterHooksByPackage?(packageId: string): void;
 }
@@ -504,7 +509,7 @@ export function registerMembershipEndedSessionTrigger(
 
   const onEnded = async (ended: EndedMembership): Promise<void> => {
     await revokeApiKeysOfEndedMembership(engine, ended, { logger });
-    await endLinksAndConnectionsOfEndedMembership(engine as unknown as IDataEngine, ended, { logger });
+    await endLinksAndConnectionsOfEndedMembership(engine, ended, { logger });
     await endSessionClaimsForEndedMembership(engine, ended, { logger, maxSessionScan });
   };
 

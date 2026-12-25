@@ -416,6 +416,30 @@ export function isHomeAmountRefusal(e: unknown): e is ExchangeRateMissingError |
 
 const isIsoCurrency = (code: string): boolean => isValueDomainMember('iso_4217_currency', code);
 
+/** The fields of a rate row that make it a rate. A write of none of them is no edit of the rate. */
+export const RATE_FIELDS = ['currency', 'rate', 'effective_date'] as const;
+
+/**
+ * [#44741, ADR-0144 D3] Refuse a rate row (`image`) whose currency is the home
+ * currency. A blank or unknown code, and an organization with no home currency,
+ * are left to the checks that name them.
+ *
+ * @throws ValidationError on `currency`
+ */
+export async function refuseHomeCurrencyRate(
+  image: Record<string, unknown>,
+  homeCurrency: () => Promise<string | undefined>,
+): Promise<void> {
+  const code = typeof image.currency === 'string' ? image.currency.trim() : '';
+  if (!isIsoCurrency(code) || (await homeCurrency())?.trim() !== code) return;
+  throw new ValidationError([{
+    field: 'currency',
+    code: 'invalid_value',
+    message: `${code} is the organization's home currency, so it has no exchange rate: a rate says how much of a `
+      + `foreign currency one ${code} buys, and an amount in ${code} converts at 1. Choose a foreign currency.`,
+  }]);
+}
+
 /** Where a projection runs: whose organization, which operation, which record. */
 export interface HomeAmountWrite {
   readonly object: string;

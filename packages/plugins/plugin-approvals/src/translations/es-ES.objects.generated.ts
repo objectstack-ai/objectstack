@@ -36,8 +36,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Origen de la solicitud — `flow:<flowName|nodeId>` para aprobaciones por nodo"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "Aplicación de origen",
+        help: "La aplicación de la que procede el flujo que abrió esta solicitud. La plataforma lo rellena; queda vacío en los flujos creados aquí."
       },
       process_label: {
         label: "Flujo",
@@ -102,12 +102,12 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Los valores que tenían los campos afectados por la aprobación antes de la actualización que la inició, el registro al abrirse esta solicitud y el registro al devolverse"
       },
       flow_run_id: {
-        label: "Flow Run",
-        help: "Suspended automation run id this request gates. The decision resumes it."
+        label: "Ejecución del flujo",
+        help: "ID de la ejecución de automatización suspendida que depende de esta solicitud. La decisión la reanuda."
       },
       flow_node_id: {
-        label: "Flow Node",
-        help: "Approval node id within the flow that opened this request."
+        label: "Nodo del flujo",
+        help: "ID del nodo de aprobación dentro del flujo que abrió esta solicitud."
       },
       root_run_id: {
         label: "Ejecución raíz",
@@ -130,8 +130,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Cuándo se decidió esta solicitud, mientras aún no se ha evaluado lo que sigue a la decisión."
       },
       node_config_json: {
-        label: "Node Config",
-        help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
+        label: "Configuración del nodo",
+        help: "Instantánea de la configuración del nodo de aprobación (aprobadores/comportamiento) en las solicitudes por nodo."
       },
       completed_at: {
         label: "Completado el"
@@ -374,54 +374,54 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_approval_delegation: {
-    label: "Approval Delegation",
-    pluralLabel: "Approval Delegations",
+    label: "Delegación de aprobaciones",
+    pluralLabel: "Delegaciones de aprobaciones",
     description: "Mientras alguien está ausente, las aprobaciones asignadas personalmente a esa persona van a su delegado. Cada persona configura las suyas en Cuenta → Bandeja de entrada → Fuera de la oficina.",
     fields: {
       id: {
-        label: "Delegation ID"
+        label: "ID de delegación"
       },
       display_title: {
-        label: "Title",
+        label: "Título",
         help: "Título del registro: los nombres del delegante y del delegado (calculado al leer)"
       },
       delegator_id: {
-        label: "Delegator",
+        label: "Delegante",
         help: "El usuario que se ausenta. Solo puedes delegar tus propias aprobaciones, así que siempre eres tú: se asigna a ti al guardar la delegación y no se puede cambiar. Mientras la delegación está activa, los puestos de aprobador asignados a esa persona se reenrutan."
       },
       delegate_id: {
-        label: "Delegate",
-        help: "The backup who receives the delegator's approvals while this rule is active. Acts under their own identity."
+        label: "Delegado",
+        help: "El suplente que recibe las aprobaciones del delegante mientras esta regla está activa. Actúa con su propia identidad."
       },
       valid_from: {
-        label: "Valid From",
+        label: "Válido desde",
         help: "La regla empieza a aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que empiece de inmediato. Se comprueba cada vez que se enruta una aprobación, por lo que la regla empieza a tiempo sin ninguna tarea programada."
       },
       valid_until: {
-        label: "Valid Until",
+        label: "Válido hasta",
         help: "La regla deja de aplicarse en este momento, que se introduce en tu hora local y se guarda como un instante exacto. Déjalo vacío para que no tenga fecha de fin."
       },
       reason: {
-        label: "Reason",
-        help: "Why the delegation exists (e.g. \"Annual leave 5/26–5/30\"). Recorded on the substitution audit row."
+        label: "Motivo",
+        help: "Por qué existe la delegación (p. ej. «Vacaciones 26/5–30/5»). Se registra en la fila de auditoría de la sustitución."
       },
       organization_id: {
-        label: "Organization",
+        label: "Organización",
         help: "La organización a la que pertenece esta delegación. Solo redirige las aprobaciones abiertas en esta organización."
       },
       created_at: {
-        label: "Created At"
+        label: "Creado el"
       },
       updated_at: {
-        label: "Updated At"
+        label: "Actualizado el"
       }
     },
     _views: {
       active: {
-        label: "Active",
+        label: "Activas",
         emptyState: {
-          title: "No delegations",
-          message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+          title: "No hay delegaciones",
+          message: "Declara una delegación por ausencia para que las aprobaciones vayan a un suplente mientras estás fuera."
         }
       },
       mine: {
@@ -432,12 +432,23 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Finalizar delegación",
+        successMessage: "La delegación termina ahora en el momento que has indicado.",
+        params: {
+          valid_until: {
+            helpText: "El nuevo fin debe ser anterior al actual. Para quitar una delegación que aún no ha empezado, elimínala."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "«Válido hasta» debe ser posterior a «Válido desde». La delegación se aplica desde «Válido desde» hasta «Válido hasta», sin incluirlo, así que un intervalo que termina cuando empieza, o antes, nunca redirige ninguna aprobación. Deja vacío uno de los dos para un intervalo sin límite."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "El delegado debe ser una persona distinta del delegante. Una delegación entrega tus aprobaciones a otro usuario mientras estás fuera, así que nombrarte a ti mismo como delegado nunca redirige ninguna aprobación."
       }
     }
   },

@@ -59,7 +59,7 @@ import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementCont
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
@@ -157,6 +157,12 @@ export interface ObjectRegistrationHost {
   withPackagedOwnerRules: SchemaRegistry['withPackagedOwnerRules'];
   withholdDisabledExtensions: SchemaRegistry['withholdDisabledExtensions'];
   withoutExtensionQueueField: SchemaRegistry['withoutExtensionQueueField'];
+}
+
+/** Does an item name no package: no stamp, or the stored row's sentinel `sys_metadata`? */
+function namesNoPackage(item: unknown): boolean {
+  const stamped = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+  return typeof stamped !== 'string' || stamped === '' || stamped === 'sys_metadata';
 }
 
 /** The bodies of the "Object registration (ownership model)" section of `SchemaRegistry`: a stateless facet, called by the class's stubs. */
@@ -966,7 +972,7 @@ export class ObjectRegistrationFacet {
           : extension;
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
-        const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
+        const customerLayer = isCustomerLayerPackage(contrib.packageId) && packaged.size > 0;
         // [ADR-0146 D10] …and what protects an owner's field stays the owner's.
         const guarded = withOwnerFieldProtections(baseDefinition, owner, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), ownFields);
         merged = mergeObjectDefinitions(merged, guarded.extension, tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
@@ -1291,7 +1297,11 @@ export class ObjectRegistrationFacet {
    * One item per name where {@link getItem} would pick one: a bare-key entry
    * (an ADR-0005 overlay) shadows the composite entries of its name, so a
    * customised bound action is attached as customised — the declaration rung 2
-   * resolves — and never as the packaged default under it.
+   * resolves — and never as the packaged default under it. [ADR-0150 D4] A
+   * bare entry that names no package shadows them on its own object only: an
+   * action of another object, or of none, is another item, and the package's
+   * own button stays. (On the package's own key the plugin's action resync
+   * retires that entry, so it shadows nothing there.)
    *
    * The registry holds no org-scoped row (the protocol's hydration declines
    * one), so nothing here crosses an organization. A disabled package's items
@@ -1336,7 +1346,10 @@ export class ObjectRegistrationFacet {
       const name: string = (action as any).name;
       // [ADR-0150 D4] A package-less action of another owner key than the
       // bare slot's is its own item, never shadowed by it.
-      if (key !== name && !isPackagelessActionSlotKey(key) && collection.has(name)) continue;
+      const bare = collection.get(name);
+      const shadowed = bare !== undefined
+        && !(namesNoPackage(bare) && standaloneActionOwnerKey(bare) !== standaloneActionOwnerKey(action));
+      if (key !== name && !isPackagelessActionSlotKey(key) && shadowed) continue;
       if (parseOverlaySlotKey(key) !== undefined ? !servedOverlays.has(key) : overlaid(key, action)) continue;
       if (isObjectLessActionKey(standaloneActionOwnerKey(action))) continue;
       // [#28877] …and so is an action that launches into a disabled package.
@@ -1568,7 +1581,7 @@ export class ObjectRegistrationFacet {
     }
     for (const contrib of contributors) {
       if (contrib.ownership !== 'extend' || !isCodeArtifactBody(contrib.definition)) continue;
-      if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
+      if (typeof contrib.packageId === 'string' && isCustomerLayerPackage(contrib.packageId)) continue;
       const list = contrib.definition.validations;
       if (!Array.isArray(list) || list.length === 0) continue;
       rules = mergeValidationsByName(rules, list, undefined);

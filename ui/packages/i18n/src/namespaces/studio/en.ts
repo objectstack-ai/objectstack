@@ -1706,6 +1706,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
   'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.recordId': 'Record ID',
   'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
   'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
@@ -1733,6 +1734,33 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.add.step': 'Add step',
   'engine.inspector.add.action': 'Add action',
   'engine.inspector.add.nav': 'Add nav item',
+  // The Related tab (RelatedPanel): what anchors at this item, by type.
+  'engine.related.emptyTitle': 'No related metadata',
+  'engine.related.emptyDescription': 'No metadata types are configured to anchor at {type}. You can register one via {call}.',
+  'engine.related.searchPlaceholder': 'Search related…',
+  'engine.related.scanning': 'Scanning…',
+  'engine.related.items': '{count} items',
+  'engine.related.itemsOne': '{count} item',
+  'engine.related.editInForm': 'Edit in Form tab',
+  'engine.related.new': 'New {type}',
+  'engine.related.loading': 'Loading {type}…',
+  'engine.related.failed': 'Failed: {message}',
+  'engine.related.noMatches': 'No matches.',
+  'engine.related.empty': 'Nothing here yet.',
+  'engine.related.colName': 'Name',
+  'engine.related.colLabel': 'Label',
+  'engine.related.unnamed': '(unnamed)',
+  'engine.related.group.__object_field': 'Fields',
+  'engine.related.group.__object_index': 'Indexes',
+  'engine.related.group.__object_validation': 'Embedded Validations',
+  'engine.related.group.hook': 'Hooks',
+  'engine.related.group.page': 'Pages',
+  'engine.related.group.view': 'Views',
+  'engine.related.group.flow': 'Flows',
+  'engine.related.group.permission': 'Permissions',
+  'engine.related.group.action': 'Actions',
+  'engine.related.group.dashboard': 'Dashboards',
+  'engine.related.group.report': 'Reports',
   // References side panel (ResourceEditPage) empty state.
   'engine.edit.refsScanning': 'Scanning references…',
   'engine.edit.refsEmptyTitle': 'No references found',
@@ -1783,6 +1811,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.historyActorUnresolved': 'unresolved user',
   'engine.edit.historyActorUnresolvedHint':
     'No user record was found for this id: the user may have been deleted, or you cannot read the user directory.',
+  'engine.edit.historyNote.withPackage': 'Published together with the whole package',
+  'engine.edit.historyNote.rolledBack': 'Rolled back to version {version}',
   // Reorder buttons (used in InspectorShell header)
   'engine.inspector.reorder.up': 'Move up',
   'engine.inspector.reorder.down': 'Move down',
@@ -2337,6 +2367,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.readOnly': 'This package is read-only here: it cannot be edited, disabled or deleted in the console.',
   'engine.packages.detail.codeReadOnlyDisableable': 'This package is loaded from code, so it is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again. Change it in its source and deploy again.',
   'engine.packages.detail.readOnlyDisableable': 'This package is read-only here: it cannot be edited or deleted in the console, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceReadOnly': 'This app was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnly': 'This module was installed from the marketplace, so it cannot be changed or disabled here.',
+  'engine.packages.detail.marketplaceModuleReadOnlyDisableable': 'This module was installed from the marketplace, so it cannot be changed here, but you can disable it and enable it again.',
+  'engine.packages.detail.marketplaceUpgrade': 'Upgrade it in the marketplace.',
+  'engine.packages.detail.marketplaceModuleUpgrade': 'It is upgraded together with its app: upgrade the app in the marketplace.',
+  'engine.packages.detail.marketplaceCustomize': 'Customize it in App Studio.',
+  'engine.packages.detail.marketplaceUninstall': 'When you no longer need it, uninstall it from the list.',
   'engine.packages.detail.actions': 'Actions',
   'engine.packages.detail.edit': 'Edit',
   'engine.packages.edit.title': 'Edit package',
@@ -5070,6 +5107,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.widgetPicker.type.funnel': 'Funnel',
   'engine.widgetPicker.type.table': 'Data table',
   'engine.widgetPicker.type.pivot': 'Pivot table',
+  'engine.widgetPicker.newTitle': 'New {type}',
   // ConditionBuilder raw-expression mode (CEL editor, #1582)
   'engine.condition.celLabel': 'CEL expression',
   'engine.condition.advancedHint': 'Advanced expression — Builder only supports simple AND/OR conditions.',
@@ -5194,10 +5232,22 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowRuns.status.paused': 'Paused',
   'engine.flowRuns.status.running': 'Running',
   'engine.flowRuns.status.cancelled': 'Cancelled',
+  'engine.flowRuns.status.pending': 'Queued',
+  'engine.flowRuns.status.timedOut': 'Timed out',
+  'engine.flowRuns.status.retrying': 'Retrying',
+  'engine.flowRuns.status.refused': 'Refused',
+  'engine.flowRuns.status.missed': 'Missed',
+  'engine.flowRuns.stepStatus.success': 'Success',
+  'engine.flowRuns.stepStatus.failure': 'Failed',
+  'engine.flowRuns.stepStatus.skipped': 'Skipped',
   // objectui#10862, slice 4 — an expanded run's id line (the trigger part is
   // appended after a ` · ` separator when the run carries one).
   'engine.flowRuns.runId': 'run {id}',
-  'engine.flowRuns.trigger': 'trigger {type}',
+  'engine.flowRuns.trigger': 'trigger: {type}',
+  'engine.flowRuns.trigger.recordChange': 'Record changed',
+  'engine.flowRuns.trigger.beforeCreate': 'Record before create',
+  'engine.flowRuns.trigger.beforeDelete': 'Record before delete',
+  'engine.flowRuns.trigger.beforeWrite': 'Record before create or update',
   // Flow debug simulator (FlowSimulatorPanel).
   'engine.flowSim.run': 'Run',
   'engine.flowSim.step': 'Step',
@@ -6104,6 +6154,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': 'The column that identifies a record holds numbers too long to be copied exactly. Choose a text column in the source.',
   'engine.studio.sync.reason.unavailable': 'The sync could not start because the server could not record it. Try again in a moment.',
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
+  'engine.inspector.flow.runAs.user': 'User',
+  'engine.inspector.flow.runAs.userHelp':
+    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',
+  'engine.inspector.flow.runAs.system': 'System',
+  'engine.inspector.flow.runAs.systemHelp':
+    'Steps are not limited by permission sets or record scope rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
 };
 
 export default STUDIO_EN;
