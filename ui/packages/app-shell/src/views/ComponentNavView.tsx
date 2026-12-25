@@ -16,6 +16,7 @@
 import React from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { getAppComponent } from '../services/componentRegistry.js';
 
 export interface ComponentNavViewProps {
@@ -23,9 +24,13 @@ export interface ComponentNavViewProps {
   extraProps?: Record<string, unknown>;
 }
 
+/** Stands where a `<code>` chip goes, so each language places the chip in its own sentence. */
+const CHIP = ['\uE000', '\uE001'] as const;
+
 export function ComponentNavView({ extraProps }: ComponentNavViewProps = {}) {
   const params = useParams();
   const [search] = useSearchParams();
+  const { t } = useObjectTranslation();
 
   // URL: /apps/:appName/component/:ns/:name (sub-routes via /*)
   const ns = params.ns;
@@ -35,14 +40,22 @@ export function ComponentNavView({ extraProps }: ComponentNavViewProps = {}) {
   const entry = getAppComponent(ref);
 
   if (!entry) {
+    const chips = [ref || t('detail.activityEmptyValue', { defaultValue: '(empty)' }), 'registerAppComponent()'];
+    const description = t('empty.componentNotRegisteredDescription', {
+      defaultValue:
+        'No component is registered for {{ref}}. Ensure the plugin that provides this surface is installed and has called {{call}}.',
+      ref: CHIP[0],
+      call: CHIP[1],
+    });
     return (
       <div className="h-full flex items-center justify-center p-8">
         <Empty>
-          <EmptyTitle>Component not registered</EmptyTitle>
+          <EmptyTitle>{t('empty.componentNotRegistered', { defaultValue: 'Component not registered' })}</EmptyTitle>
           <EmptyDescription>
-            No component is registered for <code className="font-mono">{ref || '(empty)'}</code>.
-            Ensure the plugin that provides this surface is installed and has called
-            <code className="font-mono"> registerAppComponent()</code>.
+            {description.split(/([\uE000\uE001])/u).map((part, i) => {
+              const at = (CHIP as readonly string[]).indexOf(part);
+              return at === -1 ? part : <code key={i} className="font-mono">{chips[at]}</code>;
+            })}
           </EmptyDescription>
         </Empty>
       </div>

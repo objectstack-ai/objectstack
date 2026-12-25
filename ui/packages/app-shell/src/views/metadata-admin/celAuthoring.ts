@@ -37,6 +37,8 @@
  * "no lint / no suggestions / test-run unavailable", never to an exception.
  */
 
+import { celRefusalRows, type CelRefusalRow } from './celRefusalWords.js';
+
 /** A schema hint for the predicate's target object — powers field-existence lint. */
 export interface CelSchemaHint {
   /** The target object api-name (`*` / undefined => no field hints). */
@@ -113,8 +115,8 @@ export interface CelSchemaHint {
  * catalogue (objectui#10862): the wrong-layer root advisory's local sentence
  * (see `rowCanonAdvisory`). It is handed back as a key plus its values, not
  * text, and `CelPredicateField` reads it through the `t` its host binds to the
- * designer locale — so this module stays free of any import at load, the same
- * seam as {@link CelTestMessageKey}.
+ * designer locale — so this module loads nothing at load but the import-free
+ * `celRefusalWords.ts`, the same seam as {@link CelTestMessageKey}.
  */
 export type CelLintMessageKey = 'engine.celLint.notTheRow';
 
@@ -125,9 +127,11 @@ export type CelLintMessageKey = 'engine.celLint.notTheRow';
  * ("Unexpected token: EOF") and closes with a dialect prescription that says
  * nothing about this fault. The engine's `detail` — its fault with an excerpt
  * of the source marking where it stopped — is kept and shown as written. The
- * other CEL codes already carry a prescription for their fault and keep their
- * message. Keyed to the code, never matched against the English: the package's
- * refusal vocabulary exists for exactly this (`expression-refusal.ts`).
+ * other CEL codes already carry a prescription for their fault: they keep their
+ * message, which an editor says in its reader's language where the designer
+ * catalogue has rows for it (`celRefusalWords.ts`). Keyed to the code, never
+ * matched against the English: the package's refusal vocabulary exists for
+ * exactly this (`expression-refusal.ts`).
  */
 const PLAIN_LEAD_CODES: Readonly<Record<string, CelLintPlainKey>> = {
   'invalid-cel': 'engine.celLint.invalidCel',
@@ -142,8 +146,9 @@ export type CelLintPlainKey = 'engine.celLint.invalidCel';
  * `warning` is advisory (a typo, a wrong-layer root).
  *
  * Every error, and every advisory the engine or `@objectstack/lint` words,
- * carries that producer's `message` as written. An advisory this module words
- * itself carries a {@link CelLintMessageKey} and the values its `{token}`
+ * carries that producer's `message` as written, and, for an engine refusal
+ * the designer catalogue can say, the `refusal` rows that say it
+ * (`celRefusalWords.ts`). An advisory this module words itself carries a {@link CelLintMessageKey} and the values its `{token}`
  * holes take instead; it is only ever a `warning`, so a caller that keeps the
  * errors alone (`clientValidation`) never meets one.
  */
@@ -161,9 +166,10 @@ export type CelLintIssue =
        * server-verdict dedupe) reads the same text as before.
        */
       plain?: { key: CelLintPlainKey; detail: string };
+      refusal?: readonly CelRefusalRow[];
     }
-  | { severity: 'warning'; message: string; messageKey?: never; messageVars?: never }
-  | { severity: 'warning'; messageKey: CelLintMessageKey; messageVars: Record<string, string>; message?: never };
+  | { severity: 'warning'; message: string; messageKey?: never; messageVars?: never; refusal?: readonly CelRefusalRow[] }
+  | { severity: 'warning'; messageKey: CelLintMessageKey; messageVars: Record<string, string>; message?: never; refusal?: never };
 
 /** The advisory half of {@link CelLintIssue}: either wording, never blocking. */
 type CelLintWarning = Extract<CelLintIssue, { severity: 'warning' }>;
@@ -190,7 +196,7 @@ export interface CelSampleContext {
  * The words a dry-run writes itself, as keys of the designer catalogue
  * (objectui#10862). They are handed back as keys, not text, and the dialog
  * reads them through the `t` its host binds to the designer locale — so this
- * module stays free of any import at load (the catalogue module reaches
+ * module never imports the catalogue at load (the catalogue module reaches
  * `@object-ui/i18n` and `@object-ui/core`, which every caller of
  * {@link lintCelPredicate} would then load too).
  */
@@ -224,8 +230,8 @@ interface FormulaModule {
     schema?: unknown,
   ) => {
     ok: boolean;
-    errors?: Array<{ message?: string; code?: string; params?: { detail?: unknown } }>;
-    warnings?: Array<{ message?: string }>;
+    errors?: Array<{ message?: string; code?: string; params?: Readonly<Record<string, unknown>> }>;
+    warnings?: Array<{ message?: string; code?: string; params?: Readonly<Record<string, unknown>> }>;
   };
   introspectScope?: (
     role: string,
@@ -727,14 +733,18 @@ export async function lintCelPredicate(
       if (!e?.message) continue;
       const key = e.code !== undefined && Object.prototype.hasOwnProperty.call(PLAIN_LEAD_CODES, e.code) ? PLAIN_LEAD_CODES[e.code] : undefined;
       const detail = e.params?.detail;
-      issues.push(
-        key && typeof detail === 'string' && detail.trim()
-          ? { severity: 'error', message: e.message, plain: { key, detail } }
-          : { severity: 'error', message: e.message },
-      );
+      const refusal = celRefusalRows(e);
+      issues.push({
+        severity: 'error',
+        message: e.message,
+        ...(key && typeof detail === 'string' && detail.trim() ? { plain: { key, detail } } : {}),
+        ...(refusal ? { refusal } : {}),
+      });
     }
     for (const w of res?.warnings ?? []) {
-      if (w?.message) issues.push({ severity: 'warning', message: w.message });
+      if (!w?.message) continue;
+      const refusal = celRefusalRows(w);
+      issues.push({ severity: 'warning', message: w.message, ...(refusal ? { refusal } : {}) });
     }
     // The RLS rule's verdicts (objectui#13061, objectui#13082) — see
     // `rlsPredicateVerdict`. Both RLS clauses, lowerable or not, only once the

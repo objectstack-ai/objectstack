@@ -300,9 +300,11 @@ export function useWholeSetSummary(input: WholeSetSummaryInput): WholeSetSummary
   const invalidationNonce = useDataInvalidation(canAsk ? objectName : undefined);
   // objectstack#44385 — and after a write nobody can name (the assistant's): it
   // may be of a record past the page, which no row on screen shows. Only in a
-  // list, whose rows are read again too.
+  // list, whose rows are read again too: a record page reads its lists again
+  // only with its record (objectstack#44608), and says so on the bus.
   const [serverWrites, setServerWrites] = useState(0);
-  const inList = useContext(OpenRowEditsContext) !== null;
+  const holder = useContext(OpenRowEditsContext);
+  const inList = holder !== null && !holder.ofRecordPage;
   useRereadAsked(() => setServerWrites((n) => n + 1), canAsk && inList);
   const [held, setHeld] = useState<Held>(NOTHING_HELD);
   const perms = usePermissions();

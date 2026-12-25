@@ -399,6 +399,26 @@ same limbs, and deliberately stop short of `pickLocalized`'s display-only
 fallbacks, so an author editing in `fr` while shown the `en` string can neither
 overwrite nor delete English.
 
+### Copy the server writes in several languages
+
+A server answer can carry one sentence as a map keyed by language
+(`{ en: '…', ko: '…', 'zh-CN': '…' }`). `readServerCopy` takes the map off the
+wire and `serverCopyFor` picks the reader's text:
+
+```tsx
+import { readServerCopy, serverCopyFor } from '@object-ui/i18n';
+
+const copy = readServerCopy({ en: 'Used up', ko: '모두 사용함', 'zh-CN': '已用完' });
+// { en, ko, 'zh-Hans' }, or null when there is no English
+copy && serverCopyFor(copy, 'ko');       // '모두 사용함'
+copy && serverCopyFor(copy, 'zh-Hant');  // '已用完' — no Traditional text was sent
+copy && serverCopyFor(copy, 'de');       // 'Used up'
+```
+
+Keys and the reader's language are read through the platform table's aliases,
+and a key outside the table is dropped. For a label an app author localized, use
+`pickLocalized` above.
+
 ## Scope — the Studio designer strings (the `studio` namespace)
 
 The metadata-admin / Studio surface — the metadata directory, the inspectors,

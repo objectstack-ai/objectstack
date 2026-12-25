@@ -682,6 +682,11 @@ const untouchedReading = (f: any, isCreateForm: boolean): false | null =>
  * form value: nothing submits it, and a lookup pick finds the field empty. The
  * marker is the function that is told the reading, so the host can judge its
  * own rules on the same one; metadata cannot carry it.
+ *
+ * The row's own `visibleWhen` / `visibleOn` is judged here for one thing: a
+ * value the form holds for it is cleared when a change made here hides it, as
+ * the one-page form clears it (objectstack#45181). A broken rule of the row is
+ * the host's to refuse, when it draws the row or judges the whole form.
  */
 const rulesOnlyReader = (f: any): ((reading: false | null) => void) | undefined =>
   typeof f?.readForRules === 'function' ? f.readForRules : undefined;
@@ -2094,6 +2099,23 @@ ComponentRegistry.register('form',
       }
       return out;
     }, [fields, isCreateForm]);
+
+    // The two-state fields of a create form, drawn here or rules-only, whose
+    // empty state is `false`. A `null` in one is read as "no" by the rules
+    // (`ruleRecord`): CEL cannot negate `null`, so a right rule would count as
+    // broken and hold the save (objectstack#45181).
+    const twoStateFieldNames = React.useMemo(() => {
+      const out = new Set<string>();
+      if (!isCreateForm) return out;
+      for (const f of fields as any[]) {
+        if (typeof f?.name === 'string' && untouchedReading(f, isCreateForm) === false) out.add(f.name);
+      }
+      return out;
+    }, [fields, isCreateForm]);
+    // Those that were empty when a lookup pick answered them `false`, because its
+    // record says nothing (`onAutofill`). A later pick still finds them empty
+    // (`heldRecord`), until something else is answered.
+    const emptyPickFillsRef = React.useRef(new Set<string>());
     React.useLayoutEffect(() => {
       for (const f of fields as any[]) {
         const reading = rulesOnlyReadings.get(f?.name);
@@ -2231,7 +2253,7 @@ ComponentRegistry.register('form',
       // against `null`. Overlay only DEFINED watched values so an unregistered
       // field (value `undefined`) doesn't clobber its null seed back to missing.
       const out: Record<string, unknown> = {};
-      for (const f of fields) if (f?.name) out[f.name] = rulesOnlyReadings.get(f.name) ?? null;
+      for (const f of fields) if (f?.name) out[f.name] = null;
       // The persisted record sits UNDER the live values, exactly as the server
       // builds its own scope (`merged = { ...previous, ...data }` in objectql's
       // `stripReadonlyWhenFields`). Without it a predicate that names a record
@@ -2241,25 +2263,32 @@ ComponentRegistry.register('form',
         for (const k of Object.keys(previousRecord)) out[k] = previousRecord[k];
       }
       for (const k of Object.keys(watched)) if (watched[k] !== undefined) out[k] = watched[k];
+      for (const name of twoStateFieldNames) if (out[name] === null) out[name] = false;
       // The object's formulas over that record, each after the formulas it
       // reads (objectstack#35033): a rule reading one is judged on the value
       // the written record would serve, not the one last read. Rules only —
       // the submit payload is built from the form values, never from here.
       return formulaPlan ? formulaPlan.compute(out) : out;
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, previousRecord, formulaPlan, rulesOnlyReadings, JSON.stringify(watched)]);
+    }, [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
 
-    // The record the WIDGETS read. A rules-only `false` is nobody's value, so a
-    // lookup pick, which fills only an empty field, must find the field empty.
+    // The record the WIDGETS read. A `false` that only the rules read is nobody's
+    // value, and neither is one a pick wrote for want of an answer, so a lookup
+    // pick, which fills only an empty field, must find the field empty.
     const heldRecord = React.useMemo(() => {
-      const unheld = [...rulesOnlyReadings.keys()].filter(
-        (name) => rulesOnlyReadings.get(name) === false && watched[name] === undefined,
+      const unheld = [...twoStateFieldNames].filter(
+        (name) => isEmptyish(watched[name]) || (watched[name] === false && emptyPickFillsRef.current.has(name)),
       );
       if (unheld.length === 0) return ruleRecord;
       return { ...ruleRecord, ...Object.fromEntries(unheld.map((name) => [name, null])) };
       // `watched` is a new object on every render; `ruleRecord` follows its content.
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [ruleRecord, rulesOnlyReadings]);
+    }, [ruleRecord, twoStateFieldNames]);
+    React.useEffect(() => {
+      for (const name of emptyPickFillsRef.current) {
+        if (!isEmptyish(watched[name]) && watched[name] !== false) emptyPickFillsRef.current.delete(name);
+      }
+    });
 
     // Fields this form has resolved to READ-ONLY for the record as it now
     // stands — the exact set an UPDATE must not carry (objectui#3484).
@@ -2367,7 +2396,9 @@ ComponentRegistry.register('form',
         const visibleWhen = (f as any).visibleWhen;
         const visibleOn = (f as any).visibleOn;
         const uiReadonlyWhen = isCreateForm ? undefined : (f as any).uiReadonlyWhen;
-        if (uiReadonlyWhen != null && visibleWhen == null && f.type !== 'section-divider') {
+        // A rules-only row's broken rule is the host's to refuse (`rulesOnlyReader`).
+        const rulesOnly = rulesOnlyReader(f) !== undefined;
+        if (uiReadonlyWhen != null && visibleWhen == null && f.type !== 'section-divider' && !rulesOnly) {
           // `readonlyWhen` rides along so the verdict short-circuits exactly as
           // on the `visibleWhen` path below: a field the server lock already
           // holds never has its hand lock judged, so it never blocks the save.
@@ -2404,8 +2435,8 @@ ComponentRegistry.register('form',
             // predicate is reported once, against the field.
             `field '${name}'`,
           );
-          if (st.faults.visibleWhen !== undefined && f.type !== 'section-divider') faulted.push(name);
-          if (st.faults.uiReadonlyWhen !== undefined && f.type !== 'section-divider') faultedHandLock.push(name);
+          if (st.faults.visibleWhen !== undefined && f.type !== 'section-divider' && !rulesOnly) faulted.push(name);
+          if (st.faults.uiReadonlyWhen !== undefined && f.type !== 'section-divider' && !rulesOnly) faultedHandLock.push(name);
           if (!st.visible || (gate && !sectionGateVisible(f, ruleRecord, previousRecord, predicateScope))) {
             hidden.add(name);
             continue;
@@ -2778,7 +2809,7 @@ ComponentRegistry.register('form',
       const shown = new Set<string>();
       const changeable = new Set<string>();
       for (const f of fields as FormFieldConfig[]) {
-        if (!f?.name || f.type === 'section-divider' || f.type === 'form-slot') continue;
+        if (!f?.name || f.type === 'section-divider' || f.type === 'form-slot' || rulesOnlyReader(f)) continue;
         drawn.add(f.name);
         if (!f.hidden) shown.add(f.name);
         if (f.hidden || (f as any).readonly === true || f.disabled === true) continue;
@@ -3052,6 +3083,12 @@ ComponentRegistry.register('form',
     // explicit `null` and suppress the server-side default the author declared
     // (#4069).
     //
+    // The object's formulas are read after the first pass (`useObjectFormulaPlan`).
+    // Until they land, a rule reading one is a fault and shows its field. The
+    // pass in which they land turns such a field hidden with nobody having
+    // changed anything, so it records a baseline as the first pass does
+    // (objectstack#45181).
+    //
     // A cleared field that comes back into view comes back EMPTY: this is a
     // clear, not a stash. Re-hiding it then writes nothing (the value is
     // already empty), so the pair cannot oscillate.
@@ -3083,13 +3120,16 @@ ComponentRegistry.register('form',
     // the cascade, not a new user action) names its fields together with that
     // pass's. Any edit in between starts a fresh list.
     const previouslyHiddenFieldNames = React.useRef<Set<string> | undefined>(undefined);
+    const formulasLandedRef = React.useRef(formulaPlan !== undefined);
     const lastClearNotice = React.useRef<
       { names: string[]; values: Record<string, unknown> } | undefined
     >(undefined);
     React.useEffect(() => {
       const before = previouslyHiddenFieldNames.current;
       previouslyHiddenFieldNames.current = conditionallyHiddenFieldNames;
-      if (!before) return;
+      const formulasJustLanded = !formulasLandedRef.current && formulaPlan !== undefined;
+      if (formulasJustLanded) formulasLandedRef.current = true;
+      if (!before || formulasJustLanded) return;
       const prior = lastClearNotice.current;
       const chained =
         prior !== undefined &&
@@ -3139,6 +3179,8 @@ ComponentRegistry.register('form',
     // value so a genuine change (e.g. an edit-mode record finishing loading)
     // still resets, while identity churn is ignored.
     const lastDefaultsKey = React.useRef<string | undefined>(undefined);
+    // The same for the caller's own values, without the `false` this renderer seeds.
+    const lastAuthoredKey = React.useRef<string | undefined>(undefined);
     // The pristine snapshot the dirty check compares against. Kept in sync with
     // whatever we last reset the form to (initial defaults, or a loaded record).
     const baselineRef = React.useRef<Record<string, unknown>>(
@@ -3234,6 +3276,10 @@ ComponentRegistry.register('form',
       lastSeedsRef.current = seeds;
       if (lastDefaultsKey.current === key) return;
       lastDefaultsKey.current = key;
+      let authoredKey: string | undefined;
+      try { authoredKey = JSON.stringify(authored); } catch { authoredKey = undefined; }
+      const callerSpoke = authoredKey === undefined || lastAuthoredKey.current !== authoredKey;
+      lastAuthoredKey.current = authoredKey;
       const incoming = (defaultValues ?? {}) as Record<string, unknown>;
       const outgoing = baselineRef.current;
       // `reset()` replaces the WHOLE record, so it also blanks fields the
@@ -3264,10 +3310,17 @@ ComponentRegistry.register('form',
           // Nor is a `false` this renderer seeded, where the field moves between
           // a drawn row and a rules-only one (a wizard's step boundary): a tick
           // is carried as typed text is (objectstack#44660).
-          (!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
-          (!hasOwn(outgoing, name) ||
-            computedDefaults.joinedBaseline(name) ||
-            (last.seeded.has(name) && seeds.rulesOnly.has(name))) &&
+          //
+          // And where the caller's values did not change at all, only which
+          // fields this renderer seeds did (a wizard's step opened from the step
+          // list), the caller said nothing new about any field: every change
+          // made here is carried, a cleared field among them
+          // (objectstack#45181).
+          (!callerSpoke ||
+            ((!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
+              (!hasOwn(outgoing, name) ||
+                computedDefaults.joinedBaseline(name) ||
+                (last.seeded.has(name) && seeds.rulesOnly.has(name))))) &&
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
@@ -4658,9 +4711,17 @@ ComponentRegistry.register('form',
                           // A pick owns what it fills, also when that equals the
                           // computed default it replaces; one with nothing to
                           // fill leaves that default shown (objectstack#44589).
-                          const writes = Object.entries(patch).filter(
-                            ([target, filled]) => !(isEmptyish(filled) && computedDefaults.owns(target)),
-                          );
+                          // A record that says nothing answers a yes/no field
+                          // with its empty state, the `false` this form opens
+                          // it at, never `null` (objectstack#45181).
+                          const writes: Array<[string, unknown]> = [];
+                          for (const [target, filled] of Object.entries(patch)) {
+                            if (isEmptyish(filled) && computedDefaults.owns(target)) continue;
+                            const saysNothing = isEmptyish(filled) && twoStateFieldNames.has(target);
+                            if (!saysNothing) emptyPickFillsRef.current.delete(target);
+                            else if (isEmptyish(heldRecord[target])) emptyPickFillsRef.current.add(target);
+                            writes.push([target, saysNothing ? false : filled]);
+                          }
                           if (options?.opening) baselineRef.current = { ...baselineRef.current, ...Object.fromEntries(writes) };
                           const outerFill = openingFillInFlightRef.current;
                           openingFillInFlightRef.current = outerFill || !!options?.opening;
