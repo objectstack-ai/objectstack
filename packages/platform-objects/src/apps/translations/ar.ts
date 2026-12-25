@@ -206,6 +206,11 @@ export const ar: TranslationData = {
     'com.objectstack.organization-customization': { name: 'تخصيصات المؤسسة' },
   },
 
+  books: {
+    setup_manual: { label: 'دليل الإعداد', groups: { all: { label: 'الوثائق' } } },
+    studio_manual: { label: 'دليل App Studio', groups: { all: { label: 'الوثائق' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'نظرة عامة على النظام',
