@@ -87,6 +87,8 @@ const fixtureStack = defineStack({
     name: 'clr_visit_rename_siblings',
     object: VISIT,
     events: ['beforeUpdate'],
+    // The deleter has no right on `clr_visit`; as the person, the write is refused before the rule is read.
+    runAs: 'system',
     body: {
       language: 'js',
       source: `if (ctx.input.account === null) await ctx.api.object('${VISIT}').update({ name: 'renamed' }, { where: { name: 'V-1' }, multi: true });`,

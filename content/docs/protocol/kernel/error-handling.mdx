@@ -475,7 +475,9 @@ the end-user half ("This record cannot be deleted because Quote records still de
 Contact your administrator.") and `developerMessage` the builder half: the rule, the
 reference and the repairs. A refused row of a bulk delete carries `error`'s sentence as its
 `message`; the builder half of a row is in the server log. It is also only there when the
-refusal comes back through a metadata hook's own update of the referencing records.
+refusal passes through any code that runs in the sandbox, such as the body of a hook or an
+action that deletes the record, or of a hook that updates the referencing records during the
+clean-up.
 
 **How to fix:**
 - Check field constraints in the object schema (`GET /api/v1/meta/object/{object}`)
