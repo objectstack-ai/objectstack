@@ -21,9 +21,9 @@
 # ::warning:: / ::error:: lines, and for a hang that the stub's child process
 # (standing in for git-remote-https) is gone afterwards -- the process-group
 # kill. The last sections read ci.yml and lint.yml: all five ci.yml jobs call
-# the script and no inline copy of the old loop is left; both workflows carry
-# the same low-speed bound as the script's defaults; `lint-eslint` checks out
-# at depth 1.
+# the script and no inline copy of the old loop is left; ci.yml carries the
+# script's default low-speed bound and lint.yml, which never calls the script,
+# a higher floor (#45432); `lint-eslint` checks out at depth 1.
 #
 # Offline; ~40 s (the stall bound is 2 s here, 60 s in CI). Every fixture path
 # is under a mktemp directory; none is spelled as a repo path
@@ -237,16 +237,18 @@ check "each fetch step's run line is the script" '[ "$(grep -A4 "^      - name: 
 check "each fetch step passes PR_BASE_REF" '[ "$(grep -A4 "^      - name: Fetch this commit'"'"'s history and the base branch$" "$wf" | grep -c "PR_BASE_REF: \${{ github.event.pull_request.base.ref }}")" = 5 ]'
 check "no inline fetch loop is left in ci.yml" '! grep -q "git fetch --no-tags \"\${deepen\[@\]}\"" "$wf"'
 
-echo "-- #34994: both workflows set the script's low-speed bound for every job"
+echo "-- #34994, #45432: both workflows set a low-speed bound for every job"
 lint_wf="$PWD/$LINT_WORKFLOW_REL"
 script_limit=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_LIMIT="\${GIT_HTTP_LOW_SPEED_LIMIT:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 script_time=$(sed -n 's/^export GIT_HTTP_LOW_SPEED_TIME="\${GIT_HTTP_LOW_SPEED_TIME:-\([0-9]*\)}"$/\1/p' "$SCRIPT")
 check "the script's defaults read as 1000 and 120" '[ "$script_limit" = 1000 ] && [ "$script_time" = 120 ]'
 for f in "$wf" "$lint_wf"; do
   name=$(basename "$f")
+  limit=$script_limit
+  [ "$f" = "$lint_wf" ] && limit=500000
   block=$(awk '/^env:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on' "$f")
   check "$name has one workflow-level env: block" '[ "$(grep -c "^env:$" "$f")" = 1 ]'
-  check "$name's env: sets GIT_HTTP_LOW_SPEED_LIMIT to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_LIMIT: '"'"'$script_limit'"'"'" <<< "$block"'
+  check "$name's env: sets GIT_HTTP_LOW_SPEED_LIMIT to $limit" 'grep -qx "  GIT_HTTP_LOW_SPEED_LIMIT: '"'"'$limit'"'"'" <<< "$block"'
   check "$name's env: sets GIT_HTTP_LOW_SPEED_TIME to the script's default" 'grep -qx "  GIT_HTTP_LOW_SPEED_TIME: '"'"'$script_time'"'"'" <<< "$block"'
 done
 

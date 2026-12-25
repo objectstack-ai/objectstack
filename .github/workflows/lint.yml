@@ -224,17 +224,22 @@ concurrency:
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ⭐ EVERY GIT TRANSFER IN THIS FILE IS BOUNDED BY ITS BYTE RATE (#34994).
-# A git HTTP request that moves under 1000 bytes/s for 120 s is aborted by curl
-# (exit 128, "curl 28 Operation too slow"), so actions/checkout's own fetch
-# retry (3 attempts) runs instead of the CHECKOUT BUDGET expiring. On
-# 2026-11-16/17, 20 of this file's full-history checkouts ran to that 20-25
-# minute budget with no index-pack running: the server never started the pack.
-# The slowest healthy wait for the pack is ~15 s (this fetch reuses the
-# server's packs: ~4 s), and a healthy receive runs at MiB/s, so neither number
-# cuts a slow transfer that moves. The CHECKOUT BUDGET stays the outer wall.
-# ci.yml carries the same block and says more.
+# A git HTTP request that moves under 500000 bytes/s for 120 s is aborted by
+# curl (exit 128, "curl 28 Operation too slow"), so actions/checkout's own fetch
+# retry (3 attempts) runs instead of the CHECKOUT BUDGET expiring.
+#
+# The number is a SPEED FLOOR, not a stall detector (#45432). It was 1000, and
+# never acted when checkouts ran to their 20-25 minute budget (5 in the week to
+# 2026-12-25). actions/checkout prints no rate, but ci.yml's history fetches of
+# the same hours do: they received at ~190 KiB/s all the while. A full-ref fetch
+# here is over 1 GiB, so it needs ~800 KB/s to end inside the budget: one under
+# 500 KB/s cannot, and a healthy one runs at tens of MiB/s. A new connection
+# from the same runner was normal in 9 of 10 cases, which is what the retry
+# buys. The slowest healthy wait for the pack is ~15 s, so 120 s cuts no server
+# that is still counting. The CHECKOUT BUDGET stays the outer wall. ci.yml
+# still sets 1000.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
   GIT_HTTP_LOW_SPEED_TIME: '120'
 
 jobs:
@@ -4883,10 +4888,10 @@ jobs:
     # one retry inside the same total gains nothing (the hazard is flat).
     # Healthy runs pay nothing for it: max 435 s over 3,576 checkouts of this
     # workflow after the incident. The queries are in #29980's dev report.
-    # That flat hazard is a SLOW transfer's. A STALLED one (the server never
-    # starts the pack, 2026-11-16/17) is cut inside git by the workflow `env:`
-    # block above, and actions/checkout retries it within this budget (#34994),
-    # so the budget only binds a transfer that moves. `lint-eslint` checks out
+    # A transfer too slow to end inside this budget at all is cut inside git by
+    # the workflow `env:` block above, and actions/checkout retries it within
+    # this budget (#34994, #45432), so the budget only binds one that moves
+    # faster than that floor. `lint-eslint` checks out
     # at depth 1 since then and keeps the same budget, unchanged.
     # The one exception is `typecheck-workspace`: its body budget is 35, and
     # 35 + 20 = 55 is already the cap the `lint` job argues, so that lane
