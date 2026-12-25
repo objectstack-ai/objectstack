@@ -403,6 +403,24 @@ describe('[ADR-0117] the company of a new record', () => {
       expect(d.storeFor('opportunity').size).toBe(0);
     });
 
+    it('is held until the record is committed, and refused where it was deleted meanwhile; the platform\'s own answer is not held', async () => {
+      const held: string[] = [];
+      let gone = false;
+      d.driver.rowHoldFor = (object: string, hold: string) => async (query: any, options: any) => {
+        held.push(`${hold} ${object} ${query.where.id.$in ?? query.where.id}`);
+        return gone ? [] : d.driver.find(object, query, options);
+      };
+      expect(await marked('opportunity', { name: 'A', owning_business_unit_id: 'south' }, as('zhang'))).toBe('south');
+      expect(held).toEqual(['keep sys_business_unit south']);
+      held.length = 0;
+      expect(await marked('opportunity', { name: 'B' }, as('zhang'))).toBe('east');
+      expect(held).toEqual([]);
+      gone = true;
+      expect(await refusalOf(create('opportunity', { name: 'C', owning_business_unit_id: 'south' }, as('zhang'))))
+        .toMatchObject({ fields: [['owning_business_unit_id', 'reference_not_found']] });
+      expect([...d.storeFor('opportunity').values()].map((row) => row.name)).toEqual(['A', 'B']);
+    });
+
     it('is refused in the preview as in the write', async () => {
       const verdict: any = await engine.validate('opportunity', { name: 'a', owning_company_id: 'finance' } as any, { context: as('zhang') } as any);
       expect(JSON.stringify(verdict)).toContain('owning_company_id');
