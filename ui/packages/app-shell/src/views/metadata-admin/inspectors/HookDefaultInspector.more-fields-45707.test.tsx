@@ -9,8 +9,10 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-// The inspector's condition field loads these on first use; paid here, at collection, not inside a case.
+// The inspector's fields load these on first use; paid here, at collection, not inside a case.
+import '@objectstack/metadata-core';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 
 const state = vi.hoisted(() => ({
