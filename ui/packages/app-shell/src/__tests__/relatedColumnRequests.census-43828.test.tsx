@@ -203,7 +203,7 @@ const exportCsv = async (server: Mounted) => {
   fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
   await asked(server, 'exportDownload');
   // objectstack#45725 — after the download, one read for how many records match.
-  await waitFor(() => expect(server.calls.some((call) => call.door === 'find' && call.query?.$top === 1)).toBe(true));
+  await waitFor(() => expect(server.calls.some((call) => call.door === 'find' && call.query?.$top === 0)).toBe(true));
 };
 
 const GROUPED = { grouping: { fields: [{ field: 'status', order: 'asc' }] } };

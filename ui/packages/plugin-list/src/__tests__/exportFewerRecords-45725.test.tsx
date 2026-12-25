@@ -63,8 +63,8 @@ afterEach(() => {
 
 describe('a file that holds fewer records than the list', () => {
   it('more match than one file holds', async () => {
-    await exportCsv(120_000);
-    await waitFor(() => expect(toasts()).toEqual([FEWER('50,000', '120,000')]));
+    await exportCsv(1_200_000);
+    await waitFor(() => expect(toasts()).toEqual([FEWER('1,000,000', '1,200,000')]));
   });
 
   it('the view wishes for fewer', async () => {
@@ -88,7 +88,7 @@ it('counts with the filter and the search of the file', async () => {
   const { filter, search } = exportDownload.mock.calls[0][1];
   expect(filter).toBeDefined();
   expect(search).toBe('a');
-  expect(find.mock.calls[0]).toEqual(['account', { $filter: filter, $search: search, $top: 1 }]);
+  expect(find.mock.calls[0]).toEqual(['account', { $filter: filter, $search: search, $top: 0 }]);
 });
 
 it('says nothing of a whole file', async () => {

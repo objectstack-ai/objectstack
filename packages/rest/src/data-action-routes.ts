@@ -57,6 +57,7 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
 // The export door's ceiling is read the same way; the lists of the Console read it too.
 import { EXPORT_MAX_ROWS, IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
+import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
 import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
@@ -427,6 +428,29 @@ interface DataExportAuditSurface {
 interface ExportPageMarkers {
     hasMore?: unknown;
     total?: unknown;
+}
+
+/**
+ * [#45725] The most bytes one exported file holds. The HTTP adapter hands a file
+ * over when it is complete, so until then it waits in the server's memory, and a
+ * number of rows does not bound it: a million rows of thirty columns are 3 GB.
+ */
+const EXPORT_MAX_BYTES = 150 * 1024 * 1024;
+
+const exportTooLarge = () => Object.assign(
+    new Error(`The exported file would be larger than ${EXPORT_MAX_BYTES / 1024 / 1024} MB, so no file was made. `
+        + 'Ask for fewer rows with "filter" or "limit", or for fewer columns with "fields".'),
+    { status: 413, code: 'PAYLOAD_TOO_LARGE' },
+);
+
+/**
+ * The records of a `findData` answer, `{ object, records, total, hasMore }`.
+ * The legacy `data` / `rows` aliases and a bare array are accepted, so test
+ * doubles and alternate protocols keep working.
+ */
+function recordsOf(result: any): any[] {
+    for (const rows of [result?.records, result?.data, result?.rows, result]) if (Array.isArray(rows)) return rows;
+    return [];
 }
 
 /**
@@ -1392,8 +1416,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     // `fields=`). The import template is `template=true`, not this. Without a
     // projection it stays headerless, so FLS-hidden column names never leak.
     //
-    // Streams the response so 50k-row exports do not buffer in memory; the
-    // xlsx path pipes exceljs' streaming writer straight onto the response.
+    // Writes the file as it reads; the xlsx path pipes exceljs' streaming
+    // writer straight onto the response. The HTTP adapter hands the file over
+    // when this handler ends, so the finished file waits in memory
+    // (`EXPORT_MAX_ROWS` bounds it).
     // Filename suggests `${objectLabel}-${YYYYMMDD}-${HHMMSS}.${ext}` for
     // browsers (localized label via RFC 5987 `filename*`, ASCII fallback
     // from the API name — see exportContentDisposition).
@@ -1803,6 +1829,11 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 let exported = 0;
                 let firstChunk = true;
                 let skip = 0;
+                let bytes = 0;
+                const write = (chunk: string | Buffer) => {
+                    bytes += Buffer.byteLength(chunk);
+                    res.write(chunk);
+                };
                 let xlsx: Awaited<ReturnType<typeof createXlsxStream>> | null = null;
 
                 // [#30955] Every gate has passed and the read begins: from here
@@ -1822,8 +1853,19 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     },
                 };
 
-                while (exported < limit) {
-                    const take = Math.min(chunkSize, limit - exported);
+                // The caller's filter stays beside the ids: a record that no
+                // longer matches when it is read is left out.
+                const whereListed = (ids: unknown[]): any => {
+                    const listedIds = { id: { $in: ids } };
+                    const own = isFilterAST(filter) ? parseFilterAST(filter) : filter;
+                    return own && !Array.isArray(own) ? { $and: [own, listedIds] } : listedIds;
+                };
+                const readRecords = async (
+                    take: number,
+                    offset: number,
+                    { ids, idsOnly }: { ids?: unknown[]; idsOnly?: boolean } = {},
+                ): Promise<any> => {
+                    const expand = idsOnly ? [] : expandFields;
                     const findArgs: ServerScopedDataRequest<FindDataRequest> = {
                         object: objectName,
                         // [#16337] Canonical QueryAST. `expand` is spelled as
@@ -1841,35 +1883,49 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             // list's own rule. Dropped here, it exported every row.
                             ...(unusableFilterText !== undefined
                                 ? { filter: unusableFilterText }
-                                : filter ? { where: filter } : {}),
+                                : ids ? { where: whereListed(ids) }
+                                    : filter ? { where: filter } : {}),
                             ...(search ? { search } : {}),
                             ...(search && searchFields ? { searchFields } : {}),
-                            ...(orderby ? { orderBy: orderby } : {}),
-                            ...(expandFields.length > 0
+                            ...(orderby && !ids ? { orderBy: orderby } : {}),
+                            ...(idsOnly ? { fields: ['id'] } : {}),
+                            ...(expand.length > 0
                                 ? {
                                     expand: Object.fromEntries(
-                                        expandFields.map((rel): [string, { object: string; fields?: string[] }] =>
+                                        expand.map((rel): [string, { object: string; fields?: string[] }] =>
                                             [rel, related?.expand[rel] ?? { object: rel }]),
                                     ),
                                 }
                                 : {}),
                             limit: take,
-                            offset: skip,
+                            offset,
                         },
                         ...(environmentId ? { environmentId } : {}),
                         ...(context ? { context } : {}),
                     };
-                    const result: any = await p.findData(findArgs);
-                    exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
-                        ? { hasMore: result.hasMore, total: result.total }
-                        : undefined;
-                    // `findData` returns `{ object, records, total, hasMore }`;
-                    // accept the legacy `data` / `rows` aliases and a bare array
-                    // so test doubles and alternate protocols keep working.
-                    const read: any[] = Array.isArray(result?.records) ? result.records
-                        : Array.isArray(result?.data) ? result.data
-                            : Array.isArray(result?.rows) ? result.rows
-                                : Array.isArray(result) ? result : [];
+                    return p.findData(findArgs);
+                };
+                // [#45725] The ids of the records after the first page, in the
+                // order of the file. Pages by offset repeat a record for each one
+                // that is added in front of them while the file is written, so
+                // the rest is listed once and then read by id. Unset where the
+                // records carry no id: such an object is read by offset.
+                let listed: unknown[] | undefined;
+
+                while (exported < limit && !(listed && skip >= listed.length)) {
+                    const ids = listed?.slice(skip, skip + chunkSize);
+                    const take = ids ? ids.length : Math.min(chunkSize, limit - exported);
+                    const result: any = await readRecords(take, ids ? 0 : skip, { ids });
+                    let read = recordsOf(result);
+                    if (ids) {
+                        // A record deleted since it was listed is not there.
+                        const byId = new Map(read.map((row) => [row?.id, row]));
+                        read = ids.map((id) => byId.get(id)).filter((row) => row !== undefined);
+                    } else {
+                        exportLastPage = result && typeof result === 'object' && !Array.isArray(result)
+                            ? { hasMore: result.hasMore, total: result.total }
+                            : undefined;
+                    }
                     const rows = related ? read.map((row) => related.row(row)) : read;
 
                     if (format === 'xlsx' && firstChunk) {
@@ -1889,7 +1945,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // lone `[` instead of the 400 envelope. The loop always
                     // runs at least once (`limit` is at least 1), so the
                     // closing `]` below always has its opener.
-                    if (format === 'json' && firstChunk) res.write('[');
+                    if (format === 'json' && firstChunk) write('[');
                     // [#27755] The xlsx workbook writer opens after the first
                     // read for the same reason: opening it commits the stream
                     // too, so a refused query answered 200 instead of the 400
@@ -1899,12 +1955,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // written behind the error that answers then.
                     if (format === 'xlsx' && firstChunk) {
                         xlsx = await createXlsxStream({
-                            write: (chunk: Buffer) => { if (!failed) res.write(chunk); },
-                            end: () => { if (!failed) res.end(); },
+                            write: (chunk: Buffer) => { if (!failed) write(chunk); },
+                            // Ended below, once the last bytes are counted.
+                            end: () => {},
                         }, styled);
                     }
 
-                    if (rows.length === 0) break;
+                    if (rows.length === 0) {
+                        if (!ids) break;
+                        skip += take;
+                        continue;
+                    }
 
                     // Derive fields from the first row if schema lookup failed.
                     if ((!fields || fields.length === 0) && firstChunk) {
@@ -1946,7 +2007,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         // and cell opened garbled. The csv import strips one
                         // leading mark (`parseCsvToRows`), so the file
                         // re-imports unchanged.
-                        res.write(firstChunk ? UTF8_BOM + text : text);
+                        write(firstChunk ? UTF8_BOM + text : text);
                     } else if (format === 'xlsx') {
                         if (firstChunk && includeHeader) {
                             xlsx!.ws.addRow((fields ?? []).map((f) => headerLabel(f, metaMap))).commit();
@@ -1974,14 +2035,26 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         for (let i = 0; i < rows.length; i++) {
                             const prefix = (firstChunk && i === 0) ? '' : ',';
                             const row = fieldsExplicit ? pickExportKeys(rows[i], fields!) : rows[i];
-                            res.write(prefix + JSON.stringify(formatRowForJson(row, metaMap, timezone, booleanWords)));
+                            write(prefix + JSON.stringify(formatRowForJson(row, metaMap, timezone, booleanWords)));
                         }
                     }
-                    firstChunk = false;
                     exported += rows.length;
                     exportRun.rowCount = exported;
-                    skip += rows.length;
-                    if (rows.length < take) break;
+                    skip += take;
+                    if (bytes > EXPORT_MAX_BYTES) throw exportTooLarge();
+                    const isFirst = firstChunk;
+                    firstChunk = false;
+                    if (!ids && rows.length < take) break;
+                    if (isFirst && exported < limit && result?.hasMore !== false) {
+                        const list: any = await readRecords(limit, 0, { idsOnly: true });
+                        const written = new Set(read.map((row) => row?.id));
+                        const all = recordsOf(list).map((row) => row?.id);
+                        if (!written.has(undefined) && !all.includes(undefined)) {
+                            listed = all.filter((id) => !written.has(id)).slice(0, limit - exported);
+                            skip = 0;
+                            exportLastPage = { hasMore: list?.hasMore, total: list?.total };
+                        }
+                    }
                 }
                 // [#3547] Zero rows: still emit the header when the column set is
                 // AUTHORITATIVE. "Export columns don't depend on row content" is
@@ -2016,6 +2089,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     res.end();
                 } else if (format === 'xlsx') {
                     await xlsx!.finalize();
+                    if (bytes > EXPORT_MAX_BYTES) throw exportTooLarge();
+                    res.end();
                 } else {
                     res.end();
                 }

@@ -1461,6 +1461,7 @@ const pt = {
     exportColumnsNothingToWrite: "Estas colunas não contêm nada que possa ser exportado: {{columns}}. O registro relacionado não contém mais essa informação, ou informações desse tipo não podem ser exportadas. Oculte-as ou remova-as, mostre pelo menos outra coluna e exporte novamente.",
     exportNoFile: "Nenhum arquivo foi exportado. {{reasons}}",
     exportFewerRecords: "O arquivo exportado contém {{held}} de {{total}} registros. Para exportar os demais, filtre a lista e exporte novamente.",
+    exportTooLarge: "Filtre a lista ou mostre menos colunas e exporte novamente. Nenhum arquivo foi criado, porque ficaria grande demais.",
     noObject: "Nenhum objeto indicado: defina {{property}} ou dataSource.object.",
   },
   designer: {

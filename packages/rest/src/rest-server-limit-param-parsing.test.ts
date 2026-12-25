@@ -217,7 +217,7 @@ describe('#20062 — GET /data/:object/export refuses a `limit` it cannot read',
         ['', 'invalid_type'],         // was: `Number('') || 0` → a ONE-row export
         [' ', 'invalid_type'],        // was: a ONE-row export
         ['1.5', 'invalid_type'],      // was: `X-Export-Limit: 1.5`
-        ['Infinity', 'invalid_type'], // was: silently capped to 50000
+        ['Infinity', 'invalid_type'], // was: silently capped to the ceiling
     ])('?limit=%j is refused as %s and no export query runs', async (limit, fieldCode) => {
         const { answer, protocol } = await exportRows({ limit });
         expectLimitRefusal(answer, 'limit', fieldCode);
@@ -227,9 +227,9 @@ describe('#20062 — GET /data/:object/export refuses a `limit` it cannot read',
     it.each([
         ['25', '25'],
         // The door's own range handling is out of this card's scope and must
-        // come through UNCHANGED: a floor of 1 and the 50000 hard cap.
+        // come through UNCHANGED: a floor of 1 and the ceiling of 1,000,000.
         ['0', '1'],
-        ['60000', '50000'],
+        ['1000001', '1000000'],
     ])('lit control: ?limit=%j exports with X-Export-Limit %s', async (limit, effective) => {
         const { answer, protocol } = await exportRows({ limit });
         expect(answer.status).toBe(200);
@@ -240,7 +240,7 @@ describe('#20062 — GET /data/:object/export refuses a `limit` it cannot read',
     it('an absent limit is the ceiling of the door (#45725)', async () => {
         const { answer } = await exportRows({});
         expect(answer.status).toBe(200);
-        expect(answer.headers['X-Export-Limit']).toBe('50000');
+        expect(answer.headers['X-Export-Limit']).toBe('1000000');
     });
 });
 

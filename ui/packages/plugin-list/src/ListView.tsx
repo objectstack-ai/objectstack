@@ -84,7 +84,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, HeldListAsk, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNode, toFilterNodeSafely, FilterOperatorError, columnIdentity, columnRequestField, columnRequestFields, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, exportTooLarge, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, isApiAccessDeniedError, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, lowerRelatedConditions, omitRelatedConditions, parseRelatedColumn, relatedConditionPaths, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -1739,6 +1739,7 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'view.exportColumnsNothingToWrite': 'These columns hold nothing that can be exported: {{columns}}. The related record no longer holds this information, or information of this kind can’t be exported. Hide or remove them, show at least one other column, and export again.',
   'view.exportNoFile': 'No file was exported. {{reasons}}',
   'view.exportFewerRecords': 'The exported file holds {{held}} of {{total}} records. To export the others, filter the list and export again.',
+  'view.exportTooLarge': 'Filter the list or show fewer columns, then export again. No file was made, because it would be too large.',
   // Between the column names of the sentences above.
   'validation.formInvalidJoiner': ', ',
   'list.color': 'Color',
@@ -7165,6 +7166,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       const refused = relatedColumnRefused(err);
       sayExportFailure(refused ? columnsLeftOutText(refused, false, t, labelsOf)
         : isPermissionError(err) ? t('view.exportNotPermitted')
+          : exportTooLarge(err) ? t('view.exportTooLarge')
           : err instanceof Error ? err.message : String(err));
     };
 
@@ -7172,7 +7174,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // columns left out are: the menu that ran the export has closed by now.
     // `known` is the total that came with the rows of the file.
     const sayFewerRecords = async (held: number, query: Record<string, unknown>, known?: number | null) => {
-      const count = async () => (known != null ? { total: known } : dataSource!.find(schema.objectName!, { ...query, $top: 1 }));
+      const count = async () => (known != null ? { total: known } : dataSource!.find(schema.objectName!, { ...query, $top: 0 }));
       const text = await exportedFewerText(held, count, t, displayLocale);
       if (text) toast.warning(text, { duration: EXPORT_NOTICE_MS });
     };

@@ -15,4 +15,4 @@
  * `limit` is read as this one. A list that offers the export compares it with
  * the number of records it shows, and says so when the file holds fewer.
  */
-export const EXPORT_MAX_ROWS = 50_000;
+export const EXPORT_MAX_ROWS = 1_000_000;

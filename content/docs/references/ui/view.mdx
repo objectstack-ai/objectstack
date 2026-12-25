@@ -1332,7 +1332,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **formats** | `Enum<'csv' \| 'xlsx' \| 'json'>[]` | optional | Formats offered in the export menu (default: ['csv', 'json']). XLSX is delivered by the server stream only. |
-| **maxRecords** | `integer` | optional | Maximum number of records to export; 0 or absent = unlimited |
+| **maxRecords** | `integer` | optional | Maximum number of records to export; 0 or absent = every matching record, up to the most one file holds |
 | **includeHeaders** | `boolean` | optional | Include column headers in the exported file (default true) |
 | **fileNamePrefix** | `string` | optional | Download file name prefix — replaces the object label and suppresses the view label in the generated file name |
 | **streaming** | `boolean` | optional | Set false to force the client-side export path (csv/json only) instead of the server stream |
@@ -1801,7 +1801,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **formats** | `Enum<'csv' \| 'xlsx' \| 'json'>[]` | optional | Formats offered in the export menu (default: ['csv', 'json']). XLSX is delivered by the server stream only. |
-| **maxRecords** | `integer` | optional | Maximum number of records to export; 0 or absent = unlimited |
+| **maxRecords** | `integer` | optional | Maximum number of records to export; 0 or absent = every matching record, up to the most one file holds |
 | **includeHeaders** | `boolean` | optional | Include column headers in the exported file (default true) |
 | **fileNamePrefix** | `string` | optional | Download file name prefix — replaces the object label and suppresses the view label in the generated file name |
 | **streaming** | `boolean` | optional | Set false to force the client-side export path (csv/json only) instead of the server stream |

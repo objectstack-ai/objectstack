@@ -25,13 +25,13 @@ describe('exportRowLimit', () => {
 
 describe('exportedFewerText', () => {
   it('says both numbers, written as the reader writes them', async () => {
-    const count = async () => ({ total: 120_000 });
-    expect(await exportedFewerText(50_000, count, t, 'en')).toBe('view.exportFewerRecords 50,000 120,000');
-    expect(await exportedFewerText(50_000, count, t, 'de')).toBe('view.exportFewerRecords 50.000 120.000');
+    const count = async () => ({ total: 1_200_000 });
+    expect(await exportedFewerText(1_000_000, count, t, 'en')).toBe('view.exportFewerRecords 1,000,000 1,200,000');
+    expect(await exportedFewerText(1_000_000, count, t, 'de')).toBe('view.exportFewerRecords 1.000.000 1.200.000');
   });
 
   it('says nothing of a file that can hold them all', async () => {
-    expect(await exportedFewerText(50_000, async () => ({ total: 50_000 }), t, 'en')).toBe('');
+    expect(await exportedFewerText(1_000_000, async () => ({ total: 1_000_000 }), t, 'en')).toBe('');
   });
 
   it('says nothing when no count is answered', async () => {

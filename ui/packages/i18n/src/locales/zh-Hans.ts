@@ -1456,6 +1456,7 @@ const zh = {
     exportColumnsNothingToWrite: '这些列没有可以导出的内容：{{columns}}。关联的记录里已经没有这项内容，或者这类内容不能导出。请隐藏或移除这些列，保留至少一个其他列，再重新导出。',
     exportNoFile: '没有导出文件。{{reasons}}',
     exportFewerRecords: '导出的文件只有 {{total}} 条记录中的 {{held}} 条。要导出其余的记录，请筛选列表后再导出。',
+    exportTooLarge: '请筛选列表，或者减少显示的字段，然后再导出。这次没有生成文件，因为它会太大。',
     noObject: '未指定对象：请设置 {{property}} 或 dataSource.object。',
   },
   designer: {

@@ -13,6 +13,11 @@ export function exportRowLimit(maxRecords: number | undefined): number {
   return maxRecords ? Math.min(maxRecords, EXPORT_MAX_ROWS) : EXPORT_MAX_ROWS;
 }
 
+/** Whether the export door made no file because it would hold too many bytes. */
+export function exportTooLarge(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === 'PAYLOAD_TOO_LARGE';
+}
+
 /**
  * What a list says of a file that holds fewer records than match
  * (objectstack#45725): both numbers in one sentence, `''` when nothing is
@@ -24,7 +29,7 @@ export function exportRowLimit(maxRecords: number | undefined): number {
  * says nothing, because the file itself is good.
  *
  * @param held - The most records the file can hold.
- * @param count - Asks for one record of the exported query, whose answer carries the total.
+ * @param count - Asks the exported query for no record; the answer carries the total.
  */
 export async function exportedFewerText(
   held: number,

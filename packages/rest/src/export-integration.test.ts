@@ -797,9 +797,9 @@ describe('[#30955] export route — the ledger hears of every export it streams'
       objectName: 'task',
       format,
       rowCount: 2,
-      limit: 50_000,
-      requestedLimit: 50_000,
-      limitCap: 50_000,
+      limit: 1_000_000,
+      requestedLimit: 1_000_000,
+      limitCap: 1_000_000,
       truncated: false,
       outcome: 'succeeded',
       readQuery: {},
@@ -822,11 +822,11 @@ describe('[#30955] export route — the ledger hears of every export it streams'
     const { events, run } = await bootAudited();
     await run('task', { format: 'csv', limit: '1' }); // 1 of 2 matching rows
     await run('task', { format: 'csv', limit: '2' }); // exactly the 2 that match
-    await run('task', { format: 'csv', limit: '60000' }); // above the 50k cap
+    await run('task', { format: 'csv', limit: '1000001' }); // above the ceiling
     expect(events.map((e) => [e.rowCount, e.limit, e.requestedLimit, e.truncated])).toEqual([
       [1, 1, 1, true],
       [2, 2, 2, false],
-      [2, 50_000, 60_000, false],
+      [2, 1_000_000, 1_000_001, false],
     ]);
   });
 
