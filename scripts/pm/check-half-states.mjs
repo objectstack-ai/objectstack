@@ -12691,10 +12691,17 @@ export const REWORK_VERDICT_MARKER = /^\s*>?\s*\*\*REWORK\*\*/m;
  * there is no ACCEPT or a REWORK is as new or newer — the seat sent the PR back
  * after accepting it, so there is no hand-off to complete. One comment carrying
  * both lines reads as REWORK (fail closed: the half that withholds the hand-off
- * wins). Pure.
+ * wins).
+ *
+ * Only the comments `authors` admits are weighed — H43's binding
+ * (`h43RecordAuthors`), so an untrusted `**ACCEPT**` opens no hand-off and an
+ * untrusted `**REWORK**` withdraws none. A binding that is not available answers
+ * `null`, which the callers must read as UNJUDGED (`h48GovernedVerdictWithoutBrief`).
+ * Pure.
  */
-export function h48StandingAccept(commentRows) {
-  const rows = Array.isArray(commentRows) ? commentRows : [];
+export function h48StandingAccept(commentRows, authors = undefined) {
+  if (authors?.available !== true) return null;
+  const rows = (Array.isArray(commentRows) ? commentRows : []).filter((row) => authors.admits(row));
   const accept = latestMarkedComment(rows, ACCEPT_VERDICT_MARKER);
   if (!accept) return null;
   const rework = latestMarkedComment(rows, REWORK_VERDICT_MARKER);
@@ -12775,9 +12782,9 @@ export function h48BounceReading(inputs) {
  * be judged? Only when H48 would fire WITHOUT the leg — governed, thread read, an ACCEPT on it, a half missing. A
  * whole hand-off, a PR with no verdict and an unread thread buy nothing. Pure.
  */
-export function h48NeedsBounceRead(pr, governed, commentRows) {
+export function h48NeedsBounceRead(pr, governed, commentRows, authors = undefined) {
   if (!Array.isArray(commentRows) || !h48SpeaksAbout(pr, governed)) return false;
-  if (!h48StandingAccept(commentRows)) return false;
+  if (!h48StandingAccept(commentRows, authors)) return false;
   const hasBrief = latestMarkedComment(commentRows, MAINTAINER_BRIEF_MARKER) !== null;
   const hasLabel = labelNames(pr ?? {}).includes(GOVERNED_PR_AWAITING_MERGE_LABEL);
   return !(hasLabel && hasBrief);
@@ -12820,9 +12827,11 @@ export function h48NeedsBounceRead(pr, governed, commentRows) {
  *   `not-carried`, a repository with neither suite, where the label is owed draft or ready as it was before the
  *   suites were read. On anything else (a draft, suites running or red, `unread`, undefined) the label half is not
  *   asked for; the BRIEF half is the seat record's and is owed at ACCEPT.
+ * @param {{ available: boolean, admits?: (row: any) => boolean }|undefined} authors — `h43RecordAuthors`' answer. The
+ *   VERDICT is read among the comments it admits (`h48StandingAccept`); one that is not available is UNJUDGED.
  */
-export function h48GovernedVerdictWithoutBrief(pr, governed, commentRows, bounce = undefined, suites = undefined) {
-  if (commentRows === undefined || commentRows === null) return null;
+export function h48GovernedVerdictWithoutBrief(pr, governed, commentRows, bounce = undefined, suites = undefined, authors = undefined) {
+  if (commentRows === undefined || commentRows === null || authors?.available !== true) return null;
   if (!h48SpeaksAbout(pr, governed)) return null;
   const rows = Array.isArray(commentRows) ? commentRows : [];
   // `latestMarkedComment` rather than a second scan idiom: H47's resolution is
@@ -12831,7 +12840,7 @@ export function h48GovernedVerdictWithoutBrief(pr, governed, commentRows, bounce
   // lets the sentence point at the verdict. The NEWEST verdict of either kind
   // decides (#39628): an ACCEPT followed by a REWORK is a PR the seat sent back,
   // not a hand-off with a half missing (`h48StandingAccept`).
-  const verdict = h48StandingAccept(rows);
+  const verdict = h48StandingAccept(rows, authors);
   if (!verdict) return null;
   const hasBrief = latestMarkedComment(rows, MAINTAINER_BRIEF_MARKER) !== null;
   // The label half is the hand-off's (param note): not missing while the test side is not met.
@@ -12984,10 +12993,22 @@ export function h69SpeaksAbout(pr, governed, approvers) {
  * was read AND carries a record at all. A thread with no record is judged
  * without it, and an unread thread buys nothing.
  */
-export function h69NeedsHeadRead(pr, governed, approvers, commentRows) {
+export function h69NeedsHeadRead(pr, governed, approvers, commentRows, authors = undefined) {
   if (!Array.isArray(commentRows)) return false;
   if (!h69SpeaksAbout(pr, governed, approvers)) return false;
-  return latestMarkedComment(commentRows, SEAT_RECORD_MARKER) !== null;
+  return h69SeatRecord(commentRows, authors) !== null;
+}
+
+/**
+ * The newest `## 席位核对` record among the comments `authors` admits — H43's
+ * binding (`h43RecordAuthors`), so an untrusted comment is never the record and
+ * never shadows one. `null` when there is none, or when the binding is not
+ * available: the caller separates the two. Pure.
+ */
+export function h69SeatRecord(commentRows, authors = undefined) {
+  if (authors?.available !== true) return null;
+  const trusted = (Array.isArray(commentRows) ? commentRows : []).filter((row) => authors.admits(row));
+  return latestMarkedComment(trusted, SEAT_RECORD_MARKER);
 }
 
 /**
@@ -13001,12 +13022,13 @@ export function h69NeedsHeadRead(pr, governed, approvers, commentRows) {
  *   three states: undefined (never consulted), null (unreadable), rows (judged).
  * @param {string|null} headCommittedAt — the head's committer date, or null when
  *   that leg was not read; consulted only when a record exists.
+ * @param {{ available: boolean, admits?: (row: any) => boolean }|undefined} authors — `h43RecordAuthors`' answer; one
+ *   that is not available leaves the row UNJUDGED.
  */
-export function h69SeatRecordBehindHead(pr, governed, approvers, commentRows, headCommittedAt = null) {
-  if (commentRows === undefined || commentRows === null) return null;
+export function h69SeatRecordBehindHead(pr, governed, approvers, commentRows, headCommittedAt = null, authors = undefined) {
+  if (commentRows === undefined || commentRows === null || authors?.available !== true) return null;
   if (!h69SpeaksAbout(pr, governed, approvers)) return null;
-  const rows = Array.isArray(commentRows) ? commentRows : [];
-  const record = latestMarkedComment(rows, SEAT_RECORD_MARKER);
+  const record = h69SeatRecord(commentRows, authors);
   if (record) {
     const headMs = Date.parse(headCommittedAt ?? '');
     // An unread head date or an undatable record is UNJUDGED, never a verdict.
@@ -13029,7 +13051,7 @@ export function h69SeatRecordBehindHead(pr, governed, approvers, commentRows, he
   const missing = record
     ? `no \`## 席位核对\` comment newer than its head commit (newest record ${record.createdAt}, ` +
       `head committed ${headCommittedAt})`
-    : 'no comment whose line begins `## 席位核对`';
+    : 'no comment whose line begins `## 席位核对` from an author the queue guard admits as a record author';
   const staleClause = record
     ? ` — the record on the thread predates that head, so it describes a diff the maintainer will not be shown`
     : '';
@@ -20849,7 +20871,8 @@ export function summaryLine(counts, findingCount) {
           'A PR missing a half is asked whether it ' +
           'was sent back for changes, on ONE submitted-review page bought for it: ' +
           `${counts.briefBounced ?? 0} read bounced and stay quiet until a PASS on their current head newer than ` +
-          'the bounce, and one whose page or record authors could not be read is UNJUDGED'
+          'the bounce, and one whose page or record authors could not be read is UNJUDGED. Only a verdict by an author ' +
+          `the queue guard admits is read${counts.governedRecordAuthorsReason ? ` — NOT MEASURED, every thread UNJUDGED: ${counts.governedRecordAuthorsReason}` : ''}`
     }. ` +
     // H69's coverage pair. UNCONDITIONAL like every other window's, the
     // register's availability leading it for H43's reason, and the one fetch
@@ -20863,7 +20886,8 @@ export function summaryLine(counts, findingCount) {
           '`## 席位核对` record at all (the head\'s committer date). A PR with NO record is judged without that read; ' +
           'one whose record exists but whose head date could not be read is UNJUDGED rather than clean, as is an ' +
           'unreadable thread; a Tier H PR nobody has asked yet is H43\'s and out of this population, and a Tier S PR ' +
-          'has no summons for the record to precede'
+          'has no summons for the record to precede. Only a record by an author the queue guard admits is read' +
+          `${counts.governedRecordAuthorsReason ? ` — NOT MEASURED, every thread UNJUDGED: ${counts.governedRecordAuthorsReason}` : ''}`
     }. ` +
     // H72's coverage pair. UNCONDITIONAL like every other window's, the reader's
     // availability leading it for H43's reason, and the one fetch it buys stated
@@ -26167,26 +26191,29 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
     // such PR (never per governed PR: `h48NeedsBounceRead`) and the queue guard's record authors, loaded once; a
     // page or a binding that did not answer leaves the PR UNJUDGED, never a finding asking for the label back.
     // The page cache (`prReviewRowsFor`) is H43's too, declared above it: a PR both rows ask about pays once.
+    //
+    // The verdict is read through the same author binding, so it is loaded for the first candidate, not for the first
+    // PR the bounce leg is bought for; H69 below reads its record through it too, over a subset of these PRs.
     for (const pr of seenPrs.values()) {
       const governed = governedByPr.get(pr.number);
       if (!h48SpeaksAbout(pr, governed)) continue;
       stats.briefCandidates = (stats.briefCandidates ?? 0) + 1;
+      if (recordAuthors === null) {
+        recordAuthors = await h43RecordAuthors();
+        if (!recordAuthors.available) stats.governedRecordAuthorsReason = recordAuthors.reason;
+      }
       const rows = await prCommentRowsFor(pr.number);
       let bounce;
-      if (h48NeedsBounceRead(pr, governed, rows)) {
-        if (recordAuthors === null) {
-          recordAuthors = await h43RecordAuthors();
-          if (!recordAuthors.available) stats.governedRecordAuthorsReason = recordAuthors.reason;
-        }
+      if (h48NeedsBounceRead(pr, governed, rows, recordAuthors)) {
         bounce = h48BounceReading({ rows, reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? ''), authors: recordAuthors });
         if (bounce.state === 'bounced') stats.briefBounced = (stats.briefBounced ?? 0) + 1;
       }
-      if (rows !== null && bounce?.state !== 'unread') stats.briefJudged = (stats.briefJudged ?? 0) + 1;
+      if (rows !== null && recordAuthors.available && bounce?.state !== 'unread') stats.briefJudged = (stats.briefJudged ?? 0) + 1;
       // The label half waits for the suites (the row's param note): read only for a pull the bounce leg cleared
       // and whose label is the half that is missing — a draft's reading is free, a ready pull's is cached from H43.
       const labelOff = !labelNames(pr).includes(GOVERNED_PR_AWAITING_MERGE_LABEL);
       const suites = bounce?.state === 'clear' && labelOff ? await prSuitesFor(pr) : undefined;
-      const handoff = h48GovernedVerdictWithoutBrief(pr, governed, rows, bounce, suites);
+      const handoff = h48GovernedVerdictWithoutBrief(pr, governed, rows, bounce, suites, recordAuthors);
       if (handoff) findings.push([pr, 'H48', handoff]);
     }
 
@@ -26199,12 +26226,12 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
       if (!h69SpeaksAbout(pr, governed, GOVERNED_REGISTER.approvers)) continue;
       stats.seatRecordCandidates = (stats.seatRecordCandidates ?? 0) + 1;
       const rows = await prCommentRowsFor(pr.number);
-      const needsHead = h69NeedsHeadRead(pr, governed, GOVERNED_REGISTER.approvers, rows);
+      const needsHead = h69NeedsHeadRead(pr, governed, GOVERNED_REGISTER.approvers, rows, recordAuthors);
       const headAt = needsHead ? await prHeadCommittedAtFor(pr) : null;
-      if (rows !== null && (!needsHead || headAt !== null)) {
+      if (rows !== null && recordAuthors?.available && (!needsHead || headAt !== null)) {
         stats.seatRecordJudged = (stats.seatRecordJudged ?? 0) + 1;
       }
-      const behind = h69SeatRecordBehindHead(pr, governed, GOVERNED_REGISTER.approvers, rows, headAt);
+      const behind = h69SeatRecordBehindHead(pr, governed, GOVERNED_REGISTER.approvers, rows, headAt, recordAuthors);
       if (behind) findings.push([pr, 'H69', behind]);
     }
   }
@@ -27624,7 +27651,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // case that needs no head read, the unread head that must stay UNJUDGED,
   // the non-approver and assign-only requests that must not read as a
   // summons, and the Tier S slice the row stands down on.
-  'H69 seat record before governed review': 40,
+  'H69 seat record before governed review': 44,
   // Registered with the bounced-pull reading (#39516), pin AT the count: a NARROWING of when H48 fires, so the
   // controls that keep it a narrowing and not a silencer live inside it — the unbounced pull that must still fire,
   // each trigger's exit cell, the flake, foreign-author and untrusted-reviewer controls, and the unread leg that stays UNJUDGED.
@@ -27632,7 +27659,7 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // gathering policy, the marker's grammar and its clause.
   // 34 → 44 (#39974): the class marker — `unrelated` exempt only at the current head, its old-head, `failure`, no-marker,
   // unread-head, two-marker, U+2028/U+2029, stray-character and placement controls, the newer real red, and its source.
-  'H48 bounced pull': 44,
+  'H48 bounced pull': 48,
   // Registered with the hand-off timing: 89 cases (57 legacy coverage cases now
   // driven with the hand-off DUE, 32 timing cases), the pin just under. What this
   // battery floors is a NARROWING of when the row fires — only once the seat's
@@ -36341,7 +36368,10 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const VERDICT48 = '**ACCEPT** — lands #15894 as ruled. Governed (`.claude/**`), predicate exit 3.';
   const BRIEF48 = '## 维护者速读\n\n一句话:巡查行,报告态,不写标签。';
   const LABEL48 = GOVERNED_PR_AWAITING_MERGE_LABEL;
-  const cm48 = (body, at = '2026-09-05T14:30:00Z') => ({ body, created_at: at });
+  // Written by the fleet relay, the first author the queue guard's binding admits (`recordTrustedAuthors`).
+  const FLEET48 = 'objectstack-fleet[bot]';
+  const AUTH48 = { available: true, admits: (row) => [FLEET48, 'os-zhuang'].includes(row?.user?.login) };
+  const cm48 = (body, at = '2026-09-05T14:30:00Z') => ({ body, created_at: at, user: { login: FLEET48 } });
   // ⚠️ The fixture BODY always carries the dev's four-line draft under the SAME
   // `## 维护者速读` heading the comment marker reads, so every case below that
   // fires with no brief COMMENT is simultaneously the "a draft in the body does
@@ -36362,7 +36392,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const run48 = (name, extra = {}) => ({ id: 48, name, status: 'completed', conclusion: 'success', started_at: '2026-09-05T14:00:00Z', ...extra });
   const suites48 = (core = {}, ui = {}, draft = false) => handoffSuitesReading({ draft, runs: { 'Test Core': [run48('Test Core', core)], 'Test UI': [run48('Test UI', ui)] } });
   const GREEN48 = suites48();
-  const h48at = (pr, governed, rows, bounce = CLEAR48, suites = GREEN48) => h48GovernedVerdictWithoutBrief(pr, governed, rows, bounce, suites);
+  const h48at = (pr, governed, rows, bounce = CLEAR48, suites = GREEN48) => h48GovernedVerdictWithoutBrief(pr, governed, rows, bounce, suites, AUTH48);
   const h48row = (...args) => String(h48at(...args) ?? '');
 
   // The complete handoff, and each way it comes apart.
@@ -36491,9 +36521,6 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const BATTERY48B = 'H48 bounced pull';
   const HEAD48 = 'c0ffee00'.repeat(5);
   const OLD48 = 'deadbeef'.repeat(5);
-  const FLEET48 = 'objectstack-fleet[bot]';
-  // The record-author binding as the guard assembles it: the relay identity and the approver (`recordTrustedAuthors`).
-  const AUTH48 = { available: true, admits: (row) => [FLEET48, 'os-zhuang'].includes(row?.user?.login) };
   const fleet48 = (id, body, at) => ({ id, user: { login: FLEET48 }, body, created_at: at });
   const REC48 = (sha, verdict = 'PASS', findings = 'No must-fix, no should-fix.') =>
     `## Contract review\n\nServed-tier: \`CONTRACT_REVIEW_TIER\`\nHead-sha: \`${sha}\`\nReviewed-by: an isolated reviewer session\n\n${findings}\n\n**VERDICT: ${verdict}**\n`;
@@ -36505,12 +36532,12 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const CR48 = { id: 77, state: 'CHANGES_REQUESTED', user: { login: 'os-zhuang' }, submitted_at: '2026-12-04T06:00:00Z', author_association: 'CONTRIBUTOR' };
   const pr48b = () => ({ ...pr48([]), head: { sha: HEAD48 } });
   const reading48 = (rows, reviews = []) => h48BounceReading({ rows, reviews, headSha: HEAD48, authors: AUTH48 });
-  const fire48 = (rows, reviews = []) => typeof h48GovernedVerdictWithoutBrief(pr48b(), GOV48, rows, reading48(rows, reviews), GREEN48);
+  const fire48 = (rows, reviews = []) => typeof h48GovernedVerdictWithoutBrief(pr48b(), GOV48, rows, reading48(rows, reviews), GREEN48, AUTH48);
   const RED48 = [...BASE48, TRIAGE48(3, '2026-12-04T06:00:00Z')];
   const FAIL48 = [...BASE48, fleet48(3, REC48(HEAD48, 'FAIL', 'M1 (must-fix) — the read-back skips the label.'), '2026-12-04T06:00:00Z')];
   const OPEN48 = [...BASE48, fleet48(3, REC48(HEAD48, 'PASS', 'S1 (should-fix) — the read-back skips the label.'), '2026-12-04T06:00:00Z')];
   b(BATTERY48B, '⭐ H48 bounce control: an UNBOUNCED pull with ACCEPT and no label still gets today\'s finding', fire48(BASE48), 'string');
-  b(BATTERY48B, '⭐ …and the control asks for the label, as it did before the bounce reading', String(h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, reading48(BASE48), GREEN48)).includes(`Remedy: add \`${LABEL48}\``), true);
+  b(BATTERY48B, '⭐ …and the control asks for the label, as it did before the bounce reading', String(h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, reading48(BASE48), GREEN48, AUTH48)).includes(`Remedy: add \`${LABEL48}\``), true);
   b(BATTERY48B, '⭐ H48 bounce ① a red merge-queue build on the same head (the triage comment): no finding', fire48(RED48), 'object');
   b(BATTERY48B, '⭐ H48 bounce ① exit: a NEWER PASS on the current head restores the finding', fire48([...RED48, RE48]), 'string');
   b(BATTERY48B, '⭐ H48 bounce ② the newest review record reads FAIL: no finding', fire48(FAIL48), 'object');
@@ -36568,9 +36595,9 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY48B, 'H48 bounce: a comment QUOTING a record names no head and is no record', contractReviewBounceStanding(`> ${REC48(HEAD48, 'FAIL').split('\n').join('\n> ')}`, HEAD48), null);
   b(BATTERY48B, 'H48 bounce: the record standing reads FAIL, open, PASS and the head off the ONE record reading', [contractReviewBounceStanding(REC48(HEAD48, 'FAIL'), HEAD48), contractReviewBounceStanding(REC48(OLD48, 'PASS', 'S1 (should-fix) — x.'), HEAD48), contractReviewBounceStanding(REC48(HEAD48), HEAD48)].map((r) => [r.fails, r.open, r.pass, r.onHead].join('/')).join(), 'true/false/false/true,false/true/false/false,false/false/true/true');
   // Three input states, never two (#4690): an unread leg is UNJUDGED, never a finding asking for the label back.
-  b(BATTERY48B, '⛔ H48 bounce: an UNCONSULTED leg (no fourth argument) is UNJUDGED — no finding', h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48), null);
-  b(BATTERY48B, '⛔ H48 bounce: an unread review page, or record authors that did not load, read `unread` and the row is UNJUDGED', [h48BounceReading({ rows: BASE48, reviews: null, headSha: HEAD48, authors: AUTH48 }).state, h48BounceReading({ rows: BASE48, reviews: [], headSha: HEAD48, authors: { available: false, reason: 'x' } }).state, typeof h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, h48BounceReading({ rows: BASE48, reviews: null, headSha: HEAD48, authors: AUTH48 }))].join(), 'unread,unread,object');
-  b(BATTERY48B, 'H48 bounce gathering: the leg is bought only where the row would fire without it', [h48NeedsBounceRead(pr48b(), GOV48, BASE48), h48NeedsBounceRead({ ...pr48b(), labels: [{ name: LABEL48 }] }, GOV48, BASE48), h48NeedsBounceRead(pr48b(), GOV48, [cm48(BRIEF48)]), h48NeedsBounceRead(pr48b(), GOV48, null), h48NeedsBounceRead(pr48b(), [], BASE48)].join(), 'true,false,false,false,false');
+  b(BATTERY48B, '⛔ H48 bounce: an UNCONSULTED leg (no fourth argument) is UNJUDGED — no finding', h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, undefined, GREEN48, AUTH48), null);
+  b(BATTERY48B, '⛔ H48 bounce: an unread review page, or record authors that did not load, read `unread` and the row is UNJUDGED', [h48BounceReading({ rows: BASE48, reviews: null, headSha: HEAD48, authors: AUTH48 }).state, h48BounceReading({ rows: BASE48, reviews: [], headSha: HEAD48, authors: { available: false, reason: 'x' } }).state, typeof h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, h48BounceReading({ rows: BASE48, reviews: null, headSha: HEAD48, authors: AUTH48 }), GREEN48, AUTH48)].join(), 'unread,unread,object');
+  b(BATTERY48B, 'H48 bounce gathering: the leg is bought only where the row would fire without it', [h48NeedsBounceRead(pr48b(), GOV48, BASE48, AUTH48), h48NeedsBounceRead({ ...pr48b(), labels: [{ name: LABEL48 }] }, GOV48, BASE48, AUTH48), h48NeedsBounceRead(pr48b(), GOV48, [cm48(BRIEF48)], AUTH48), h48NeedsBounceRead(pr48b(), GOV48, null, AUTH48), h48NeedsBounceRead(pr48b(), [], BASE48, AUTH48)].join(), 'true,false,false,false,false');
   // The source the queue-red trigger reads is the triage workflow's own marker: a rename there reds HERE.
   {
     const triage = readFileSync(new URL('../../.github/workflows/merge-queue-triage.yml', import.meta.url), 'utf8');
@@ -36579,7 +36606,7 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   }
   {
     const src = readFileSync(fileURLToPath(import.meta.url), 'utf8');
-    b(BATTERY48B, 'H48 bounce wiring: the sweep asks the ONE reading on the review page it buys and hands it to the row', [src.includes('bounce = h48BounceReading({ rows, reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors });'), src.includes(['const handoff = h48GovernedVerdict', 'WithoutBrief(pr, governed, rows, bounce, suites);'].join('')), src.includes(['const suites = bounce?.state ', "=== 'clear' && labelOff ? await prSuitesFor(pr) : undefined;"].join(''))].join(), 'true,true,true');
+    b(BATTERY48B, 'H48 bounce wiring: the sweep asks the ONE reading on the review page it buys and hands it to the row', [src.includes('bounce = h48BounceReading({ rows, reviews: await prReviewRowsFor(pr.number), headSha: String(pr.head?.sha ?? \'\'), authors: recordAuthors });'), src.includes(['const handoff = h48GovernedVerdict', 'WithoutBrief(pr, governed, rows, bounce, suites, recordAuthors);'].join('')), src.includes(['const suites = bounce?.state ', "=== 'clear' && labelOff ? await prSuitesFor(pr) : undefined;"].join(''))].join(), 'true,true,true');
   }
   b(BATTERY48B, 'H48 bounce summary: the bounced count rides the forwarding contract and the clause says what it costs', [SWEEP_COUNT_KEYS.includes('briefBounced'), saidBy('h48Brief', summaryLine({ briefJudged: 3, briefCandidates: 3, briefBounced: 2 }, 0)).includes('2 read bounced and stay quiet until a PASS on their current head')].join(), 'true,true');
   // -- H48 — the NEWEST seat verdict of either kind decides (#39628) --------------------------------------------------
@@ -36591,7 +36618,13 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   const REWORKED48 = [...BASE48, fleet48(3, REWORK48, '2026-12-04T06:00:00Z')];
   b(BATTERY48B, '⭐ H48 newest verdict: an ACCEPT followed by a later `**REWORK**` is no hand-off — no finding', fire48(REWORKED48), 'object');
   b(BATTERY48B, '⭐ H48 newest verdict control: a REWORK followed by a later ACCEPT (the delta verdict) still fires', fire48([fleet48(0, REWORK48, '2026-12-04T04:00:00Z'), ...BASE48]), 'string');
-  b(BATTERY48B, 'H48 newest verdict gathering: a pull whose newest verdict is REWORK buys no bounce page, and one comment carrying both lines reads REWORK', [h48NeedsBounceRead(pr48b(), GOV48, REWORKED48), h48StandingAccept([fleet48(1, `${VERDICT48}\n${REWORK48}`, '2026-12-04T05:00:00Z')])].join(), 'false,');
+  b(BATTERY48B, 'H48 newest verdict gathering: a pull whose newest verdict is REWORK buys no bounce page, and one comment carrying both lines reads REWORK', [h48NeedsBounceRead(pr48b(), GOV48, REWORKED48, AUTH48), h48StandingAccept([fleet48(1, `${VERDICT48}\n${REWORK48}`, '2026-12-04T05:00:00Z')], AUTH48)].join(), 'false,');
+  // -- H48 — the verdict is read among the record authors, as H43 reads its two records -------------------------------
+  const STRANGER48 = (row) => ({ ...row, user: { login: 'someone' } });
+  b(BATTERY48B, '⭐ H48 author: an `**ACCEPT**` by an author the queue guard does not admit is no verdict — no finding, no bounce page bought', [fire48([STRANGER48(BASE48[0]), BASE48[1]]), h48NeedsBounceRead(pr48b(), GOV48, [STRANGER48(BASE48[0])], AUTH48)].join(), 'object,false');
+  b(BATTERY48B, '⭐ H48 author: an untrusted later `**REWORK**` withdraws nothing — the trusted ACCEPT still fires', fire48([...BASE48, STRANGER48(fleet48(3, REWORK48, '2026-12-04T06:00:00Z'))]), 'string');
+  b(BATTERY48B, '⛔ H48 author: a binding that did not load, or none handed, is UNJUDGED — never judged on every author', [{ available: false, reason: 'x' }, undefined].map((authors) => [h48GovernedVerdictWithoutBrief(pr48b(), GOV48, BASE48, CLEAR48, GREEN48, authors), h48StandingAccept(BASE48, authors), h48NeedsBounceRead(pr48b(), GOV48, BASE48, authors)].join('/')).join(), '//false,//false');
+  b(BATTERY48B, 'H48 author summary: an unloaded binding is NOT MEASURED on the clause, with its reason', saidBy('h48Brief', summaryLine({ briefCandidates: 2, governedRecordAuthorsReason: 'no relay login' }, 0)).includes('NOT MEASURED, every thread UNJUDGED: no relay login'), true);
   b(BATTERY48B, 'H48 rework marker: the ACCEPT marker\'s grammar — bold at a line start, blockquote allowed; prose, unbolded, `**REWORKED**` and lowercase are no verdict', [REWORK48, '> **REWORK** — quoted', 'answering **REWORK** 7403706237', 'REWORK — x', '**REWORKED** — x', '**Rework** — x'].map((body) => REWORK_VERDICT_MARKER.test(body)).join(), 'true,true,false,false,false,false');
   b(BATTERY48B, 'H48 newest verdict summary: the clause names a REWORK-newest PR as CLEAN', saidBy('h48Brief', summaryLine({}, 0)).includes('or whose newest verdict is a `**REWORK**`, is CLEAN'), true);
   b(BATTERY48B, 'H48 bounce floor: this battery is DECLARED on the frozen roster with a positive pin', Object.hasOwn(SELF_TEST_BATTERIES, BATTERY48B) && SELF_TEST_BATTERIES[BATTERY48B] > 0 && Object.isFrozen(SELF_TEST_BATTERIES), true);
@@ -36636,9 +36669,10 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
     ...(extra.fields ?? {}),
   });
   const RECORD69 = '## 席位核对\n\nACCEPT · domain:skills seat 2 · head `7cc88889`';
-  const cm69 = (body, at) => ({ body, created_at: at });
+  const AUTH69 = { available: true, admits: (row) => ['objectstack-fleet[bot]', ...APP69].includes(row?.user?.login) };
+  const cm69 = (body, at, login = 'objectstack-fleet[bot]') => ({ body, created_at: at, user: { login } });
   const h69 = (pr, rows, head = HEAD69, governed = GOV69, approvers = APP69) =>
-    h69SeatRecordBehindHead(pr, governed, approvers, rows, head);
+    h69SeatRecordBehindHead(pr, governed, approvers, rows, head, AUTH69);
   const h69row = (...args) => String(h69(...args) ?? '');
 
   // The pair the filing card pins: a record OLDER than the head fires, a NEWER one is clean.
@@ -36656,8 +36690,8 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY69, 'H69: …judged with a null head date, because there is nothing to date against', typeof h69(pr69(), [], null), 'string');
   b(BATTERY69, 'H69: …and the row names the missing record', h69row(pr69(), []).includes('no comment whose line begins `## 席位核对`'), true);
   b(BATTERY69, 'H69: …without the stale clause, which belongs to the dated case', h69row(pr69(), []).includes('predates that head'), false);
-  b(BATTERY69, 'H69 head read: bought only for a read thread that carries a record', [h69NeedsHeadRead(pr69(), GOV69, APP69, []), h69NeedsHeadRead(pr69(), GOV69, APP69, [cm69(RECORD69, OLDER69)]), h69NeedsHeadRead(pr69(), GOV69, APP69, null), h69NeedsHeadRead(pr69(), GOV69, APP69, undefined)].join(), 'false,true,false,false');
-  b(BATTERY69, 'H69 head read: …and never for a PR the row does not speak about', h69NeedsHeadRead(pr69({ requested: [] }), GOV69, APP69, [cm69(RECORD69, OLDER69)]), false);
+  b(BATTERY69, 'H69 head read: bought only for a read thread that carries a record', [h69NeedsHeadRead(pr69(), GOV69, APP69, [], AUTH69), h69NeedsHeadRead(pr69(), GOV69, APP69, [cm69(RECORD69, OLDER69)], AUTH69), h69NeedsHeadRead(pr69(), GOV69, APP69, null, AUTH69), h69NeedsHeadRead(pr69(), GOV69, APP69, undefined, AUTH69)].join(), 'false,true,false,false');
+  b(BATTERY69, 'H69 head read: …and never for a PR the row does not speak about', h69NeedsHeadRead(pr69({ requested: [] }), GOV69, APP69, [cm69(RECORD69, OLDER69)], AUTH69), false);
 
   // ASKED is the pending request from an approver — nothing wider.
   b(BATTERY69, 'H69: nobody requested -> clean, that PR is H43\'s', h69(pr69({ requested: [] }), []), null);
@@ -36689,6 +36723,11 @@ Doubles as the fire's **write self-check** (step 0). \`201\` is not the reading.
   b(BATTERY69, 'H69 tier: a Tier S PR (all governed paths on the record row) is OUT — no summons precedes its landing', h69(pr69(), [], HEAD69, TIER_S_69), null);
   b(BATTERY69, 'H69 tier: …and a MIXED slice (one Tier H row) still fires', typeof h69(pr69(), [], HEAD69, MIXED_69), 'string');
 
+  // The record is read among the record authors, as H43 reads its two.
+  b(BATTERY69, '⭐ H69 author: a fresh record by an author the queue guard does not admit is no record — the finding says so, and no head read is bought', [h69row(pr69(), [cm69(RECORD69, NEWER69, 'someone')]).includes('from an author the queue guard admits'), h69NeedsHeadRead(pr69(), GOV69, APP69, [cm69(RECORD69, NEWER69, 'someone')], AUTH69)].join(), 'true,false');
+  b(BATTERY69, '⭐ H69 author: …and it never shadows a trusted record that is behind the head', h69row(pr69(), [cm69(RECORD69, OLDER69), cm69(RECORD69, NEWER69, 'someone')]).includes(`(newest record ${OLDER69},`), true);
+  b(BATTERY69, '⛔ H69 author: a binding that did not load, or none handed, is UNJUDGED — never judged on every author', [{ available: false, reason: 'x' }, undefined].map((authors) => [h69SeatRecordBehindHead(pr69(), GOV69, APP69, [], HEAD69, authors), h69NeedsHeadRead(pr69(), GOV69, APP69, [cm69(RECORD69, OLDER69)], authors)].join('/')).join(), '/false,/false');
+  b(BATTERY69, 'H69 author summary: an unloaded binding is NOT MEASURED on the clause, with its reason', saidBy('h69SeatRecord', summaryLine({ seatRecordCandidates: 2, governedRecordAuthorsReason: 'no relay login' }, 0)).includes('NOT MEASURED, every thread UNJUDGED: no relay login'), true);
   // The record marker — the brief marker's three properties on the literal heading.
   b(BATTERY69, 'record marker: the canonical heading matches', SEAT_RECORD_MARKER.test(RECORD69), true);
   b(BATTERY69, 'record marker: a blockquoted record matches', SEAT_RECORD_MARKER.test('> ## 席位核对'), true);

@@ -36,8 +36,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Origine de la demande — `flow:<flowName|nodeId>` pour les approbations pilotées par un nœud"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "Application source",
+        help: "L’application dont provient le flux qui a ouvert cette demande. Renseigné par la plateforme ; vide pour les flux créés ici."
       },
       process_label: {
         label: "Flux",
@@ -432,12 +432,23 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Mettre fin à la délégation",
+        successMessage: "La délégation se termine désormais au moment que vous avez défini.",
+        params: {
+          valid_until: {
+            helpText: "La nouvelle fin doit être antérieure à la fin actuelle. Pour retirer une délégation qui n’a pas encore commencé, supprimez-la."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "« Valide jusqu’au » doit être postérieur à « Valide à partir du ». La délégation s’applique de « Valide à partir du » jusqu’à « Valide jusqu’au » exclu : une période qui se termine au moment où elle commence, ou avant, ne redirige donc jamais d’approbation. Laissez l’un des deux vide pour une période sans limite."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "Le délégué doit être une autre personne que le délégant. Une délégation confie vos approbations à un autre utilisateur pendant votre absence : vous désigner vous-même comme délégué ne redirige donc jamais d’approbation."
       }
     }
   },

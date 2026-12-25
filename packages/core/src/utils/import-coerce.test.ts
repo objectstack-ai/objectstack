@@ -68,7 +68,7 @@ describe('[#42994] a number cell no JavaScript number holds exactly', () => {
   });
 
   it.each([
-    ['9007199254740993', '9007199254740993'], ['+009,007,199,254,740,993', '9007199254740993'], ['(9,007,199,254,740,993)', '-9007199254740993'],
+    ['9007199254740993', '9007199254740993'], ['+9,007,199,254,740,993', '9007199254740993'], ['(9,007,199,254,740,993)', '-9007199254740993'],
     ['-0009007199254740993', '-9007199254740993'], ['(-9007199254740993)', '9007199254740993'],
   ])('an `id` cell keeps its digits: %s', async (cell, digits) => {
     expect(await coerce({ id: cell })).toEqual({ data: { id: digits }, errors: [], inexactNumbers: [] });
@@ -106,6 +106,9 @@ describe('parseNumberCell', () => {
     ['$1,000', 1000],
     ['1,234%', 1234],
     ['1,000e3', 1_000_000],
+    // [#44691] A zero anywhere but in front of the first group stays read.
+    ['1,050', 1050],
+    ['100,007', 100_007],
   ])('admits the well-formed thousands grouping %j as %s', (cell, n) => {
     expect(parseNumberCell(cell)).toBe(n);
   });
@@ -121,6 +124,8 @@ describe('parseNumberCell', () => {
     '12,345.6,7',
     // A grouping other than thousands — no locale is guessed.
     '12,34,567', '1,00,000',
+    // [#44691] A group of thousands never begins with 0: a decimal comma again.
+    '0,755', '-0,755', '+0,755', '(0,755)', '$0,755', '0,755%', '00,755', '012,345', '0,000', '0,755.5', '0,123,456',
   ])('refuses %j rather than reading it as some other number', (cell) => {
     expect(parseNumberCell(cell)).toBeUndefined();
   });

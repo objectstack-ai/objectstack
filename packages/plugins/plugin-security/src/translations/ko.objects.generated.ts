@@ -41,8 +41,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 부여가 속한 조직입니다."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "권한 세트 제공 앱",
+        help: "권한 세트를 제공한 앱입니다. 여러 앱이 같은 이름의 권한 세트를 제공하면 부여에서 이 값으로 어느 앱의 것인지 지정하고, 그 외에는 플랫폼이 자동으로 채웁니다. 권한 세트를 여기에서 만들었거나, 여러 앱이 같은 이름의 권한 세트를 제공하는데 부여에서 앱을 지정하지 않았으면 비어 있습니다."
       },
       granted_by: {
         label: "부여자",
