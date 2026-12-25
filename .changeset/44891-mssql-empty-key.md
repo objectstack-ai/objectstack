@@ -6,7 +6,7 @@ fix(driver-sql)!: on SQL Server an empty or blank id no longer reaches row 0 of 
 
 Clause-②: yes (narrowing)
 Metadata-protocol: none
-Skills-docs: none: no skill says what a blank id does; `content/docs/data-modeling/external-datasources.mdx` does, and is updated here
+Skills-docs: none — no published skill says which ids an external table takes; `content/docs/data-modeling/external-datasources.mdx` does and is updated here
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the answer to a request that names a number key with a text holding no letter and no digit, and the caller sends the key's digits instead -->
 
