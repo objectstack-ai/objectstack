@@ -2059,6 +2059,57 @@ describe('audit writers — reported once per CAUSE, not once per process (#1516
 });
 
 /**
+ * [#44844] The ledger row and its activity row are sent together, so that an
+ * audited write waits for a remote database once and not twice. In a
+ * transaction they share its connection and still go one after the other. In
+ * both the write waits for the two of them.
+ */
+describe('audit writers — the two rows of one write are sent together (#44844)', () => {
+  /** Fires one insert against tables that answer late, and tells what happened in order. */
+  async function timeline(transaction?: object): Promise<string[]> {
+    const { engine } = makeEngine(SINGLE_TENANT);
+    const afterInsert: Array<(ctx: any) => any> = [];
+    engine.registerHook = (event, fn) => { if (event === 'afterInsert') afterInsert.push(fn); };
+    const events: string[] = [];
+    const sudoApi = {
+      object: (name: string) => ({
+        async create() {
+          events.push(`${name} sent`);
+          await new Promise((resolve) => setTimeout(resolve, name === 'sys_audit_log' ? 10 : 30));
+          events.push(`${name} stored`);
+        },
+      }),
+    };
+    installAuditWriters(engine as any, 'test.audit');
+    for (const fn of afterInsert) {
+      await fn({
+        event: 'afterInsert',
+        api: { sudo: () => sudoApi },
+        object: 'crm_lead',
+        input: { id: 'l-1' },
+        result: { id: 'l-1', name: 'Acme' },
+        session: { organizationId: 'org-1', userId: 'user-1' },
+        transaction,
+      });
+    }
+    events.push('the write returns');
+    return events;
+  }
+
+  it('outside a transaction: both on their way before either is stored, and the write waits for both', async () => {
+    expect(await timeline()).toEqual([
+      'sys_audit_log sent', 'sys_activity sent', 'sys_audit_log stored', 'sys_activity stored', 'the write returns',
+    ]);
+  });
+
+  it('inside a transaction: the activity row is sent when the ledger row is stored', async () => {
+    expect(await timeline({})).toEqual([
+      'sys_audit_log sent', 'sys_audit_log stored', 'sys_activity sent', 'sys_activity stored', 'the write returns',
+    ]);
+  });
+});
+
+/**
  * [#21262] The line names the table whose insert was REFUSED, and the row that
  * is lost.
  *
@@ -2081,8 +2132,8 @@ describe('audit writers — the line names the refused table and the lost row (#
    * them can be checked against what happened.
    */
   function makeRefusingEngine(
-    refusing: 'sys_audit_log' | 'sys_activity' | ((n: number) => 'sys_audit_log' | 'sys_activity'),
-    nextError: (n: number) => unknown,
+    refusing: 'sys_audit_log' | 'sys_activity' | 'both' | ((n: number) => 'sys_audit_log' | 'sys_activity'),
+    nextError: (n: number, table: string) => unknown,
     objectDefs: Record<string, any> = {},
   ) {
     const hooks = new Map<string, Array<(ctx: any) => any>>();
@@ -2094,7 +2145,7 @@ describe('audit writers — the line names the refused table and the lost row (#
         return {
           async create(_row: Record<string, any>) {
             const refused = typeof refusing === 'function' ? refusing(n) : refusing;
-            if (name === refused) throw nextError(n++);
+            if (refused === 'both' || name === refused) throw nextError(n++, name);
             landed.push(name);
             return { id: 'generated-id' };
           },
@@ -2124,7 +2175,7 @@ describe('audit writers — the line names the refused table and the lost row (#
       },
     };
     installAuditWriters(engine as any, 'test.audit');
-    const fire = async (object: string, id: string, name = 'Acme') => {
+    const fire = async (object: string, id: string, name = 'Acme', transaction?: object) => {
       for (const fn of hooks.get('afterInsert') ?? []) {
         await fn({
           event: 'afterInsert',
@@ -2133,6 +2184,7 @@ describe('audit writers — the line names the refused table and the lost row (#
           input: { id },
           result: { id, name },
           session: { organizationId: 'org-1', userId: 'user-1' },
+          transaction,
         });
       }
     };
@@ -2173,12 +2225,12 @@ describe('audit writers — the line names the refused table and the lost row (#
     expect(line.message).not.toMatch(/compliance trail is now INCOMPLETE/);
   });
 
-  it('names `sys_audit_log` when its insert is refused, and the activity row due after it as lost too', async () => {
+  it('names `sys_audit_log` when its insert is refused in a transaction, and the activity row due after it as lost too', async () => {
     const { fire, at, landedIn } = makeRefusingEngine('sys_audit_log', mysqlNoSuchTable('sys_audit_log'));
 
-    await fire('crm_lead', 'l-1');
+    await fire('crm_lead', 'l-1', 'Acme', {});
 
-    // The activity row is written only after the ledger row, so it never ran.
+    // In a transaction the activity row is written only after the ledger row, so it never ran.
     expect(landedIn('sys_audit_log')).toBe(0);
     expect(landedIn('sys_activity')).toBe(0);
     const [line] = at('error');
@@ -2189,13 +2241,59 @@ describe('audit writers — the line names the refused table and the lost row (#
     expect(line.message).toMatch(/neither did its `sys_activity` timeline row/);
   });
 
+  it('[#44844] outside a transaction a refused ledger row leaves its activity row stored, and the line names the ledger row alone', async () => {
+    const { fire, at, landedIn } = makeRefusingEngine('sys_audit_log', mysqlNoSuchTable('sys_audit_log'));
+
+    await fire('crm_lead', 'l-1');
+
+    expect(landedIn('sys_activity')).toBe(1);
+    expect(at('error')).toHaveLength(1);
+    const [line] = at('error');
+    expect(line.meta).toMatchObject({ object: 'crm_lead', action: 'create', table: 'sys_audit_log' });
+    expect(line.message).toMatch(/`sys_audit_log` row that records who did it never landed/);
+    expect(line.message).not.toContain('sys_activity');
+  });
+
+  it('[#44844] both rows refused: a line for each, and neither calls the ledger whole', async () => {
+    const { fire, at } = makeRefusingEngine('both', (_n, table) => mysqlNoSuchTable(table)());
+
+    await fire('crm_lead', 'l-1');
+    await fire('crm_lead', 'l-2');
+
+    const errors = at('error');
+    expect(errors.map((l) => l.meta.table)).toEqual(['sys_audit_log', 'sys_activity']);
+    for (const { message, meta } of errors) {
+      expect(message).toContain(`Table 'objectstack.${meta.table}' doesn't exist`);
+      expect(message).toMatch(/`sys_audit_log` row/);
+      expect(message).not.toMatch(/ledger is whole/);
+    }
+    expect(errors[1].message).toMatch(/neither did its `sys_audit_log` row/);
+    // The second write repeats both losses, at `debug`.
+    expect(at('debug').map((l) => l.meta.table)).toEqual(['sys_audit_log', 'sys_activity']);
+  });
+
+  it('[#44844] a loss of both rows is not folded into a line that named one', async () => {
+    // The same fault, first outside a transaction, where the activity row is
+    // stored, then inside one, where it is never tried.
+    const { fire, at, landedIn } = makeRefusingEngine('sys_audit_log', mysqlNoSuchTable('sys_audit_log'));
+
+    for (let i = 0; i < 2; i += 1) {
+      await fire('crm_lead', `out-${i}`);
+      await fire('crm_lead', `in-${i}`, 'Acme', {});
+    }
+
+    expect(landedIn('sys_activity')).toBe(2);
+    expect(at('error').map((l) => /neither did its `sys_activity` timeline row/.test(l.message))).toEqual([false, true]);
+    expect(at('debug')).toHaveLength(2);
+  });
+
   it('does not claim an activity row was lost for an object that writes none', async () => {
     // `enable.activities: false` — no activity row was ever due.
     const { fire, at } = makeRefusingEngine('sys_audit_log', mysqlNoSuchTable('sys_audit_log'), {
       crm_lead: { enable: { activities: false } },
     });
 
-    await fire('crm_lead', 'l-1');
+    await fire('crm_lead', 'l-1', 'Acme', {});
 
     const [line] = at('error');
     expect(line.message).toMatch(/`sys_audit_log` row that records who did it never landed/);

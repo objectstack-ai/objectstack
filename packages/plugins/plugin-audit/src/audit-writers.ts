@@ -21,6 +21,8 @@ import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, platfo
 import { runCallerOf } from '@objectstack/core';
 // [#44245] The rows of one unit of work, held and written together.
 import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
+// [#44844] Whether a transaction is around the write its rows are about.
+import { openTransactionKind as transactionAround } from '@objectstack/objectql';
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
@@ -1637,9 +1639,14 @@ export function auditFailureCauseSummary(err: unknown, detail: string): string {
  * authority on that, not the error: a SQLSTATE such as `42P01` with no phrase
  * naming a relation is a missing-table verdict for any table name, and a
  * constraint or tenancy refusal need not name a table at all.
+ *
+ * [#44844] Rows sent together have a fate each. When the ledger row is the one
+ * refused, `activity` says what became of the other: stored, or refused too.
+ * Absent, the activity row was due after it and was never tried.
  */
 interface AuditTrailWriteProgress {
   writing: AuditTrailTable;
+  activity?: { stored: true } | { stored: false; err: unknown };
 }
 
 /**
@@ -1664,6 +1671,8 @@ function auditWriteFailureLine(f: {
   refusedTable: AuditTrailTable;
   /** A `sys_activity` row was due AFTER the refused ledger row, so it was never written either. */
   activityRowLost: boolean;
+  /** The ledger row sent together with the refused activity row was refused too. */
+  ledgerRowLost?: boolean;
   /** The ledger table the error says does not exist, when it says so. */
   missingTable: AuditTrailTable | undefined;
 }): string {
@@ -1677,10 +1686,14 @@ function auditWriteFailureLine(f: {
           : '') +
         ', and nothing retries it. '
       : `Audit write FAILED on \`sys_activity\` (${f.summary}) — the activity timeline is now INCOMPLETE. ` +
-        'The audited write itself SUCCEEDED and is on disk, and so did its `sys_audit_log` row that records who ' +
-        'did it, so the API returned success and the compliance ledger is whole; only the `sys_activity` row — ' +
-        "the entry the record's activity timeline and the recent-activity feed show — never landed, and nothing " +
-        'retries it. ';
+        (f.ledgerRowLost
+          ? 'The audited write itself SUCCEEDED and is on disk, so the API returned success; but the `sys_activity` ' +
+            "row — the entry the record's activity timeline and the recent-activity feed show — never landed, and " +
+            'neither did its `sys_audit_log` row, whose own refusal is reported on its own line. Nothing retries them. '
+          : 'The audited write itself SUCCEEDED and is on disk, and so did its `sys_audit_log` row that records who ' +
+            'did it, so the API returned success and the compliance ledger is whole; only the `sys_activity` row — ' +
+            "the entry the record's activity timeline and the recent-activity feed show — never landed, and nothing " +
+            'retries it. ');
   const once =
     `Every later audited write of '${f.object}' that \`${f.refusedTable}\` refuses with this same code loses ` +
     `its \`${f.refusedTable}\` row the same way. This line is printed ONCE per audited object, refused table ` +
@@ -1748,6 +1761,15 @@ export function installAuditWriters(
    * the unit's other writes just before it commits (`audit-unit-rows.ts`). A
    * row lost there is reported from there, by the same reporter: this call has
    * returned by then. With no unit to hold them, they are written here.
+   *
+   * [#44844] Outside a transaction the two rows are sent together: neither
+   * holds anything of the other, and on a remote database each wait is a round
+   * trip. Both have ended when this returns or throws, and the ledger's refusal
+   * is the one thrown. A refused ledger row no longer keeps the activity row
+   * from being stored, so `progress.activity` says what became of it. Inside a
+   * transaction the activity row still follows its ledger row: the two would
+   * share one connection, where the statements queue at best (MongoDB does not
+   * allow it), and a refused one ends a PostgreSQL transaction for the other.
    */
   const persistAuditTrailRow = async (
     ctx: HookContext,
@@ -1767,6 +1789,17 @@ export function installAuditWriters(
       return unitRows.hold(unit, caller, later, { object: ctx.object, action, auditRow, activityRow });
     }
     const sys = platformSystemApi(api) ?? api.sudo();
+    if (activityRow && transactionAround(engine, ctx.transaction) === 'none') {
+      const store = async (table: AuditTrailTable, row: Record<string, any>): Promise<void> => { await sys.object(table).create(row); };
+      const [ledger, activity] = await Promise.allSettled([store('sys_audit_log', auditRow), store('sys_activity', activityRow)]);
+      if (ledger.status === 'rejected') {
+        progress.activity = activity.status === 'rejected' ? { stored: false, err: activity.reason } : { stored: true };
+        throw ledger.reason;
+      }
+      progress.writing = 'sys_activity';
+      if (activity.status === 'rejected') throw activity.reason;
+      return;
+    }
     await sys.object('sys_audit_log').create(auditRow);
     if (activityRow) {
       progress.writing = 'sys_activity';
@@ -1803,19 +1836,23 @@ export function installAuditWriters(
    * line now names it (see {@link auditFailureCauseKey}). One missing table
    * therefore prints once per audited object that writes through it, and the
    * line says exactly that rather than "reported ONCE".
+   *
+   * [#44844] Whether the other row was lost with it is part of the unit too: a
+   * line that names one lost row does not speak for a later loss of both.
    */
   const reportedAuditFailureCauses = new Set<string>();
   const reportAuditWriteFailure = (
     object: string,
     action: string,
     err: unknown,
-    refusal: { table: AuditTrailTable; activityRowLost: boolean },
+    refusal: { table: AuditTrailTable; activityRowLost: boolean; ledgerRowLost?: boolean },
   ): void => {
     const detail = String((err as any)?.message ?? err);
     const logger = (engine as any).logger;
     const table = refusal.table;
     try {
-      const cause = auditFailureCauseKey(object, err, table);
+      const bothRowsLost = refusal.activityRowLost || refusal.ledgerRowLost === true;
+      const cause = auditFailureCauseKey(object, err, table) + (bothRowsLost ? ' (both rows)' : '');
       if (reportedAuditFailureCauses.has(cause)) {
         logger?.debug?.('Audit write failed (already reported)', { object, action, table, err: detail, cause });
         return;
@@ -1862,6 +1899,7 @@ export function installAuditWriters(
         summary: auditFailureCauseSummary(err, detail),
         refusedTable: table,
         activityRowLost: refusal.activityRowLost,
+        ledgerRowLost: refusal.ledgerRowLost,
         missingTable,
       });
       // `error` is OPTIONAL on this sink, so `logger?.error?.(…)` printed
@@ -3108,8 +3146,8 @@ export function installAuditWriters(
     }
 
     const activityRowToWrite = mirrorsActivity && activityOrganizationKnown ? activityRow : undefined;
-    // [#21262] The ledger row is written first; the writer advances this
-    // before the activity row, so after a throw it names the refused table.
+    // [#21262] The writer keeps this at the row it is writing, so after a throw
+    // it names the refused table.
     const progress: AuditTrailWriteProgress = { writing: 'sys_audit_log' };
 
     try {
@@ -3135,9 +3173,17 @@ export function installAuditWriters(
       reportAuditWriteFailure(ctx.object, action, err, {
         table: progress.writing,
         // A refused ledger row means the activity row due after it was never
-        // attempted; a refused activity row means the ledger row landed.
-        activityRowLost: progress.writing === 'sys_audit_log' && activityRowToWrite !== undefined,
+        // attempted, unless the two were sent together; a refused activity row
+        // means the ledger row landed.
+        activityRowLost: progress.writing === 'sys_audit_log' && activityRowToWrite !== undefined && !progress.activity,
       });
+      if (progress.activity?.stored === false) {
+        reportAuditWriteFailure(ctx.object, action, progress.activity.err, {
+          table: 'sys_activity',
+          activityRowLost: false,
+          ledgerRowLost: true,
+        });
+      }
     }
   };
 

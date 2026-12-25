@@ -228,6 +228,20 @@ describe('#44245 — the audit rows of one unit of work', () => {
     expect(inserts()).toEqual({ ledger: 1, activity: 1 });
   });
 
+  it('[#44844] a save outside any unit whose ledger row is refused keeps its activity row, and one line names the ledger row', async () => {
+    const { engine, stored, errors, create } = await boot();
+    engine.registerHook('beforeInsert', async (ctx: any) => {
+      if (ctx.input.data.record_id === 'o2') throw Object.assign(new Error('entry refused'), { code: 'X_REFUSED' });
+    }, { object: 'sys_audit_log' });
+    for (const id of ['o1', 'o2', 'o3']) await create(ORDER, id, id);
+    expect((await stored('sys_audit_log')).map((r) => r.record_id)).toEqual(['o1', 'o3']);
+    expect((await stored('sys_activity')).map((r) => r.record_id)).toEqual(['o1', 'o2', 'o3']);
+    const lost = errors.mock.calls.filter(([line]) => String(line).startsWith('Audit write FAILED'));
+    expect(lost).toHaveLength(1);
+    expect(String(lost[0]![0])).toContain('Audit write FAILED on `sys_audit_log` (X_REFUSED: entry refused)');
+    expect(String(lost[0]![0])).not.toContain('sys_activity');
+  });
+
   it('two people in one unit: each row names its own writer', async () => {
     const { engine, stored, inserts, create } = await boot();
     inserts();
