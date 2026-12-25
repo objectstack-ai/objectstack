@@ -12,7 +12,7 @@ A form answer that is sent twice is no longer taken as the answer to the next fo
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-A repeated click, a retry after a lost response or a second browser tab can send one answer twice. The first moved the run on, and the second was taken by whatever form the run showed next: a confirmation with no fields was confirmed by nobody, and a field of the same name got the earlier form's value. An answer can now name the form it is for, and it is refused once the run has left that form.
+A repeated click, a retry after a lost response or a second browser tab can send one answer twice. The first moved the run on, and the second was taken by whatever form the run showed next: a field of the same name got the earlier form's value, and a confirmation with no fields was confirmed by nobody when the answer carried no values. An answer can now name the form it is for, and it is refused once the run has left that form.
 
 - **REST.** `POST /api/v1/automation/:name/runs/:runId/resume` takes an optional `screenNodeId`, the `nodeId` of the `screen` the run was answered with. When the run shows another screen, or none, the answer is `409 RESUME_IN_PROGRESS`, nothing is stored and the run stays where it is. An empty string, `null` or a value that is not text is `400 VALIDATION_FAILED`.
 - **Console.** It sends the id with every step. A tab still on an old step shows the current one, empty, with a notice that the earlier submission went through.

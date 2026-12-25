@@ -5,10 +5,10 @@
  * is taken by that form and by no other.
  *
  * One answer sent twice reaches the run twice. The first moves it on; without a
- * name the second is taken by whatever form the run shows next, so a
- * confirmation with no fields is confirmed by nobody, and a field of the same
- * name is filled with the earlier form's value. The first describe block keeps
- * that reading for an answer that names no form: it is accepted as before.
+ * name the second is taken by whatever form the run shows next, so a field of
+ * the same name is filled with the earlier form's value, and a confirmation with
+ * no fields is confirmed by an answer that carries no values. The last case of
+ * the first block keeps that reading for an answer that names no form.
  *
  * Every case runs on an engine that keeps its runs in memory and on one that
  * keeps them in a database. Two processes are two engines over one SQLite file,
@@ -135,11 +135,10 @@ describe.each(['memory', 'database'] as const)('an answer that names its form, o
 
     it('sent twice, does not confirm a form with no fields', async () => {
         const runId = await start(engine, 'claim');
-        // The late copy of an answer to a form whose fields the next one lacks is
-        // an empty one here: what a Retry of a message sends.
         await engine.resume(runId, { variables: { amount: '120' }, screenNodeId: 'amount' });
         const before = await held(engine, runId);
 
+        // No values, so nothing but the name tells it from a confirmation.
         const late = await engine.resume(runId, { variables: {}, screenNodeId: 'amount' });
 
         expect(late).toMatchObject(MOVED_ON);

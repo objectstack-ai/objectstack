@@ -1764,9 +1764,9 @@ before you send anything else. For a run that waits on a flow it called, the
 screen is the called flow's.
 
 **Send it with every answer to a screen.** Without it a resume is taken by
-whichever screen the run shows: a second screen with no fields, such as a
-confirmation, is confirmed, and a field of the same name gets the first screen's
-value. The Console sends it with every step, and the `resume_run` tool asks an
+whichever screen the run shows: a field of the same name gets the first screen's
+value, and a second screen with no fields, such as a confirmation, is confirmed by
+an answer that carries no values. The Console sends it with every step, and the `resume_run` tool asks an
 agent for it. In your own client, pass it to `automation.resume`; the client
 package does not add it by itself. An empty string, `null` or a value that is not
 text answers **400** `VALIDATION_FAILED`. A server older than this key answers

@@ -6,7 +6,8 @@
  *
  * A screen's pause carries no `correlation`, so nothing else tells the answer
  * to one form from the answer to the next: a copy that arrives after the run
- * moved on would confirm a form with no fields, or fill a field of the same name.
+ * moved on would fill a field of the same name, or, when it carries no values,
+ * confirm a form with no fields.
  */
 
 import type { AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';

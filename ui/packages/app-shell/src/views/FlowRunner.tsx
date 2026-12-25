@@ -402,8 +402,8 @@
  *
  * The read above only helps a dialog whose request failed. A second tab still
  * on the old step has no failure to read, and its submit used to be taken by
- * whatever step the run showed: a confirmation with no fields was confirmed
- * unseen (objectstack#45278). So every resume names the step it answers
+ * whatever step the run showed: a field of the same name was filled, and an
+ * empty answer confirmed a step with no fields unseen (objectstack#45278). So every resume names the step it answers
  * (`screenNodeId`). Once the run has left that step the server refuses it with
  * `409` and stores nothing, and the dialog re-reads the run as above: the tab
  * shows the current step, empty, with the same notice.

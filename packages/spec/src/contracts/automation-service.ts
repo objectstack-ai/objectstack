@@ -1170,8 +1170,8 @@ export interface ResumeSignal {
      *
      * Send it with every answer to a screen. An answer that arrives twice (a
      * repeated click, a retry after a lost response, a second tab) is otherwise
-     * taken by the next screen: one with no fields is confirmed, and a field of
-     * the same name is filled.
+     * taken by the next screen: a field of the same name is filled, and a screen
+     * with no fields is confirmed by an answer that carries no values.
      *
      * It names a screen, not one showing of it. A flow that comes back to the
      * same screen, or whose next screen has the same node id (a second call of
