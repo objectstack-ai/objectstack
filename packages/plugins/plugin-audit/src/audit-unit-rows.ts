@@ -39,7 +39,9 @@
  *   transaction (PostgreSQL), and there the commit is refused as it always was.
  *   Outside a transaction a single write, and each record of an update or a
  *   delete of several, loses less ([#44844]): its two rows are sent together,
- *   so there the activity row of a refused ledger row is stored.
+ *   so there the activity row of a refused ledger row is stored. Not so for a
+ *   row held for an insert of several rows or an import (below): it is lost as
+ *   in a unit.
  *
  * [#44313] An insert of several rows outside any unit holds its audit rows the
  * same way, until it returns: `audit-batch-scope.ts`, which also says what
