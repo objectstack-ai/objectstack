@@ -92,6 +92,7 @@ import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { SaveMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
@@ -2712,6 +2713,8 @@ export class ProtocolSaveFacet {
             const storedExpressions = mode === 'publish'
                 ? captureStoredExpressionChange(host.engine, singularTypeForRepo, request.name)
                 : undefined;
+            // [ADR-0153 D3] Which pull jobs write the same records, as served before this save.
+            const sharedSyncs = mode === 'publish' ? captureSharedSyncs(host.engine, singularTypeForRepo) : undefined;
             let storageSyncRefused = false;
             if (mode === 'publish') {
                 const registryRefusal = await host.applyRegistryWriteThrough({
@@ -2824,6 +2827,9 @@ export class ProtocolSaveFacet {
             // other nodes serve the change while the rows are written; before
             // the answer, which reports the counts.
             saveNotices.push(...await fillStoredExpressionChange(storedExpressions, { storageRefused: storageSyncRefused }));
+            // [ADR-0153 D3] A job this save switched on beside another that
+            // writes the same records, or off, is told so.
+            for (const { issue } of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) saveNotices.push(issue);
             const receiptPackageId = typeof request.packageId === 'string' && request.packageId !== ''
                 ? request.packageId
                 : inheritedDraftPackageId;

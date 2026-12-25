@@ -625,6 +625,14 @@ export const DuplicatePackageResponseSchema = lazySchema(() => z.object({
       + '`enabled: false` and does not run until its author switches it on, whatever it runs. The source job is unchanged.',
     ),
     publicLink: z.string().optional().describe('For `form_public_link_removed`: the link the source form keeps.'),
+    sharedObject: z.object({
+      name: z.string().describe('Name of the object.'),
+      label: I18nLabelSchema.optional().describe('The object\'s own label as authored. Absent when it has none.'),
+    }).optional().describe(
+      'For `job_switched_off`: the object the copied job writes the same records of as the source job, because the '
+      + 'copy did not copy the object. Switched on, both jobs write them. Absent when the copied job writes other '
+      + 'records, or none.',
+    ),
   })).optional().describe(
     'What the copy changed in an item it did copy, one entry per item and change, in the order the items were '
     + 'written. Every item named here is in `copied`, and a note never makes `success` false. Absent when there '

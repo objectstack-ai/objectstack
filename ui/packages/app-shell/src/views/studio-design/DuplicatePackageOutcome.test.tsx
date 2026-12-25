@@ -89,6 +89,19 @@ describe('DuplicatePackageOutcome', () => {
     expect(screen.getByTestId('studio-package-menu-duplicate-flows')).not.toHaveTextContent('desk_stock');
   });
 
+  it.each([
+    ['zh-CN', '以下任务仍会写入原包使用的对象：同步订单（写入订单）、desk_stock（写入erp_stock）。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的映射改为写入单独的对象。'],
+    ['en', 'These jobs still write to objects the original uses: Sync orders (into Order), desk_stock (into erp_stock). Once switched on, each writes the same records as the original\'s job. To keep the copy\'s data apart, point the job\'s mapping at an object of its own first.'],
+  ])('names the jobs that still write to the original\'s objects, and no other job (%s)', (locale, sentence) => {
+    const orders = { ...job('desk_orders', { en: 'Sync orders', 'zh-CN': '同步订单' }), sharedObject: { name: 'erp_order', label: { en: 'Order', 'zh-CN': '订单' } } };
+    draw({ ...WHOLE, notes: [orders, job('desk_own'), { ...job('desk_stock'), sharedObject: { name: 'erp_stock' } }] }, locale);
+    expect(screen.getByTestId('studio-package-menu-duplicate-jobs-shared').textContent).toBe(sentence);
+    expect(screen.getByTestId('studio-package-menu-duplicate-jobs')).toHaveTextContent('desk_own');
+    cleanup();
+    draw({ ...WHOLE, notes: [job('desk_own')] }, locale);
+    expect(screen.queryByTestId('studio-package-menu-duplicate-jobs-shared')).toBeNull();
+  });
+
   it.each([['zh-CN', '、'], ['en', ', ']])('names forms and webhooks apart when the copy has both, several of each (%s)', (locale, separator) => {
     draw({ ...WHOLE, notes: [webhook('desk_notify', 'Notify'), note('desk_t.contact', 'Contact'), webhook('desk_audit'), note('desk_t.survey', 'Survey')] }, locale);
     const links = screen.getByTestId('studio-package-menu-duplicate-links');

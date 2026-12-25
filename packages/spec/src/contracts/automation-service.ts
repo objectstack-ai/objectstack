@@ -1456,6 +1456,14 @@ export interface SyncPurgeJob {
     packageId?: string;
 }
 
+/** A job that writes the same records as the purged mapping, through another one. */
+export interface SyncPurgeSharingJob extends SyncPurgeJob {
+    /** The mapping it pulls. */
+    mapping: string;
+    /** The package that holds that mapping; absent for one the environment holds. */
+    mappingPackage?: string;
+}
+
 /** A purge that started: nothing refused it, and it now removes the rows in the background. */
 export interface SyncPurgeStarted {
     /** The purge's `sys_sync_run` row: its status, `purged_count` and, when it stopped, why. */
@@ -1475,6 +1483,13 @@ export interface SyncPurgeStarted {
     /** Rows of the object that stay because they name no mapping. `withoutSource` removes them; 0 when it was asked for. */
     withoutSource: number;
     jobs: SyncPurgeJob[];
+    /**
+     * [ADR-0153 D3] The enabled jobs that write the same records through
+     * another mapping. Records of theirs can be among the removed rows, and
+     * their mapping's read position stays, so an incremental pull does not
+     * bring those back. Absent when there is none, and when no row is removed.
+     */
+    sharedWith?: SyncPurgeSharingJob[];
 }
 
 /**

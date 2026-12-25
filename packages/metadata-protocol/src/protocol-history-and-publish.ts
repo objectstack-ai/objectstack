@@ -71,6 +71,7 @@ import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
+import { captureSharedSyncs } from './protocol-shared-sync-notice.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
@@ -677,6 +678,8 @@ export class ProtocolHistoryAndPublishFacet {
         // [#32527] The object's stored computed fields as served BEFORE the
         // side effects make this promotion live: what the fill below diffs against.
         const storedExpressions = captureStoredExpressionChange(host.engine, singularType, request.name);
+        // [ADR-0153 D3] Which pull jobs write the same records, as served before this promotion.
+        const sharedSyncs = captureSharedSyncs(host.engine, singularType);
         const effects = await host.runPublishSideEffects({
             singularType,
             name: request.name,
@@ -715,6 +718,10 @@ export class ProtocolHistoryAndPublishFacet {
         // are written; before the answer, which reports the counts.
         const filled = await fillStoredExpressionChange(storedExpressions, { storageRefused: effects.storageRefused !== undefined });
         if (filled.length > 0) response.advisories = [...(response.advisories ?? []), ...filled];
+        // [ADR-0153 D3] A job this promotion switched on beside another that
+        // writes the same records, or off, is told so.
+        const shared = sharedSyncs.notices(request.userTextLocales ?? []);
+        if (shared.length > 0) response.advisories = [...(response.advisories ?? []), ...shared.map(({ issue }) => issue)];
         return response;
     }
 
@@ -3001,6 +3008,10 @@ export class ProtocolHistoryAndPublishFacet {
             const capture = captureStoredExpressionChange(this.engine, p.singularType, p.d.name);
             if (capture && !storedExpressions.has(capture.object)) storedExpressions.set(capture.object, { capture, at });
         });
+        // [ADR-0153 D3] Which pull jobs write the same records, as served
+        // before the batch: one capture, so a pair the batch switches on is told once.
+        const firstSync = promoted.findIndex((p) => p.singularType === 'job' || p.singularType === 'mapping');
+        const sharedSyncs = firstSync >= 0 ? captureSharedSyncs(this.engine, 'job') : undefined;
         const storageRefusedObjects = new Set<string>();
         // [#33277] The promoted objects the registry refused at their own
         // write-through below, in publish order: what turns the answer into
@@ -3105,6 +3116,16 @@ export class ProtocolHistoryAndPublishFacet {
         for (const { capture, at } of storedExpressions.values()) {
             const filled = await fillStoredExpressionChange(capture, { storageRefused: storageRefusedObjects.has(capture.object) });
             if (filled.length > 0) published[at].advisories = [...(published[at].advisories ?? []), ...filled];
+        }
+
+        // [ADR-0153 D3] A job the batch switched on beside another that writes
+        // the same records, or off, is told so on the element of the job, else
+        // of its mapping, else of the first sync item the batch published.
+        for (const notice of sharedSyncs?.notices(request.userTextLocales ?? []) ?? []) {
+            const at = [['job', notice.job, notice.jobPackage], ['mapping', notice.mapping, notice.mappingPackage]]
+                .map(([type, name, packageId]) => promoted.findIndex((p) => p.singularType === type && p.d.name === name && (p.packageId ?? undefined) === packageId))
+                .find((index) => index >= 0) ?? firstSync;
+            published[at].advisories = [...(published[at].advisories ?? []), notice.issue];
         }
 
         // [#42086] Every draft of this publish is bound to `request.packageId`: it names the seeds' package.
