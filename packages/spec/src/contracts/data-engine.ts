@@ -496,7 +496,8 @@ export interface UpdateIncrementOptions {
  *   `400 VALIDATION_ERROR`, with none held.
  * - **Who.** A caller may hold a record they may edit. A record they can read
  *   and not edit is refused, `403 PERMISSION_DENIED`, with none held; one they cannot
- *   read is not answered, as on any read. A system context is not asked.
+ *   read is not answered, as on any read. A platform system context is not
+ *   asked; app automation that runs as system may hold what it may write.
  *
  * Records reached through `expand` or a formula are read, not held.
  *

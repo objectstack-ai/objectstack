@@ -546,7 +546,8 @@ no entry. People who only read the record do not wait.
   and the user it runs for must be allowed to edit the record. For a record they
   can read and not edit, the read is refused (`403 PERMISSION_DENIED`) and no
   record is held. A hook with `runAs: 'system'` and an action body are not asked
-  about the user.
+  about the user. They are refused only where they could not change the record
+  either, such as a record of an append-only object.
 - **Several records** are held in the order of their ids, whatever `orderBy`
   says, so two bodies that hold the same records wait for each other and do not
   deadlock. The answer keeps your order. This covers one call. Two calls that

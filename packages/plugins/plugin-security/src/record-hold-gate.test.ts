@@ -5,14 +5,16 @@
  *
  * The real `SecurityPlugin` and `SharingService` over a real `ObjectQL` and an
  * in-memory SQLite. Everybody reads a note and only its owner edits it; a
- * secret is read by its owner alone.
+ * secret is read by its owner alone. App automation runs as system, and holds
+ * what its elevation may write.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { appAuthoredSystemContext } from '@objectstack/core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingService, buildSharingMiddleware, SysRecordShare } from '@objectstack/plugin-sharing';
-import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { SysInvitation, SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -24,6 +26,7 @@ const SYS = { context: { isSystem: true } } as never;
 const MEMBER_DEFAULT = defaultPermissionSets.find((p) => p.name === 'member_default')!;
 const NOTE = 'rhg_note';
 const SECRET = 'rhg_secret';
+const LEDGER = 'rhg_ledger';
 const ORG = 'org_rhg';
 const OWNER = 'usr_rhg_owner';
 const READER = 'usr_rhg_reader';
@@ -57,11 +60,15 @@ beforeAll(async () => {
   engine.registerApp({
     id: 'com.objectstack.qa.record-hold-gate', name: 'Record hold gate', version: '1.0.0', type: 'plugin', scope: 'system',
     objects: [
-      SysRecordShare, SysUser, SysOrganization, SysMember, SysUserPosition, SysUserPermissionSet,
+      SysRecordShare, SysUser, SysOrganization, SysMember, SysInvitation, SysUserPosition, SysUserPermissionSet,
       ...[[NOTE, 'public_read'], [SECRET, 'private']].map(([name, sharingModel]) => ({
         name, label: name, sharingModel, tenancy: { enabled: false },
         fields: { name: { name: 'name', type: 'text' } },
       })),
+      {
+        name: LEDGER, label: LEDGER, sharingModel: 'public_read', managedBy: 'append-only', tenancy: { enabled: false },
+        fields: { name: { name: 'name', type: 'text' } },
+      },
     ],
   } as never);
   await engine.syncSchemas();
@@ -70,6 +77,14 @@ beforeAll(async () => {
   for (const object of [NOTE, SECRET]) {
     await engine.insert(object, [{ id: 'mine', name: 'n', owner_id: READER }, { id: 'theirs', name: 'n', owner_id: OWNER }], SYS);
   }
+  const own = { organization_id: ORG };
+  await engine.insert(LEDGER, [{ id: 'kept', name: 'n' }], SYS);
+  await engine.insert('sys_member', [{ id: 'kept', user_id: OWNER, role: 'member', ...own }], SYS);
+  await engine.insert('sys_invitation', [{
+    id: 'kept', email: 'new@rhg.test', role: 'member', status: 'pending', inviter_id: OWNER, expires_at: '2099-01-01T00:00:00.000Z', ...own,
+  }], SYS);
+  await engine.insert('sys_user_position', [{ id: 'kept', user_id: OWNER, position: 'rhg_position', ...own }], SYS);
+  await engine.insert('sys_user_permission_set', [{ id: 'kept', user_id: OWNER, permission_set: 'rhg_editor', ...own }], SYS);
 
   let securityService: unknown;
   let sharing: SharingService | undefined;
@@ -142,7 +157,34 @@ describe('holding a record is judged as an edit of it', () => {
     expect(locks).toEqual([]);
   });
 
-  it('a system context is not asked', async () => {
+  it('a platform system context is not asked', async () => {
     expect(ids(await hold({ isSystem: true }, NOTE, {}))).toEqual(['mine', 'theirs']);
+    expect(ids(await hold({ isSystem: true }, LEDGER, {}))).toEqual(['kept']);
+  });
+});
+
+describe('a held read by app automation is judged as a write of that record', () => {
+  const user = { ...callerOf(READER), accessible_org_ids: [ORG] };
+  const AUTOMATIONS = [
+    ['an action body', appAuthoredSystemContext('action', user)],
+    ["a hook's runAs: 'system'", appAuthoredSystemContext('hook', user)],
+    ["a flow's system run", { ...user, isSystem: true, flowRunId: 'run_rhg' }],
+    ['a job', appAuthoredSystemContext('job')],
+  ] as const;
+
+  describe.each(AUTOMATIONS)('%s', (_label, context) => {
+    it('holds a record its user may only read', async () => {
+      expect(ids(await hold(context, NOTE, {}))).toEqual(['mine', 'theirs']);
+      expect(locks[0]).toEqual(['mine', 'theirs']);
+    });
+
+    it.each(['sys_member', 'sys_invitation', 'sys_user_position', 'sys_user_permission_set', LEDGER])(
+      'is refused a record of %s, which it may read and not change', async (object) => {
+        expect(ids(await engine.find(object, { where: { id: 'kept' } }, { context } as never))).toEqual(['kept']);
+        await expect(engine.update(object, { id: 'kept' }, { context } as never)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+        await expect(hold(context, object, { where: { id: 'kept' } })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', statusCode: 403 });
+        await expect(hold(context, object, {})).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+        expect(locks).toEqual([]);
+      });
   });
 });

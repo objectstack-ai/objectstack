@@ -16,10 +16,15 @@
  * it exists. The read's own row filter leaves it out, of the lock and of the
  * answer.
  *
- * A system context is not asked, as on every write.
+ * A platform system context is not asked, as on every write. App-authored
+ * automation's is ({@link elevationSource}: a hook's `runAs: 'system'`, an
+ * action body, a job, a flow's system run): the write gates judge its writes to
+ * some objects too, and a held read by app automation is judged as a write of
+ * that record.
  */
 
 import type { PermissionDeniedError } from './errors.js';
+import { elevationSource } from './flow-system-identity-write-refusal.js';
 
 export interface RecordHoldGate {
   /** Would a by-id update of the record pass the row-level write gates? */
@@ -36,7 +41,8 @@ export async function assertRecordsHoldable(
   context: { isSystem?: boolean; userId?: string } | undefined,
   gate: RecordHoldGate,
 ): Promise<void> {
-  if (opCtx.recordHold === undefined || context?.isSystem) return;
+  if (opCtx.recordHold === undefined) return;
+  if (context?.isSystem && elevationSource(context) === undefined) return;
   for (const id of opCtx.recordHold.ids) {
     if (await gate.isWritable(opCtx.object, String(id), context)) continue;
     if (!(await gate.read(opCtx.object, id, context))) continue;
