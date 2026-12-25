@@ -537,13 +537,14 @@ documents and of their lines:
 ```
 
 A row's `id` is the id of its document. `documents` and `lines` are there only for a mapping with
-`children`. A job has them once its import has ended or was cancelled, not while it runs.
+`children`. A job has them once its import ran to its end, or was cancelled while it ran. One that
+broke off with an error, or was cancelled before it began, has neither.
 
 A dry run writes nothing, so it cannot see everything. It judges the document as any import does,
 and each line cell by cell. Totals, the validation and state rules of a line, whether the lines of a
 stored document may be changed, and a value that closes the document are checked when the import
-runs. The document's first row says so in a warning with the code `judged_on_import`, and the import
-may still refuse the document.
+runs. When the document has lines in the file, its first row says so in a warning with the code
+`judged_on_import`, and the import may still refuse it.
 
 One large document is quick: 1,000 lines take about a second, replaced or new. Many documents take
 longer, because each is a transaction of its own with its flows and webhooks. Import a file with
