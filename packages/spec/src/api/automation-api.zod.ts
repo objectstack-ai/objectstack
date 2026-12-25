@@ -1025,6 +1025,16 @@ export const PurgeSyncedRowsResponseSchema = lazySchema(() => BaseResponseSchema
       name: z.string().describe('The job\'s machine name.'),
       packageId: z.string().optional().describe('The package that declares the job.'),
     })).describe('Jobs that still pull the mapping, and so write its rows again at their next run.'),
+    sharedWith: z.array(z.object({
+      name: z.string().describe('The job\'s machine name.'),
+      packageId: z.string().optional().describe('The package that declares the job.'),
+      mapping: z.string().describe('The mapping it pulls.'),
+      mappingPackage: z.string().optional().describe('The package that holds that mapping; absent for one the environment holds.'),
+    })).optional().describe(
+      'Enabled jobs that write the same records through another mapping. Records of theirs can be among the removed '
+      + 'rows, and their read position stays, so a pull of theirs that reads only what changed does not bring those '
+      + 'back. Absent when there is none, and when no row is removed.',
+    ),
     message: z.string().describe('What was started, in words: that it cannot be undone, and, when rows stay, how to remove them.'),
   }),
 }));

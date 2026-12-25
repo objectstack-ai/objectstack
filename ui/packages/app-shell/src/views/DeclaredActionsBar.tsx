@@ -61,7 +61,7 @@ import {
   useActionTextLocalizer,
   useRecordActionHold,
 } from '@object-ui/react';
-import { asksBeforeRunning, isActionSwitchedOff, type ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, isActionSwitchedOff, statedActionRecord, type ActionDef } from '@object-ui/core';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -669,7 +669,10 @@ const DeclaredActionButton: React.FC<{
       if (staticParams.length > 0 || outputParams.length > 0) {
         dispatch.actionParams = [...staticParams, ...outputParams];
       }
-      await execute(dispatch);
+      // The bar's runtime names the object and no record: the page a modal
+      // opens is told the bar's (objectstack#45410).
+      const stated = statedActionRecord(dispatch, objectName, record);
+      await (stated ? execute(dispatch, stated) : execute(dispatch));
     } finally {
       setLoading(false);
     }

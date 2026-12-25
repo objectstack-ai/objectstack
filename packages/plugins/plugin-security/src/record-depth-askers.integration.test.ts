@@ -383,6 +383,11 @@ describe('a repair made before the upgrade', () => {
   it.each([
     ['the unit set on the assignment', 'ros', () => anchorAt(row('ros', 'qa_rd_lead'), 'bu_west')],
     ['the assignment anchored at a common parent', 'cam', () => anchorAt(row('cam', 'qa_rd_lead'), 'bu_top')],
+    ['the same position in the other unit', 'cam', async () => {
+      const id = row('cam', 'qa_rd_lead_west');
+      await (engine as any).insert(ASSIGNMENT, { id, user_id: 'cam', position: 'qa_rd_lead', business_unit_id: 'bu_west', organization_id: ORG }, SYS);
+      return () => engine.delete(ASSIGNMENT, { where: { id }, ...(SYS as object) } as never);
+    }],
     ['a second position in the other unit', 'cam', async () => {
       const id = row('cam', 'qa_rd_lead_two');
       await (engine as any).insert(ASSIGNMENT, { id, user_id: 'cam', position: 'qa_rd_lead_two', business_unit_id: 'bu_west', organization_id: ORG }, SYS);
@@ -405,11 +410,11 @@ describe('a repair made before the upgrade', () => {
     }
   });
 
-  it('one person holds a position once in an organization: the same position in a second unit is refused', async () => {
-    const again = { id: 'p_cam_again', user_id: 'cam', position: 'qa_rd_lead', business_unit_id: 'bu_west', organization_id: ORG };
-    expect(await succeeds(() => (engine as any).insert(ASSIGNMENT, again, SYS))).toBe(false);
+  it('[#44073] one person holds a position once in each unit: a second unit is admitted, the same unit again is refused', async () => {
+    const again = { id: 'p_cam_again', user_id: 'cam', position: 'qa_rd_lead', organization_id: ORG };
+    expect(await succeeds(() => (engine as any).insert(ASSIGNMENT, { ...again, business_unit_id: 'bu_east_1' }, SYS))).toBe(false);
     expect(await succeeds(async () => {
-      await (engine as any).insert(ASSIGNMENT, { ...again, position: 'qa_rd_lead_two' }, SYS);
+      await (engine as any).insert(ASSIGNMENT, { ...again, business_unit_id: 'bu_west' }, SYS);
       await engine.delete(ASSIGNMENT, { where: { id: again.id }, ...(SYS as object) } as never);
     })).toBe(true);
   });

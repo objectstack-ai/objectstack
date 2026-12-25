@@ -419,7 +419,9 @@ const en = {
         title: "Remove {{name}} from “{{position}}”?",
         titleDelegation: "End {{name}}’s delegation early?",
         body: "{{name}} loses what this position grants at once.",
+        bodyKeeps: "Only this assignment ends. {{name}} keeps the position through:",
         done: "{{name}} was removed",
+        doneKeeps: "This assignment of {{name}} was removed; another one of the position stays",
         doneDelegation: "{{name}}’s delegation has ended",
       },
       edit: {
@@ -429,6 +431,7 @@ const en = {
         done: "Saved",
         reAddDone: "{{name}} was added again, effective now",
         unchanged: "Nothing was changed.",
+        holdsThere: "{{name}} already has an assignment of this position with the chosen department.",
         reAddWhere: "The ended record is replaced by a new one in the same request: either both happen or nothing changes.",
       },
       move: {
@@ -442,6 +445,7 @@ const en = {
         holds: "already holds it",
         outsideScope: "outside what you may assign",
         where: "One request: {{name}} leaves “{{position}}” and joins the new position. If either step is refused, nothing changes.",
+        whereKeeps: "One request: only this assignment is moved to the new position. If either step is refused, nothing changes. {{name}} keeps “{{position}}” through:",
         confirm: "Move",
         done: "{{name}} was moved to “{{position}}”",
       },
@@ -461,6 +465,7 @@ const en = {
         outsideAuthority: "This is outside what you may manage; an administrator of the whole organization can change it.",
         outsideAuthorityDetail: "This is outside what you may manage; an administrator of the whole organization can change it. (Server: {{detail}})",
         conflict: "Someone else just changed the members of this position; they have been read again. Please try once more.",
+        oneRowPerPerson: "This person already has an assignment of this position, and for now only one per person is possible, whatever the department. You can change the department of the existing assignment; if it has ended, use “Add again” on it. For a person to hold the position in several departments, whoever runs the system has to update the database first (“os migrate apply”).",
         working: "Saving…",
       },
     },

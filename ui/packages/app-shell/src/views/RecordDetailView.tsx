@@ -2360,14 +2360,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
    * copies of one contract did not survive contact with PR #4764
    * (objectui#4767). Change the contract there, not here.
    */
-  const modalActionHandler = useCallback(async (action: ActionDef) => {
+  const modalActionHandler = useCallback(async (action: ActionDef, context?: ActionContext) => {
     const schema = (action as any).modal ?? action.target ?? (action as any).params?.schema;
     // The package whose page the target names (objectstack#43601).
     const packageId = modalActionPackageId(action, { objects, objectName, hostPackageId: servedPackageId(assignedPage) });
     const descriptor = schema == null
       ? null
       : await (packageId ? resolveModalTarget(schema, packageId) : resolveModalTarget(schema));
-    if (descriptor) return modalHandler(descriptor);
+    if (descriptor) return modalHandler(descriptor, context);
     return {
       success: false,
       error: modalTargetRefusalMessage({
