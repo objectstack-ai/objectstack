@@ -78,6 +78,10 @@ export * from './caller-identity.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+// The async storage a kernel-lived instance gives back at teardown. Here
+// because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
+// `@objectstack/driver-turso`) cannot import each other.
+export { ReleasableAsyncLocalStorage } from './releasable-async-storage.js';
 export * from './lite-kernel.js';
 export * from './types.js';
 export * from './logger.js';

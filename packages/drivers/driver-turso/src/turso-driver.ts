@@ -61,7 +61,6 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverIncrementChange, DriverQuery, SaveReceipt } from '@objectstack/spec/contracts';
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Client } from '@libsql/client';
 import { RemoteTransport, insertRequests, remoteReadableIdsSemiJoin, type RemoteTenantScope } from './remote-transport.js';
 import { withExactIntegers } from './remote-exact-integers.js';
@@ -74,7 +73,7 @@ import { planRelaxedColumnDefinition } from './remote-relax-not-null.js';
 import { probeRemoteBooleanColumns, type RemoteBooleanProbeColumn } from './remote-boolean-text-probe.js';
 // [ADR-0139 D3] The walk, the rewrite and the refusal for a `ReadableIds` leaf —
 // shared with the local face this class inherits, `driver-memory` and `driver-mongodb`.
-import { AGGREGATE_ANSWER_KIND, findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
+import { AGGREGATE_ANSWER_KIND, ReleasableAsyncLocalStorage, findMisplacedReadableIds, refuseFixedReadLeafOnce, refuseReadableIdsOnce, replaceComposedReadableIds } from '@objectstack/core';
 import {
   backfillRemoteCanonicalColumns,
   type RemoteBackfillClient,
@@ -2650,6 +2649,9 @@ export class TursoDriver extends SqlDriver {
    * Disconnect the driver, clean up sync intervals, and close libSQL client.
    */
   override async disconnect(): Promise<void> {
+    // A bulk insert still being numbered keeps reading its rows; the driver may
+    // connect again afterwards.
+    this.rowsBeingNumbered.release();
     if (this.syncIntervalId) {
       clearInterval(this.syncIntervalId);
       this.syncIntervalId = null;
@@ -3270,7 +3272,7 @@ export class TursoDriver extends SqlDriver {
    * numbers count it here: for the row at `index` while numbers are issued, the
    * rows before it; after a refusal, all of them.
    */
-  private readonly rowsBeingNumbered = new AsyncLocalStorage<{ rows: readonly Record<string, any>[]; index: number }>();
+  private readonly rowsBeingNumbered = new ReleasableAsyncLocalStorage<{ rows: readonly Record<string, any>[]; index: number }>();
 
   /** {@link rowsBeingNumbered}, those of one counter's organization. */
   private ownRows(tenantField: string | null | undefined, tenantId: string | null): readonly Record<string, any>[] {

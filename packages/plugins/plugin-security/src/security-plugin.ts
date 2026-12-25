@@ -4,9 +4,8 @@ import type { AdjustedBaselineBodies } from './adjusted-permission-set-reads.js'
 import { measureServerTiming } from '@objectstack/observability';
 import { permissionSetHoldersByName } from './adjusted-permission-set-reads.js';
 import { describePermissionSetAdjustment } from '@objectstack/core';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { declaredHttpStatus } from '@objectstack/types';
-import { Plugin, PluginContext, POSTURE_LADDER, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
+import { Plugin, PluginContext, POSTURE_LADDER, ReleasableAsyncLocalStorage, buildEffectiveObjectPermissions, engineExternalWriteForbidden, registryObjectPackageDisabled } from '@objectstack/core';
 import type { EffectiveObjectPermission, PermissionSet, RowLevelSecurityPolicy, TenantLayer0Verdict } from '@objectstack/spec/security';
 import { describeHighPrivilegeBits } from '@objectstack/spec/security';
 import type { AnchorBindingContext } from '@objectstack/spec/security';
@@ -1709,7 +1708,7 @@ export class SecurityPlugin implements Plugin {
    * transaction context is a spread), so a stamp would leak in both directions.
    * An async scope cannot outlive the chain it wraps.
    */
-  private readonly engineOperationScope = new AsyncLocalStorage<true>();
+  private readonly engineOperationScope = new ReleasableAsyncLocalStorage<true>();
   /**
    * [#27175] The authorization middleware `start()` registered on the engine,
    * kept so {@link getRecordFieldAccess} can run the very handler a write
@@ -2686,6 +2685,9 @@ export class SecurityPlugin implements Plugin {
     unregisterGrantPermissionSetNameHooks(this.ql);
     unregisterPackagelessGrantSetNameHooks(this.ql);
     unregisterPermissionSetPackageStamp(this.ql);
+    // An operation still in the chain keeps reading `true`: the storage goes when
+    // the last one settles.
+    this.engineOperationScope.release();
   }
 
   /**

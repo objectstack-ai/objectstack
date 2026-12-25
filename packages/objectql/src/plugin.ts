@@ -1988,6 +1988,10 @@ export class ObjectQLPlugin implements Plugin {
       try { unsub(); } catch { /* teardown is best-effort — the kernel is going away */ }
     }
     this.metadataUnsubscribes = [];
+    // Nothing else releases them: the kernel never calls `ObjectQL#destroy()`.
+    // Optional because a host may hand in its own engine (`ql`), and a boot that
+    // failed early has none. A write still in flight keeps its transaction.
+    this.ql?.releaseAmbientStores?.();
   }
 
   /**
