@@ -11,8 +11,10 @@
 import * as React from "react"
 import { X, Plus, Trash2, Search, Loader2, ChevronDown } from "lucide-react"
 import {
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  crossFieldComparisonVerdict,
   normalizeFilterOperator,
   DATE_RANGE_PRESETS,
   STRUCTURED_JSON_TYPES,
@@ -534,6 +536,8 @@ export type FilterValueArity = "scalar" | "list" | "pair"
  */
 const LIST_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_LIST_VALUE_OPERATORS)
 const PAIR_VALUE_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_PAIR_VALUE_OPERATORS)
+/** The operators that compare a field with another field of the record (objectstack#45477). */
+const FIELD_COMPARISON_OPERATORS: ReadonlySet<string> = new Set(VIEW_FILTER_FIELD_COMPARISON_OPERATORS)
 
 /**
  * Which value shape `operator` takes, whichever spelling it arrives in.
@@ -1234,6 +1238,7 @@ const useSafeFilterTranslation = createSafeTranslation(
     'filterBuilder.rangeStart': 'From',
     'filterBuilder.rangeEnd': 'To',
     'filterBuilder.currency': 'Currency',
+    'filterBuilder.compareWithValue': 'Compare with a value',
     // The relative date choices on a date row, read from the dashboard filter
     // bar's and the date picker's keys rather than declared again.
     'dashboard.filters.custom': 'Custom…',
@@ -1535,6 +1540,27 @@ function offeredOperatorsForRow(
   return defaultOperators.filter(
     (op) => op.value === held || offered.some((o) => o.value === op.value),
   )
+}
+
+/**
+ * May `field` keep the second field a row compares with (objectstack#45477),
+ * once the row's operator is `operator`? Only a pair the query engine compares,
+ * by the spec's own table, and never a field with itself. A second field that
+ * `fields` does not list is not judged, so it is not kept.
+ */
+function keepsComparedField(
+  field: { value: string; type?: string; multiple?: boolean } | undefined,
+  compared: string,
+  operator: string,
+  fields: ReadonlyArray<{ value: string; type?: string; multiple?: boolean }>,
+): boolean {
+  const second = fields.find((f) => f.value === compared)
+  if (!field?.type || !second?.type || field.value === compared) return false
+  if (!FIELD_COMPARISON_OPERATORS.has(normalizeFilterBuilderOperator(operator))) return false
+  return crossFieldComparisonVerdict(
+    { type: field.type, multiple: field.multiple },
+    { type: second.type, multiple: second.multiple },
+  ).verdict === "comparable"
 }
 
 /**
@@ -1844,7 +1870,12 @@ function FilterBuilder({
   // What the row's operator dropdown mounts — see `offeredOperatorsForRow`.
   const getOperatorsForRow = (condition: FilterBuilderRow) => {
     const field = fields.find((f) => f.value === condition.field)
-    return offeredOperatorsForRow(field, extraOperators, condition.operator)
+    const offered = offeredOperatorsForRow(field, extraOperators, condition.operator)
+    if (!isViewFilterFieldReference(condition.value)) return offered
+    // A comparison with another field takes only the operators that compare two
+    // fields: any other would lose the second one (objectstack#45477).
+    const held = normalizeFilterBuilderOperator(condition.operator)
+    return offered.filter((op) => op.value === held || FIELD_COMPARISON_OPERATORS.has(op.value))
   }
 
   /**
@@ -1926,6 +1957,15 @@ function FilterBuilder({
         // different operator (objectui#9306).
         const reconciled = reconcileOperatorForField(c.operator, offered)
         const nextOperator = isFilterBuilderOperator(reconciled) ? reconciled : c.operator
+        if (isViewFilterFieldReference(c.value)) {
+          const kept = keepsComparedField(nextFieldDef, c.value.$field, nextOperator, fields)
+          return {
+            ...c,
+            field: nextField,
+            operator: nextOperator,
+            value: kept ? c.value : reshapeFilterValue("", nextOperator),
+          }
+        }
         const reshaped =
           nextOperator === c.operator ? c.value : reshapeFilterValue(c.value, nextOperator)
         const retyped = retypeFilterValue(reshaped, nextType, nextOperator)
@@ -2404,6 +2444,33 @@ function FilterBuilder({
    * {@link valueCellClass}.
    */
   const renderValueInput = (condition: FilterBuilderRow, span: string) => {
+    // Another field of the record is shown by its label: no value control can
+    // hold it. Taking it out leaves the row an empty value (objectstack#45477).
+    if (isViewFilterFieldReference(condition.value)) {
+      const name = condition.value.$field
+      const toValue = t('filterBuilder.compareWithValue')
+      return (
+        <div className={span}>
+          <div
+            className="flex h-9 items-center justify-between gap-1 rounded-md border border-input bg-muted/40 ps-3 pe-1 text-sm max-sm:h-11"
+            data-testid={`filter-compared-field-${condition.field}`}
+          >
+            <span className="truncate">{fields.find((f) => f.value === name)?.label ?? name}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 max-sm:h-9 max-sm:w-9"
+              title={toValue}
+              aria-label={toValue}
+              onClick={() => updateCondition(condition.id, { value: reshapeFilterValue("", condition.operator) })}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )
+    }
     const field = fields.find((f) => f.value === condition.field)
     const kind = relativeDateKind(field?.type, condition.operator)
     const pair = filterValueArity(condition.operator) === "pair"

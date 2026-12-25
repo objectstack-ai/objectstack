@@ -1170,6 +1170,13 @@ export function importUndoStillRunning(row: any): Record<string, any> {
     };
 }
 
+/** [#44963] The `documents` and `lines` a finished job counted; `{}` where its mapping brings rows only. */
+function importedDocumentCounts(stored: unknown): Record<string, unknown> {
+    let counts: any = stored;
+    if (typeof stored === 'string') { try { counts = JSON.parse(stored); } catch { return {}; } }
+    return counts?.documents && counts?.lines ? { documents: counts.documents, lines: counts.lines } : {};
+}
+
 /** Map a persisted `sys_import_job` row to the ImportJobProgress DTO. */
 export function importJobToProgress(row: any): Record<string, any> {
     const total = Number(row?.total_rows ?? 0);
@@ -1195,6 +1202,7 @@ export function importJobToProgress(row: any): Record<string, any> {
         updated: Number(row?.updated_count ?? 0),
         skipped: Number(row?.skipped_count ?? 0),
         errors: Number(row?.error_count ?? 0),
+        ...importedDocumentCounts(row?.document_counts),
         percentComplete: total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : (processed > 0 ? 100 : 0),
         ...(row?.error ? { error: String(row.error) } : {}),
         // A `code` is why a job failed: one left on a job that then ended well is not served.
@@ -2961,7 +2969,7 @@ export class RestServer {
      * own result), which turns a 10k-id body into 10k sequential engine
      * round-trips inside one request instead of one statement.
      *
-     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 200),
+     * The cap is `RestServerConfig.batch.maxBatchSize` (1..1000, default 501),
      * so it lives here and the schemas carry shape only: one place decides it,
      * and it is the place that holds the constructed config.
      *
@@ -2977,7 +2985,7 @@ export class RestServer {
      * (`api.enableProjectScoping`, `api.projectResolution`), and the dev plugin
      * (`packages/plugins/plugin-dev/src/dev-plugin.ts`) calls
      * `createRestApiPlugin()` with no config at all. ⇒ A CLI-started
-     * deployment always gets the schema default of 200, and no flag, config
+     * deployment always gets the schema default of 501, and no flag, config
      * file or CLI option moves it.
      *
      * This is the recorded posture, not a gap awaiting a fix, and it is written
@@ -6287,10 +6295,13 @@ export class RestServer {
         // literal hands it every member it reads — the list IS its dependency
         // on this class (see `DataActionRouteHost` for why each entry is shaped
         // the way it is).
+        const readObjectQLProvider = () => this.objectQLProvider;
         const host: DataActionRouteHost = {
             config: this.config,
             routeManager: this.routeManager,
             cancelledImportJobs: this.cancelledImportJobs,
+            get objectQLProvider() { return readObjectQLProvider(); },
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
             resolveProtocol: (...a) => this.resolveProtocol(...a),
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             enforceAuth: (...a) => this.enforceAuth(...a),

@@ -998,6 +998,7 @@ const zh = {
       boundObjectSeparator: "、", title: "数据源", subtitle: "连接外部数据库，并将其中的表同步为对象。", refresh: "刷新",
       new: "新建数据源", loading: "加载中…", empty: "还没有数据源。点击{{action}}连接一个。", test: "测试", sync: "同步对象",
       edit: "编辑", statusOk: "已连接", statusError: "连接失败", statusBlocked: "被策略阻止", statusUnvalidated: "未连接",
+      defaultLabel: "默认数据库", originCode: "由代码定义", originRuntime: "在此添加",
       editTitle: "编辑“{{name}}”", editDescription: "更新连接。凭据留空则保留当前凭据。",
       newDescription: "连接外部数据库。凭据会加密保存，绝不写入元数据。", name: "名称", nameInvalid: "仅限小写字母、数字和下划线，且不能以数字开头。",
       label: "显示名", labelPlaceholder: "便于识别的名称", package: "所属软件包",

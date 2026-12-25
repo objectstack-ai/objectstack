@@ -602,8 +602,8 @@ export async function announceApproval(ctx: HookContext): Promise<void> {
 }
 ```
 
-The listener is often absent (a seed, a flow node, a batch or an import passes
-none), so call it optionally. One message per write: a later call replaces an
+The listener is often absent (a seed, a flow node, a per-object bulk write or an
+import passes none), so call it optionally. One message per write: a later call replaces an
 earlier one, and a message that is not a non-empty string sets nothing. A write
 that is refused answers its error, never a notice. A nested write that a hook or a
 flow makes inside this one carries its own options, so its notice never reaches
@@ -613,7 +613,9 @@ into a body) does not carry it: its `ctx.input.options` is the frozen
 
 The DataProtocol's `createData` and `updateData` pass this listener and answer
 the message as `notice`, on the requester's own answer to that request only and
-present only when a hook set one. Nothing is stored on the record.
+present only when a hook set one. The cross-object `POST /api/v1/batch` passes one
+per operation and answers the messages as `notices`, each with the `index` of its
+operation. Nothing is stored on the record.
 
 <Callout type="warn">
 **Layering — this is the engine seam, and the only

@@ -5603,7 +5603,7 @@ const en = {
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
-    carryOverHint: 'Carried over unchanged (read-only)',
+    carryOverHint: 'Read-only',
     // The declared preflight read (objectstack#31808): its panel above the
     // params, and the hint on a param it fills.
     preflight: {
@@ -6776,6 +6776,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',

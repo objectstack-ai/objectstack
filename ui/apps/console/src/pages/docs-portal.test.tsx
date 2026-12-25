@@ -138,13 +138,19 @@ const { ADAPTER, WORLD, GATED_REASON } = vi.hoisted(() => {
     // read asked: `docs`, `books`, `contents`, `doc NAME`, `book NAME`.
     failing: new Set<string>(),
     asked: [] as string[],
+    // objectstack#45733 — runs once, as the first of those reads comes back failed.
+    onFailure: undefined as (() => void) | undefined,
     reads: [] as Array<string | undefined>,
     apps: [] as Array<Record<string, unknown>>,
     contentReads: 0,
   };
   const ask = (read: string) => {
     WORLD.asked.push(read);
-    if (WORLD.failing.has(read)) throw failure(503, 'ENVIRONMENT_STARTING', `${read} AS SERVED`);
+    if (!WORLD.failing.has(read)) return;
+    const { onFailure } = WORLD;
+    WORLD.onFailure = undefined;
+    onFailure?.();
+    throw failure(503, 'ENVIRONMENT_STARTING', `${read} AS SERVED`);
   };
   const ADAPTER = {
     getClient: () => ({
@@ -1383,6 +1389,7 @@ describe('objectstack#44398 — after Retry, a documentation load that failed is
   afterEach(() => {
     down();
     WORLD.authored = false;
+    WORLD.onFailure = undefined;
   });
 
   it.each([
@@ -1472,5 +1479,64 @@ describe('objectstack#44398 — after Retry, a documentation load that failed is
     WORLD.asked = [];
     await act(async () => notifyDataChanged({ objectName: 'account', recordId: '1' }));
     expect(WORLD.asked).toEqual([]);
+  });
+
+  // objectstack#45733 — Retry is answered while the page is not yet, or only
+  // just, a failed one. A loader that began to listen once it had failed heard
+  // neither, and the page stayed failed.
+  describe.each([
+    [
+      'while the read is still coming back with its failure',
+      (retry: () => void) => {
+        WORLD.onFailure = retry;
+      },
+    ],
+    [
+      'as the failure is drawn, before any effect of that drawing runs',
+      (retry: () => void) => {
+        const drawn = new MutationObserver(() => {
+          if (!document.body.textContent?.includes('AS SERVED')) return;
+          drawn.disconnect();
+          retry();
+        });
+        drawn.observe(document.body, { childList: true, subtree: true, characterData: true });
+      },
+    ],
+  ])('Retry answered %s', (_when, at) => {
+    it.each([
+      ['an article', '/docs/crm/crm_intro', 'doc crm_intro', () => reads('Welcome to the CRM')],
+      ['a manual', '/docs/crm', 'docs', () => reads('Welcome to the CRM')],
+      ['a manual whose list alone failed', '/docs/manual', 'books', () => reads('INDEX BODY')],
+      [
+        'an address asked about by name',
+        '/docs/nowhere',
+        'doc nowhere',
+        () => waitFor(() => expect(screen.getByRole('heading', { name: 'Documentation not found' })).toBeInTheDocument()),
+      ],
+      ['a search', '/docs?q=leads', 'contents', () => links(/Leads/, '/docs/crm/crm_guide_lead')],
+    ])('%s opens, and the failed read is asked once more', async (_what, entry, failing, opened) => {
+      WORLD.authored = entry === '/docs/manual';
+      down(failing);
+      const retry = vi.fn(() => {
+        down();
+        notifyDataChanged({ objectName: '*' });
+      });
+      at(retry);
+      render(<Harness entry={entry} />);
+      await opened();
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(WORLD.asked.filter((read) => read === failing)).toHaveLength(2);
+      expect(document.body).not.toHaveTextContent('AS SERVED');
+    });
+  });
+
+  it('control: a Retry heard over an open article does not read a later, failed one again', async () => {
+    render(<Harness entry="/docs/crm/crm_intro" />);
+    await reads('Welcome to the CRM');
+    await retried();
+    down('doc crm_guide_lead');
+    fireEvent.click(screen.getAllByRole('link', { name: 'Leads' })[0]);
+    await waitFor(() => expect(screen.getByRole('heading', { name: FAILED })).toBeInTheDocument());
+    expect(WORLD.asked.filter((read) => read === 'doc crm_guide_lead')).toHaveLength(1);
   });
 });

@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 296,
-    "droppedRefinementSites": 1307,
+    "droppedRefinementSites": 1308,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -2392,6 +2392,7 @@
     },
     "ui/RecordLineItemsProps": {
       "sites": [
+        "",
         "columns.element",
         "filter.element",
         "filter.element.options[0]"

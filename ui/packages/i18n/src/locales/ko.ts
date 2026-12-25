@@ -4497,7 +4497,7 @@ const ko = {
     requiredError: "{{label}}은(는) 필수입니다",
     placementIncomplete: "{{label}}도 선택하세요. 직위에는 사업부가 필요합니다. 배치하지 않으려면 직위를 비워 두세요.",
     unresolvedParam: '이 매개변수는 표시할 수 없습니다. 기반이 되는 필드가 개체 메타데이터에 없어 필요한 컨트롤을 만들 수 없습니다. 관리자에게 작업 정의를 수정하도록 요청하세요.',
-    carryOverHint: '그대로 전달됨(읽기 전용)',
+    carryOverHint: '읽기 전용',
     preflight: {
       heading: '확인하기 전에',
       waiting: '{{fields}}을(를) 입력하면 이 작업이 수행할 내용을 볼 수 있습니다.',
@@ -5935,6 +5935,7 @@ const ko = {
   filterBuilder: {
     currency: '통화',
     currencyNeedsAnd: '통화 금액은 모든 조건을 충족해야 할 때(AND)에만 선택한 통화로 비교됩니다.',
+    compareWithValue: '값과 비교',
     and: "그리고",
     or: "또는",
     clearAll: "모두 지우기",

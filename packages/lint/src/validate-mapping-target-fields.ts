@@ -67,6 +67,7 @@ import {
 } from '@objectstack/spec/data';
 
 import { objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
+import { withFieldsExtensionsAdd } from './top-level-context.js';
 
 /**
  * A `fieldMapping[].target` the mapping cannot write on its object: it names no
@@ -112,10 +113,13 @@ export function validateMappingTargetFields(stack: AnyRec): MappingTargetFieldFi
   // shared fold reads such a value as absent, so the refusal is asked here.
   packagesOf(stack);
   const objects = new Map<string, AnyRec>();
-  for (const obj of objectsAsServed(stack).objects) {
+  // [#45531] And with the fields the top level of a stack with `packages[]`
+  // adds. Never to an object skip 2 leaves unjudged.
+  const served = objectsAsServed(stack).objects;
+  withFieldsExtensionsAdd(stack, served).forEach((obj, i) => {
     const n = strName(obj.name);
-    if (n) objects.set(n, obj);
-  }
+    if (n) objects.set(n, indexImportMappingTargets(served[i]) === null ? served[i]! : obj);
+  });
 
   for (let mi = 0; mi < mappings.length; mi++) {
     const mapping = mappings[mi];
