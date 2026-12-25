@@ -587,9 +587,9 @@ describe.each(['sqlite', 'postgres'] as const)('the failure of a late branch on 
     const rows = async (status: string) =>
         (await b.ql.find(TABLE, { where: { status }, context: SYSTEM } as never)) as Array<{ id: string; flow_name: string; error?: string }>;
     const names = async (status: string) => (await rows(status)).map((row) => row.flow_name).sort();
-    /** All three runs failed for the late branch, no mark is left, and no step ran past a call. */
-    const allFailed = async () => {
-        await vi.waitFor(async () => { expect(await names('failed')).toEqual(['fan', 'mid', 'outer']); });
+    /** Every run failed for the late branch, no mark is left, and no step ran past a call. */
+    const allFailed = async (...flowNames: string[]) => {
+        await vi.waitFor(async () => { expect(await names('failed')).toEqual(flowNames); });
         for (const row of await rows('failed')) expect(row.error).toContain('durable pause');
         await vi.waitFor(async () => { expect(await names('running')).toEqual([]); });
         expect(await names('paused')).toEqual([]);
@@ -597,16 +597,19 @@ describe.each(['sqlite', 'postgres'] as const)('the failure of a late branch on 
         expect(said.filter(({ level }) => level === 'error')).toEqual([{ level: 'error', message: expect.stringContaining('is now FAILED') }]);
     };
 
-    run('keeps a run two above the failed one waiting, in either process', async () => {
+    run.each([
+        ['the run above the failed one', 'mid', ['fan', 'mid']],
+        ['a run two above it', 'outer', ['fan', 'mid', 'outer']],
+    ])('keeps %s waiting, in either process', async (_name, started, all) => {
         await start();
-        const { runId } = await a.engine.execute('outer', {} as never);
+        const { runId } = await a.engine.execute(started, {} as never);
         const held = a.holdRead(runId!);
         openLate();
         await held.reached;
-        expect(await names('paused')).toEqual(['outer']);
+        expect(await names('paused')).toEqual([started]);
         for (const { engine } of [b, a]) expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
         held.release();
-        await allFailed();
+        await allFailed(...all);
     });
 
     run('keeps it waiting also when it stores its pause after the run below it has failed', async () => {
@@ -623,7 +626,7 @@ describe.each(['sqlite', 'postgres'] as const)('the failure of a late branch on 
         expect(await names('paused')).toEqual(['outer']);
         for (const { engine } of [b, a]) expect((await engine.resume(runId!)).code).toBe('RESUME_IN_PROGRESS');
         read.release();
-        await allFailed();
+        await allFailed('fan', 'mid', 'outer');
     });
 });
 
@@ -640,23 +643,26 @@ describe('the failure of a late branch that does not get to the last run', () =>
     });
     /** `runId` still waits, cannot be taken on without the result, and a cancel ends it. */
     const waitsUntilCancelled = async (runId: string) => {
-        expect(await parkedFlows()).toEqual(['outer']);
+        expect(await parkedFlows()).toEqual([(await store.load(runId))!.flowName]);
         for (let i = 0; i < 2; i++) expect((await engine.resume(runId)).code).toBe('RESUME_IN_PROGRESS');
         expect(await engine.cancelRun(runId)).toBe(true);
         expect(await parkedFlows()).toEqual([]);
         expect(results).toEqual([]);
     };
 
-    it('holds a run two above that did not store its pause within 10 seconds', async () => {
+    it.each([
+        ['the run above', 'mid', ['fan']],
+        ['a run two above', 'outer', ['fan', 'mid']],
+    ])('holds %s when it did not store its pause within 10 seconds', async (_name, flowName, below) => {
         const save = store.save.bind(store);
         let release!: () => void;
         const stored = new Promise<void>((resolve) => { release = resolve; });
         store.save = async (run) => {
-            if (run.flowName === 'outer') await stored;
+            if (run.flowName === flowName) await stored;
             return save(run);
         };
-        const started = engine.execute('outer', {} as never);
-        await vi.waitFor(async () => { expect(await parkedFlows()).toEqual(['fan', 'mid']); });
+        const started = engine.execute(flowName, {} as never);
+        await vi.waitFor(async () => { expect(await parkedFlows()).toEqual(below); });
 
         vi.useFakeTimers();
         openLate();
