@@ -609,13 +609,13 @@ export default defineHook({
 });
 ```
 
-| Definition | The function is called as | `capabilities` | `timeoutMs` |
-|---|---|---|---|
-| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 |
-| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 |
-| Job | `(ctx)` | required | the job's own limit |
+| Definition | The function is called as | `capabilities` | `timeoutMs` | `memoryMb` |
+|---|---|---|---|---|
+| Hook | `(ctx)` | makes the function this form; `[]` when it uses nothing | 1 to 30000 | 1 to 256 |
+| Action (`type: 'script'`) | `(input, ctx)` | required | 1 to 30000 | 1 to 256 |
+| Job | `(ctx)` | required | the job's own limit | 1 to 256 |
 
-Write `handler` without `body` or `target`: the build writes the `body`. There is no `memoryMb` beside `handler`: such a script runs with the default limit of 32 MB, and one that needs more keeps a `body` written by hand.
+Write `handler` without `body` or `target`: the build writes the `body`. Without `memoryMb` the script runs with the default limit of 32 MB; the build puts a `memoryMb` beside `handler` into the `body` it writes.
 
 **Where the code may be.** `src/logic/` for the whole app, `src/PACKAGE/logic/` for one package. The file must export the function by name (or as its default), and a file in `logic/` may import, by relative path:
 

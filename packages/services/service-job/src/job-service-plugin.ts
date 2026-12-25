@@ -7,6 +7,12 @@ import type { IntervalJobAdapterOptions } from './interval-job-adapter.js';
 import { CronJobAdapter } from './cron-job-adapter.js';
 import { DbJobAdapter } from './db-job-adapter.js';
 import type { DbJobAdapterOptions } from './db-job-adapter.js';
+import {
+  ADMINISTRATOR_NOTICE_SERVICE,
+  FailingJobNotice,
+  type AdministratorNoticeService,
+} from './failing-job-notice.js';
+import { FAILING_JOBS_NAV_CONTRIBUTION, describeFailingJobs } from './failing-job-setup.js';
 
 /**
  * Configuration options for the JobServicePlugin.
@@ -87,6 +93,7 @@ export class JobServicePlugin implements Plugin {
   }
 
   async init(ctx: PluginContext): Promise<void> {
+    const choice = this.options.adapter ?? 'auto';
     // Register platform objects so Studio can see scheduled jobs and runs.
     try {
       ctx.getService<{ register(m: any): void }>('manifest').register({
@@ -98,12 +105,12 @@ export class JobServicePlugin implements Plugin {
         defaultDatasource: 'cloud',
         namespace: 'sys',
         objects: [SysJob, SysJobRun],
+        // The in-memory adapters count no runs, so they have no such page.
+        navigationContributions: choice === 'interval' || choice === 'cron' ? [] : [FAILING_JOBS_NAV_CONTRIBUTION],
       });
     } catch (err) {
       ctx.logger.warn('JobServicePlugin: manifest service unavailable; sys_job/sys_job_run not registered', err as any);
     }
-
-    const choice = this.options.adapter ?? 'auto';
 
     if (choice === 'interval') {
       this.intervalAdapter = new IntervalJobAdapter({ ...this.options.interval, logger: ctx.logger });
@@ -173,11 +180,25 @@ export class JobServicePlugin implements Plugin {
         }
       }
 
+      // [#45484] The administrators are told when a job keeps failing. The
+      // services it uses are resolved at each notice, so their start order and
+      // their absence do not matter here.
+      const optional = <T,>(name: string): T | undefined => {
+        try { return ctx.getService<T>(name) ?? undefined; } catch { return undefined; }
+      };
+      const notice = new FailingJobNotice({
+        engine,
+        logger: ctx.logger,
+        settings: () => optional('settings'),
+        administrators: () => optional<AdministratorNoticeService>(ADMINISTRATOR_NOTICE_SERVICE),
+      });
+
       this.dbAdapter = new DbJobAdapter({
         engine,
         logger: ctx.logger,
         options: this.options.db,
         cron,
+        onRunFailed: (row) => notice.afterFailedRun(row),
       });
 
       try {
@@ -187,6 +208,7 @@ export class JobServicePlugin implements Plugin {
         ctx.logger.warn('JobServicePlugin: replaceService failed; staying on IntervalJobAdapter', err as any);
         return;
       }
+      describeFailingJobs(ctx);
 
       // Migrate every registration made against the placeholder.
       // Business plugins `start()` before this hook runs, so their schedules

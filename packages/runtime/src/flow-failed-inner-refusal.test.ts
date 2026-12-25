@@ -33,6 +33,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { ApiEndpointSchema, ApiErrorSchema, BaseResponseSchema, FlowFailureDetailsSchema } from '@objectstack/spec/api';
 import type { AutomationResult, ApiEndpointMatch } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { HOOK_FAULT_MARK } from '@objectstack/types';
+// Paid during collection, not inside a clocked case: `app-plugin.ts` loads it lazily.
+import '@objectstack/metadata';
 
 import { HttpDispatcher } from './http-dispatcher.js';
 import { buildEndpointExecutionContext, executeEndpointTarget } from './endpoint-executor.js';
@@ -187,5 +190,19 @@ describe('#24914 — every flow door carries the inner refusal in its 400 FLOW_F
             expect(body.error.details?.innerRefusal).toBeUndefined();
             expect('userMessage' in body.error).toBe(false);
         }
+    });
+
+    // #44709: a plain write answers a crashed hook with this one sentence.
+    it.each(DOORS)('%s: a run a crashed hook stopped answers the masked sentence, and nothing of the run\'s text', async (_door, via) => {
+        const error = "Node 'make' failed: create_record(crm_account) failed: hook 'guard' threw: ReferenceError: 'hookprise' is not defined";
+        const crashed: AutomationResult = { success: false, status: 'failed', error, durationMs: 2, summary: SUMMARY, ...HOOK_FAULT_MARK };
+
+        const { status, body } = await via(crashed);
+
+        expect(status).toBe(400);
+        expect(body.error.code).toBe('FLOW_FAILED');
+        expect(body.error.message).toBe('Internal server error');
+        expect(JSON.stringify(body)).not.toMatch(/guard|hookprise|crm_account/);
+        expect(body.error.details.summary).toEqual(SUMMARY);
     });
 });

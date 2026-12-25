@@ -136,6 +136,8 @@ export const de: TranslationData = {
         nav_search_terms: { label: 'Suchbegriffe' },
         nav_settings_lifecycle: { label: 'Datenaufbewahrung', keywords: ['Datenlebenszyklus'] },
         nav_recycle_bin: { label: 'Papierkorb' },
+        nav_job_runs: { label: 'Jobausführungen' },
+        nav_settings_failing_jobs: { label: 'Fehlschlagende Jobs' },
         nav_public_forms: { label: 'Öffentliche Formulare' },
         nav_notification_preferences: { label: 'Benachrichtigungseinstellungen' },
         nav_notification_templates: { label: 'Benachrichtigungsvorlagen' },

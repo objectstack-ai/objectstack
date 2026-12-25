@@ -99,7 +99,7 @@ export function SkillPreview({ name, draft, locale }: MetadataPreviewProps) {
           {/* Instructions */}
           <Section title={tr('engine.skillPreview.instructions', locale)} icon={BookOpen}>
             {instructions ? (
-              <pre className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words max-h-64 overflow-auto">
+              <pre dir="auto" className="rounded border bg-background p-2.5 text-xs font-mono whitespace-pre-wrap break-words max-h-64 overflow-auto">
                 {instructions}
               </pre>
             ) : (

@@ -192,3 +192,10 @@ describe('form number and time faces follow the declared session locale (objectu
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
   });
 });
+
+describe('FormAnalytics fill rate (objectstack#45678)', () => {
+  it('a rate that ends on a half rounds up: 23 of 40 reads 58%', () => {
+    render(session('en', <FormAnalytics formId="f1" metrics={{ totalSubmissions: 23, abandonedSubmissions: 17 }} />));
+    expect(screen.getByText('58%')).toBeTruthy();
+  });
+});

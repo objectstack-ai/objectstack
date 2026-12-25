@@ -1036,6 +1036,38 @@ export interface ActionParamDef {
   /** Allow multiple values (file/image/lookup/user params → array value). */
   multiple?: boolean;
 
+  // ── Settings of the borrowed field ────────────────────────────────
+  // Set by `resolveActionParams()` on a field-backed param, from the field, so
+  // its control stores and shows a value as the record form does. Not
+  // authorable on a param: `ActionParamSchema` declares none of them. Which
+  // ones travel is `borrowedFieldSettings` in `@object-ui/fields`.
+  /** Smallest value the field accepts (`FieldSchema.min`). */
+  min?: number;
+  /**
+   * Largest value the field accepts (`FieldSchema.max`). On a percent field it
+   * also decides the stored value: above 1 the field stores whole percents (13
+   * for 13%), otherwise a fraction (0.13).
+   */
+  max?: number;
+  /** Decimal places (`FieldSchema.scale`). */
+  scale?: number;
+  /** Increment of a slider or number box (`FieldSchema.step`). */
+  step?: number;
+  /** Fewest characters the field accepts (`FieldSchema.minLength`). */
+  minLength?: number;
+  /** Most characters the field accepts (`FieldSchema.maxLength`). */
+  maxLength?: number;
+  /** Height of a multi-line box, in rows (`FieldSchema.rows`). */
+  rows?: number;
+  /** Highlighting language of a code box (`FieldSchema.language`). */
+  language?: string;
+  /** Which currency the amount is in (`FieldSchema.currencyConfig`). */
+  currencyConfig?: unknown;
+  /** Which unit the quantity is in, or that the field holds a unit code (`FieldSchema.unitConfig`). */
+  unitConfig?: unknown;
+  /** Standard code list the value comes from (`FieldSchema.valueDomain`). */
+  valueDomain?: string;
+
   // ── Lookup-/reference-type metadata ───────────────────────────────
   // Populated by `resolveActionParams()` when a field-backed param resolves
   // to a `lookup` or `reference` field. Forwarded to `<LookupField>` inside
