@@ -47,7 +47,8 @@
  * and each one the walk fails stays marked until the run above it has failed
  * too, so a resume of that run is refused meanwhile instead of completing it
  * without a result. The mark of the watched run itself is let go once the walk
- * is over.
+ * is over, unless the walk kept it because the run directly above goes on
+ * waiting.
  *
  * ## Process memory
  *
