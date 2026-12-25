@@ -172,6 +172,10 @@ export { SuggestedFieldsContext, SuggestedFieldChangesContext } from './renderer
 // the section navigation from them (`@object-ui/plugin-form`).
 export { FormSectionNavContext } from './renderers/form/section-nav-context';
 export type { FormSectionNavItem, FormSectionNavSink } from './renderers/form/section-nav-context';
+// The form's live values slot (objectstack#45389): the master-detail form reads
+// its header as the user has it, for the line grids below it.
+export { FormLiveValuesContext } from './renderers/form/live-values-context';
+export type { FormLiveValuesSink } from './renderers/form/live-values-context';
 
 // The form's computed-default slot (objectstack#44589): a create form's host
 // answers what the server would store for the fields left out, and the form

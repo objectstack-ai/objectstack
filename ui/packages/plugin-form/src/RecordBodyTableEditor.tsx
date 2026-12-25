@@ -56,6 +56,7 @@ import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parent
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
+import { underLineHeader } from './lineHeader';
 import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
@@ -359,6 +360,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   // the edit state saves a code change on the record and its new lines in one
   // batch, so a code staged in the inline draft is the code the lines are
   // saved under. A live value is `{ ...data, ...draft }` (InlineEditContext).
+  // The line pickers' filters read that same record (objectstack#45389).
   const inline = useInlineEdit();
   const savedRow = record?.data as Record<string, unknown> | undefined;
   const draftRow = inline?.draft;
@@ -488,7 +490,10 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
           // server stays the judge of what is missing.
           newRowRequiredShown={rowErrors !== null || tableErrors !== null}
           field={({
-            columns: parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
+            columns: underLineHeader(
+              parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
+              headerRow && { field: relationshipField, record: headerRow },
+            ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,

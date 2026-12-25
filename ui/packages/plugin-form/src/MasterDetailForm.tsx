@@ -35,7 +35,7 @@ import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
 import { computeRow, decimalSum, isRowArithmetic, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, type ComputedDefaultsForm } from '@object-ui/components';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -52,6 +52,7 @@ import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fie
 import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
+import { underLineHeader, useHeldHeader, type HeldHeader, type LineHeaderHandoff } from './lineHeader';
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
@@ -719,9 +720,7 @@ function linesUnsaved(
  * A listener set, not React state in <MasterDetailForm>: a landing reaches only
  * <MasterDetailLines>, and never re-renders the header <ObjectForm> (#1581).
  */
-interface HeaderRecordFeed {
-  /** The latest record; read by a subscriber that mounts after a landing. */
-  record: Record<string, unknown>;
+interface HeaderRecordFeed extends HeldHeader {
   /** The header object's field names, once its schema read has answered. */
   objectFields: readonly string[] | null;
   /**
@@ -756,11 +755,43 @@ interface HeaderRecordFeed {
   objectSchemaAnswer: Promise<unknown> | undefined;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
-  listeners: Set<(landed: 'record' | 'objectFields') => void>;
+  /**
+   * Takes every value the header form holds, unsaved edits included
+   * (`FormLiveValuesContext`, objectstack#45389). A field the form has not
+   * registered yet reads `undefined`: the record's own value stands for it.
+   */
+  report: (values: Readonly<Record<string, unknown>>) => void;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set() };
+  const feed: HeaderRecordFeed = {
+    record: opening, values: null, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchema: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set(),
+    report: (values) => {
+      feed.values = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+      feed.listeners.forEach((listener) => listener('values'));
+    },
+  };
+  return feed;
+}
+
+/**
+ * The full form of one line, its pickers reading the header as the user has it
+ * (objectstack#45389), as the line's cells in the grid do. A component of its
+ * own, so a header edit redraws this form and never the header.
+ */
+function LineObjectForm({ header, relationshipField, childSchema, schema, dataSource }: {
+  header: HeaderRecordFeed;
+  relationshipField: string | undefined;
+  childSchema: { fields?: Record<string, unknown> } | undefined;
+  schema: Record<string, unknown>;
+  dataSource: DataSource | undefined;
+}) {
+  const record = useHeldHeader(header, [{ relationshipField, defs: Object.values(childSchema?.fields ?? {}) }]);
+  const lineHeader = useMemo(
+    () => (record && relationshipField ? { field: relationshipField, record } : undefined),
+    [record, relationshipField],
+  );
+  return <ObjectForm schema={{ ...schema, lineHeader } satisfies LineHeaderHandoff as any} dataSource={dataSource} />;
 }
 
 /**
@@ -1211,7 +1242,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const editedKeyRef = useRef<string>('');
 
   useEffect(() => {
-    const land = (landed: 'record' | 'objectFields') => {
+    const land = (landed: 'record' | 'objectFields' | 'values') => {
+      if (landed === 'values') return; // read by `useHeldHeader`
       if (landed === 'objectFields') {
         setObjectFields(headerRecord.objectFields);
         setParentHandLock(headerRecord.objectHandLock);
@@ -1266,6 +1298,11 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const parentRecord = useMemo(
     () => (editedRecord ? { ...loadedRecord, ...editedRecord } : loadedRecord),
     [loadedRecord, editedRecord],
+  );
+  // objectstack#45389 — the header the line pickers' filters read.
+  const pickerHeader = useHeldHeader(
+    headerRecord,
+    entries.map(({ config }) => ({ relationshipField: config.relationshipField, defs: config.columns ?? [] })),
   );
 
   // objectstack#38249 — the PARENT's whole-record hand lock covers its lines.
@@ -1390,7 +1427,10 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
         // A column the caller may not read is left out above (`servedColumns`);
         // a cell they may not write is locked by the grid (`fieldAccess`).
-        const gridColumns = (parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns) ?? [];
+        const gridColumns = underLineHeader(
+          (parentHandLocked && d.columns ? lockColumnsByParentHandLock(d.columns) : d.columns) ?? [],
+          pickerHeader && d.relationshipField ? { field: d.relationshipField, record: pickerHeader } : undefined,
+        );
         const addLabel = d.inlineMode === 'form' ? (d.addLabel || t('detail.add')) : d.addLabel;
         const lineStatus = linesStatusOf(entry);
         return (
@@ -2981,7 +3021,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           <CreatedRecordLine objectName={schema.objectName} objectSchema={createdObjectSchema} record={created} />
         )}
         <FormDirtyReportContext.Provider value={reportHeaderDirty}>
-          <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+          <FormLiveValuesContext.Provider value={headerRecord.report}>
+            <ObjectForm key={formKey} schema={parentSchema as any} dataSource={headerDataSource} />
+          </FormLiveValuesContext.Provider>
         </FormDirtyReportContext.Provider>
       </div>
 
@@ -3051,8 +3093,11 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 editor, "Apply" included, until the save has settled. */}
             <fieldset disabled={saving} className="min-w-0">
               <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
-              <ObjectForm
+              <LineObjectForm
                 key={`row-${expanded.entryId}-${expanded.rowIdx}`}
+                header={headerRecord}
+                relationshipField={expandedDetail.relationshipField}
+                childSchema={childSchemas[expandedDetail.childObject]}
                 schema={{
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
@@ -3070,7 +3115,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                     setExpanded(null);
                   },
                   onCancel: cancelRowEdit,
-                } as any}
+                }}
                 dataSource={dataSource}
               />
               </FormDirtyReportContext.Provider>
