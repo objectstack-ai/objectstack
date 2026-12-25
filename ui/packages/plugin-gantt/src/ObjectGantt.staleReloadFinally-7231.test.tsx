@@ -108,7 +108,7 @@ beforeEach(() => {
   instanceSeq = 0;
 });
 
-const PLACEHOLDER = 'Loading Gantt chart...';
+const PLACEHOLDER = 'Loading Gantt chart…';
 
 const ROWS_A = [
   { id: '1', name: 'From the stale query', start_date: '2024-01-01', end_date: '2024-01-05' },

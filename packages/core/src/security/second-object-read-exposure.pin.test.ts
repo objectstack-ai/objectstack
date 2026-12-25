@@ -533,6 +533,18 @@ const CALLERS: Record<string, Classification> = {
       "resolves on the target (the engine's `referenceExists` probe) and answers `reference_not_found` or nothing, " +
       'never a field of the target',
   },
+  // [#44795] The save's holds: the records its links name, and the parent whose total it moves.
+  'packages/objectql/src/reference-row-lock.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'a save holds other records until its transaction ends, in three places: those its links name, at the write ' +
+      '(`writeHoldingReferences`) and before an update locks its own row (`holdReferencesFirst`), and the parent whose ' +
+      'total the write moves (`rollsUpInto`). A link is checked before the record it names is held. All three read ' +
+      'through `holdAll`, which asks for the `id` alone. The first ' +
+      'answers what the reference check answers (`engine-referential-integrity.ts`, its row), `reference_not_found` with ' +
+      "the caller's own value; the other two answer nothing; a wait that fails is `LOCK_CONFLICT`. No field of the target " +
+      'is in any of them. Pinned by `packages/objectql/src/reference-row-lock.test.ts` (each hold that asks for more than the `id` fails)',
+  },
   // The grant-holder membership refusal's hand-off to that check.
   'packages/plugins/plugin-security/src/grant-holder-membership-refusal.ts': {
     kind: 'not-a-served-read',

@@ -152,6 +152,7 @@ export { HeaderHighlight } from './HeaderHighlight';
 export { InlineFieldInput } from './InlineFieldInput';
 export type { InlineFieldInputProps } from './InlineFieldInput';
 export { InlineEditSaveBar } from './InlineEditSaveBar';
+export { draftToWrite, type DraftToWriteInput } from './fieldPredicateVisibility';
 export type { InlineEditSaveBarProps } from './InlineEditSaveBar';
 export { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 export { isWideFieldType } from './autoLayout';
