@@ -338,14 +338,20 @@ describe('[#42729] one 409 shape: a stale batch op answers what the single-recor
  * reads the version phase sends to the driver, which need no server.
  */
 describe('[#43202] the version phase locks every versioned row before it compares one', () => {
-  /** Every read the driver runs, in order, with whether it asked for the row locks. */
+  /**
+   * Every read the driver runs, in order, with whether it asked for the row
+   * locks, and with the strength where the lock is a hold of the engine
+   * (`rowHoldFor`) and not of the version phase: a write in the batch holds the
+   * invoice whose total it moves, and a delete holds its line.
+   */
   function traceReads(engine: ObjectQL) {
     const driver: any = engine.getDriverByName(engine.getDefaultDriverName()!);
-    const reads: Array<{ object: string; where: unknown; lock: boolean; transaction: unknown }> = [];
+    const reads: Array<{ object: string; where: unknown; lock: boolean; hold: unknown; transaction: unknown }> = [];
     for (const verb of ['find', 'findOne'] as const) {
       const run = driver[verb].bind(driver);
       vi.spyOn(driver, verb).mockImplementation(async (object: any, query: any, options: any) => {
-        reads.push({ object, where: query?.where, lock: options?.lockRows === true, transaction: options?.transaction });
+        const hold = Object.getOwnPropertySymbols(options ?? {}).find((key) => key.description === 'objectstack.rowHold');
+        reads.push({ object, where: query?.where, lock: options?.lockRows === true, hold: hold && options[hold], transaction: options?.transaction });
         return run(object, query, options);
       });
     }
@@ -375,7 +381,8 @@ describe('[#43202] the version phase locks every versioned row before it compare
     ]);
     expect(inTransaction[0]!.where).toEqual({ id: { $in: ['inv-1'] } });
     expect([...(inTransaction[1]!.where as any).id.$in].sort()).toEqual(['line-0', 'line-1']);
-    expect(inTransaction.filter((r) => r.lock)).toHaveLength(2);
+    expect(inTransaction.filter((r) => r.lock && !r.hold)).toHaveLength(2);
+    expect(inTransaction.filter((r) => r.hold).map((r) => [r.object, r.hold])).toEqual([['ev_invoice', 'change'], ['ev_invoice', 'change']]);
     expect(new Set(inTransaction.map((r) => r.transaction)).size).toBe(1);
   });
 
@@ -415,7 +422,7 @@ describe('[#43202] the version phase locks every versioned row before it compare
       { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 2 }, expectedVersion: ctx.asRead.line.updated_at },
     ]);
     expect(answer.status).toBe(200);
-    expect(reads.filter((r) => r.lock).map((r) => r.object)).toEqual(['ev_line']);
+    expect(reads.filter((r) => r.lock).map((r) => [r.object, r.hold])).toEqual([['ev_line', undefined], ['ev_invoice', 'change']]);
   });
 
   it('a batch with no version sends no lock', async () => {
