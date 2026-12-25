@@ -7,10 +7,11 @@
  *  1. THE LIST THAT ONLY SHRINKS. A file under `views/setup/` that picks one of
  *     two languages (`isZhLocale`, `useMetadataLocale`, a Studio string table)
  *     turns this red. The pages that have not moved yet are named in
- *     `NOT_MOVED`; a page that moves takes its row out, and none is added.
- *  2. THE POSITIONS PAGES, drawn for real in Japanese, Arabic and Russian: a
- *     skeleton while the words load, then no English and no raw key, counts in
- *     the form the language needs.
+ *     `NOT_MOVED`; a page that moves takes its row out, and none is added. Nor
+ *     may a page that moved take its words from one of those tables.
+ *  2. THE PAGES THAT MOVED (positions, upgrade notices), drawn for real in
+ *     Japanese, Arabic and Russian: a skeleton while the words load, then no
+ *     English and no raw key, counts in the form the language needs.
  *  3. WHERE NO FRAME STANDS (Studio, the pages of 1) the same dialogs keep to
  *     two languages, also after the words of a third are loaded.
  */
@@ -47,8 +48,32 @@ vi.mock('../studio-design/packageSummaryRead.js', () => ({
     { id: 'com.example.crm.custom', name: 'X1', writable: true },
   ],
 }));
-// Still a two-language surface (`NOT_MOVED`), over a read of its own.
-vi.mock('./upgradeNotices/UpgradeNoticeBanner.js', () => ({ UpgradeNoticeBanner: () => null }));
+/** One adjustment per notice class, two of them on `sales_rep`'s row and three on `set_a`'s. */
+const FINDINGS = vi.hoisted(() => {
+  const crm = { package: 'com.example.crm', requiresAcknowledgement: false };
+  return [
+    { ...crm, class: 'orphan_tightening_lost', type: 'position_extension', name: 'old_rep', renamedTo: 'sales_rep', requiresAcknowledgement: true },
+    { ...crm, class: 'in_force_wider_than_app', type: 'object_extension', name: 'o1', cell: 'sharingModel', value: 'public_read', appValue: 'private', requiresAcknowledgement: true },
+    { ...crm, class: 'unreadable', type: 'permission_extension', name: 'set_z', reason: 'R1' },
+    { ...crm, class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'set_a', cell: 'objects.o1.allowRead', value: false, appValue: true },
+    { ...crm, class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'set_a', cell: 'objects.o1.allowEdit', value: false, appValue: true },
+    { ...crm, class: 'equal_to_app', type: 'permission_extension', name: 'set_a', cell: 'fields.o1.f1.editable', value: false, appValue: false },
+    { ...crm, class: 'orphan_harmless', type: 'permission_extension', name: 'set_y' },
+    { ...crm, class: 'in_force_narrower_than_app', type: 'position_extension', name: 'sales_rep', cell: 'removeSets.set_a' },
+    { ...crm, class: 'vendor_added_set', type: 'position_extension', name: 'sales_rep', set: 'set_a' },
+  ];
+});
+vi.mock('./upgradeNotices/upgradeNoticesWrites.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  fetchUpgradeFindings: async () => ({
+    state: 'ready',
+    answer: {
+      apps: [{ package: 'com.example.crm', customizationPackage: 'com.example.crm.custom', version: '2.0.0' }],
+      findings: FINDINGS,
+      planOnlyVendorAddedSets: ['com.example.crm'],
+    },
+  }),
+}));
 vi.mock('../../services/suggestedBindingsApi.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   listSuggestedBindings: async () => [
@@ -56,7 +81,7 @@ vi.mock('../../services/suggestedBindingsApi.js', async (importOriginal) => ({
   ],
 }));
 
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import jaPack from '@object-ui/i18n/locales/ja';
@@ -68,8 +93,11 @@ import enCatalogue from '@object-ui/i18n/namespaces/setup-access/en';
 import { maskComments } from '../../../../../scripts/js-comment-mask.mjs';
 import { ACCESS_WORD_IDS } from './accessVocabularyWords.js';
 import { loadServedVocabulary } from './__tests__/accessVocabularyServed.js';
+import { AccessDirectoryPage } from './AccessDirectoryPage.js';
 import { SetupPositionsPage } from './positions/SetupPositionsPage.js';
 import { SetupAccessFrame } from './positions/setupAccessWords.js';
+import { UpgradeNoticesPage } from './upgradeNotices/UpgradeNoticesPage.js';
+import { UpgradeNoticeBanner } from './upgradeNotices/UpgradeNoticeBanner.js';
 import { sentenceGap, usePositionsCopy, type PositionsCopyKey } from './positions/positionsCopy.js';
 import { useMembersCopy } from './positions/members/membersCopy.js';
 
@@ -92,12 +120,24 @@ const READER = 'positions/setupAccessWords.tsx';
  * its row out. Never add one.
  */
 const NOT_MOVED = [
-  'AccessDirectoryPage.tsx',
   'accessOverview/accessOverviewCopy.ts',
   'permission-sets/permissionSetDeleteCopy.ts',
   'permission-sets/permissionSetsCopy.ts',
-  'upgradeNotices/upgradeNoticesCopy.ts',
 ];
+
+/** What a page that moved may still import from those tables: a rule about a refusal, not a word. */
+const NOT_WORDS = new Set(['refusedForHierarchyScope']);
+
+/** What a file imports or re-exports from the {@link NOT_MOVED} tables, by name; a whole module as `*`. */
+function takesFromNotMoved(path: string, text: string): string[] {
+  const statements = /\b(?:import|export)\s+([^;'"]*?)\s*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/g;
+  return [...text.matchAll(statements)].flatMap(([, clause, from, dynamic]) => {
+    const target = join(dirname(path), (from ?? dynamic)!).split(sep).join('/').replace(/\.js$/, '');
+    if (!NOT_MOVED.some((table) => table.replace(/\.tsx?$/, '') === target)) return [];
+    const named = clause?.match(/\{([^}]*)\}/)?.[1];
+    return named === undefined ? ['*'] : named.split(',').map((name) => name.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]!).filter(Boolean);
+  });
+}
 
 const TWO_LANGUAGES = /\b(?:isZhLocale|useMetadataLocale)\b|metadata-admin\/(?:i18n|schema-field-label)(?:\.js)?['"]|startsWith\(['"]zh/;
 
@@ -120,12 +160,27 @@ describe('a Setup page speaks every console language', () => {
   });
 
   it('the pages that moved ask the reader, never the two-language view beside it', () => {
-    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|twoLanguageTable|twoLanguageSay)\(/.test(text));
+    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|twoLanguageTable|twoLanguageSay)\(/.test(text));
     expect(callers.map(([path]) => path).sort()).toEqual([
       'positions/members/membersCopy.ts',
       'positions/positionsCopy.ts',
       READER,
+      'upgradeNotices/upgradeNoticesCopy.ts',
     ]);
+  });
+
+  it('a page that moved takes no word from a table that has not', () => {
+    const waiting = NOT_MOVED.map((table) => `${dirname(table)}/`);
+    const takes = read
+      .filter(([path]) => !waiting.some((directory) => path.startsWith(directory)))
+      .map(([path, text]) => [path, takesFromNotMoved(path, text)] as const);
+    expect(takes.flatMap(([path, names]) => names.filter((name) => !NOT_WORDS.has(name)).map((name) => `${path}: ${name}`))).toEqual([]);
+    // The one import that is allowed is there, so the reading above finds imports at all.
+    expect(takes.filter(([, names]) => names.length > 0)).toEqual([['positions/AddPermissionSetDialog.tsx', ['refusedForHierarchyScope']]]);
+    // And a word would be refused, however it is imported.
+    const word = (text: string) => takesFromNotMoved('positions/PositionPage.tsx', text);
+    expect(word("import { usePermissionSetsCopy as copy, type PermissionSetsC } from '../permission-sets/permissionSetsCopy.js';")).toEqual(['usePermissionSetsCopy', 'PermissionSetsC']);
+    expect(word("import * as copy from '../accessOverview/accessOverviewCopy.js';")).toEqual(['*']);
   });
 });
 
@@ -146,8 +201,8 @@ function texts(root: HTMLElement): string[] {
   return out.filter(Boolean);
 }
 
-const inLanguage = (language: string, children: React.ReactNode) => (
-  <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+const inLanguage = (language: string, children: React.ReactNode, resources = {}) => (
+  <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false, resources }} persistLanguage={false}>
     {children}
   </I18nProvider>
 );
@@ -179,6 +234,65 @@ describe('the positions pages in a language that is neither Chinese nor English'
     expect(page.container).toHaveTextContent(words.positions.page.intro.own);
     expect(page.container).toHaveTextContent(words.positions.sets.empty);
     expect(texts(page.container).filter((text) => ENGLISH.has(text) || text.includes('setupAccess.'))).toEqual([]);
+  });
+});
+
+/** The access words (a cell, its operation, a value) as the server serves them, in one language. */
+async function servedIn(language: 'ja' | 'ar' | 'ru') {
+  const messages = (await loadServedVocabulary())[`${language === 'ja' ? 'jaJP' : language}AccessVocabularyMessages`]!;
+  return { [language]: transformSpecTranslations({ messages }) };
+}
+
+describe('the upgrade notices page in a language that is neither Chinese nor English', () => {
+  it.each([
+    ['ja', '調整 3 件'],
+    ['ar', '3 تعديلات'],
+    ['ru', '3 изменения'],
+  ] as const)('%s: every notice class, and the dialog that keeps a row, with no English', async (language, counted) => {
+    const words = builtInLocales[language].setupAccess;
+    const english = (root: HTMLElement) => texts(root).filter((text) => ENGLISH.has(text) || text.includes('setupAccess.'));
+    const { container } = render(inLanguage(language, <MemoryRouter><UpgradeNoticesPage /></MemoryRouter>, await servedIn(language)));
+    await waitFor(() => expect(screen.getAllByTestId('upgrade-notice')).toHaveLength(FINDINGS.length));
+    await screen.findByTestId('upgrade-notices-suggestions');
+    expect(screen.getAllByTestId('upgrade-notice').map((notice) => notice.dataset.class).sort()).toEqual(FINDINGS.map((f) => f.class).sort());
+    expect(container).toHaveTextContent(words.upgradeNotices.group.attentionHint);
+    expect(screen.getByTestId('upgrade-notices-plan-only')).toHaveTextContent('CRM');
+    expect(english(container)).toEqual([]);
+    // Nothing on it is an English sentence with its holes filled either.
+    expect(container.textContent).not.toMatch(/\b(?:the|your|still|adjustment|setting|permission set|position)\b/i);
+
+    await userEvent.setup().click(screen.getByText(words.upgradeNotices.row.keep, { selector: '[data-name="set_a"] *' }));
+    const dialog = await screen.findByTestId('upgrade-notices-confirm');
+    expect(dialog).toHaveTextContent(counted);
+    expect(english(dialog).filter((text) => text !== 'Close')).toEqual([]);
+  });
+});
+
+describe('the page that holds the access pages', () => {
+  it('says what opening it needs in the console\'s language', async () => {
+    render(inLanguage('ja', <MemoryRouter><AccessDirectoryPage /></MemoryRouter>));
+    expect(await screen.findByTestId('access-directory-not-allowed')).toHaveTextContent(
+      builtInLocales.ja.setupAccess.directory.notAllowed.replace('{{capability}}', 'studio.access'),
+    );
+  });
+});
+
+describe('the banner speaks the language of the page it stands on', () => {
+  it.each([
+    ['ja', '通知 2 件'],
+    ['ar', 'إشعاران (2)'],
+    ['ru', '2 уведомления'],
+  ] as const)('%s: on a position\'s page', async (language, counted) => {
+    renderPage(language, '/sales_rep/sets');
+    const banner = await screen.findByTestId('upgrade-notice-banner');
+    expect(banner).toHaveTextContent(counted);
+    expect(banner).toHaveTextContent(builtInLocales[language].setupAccess.upgradeNotices.banner.renamed);
+    expect(banner).toHaveTextContent(builtInLocales[language].setupAccess.upgradeNotices.banner.open);
+  });
+
+  it('on a page that has not moved, English beside its English', async () => {
+    render(inLanguage('ja', <MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="set_a" enabled /></MemoryRouter>));
+    expect(await screen.findByTestId('upgrade-notice-banner')).toHaveTextContent('The app’s upgrade touched this set’s adjustment: 3 notices. Open upgrade notices');
   });
 });
 
