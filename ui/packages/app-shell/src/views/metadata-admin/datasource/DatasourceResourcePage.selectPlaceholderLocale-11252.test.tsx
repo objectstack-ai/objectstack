@@ -38,6 +38,11 @@ vi.mock('../useMetadata.js', () => ({
 
 import { t } from '../i18n.js';
 import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 // The designer rows this suite reads in zh live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).

@@ -971,9 +971,10 @@ function DatasourcesPage(): React.ReactElement {
         <Label className="text-xs">{label}{required ? ' *' : ''}</Label>
         <Input
           type={isNum ? 'number' : 'text'}
-          // A path, a host or a schema name reads left to right on every page.
+          // A path, a host or a schema name reads left to right on every page. Its end is the
+          // side an Arabic page starts from, where the label stands.
           dir="ltr"
-          className="rtl:text-right"
+          className="rtl:text-end"
           value={value != null ? String(value) : ''}
           // A new datasource's default is the placeholder, sent when the box is left empty (objectstack#30331).
           placeholder={!editing && prop.default !== undefined ? String(prop.default) : undefined}
@@ -1089,7 +1090,7 @@ function DatasourcesPage(): React.ReactElement {
                     value={form.name}
                     placeholder="my_database"
                     dir="ltr"
-                    className="rtl:text-right"
+                    className="rtl:text-end"
                     onChange={(e) => setForm((f) => (f ? { ...f, name: e.target.value } : f))}
                   />
                   {!nameValid && form.name.length > 0 && (

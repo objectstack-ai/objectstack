@@ -46,6 +46,11 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), message: vi.fn() },
 }));
 
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
 // The zh rows (d) reads live in the `studio` namespace's lazily fetched `zh`

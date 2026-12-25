@@ -49,6 +49,11 @@ vi.mock('sonner', () => ({
 
 import { toast } from 'sonner';
 import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 
 // The zh rows read below live in the lazily fetched `studio` namespace; resident
