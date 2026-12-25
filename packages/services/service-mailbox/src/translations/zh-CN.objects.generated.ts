@@ -70,11 +70,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "Message-ID 邮件头,已去除尖括号"
       },
       in_reply_to: {
-        label: "In-Reply-To",
+        label: "所回复的邮件",
         help: "In-Reply-To 邮件头:本邮件所回复邮件的 ID,以空格分隔"
       },
       reference_ids: {
-        label: "References",
+        label: "引用的邮件",
         help: "References 邮件头:会话中各邮件的 ID,以空格分隔"
       },
       from_address: {
@@ -86,11 +86,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "第一个发件人地址的显示名称"
       },
       sender_address: {
-        label: "Sender",
+        label: "实际发件人",
         help: "Sender 邮件头(如邮件带有)"
       },
       reply_to: {
-        label: "Reply-To",
+        label: "回复地址",
         help: "以逗号分隔的 Reply-To 地址"
       },
       to_addresses: {

@@ -873,7 +873,7 @@ describe('install-local — the organization customization package is installed 
         }));
         expect(res.status).toBe(422);
         expect(res.payload.error.code).toBe('VALIDATION_ERROR');
-        expect(res.payload.error.message).toMatch(/takes positions, permission sets and views only/);
+        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views and object extensions only/);
         expect(res.payload.error.message).toContain("dashboard 'rep_board'");
         expect(res.payload.error.details.problems).toHaveLength(2);
         expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
@@ -1057,7 +1057,7 @@ describe('install-local — the organization customization package is installed 
             const h = await mount(dir, { judge: refuseGrants });
             const res = await h.install(threeSets());
             expect(res.status).toBe(422);
-            expect(res.payload.error.message).toContain('No position, permission set or view was written.');
+            expect(res.payload.error.message).toContain('No object extension, permission set, position or view was written.');
             expect(res.payload.error.message).toContain('it was created and is empty');
             expect(res.payload.error.message).not.toContain('Nothing was installed or written');
             expect(h.deletePackage).not.toHaveBeenCalled();
