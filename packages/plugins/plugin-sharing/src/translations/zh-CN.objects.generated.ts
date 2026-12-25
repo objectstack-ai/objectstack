@@ -38,7 +38,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           user: "用户",
           group: "组",
           position: "岗位",
-          unit_and_subordinates: "业务单元及下级"
+          unit_and_subordinates: "业务单元及下级",
+          business_unit: "业务单元"
         }
       },
       recipient_id: {

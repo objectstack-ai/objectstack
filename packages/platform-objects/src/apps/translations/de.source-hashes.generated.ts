@@ -51,6 +51,7 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.app.sections.navigation.label": "51cd9fc784a9643f",
   "metadataForms.assignment_rule.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.book.fields.name.label": "5274417ff1ccaf01",
+  "metadataForms.connector.fields.name.label": "5274417ff1ccaf01",
   "metadataForms.dashboard.fields.dateRange.allowCustomRange.helpText": "1cdc93f55eefade7",
   "metadataForms.dashboard.fields.dateRange.allowCustomRange.label": "a1fb0e1cf5fe5d8e",
   "metadataForms.dashboard.fields.dateRange.defaultRange.helpText": "afff2187966a112f",

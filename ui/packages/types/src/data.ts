@@ -682,6 +682,27 @@ export interface DataSource<T = any> {
   ): Promise<number | BulkWriteResult>;
 
   /**
+   * Update many records, each with its OWN patch, in as few requests as the
+   * server takes (objectstack#45404): a block of cells pasted into a list.
+   * {@link bulkUpdate} is the same patch for every id and answers no record.
+   *
+   * Each record stands alone: one that is refused leaves the others written.
+   * A record with an `ifMatch` is written only while it is still at that
+   * version, as {@link update}'s is; one that has moved on is an outcome with
+   * the code `CONCURRENT_UPDATE`, never a rejection.
+   *
+   * @param resource - Object/table name
+   * @param records - The records to update, each with its fields. Name a record
+   *   once: a second entry for it is judged against what the first one wrote.
+   * @returns One {@link RecordUpdateOutcome} per record, in the order asked. A
+   *   request that failed as a whole is the outcome of each record it carried.
+   */
+  updateRecords?(
+    resource: string,
+    records: ReadonlyArray<RecordUpdate<T>>,
+  ): Promise<RecordUpdateOutcome<T>[]>;
+
+  /**
    * Bulk delete multiple records by id in a single server call.
    *
    * Symmetric counterpart to `bulkUpdate` — collapses a "delete N rows"
@@ -1698,6 +1719,54 @@ export interface BulkWriteResult {
    */
   versions?: Record<string, string>;
 }
+
+/** One record of {@link DataSource.updateRecords}. */
+export interface RecordUpdate<T = any> {
+  /** The record's id, a `string` per the record-id rule on {@link DataSource}. */
+  id: string;
+  /** The fields to write. */
+  data: Partial<T>;
+  /** The version the change was made on; the record is refused when it has moved on. */
+  ifMatch?: string;
+}
+
+/** What became of one record of {@link DataSource.updateRecords}. */
+export type RecordUpdateOutcome<T = any> =
+  | {
+      id: string;
+      ok: true;
+      /** The record as the server answered it, absent when it answered none. */
+      record?: T;
+      /**
+       * Fields the server did not take as sent though the record was written: one
+       * locked by a rule keeps its value, one computed from an expression gets
+       * the computed value. `record` holds what each one has now.
+       */
+      dropped?: string[];
+    }
+  | {
+      id: string;
+      ok: false;
+      /**
+       * The server's code for the refusal, when it gave one. `CONCURRENT_UPDATE`
+       * is a record that moved on from its `ifMatch`: an adapter answers this
+       * code whatever its backend calls it.
+       */
+      code?: string;
+      /**
+       * Why: the server's whole message, as {@link BulkWriteRowError}'s `error`.
+       * Never empty: the adapter says it in its own words where none came.
+       */
+      error: string;
+      /** The words the server marked for the end user, as {@link BulkWriteRowError}'s `userMessage`. */
+      userMessage?: string;
+      /**
+       * `'no'` when the server answered that it did not write the record.
+       * `'unknown'` when nothing says: the request got no answer (the connection
+       * dropped) or failed with a server error, or the answer leaves the record out.
+       */
+      written: 'no' | 'unknown';
+    };
 
 /**
  * Parameters for server-side aggregation.
