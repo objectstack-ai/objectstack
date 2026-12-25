@@ -8,7 +8,7 @@
 
 fix(ui): a save with more changed lines than the server takes says so in the user's language
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A record and its lines are saved as one `POST /batch`, all or nothing, and the server takes 200 operations in one by
