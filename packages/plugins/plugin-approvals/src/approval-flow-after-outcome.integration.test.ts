@@ -277,12 +277,12 @@ async function notWritten(before?: (older: any, newer: any) => Promise<unknown>,
   await svc.reconcileMarkedApprovals();
   return { id, run, request: (await requestsOn(id))[0] };
 }
-/** Reads of the approval requests fail while `fn` runs. */
-async function unreadable<T>(fn: () => Promise<T>): Promise<T> {
+/** Reads of `object`, the approval requests where none is named, fail while `fn` runs. */
+async function unreadable<T>(fn: () => Promise<T>, object = 'sys_approval_request'): Promise<T> {
   const engine = (svc as any).engine;
   const find = engine.find;
   engine.find = async (name: string, query: any) => {
-    if (name === 'sys_approval_request') throw new Error('the store did not answer');
+    if (name === object) throw new Error('the store did not answer');
     return find.call(engine, name, query);
   };
   try { return await fn(); } finally { engine.find = find; }
@@ -366,11 +366,11 @@ describe('the flow after an approval, where a newer approval opened on the recor
       expect(await linesOf(request.id)).toHaveLength(1);
     });
 
-    it('is not resumed while what was decided on the record cannot be read, and is judged once it can', async () => {
+    it.each(['sys_approval_request', 'crm_claim'])('is not resumed while `%s` cannot be read, and is judged once it can', async (unread) => {
       const older = await waiting('holds', 'crm_claim');
       await newer(older.id, 'reject', 'crm_claim');
 
-      expect((await unreadable(() => automation.resume(older.run))).success).toBe(false);
+      expect((await unreadable(() => automation.resume(older.run), unread)).success).toBe(false);
       expect(await statusOf(older.run)).toBe('paused');
       expect(passed).toEqual([]);
 

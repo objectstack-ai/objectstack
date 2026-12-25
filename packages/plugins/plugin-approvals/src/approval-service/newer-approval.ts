@@ -29,8 +29,8 @@
  * a closed value, and a newer approval has opened a request on the same field
  * since, whatever became of it. It reads approvals only, never what the record
  * holds. `flow-after-approval.ts` asks it as a run goes on from a pause. Where
- * the object closes on `rejected` alone and the older one was approved, which
- * is no closed value there, the first question is asked in its place.
+ * the object closes on `rejected` and not on `approved`, and the older one was
+ * approved, the first question is asked in its place.
  *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
@@ -157,13 +157,15 @@ export interface ApprovalPassed {
  * latest request of `own`; `undefined` where none did. One that is open, not
  * judged yet, or whose outcome is not on the record is not asked about.
  *
- * Where the field closes on `rejected` alone and `own` was approved, the newer
- * approval that was rejected and holds the field in a closed value now
- * ({@link newerApprovalOnRecord}).
+ * Where the field closes on `rejected` and not on `approved`, and `own` was
+ * approved: the newer approval that was rejected and holds the field in a
+ * closed value now ({@link newerApprovalOnRecord}), whether the outcome of
+ * `own` is on the record or not.
  *
  * Nothing is read on an object the rule does not apply to, one time for an
- * approval that is not over, and two times where no approval opened since. A
- * read that fails is thrown.
+ * approval that is not over, and otherwise two times where no approval opened
+ * since; the first question has its own reads on top of the one. A read that
+ * fails is thrown.
  */
 export async function newerApprovalSinceOutcome(
   host: OverlapHost & { readonly engine: Pick<ApprovalEngine, 'find' | 'getSchema'> },
