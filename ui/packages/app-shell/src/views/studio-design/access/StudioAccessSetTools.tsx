@@ -164,8 +164,12 @@ interface SetExpression {
   path?: string;
 }
 
-/** Every expression of the set as it stands, whichever tab wrote it. Source can write any JSON, so each is read off with care. */
-function expressionsOf(definition: SetDefinition): SetExpression[] {
+/**
+ * Every expression of the set the save answers for, whichever tab wrote it. Source can write any
+ * JSON, so each is read off with care. A row condition still as it was read is the server's to
+ * judge: it accepts spellings the editor refuses, and one of those is no reason to hold another edit.
+ */
+function expressionsOf(definition: SetDefinition, asRead: SetDefinition | null): SetExpression[] {
   const found: SetExpression[] = [];
   const add = (object: unknown, source: unknown, clause: 'using' | 'check', path?: string) => {
     if (typeof source !== 'string' || source.trim() === '') return;
@@ -178,7 +182,8 @@ function expressionsOf(definition: SetDefinition): SetExpression[] {
     add(rule.object, rule.check, 'check', `rowLevelSecurity.${i}.check`);
   });
   for (const [key, entry] of Object.entries(definition.fields ?? {})) {
-    add(key.split('.')[0], (entry as { when?: unknown } | null)?.when, 'check');
+    const when = (entry as { when?: unknown } | null)?.when;
+    if (when !== asRead?.fields?.[key]?.when) add(key.split('.')[0], when, 'check');
   }
   return found;
 }
@@ -197,19 +202,28 @@ export function useSaveHold(
   verdictBody: SetDefinition | null,
 ): { hold: string | null; judging: boolean } {
   const { locale } = useStudioAccessCopy();
+  const readFieldNames = useFieldNamesReader();
+  // Read once per object: a `record.<field>` the object does not have is an error, not a warning.
+  const fieldNames = React.useRef(new Map<string, Promise<string[]>>());
   // An expression reads the same wherever it stands, so an answer is kept by the text it was given for.
   const [errorsOf, setErrorsOf] = React.useState<ReadonlyMap<string, number>>(new Map());
-  const expressions = definition ? expressionsOf(definition) : [];
+  const expressions = definition ? expressionsOf(definition, verdictBody) : [];
   const unjudged = JSON.stringify([...new Set(expressions.map(expressionKey))].filter((key) => !errorsOf.has(key)));
   React.useEffect(() => {
     const keys = JSON.parse(unjudged) as string[];
     if (keys.length === 0) return undefined;
     let cancelled = false;
+    const namesOf = (object: string | null): Promise<string[]> => {
+      if (!object || object === '*') return Promise.resolve([]);
+      const known = fieldNames.current.get(object) ?? readFieldNames(object);
+      fieldNames.current.set(object, known);
+      return known;
+    };
     void Promise.all(
       keys.map(async (key) => {
         const [objectName, clause, source] = JSON.parse(key) as [string | null, 'using' | 'check', string];
-        // Field names only add warnings here, and a warning holds nothing.
-        const issues = await lintCelPredicate(source, { objectName: objectName ?? undefined, clause });
+        const fields = await namesOf(objectName);
+        const issues = await lintCelPredicate(source, { objectName: objectName ?? undefined, fields, clause });
         return [key, issues.filter((issue) => issue.severity === 'error').length] as const;
       }),
     ).then((answers) => {
@@ -218,7 +232,7 @@ export function useSaveHold(
     return () => {
       cancelled = true;
     };
-  }, [unjudged]);
+  }, [unjudged, readFieldNames]);
   if (!definition) return { hold: null, judging: false };
   const errors = expressions.reduce(
     (n, e) => n + (errorsOf.get(expressionKey(e)) ?? 0) + serverHoldAt(verdict, verdictBody ?? undefined, e.path, e.source).length,

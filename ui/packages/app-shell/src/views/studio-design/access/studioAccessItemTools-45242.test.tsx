@@ -424,6 +424,24 @@ describe('[objectstack#45242] the set page', () => {
     expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
   });
 
+  it('holds the save of a rule Source wrote over a field the object does not have', async () => {
+    const rule = { name: 'own', object: 'crm_account', operation: 'select', using: "record.phnoe == '1'", enabled: true };
+    open('set', '&tab=source');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [rule] }));
+    expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
+  });
+
+  it('lets another edit be saved beside a row condition the set was read with', async () => {
+    const fields = { 'crm_account.phone': { readable: true, editable: false, when: "name = 'a'" } };
+    writes.readSetForDraft.mockResolvedValue(read('set', { body: { ...REP, fields } }));
+    open('set', '&tab=source');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, fields, description: '改过' }));
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+    expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
+  });
+
   it('keeps the edit when Source holds a rule of the wrong shape', async () => {
     open('set', '&tab=source');
     await screen.findByTestId('tool-panel');
