@@ -976,6 +976,11 @@ Content-Type: application/json
 - A `{ "$ref": <index> }` that does not resolve to an earlier create's id
   returns `400 BATCH_UNRESOLVED_REF` (never a silently-written null value)
 - Returns HTTP 501 if the underlying runtime does not support transactions
+- When a hook on a create or an update tells the person who saves what the save set
+  in motion (`ctx.notice(message)`), the answer also carries `notices`, in operation
+  order: `[{ "index": 1, "notice": "Sent to your manager for approval" }]`. `index` is
+  the position of the operation, a parent's or a child's alike. Without a notice the
+  key is absent. The per-object bulk routes answer no notices
 
 **Sending a save twice.** When an answer is lost, the client cannot tell whether
 the batch was stored. Where `/discovery` reports `capabilities.idempotentBatch`

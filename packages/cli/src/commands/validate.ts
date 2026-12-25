@@ -16,7 +16,7 @@ import {
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
-import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import type { HandlerRemark } from '../utils/bundle-handlers.js';
 import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
@@ -266,7 +266,7 @@ export default class Validate extends Command {
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
     // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
     // export it did not bundle for want of `capabilities`.
-    let handlerBundlingWarnings: HandlerRefusal[] = [];
+    let handlerBundlingWarnings: HandlerRemark[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -1619,20 +1619,24 @@ export default class Validate extends Command {
       // the glyph `os lint` gives the same finding as a suggestion — and rides
       // the payload's `warnings`, but `strictFailing` below does not count it.
       // Every other member of this list (conversion notices, doc, unknown-key,
-      // capability and structural advisories) is a warning and is counted.
+      // capability and structural advisories) is a warning and is counted, but
+      // for the size remark on a hook's bundle, an `info` of the loader's own.
       // Keyed to the registry's own finding type (it carries `severity`), not
       // the formatter's severity-free `AuthoringRuleFinding`.
       const registryFindingAt = new Map<number, (typeof ruleAdvisories)[number]>();
-      let infoFindings = 0;
+      const infoAt = new Set<number>();
       for (const f of ruleAdvisories) {
         registryFindingAt.set(warnings.length, f);
+        if (f.severity === 'info') infoAt.add(warnings.length);
         warnings.push(`${f.where}: ${f.message}`);
-        if (f.severity === 'info') infoFindings++;
       }
       for (const w of docWarnings) {
         warnings.push(`${w.path}: ${w.message}`);
       }
-      warnings.push(...handlerBundlingWarnings.map((w) => w.message));
+      for (const w of handlerBundlingWarnings) {
+        if (w.severity === 'info') infoAt.add(warnings.length);
+        warnings.push(w.message);
+      }
       for (const w of unloadedMetadataFiles) {
         warnings.push(`${w.path}: ${w.message}`);
       }
@@ -1644,10 +1648,10 @@ export default class Validate extends Command {
       warnings.push(...structuralWarnings);
 
       // The ONE count `--strict` reads, on both faces: every entry of
-      // `warnings` but the registry's `info` findings. The JSON face's exit
+      // `warnings` but the `info` ones. The JSON face's exit
       // status and the text face's strict verdict below both read it, so the
       // two cannot disagree about which advisories fail a run.
-      const strictFailing = warnings.length - infoFindings;
+      const strictFailing = warnings.length - infoAt.size;
 
       if (flags.json) {
         await emitJson(
@@ -1688,7 +1692,7 @@ export default class Validate extends Command {
           },
           // `--strict` means one thing — "treat warnings as errors" — and it now
           // means it on both faces. The gate reads `strictFailing`, counted off
-          // `warnings` (the registry's `info` findings left out), the text
+          // `warnings` (the `info` findings left out), the text
           // face's OWN list, rather than the payload's `warnings` field: the two differ
           // by the ADR-0087 conversion notices, which the text face folds into
           // its `⚠` block while the payload carries them under `conversions`.
@@ -1745,7 +1749,7 @@ export default class Validate extends Command {
           // An `info` finding prints under `ℹ` in blue, the way `os lint`
           // prints it as a suggestion: it is advisory under `--strict` too, so
           // it must not wear the glyph of the lines that fail the run.
-          console.log(finding?.severity === 'info' ? chalk.blue(`  ℹ ${w}`) : chalk.yellow(`  ⚠ ${w}`));
+          console.log(infoAt.has(i) ? chalk.blue(`  ℹ ${w}`) : chalk.yellow(`  ⚠ ${w}`));
           if (finding) {
             for (const line of authoringFindingDetailLines(finding)) console.log(chalk.dim(`    ${line}`));
           }

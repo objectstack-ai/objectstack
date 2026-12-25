@@ -374,11 +374,12 @@ describe('the out-of-office substitution row names both people', () => {
     expect(parseOooSubstituteNote({ action: 'comment', comment: NOTE })).toBeNull();
   });
 
-  it('English: "from Amy Lee to Bob Chen" with the reason as the note; the ids stay on hover only', async () => {
+  it('English: "from Amy Lee to Bob Chen" with the reason as the note; the ids nowhere', async () => {
     renderOoo('en', [oooRow(NOTE)], directory());
     const people = await screen.findByTestId('ooo-substitute-people');
     expect(people.textContent).toBe('from Amy Lee to Bob Chen');
-    expect(people.getAttribute('title')).toBe(NOTE);
+    // The stored note names the people by id, so it is not on hover either (objectstack#45396).
+    expect(people.getAttribute('title')).toBeNull();
     expect(screen.getByText('"Annual leave"')).toBeTruthy();
     expect(screen.queryByText(`"${NOTE}"`)).toBeNull();
     const row = screen.getByRole('listitem');

@@ -168,6 +168,7 @@
     "api/CreateManyDataResponse",
     "api/CreateRequest",
     "api/CrossObjectBatchDroppedFields",
+    "api/CrossObjectBatchNotice",
     "api/CrossObjectBatchOperation",
     "api/CrossObjectBatchRequest",
     "api/CrossObjectBatchResponse",

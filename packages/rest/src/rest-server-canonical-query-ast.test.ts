@@ -518,7 +518,7 @@ describe('[#16638] §1 CONTROLS on the census instrument itself', () => {
     it('dropping comment lines leaves the code that is being censused', () => {
         // The stripper is the one step that could silently empty the input.
         const stripped = withoutCommentLines(IMPORT_RUNNER);
-        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => ({');
+        expect(stripped).toContain('const findArgsBase = (request: FindDataRequest) => importReadRequest(request, ');
         expect(stripped.split('\n').length).toBeGreaterThan(400);
         // And it really does drop prose: the header of the helper names the
         // retired spellings, and that prose must not be censused.
@@ -555,7 +555,7 @@ describe('[#16638] §1 the three sites import-runner.ts names are canonical, and
         // what actually holds the ground — reverting this signature alone
         // changes no spelling — but naming it here says which line is load
         // bearing, and the second assertion closes the vector class-wide.
-        expect(IMPORT_RUNNER).toMatch(/const findArgsBase = \(request: FindDataRequest\) => \(\{/);
+        expect(IMPORT_RUNNER).toMatch(/export const importReadRequest = \(\s*request: FindDataRequest,/);
         const erased = withoutCommentLines(IMPORT_RUNNER).match(ERASED_PARAM) ?? [];
         expect(erased, 'a query-carrying parameter typed as any puts every literal handed to it back outside the compiler').toEqual([]);
     });

@@ -57,6 +57,8 @@ export {
   ownsOwnRowDoorRow,
   type OwnRowDeleteAffordance,
 } from './utils/affordanceGrants.js';
+// The parent's say in creating a child under it: the child's `create` predicates.
+export { evalCreatePredicate, relatedCreateVisible, type CreatePredicateParent } from './utils/relatedCreate.js';
 export * from './utils/extract-records.js';
 // The non-grid row ceiling (objectui#7210), homed beside the `extractRecords`
 // it wraps by objectui#7508's ruling A′. `@object-ui/react` re-exports three of

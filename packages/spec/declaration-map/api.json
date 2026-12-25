@@ -326,6 +326,8 @@
     "CreateRequestSchema": "api/CreateRequest",
     "CrossObjectBatchDroppedFields": "api/CrossObjectBatchDroppedFields",
     "CrossObjectBatchDroppedFieldsSchema": "api/CrossObjectBatchDroppedFields",
+    "CrossObjectBatchNotice": "api/CrossObjectBatchNotice",
+    "CrossObjectBatchNoticeSchema": "api/CrossObjectBatchNotice",
     "CrossObjectBatchOperation": "api/CrossObjectBatchOperation",
     "CrossObjectBatchOperationSchema": "api/CrossObjectBatchOperation",
     "CrossObjectBatchRequest": "api/CrossObjectBatchRequest",

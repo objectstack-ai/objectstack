@@ -386,9 +386,9 @@
         },
         "carryOver": {
           "status": "live",
-          "verifiedAt": "2026-11-05",
+          "verifiedAt": "2026-12-25",
           "evidenceScope": "in-repo",
-          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (copied onto ActionParamDef.carryOver on every branch); ui/packages/app-shell/src/views/ActionParamDialog.tsx#CarryOverParam (draws it as a read-only summary) and ui/packages/app-shell/src/views/ActionParamDialog.tsx#serializeParamValues (submits it verbatim, skipping the upload rewrite)"
+          "evidence": "ui/packages/fields/src/resolveActionParams.ts#resolveActionParam (copied onto ActionParamDef.carryOver on every branch); ui/packages/app-shell/src/views/ActionParamDialog.tsx#LockedParam (draws it as a read-only field) and ui/packages/app-shell/src/views/ActionParamDialog.tsx#serializeParamValues (submits it verbatim, skipping the upload rewrite)"
         },
         "visible": {
           "status": "live",
