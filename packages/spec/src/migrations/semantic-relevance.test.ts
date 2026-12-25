@@ -158,6 +158,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-display-positions-option-label-refused': ['objects', 'objectExtensions'],
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
+  '19:package-run-resolves-the-whole-artifact':
+    ['apps', 'actions', 'objects', 'data', 'knowledgeSources', 'agents', 'mappings'],
   '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:placing-group-entry-and-total-columns-plain-child-field': ['objects', 'objectExtensions'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],

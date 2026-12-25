@@ -312,6 +312,52 @@ describe('runPerPackageAuthoringRules — a name the artifact holds outside the 
     expect(refusals(second)).toEqual(['object-reference-unknown']);
   });
 
+  // What this reading refuses and the run over `packages[]` alone did not. Each was silent or a
+  // warning only where the top level has a collection of its own, which keeps the bodies' out of the
+  // run over the whole stack.
+  it('refuses a misspelt sibling list where the top level has views, or apps, of its own', () => {
+    for (const top of [
+      { objects: [order('pp_other')], views: [lists('pp_other', 'top')] },
+      { apps: [{ name: 'pp_top', label: 'Top', navigation: [] }] },
+    ]) {
+      expect(run({ ...siblings('mine'), ...top }).errors).toEqual([]);
+      expect(refusals({ ...siblings('mnie'), ...top })).toEqual(['view-ref-nav-view-missing']);
+    }
+  });
+
+  it('refuses two seed datasets of one package that set one record of a top-level object to different values', () => {
+    const seed = (status: string) => ({ object: 'pp_order', externalId: 'name', mode: 'upsert', records: [{ name: 'A', status }] });
+    expect(run(topLevel({ data: [seed('new'), seed('new')] })).errors).toEqual([]);
+    expect(refusals(topLevel({ data: [seed('new'), seed('done')] }))).toEqual(['seed-record-key-repeated']);
+  });
+
+  it('refuses a form action on a list another package gives the object, which was a warning', () => {
+    const stack = siblings('mine');
+    (stack.packages as Array<{ manifest: Rec }>)[1].manifest.actions = [{ name: 'pp_go', label: 'Go', type: 'form', target: 'pp_order.mine' }];
+    const other = { objects: [order('pp_other')], views: [lists('pp_other', 'top')] };
+    expect(refusals({ ...stack, ...other })).toEqual(['view-ref-form-target-kind']);
+  });
+
+  it('refuses a source, a write-back and a pull that a top-level object cannot serve', () => {
+    const mapping = (targetObject: string, extra: Rec = {}) => ({
+      name: `pull_${targetObject}`, label: 'Pull', targetObject, fieldMapping: [{ source: 'x', target: 'name' }], ...extra,
+    });
+    const source = (object: string, field: string) => ({ name: `src_${object}`, label: 'Source', source: { kind: 'object', object, content: [field] } });
+    const agent = (object: string, field: string) => ({ name: `agent_${object}`, label: 'Agent', role: 'x', instructions: 'x', writeBack: { object, field } });
+    const top = { objects: [order(), order('pp_note')] };
+    // A dependency the artifact does not hold made the unknown object a warning.
+    const unseen = { dependencies: { 'com.example.other': '^1.0.0' } };
+    const pull = {
+      mode: 'upsert', upsertKey: ['name'], connectorSource: { connector: 'shop', action: 'request', recordsPath: 'body.orders' },
+    };
+    expect(refusals(topLevel({ ...unseen, knowledgeSources: [source('pp_order', 'nope')] }, { ...top, knowledgeSources: [source('pp_note', 'name')] })))
+      .toEqual(['knowledge-source-field-unknown']);
+    expect(refusals(topLevel({ ...unseen, agents: [agent('pp_order', 'nope')] }, { ...top, agents: [agent('pp_note', 'name')] })))
+      .toEqual(['agent-write-back-field-unknown']);
+    expect(refusals(topLevel({ mappings: [mapping('pp_order', pull)] }, { ...top, mappings: [mapping('pp_note')] })))
+      .toEqual(['sourced-mapping-refused']);
+  });
+
   it('a composed artifact, whose top level only repeats its bodies, gets no entry beside its own', () => {
     // The flattened copy is each body's own item, so the rules read the same
     // `packages[]` the artifact carries and report the same findings.

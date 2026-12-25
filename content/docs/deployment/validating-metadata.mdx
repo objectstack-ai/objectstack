@@ -925,11 +925,12 @@ matrix answers the first question only.
 2. **The per-package walk.** The same table again, once per entry of `packages[]`:
    each package's body re-read as the stack it was assembled from, handed the
    artifact's own `packages[]` as **resolution context** so a sibling package's
-   object still resolves — and so does a translation key naming a sibling's view,
-   page, action, app, dashboard or flow (the
+   object, list view and form still resolve — and so does a translation key naming
+   a sibling's view, page, action, app, dashboard or flow (the
    [orphan-key table](/docs/protocol/kernel/i18n-standard#orphan-keys-and-option-keys)
-   lists every rung) — while the collections being judged stay that package's
-   alone. A flow's trigger object and a start input's record object are the one
+   lists every rung). The objects, views and forms only the top level of the stack
+   declares are part of that context too. The collections being judged stay that
+   package's alone. A flow's trigger object and a start input's record object are the one
    place it is narrower: they resolve only through the packages the manifest
    declares in `dependencies` (transitively), the closure the publish gate
    judges the same flow against, so a flow on a declared dependency's object is
