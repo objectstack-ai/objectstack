@@ -3839,15 +3839,24 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "Tradução",
+    sections: {
+      basics: {
+        label: "Informações básicas",
+        description: "Como esta tradução se chama e em que idioma está. Os textos a traduzir são adicionados depois de salvar."
+      }
+    },
     fields: {
-      name: {
-        label: "Nome"
-      },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome exibido nas listas, por exemplo App de vendas, japonês."
+      },
+      name: {
+        label: "Nome",
+        helpText: "Identificador único em snake_case, por exemplo sales_ja_jp. Não pode ser alterado depois da criação."
       },
       locale: {
-        label: "Idioma"
+        label: "Idioma",
+        helpText: "Código do idioma de destino, por exemplo zh-CN ou ja-JP."
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variáveis",
-        description: "Variáveis declaradas. Exibidas como dicas no App Studio e validadas por sendTemplate() quando obrigatórias."
+        description: "Os valores de que este modelo precisa. O envio é recusado enquanto faltar um obrigatório."
       },
       delivery_overrides: {
         label: "Substituições de entrega",
@@ -3888,31 +3897,69 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case com pontos (por exemplo auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome exibido nas listas."
       },
       locale: {
         label: "Idioma",
         helpText: "Tag BCP-47 — por exemplo en-US, zh-CN"
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Para que serve o e-mail. Os destinatários não veem isto."
       },
       subject: {
-        label: "Assunto"
+        label: "Assunto",
+        helpText: "Uma só linha. Escreva {{user.name}} onde entra um valor, ou {{amount | currency:EUR}} para formatá-lo."
       },
       bodyHtml: {
-        label: "Corpo em HTML"
+        label: "Corpo em HTML",
+        helpText: "Escreva {{user.name}} onde entra um valor, ou {{amount | currency:EUR}} para formatá-lo."
       },
       bodyText: {
-        label: "Corpo em texto"
+        label: "Corpo em texto",
+        helpText: "Para programas de e-mail que não exibem HTML. Em branco: criado a partir do corpo HTML."
       },
       variables: {
         label: "Variáveis",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Uma linha para cada valor escrito entre chaves, como {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nome",
+        helpText: "Escrito como entre as chaves, por exemplo user.name."
+      },
+      "variables.type": {
+        label: "Tipo",
+        helpText: "Espécie de valor. Em branco: texto.",
+        options: {
+          string: "Texto",
+          number: "Número",
+          boolean: "Sim ou não",
+          date: "Data",
+          url: "Endereço web",
+          user: "Usuário",
+          record: "Registro"
+        }
+      },
+      "variables.required": {
+        label: "Obrigatório",
+        helpText: "Recusar o envio enquanto faltar este valor."
+      },
+      "variables.description": {
+        label: "Descrição",
+        helpText: "Observação para quem edita este modelo."
       },
       fromOverride: {
         label: "Substituição do remetente",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envia este e-mail de outro endereço. Em branco: o remetente habitual."
+      },
+      "fromOverride.name": {
+        label: "Nome do remetente",
+        helpText: "Nome exibido ao lado do endereço."
+      },
+      "fromOverride.address": {
+        label: "Endereço de e-mail",
+        helpText: "Endereço de onde o e-mail é enviado."
       },
       replyTo: {
         label: "Responder para",
@@ -3920,7 +3967,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Ativo",
-        helpText: "Quando desmarcado, sendTemplate() retorna TEMPLATE_INACTIVE."
+        helpText: "Desligado, o envio com este modelo é recusado."
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "Páginas nesta ordem",
-        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados."
+        helpText: "Nomes das páginas na ordem de exibição. Quando esta lista é preenchida, os nomes acima não são usados. Quando é esvaziada, eles voltam a ser usados."
       },
       "groups.order": {
         label: "Ordem",
@@ -4138,13 +4185,15 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "Nome",
-        helpText: "snake_case"
+        helpText: "Identificador único em snake_case, por exemplo sales_manager."
       },
       label: {
-        label: "Rótulo"
+        label: "Rótulo",
+        helpText: "Nome que as pessoas veem, por exemplo Gerente de vendas."
       },
       description: {
-        label: "Descrição"
+        label: "Descrição",
+        helpText: "Para que serve o cargo."
       },
       permissionSets: {
         label: "Conjuntos de permissões",
@@ -4152,7 +4201,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "Delegável",
-        helpText: "Os detentores podem delegar este cargo eles mesmos, por tempo limitado e com um motivo. Padrão false — a delegação é exclusiva de administradores."
+        helpText: "Os detentores podem delegar este cargo eles mesmos, por tempo limitado e com um motivo. Desligado, só administradores podem."
       }
     }
   },

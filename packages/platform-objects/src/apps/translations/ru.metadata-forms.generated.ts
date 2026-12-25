@@ -3839,15 +3839,24 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Перевод",
+    sections: {
+      basics: {
+        label: "Основное",
+        description: "Как называется этот перевод и на каком он языке. Тексты для перевода добавляются после сохранения."
+      }
+    },
     fields: {
-      name: {
-        label: "Имя"
-      },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя в списках, например «Приложение продаж, японский»."
+      },
+      name: {
+        label: "Имя",
+        helpText: "Уникальный идентификатор в snake_case, например sales_ja_jp. После создания его нельзя изменить."
       },
       locale: {
-        label: "Язык"
+        label: "Язык",
+        helpText: "Код языка перевода, например zh-CN или ja-JP."
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Переменные",
-        description: "Объявленные переменные. Показываются как подсказки в App Studio и проверяются sendTemplate(), если обязательны."
+        description: "Значения, которые нужны этому шаблону. Пока нет обязательного значения, отправка отклоняется."
       },
       delivery_overrides: {
         label: "Переопределения доставки",
@@ -3888,31 +3897,69 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case с точками (например, auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя в списках."
       },
       locale: {
         label: "Язык",
         helpText: "Тег BCP-47 — например, en-US, zh-CN"
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Для чего это письмо. Получатели этого не видят."
       },
       subject: {
-        label: "Тема"
+        label: "Тема",
+        helpText: "Одна строка. Напишите {{user.name}} там, где должно быть значение, или {{amount | currency:EUR}}, чтобы задать формат."
       },
       bodyHtml: {
-        label: "Текст в HTML"
+        label: "Текст в HTML",
+        helpText: "Напишите {{user.name}} там, где должно быть значение, или {{amount | currency:EUR}}, чтобы задать формат."
       },
       bodyText: {
-        label: "Обычный текст"
+        label: "Обычный текст",
+        helpText: "Для почтовых программ, которые не показывают HTML. Пусто: создаётся из поля «Текст в HTML»."
       },
       variables: {
         label: "Переменные",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Одна строка на каждое значение в фигурных скобках, например {{user.name}}."
+      },
+      "variables.name": {
+        label: "Имя",
+        helpText: "Так же, как в фигурных скобках, например user.name."
+      },
+      "variables.type": {
+        label: "Тип",
+        helpText: "Вид значения. Пусто: текст.",
+        options: {
+          string: "Текст",
+          number: "Число",
+          boolean: "Да или нет",
+          date: "Дата",
+          url: "Веб-адрес",
+          user: "Пользователь",
+          record: "Запись"
+        }
+      },
+      "variables.required": {
+        label: "Обязательно",
+        helpText: "Отклонять отправку, пока этого значения нет."
+      },
+      "variables.description": {
+        label: "Описание",
+        helpText: "Заметка для тех, кто редактирует этот шаблон."
       },
       fromOverride: {
         label: "Переопределение отправителя",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Отправляет это письмо с другого адреса. Пусто: обычный отправитель."
+      },
+      "fromOverride.name": {
+        label: "Имя отправителя",
+        helpText: "Имя, которое показывается рядом с адресом."
+      },
+      "fromOverride.address": {
+        label: "Адрес почты",
+        helpText: "Адрес, с которого отправляется письмо."
       },
       replyTo: {
         label: "Адрес для ответа",
@@ -3920,7 +3967,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Активен",
-        helpText: "Если флажок снят, sendTemplate() возвращает TEMPLATE_INACTIVE."
+        helpText: "Если выключено, отправка по этому шаблону отклоняется."
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Страницы в этом порядке",
-        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются."
+        helpText: "Имена страниц в порядке показа. Если список заполнен, имена выше не используются. Если его очистить, они используются снова."
       },
       "groups.order": {
         label: "Порядок",
@@ -4138,13 +4185,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Имя",
-        helpText: "snake_case"
+        helpText: "Уникальный идентификатор в snake_case, например sales_manager."
       },
       label: {
-        label: "Метка"
+        label: "Метка",
+        helpText: "Имя, которое видят люди, например «Менеджер по продажам»."
       },
       description: {
-        label: "Описание"
+        label: "Описание",
+        helpText: "Для чего нужна эта должность."
       },
       permissionSets: {
         label: "Наборы разрешений",
@@ -4152,7 +4201,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Делегируемая",
-        helpText: "Обладатели могут сами делегировать эту должность на ограниченное время и с указанием причины. По умолчанию false — делегирование доступно только администраторам."
+        helpText: "Обладатели могут сами делегировать эту должность на ограниченное время и с указанием причины. Если выключено, это могут только администраторы."
       }
     }
   },
@@ -4867,7 +4916,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Имя секрета",
-        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в настройках, в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
+        helpText: "Имя, под которым сохранён токен, ключ или пароль, но не сам секрет. Значение задаётся в приложении «Настройка», в разделе «Учётные данные коннекторов», или в переменной окружения с этим именем."
       },
       "auth.vendorPublicKeyRef": {
         label: "Имя открытого ключа Alipay",

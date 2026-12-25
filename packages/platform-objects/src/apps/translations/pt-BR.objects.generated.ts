@@ -5354,6 +5354,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Fonte",
         help: "A fonte como os chamadores a nomeiam: NAMESPACE-NAME para a fonte de um pacote; caso contrário, o nome simples."
       },
+      source_label: {
+        label: "Nome da fonte",
+        help: "O rótulo da própria fonte, como o autor o escreveu. Gravado de novo sempre que a fonte é registrada com outro."
+      },
       package_id: {
         label: "Pacote",
         help: "O pacote que contém a fonte. Vazio para uma fonte que não pertence a nenhum pacote."

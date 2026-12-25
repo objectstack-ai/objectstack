@@ -5354,6 +5354,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
       },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
+      },
       package_id: {
         label: "Package",
         help: "The package that holds the source. Empty for a source no package holds."

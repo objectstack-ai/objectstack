@@ -3839,15 +3839,24 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "Translation",
+    sections: {
+      basics: {
+        label: "Basics",
+        description: "What this translation is called, and its language. The texts to translate are added after it is saved."
+      }
+    },
     fields: {
-      name: {
-        label: "Name"
-      },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists, such as Sales app, Japanese."
+      },
+      name: {
+        label: "Name",
+        helpText: "Unique identifier in snake_case, such as sales_ja_jp. It cannot be changed after the translation is created."
       },
       locale: {
-        label: "Locale"
+        label: "Locale",
+        helpText: "Code of the language it translates into, such as zh-CN or ja-JP."
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Declared variables. Rendered as hints in App Studio and validated by sendTemplate() when required."
+        description: "The values this template needs. Sending is refused while a required one is missing."
       },
       delivery_overrides: {
         label: "Delivery overrides",
@@ -3888,31 +3897,69 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Dotted snake_case (e.g. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name shown in lists."
       },
       locale: {
         label: "Locale",
         helpText: "BCP-47 tag — e.g. en-US, zh-CN"
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the mail is for. Recipients do not see it."
       },
       subject: {
-        label: "Subject"
+        label: "Subject",
+        helpText: "One line. Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyHtml: {
-        label: "Body Html"
+        label: "Body Html",
+        helpText: "Write {{user.name}} where a value goes, or {{amount | currency:EUR}} to format it."
       },
       bodyText: {
-        label: "Body Text"
+        label: "Body Text",
+        helpText: "For mail programs that do not show HTML. Blank: made from the HTML body."
       },
       variables: {
         label: "Variables",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "One row for each value written between braces, such as {{user.name}}."
+      },
+      "variables.name": {
+        label: "Name",
+        helpText: "As written between the braces, such as user.name."
+      },
+      "variables.type": {
+        label: "Type",
+        helpText: "Kind of value. Blank: text.",
+        options: {
+          string: "Text",
+          number: "Number",
+          boolean: "Yes or no",
+          date: "Date",
+          url: "Web address",
+          user: "User",
+          record: "Record"
+        }
+      },
+      "variables.required": {
+        label: "Required",
+        helpText: "Refuse to send while this value is missing."
+      },
+      "variables.description": {
+        label: "Description",
+        helpText: "Note for whoever edits this template."
       },
       fromOverride: {
         label: "From Override",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Sends this mail from another address. Blank: the usual sender."
+      },
+      "fromOverride.name": {
+        label: "Sender name",
+        helpText: "Name shown beside the address."
+      },
+      "fromOverride.address": {
+        label: "Email address",
+        helpText: "Address the mail is sent from."
       },
       replyTo: {
         label: "Reply To",
@@ -3920,7 +3967,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "Active",
-        helpText: "When unchecked, sendTemplate() returns TEMPLATE_INACTIVE."
+        helpText: "When off, sending this template is refused."
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "Pages in this order",
-        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used."
+        helpText: "Page names in the order to show them. When this list is filled in, the names above are not used. Emptied, it gives way to them again."
       },
       "groups.order": {
         label: "Order",
@@ -4138,13 +4185,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "Name",
-        helpText: "snake_case"
+        helpText: "Unique identifier in snake_case, such as sales_manager."
       },
       label: {
-        label: "Label"
+        label: "Label",
+        helpText: "Name people see, such as Sales manager."
       },
       description: {
-        label: "Description"
+        label: "Description",
+        helpText: "What the position is for."
       },
       permissionSets: {
         label: "Permission Sets",
@@ -4152,7 +4201,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "Delegatable",
-        helpText: "Holders may delegate this position themselves, time-boxed and with a reason. Default false — delegation is admin-only."
+        helpText: "Holders may delegate this position themselves, for a limited time and with a reason. When off, only administrators can."
       }
     }
   },

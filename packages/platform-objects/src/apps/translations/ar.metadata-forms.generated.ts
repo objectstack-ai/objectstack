@@ -3839,15 +3839,24 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   translation: {
     label: "الترجمة",
+    sections: {
+      basics: {
+        label: "الأساسيات",
+        description: "اسم هذه الترجمة ولغتها. تُضاف النصوص المطلوب ترجمتها بعد الحفظ."
+      }
+    },
     fields: {
-      name: {
-        label: "الاسم"
-      },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الظاهر في القوائم، مثل: تطبيق المبيعات باليابانية."
+      },
+      name: {
+        label: "الاسم",
+        helpText: "معرّف فريد بصيغة snake_case، مثل sales_ja_jp. لا يمكن تغييره بعد الإنشاء."
       },
       locale: {
-        label: "اللغة"
+        label: "اللغة",
+        helpText: "رمز اللغة المترجم إليها، مثل zh-CN أو ja-JP."
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "المتغيرات",
-        description: "المتغيرات المُعلنة. تُعرض كتلميحات في App Studio ويتحقق منها sendTemplate() عندما تكون مطلوبة."
+        description: "القيم التي يحتاجها هذا القالب. يُرفض الإرسال ما دامت قيمة مطلوبة ناقصة."
       },
       delivery_overrides: {
         label: "تجاوزات التسليم",
@@ -3888,31 +3897,69 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "snake_case مفصول بنقاط (مثل auth.password_reset، crm.welcome)"
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الظاهر في القوائم."
       },
       locale: {
         label: "اللغة",
         helpText: "وسم BCP-47 — مثل en-US، zh-CN"
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "الغرض من الرسالة. لا يراه المستلمون."
       },
       subject: {
-        label: "الموضوع"
+        label: "الموضوع",
+        helpText: "سطر واحد. اكتب {{user.name}} حيث تظهر القيمة، أو {{amount | currency:EUR}} لتنسيقها."
       },
       bodyHtml: {
-        label: "متن HTML"
+        label: "متن HTML",
+        helpText: "اكتب {{user.name}} حيث تظهر القيمة، أو {{amount | currency:EUR}} لتنسيقها."
       },
       bodyText: {
-        label: "متن النص"
+        label: "متن النص",
+        helpText: "لبرامج البريد التي لا تعرض HTML. فارغ: يُنشأ من متن HTML."
       },
       variables: {
         label: "المتغيرات",
-        helpText: "[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "صف لكل قيمة مكتوبة بين الأقواس، مثل {{user.name}}."
+      },
+      "variables.name": {
+        label: "الاسم",
+        helpText: "كما هو مكتوب بين الأقواس، مثل user.name."
+      },
+      "variables.type": {
+        label: "النوع",
+        helpText: "نوع القيمة. فارغ: نص.",
+        options: {
+          string: "نص",
+          number: "رقم",
+          boolean: "نعم أو لا",
+          date: "تاريخ",
+          url: "عنوان ويب",
+          user: "مستخدم",
+          record: "سجل"
+        }
+      },
+      "variables.required": {
+        label: "مطلوب",
+        helpText: "رفض الإرسال ما دامت هذه القيمة ناقصة."
+      },
+      "variables.description": {
+        label: "الوصف",
+        helpText: "ملاحظة لمن يحرر هذا القالب."
       },
       fromOverride: {
         label: "تجاوز المُرسِل",
-        helpText: "{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "يُرسل هذا البريد من عنوان آخر. فارغ: المُرسِل المعتاد."
+      },
+      "fromOverride.name": {
+        label: "اسم المرسل",
+        helpText: "الاسم الظاهر بجانب العنوان."
+      },
+      "fromOverride.address": {
+        label: "عنوان البريد الإلكتروني",
+        helpText: "العنوان الذي تُرسل منه الرسالة."
       },
       replyTo: {
         label: "الرد إلى",
@@ -3920,7 +3967,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       active: {
         label: "نشط",
-        helpText: "عند إلغاء التحديد، تعيد sendTemplate() القيمة TEMPLATE_INACTIVE."
+        helpText: "عند الإيقاف يُرفض الإرسال بهذا القالب."
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "groups.pages": {
         label: "الصفحات بهذا الترتيب",
-        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه."
+        helpText: "أسماء الصفحات بترتيب عرضها. عند ملء هذه القائمة لا تُستخدم الأسماء أعلاه. وإذا أُفرغت عادت الأسماء أعلاه إلى الاستخدام."
       },
       "groups.order": {
         label: "الترتيب",
@@ -4138,13 +4185,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     fields: {
       name: {
         label: "الاسم",
-        helpText: "snake_case"
+        helpText: "معرّف فريد بصيغة snake_case، مثل sales_manager."
       },
       label: {
-        label: "التسمية"
+        label: "التسمية",
+        helpText: "الاسم الذي يراه الأشخاص، مثل: مدير المبيعات."
       },
       description: {
-        label: "الوصف"
+        label: "الوصف",
+        helpText: "الغرض من هذا المنصب."
       },
       permissionSets: {
         label: "مجموعات الأذونات",
@@ -4152,7 +4201,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       delegatable: {
         label: "قابل للتفويض",
-        helpText: "يجوز لحامليه تفويض هذا المنصب بأنفسهم، لمدة محددة ومع ذكر سبب. الافتراضي false — التفويض للمسؤولين فقط."
+        helpText: "يجوز لحامليه تفويض هذا المنصب بأنفسهم، لمدة محددة ومع ذكر سبب. عند الإيقاف لا يستطيع ذلك إلا المسؤولون."
       }
     }
   },

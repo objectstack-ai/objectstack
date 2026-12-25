@@ -3839,15 +3839,24 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "Traducción",
+    sections: {
+      basics: {
+        label: "Aspectos básicos",
+        description: "Cómo se llama esta traducción y en qué idioma está. Los textos por traducir se añaden después de guardarla."
+      }
+    },
     fields: {
-      name: {
-        label: "Nombre"
-      },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "Nombre que aparece en las listas, por ejemplo App de ventas, japonés."
+      },
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case, por ejemplo sales_ja_jp. No se puede cambiar después de crearla."
       },
       locale: {
-        label: "Configuración regional"
+        label: "Configuración regional",
+        helpText: "Código del idioma al que traduce, por ejemplo zh-CN o ja-JP."
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variables declaradas",
-        description: "Variables declaradas. App Studio las muestra como ayudas y sendTemplate() las valida cuando son obligatorias."
+        description: "Los valores que necesita esta plantilla. El envío se rechaza mientras falte uno obligatorio."
       },
       delivery_overrides: {
         label: "Sobrescrituras de entrega",
@@ -3888,31 +3897,69 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "snake_case con puntos (p. ej. auth.password_reset, crm.welcome)"
       },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "Nombre que aparece en las listas."
       },
       locale: {
         label: "Configuración regional",
         helpText: "Etiqueta BCP-47, p. ej. en-US, zh-CN"
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Para qué es el correo. Los destinatarios no lo ven."
       },
       subject: {
-        label: "Asunto"
+        label: "Asunto",
+        helpText: "Una sola línea. Escribe {{user.name}} donde va un valor, o {{amount | currency:EUR}} para darle formato."
       },
       bodyHtml: {
-        label: "Cuerpo HTML"
+        label: "Cuerpo HTML",
+        helpText: "Escribe {{user.name}} donde va un valor, o {{amount | currency:EUR}} para darle formato."
       },
       bodyText: {
-        label: "Cuerpo de texto"
+        label: "Cuerpo de texto",
+        helpText: "Para los programas de correo que no muestran HTML. En blanco: se crea a partir del cuerpo HTML."
       },
       variables: {
         label: "Variables de plantilla",
-        helpText: "Ejemplo: [{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "Una fila por cada valor escrito entre llaves, como {{user.name}}."
+      },
+      "variables.name": {
+        label: "Nombre",
+        helpText: "Escrito igual que entre las llaves, por ejemplo user.name."
+      },
+      "variables.type": {
+        label: "Tipo",
+        helpText: "Clase de valor. En blanco: texto.",
+        options: {
+          string: "Texto",
+          number: "Número",
+          boolean: "Sí o no",
+          date: "Fecha",
+          url: "Dirección web",
+          user: "Usuario",
+          record: "Registro"
+        }
+      },
+      "variables.required": {
+        label: "Obligatorio",
+        helpText: "Rechazar el envío mientras falte este valor."
+      },
+      "variables.description": {
+        label: "Descripción",
+        helpText: "Nota para quien edite esta plantilla."
       },
       fromOverride: {
         label: "Sobrescritura de remitente",
-        helpText: "Ejemplo: { \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "Envía este correo desde otra dirección. En blanco: el remitente habitual."
+      },
+      "fromOverride.name": {
+        label: "Nombre del remitente",
+        helpText: "Nombre que aparece junto a la dirección."
+      },
+      "fromOverride.address": {
+        label: "Dirección de correo",
+        helpText: "Dirección desde la que se envía el correo."
       },
       replyTo: {
         label: "Responder a",
@@ -3920,7 +3967,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "Activo",
-        helpText: "Si no está marcado, sendTemplate() devuelve TEMPLATE_INACTIVE."
+        helpText: "Si está desactivada, se rechaza el envío con esta plantilla."
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "Páginas en este orden",
-        helpText: "Nombres de las páginas en el orden en que se muestran. Si se rellena esta lista, no se usan los nombres de arriba."
+        helpText: "Nombres de las páginas en el orden en que se muestran. Si se rellena esta lista, no se usan los nombres de arriba. Si se vacía, vuelven a usarse."
       },
       "groups.order": {
         label: "Orden",
@@ -4138,13 +4185,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "Nombre",
-        helpText: "Formato snake_case"
+        helpText: "Identificador único en snake_case, por ejemplo sales_manager."
       },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "Nombre que ven las personas, por ejemplo Responsable de ventas."
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Para qué sirve la posición."
       },
       permissionSets: {
         label: "Conjuntos de permisos",
@@ -4152,7 +4201,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "Delegable",
-        helpText: "Quienes la ocupan pueden delegar esta posición por sí mismos, con un plazo y un motivo. false por defecto: la delegación es solo para administradores."
+        helpText: "Quienes la ocupan pueden delegar esta posición por sí mismos, con un plazo y un motivo. Si está desactivado, solo pueden hacerlo los administradores."
       }
     }
   },

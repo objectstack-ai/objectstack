@@ -118,9 +118,11 @@ import { resolveMetadataFormLabels } from './i18n-resolver';
 import { METADATA_FORM_REGISTRY } from './metadata-form-registry';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
+import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { retiredKey } from '../shared/retired-key';
 import { FormSelectOptionSchema } from '../ui/view.zod';
+import { TranslationDataSchema } from './translation.zod';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Coordinates — what a ledger `path` may say, including the one the dotted
@@ -920,6 +922,12 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'overrides',
     why: 'declared, not enforced yet — liveness verdict `planned`: the override declaration (ADR-0146 D2) parses, is stored and travels through export, but no door admits or serves it until the write gate and the effective read land. Studio writes it when it saves a customization into `<base>.custom`; a hand-filled control is not how it is authored',
   })),
+  {
+    kind: 'subset',
+    type: 'translation',
+    path: ROOT_PATH,
+    why: "the form holds the item's `name`, `label` and `locale`; its text groups are edited on the same Studio page, in the translation table or the JSON view below it, or in the Source tab of an item page that has neither (ruling record 8066577365, for this type only). The describe block `the translation form offers every key that is not a text group` holds the row to that",
+  },
   {
     kind: 'omit',
     type: 'connector',
@@ -1762,6 +1770,27 @@ describe('the ledger has a root coordinate, and the overlay is not surface', () 
   });
 });
 
+// The root `subset` row for `translation` excuses every key its form leaves
+// out, so this holds what it was ruled to excuse (record 8066577365): the text
+// groups. The groups are read off `TranslationDataSchema`, the bundle entry
+// that is nothing but those groups today, so a new group needs no edit here, and
+// a key added to the item alone is red until the form offers it. A key of another
+// kind added to that shared shape would pass as a group: this cannot tell them
+// apart.
+describe('the translation form offers every key that is not a text group', () => {
+  it('its other root keys are the three rows, the protection envelope and the override declaration', () => {
+    const textGroups = new Set(keysOf(TranslationDataSchema));
+    expect(textGroups.size).toBeGreaterThan(0);
+    const rest = keysOf(getMetadataTypeSchema('translation'))!.filter((key) => !textGroups.has(key));
+    expect(rest).toEqual([
+      'name', 'label', 'locale',
+      ...Object.keys(MetadataProtectionFields),
+      ...Object.keys(OverrideDeclarationFields),
+    ].sort());
+    expect(topLevelFields(METADATA_FORM_REGISTRY.translation).sort()).toEqual(['label', 'locale', 'name']);
+  });
+});
+
 // ────────────────────────────────────────────────────────────────────────────
 // The three ruled root reasons (ruling record 5861442317, #19332).
 //
@@ -1983,7 +2012,7 @@ describe('the three ruled root reasons admit only the keys ruled into them', () 
 // registry would pass it. Studio then draws the type from its JSON Schema,
 // whose texts are English in every locale (#44830).
 describe('a type drawn from its declared form keeps it (#44830)', () => {
-  it.each(['book', 'connector', 'doc', 'job'])('`%s` has a declared form', (type) => {
+  it.each(['book', 'connector', 'doc', 'job', 'translation'])('`%s` has a declared form', (type) => {
     expect(METADATA_FORM_REGISTRY).toHaveProperty(type);
   });
 });

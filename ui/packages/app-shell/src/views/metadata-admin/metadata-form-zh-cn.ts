@@ -917,6 +917,14 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'translations.content': { label: '正文' },
     },
   },
+  translation: {
+    label: '翻译',
+    fields: {
+      label: { label: '显示名称' },
+      name: { label: '名称' },
+      locale: { label: '语言区域' },
+    },
+  },
   book: {
     label: '文档手册',
     fields: {

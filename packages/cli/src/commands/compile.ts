@@ -21,7 +21,7 @@ import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
 import { refuseUnbuiltStack } from '../utils/stack-provenance-refusal.js';
 import { findUnloadedMetadataFiles, type UnloadedMetadataFile } from '../utils/unloaded-metadata-files.js';
 import { writeBodyMaps } from '../utils/body-maps.js';
-import type { HandlerRefusal } from '../utils/bundle-handlers.js';
+import type { HandlerRemark } from '../utils/bundle-handlers.js';
 import { checkHandlerTypes } from '../utils/typecheck-handlers.js';
 import { isExtractionRefusal, lowerCallables } from '../utils/lower-callables.js';
 import { authoringRuleUnionStack } from '../utils/stack-collections.js';
@@ -270,7 +270,7 @@ export default class Compile extends Command {
     let unloadedMetadataFiles: UnloadedMetadataFile[] = [];
     // [#13718] What the loader remarks: a bundle's size, or a hook's `logic/`
     // export it did not bundle for want of `capabilities`.
-    let handlerBundlingWarnings: HandlerRefusal[] = [];
+    let handlerBundlingWarnings: HandlerRemark[] = [];
     const warningsSoFar = () => [
       ...ruleAdvisories,
       ...docWarnings,
@@ -399,7 +399,7 @@ export default class Compile extends Command {
       handlerBundlingWarnings = [...handlerWarnings];
       if (handlerWarnings.length > 0 && !flags.json) {
         console.log('');
-        for (const w of handlerWarnings) printWarning(w.message);
+        for (const w of handlerWarnings) (w.severity === 'info' ? printInfo : printWarning)(w.message);
       }
       if (handlerRefusals.length > 0) {
         if (flags.json) {

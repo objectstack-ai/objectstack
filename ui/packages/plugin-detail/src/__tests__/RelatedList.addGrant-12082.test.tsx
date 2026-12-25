@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import * as React from 'react';
 import { MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { RecordContextProvider } from '@object-ui/react';
 import { RelatedList } from '../RelatedList';
 
 const JUNCTION = 'sys_user_permission_set';
@@ -178,6 +179,48 @@ describe("a related list's Add existing asks the batch's bulk of the object it w
     ['re-parent', REPARENT_ADD, { [JUNCTION]: SHAPE.full, [CHILD]: { ...SHAPE.full, apiOperations: WITH_BULK } }],
   ] as const)('CONTROL — %s: an operation set that serves bulk keeps Add offered', async (_l, add, objects) => {
     await mountList(answer(objects as Record<string, Record<string, unknown>>), add);
+    expect(queryAdd()).not.toBeNull();
+  });
+});
+
+/**
+ * objectstack#45599 — a link row is a child created under the page's record, so
+ * Add reads the child's `userActions.create.visibleWhen` against that record,
+ * as the list's New does.
+ */
+describe("a related list's Add existing reads the child's create.visibleWhen against the parent (objectstack#45599)", () => {
+  const NOT_CLOSED = "record.stage != 'closed'";
+
+  async function mountUnder(parent: Record<string, unknown> | undefined | 'no context', add: Record<string, unknown>, visibleWhen: unknown = NOT_CLOSED) {
+    const ds = { ...makeDS(), getObjectSchema: vi.fn(async (name: string) => ({ name, fields: {}, userActions: { create: { visibleWhen } } })) };
+    const list = (
+      <RelatedList title="Related" type="table" api={JUNCTION} objectName={JUNCTION} referenceField="user_id" parentId="u_1"
+        columns={[{ accessorKey: 'permission_set_id', header: 'Permission Set' }]} dataSource={ds as any} add={add as any} />
+    );
+    render(parent === 'no context' ? list : (
+      <RecordContextProvider objectName="deal" recordId="u_1" data={parent} dataSource={ds as any}>{list}</RecordContextProvider>
+    ));
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+  }
+
+  it.each([
+    ['false for the parent', { stage: 'closed' }, NOT_CLOSED, false],
+    ['true for the parent', { stage: 'open' }, NOT_CLOSED, true],
+    ['the parent is not read yet: judged as New judges it, closed', undefined, NOT_CLOSED, false],
+    ['a written false', { stage: 'open' }, false, false],
+    ['none declared', { stage: 'closed' }, undefined, true],
+  ] as const)('%s', async (_label, parent, visibleWhen, shown) => {
+    await mountUnder(parent, JUNCTION_ADD, visibleWhen ?? null);
+    await waitFor(() => expect(!!queryAdd()).toBe(shown));
+  });
+
+  it('CONTROL — with no record in context Add is offered as before', async () => {
+    await mountUnder('no context', JUNCTION_ADD);
+    expect(queryAdd()).not.toBeNull();
+  });
+
+  it('CONTROL — a re-parent is an edit of the picked record, not a create', async () => {
+    await mountUnder({ stage: 'closed' }, REPARENT_ADD);
     expect(queryAdd()).not.toBeNull();
   });
 });

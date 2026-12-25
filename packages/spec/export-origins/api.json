@@ -391,6 +391,8 @@
     "CreateRequestSchema": "src/api/contract.zod.ts#CreateRequestSchema (const)",
     "CrossObjectBatchDroppedFields": "src/api/batch.zod.ts#CrossObjectBatchDroppedFields (type)",
     "CrossObjectBatchDroppedFieldsSchema": "src/api/batch.zod.ts#CrossObjectBatchDroppedFieldsSchema (const)",
+    "CrossObjectBatchNotice": "src/api/batch.zod.ts#CrossObjectBatchNotice (type)",
+    "CrossObjectBatchNoticeSchema": "src/api/batch.zod.ts#CrossObjectBatchNoticeSchema (const)",
     "CrossObjectBatchOperation": "src/api/batch.zod.ts#CrossObjectBatchOperation (type)",
     "CrossObjectBatchOperationParsed": "src/api/batch.zod.ts#CrossObjectBatchOperationParsed (type)",
     "CrossObjectBatchOperationSchema": "src/api/batch.zod.ts#CrossObjectBatchOperationSchema (const)",

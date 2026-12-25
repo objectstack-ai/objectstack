@@ -3839,15 +3839,24 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   translation: {
     label: "翻译",
+    sections: {
+      basics: {
+        label: "基础信息",
+        description: "这份翻译叫什么、是哪种语言。要翻译的文字在保存后再添加。"
+      }
+    },
     fields: {
-      name: {
-        label: "名称"
-      },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "在列表中显示的名称，例如「销售应用日文」。"
+      },
+      name: {
+        label: "名称",
+        helpText: "snake_case 唯一标识符，例如 sales_ja_jp。创建后不能修改。"
       },
       locale: {
-        label: "语言区域"
+        label: "语言区域",
+        helpText: "译成哪种语言，填语言代码，例如 zh-CN 或 ja-JP。"
       }
     }
   },
@@ -3872,7 +3881,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "变量",
-        description: "声明的变量。应用搭建会将其渲染为提示，并在必填时由 sendTemplate() 校验。"
+        description: "此模板需要的值。缺少必填的值时，邮件不会发出。"
       },
       delivery_overrides: {
         label: "发送覆盖项",
@@ -3888,31 +3897,69 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "点分隔的 snake_case（如 auth.password_reset、crm.welcome）"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "在列表中显示的名称。"
       },
       locale: {
         label: "语言区域",
         helpText: "BCP-47 标签，例如 en-US、zh-CN"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "这封邮件的用途。收件人看不到。"
       },
       subject: {
-        label: "主题"
+        label: "主题",
+        helpText: "只写一行。在要填入值的位置写 {{user.name}}；要设定格式，写 {{amount | currency:EUR}}。"
       },
       bodyHtml: {
-        label: "HTML 正文"
+        label: "HTML 正文",
+        helpText: "在要填入值的位置写 {{user.name}}；要设定格式，写 {{amount | currency:EUR}}。"
       },
       bodyText: {
-        label: "纯文本正文"
+        label: "纯文本正文",
+        helpText: "供不显示 HTML 的邮件程序使用。留空则由 HTML 正文生成。"
       },
       variables: {
         label: "变量",
-        helpText: "示例：[{ \"name\": \"user.name\", \"type\": \"string\", \"required\": true, \"description\": \"...\" }]"
+        helpText: "每个写在花括号里的值填一行，例如 {{user.name}}。"
+      },
+      "variables.name": {
+        label: "名称",
+        helpText: "写法与花括号里的一致，例如 user.name。"
+      },
+      "variables.type": {
+        label: "类型",
+        helpText: "值的种类。留空为文本。",
+        options: {
+          string: "文本",
+          number: "数字",
+          boolean: "是或否",
+          date: "日期",
+          url: "网址",
+          user: "用户",
+          record: "记录"
+        }
+      },
+      "variables.required": {
+        label: "必填",
+        helpText: "缺少这个值时，不发送邮件。"
+      },
+      "variables.description": {
+        label: "描述",
+        helpText: "给编辑此模板的人看的备注。"
       },
       fromOverride: {
         label: "发件人覆盖",
-        helpText: "示例：{ \"name\": \"Acme Sales\", \"address\": \"sales@acme.com\" }"
+        helpText: "用另一个地址发送这封邮件。留空则使用平常的发件人。"
+      },
+      "fromOverride.name": {
+        label: "发件人名称",
+        helpText: "显示在邮箱地址旁边的名称。"
+      },
+      "fromOverride.address": {
+        label: "邮箱地址",
+        helpText: "发出这封邮件的地址。"
       },
       replyTo: {
         label: "回复地址",
@@ -3920,7 +3967,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       active: {
         label: "启用",
-        helpText: "未勾选时，sendTemplate() 返回 TEMPLATE_INACTIVE。"
+        helpText: "关闭后，用此模板发送会被拒绝。"
       }
     }
   },
@@ -4048,7 +4095,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "groups.pages": {
         label: "按此顺序的文档",
-        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。"
+        helpText: "按显示顺序填写文档名称。填写后，不再使用上面的名称收集。清空后，恢复按上面的名称收集。"
       },
       "groups.order": {
         label: "排序",
@@ -4138,13 +4185,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     fields: {
       name: {
         label: "名称",
-        helpText: "snake_case 唯一标识符"
+        helpText: "snake_case 唯一标识符，例如 sales_manager。"
       },
       label: {
-        label: "显示名称"
+        label: "显示名称",
+        helpText: "使用者看到的名称，例如「销售经理」。"
       },
       description: {
-        label: "描述"
+        label: "描述",
+        helpText: "此岗位的用途。"
       },
       permissionSets: {
         label: "权限集",
@@ -4152,7 +4201,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       delegatable: {
         label: "可自助委派",
-        helpText: "持有者可自行委派该岗位，需限定时段并填写理由。默认 false——委派仅限管理员。"
+        helpText: "持有者可自行委派该岗位，需限定时段并填写理由。关闭后，只有管理员可以委派。"
       }
     }
   },
