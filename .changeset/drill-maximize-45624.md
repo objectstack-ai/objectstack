@@ -1,5 +1,5 @@
 ---
-"@object-ui/plugin-dashboard": minor
+"@object-ui/plugin-dashboard": patch
 ---
 
 feat(plugin-dashboard): the window behind a dashboard number can be maximized
