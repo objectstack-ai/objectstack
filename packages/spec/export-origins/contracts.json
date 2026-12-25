@@ -398,6 +398,7 @@
     "RESUME_OPERATOR_ADMISSION": "src/contracts/automation-service.ts#RESUME_OPERATOR_ADMISSION (const)",
     "RESUME_SUPPLIED_ADMISSION": "src/contracts/automation-service.ts#RESUME_SUPPLIED_ADMISSION (const)",
     "RLS_MEMBERSHIP_RESOLVER_SERVICE": "src/contracts/rls-membership-resolver.ts#RLS_MEMBERSHIP_RESOLVER_SERVICE (const)",
+    "ReadLockOptions": "src/contracts/data-engine.ts#ReadLockOptions (interface)",
     "RealtimeEventHandler": "src/contracts/realtime-service.ts#RealtimeEventHandler (type)",
     "RealtimeEventPayload": "src/contracts/realtime-service.ts#RealtimeEventPayload (interface)",
     "RealtimeSubscriptionFilter": "src/contracts/realtime-service.ts#RealtimeSubscriptionFilter (interface)",

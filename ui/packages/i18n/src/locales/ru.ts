@@ -853,6 +853,7 @@ const ru = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Нет доступа",
+      fieldGone: "{{column}} (поле больше не существует)",
       sortUnsupported: "Сортировка по полю связанной записи пока не поддерживается",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2420,7 +2421,7 @@ const ru = {
     },
     objectData: {
       badge: "Данные",
-      description: "Срез данных, заданный URL — не привязан к сохранённому представлению.",
+      description: "Показаны только записи, соответствующие фильтрам ниже.",
       filteredBy: "Фильтр",
       removeFilter: "Убрать фильтр {{field}}",
       saveAsView: "Сохранить как представление",

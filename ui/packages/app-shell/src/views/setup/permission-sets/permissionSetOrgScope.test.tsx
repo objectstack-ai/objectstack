@@ -230,13 +230,13 @@ describe('[#43764] the list and the dialogs of an adjusted app set', () => {
   ] as Array<[string, Config]>)('%s: each says its people are this organization\'s', async (_name, config) => {
     held.getAuthConfig = config;
     const en = await read();
-    expect(en.list).toBe('People are counted in this organization only; permission sets are shared by the whole environment.');
+    expect(en.list).toBe('People are counted in this organization only; permission sets are shared by the whole system.');
     expect(en.save).toContain('used by 1 position: Regional manager, 3 people in this organization. The change reaches all of them at once, and anyone who holds it in another.');
     expect(en.save).toContain('position “Regional manager”, 2 people in this organization');
     expect(en.restore).toContain('The 3 people in this organization who use it, and anyone who holds it in another, get the app default at once');
     held.locale = 'zh-CN';
     const zh = await read();
-    expect(zh.list).toBe('人数只算本组织；权限集由整个环境共用。');
+    expect(zh.list).toBe('人数只算本组织；权限集由整个系统共用。');
     expect(zh.save).toContain('本组织共 3 人。改动对他们立即生效，其他组织里如果有人持有，也一样。');
     expect(zh.save).toContain('岗位「Regional manager」，本组织 2 人');
     expect(zh.restore).toContain('本组织使用它的 3 人立即按应用默认生效，其他组织里如果有人持有，也一样；以后随应用升级更新。');
