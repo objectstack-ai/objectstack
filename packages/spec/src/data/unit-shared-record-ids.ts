@@ -66,8 +66,8 @@
  * ## The organization is the grant row's, and part of the leaf's meaning
  *
  * A person's units are read per organization, so a row is matched to the units
- * read in the organization the row carries, never to a union. The producer
- * states it, as it states the units. It is one more bound equality on the grant
+ * read in the organization the row carries, never to a union (ADR-0170 D2, P1).
+ * The producer states it, as it states the units. It is one more bound equality on the grant
  * row and ⛔ not the evaluator's tenant scope, which stays `'none'`: that scope
  * follows the reading context, this one the units.
  *

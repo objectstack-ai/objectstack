@@ -674,7 +674,10 @@ const unitInputs = (user: string, vary: UnitLeafVariation) => ({
 const unitRead = (user: string, vary: UnitLeafVariation = {}) => UnitSharedRecordIds.read(unitInputs(user, vary));
 const unitWrite = (user: string, levels: readonly string[] = WRITE_LEVELS) =>
   UnitSharedRecordIds.write({ ...unitInputs(user, {}), accessLevels: levels });
-/** The read scope ADR-0170 D3 composes: the owner match OR one arm per unit row type. */
+/**
+ * The unit arms of the read scope ADR-0170 D3 composes, beside the owner match. D3
+ * has one arm per row type and organization; this scope is of one organization.
+ */
 const unitReadScope = (user: string): FilterCondition => ({
   $or: [
     { owner: user },
