@@ -722,9 +722,10 @@ A driver's `find()` takes two options that belong together. With `lockRows`,
 inside a transaction, the rows it returns stay locked until the transaction
 ends, and the read waits for a row another transaction holds. With
 `skipLockedRows` beside it, the read does not wait: it leaves that row out, and
-locks and returns the others. Both are options of the driver, for code that calls
-a driver itself; the engine's `find()` takes neither, and the engine refuses
-`skipLockedRows` on every verb.
+locks and returns the others. `skipLockedRows` is for code that calls a driver
+itself: the engine refuses it on every verb. A hook or an action holds records
+with `lockRows` alone, and that read waits; see
+[Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it).
 
 ```typescript
 const trx = await driver.beginTransaction();

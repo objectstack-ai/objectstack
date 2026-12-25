@@ -215,9 +215,11 @@ A name in `bulkActions` runs that action once per selected record. If the
 action declares `params`, the selection bar's dialog collects them once, before
 the run, and resolves them as the record page's action dialog does. A
 field-backed param (`{ "field": "crm_campaign", "objectOverride":
-"crm_campaign_member" }`) takes its type, label, options, default and picker
-target from that field, so a lookup param renders the record picker and the
-confirm step shows the picked record's label. A param whose field is not in
+"crm_campaign_member" }`) takes its type, label, options, default, picker
+target and limits from that field, so a lookup param renders the record picker,
+the confirm step shows the picked record's label, and a percent is stored as the
+field stores it. The dialog does not check a typed value against those limits.
+A param whose field is not in
 the object metadata is refused, and the run is blocked.
 
 The confirm step lists the affected records by their display title — the
@@ -233,6 +235,15 @@ Edit read: the object's policy, the effective API operation set and the
 caller's **delete** or **update** grant. A closed row removes the button, and
 with it the dialog, its undo and its retry. `custom` entries are unchanged.
 With no permission provider mounted both read open.
+
+An `operation: 'update'` entry also reads the server's answer for each selected
+record, the one the row menu's Edit reads. The button is not shown when none of
+the selected records may be edited. When only some may, the run covers those
+records, and its dialog says how many of the selection it leaves out. A record
+the server gave no answer for stays in the run, and the server judges its write.
+After **Select all matching** the button stays, because records that are not on
+screen have not been asked about; the run still leaves out the ones known to be
+refused.
 
 The result of an `operation: 'update'` run offers **Undo**, which writes back
 what each record held before the run. Just before its first write the run reads

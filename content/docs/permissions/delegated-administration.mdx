@@ -246,9 +246,10 @@ A delegated scope does not reach into it, nor through it to the units below:
 - **Taking away.** The delegate still removes the assignments and direct grants
   in those units, still reads the units, and can move a row out to a unit and a
   person that count. An edit that leaves the row there is giving: remove the row
-  instead. This is what the API admits. The console's members tab offers Remove
-  and Move only for a row in a unit that
-  [the scope report](#reading-your-own-scope) lists, so it offers neither here.
+  instead. The console offers Remove for an assignment there, from what
+  [the scope report](#reading-your-own-scope) says may be taken away. It does not
+  offer Move there, since a move also gives: remove the row and add the person
+  in a unit that is on.
 - **When the scope's own unit is off,** the scope gives nothing at all, whatever
   the units below it say: the refusal is `403 DELEGATION_SCOPE_VIOLATION` and
   says which unit is switched off. The delegate can still remove, and cannot
@@ -282,6 +283,9 @@ const scope = await client.security.describeDelegableScope();
   "isTenantAdmin": false,
   "placeableBusinessUnitIds": ["bu_east", "bu_east_sales"],  // where you may place people
   "assignablePositions": ["sales_rep"],                      // positions you may hand out
+  "removableAssignments": [                                  // assignments you may take away
+    { "businessUnitIds": ["bu_east", "bu_east_sales", "bu_east_closed"], "positions": ["sales_rep"] }
+  ],
   "scopes": [                                                // the scopes those derive from
     { "setName": "sub_admin", "businessUnit": "east", "manageAssignments": true,
       "assignablePermissionSets": ["sales_user"], "businessUnitIds": ["bu_east", "bu_east_sales"] }
@@ -289,7 +293,7 @@ const scope = await client.security.describeDelegableScope();
 }
 ```
 
-Six properties worth knowing:
+Seven properties worth knowing:
 
 - **It narrows; it does not decide.** The lists are computed by the same
   helpers the write gate enforces with, so an option here is one the gate
@@ -311,12 +315,17 @@ Six properties worth knowing:
   `businessUnitIds`, and adds no unit and no position to the lists.
 - **It lists where you may give.** A unit that is switched off, and one that
   lies in the subtree only below it, is not listed. A scope whose own unit is off
-  is listed with an empty `businessUnitIds` and adds nothing to the lists. The
-  report does not say where you may still
-  [take away](#a-unit-that-is-switched-off): the write gate admits that in every
-  recorded unit of the subtree, while the console's members tab offers Remove and
-  Move only from these lists. It offers neither in a unit left out here, and none
-  at all while no scope you hold has its own unit on.
+  is listed with an empty `businessUnitIds` and adds nothing to the lists of
+  where you may give.
+- **`removableAssignments` says what you may take away.** The gate admits the
+  removal of an assignment when one entry names both its unit and its position.
+  As with every write, object permission and record access are judged besides:
+  this report does not say those. There is one entry for each scope that manages
+  assignments and has a unit and a position to name, and it names every recorded
+  unit of the scope, [switched-off ones](#a-unit-that-is-switched-off) included.
+  For an administrator of the whole organization `businessUnitIds` is `null`: any
+  assignment of the organization, one without a unit too. A server that does not
+  serve the field has not said that nothing may be removed.
 - **No active organization, no units.** Business units belong to one
   organization, so a caller whose context names no organization is offered
   no placeable unit — a tenant-level admin included — and a delegated scope

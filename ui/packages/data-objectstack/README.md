@@ -792,13 +792,52 @@ the runtime engine can honour a transaction (`declared === enforced`):
 
 | Discovery `capabilities.transactionalBatch` | `batchTransaction` behaviour |
 | --- | --- |
-| `true` | **Trusts server atomicity.** Calls `/batch`; any failure — including `404`/`405`/`501` — surfaces as a real error. No non-atomic client-side fallback. |
+| `true` | **Trusts server atomicity.** Calls `/batch`; any failure, `404`/`405` included, surfaces as a real error. No non-atomic client-side fallback, with one exception: on a `501` the adapter reads discovery again, and falls back only when the server no longer declares the capability. |
 | `false` | Backend can't do an atomic batch (route absent, or a runtime without transactions) → falls back to the non-atomic client-side emulation below. |
 | *absent* | Backend predates #3298 and advertises nothing → the legacy runtime probe stays: try `/batch`, and on `404`/`405`/`501` fall back to emulation. |
 
 The hierarchical wire shape (`{ transactionalBatch: { enabled: true } }`) and the
 flat form the client SDK normalizes to (`{ transactionalBatch: true }`) are both
 accepted.
+
+### A save whose answer is lost (`idempotentBatch`)
+
+When discovery also declares `capabilities.idempotentBatch`, the server stores
+one save per key, so the adapter sends every batch with a key and repeats it
+**once** by itself after a lost connection, a gateway error or an unknown commit.
+The repeat stores nothing if the first one landed. On any other server a failed
+batch is never repeated, because it could be stored twice.
+
+A form keeps its key across attempts by passing the same `save`:
+
+```typescript
+import { isSaveAlreadyStored, isSaveNotConfirmed, newRepeatableSave } from '@object-ui/core';
+import type { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import type { BatchTransactionOperation } from '@object-ui/types';
+
+declare const dataSource: ObjectStackAdapter;
+declare const operations: BatchTransactionOperation[];
+
+const save = newRepeatableSave(); // one per form, kept until a save is confirmed
+
+try {
+  await dataSource.batchTransaction(operations, {
+    save,
+    onConfirming: () => console.log('Asking the server whether it was saved'),
+  });
+} catch (err) {
+  if (isSaveNotConfirmed(err)) {
+    // Still unknown. Keep the form and send it again with the same `save`, edited or not.
+  } else if (isSaveAlreadyStored(err)) {
+    // An earlier attempt is stored without the latest edits: open err.results.
+  } else if (save.unconfirmed.length > 0) {
+    // Refused, but an earlier attempt got no answer and may still be stored.
+  }
+}
+```
+
+`isSaveNotConfirmed(err)` with `err.canAskAgain === false` means that the server
+stopped storing one save per key. Point the person to the list instead.
 
 ### Non-atomic fallback
 
@@ -1201,6 +1240,7 @@ new ObjectStackAdapter(config: {
 - `opts.onMentionsWithheld(ids)` on either - Hear a `sys_comment` write's `withheldMentions`: the ids of the mentioned users the server will not notify, on the author's own write only. Called once after the write succeeded, only when at least one id is named; the call still resolves the record
 - `delete(resource, id)` - Delete a record
 - `bulk(resource, operation, data)` - Batch operations (create/update/delete)
+- `updateRecords(resource, records)` - Update many records, each with its own `data` and optional `ifMatch`, over `updateMany` (at most 200 a request, `continueOnError: true`). Resolves to one outcome per record, in order: the written record, or the server's code and reason
 - `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error, userMessage? }` per refused record: the server's whole message, and the words it marked for the end user when it sent some. `bulkUpdate` adds `versions`, the `updated_at` each updated record ended at by id, when the server answered any
 - `onMutation(listener)` - Subscribe to create/update/delete events (returns unsubscribe function)
 - `batchMutationEvents(work)` - Run `work` with mutation events held, then deliver them coalesced (one per resource and type) when it settles, so bound views refresh once for a loop of writes

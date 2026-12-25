@@ -238,6 +238,16 @@ describe.each(['wal', 'delete'] as const)('sqlite, two connections on one file, 
     await driver.commit(trx);
   });
 
+  it('a held read with the option takes the write lock too, whatever its hold', async () => {
+    const trx = await begin(driver);
+    expect(ids(await driver.rowHoldFor(T, 'keep')!(ALL, { transaction: trx, skipLockedRows: true }))).toEqual(IDS);
+    await expect(holder.update(T, 'b', { status: 'third' })).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+    await driver.commit(trx);
+    const other = await begin(holder);
+    await holder.update(T, 'a', { status: 'new' }, { transaction: other });
+    expect(await driver.rowHoldFor(T, 'keep')!(ALL, { transaction: await begin(driver), skipLockedRows: true })).toEqual([]);
+  });
+
   it('two such reads at once leave the connection its busy timeout', async () => {
     const other = await begin(holder);
     await holder.update(T, 'a', { status: 'new' }, { transaction: other });

@@ -70,6 +70,7 @@ import { HeldDeleteDialog } from '../positions/HeldDeleteDialog.js';
 import { MEMBER_PAGE_SIZE, truncatedAnswer } from '../positions/members/membersModel.js';
 import { GRANT_OBJECT, GRANT_SET_FIELD, exceptionRowsOf } from './exceptions/exceptionsModel.js';
 import { joinSentences } from '../positions/PositionPage.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
 import { useOneOrganization } from './organizationScope.js';
@@ -150,14 +151,14 @@ export function setPaths(pathname: string, rest: string): { set: string; list: s
 }
 
 function usageLine(set: ServedPermissionSetUsage, c: PermissionSetsC, oneOrganization: boolean): string {
-  const positions = (usedByPositionsOf(set) ?? []).length;
+  const positions = c('page.countPositions', { count: (usedByPositionsOf(set) ?? []).length });
   const people = setHolderCountOf(set);
   const direct = directHolderCountOf(set);
   const guest = anchorsOf(set).includes('guest');
   let line =
     people === null || guest
       ? c('page.usagePositionsOnly', { positions })
-      : c('page.usage', { positions, people });
+      : c('page.usage', { positions, people: c('page.countPeople', { count: people }) });
   if (direct !== null && direct > 0) line += c('page.usageDirect', { n: direct });
   // The scope of the people the line just counted; a line with no such count has none to state.
   if (!oneOrganization && ((people !== null && !guest) || (direct !== null && direct > 0))) line += ` · ${c('page.usageHere')}`;
@@ -773,8 +774,8 @@ export function PermissionSetPage(): React.ReactElement {
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
           body={joinSentences(locale, [
-            ...deleteReach(locale, c, set, {
-              positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
+            ...deleteReach(c, set, {
+              positions: joinNames(used.map((p) => positionLabel(data.positionsByName, p)), c('delete.listSep')),
               oneOrganization,
             }),
             c('delete.final'),

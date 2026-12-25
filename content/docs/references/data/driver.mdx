@@ -164,7 +164,7 @@ const result = DriverCapabilitiesSchema.parse(data);
 | **preserveAudit** | `boolean` | optional | Historical import: keep a supplied updated_at instead of force-stamping now (from ExecutionContext.preserveAudit) |
 | **bypassTenantAudit** | `boolean` | optional | Suppress the driver tenant-audit warning for a deliberately global write on a tenant-scoped object (diagnostics only — never changes what the write touches) |
 | **lockRows** | `boolean` | optional | find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows |
-| **skipLockedRows** | `boolean` | optional | With lockRows: leave out a row another transaction holds instead of waiting for it (SELECT … FOR UPDATE SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows |
+| **skipLockedRows** | `boolean` | optional | With lockRows: leave out a row another transaction holds instead of waiting for it (a SQL row lock with SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows |
 
 
 ---

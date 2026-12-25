@@ -122,25 +122,28 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * with `transaction` set: a read outside a transaction has nothing to hold
    * the lock to. A driver honours it only when it declares
    * `DriverCapabilities.lockRows`. The engine never answers a request it
-   * cannot honour as if the rows were locked: its read and delete verbs do not
-   * take the key from a caller, and any other option bag that carries it to
-   * the engine -> driver hop is refused there, before any driver runs:
-   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit,
+   * cannot honour as if the rows were locked: no query takes the key (a caller
+   * asks through a read's trailing options, `ReadLockOptions`), and a bag that
+   * carries it to the engine -> driver hop where it cannot hold is refused
+   * there, before any driver runs:
+   * `NOT_IMPLEMENTED` (501) when the object's driver lacks the bit or the
+   * object is on a datasource no engine transaction covers,
    * `PRECONDITION_REQUIRED` (428) when no transaction reaches that driver.
    *
-   * The engine's one sender is a predicate delete whose target is referenced by
-   * delete-family lookups: it reads the matched ids, walks the cascade, then
-   * deletes those rows by id. Under the lock a concurrent writer cannot move a
-   * matched row out of the caller's predicate between that read and the
-   * delete and still see the row deleted, so a guard such as "delete only if
-   * still pending" holds for the whole unit of work.
+   * The engine sends it for a caller's held read, and on its own account for
+   * the rows of some writes. One such is a predicate delete whose target is
+   * referenced by delete-family lookups: it reads the matched ids, walks the
+   * cascade, then deletes those rows by id. Under the lock a concurrent writer
+   * cannot move a matched row out of the caller's predicate between that read
+   * and the delete and still see the row deleted, so a guard such as "delete
+   * only if still pending" holds for the whole unit of work.
    */
   lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (a SQL row lock); honoured only by a driver declaring supports.lockRows'),
 
   /**
    * With `lockRows`: do not wait for a row another transaction holds. Leave it
-   * out of the answer, and lock and return the rest (SQL
-   * `SELECT … FOR UPDATE SKIP LOCKED`).
+   * out of the answer, and lock and return the rest (a
+   * SQL row lock with `SKIP LOCKED`).
    *
    * It changes only what a locked read does when it meets a held row, so it is
    * a request beside `lockRows` and never without it, and it needs the
@@ -164,7 +167,7 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * It skips ROW locks. A lock on the whole table (a schema change) is still
    * waited for.
    */
-  skipLockedRows: z.boolean().optional().describe('With lockRows: leave out a row another transaction holds instead of waiting for it (SELECT … FOR UPDATE SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows'),
+  skipLockedRows: z.boolean().optional().describe('With lockRows: leave out a row another transaction holds instead of waiting for it (a SQL row lock with SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows'),
 }));
 
 /**

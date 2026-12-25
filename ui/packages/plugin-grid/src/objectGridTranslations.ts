@@ -40,6 +40,7 @@ const GRID_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.systemFields': 'System',
   // A column showing a field of the related record (`relatedColumns`).
   'grid.relatedColumn.noAccess': 'No access',
+  'grid.relatedColumn.fieldGone': '{{column}} (field no longer exists)',
   'grid.relatedColumn.sortUnsupported': 'Sorting by a related field isn\'t supported yet',
   // The grouped grid's refusal over a data source that cannot answer the
   // group header query (objectui#10881, ruling F). It must exist HERE as well
