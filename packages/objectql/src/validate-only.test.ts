@@ -290,5 +290,22 @@ describe('engine.validate() — validate-only (#6037)', () => {
       expect(out.results![0].errors.some((e) => e.field === 'email')).toBe(false);
       expect(out.valid).toBe(true);
     });
+
+    // The preview hands the write-gate probe the same rows the write's gate
+    // judges — the row reduced to its own columns. A value the row carries only
+    // through its prototype is not among them, so the probe never reads it.
+    // Red without the reduce: the probe would then read the prototype value.
+    it('the write-gate probe sees the row’s own columns only', async () => {
+      const { engine } = makeEngine();
+      let seenEmail: unknown = 'unset';
+      (engine as any).registerWriteGateProbe(
+        async (_o: string, _op: string, _ctx: unknown, data: unknown) => {
+          seenEmail = (data as Array<Record<string, unknown>>)[0]?.email;
+          return true;
+        },
+      );
+      await engine.validate('lead', new ShadowBad() as any, { mode: 'insert' });
+      expect(seenEmail).toBeUndefined();
+    });
   });
 });
