@@ -24,19 +24,29 @@
  *
  * ── What each person may do ─────────────────────────────────────────────────
  *
+ * Everybody holds the sets of the `everyone` position. The platform declares
+ * that position, so the CLI's stack does not hold it; there, the sets marked
+ * `isDefault` stand for it, because those are what the app gives every member.
+ * Sets merge as the runtime merges them: any set granting the verb grants it,
+ * and a field is closed only when some set declares it and none of them opens
+ * it.
+ *
  *   - An approver named by `position` holds the sets that position names
- *     (`permissionSets`), with those of the `everyone` position, merged as the
- *     runtime merges them: any set granting the verb grants it, and a field is
- *     closed only when some set declares it and none of them opens it. A
- *     position that names no set, or one this stack does not hold, tells
- *     nothing, and is read as the next line does.
+ *     (`permissionSets`), with everybody's.
  *   - Any other approver (a user, a manager, a team, a department, a queue, a
  *     record field, an expression) is a person whose sets the metadata does not
- *     say. The write is reported only when no set that reads the object, on its
- *     own, allows it: whoever they are, no set of this stack gives it to them.
- *   - The submitter is whoever may make the change that starts the flow: each
- *     position whose sets allow it, and each set that allows it and no position
- *     names. Only a set that names the object counts, not a wildcard one.
+ *     say. The write is reported only when no set that reads the object allows
+ *     it beside everybody's: whoever they are, no set of this stack gives it to
+ *     them. A position that names no set, or is not in this stack, is read the
+ *     same way.
+ *   - The submitter is whoever may make the change that starts the flow:
+ *     everybody, when everybody's sets allow it; and each position whose sets
+ *     allow it, and each set that allows it and no position names. When the
+ *     write is refused for everybody, only that is reported. Only a set that
+ *     names the object counts, not a wildcard one.
+ *
+ * A set this stack does not hold could grant anything. So a position that names
+ * one is not judged, and nobody is when the `everyone` position names one.
  *
  * ── Advisory, deliberately ──────────────────────────────────────────────────
  *
@@ -49,8 +59,12 @@
  *
  *   - a flow declared `runAs: 'system'`, and a flow with no approval node;
  *   - the steps before the first approval of a flow no record change starts;
- *   - an approver by organization membership level or `platform_admin`: those
- *     people administer the organization or the platform;
+ *   - an approver by `platform_admin`, who may write anything, or by
+ *     organization membership level, which names no permission set: the levels
+ *     above `member` administer the organization, and `member` is everybody;
+ *   - the person an approval keeps acting for when nobody decides it (a deadline
+ *     or an empty approver list that approves by itself), and the people of
+ *     `fallbackApprovers` and `escalateTo`;
  *   - a write whose object is templated, is platform-provided, or is not in
  *     this stack, and a `fields` map that is not literal;
  *   - record-level reach (sharing, write depth) and a field permission's row
@@ -117,8 +131,8 @@ const NOT_AN_APPROVERS_SET: ReadonlySet<string> = new Set([
   ...MCP_AGENT_PERMISSION_SETS,
 ]);
 
-/** Approver types whose people administer the organization or the platform. */
-const ADMINISTERING_APPROVER_TYPES: ReadonlySet<string> = new Set(['org_membership_level', 'platform_admin']);
+/** Approver types this rule does not judge (the header's "Not judged" says why). */
+const UNJUDGED_APPROVER_TYPES: ReadonlySet<string> = new Set(['org_membership_level', 'platform_admin']);
 
 /** A record-change start's token and the operation it names. */
 const RECORD_TRIGGER = /^record-(?:before|after)-(create|insert|update|write)$/;
@@ -171,7 +185,7 @@ function approversOf(node: AnyRec, step: string): Actor[] {
   let unnamed = false;
   for (const approver of recordsOf(config.approvers)) {
     const type = typeof approver.type === 'string' ? canonicalApproverType(approver.type) : '';
-    if (ADMINISTERING_APPROVER_TYPES.has(type)) continue;
+    if (UNJUDGED_APPROVER_TYPES.has(type)) continue;
     const position = type === 'position' ? strName(approver.value) : undefined;
     if (position !== undefined) actors.push({ kind: 'approver', position, step });
     else unnamed = true;
@@ -232,56 +246,65 @@ interface SetRow {
   fields: AnyRec;
 }
 
+/** What a position gives: its sets, `unsaid` when it names none, `unknown` when it names one this stack does not hold. */
+type PositionSets = readonly SetRow[] | 'unsaid' | 'unknown';
+
 /** The grants of the stack's permission sets and positions. */
 class Grants {
   readonly sets = new Map<string, SetRow>();
+  /** The sets everybody holds; `null` when one of them is not in this stack. */
+  readonly everyone: readonly SetRow[] | null;
   private readonly positions = new Map<string, AnyRec>();
 
   constructor(stack: AnyRec) {
+    const defaults: SetRow[] = [];
     for (const set of recordsOf(stack.permissions)) {
       const name = strName(set.name);
-      if (name) this.sets.set(name, { name, objects: new Map(), fields: isRec(set.fields) ? set.fields : {} });
+      if (!name) continue;
+      const row: SetRow = { name, objects: new Map(), fields: isRec(set.fields) ? set.fields : {} };
+      this.sets.set(name, row);
+      if (set.isDefault === true) defaults.push(row);
     }
     for (const entry of buildAccessMatrix(stack).entries) this.sets.get(entry.permissionSet)?.objects.set(entry.object, entry);
     for (const position of recordsOf(stack.positions)) {
       const name = strName(position.name);
       if (name) this.positions.set(name, position);
     }
+    const named = this.positions.has(EVERYONE_POSITION) ? this.namedBy(EVERYONE_POSITION) : defaults;
+    this.everyone = named === 'unknown' ? null : named === 'unsaid' ? [] : named;
   }
 
   positionLabel(name: string): string {
     return shownName(this.positions.get(name), name);
   }
 
+  /** Every position but `everyone`, whose sets are {@link everyone}. */
   get positionNames(): string[] {
     return [...this.positions.keys()].filter((name) => name !== EVERYONE_POSITION);
   }
 
-  /** The sets a position gives, `everyone`'s included; `null` when the metadata does not say. */
-  setsOfPosition(name: string): SetRow[] | null {
-    const own = this.namedBy(name);
-    if (own === null || own.length === 0) return null;
-    return this.withEveryone(own);
-  }
-
-  withEveryone(own: readonly SetRow[]): SetRow[] | null {
-    const everyone = this.positions.has(EVERYONE_POSITION) ? this.namedBy(EVERYONE_POSITION) : [];
-    return everyone === null ? null : [...new Set([...own, ...everyone])];
-  }
-
-  /** A set this stack does not hold could grant anything, so naming one is not saying. */
-  private namedBy(position: string): SetRow[] | null {
+  /** The names of the sets a position gives, held by this stack or not. */
+  setNamesOf(position: string): string[] {
     const names = this.positions.get(position)?.permissionSets;
-    if (!this.positions.has(position)) return null;
-    if (!Array.isArray(names)) return [];
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+  }
+
+  namedBy(position: string): PositionSets {
+    const names = this.positions.get(position)?.permissionSets;
+    if (!Array.isArray(names) || names.length === 0) return 'unsaid';
     const rows: SetRow[] = [];
     for (const name of names) {
       const row = typeof name === 'string' ? this.sets.get(name) : undefined;
-      if (!row) return null;
+      if (!row) return 'unknown';
       rows.push(row);
     }
     return rows;
   }
+}
+
+/** `own` with the sets everybody holds. */
+function withEveryone(own: readonly SetRow[], everyone: readonly SetRow[]): SetRow[] {
+  return [...new Set([...own, ...everyone])];
 }
 
 /** Whether any of `sets` grants `verb` on `object`; an explicit row decides before the `'*'` row. */
@@ -322,11 +345,11 @@ function refusalOf(sets: readonly SetRow[], write: FlowWrite): Refusal | null {
   return field === undefined ? null : { field };
 }
 
-/** The refusal every one of `sets` answers on its own, or `null` when one of them allows the write. */
-function refusedByEach(sets: readonly SetRow[], write: FlowWrite): Refusal | null {
+/** The refusal each of `holdings` answers, or `null` when one of them allows the write. */
+function refusedByEach(holdings: ReadonlyArray<readonly SetRow[]>, write: FlowWrite): Refusal | null {
   let refusal: Refusal | null = null;
-  for (const set of sets) {
-    const own = refusalOf([set], write);
+  for (const held of holdings) {
+    const own = refusalOf(held, write);
     if (own === null) return null;
     refusal ??= own;
   }
@@ -344,15 +367,22 @@ interface Refused extends Refusal {
 }
 
 function refusedApprover(grants: Grants, position: string | undefined, write: FlowWrite): Refused[] {
-  const held = position === undefined ? null : grants.setsOfPosition(position);
-  if (held !== null) {
-    const refusal = refusalOf(held, write);
+  const { everyone } = grants;
+  if (everyone === null) return [];
+  const own = position === undefined ? 'unsaid' : grants.namedBy(position);
+  if (own === 'unknown') return [];
+  if (own !== 'unsaid') {
+    const refusal = refusalOf(withEveryone(own, everyone), write);
     return refusal ? [{ ...refusal, who: 'position', name: position!, shown: grants.positionLabel(position!) }] : [];
   }
-  // Whoever they are: a set that reads the object is one they may hold.
-  const readers = [...grants.sets.values()].filter((set) => !NOT_AN_APPROVERS_SET.has(set.name) && allows([set], write.object, 'read'));
-  if (!readers.some((set) => set.objects.has(write.object))) return [];
-  const refusal = refusedByEach(readers, write);
+  // Whoever they are, they read the object: through everybody's sets, or
+  // through one more that they may hold.
+  const holdings = [
+    everyone,
+    ...[...grants.sets.values()].filter((set) => !NOT_AN_APPROVERS_SET.has(set.name)).map((set) => withEveryone([set], everyone)),
+  ].filter((held) => allows(held, write.object, 'read'));
+  if (!holdings.some((held) => held.some((set) => set.objects.has(write.object)))) return [];
+  const refusal = refusedByEach(holdings, write);
   if (!refusal) return [];
   return position === undefined
     ? [{ ...refusal, who: 'anyone', name: '', shown: '' }]
@@ -365,22 +395,29 @@ function refusedSubmitters(
   write: FlowWrite,
   setLabel: (name: string) => string,
 ): Refused[] {
+  const { everyone } = grants;
+  if (everyone === null) return [];
   const starts = (sets: readonly SetRow[]): boolean =>
     sets.some((set) => change.verbs.some((verb) => set.objects.get(change.object)?.[verb] === true));
+  // Refused for everybody, whom a position's holders are part of: naming each
+  // position beside that would repeat it.
+  const refusedToAll = starts(everyone) ? refusalOf(everyone, write) : null;
+  if (refusedToAll) {
+    return [{ ...refusedToAll, who: 'position', name: EVERYONE_POSITION, shown: grants.positionLabel(EVERYONE_POSITION) }];
+  }
   const refused: Refused[] = [];
-  const throughPosition = new Set<string>();
+  const throughPosition = new Set(everyone.map((set) => set.name));
   for (const name of grants.positionNames) {
-    const held = grants.setsOfPosition(name);
-    if (held === null) continue;
-    for (const set of held) throughPosition.add(set.name);
-    if (!starts(held)) continue;
-    const refusal = refusalOf(held, write);
+    for (const set of grants.setNamesOf(name)) throughPosition.add(set);
+    const own = grants.namedBy(name);
+    if (own === 'unsaid' || own === 'unknown') continue;
+    const held = withEveryone(own, everyone);
+    const refusal = starts(held) ? refusalOf(held, write) : null;
     if (refusal) refused.push({ ...refusal, who: 'position', name, shown: grants.positionLabel(name) });
   }
   for (const set of grants.sets.values()) {
     if (throughPosition.has(set.name) || !starts([set])) continue;
-    const held = grants.withEveryone([set]);
-    const refusal = held === null ? null : refusalOf(held, write);
+    const refusal = refusalOf(withEveryone([set], everyone), write);
     if (refusal) refused.push({ ...refusal, who: 'set', name: set.name, shown: setLabel(set.name) });
   }
   return refused;

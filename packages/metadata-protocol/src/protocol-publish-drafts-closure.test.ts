@@ -1174,4 +1174,22 @@ describe('an approval whose approver may not write the record is advised at both
         const relabelled = await publish(protocol, ['permission', relabelledSet]);
         expect(advisoryOf(relabelled, 'shyx_finance_set')).toEqual([]);
     });
+
+    it.each([['by position', { type: 'position', value: 'shyx_finance' }], ['as the manager', { type: 'manager' }]])(
+        'the same when no other set allows the write either, for an approver named %s', async (_name, approver) => {
+            const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+            const asking = { name: 'shyx_member_set', label: 'Member', objects: { shyx_purchase: { allowRead: true, allowCreate: true } } };
+            const flow = purchaseApproval();
+            (flow.nodes[1] as { config: unknown }).config = { approvers: [approver] };
+            const live = await publish(protocol, ['object', purchase()], ['permission', asking], ['permission', financeSet(true)],
+                ['position', financePosition()], ['flow', flow]);
+            expect(advisoryOf(live, 'shyx_purchase_approval')).toEqual([]);
+
+            const taken = await publish(protocol, ['permission', financeSet(false)]);
+            expect(advisoryOf(taken, 'shyx_finance_set')).toEqual([
+                expect.objectContaining({ severity: 'warning', path: 'flows.shyx_purchase_approval.nodes[2]' }),
+            ]);
+            const relabelledSet = { ...financeSet(false), label: 'Finance team' };
+            expect(advisoryOf(await publish(protocol, ['permission', relabelledSet]), 'shyx_finance_set')).toEqual([]);
+        });
 });

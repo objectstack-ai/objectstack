@@ -162,10 +162,24 @@ describe('an approver the metadata does not resolve', () => {
     expect(findings[0]!.userTextParams).toMatchObject({ step: 'finance approval', person: '' });
   });
 
-  it('reads a position that names no set, an unknown set or that is not in the stack the same way', () => {
-    for (const finance of [position('finance'), position('finance', 'elsewhere'), undefined]) {
-      expect(run(purchasing({ positions: [position('manager', 'managing'), ...(finance ? [finance] : [])] }))).toEqual([]);
+  it('reads a position that names no set, or is not in the stack, the same way', () => {
+    const readers = { permissions: [set('member', { allowRead: true, allowCreate: true }), set('finance_read', READ)] };
+    for (const finance of [[position('finance')], []]) {
+      expect(run(purchasing({ positions: [position('manager', 'managing'), ...finance] }))).toEqual([]);
+      const findings = run(purchasing({ ...readers, positions: [position('member', 'member'), ...finance] }));
+      expect(findings.filter((f) => f.userTextParams.step === 'finance approval').map((f) => f.userTextParams.actor)).toEqual(['approver-position']);
     }
+  });
+
+  it('is silent for a position that names a set this stack does not hold, which could grant anything', () => {
+    const permissions = [set('member', { allowRead: true, allowCreate: true }), set('finance_read', READ)];
+    const flows = [{ ...purchaseFlow(), nodes: (purchaseFlow().nodes as AnyRec[]).filter((n) => n.id !== 'in_approval'),
+      edges: [['start', 'finance'], ['finance', 'approved'], ['approved', 'end']].map(([source, target], i) => ({ id: `e${i}`, source, target })) }];
+    const positions = [position('member', 'member'), position('finance', 'finance_read', 'elsewhere')];
+    expect(run(purchasing({ permissions, positions, flows }))).toEqual([]);
+    expect(run(purchasing({ permissions, positions: [position('member', 'member'), position('finance', 'finance_read')], flows }))).toHaveLength(1);
+    // Nor is anybody judged when what everybody holds is not all here.
+    expect(run(purchasing({ permissions, flows, positions: [position('finance', 'finance_read'), position('everyone', 'elsewhere')] }))).toEqual([]);
   });
 
   it('does not count the platform\'s own administrator and assistant sets', () => {
@@ -210,6 +224,11 @@ describe('steps before the first approval run as the person who starts the flow'
     expect(findings[0]!.userTextParams.person).toBe('member set');
   });
 
+  it('does not judge a set on its own when a position it cannot read whole gives it', () => {
+    const positions = [position('member', 'member', 'elsewhere'), position('manager', 'managing'), position('finance', 'managing')];
+    expect(run(locked({ positions }))).toEqual([]);
+  });
+
   it('judges an update-started flow for the people who may edit, and not for the readers', () => {
     const flow = purchaseFlow();
     ((flow.nodes as AnyRec[])[0]!.config as AnyRec).triggerType = 'record-after-update';
@@ -236,6 +255,40 @@ describe('steps before the first approval run as the person who starts the flow'
       { id: 'r3', source: 'resent', target: 'manager', type: 'back' },
     );
     expect(run(locked({ flows: [flow] })).map((f) => f.userTextParams.node)).toEqual(['Set in_approval']);
+  });
+});
+
+describe('what everybody holds', () => {
+  const lockedStatus = { fields: { 'purchase_request.status': { readable: true, editable: false } } };
+  const openStatus = { fields: { 'purchase_request.status': { readable: true, editable: true } } };
+  /** The two spellings: the app's default set (the CLI's stack), and the platform's position (the save door). */
+  const asDefault = (row: AnyRec, ...positions: AnyRec[]) => ({ row: { ...row, isDefault: true }, positions });
+  const asPosition = (row: AnyRec, ...positions: AnyRec[]) => ({ row, positions: [...positions, position('everyone', String(row.name))] });
+
+  it.each([['an isDefault set', asDefault], ['the everyone position', asPosition]] as const)(
+    'counts for an approver, by position or not: %s', (_name, given) => {
+      const { row, positions } = given(set('all_staff', OWN), position('manager', 'finance_read'), position('finance', 'finance_read'));
+      const stack = { permissions: [row, set('finance_read', READ)], positions };
+      expect(run(purchasing(stack))).toEqual([]);
+      expect(run(purchasing({ ...stack, flows: [purchaseFlow({}, [{ type: 'user', value: 'u1' }])] }))).toEqual([]);
+    });
+
+  it.each([['an isDefault set', asDefault], ['the everyone position', asPosition]] as const)(
+    'names everybody as the starter, once, though a position opens the field: %s', (_name, given) => {
+      const { row, positions } = given(set('all_staff', OWN, lockedStatus), position('manager', 'managing'), position('finance', 'managing'), position('clerk', 'reads'));
+      const findings = run(purchasing({ permissions: [row, set('managing', EDIT, openStatus), set('reads', READ)], positions }));
+      expect(findings.map((f) => [f.userTextParams.node, f.userTextParams.actor, f.userTextParams.field])).toEqual([
+        ['Set in_approval', 'submitter-position', 'Status'],
+      ]);
+      expect(findings[0]!.message).toContain('position "everyone"');
+    });
+
+  it('an isDefault set is not everybody\'s when the everyone position is there and does not name it', () => {
+    const findings = run(purchasing({
+      permissions: [set('offered', EDIT, { isDefault: true }), set('member', OWN), set('managing', EDIT), set('finance_read', READ)],
+      positions: [position('member', 'member'), position('manager', 'managing'), position('finance', 'finance_read'), position('everyone')],
+    }));
+    expect(findings.map((f) => f.userTextParams.person)).toEqual(['finance position']);
   });
 });
 
@@ -289,6 +342,21 @@ describe('at the save door', () => {
       context: { ...context, permissions: editing, flows: [purchaseFlow()] },
     });
     expect(ours(result.advisories).map((f) => f.userTextParams?.person)).toEqual(['finance position']);
+  });
+
+  it('advises on it when no other set allows the write either, for a position and for a manager', () => {
+    const asking = set('member', { allowRead: true, allowCreate: true });
+    const steps = [['start', 'finance'], ['finance', 'approved'], ['approved', 'end']].map(([source, target], i) => ({ id: `e${i}`, source, target }));
+    for (const [approver, actor] of [[holders('finance'), 'approver-position'], [{ type: 'manager' }, 'approver-anyone']] as const) {
+      const flow = purchaseFlow({ edges: steps }, [approver]);
+      const write = (item: AnyRec, live: AnyRec) => ours(runRuntimeAuthoringRules({
+        type: 'permission', item, servedPositions: [position('member', 'member'), position('finance', 'finance')],
+        context: { ...context, permissions: [asking, live], flows: [flow] },
+      }).advisories).map((f) => f.userTextParams?.actor);
+      expect(write(set('finance', READ), set('finance', EDIT)), actor).toEqual([actor]);
+      expect(write(set('finance', READ, { label: 'Renamed' }), set('finance', READ)), actor).toEqual([]);
+      expect(write(set('finance', EDIT), set('finance', READ)), actor).toEqual([]);
+    }
   });
 
   it('does not charge a permission-set write with what already stood, nor another set\'s write', () => {

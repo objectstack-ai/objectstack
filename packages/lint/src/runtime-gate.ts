@@ -1889,7 +1889,14 @@ export function runRuntimeAuthoringRules(args: {
       // `restoredCredentialPaths` is spelled against the ordinary candidate;
       // no subject member reads it, so it is not carried across.
       const { restoredCredentialPaths: _spelledForOrdinary, ...subjectCtx } = ctx;
-      added.push(...addedFindings(subjectRules, subjectSnapshots, { ...subjectCtx, subjectPass: true }, args.type, args.item));
+      // A permission-set write is compared with the stored universe alone. The
+      // stack WITHOUT the written set is no state that ever was: there the set
+      // grants nothing, so a flow the set used to allow already reads as
+      // broken, and the right this write takes away would be cancelled by it.
+      const compared = args.type === 'permission' && subjectSnapshots.stored
+        ? { ...subjectSnapshots, baseline: subjectSnapshots.stored }
+        : subjectSnapshots;
+      added.push(...addedFindings(subjectRules, compared, { ...subjectCtx, subjectPass: true }, args.type, args.item));
     }
   }
 

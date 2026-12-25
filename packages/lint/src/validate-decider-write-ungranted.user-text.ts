@@ -76,7 +76,7 @@ export const DECIDER_WRITE_UNGRANTED_USER_TEXT: UserTextCatalog = Object.freeze(
       delete: (o) => `删除“${o}”记录`,
       field: (f, o) => `修改“${o}”的字段“${f}”`,
       sentence: (p, who, does) =>
-        `流程“${p.flow}”的节点“${p.node}”会以${who}的权限${does}，但对方可能没有这项权限，流程会在这个节点失败。`,
+        `流程“${p.flow}”的节点“${p.node}”会以${who}的权限${does}，但对方可能没有这项权限；如果没有，流程会在这个节点失败。`,
       runAs: `请将流程的“运行身份”设为“系统”，或在权限集中为对方开放这项权限。`,
       grant: `请在权限集中为对方开放这项权限。`,
     }),
@@ -88,7 +88,7 @@ export const DECIDER_WRITE_UNGRANTED_USER_TEXT: UserTextCatalog = Object.freeze(
       delete: (o) => `刪除「${o}」記錄`,
       field: (f, o) => `修改「${o}」的欄位「${f}」`,
       sentence: (p, who, does) =>
-        `流程「${p.flow}」的節點「${p.node}」會以${who}的權限${does}，但對方可能沒有這項權限，流程會在這個節點失敗。`,
+        `流程「${p.flow}」的節點「${p.node}」會以${who}的權限${does}，但對方可能沒有這項權限；如果沒有，流程會在這個節點失敗。`,
       runAs: `請將流程的「執行身分」（Run as）設為「系統」（System），或在權限集中為對方開放這項權限。`,
       grant: `請在權限集中為對方開放這項權限。`,
     }),
