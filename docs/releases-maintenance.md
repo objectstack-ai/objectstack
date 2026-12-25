@@ -392,7 +392,7 @@ git worktree add --no-track ../objectstack-docs-release -b "$W" "$TAG"
 # A later release of that major: a pull request to the branch, with the tag in its history.
 #   W=claude/docs-$V
 #   git fetch origin "$B" && git worktree add --no-track ../objectstack-docs-release -b "$W" "origin/$B"
-#   git -C ../objectstack-docs-release merge -s ours --no-edit "$TAG"
+#   git -C ../objectstack-docs-release merge -s ours --allow-unrelated-histories --no-edit "$TAG"
 
 cd ../objectstack-docs-release
 git restore --source="$TAG" --staged --worktree -- content/docs packages/spec
