@@ -26,9 +26,17 @@ const ACCOUNT = {
   listViews: { all: { name: 'all', label: 'All', type: 'grid', columns: ['name'] } },
 };
 
+/** The deployment's tenancy posture and the caller's operator standing, per case. */
+const deployment = vi.hoisted(() => ({ tenancyPosture: 'single', isPlatformAdmin: false }));
+const getAuthConfig = vi.hoisted(() => vi.fn(async () => ({ features: { tenancyPosture: deployment.tenancyPosture } })));
+
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: { id: 'u1', name: 'Ada' }, activeOrganization: { id: 'org1', name: 'Acme' } }),
+  useAuth: () => ({
+    user: { id: 'u1', name: 'Ada', isPlatformAdmin: deployment.isPlatformAdmin },
+    activeOrganization: { id: 'org1', name: 'Acme' },
+    getAuthConfig,
+  }),
   useWorkspaceAdminStatus: () => ({ isAdmin: false, isResolved: true }),
 }));
 vi.mock('@object-ui/collaboration', async (importOriginal) => ({
@@ -98,7 +106,11 @@ const PAGES: ReadonlyArray<[string, string]> = [
   ['the data page', '/apps/crm/crm_account/data'],
 ];
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  deployment.tenancyPosture = 'single';
+  deployment.isPlatformAdmin = false;
+});
 afterEach(cleanup);
 
 describe('objectstack#44901 — an administrator without the export grant', () => {
@@ -124,6 +136,28 @@ describe('objectstack#44901 — an administrator without the export grant', () =
     // The way a keyboard picks it.
     fireEvent.keyDown(link, { key: 'Enter' });
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(SETS));
+  });
+});
+
+describe('objectstack#44901 — where organizations are walled off, only the platform operator writes permission sets', () => {
+  it.each(['isolated', 'group'])('%s: an organization\'s administrator gets no Export entry', async (posture) => {
+    deployment.tenancyPosture = posture;
+    mount('/apps/crm/crm_account', ADMIN);
+    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+    await screen.findByTestId('view-settings-content');
+    // Before the posture is known the entry stands; once it is, it goes.
+    await waitFor(() => expect(screen.queryByTestId('export-grant-notice')).toBeNull());
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.queryByTestId('object-view-export-grant-entry')).toBeNull();
+    expect(screen.queryByTestId('display-export-group')).toBeNull();
+  });
+
+  it('isolated: the platform operator still gets the link', async () => {
+    deployment.tenancyPosture = 'isolated';
+    deployment.isPlatformAdmin = true;
+    mount('/apps/crm/crm_account', ADMIN);
+    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+    expect(await screen.findByTestId('export-grant-link')).toBeInTheDocument();
   });
 });
 
