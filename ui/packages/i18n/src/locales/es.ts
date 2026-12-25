@@ -662,6 +662,7 @@ const es = {
     selectRow: "Seleccionar fila",
     selectAllRows: "Seleccionar todas las filas",
     rowActions: "Acciones de fila",
+    filterByColumn: "Filtrar por esta columna",
     hideColumn: "Ocultar columna",
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primera página",
@@ -1078,6 +1079,11 @@ const es = {
     readOnly: {
       short: "Solo lectura",
     },
+    synced: {
+      title: 'Sincronizado desde otro sistema',
+      body: 'Una sincronización escribe estos registros, por lo que aquí son de solo lectura. Modifíquelos en el sistema de origen; la próxima sincronización traerá el cambio.',
+      note: 'Sincronizado de otro sistema, aquí solo lectura. Edítelo allí',
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",
@@ -1321,8 +1327,8 @@ const es = {
     addView: "Añadir vista",
     moreViews: "{{count}} más",
     manageViews: "Administrar vistas",
-    manageAllViews: "Administrar todas las vistas…",
-    manageViewsDescription: "Reordenar, renombrar, fijar o eliminar todas las vistas de este objeto.",
+    manageAllViews: "Administrar vistas compartidas…",
+    manageViewsDescription: "Reordenar, renombrar, fijar o eliminar las vistas compartidas de este objeto. Sus propias vistas se renombran y eliminan en el selector de vistas, en «Mis vistas».",
     searchViews: "Buscar vistas",
     addNewView: "Agregar nueva vista",
     done: "Listo",
@@ -1892,13 +1898,14 @@ const es = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Aún no hay datos",
-      message: "Este widget se cargó correctamente, pero la consulta todavía no ha devuelto ningún registro.",
+      title: "Nada que mostrar",
+      message: "No hay nada aquí en este momento.",
       sourceLabel: "Origen de datos:",
     },
     loading: "Cargando…",
@@ -3660,7 +3667,7 @@ const es = {
         submitting: "Actualizando…",
         mismatch: "Las nuevas contraseñas no coinciden.",
         sameAsTemporary: "Elija una nueva contraseña distinta de su contraseña temporal.",
-        wrongPassword: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+        wrongPassword: "La contraseña actual es incorrecta. Revísela e inténtelo de nuevo.",
         failed: "No se pudo cambiar la contraseña.",
       },
       mfa: {
@@ -3824,6 +3831,13 @@ const es = {
     docConflictTitle: 'Elija un paquete',
     docConflictDescription: 'Más de un paquete instalado proporciona un documento llamado {{name}}. Abra el que quiera leer.',
     docConflictCandidates: 'Paquetes que proporcionan este documento',
+    docAccessDenied: 'No tiene acceso a esta documentación',
+    docNotFoundTitle: 'Documentación no encontrada',
+    docNotFoundDescription: 'No hay ningún documento instalado con el nombre {{name}}. Puede pertenecer a un paquete que no está instalado o haberse eliminado en una versión más reciente.',
+    bookNotFoundTitle: 'Manual no encontrado',
+    bookNotFoundDescription: 'No hay ningún manual instalado con el nombre {{name}}.',
+    bookOrDocNotFoundDescription: 'No hay ningún manual ni documento instalado con el nombre {{name}}.',
+    bookEmpty: 'Este manual aún no tiene documentos.',
     documentation: 'Documentación',
     uncategorized: 'Sin categoría',
     backToApp: 'Volver a {{app}}',

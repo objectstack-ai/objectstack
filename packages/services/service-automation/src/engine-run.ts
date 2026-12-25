@@ -92,8 +92,10 @@ import type { NodeExecutionResult } from './engine-node-contract.js';
 import type { AutomationEngine } from './engine.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
+import type { RunUnderWay } from './parent-run-mark.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { ResumeGate } from './late-branch-watch.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
@@ -152,6 +154,8 @@ export class RunModule {
 
     /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
     private readonly advancingRuns: EngineCollaborators['advancingRuns'];
+    /** The runs this process has in their first run: the engine's one gate, on its collaborators ({@link EngineCollaborators.firstRuns}). */
+    private readonly firstRuns: ResumeGate;
 
     /**
      * @param options the engine's construction options; `maxLogSize` and `runSummaryLog` are read.
@@ -188,6 +192,7 @@ export class RunModule {
         private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
     ) {
         this.advancingRuns = collaborators.advancingRuns;
+        this.firstRuns = collaborators.firstRuns;
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
     }
@@ -536,6 +541,8 @@ export class RunModule {
             // and leaves a history row whatever it ends in. Neither skip above
             // records one, so neither names a run here ({@link DispatchModule.runStartedFor}).
             this.noteRunStarted(context, runId);
+            // Until the `finally` below: its first pause is stored by then, or it has ended.
+            this.beginFirstRun({ runId, flowName, flowVersion: flow.version, startedAt, startTime, context: runContext });
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be
@@ -999,6 +1006,7 @@ export class RunModule {
                 ...readCarriedRefusal(err),
             };
         } finally {
+            const firstRunEnded = this.endFirstRun(runId);
             // Release the re-entrancy guard for this (flow, record). Runs before
             // the returned promise settles, so an error-retry re-run (whose inner
             // execute happens after its own await) is not falsely blocked.
@@ -1009,7 +1017,20 @@ export class RunModule {
             // breaker, and a condition-not-met skip. Deleting then would release
             // the OUTER run's key and disarm the breaker mid-cascade.
             if (reentryHeld && reentryKey) this.activeRecordFlows.delete(reentryKey);
+            await firstRunEnded;
         }
+    }
+
+    /** `run` starts: until {@link RunModule.endFirstRun}, what a run it started ends with waits for it, here and in other processes. */
+    private beginFirstRun(run: RunUnderWay): void {
+        this.firstRuns.add(run.runId);
+        this.collaborators.firstRunMarks.begin(run);
+    }
+
+    /** The first run of `runId` has stored its pause, or ended. Lets go of it at once; resolves when its mark is gone too. */
+    private endFirstRun(runId: string): Promise<void> {
+        this.firstRuns.delete(runId);
+        return this.collaborators.firstRunMarks.end(runId);
     }
 
     /** `AutomationEngine#runRegion`; the method's docblock there is its contract. */
@@ -1637,12 +1658,22 @@ export class RunModule {
         dispatched?: { errorMessage: string | undefined },
     ): Promise<AutomationResult> {
         // The body lives in ./dag-traversal.ts (#25222).
+        // Each attempt is a run of its own, marked as `executeKey` marks attempt 1.
+        let started: string | undefined;
         const host: ThisParameterType<typeof executeWithoutRetry> = {
             flows: this.flows,
             isFlowEnabled: this.isFlowEnabled,
             describeDisabledFlow: this.describeDisabledFlow,
             nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: this.noteRunStarted,
+            noteRunStarted: (startedFor, runId) => {
+                this.noteRunStarted(startedFor, runId);
+                started = runId;
+                const now = Date.now();
+                this.beginFirstRun({
+                    runId, flowName, flowVersion: this.flows.get(flowName)?.version,
+                    startedAt: new Date(now).toISOString(), startTime: now, context: startedFor ?? {},
+                });
+            },
             seedRunVariables: this.seedRunVariables,
             resolveRunContext: this.resolveRunContext,
             evaluateCondition: this.evaluateCondition,
@@ -1657,6 +1688,8 @@ export class RunModule {
             renderFlowTerminalMessage: this.renderFlowTerminalMessage,
             flowSlotPackage: this.flowSlotPackage,
         };
-        return executeWithoutRetry.call(host, flowName, context, dispatched);
+        return executeWithoutRetry.call(host, flowName, context, dispatched).finally(async () => {
+            if (started !== undefined) await this.endFirstRun(started);
+        });
     }
 }

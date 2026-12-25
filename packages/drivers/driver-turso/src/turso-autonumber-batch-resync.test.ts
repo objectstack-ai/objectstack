@@ -33,9 +33,10 @@
  * (`NOT_IMPLEMENTED`/501), raised on `TursoDriver` because
  * `RemoteTransport.create(object, data)` cannot see a field type. #21113 then
  * opened the appetite door (measured demand on the hosted product) and made
- * the driver ISSUE the numbers on this face, one row at a time through its own
- * `create` — the transport still sees no field type and still gets a row that
- * already carries its number. The absence half is still true and still worth
+ * the driver ISSUE the numbers on this face, for every row before the batch is
+ * sent (#44245: one request; #21113 sent one row at a time) — the transport
+ * still sees no field type and still gets rows that already carry their
+ * number. The absence half is still true and still worth
  * guarding; "and therefore nothing happens" is not, and neither is "and
  * therefore it refuses".
  *

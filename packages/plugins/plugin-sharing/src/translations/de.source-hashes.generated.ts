@@ -40,4 +40,5 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_sharing_rule_backfill.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_sharing_rule_backfill.label": "5958ee991680ac09",
   "objects.sys_sharing_rule_backfill.pluralLabel": "1e06efbeec74ae79",
+  "objects.sys_sharing_rule_pass.fields.version.label": "b74a37c0879ec50e",
 };

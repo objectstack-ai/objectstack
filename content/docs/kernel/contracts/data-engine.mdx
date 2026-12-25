@@ -39,7 +39,7 @@ export interface IDataEngine {
 
   // Mutation (write ops also accept in-process WriteObservabilityOptions — see `update`)
   insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
-  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions): Promise<any>;
+  update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<any>;
   delete(objectName: string, options?: EngineDeleteOptions): Promise<any>;
 
   // AI / Vector Search (optional)
@@ -71,7 +71,7 @@ This matters because the mistake it prevents is silent. The same `{ context }` o
 is correct as the third argument to `insert`, and passing it as the third argument to
 `find` used to be **dropped without error** — so an intended `isSystem` bypass simply
 vanished, and control-plane reads started coming back empty once org-scoping hooks
-landed (#4251).
+landed.
 
 `query.context` remains supported. When **both** are given, `options.context` wins.
 </Callout>
@@ -101,18 +101,18 @@ Defined by `EngineQueryOptionsSchema` in `@objectstack/spec`:
 interface EngineQueryOptions {
   where?: FilterCondition;                   // WHERE clause — MongoDB-style $op
   fields?: FieldNode[];                      // SELECT — the object's OWN column names; related
-                                             // data comes from `expand`, not a dotted path (#7532)
+                                             // data comes from `expand`, not a dotted path
   orderBy?: SortNode[];                      // ORDER BY
   limit?: number;                            // LIMIT
   offset?: number;                           // OFFSET
   top?: number;                              // Alias for limit (OData compat)
   search?: string | FullTextSearch;          // Full-text search — the bare query text
-                                             // is canonical (ADR-0061 D1); the object
-                                             // form carries the Tier-2 knobs (#7178)
+                                             // is canonical; the object
+                                             // form carries the Tier-2 knobs
   searchFields?: string[];                   // Fields the `search` expansion may match
                                              // against — a validated override, intersected
                                              // with the object's declared/derived
-                                             // searchable set (ADR-0061 D1)
+                                             // searchable set
   expand?: Record<string, QueryAST>;         // Recursive relation loading
   context?: ExecutionContext;            // Identity, tenant, transaction — any subset
 }
@@ -126,14 +126,13 @@ context (a user id, a position or a named permission set), or, for platform code
 whose own door already authorized the caller, the system opt-in
 `{ isSystem: true }`. A context that carries neither is refused by the security
 plugin with `403 PERMISSION_DENIED` (`PermissionDeniedError`) before the operation
-runs, for every verb (ADR-0096 D5). `{ flowRunId }` alone is such a context: a run
+runs, for every verb. `{ flowRunId }` alone is such a context: a run
 id is provenance, not identity, and grants nothing, so a context that carries it
 must also carry the caller's principal or `isSystem: true`.
 
 #### Removed in protocol 17: `cursor` and `distinct`
 
-Both keys were **removed** from `EngineQueryOptions` in protocol 17 (#4286,
-ADR-0049), alongside the identically-named keys on `Query`. They are not merely
+Both keys were **removed** from `EngineQueryOptions` in protocol 17, alongside the identically-named keys on `Query`. They are not merely
 absent: the schema keeps a tombstone for each, so a query still carrying one is
 **rejected by name** with the migration prose below rather than silently ignored.
 
@@ -202,7 +201,7 @@ read); otherwise `$in` on the
 ids that read returns, any member on a multi-valued one (`multiple: true`). No related record matching selects no
 rows; under `$not`, a record whose relation is empty satisfies the negation.
 
-It reaches **up to three relationships** (ADR-0071's hop limit): every key must be a field
+It reaches **up to three relationships**: every key must be a field
 the related object declares, and a relation key may carry a condition of its own
 (`{ account: { owner: { region: 'NA' } } }`), each hop read as the caller with its own read
 scope; a fourth relationship and the dotted `{ account: { 'owner.region': 'NA' } }` are
@@ -267,7 +266,7 @@ const task = await engine.findOne('task', {
 
 The query must say **which** record it wants — a `where` (or a `search` that
 expands to one), or an `orderBy` meaning "the first record in this order". A
-query with neither is rejected (#4419):
+query with neither is rejected:
 
 ```typescript
 await engine.findOne('task', {});                    // throws
@@ -343,6 +342,9 @@ const updated = await engine.update('task',
 );
 ```
 
+To add to or take from a stored number, pass the amount and not the result:
+[`increment`](#updateincrementoptions--change-a-number-by-an-amount).
+
 <Callout type="tip">
 **Partial Updates:** Only fields included in the `data` parameter are modified. Omitted fields retain their current values.
 </Callout>
@@ -375,13 +377,13 @@ The strips these two options cover are the engine's legal ones:
 
 | Strip | `reason` | Verbs | Writers it skips |
 |:---|:---|:---|:---|
-| Static `readonly: true` (#2948; on `insert` too since the 2026-09-03 ruling, #14147) | `readonly` | `insert` **and** `update` | `isSystem` |
-| A TRUE `readonlyWhen` predicate (#3042) | `readonly_when` | `update` | none at the API boundary — every caller, `isSystem` included; a value a `beforeUpdate` hook derived or overwrote is not a caller write and is never stripped (#9107) |
-| Implicitly-readonly runtime-owned type (#5503 — `RUNTIME_OWNED_FIELD_TYPES`, today `autonumber`) | `readonly` | `insert` **and** `update` | `isSystem`, `preserveAudit` (#3493) |
-| Primary-key strip of a payload `id` the update dispatch already ruled is not an identifier (#6437) | `primary_key` | `update` | none |
-| A value for a `formula` field, which the engine computes on read and no driver has a column for (#20805) | `computed` | `insert` **and** `update` | none — every context, `isSystem` included |
+| Static `readonly: true` (on `insert` too) | `readonly` | `insert` **and** `update` | `isSystem` |
+| A TRUE `readonlyWhen` predicate | `readonly_when` | `update` | none at the API boundary — every caller, `isSystem` included; a value a `beforeUpdate` hook derived or overwrote is not a caller write and is never stripped |
+| Implicitly-readonly runtime-owned type (`RUNTIME_OWNED_FIELD_TYPES`, today `autonumber`) | `readonly` | `insert` **and** `update` | `isSystem`, `preserveAudit` |
+| Primary-key strip of a payload `id` the update dispatch already ruled is not an identifier | `primary_key` | `update` | none |
+| A value for a `formula` field, which the engine computes on read and no driver has a column for | `computed` | `insert` **and** `update` | none — every context, `isSystem` included |
 | A value for a stored field (any type but `formula`) that declares `expression`, when it differs from the value the engine computes on every write and stores in its place | `stored_expression` | `insert` **and** `update` | none — every context, `isSystem` included |
-| An audit provenance value (`created_by`, `created_at`, `updated_by`, `updated_at`) the caller sent on a create, when the audit stamp stores a different value in its place (#32278) | `readonly` | `insert` | `isSystem`, `preserveAudit` |
+| An audit provenance value (`created_by`, `created_at`, `updated_by`, `updated_at`) the caller sent on a create, when the audit stamp stores a different value in its place | `readonly` | `insert` | `isSystem`, `preserveAudit` |
 
 The `stored_expression` row is a replacement, not a removal: the field is written,
 with the computed value in place of the caller's. A caller that sends the computed
@@ -392,7 +394,7 @@ reported nor refused.
 
 Of the two AUTHOR-DECLARED strips only `readonlyWhen` is insert-exempt at this seam
 (a conditional lock has no prior record on a create); the static `readonly` strip runs
-on `insert` too since the 2026-09-03 ruling — see **On `insert`** below.
+on `insert` too — see **On `insert`** below.
 
 {/* os:check */}
 ```typescript
@@ -431,12 +433,12 @@ success. Branch on `reason` exhaustively — it is an OPEN vocabulary that grows
 with the write path's legal strips, never a binary test.
 
 An `update` whose every caller-supplied field a removing strip took (`readonly`, `readonly_when`,
-`computed`, `primary_key`; never the `stored_expression` replacement) is a no-op (#34746): no driver write,
+`computed`, `primary_key`; never the `stored_expression` replacement) is a no-op: no driver write,
 no `updated_at` / `updated_by` stamp, no `afterUpdate`, roll-up or realtime event. By id it answers
 the current record, by predicate `0`, and the drops are still reported. A field a `beforeUpdate`
 hook wrote survives, so that update is not all-dropped; `strictReadonlyWrites` still refuses first.
 
-#### `strictReadonlyWrites` — loud instead (#5126)
+#### `strictReadonlyWrites` — loud instead [#strictreadonlywrites--loud-instead-5126]
 
 Default `false`. When `true`, a write whose payload WOULD have caller-supplied
 fields stripped **throws before the driver is touched** instead of committing the
@@ -444,8 +446,8 @@ remainder. Nothing is written: not the stripped fields, not the fields that woul
 have survived. The strip passes still run — that is how the engine learns WHICH
 fields would go — but their result is discarded.
 
-Its coverage is DERIVED from what `onFieldsDropped` reports, not an enumeration
-frozen at #5126: every strip in the table above is refused, and a new `reason`
+Its coverage is DERIVED from what `onFieldsDropped` reports, not a frozen
+enumeration: every strip in the table above is refused, and a new `reason`
 adds a new refusal by construction. Covering only the static arm would leave a
 trusted caller — the very caller this option exists for, one that already passes
 `{ context: { isSystem: true } }` and is therefore exempt from the static strip —
@@ -466,9 +468,9 @@ alternative outputs of one seam, not a sequence: `DroppedFieldsEvent` means
 "fields dropped and the write completed without them", and under strict the write
 does not complete. Quiet-and-observable or loud — pick one per call.
 
-**On `insert`.** Until the maintainer ruling of 2026-09-03 (option C, #14147) this
+**On `insert`.** In earlier releases this
 paragraph said the two AUTHOR-DECLARED strips were insert-exempt at this seam
-(#3413: an in-process create may seed a `readonly: true` field's initial value).
+(an in-process create may seed a `readonly: true` field's initial value).
 That row is superseded: `engine.insert` now runs the static `readonly` strip for a
 non-system caller — the same `stripReadonlyFields`, under the same `isSystem` gate,
 as `engine.update` — and the DataProtocol ingress copy that used to cover external
@@ -480,16 +482,16 @@ that insert throws (`operation: 'insert'`, every taken field in one list) and
 nothing is written; without it the values are stripped, the write completes, a
 stripped `readonly` field falls back to its `defaultValue`, and `onFieldsDropped`
 fires once with `reason: 'readonly'`. The writers exempt — and therefore never
-refused — differ per strip, and that difference is the 2026-08-08 ruling, not this
-one: `isSystem` exempts both; the `preserveAudit` historical import reinstating
-legacy record numbers (#3493) exempts the runtime-owned strip only, and a
+refused — differ per strip, and that difference is deliberate:
+`isSystem` exempts both; the `preserveAudit` historical import reinstating
+legacy record numbers exempts the runtime-owned strip only, and a
 non-system create that asks for it still has its static `readonly` fields stripped,
-with a `warn` saying the exemption is UPDATE-only (#6640).
+with a `warn` saying the exemption is UPDATE-only.
 
 A `readonly` key that a `beforeInsert` hook assigns is the hook's write, not the
 caller's: the caller's withheld value is not reported in `droppedFields` (no
 `onFieldsDropped` event, and no `strictReadonlyWrites` refusal for it), because
-the hook owns the value it derives (#14259). The one exception is the audit
+the hook owns the value it derives. The one exception is the audit
 provenance keys (such as `created_by`), which the platform itself stamps: those
 are reported under reason `readonly` when the caller's value differs from the
 stored one. An `update` reports the same caller value under reason `readonly`.
@@ -570,7 +572,7 @@ the message as `notice`, on the requester's own answer to that request only and
 present only when a hook set one. Nothing is stored on the record.
 
 <Callout type="warn">
-**Layering — this is the engine seam, and since the 2026-09-03 ruling the only
+**Layering — this is the engine seam, and the only
 one.** The DataProtocol create faces (`createData`, `cloneData`, `createManyData`,
 `insertManyData`, `batchData`) forward the caller's payload whole and surface this
 seam's `onFieldsDropped` as their response `droppedFields` wherever their contract
@@ -584,7 +586,7 @@ all five members. It is deliberately not part of the serializable Zod options sc
 a function is unrepresentable in JSON Schema and cannot be serialized, so remote
 callers (REST, the client SDK) never receive these events; and putting
 `strictReadonlyWrites` in the serializable bag would let any client toggle
-write-refusal on a security-adjacent path (#5126 ruling). A remote caller can set
+write-refusal on a security-adjacent path. A remote caller can set
 none of the three, and for the strips it gets NEITHER behaviour: its write is
 stripped and committed, silently from its side — a 200 whose read-only columns
 kept their stored values. Widening strict to the wire is a SEPARATE decision.
@@ -644,6 +646,85 @@ data door's optimistic lock is `expectedVersion` / `If-Match`. A driver with no
 conditional `updateMany` writes unconditionally and logs a warning once, so the
 protection is only as strong as the driver under the object. An `IDataEngine`
 implementation that cannot honour `expect` must refuse it, never ignore it.
+
+### UpdateIncrementOptions — change a number by an amount
+
+Two callers who both read 5, both take 3 and both write 2 have sold 6 of 5. A by-id
+`update` can carry the amount instead, and the database adds it:
+
+```typescript
+await engine.update('stock', { id }, {
+  context,
+  increment: { qty: { by: -3, min: 0 } },   // take 3 if there are 3
+});
+```
+
+- **Within the bounds:** the number changes, and the call answers the row with the number
+  it stored. `min` and `max` are inclusive and optional. Fields in `data` are written in the
+  same change; one field cannot be in both.
+- **Past a bound:** nothing is written and the call throws `409 INCREMENT_OUT_OF_BOUNDS`
+  (branch on `code`). Repeating it does not help until the record changes.
+- **Judged like any written value:** hooks, field permissions, field rules, validation rules
+  and roll-ups see the new number. The caller also needs read access to the field.
+- **Refused, not guessed:** an empty field (declare `defaultValue: 0` to start at 0), a
+  read-only or computed field, a field the object does not declare, an amount of 0, and
+  `increment` on a `where` / `multi` update. A `beforeUpdate` hook that changes the number
+  itself, or moves the write to another transaction where the row is locked, is refused with
+  `ERR_HOOK_MOVED_INCREMENT`.
+- **Buyers of one row wait for each other.** Where the row is locked, they wait until the
+  transaction ends. Where it is not, see [below the table](#where-the-row-is-not-locked).
+
+Where it works:
+
+| Database | How |
+| :--- | :--- |
+| PostgreSQL, MySQL, SQLite, local Turso, as the default datasource | The row is locked |
+| Remote Turso, the in-memory driver, an object on another datasource with no transaction of its own open, a system log object inside another datasource's transaction | No lock: the statement compares the number with the one that was judged. If another writer moved it, the answer is `409 CONCURRENT_UPDATE` with nothing written, and repeating the call helps |
+| MongoDB, SQL Server, Oracle, OData | Not supported: `501 NOT_IMPLEMENTED`, nothing written |
+
+#### Where the row is not locked
+
+Calls with `increment` on one record, in one server process, first wait for each other, at
+most 10 seconds each, so they seldom get `409 CONCURRENT_UPDATE` from one another. Be ready
+to repeat the call all the same:
+
+- A write without `increment`, and another server process, are not waited for.
+- A call made inside an open transaction, or in a hook of a write whose turn it is, does not
+  wait.
+
+When the write changes a stored `expression` field, the statement also compares the other
+fields that the expression reads (not a list, JSON or file field). If one of them moved, the
+answer is the same `409`.
+
+#### Limits
+
+Numbers are exact up to 15 digits, decimals included. A number column that is a 4-byte float
+(`real` in PostgreSQL, `FLOAT` in MySQL), as tables built by older releases can have, is
+refused with `501` until it is converted to `numeric` or `DECIMAL(65,30)`: it keeps about 7
+digits, so a sale could be lost. The call's own `transaction` option is refused with `501` on
+a remote Turso database.
+
+One call is all or nothing. Several calls are, too, inside one `transaction()`, where the
+database has transactions. A remote Turso database has none: a document of three lines that
+fails on the third keeps the first two. Check every line first there, and give back what was
+taken when one is refused.
+
+A system log object changed inside another datasource's transaction is written outside that
+transaction: the amount stays taken when the transaction is undone, and such calls do not
+wait for each other. When many transactions change one row of it at once, most of them can
+get `409 CONCURRENT_UPDATE`. In a hook, catch it and repeat the call: thrown on, it undoes
+the write the hook belongs to. The update of a business object there is refused, as every
+write to another datasource inside a transaction is.
+
+The in-memory driver does not keep the transactions of callers apart: one that is undone takes
+back what every caller wrote since it began, their increments included. The engine opens one
+itself around an update when an app's metadata declares a `beforeUpdate` hook on the object, or
+an `afterUpdate` hook that is not `async` and aborts on an error (the default), or that carries
+a condition. A caller opens one with `transaction()`. In each case callers at the same time can
+be served more than there is: test that case on a database.
+
+Like `expect`, `increment` is in-process only: hooks, actions and plugins can pass it, and no
+REST body can set it.
 
 ### delete
 
@@ -732,8 +813,7 @@ interface AggregationNode {
 }
 ```
 
-`distinct?: boolean` was **removed** from `AggregationNode` in protocol 17 (#6815,
-ADR-0049). Only the engine's in-memory fallback ever honoured it — every SQL face
+`distinct?: boolean` was **removed** from `AggregationNode` in protocol 17. Only the engine's in-memory fallback ever honoured it — every SQL face
 ignored it — so the same query answered a deduplicated `sum` or an ordinary one
 depending on which backend served it. For a deduplicated count use the
 `count_distinct` function, which every face computes.
@@ -757,8 +837,8 @@ const results = await engine.vectorFind?.('document', embeddingVector, {
 
 ### Several writes, atomically
 
-There is no `batch` member: it was never implemented by any engine and was retired
-(ADR-0119 D3). In process, wrap the writes in `IObjectQLEngine.transaction(cb)`;
+There is no `batch` member: it was never implemented by any engine and was retired.
+In process, wrap the writes in `IObjectQLEngine.transaction(cb)`;
 for a batch over one object use the metadata protocol's `batchData` with
 `options.atomic: true`; over the wire, `POST {basePath}/batch`.
 
@@ -795,7 +875,8 @@ detection locate drivers.
 | Code | HTTP | Description |
 |:---|:---|:---|
 | `RECORD_NOT_FOUND` | 404 | No record exists with the given ID |
-| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches |
+| `CONCURRENT_UPDATE` | 409 | The record changed since it was read: a by-id update's `expect` (or the data door's `expectedVersion`) no longer matches, or another writer moved a number that an `increment` changes, or a field that a stored `expression` of that write reads |
+| `INCREMENT_OUT_OF_BOUNDS` | 409 | An `increment` would take the number past its `min` or `max`; nothing is written |
 | `VALIDATION_FAILED` | 400 | Data does not match the object schema |
 | `DELETE_RESTRICTED` | 409 | Cannot delete; dependent child records reference it via a `restrict` delete behavior |
 

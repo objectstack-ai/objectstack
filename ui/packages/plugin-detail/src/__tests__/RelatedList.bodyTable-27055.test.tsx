@@ -43,15 +43,20 @@ beforeAll(() => {
  * the spec-shape body (`aggregations`) the record page sends, answered the way
  * `engine.aggregate` answers it.
  */
-function serverAggregate(rows: readonly Record<string, unknown>[]) {
-  return vi.fn(async (_resource: string, params: any) => [
-    Object.fromEntries(
-      (params.aggregations as Array<{ field: string; alias: string }>).map((a) => [
-        a.alias,
-        rows.reduce((n, row) => n + Number(row[a.field] ?? 0), 0),
-      ]),
-    ),
-  ]);
+function serverAggregate(rows: readonly Record<string, unknown>[], childFields: Record<string, any> = {}) {
+  return vi.fn(async (_resource: string, params: any) => {
+    // The engine's own door (`assertRecordCurrencyAggregatesGrouped`): one such column refuses the whole read.
+    const refused = params.aggregations.find((a: any) => childFields[a.field]?.currencyConfig?.currencyMode === 'record');
+    if (refused) throw Object.assign(new Error(`'${refused.field}' is an amount in a record's own currency`), { code: 'INVALID_FIELD', status: 400 });
+    return [
+      Object.fromEntries(
+        (params.aggregations as Array<{ field: string; alias: string }>).map((a) => [
+          a.alias,
+          rows.reduce((n, row) => n + Number(row[a.field] ?? 0), 0),
+        ]),
+      ),
+    ];
+  });
 }
 
 const summaryRow = () => document.querySelector('[data-testid="data-table-summary-row"]') as HTMLElement | null;
@@ -252,6 +257,10 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     summaryOperations: { object, field, function: fn, ...extra },
   });
 
+  /** A `sum` roll-up that names this list's key, so its stored figure is the list's total. */
+  const named = (field: string, relationshipField = 'contract', extra: Record<string, unknown> = {}) =>
+    rollUp('sum', field, 'clm_payment_plan', { relationshipField, ...extra });
+
   function renderPlan(opts: {
     columns: string[];
     rows?: readonly Record<string, unknown>[];
@@ -262,9 +271,9 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     childFields?: Record<string, unknown>;
   }) {
     const rows = opts.rows ?? planRows;
-    const aggregate = serverAggregate(rows);
     const referenceField = opts.referenceField ?? 'contract';
     const childFields = opts.childFields ?? planFields;
+    const aggregate = serverAggregate(rows, childFields);
     const list = (
       <RecordBodyTablesContext.Provider value={new Set([`clm_payment_plan.${referenceField}`])}>
         <RelatedList
@@ -349,7 +358,7 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
   it("a rolled-up currency column reads the parent's stored roll-up, in the column's currency", async () => {
     const { aggregate } = renderPlan({
       columns: ['name', 'unit_price', 'fee'],
-      parent: contract({ fee_total: rollUp('sum', 'fee') }, { fee_total: 60.25 }),
+      parent: contract({ fee_total: named('fee') }, { fee_total: 60.25 }),
     });
     await waitFor(() => expect(summaryOf('fee')).toContain('€60.25'));
     expect(summaryOf('unit_price')).toBeNull();
@@ -379,35 +388,33 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     expect(summaryOf('seq')).toBeNull();
   });
 
-  it("reads the parent's stored roll-up when it sums the same rows — no aggregate is asked", async () => {
+  it("reads the parent's stored roll-up when it names the list's key — no aggregate is asked", async () => {
     const { aggregate } = renderPlan({
       columns: ['name', 'planned_amount'],
-      parent: contract({ planned_total: rollUp('sum', 'planned_amount') }, { planned_total: 7 }),
+      parent: contract({ planned_total: named('planned_amount') }, { planned_total: 7 }),
     });
     await waitFor(() => expect(summaryOf('planned_amount')).toBe('7'));
     expect(aggregate).not.toHaveBeenCalled();
   });
 
-  // A child with TWO keys to the parent, the second a lookup: a roll-up with
-  // no `relationshipField` sums through the one the engine picks — the FIRST
-  // (`ObjectQL.buildSummaryIndex`) — so its stored figure is that list's total
-  // and never the other list's.
+  // objectstack#44748: which key an unnamed roll-up sums through depends on
+  // fields the served child may leave out, so its stored figure is no list's
+  // total here: each list asks the server for the total of its own rows.
   const twoKeyFields = {
     ...planFields,
     renewal_of: { type: 'lookup', label: 'Renewal of', reference: 'clm_contract' },
   };
 
-  it("a two-key child, roll-up with no relationshipField: the engine's key reads the stored roll-up, the other key asks the server", async () => {
-    const parent = contract({ planned_total: rollUp('sum', 'planned_amount') }, { planned_total: 7 });
-    const picked = renderPlan({ columns: ['name', 'planned_amount'], childFields: twoKeyFields, parent });
-    await waitFor(() => expect(summaryOf('planned_amount')).toBe('7'));
-    expect(picked.aggregate).not.toHaveBeenCalled();
-    picked.unmount();
-
-    const other = renderPlan({ columns: ['name', 'planned_amount'], childFields: twoKeyFields, referenceField: 'renewal_of', parent });
+  it.each(['contract', 'renewal_of'])('a roll-up with no relationshipField: the list by `%s` asks the server', async (referenceField) => {
+    const { aggregate } = renderPlan({
+      columns: ['name', 'planned_amount'],
+      childFields: twoKeyFields,
+      referenceField,
+      parent: contract({ planned_total: rollUp('sum', 'planned_amount') }, { planned_total: 7 }),
+    });
     await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
-    expect(other.aggregate).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(other.aggregate.mock.calls[0][1].where)).toContain('renewal_of');
+    expect(aggregate).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(aggregate.mock.calls[0][1].where)).toContain(referenceField);
   });
 
   it('CONTROL — a roll-up naming the second key is that list\'s total', async () => {
@@ -415,16 +422,55 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
       columns: ['name', 'planned_amount'],
       childFields: twoKeyFields,
       referenceField: 'renewal_of',
-      parent: contract({ planned_total: rollUp('sum', 'planned_amount', 'clm_payment_plan', { relationshipField: 'renewal_of' }) }, { planned_total: 7 }),
+      parent: contract({ planned_total: named('planned_amount', 'renewal_of') }, { planned_total: 7 }),
     });
     await waitFor(() => expect(summaryOf('planned_amount')).toBe('7'));
     expect(aggregate).not.toHaveBeenCalled();
   });
 
+  it('CONTROL — a roll-up naming the other key is not this list\'s total: the server aggregates the list', async () => {
+    const { aggregate } = renderPlan({
+      columns: ['name', 'planned_amount'],
+      childFields: twoKeyFields,
+      parent: contract({ planned_total: named('planned_amount', 'renewal_of') }, { planned_total: 7 }),
+    });
+    await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
+    expect(aggregate).toHaveBeenCalledTimes(1);
+  });
+
+  describe('an amount in its parent\'s currency, whose sum the engine refuses', () => {
+    const followed = { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'contract.currency_code' } };
+    const childFields = { ...twoKeyFields, amount: followed };
+    const rows = planRows.map((row) => ({ ...row, amount: 300 }));
+    // As the showcase's invoice declares it: no `relationshipField`.
+    const parent = contract(
+      { amount_total: rollUp('sum', 'amount'), planned_total: rollUp('sum', 'planned_amount') },
+      { amount_total: 900, currency_code: 'EUR' },
+    );
+
+    it('reads the stored roll-up on the list the amount follows, and the column beside it asks the server', async () => {
+      const { aggregate } = renderPlan({ columns: ['name', 'amount', 'planned_amount'], childFields, parent, rows });
+      await waitFor(() => expect(summaryOf('amount')).toContain('€900.00'));
+      await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
+      expect(aggregate.mock.calls.flatMap((call) => call[1].aggregations.map((a: any) => a.field))).toEqual(['planned_amount']);
+    });
+
+    it.each([
+      ['a list by another key', { referenceField: 'renewal_of' }],
+      ['a list with a filter of its own', { filter: { seq: 1 } }],
+      ['a reader served no stored figure', { parent: { ...parent, data: { currency_code: 'EUR' } } }],
+    ])('draws no total on %s, and the column beside it keeps its own', async (_what, over) => {
+      const { aggregate } = renderPlan({ columns: ['name', 'amount', 'planned_amount'], childFields, parent, rows, ...over });
+      await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
+      expect(summaryOf('amount')).toBeNull();
+      expect(aggregate.mock.calls.flatMap((call) => call[1].aggregations.map((a: any) => a.field))).toEqual(['planned_amount']);
+    });
+  });
+
   it('CONTROL — a roll-up with its own filter is not this list\'s total: the server aggregates the list', async () => {
     const { aggregate } = renderPlan({
       columns: ['name', 'planned_amount'],
-      parent: contract({ planned_total: rollUp('sum', 'planned_amount', 'clm_payment_plan', { filter: { seq: { $gt: 1 } } }) }, { planned_total: 7 }),
+      parent: contract({ planned_total: named('planned_amount', 'contract', { filter: { seq: { $gt: 1 } } }) }, { planned_total: 7 }),
     });
     await waitFor(() => expect(summaryOf('planned_amount')).toContain('383,000.5'));
     expect(aggregate).toHaveBeenCalledTimes(1);
@@ -434,7 +480,7 @@ describe('RelatedList — which body-table columns are totalled (objectstack#299
     const { aggregate } = renderPlan({
       columns: ['name', 'planned_amount'],
       filter: { seq: { $gt: 1 } },
-      parent: contract({ planned_total: rollUp('sum', 'planned_amount') }, { planned_total: 7 }),
+      parent: contract({ planned_total: named('planned_amount') }, { planned_total: 7 }),
     });
     await waitFor(() => expect(aggregate).toHaveBeenCalledTimes(1));
     const where = aggregate.mock.calls[0][1].where;

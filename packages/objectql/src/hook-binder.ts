@@ -119,9 +119,10 @@ export interface BindHooksResult {
   skipped: number;
   /**
    * One entry per hook that did not bind. `code` and `status` are set when the
-   * failure is a coded registration refusal (ADR-0112 envelope) — today a
+   * failure is a coded registration refusal (ADR-0112 envelope) — a
    * `handler` naming a function the hook's own package does not hold
-   * ({@link HOOK_HANDLER_NOT_IN_PACKAGE_CODE}).
+   * ({@link HOOK_HANDLER_NOT_IN_PACKAGE_CODE}), or a handler function with
+   * `capabilities` that no build has written into a `body`.
    */
   errors: Array<{ hook: string; reason: string; code?: string; status?: number }>;
 }
@@ -147,9 +148,42 @@ type HookRegistrationRefusal = Error & {
   code: string;
   status: number;
   hook: string;
-  handler: string;
+  handler?: string;
   packageId?: string;
 };
+
+/** A `body` is an object; a bind can be handed a hook that no schema parsed. */
+function holdsBody(hook: Hook): boolean {
+  return Boolean(hook.body) && typeof hook.body === 'object';
+}
+
+/**
+ * [#13718] Does this hook wait for a build? A function in `handler` with
+ * `capabilities` beside it is the source of a sandboxed `body`, which
+ * `objectstack build` writes. Bound as it stands it would run in this process,
+ * with the list it declares ignored. The commands and the test kit refuse such
+ * a hook in the stack they load; this is the door every boot passes, for a
+ * bundle under `plugins` and for a host that composes its own kernel.
+ *
+ * The refusal carries `VALIDATION_ERROR`, the standard catalog's member for a
+ * definition that is not valid as it stands.
+ */
+function waitsForBuild(hook: Hook): boolean {
+  return typeof hook.handler === 'function' && hook.capabilities !== undefined && !holdsBody(hook);
+}
+
+function hookNotBuiltRefusal(hookName: string, packageId: string | undefined): HookRegistrationRefusal {
+  const err = new Error(
+    `Hook '${hookName}' was not bound: its \`handler\` is a function with \`capabilities\`, which runs in the sandbox `
+    + 'as the `body` that `os build` writes from it, and this app was not built. Build the app or the package that '
+    + 'declares the hook and load what the build wrote, or write a `body`.',
+  ) as HookRegistrationRefusal;
+  err.code = 'VALIDATION_ERROR';
+  err.status = 400;
+  err.hook = hookName;
+  if (packageId) err.packageId = packageId;
+  return err;
+}
 
 function hookHandlerNotInPackageRefusal(
   hookName: string,
@@ -272,6 +306,19 @@ export function bindHooksToEngine(
 
   for (const hook of hooks) {
     try {
+      if (waitsForBuild(hook)) {
+        const refusal = hookNotBuiltRefusal(hook.name, opts.packageId);
+        if (opts.strict) throw refusal;
+        result.skipped += 1;
+        result.errors.push({ hook: hook.name, reason: refusal.message, code: refusal.code, status: refusal.status });
+        logger.error('[hook-binder] hook refused: its handler function was not built into a body', refusal, {
+          hook: hook.name,
+          packageId: opts.packageId,
+          code: refusal.code,
+          status: refusal.status,
+        });
+        continue;
+      }
       const resolved = resolveHandler(engine, hook, opts);
       if (!resolved) {
         result.skipped += 1;
@@ -439,8 +486,7 @@ function resolveHandler(
   // over the legacy `handler` field. This is the cloud-deployable path —
   // the body string ships inside the artifact JSON and runs under a
   // capability-gated sandbox supplied by the runtime.
-  const body = (hook as any).body;
-  if (body && typeof body === 'object') {
+  if (holdsBody(hook)) {
     let runner = opts.bodyRunner;
     if (typeof runner !== 'function') {
       // [#4251] The public accessor — this read used to reach the private

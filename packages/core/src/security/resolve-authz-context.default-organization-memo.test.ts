@@ -336,6 +336,45 @@ function holdOrganizationReads(e: ReturnType<typeof makeEngineQl>) {
   return { release: () => release(), settle };
 }
 
+describe('[#44419] a resolution inside an open transaction', () => {
+  it('⭐ joins no read in flight, and shares none of its own', async () => {
+    const e = makeEngineQl(tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]));
+    let unit: { transaction?: unknown } | undefined;
+    e.ql.txStore = { getStore: () => unit };
+    const hold = holdOrganizationReads(e);
+    const reads = () => e.ql.calls.filter((c) => c.object === 'sys_organization').length;
+    const outside = e.resolve();
+    await hold.settle();
+    expect(reads()).toBe(1);
+    unit = { transaction: {} };
+    const inside = e.resolve();
+    await hold.settle();
+    expect(reads()).toBe(2);
+    hold.release();
+    expect((await Promise.all([outside, inside])).map((r) => r.standing)).toEqual([true, true]);
+  });
+
+  it('⭐ remembers what a transaction that wrote reads for it alone: a rollback leaves none of it', async () => {
+    const tables = tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]);
+    const e = makeEngineQl(tables);
+    let unit: { transaction?: unknown } | undefined;
+    e.ql.txStore = { getStore: () => unit };
+    const [stored] = tables.sys_organization;
+    expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: true });
+    // A transaction that wrote nothing shares what was read outside it.
+    unit = { transaction: {} };
+    expect(await e.resolve()).toEqual({ reads: [], standing: true });
+    // Inside: the organization is replaced, and the answer is read once.
+    await e.write('sys_organization', 'update', () => { tables.sys_organization[0] = { id: 'org_b', slug: 'default' }; });
+    expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: false });
+    expect(await e.resolve()).toEqual({ reads: [], standing: false });
+    // It rolls back, and nothing says so.
+    tables.sys_organization[0] = stored;
+    unit = undefined;
+    expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: true });
+  });
+});
+
 describe('[#42463] concurrent misses share the read in flight', () => {
   const concurrently = async (e: ReturnType<typeof makeEngineQl>, n: number, hold: ReturnType<typeof holdOrganizationReads>) => {
     const before = e.ql.calls.filter((c) => c.object === 'sys_organization').length;

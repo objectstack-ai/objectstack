@@ -10,7 +10,7 @@ Kanban board component with drag-and-drop powered by @dnd-kit.
 npm install @object-ui/plugin-kanban
 ```
 
-This package publishes a stylesheet. Import it after the base sheets, or the board renders unstyled — the themed utilities it uses have no other source in a published app ([#4929](https://github.com/objectstack-ai/objectui/issues/4929)):
+This package publishes a stylesheet. Import it after the base sheets, or the board renders unstyled — the themed utilities it uses have no other source in a published app:
 
 ```css
 /* src/index.css */
@@ -167,7 +167,7 @@ semantics. The click still reaches `onRowClick`. Absent
 (or `true`), every card is drawn as before. It is a host prop, not a schema
 key: list metadata cannot set it. The console passes `false` for a view
 authored `navigation: { mode: 'none' }` and for an object whose data API serves
-no single-record read (objectstack#33548).
+no single-record read.
 
 ### Quick Add is a React-host capability, not a document one
 
@@ -178,14 +178,14 @@ can only be supplied by a React host that mounts the board component directly:
 its `schema` and forwards them by identity.
 
 ⚠️ There is **no node type key** that reaches it. The `kanban-ui` registration
-retired with objectui#8257, so a document naming that tag is now an
+is retired, so a document naming that tag is now an
 `unknown-component` **error** rather than a board with a working pair. Import the
 component instead.
 
 An **object-driven** board (`object-kanban`, or a kanban view inside `ListView` /
 `ObjectView`) has no Quick Add control, and **both** halves of the pair are
-**retired** on it: `quickAdd` since objectui#8285, and `onQuickAdd` since
-objectui#11234. The board does not create records inline. Both
+**retired** on it: `quickAdd` and `onQuickAdd`.
+The board does not create records inline. Both
 `ObjectKanbanSchema` faces in `@object-ui/types` refuse both keys by name, and
 `@objectstack/spec` refuses `quickAdd`. `ObjectKanban` renders an internal board
 that takes the pair only as explicit props, and it supplies neither — so even a

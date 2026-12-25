@@ -1472,6 +1472,7 @@ const appTranslationDataShape = () => ({
    *   dashboards.<name>.actions.<actionUrl>.label
    *   dashboards.<name>.widgets.<widgetId>.title
    *   dashboards.<name>.widgets.<widgetId>.description
+   *   dashboards.<name>.widgets.<widgetId>.emptyState.title / .message / .link.label
    *   dashboards.<name>.globalFilters.<filterName>.label
    *   dashboards.<name>.globalFilters.<filterName>.options.<value>
    */
@@ -1499,7 +1500,7 @@ const appTranslationDataShape = () => ({
       // A widget's headline is `title`; a dashboard's is `label`. Same document,
       // one level apart, opposite spellings — so `label` on a widget is the
       // likeliest mistake on this surface and the least likely to be noticed.
-      aliases: { label: 'title', name: 'title', heading: 'title' },
+      aliases: { label: 'title', name: 'title', heading: 'title', empty: 'emptyState', emptyMessage: 'emptyState' },
       // `subtitle` used to alias `subCaption`; it carries the retirement
       // instead of a rename now that its target is a tombstone — see
       // WIDGET_SUBTITLE_RETIRED for why it is not repointed at `description`.
@@ -1507,6 +1508,25 @@ const appTranslationDataShape = () => ({
     }, {
       title: z.string().optional().describe('Translated widget title'),
       description: z.string().optional().describe('Translated widget description (overlays `widget.description`, the card-header subtitle)'),
+      /**
+       * The words of the widget's own `emptyState`. The link's label is one of
+       * them; its `url` is not text and is never translated.
+       */
+      emptyState: strictObject({
+        surface: 'this widget empty-state translation',
+        history: TRANSLATION_HISTORY,
+        aliases: { label: 'title', heading: 'title', description: 'message', text: 'message', body: 'message' },
+      }, {
+        title: z.string().optional().describe('Translated heading of the empty state'),
+        message: z.string().optional().describe('Translated line of text below the heading'),
+        link: strictObject({
+          surface: 'this widget empty-state link translation',
+          history: TRANSLATION_HISTORY,
+          aliases: { text: 'label', title: 'label' },
+        }, {
+          label: z.string().optional().describe('Translated text of the link'),
+        }).optional().describe('Translated text of the empty state\'s link'),
+      }).optional().describe('Translated `emptyState` of the widget, shown when it has no rows'),
       /**
        * RETIRED — the metric sub-caption (ruling C on objectui#11389, which
        * reverses #5428 item 4). It overlaid `widget.options.description`; the

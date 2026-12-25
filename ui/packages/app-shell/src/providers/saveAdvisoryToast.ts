@@ -349,8 +349,9 @@ interface HeldAdvisories {
  */
 export interface HeldStep {
   /**
-   * Whether the rest of the save, once landed, makes `finding` untrue: it is
-   * then never announced. Every other finding is.
+   * Whether the rest of the save, once landed, makes `finding` untrue, or the
+   * screen that saves has said it already (Studio's sync wizard): it is then
+   * never announced. Every other finding is.
    */
   readonly resolves: (finding: MetadataSaveAdvisoryEvent['advisories'][number]) => boolean;
 }

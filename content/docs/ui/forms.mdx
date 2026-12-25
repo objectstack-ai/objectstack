@@ -15,14 +15,14 @@ ObjectStack Forms are Airtable-style **metadata-driven** forms with two render m
 
 Both modes:
 
-- Read the same `form` item: one metadata type, `form`, declared with `defineForm` and collected under `forms:` in the stack (`FormSchema`, `@objectstack/spec/ui`; ADR-0159)
+- Read the same `form` item: one metadata type, `form`, declared with `defineForm` and collected under `forms:` in the stack (`FormSchema`, `@objectstack/spec/ui`)
 - Render through the same `FormPage` renderer shipped by the ObjectUI console (a separate package/repo)
 - Honor `?prefill_<field>=<value>` URL params
 - Honor `submitBehavior` (thank-you / redirect / continue / next-record) — with **mode-aware defaults** when it is omitted (see [§8](#8-submitbehavior--what-happens-after-submit))
 
 A form is a `form` item, never a member of a view: `views:` holds lists only. A `form` item is a named form that something opens: a public form (it declares a `sharing.publicLink`) or a form a `type: 'form'` action opens ([§9](#9-type-form-action--declarative-form-launchers)). The record create and edit forms are not `form` items: they lay a record out by the object's `fieldGroups` (see [Create form vs edit form](/docs/ui/create-vs-edit-form)).
 
-A **public form** is the Salesforce *Web-to-Lead* style embeddable form — declare a `form` item with `sharing.enabled: true` and `sharing.allowAnonymous: true`, give it a `publicLink`, and the framework wires the anonymous REST endpoints automatically. Clearing either switch withdraws the form from every anonymous endpoint. An override of the form in the base package's paired `.custom` package ([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)) is the form these endpoints serve, so it can narrow or withdraw anonymous intake — but it never re-opens a form that the base's own document or any other body the endpoints honoured withdrew: the anonymous doors only narrow.
+A **public form** is the Salesforce *Web-to-Lead* style embeddable form — declare a `form` item with `sharing.enabled: true` and `sharing.allowAnonymous: true`, give it a `publicLink`, and the framework wires the anonymous REST endpoints automatically. Clearing either switch withdraws the form from every anonymous endpoint. An override of the form in the base package's paired `.custom` package is the form these endpoints serve, so it can narrow or withdraw anonymous intake — but it never re-opens a form that the base's own document or any other body the endpoints honoured withdrew: the anonymous doors only narrow.
 
 ## Architecture at a glance
 
@@ -42,13 +42,13 @@ POST /api/v1/forms/:slug/  →   field whitelist (form)
 
 Only the spec'd whitelist of form fields is accepted; everything else (status, owner, internal_notes, …) is stripped server-side. Lifecycle hooks then stamp server-controlled defaults.
 
-> **Self-authorizing forms (ADR-0056 Option A).** The submit route does **not**
+> **Self-authorizing forms.** The submit route does **not**
 > require a deployment-configured profile. It derives a narrow `publicFormGrant`
 > from the form's own declaration — `{ object: <the form's target object> }` —
 > and the SecurityPlugin authorizes **only** create + the immediate read-back on
 > exactly that object, never anything else and never the anonymous fall-open. So
 > public forms work under the unconditional anonymous-deny posture (v17
-> retired the `requireAuth: false` opt-out, #3963) with **no**
+> retired the `requireAuth: false` opt-out) with **no**
 > `guest_portal` permission set. The submit's context also carries
 > `permissions: ['guest_portal']` and `anonymous: true`. Neither authorizes
 > anything and neither reaches an object hook; section 2 says the one thing the
@@ -102,7 +102,7 @@ List it in the stack beside the views: `forms: [WebToLeadForm]` in `defineStack`
 > - The slug in `publicLink` (`contact-us`) becomes the `:slug` segment in the REST URL.
 > - The `publicLink` path is an address you can hand out: where the Console is served, `/forms/contact-us` redirects to the form page `/_console/f/contact-us` and keeps the query string. A form that does not exist or is switched off redirects there too, and the page says in the visitor's language that the form does not exist or no longer accepts responses. It does not say which of the two it was.
 > - Anything not in the `sections[].fields[]` whitelist is silently stripped at submit time. Treat the whitelist as the form's authoritative "what the public is allowed to set" list.
-> - A form whose sections declare **no** fields collects nothing, so the submit is **refused** (`400 VALIDATION_ERROR`) rather than accepting whatever the caller sent (#6920). Its `GET /forms/:slug` publishes no schema either (#6601) — declare the fields and both planes come alive together.
+> - A form whose sections declare **no** fields collects nothing, so the submit is **refused** (`400 VALIDATION_ERROR`) rather than accepting whatever the caller sent. Its `GET /forms/:slug` publishes no schema either — declare the fields and both planes come alive together.
 > - Multiple forms per object are fine — only the one(s) with `sharing.enabled === true` and `sharing.allowAnonymous === true` are exposed.
 > - One address, one form: a `form` left open on a `publicLink` another form already holds is refused by `os validate`, publish and the `form` save, naming both forms. A form holds its address while its link names it, switched on or off; clear or change the link to give the address up.
 > - On a **walled** tenancy posture (`group` or `isolated` in force), a form whose object is walled by an organization column is **not offered**. An anonymous submission carries no organization, and an insert without one into a walled object is refused, so both anonymous endpoints answer the form exactly as they answer a withdrawn one (`404 FORM_NOT_FOUND`). The administrator is told why, at the form's `sharing`: the form's read (`GET /api/v1/meta/form/:name`) carries it in `_diagnostics.warnings`, and a save or publish of the form answers success with a `public-form-intake-unavailable` warning in `advisories`. If the object's rows belong to no organization, declare `tenancy: { enabled: false }` on it and the form is offered again.
@@ -233,7 +233,7 @@ Errors:
 | Status | Code | When |
 |---|---|---|
 | `400 INVALID_REQUEST` | missing / blank slug (an empty body is coerced to `{}` and surfaces as `VALIDATION_FAILED` below, not here) |
-| `400 VALIDATION_ERROR` | the form's sections declare **no** fields, so it collects nothing — wire the fields and resubmit (#6920) |
+| `400 VALIDATION_ERROR` | the form's sections declare **no** fields, so it collects nothing — wire the fields and resubmit |
 | `400 VALIDATION_FAILED` | object schema validators fail (`required`, `format`, `length`, …) |
 | `403 PERMISSION_DENIED` | never a permission set refusing the create (section 2). It answers when the security layer fails closed: the permission sets for the submission could not be resolved ("permission subsystem unavailable"), or the target object's security posture could not be resolved. It also answers when a write made under the submission's context leaves the grant, such as an `afterInsert` hook writing a **different** object through `ctx.api` (the grant covers only the form's object), or when a hook registered in code throws a `403` refusal of its own (`PermissionDeniedError`). A declarative hook's `throw` answers `400`, not `403`. |
 | `404 FORM_NOT_FOUND` | slug not registered on any form that has `sharing.enabled: true` and `sharing.allowAnonymous: true`, or the form's `sharing.expiresAt` has passed (or is not a readable date) |
@@ -435,7 +435,7 @@ submitBehavior: { kind: 'thank-you', title: 'Case opened', message: 'Your case n
 
 ### What a `redirect` `url` may be
 
-`url` is **not** a free-form address. It was ruled on 2026-08-11 ([#7496](https://github.com/objectstack-ai/objectstack/issues/7496)) and the schema enforces it, so a URL outside this shape is a parse error at authoring time rather than a surprise in the browser:
+`url` is **not** a free-form address. The schema enforces its shape, so a URL outside this shape is a parse error at authoring time rather than a surprise in the browser:
 
 1. **Relative paths only.** The value must start with a single `/`. Absolute URLs (`https://example.com/thanks`, and equally `javascript:` / `data:`), protocol-relative `//example.com/thanks`, backslashes, and smuggled whitespace or control characters are all refused. A post-submit redirect is authored metadata that sends a real browser somewhere — leaving it open to any address makes every form an open redirect waiting for one careless copy-paste. To send someone **out** of the app deliberately, that is an app navigation item (`{ type: 'url', url }`), which is declared for external addresses.
 2. **Interpolation only from declared record fields**, spelled `{{record.field_name}}` — the same double-brace template dialect the rest of the platform uses, narrowed to the record that was just submitted and to a flat field name. Every interpolated value is **URL-escaped** when the redirect is built, so a token is a *value* in the path or query and can never add path structure. On the **public** path the submit answers only the created id, so a token resolves from the values the visitor submitted plus `{{record.id}}`; a field the server fills in (a default, a hook stamp) has no value there.
@@ -454,13 +454,13 @@ submitBehavior: { kind: 'redirect', url: 'thanks' }                      // docu
 submitBehavior: { kind: 'redirect', url: '/u/{{os.user.id}}' }           // not a record field
 ```
 
-Widening this — an allowlist of absolute origins, say — waits for measured demand; the ruling took the narrowest shape deliberately.
+Widening this — an allowlist of absolute origins, say — waits for measured demand; the narrowest shape was chosen deliberately.
 
 The Console applies the three rules at submit time: it resolves each `{{record.…}}` token from the record the submit just wrote, URL-escapes the value, and navigates to the resolved path inside the console shell after `delayMs`; a `url` the schema refuses is never followed — the submit is still confirmed and the refusal is shown on screen.
 
 ### The default is mode-aware
 
-`submitBehavior` is optional, and **what you get for omitting it depends on the mode** — a public collection form and an authed create have different right answers (ruled 2026-08-10 on [#7245](https://github.com/objectstack-ai/objectstack/issues/7245)):
+`submitBehavior` is optional, and **what you get for omitting it depends on the mode** — a public collection form and an authed create have different right answers:
 
 | Mode | Default when `submitBehavior` is omitted | Why |
 |---|---|---|
@@ -493,7 +493,7 @@ Compared to `{ type: 'url', target: '/_console/forms/lead.quick_create' }`, the 
 There is **no** object-level key that pins a form to the record-detail /
 edit screen (the once-documented `defaultDetailForm` was never implemented and
 has been removed from `ObjectSchema`). Record-detail rendering is derived from
-the object's **cross-surface semantic roles** (ADR-0085):
+the object's **cross-surface semantic roles**:
 
 - `nameField` — which field is the record's display name.
 - `highlightFields` — the most important fields (hover cards, the record

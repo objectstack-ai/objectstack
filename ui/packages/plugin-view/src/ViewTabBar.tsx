@@ -567,7 +567,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
      *
      * Before objectui#10209 each separator stated its own condition instead of
      * "did anything render above me", so a read-only tab's dropdown opened on
-     * a leading rule above "Manage all views…"; and the trigger asked whether
+     * a leading rule above "Manage shared views…"; and the trigger asked whether
      * a CALLBACK was wired rather than whether an ENTRY would render, so a
      * read-only tab with no `onManageViews` opened an empty dropdown.
      */
@@ -816,7 +816,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     data-testid={`view-tab-menu-manage-${view.id}`}
                     onClick={manageAction}
                   >
-                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                   </DropdownMenuItem>
                 </>
               )}
@@ -980,7 +980,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                   data-testid={`context-menu-manage-${view.id}`}
                   onClick={manageAction}
                 >
-                  <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                  <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                 </ContextMenuItem>
               </>
             )}
@@ -1079,7 +1079,7 @@ export const ViewTabBar: React.FC<ViewTabBarProps> = ({
                     onClick={onManageViews}
                     className="font-medium"
                   >
-                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage all views…')}
+                    <ListOrdered className="h-4 w-4 me-2" /> {viewTabLabel('view.manageAllViews', 'Manage shared views…')}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>

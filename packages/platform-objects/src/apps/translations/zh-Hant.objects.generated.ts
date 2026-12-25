@@ -1323,7 +1323,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "啟用",
-        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。"
+        help: "關閉後即停用該單位：授予該單位或其上級單位的共用等存取權限，將不再覆蓋其成員及下級單位。上級單位中按單位獲得記錄存取的人，仍可看到其成員的記錄。在該單位任職的人仍保留其職位帶來的權限；如需收回，請在該職位指派上設定「失效時間」，或移除該指派。"
       },
       effective_from: {
         label: "生效時間",
@@ -4049,6 +4049,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "失敗原因"
+      },
+      error_code: {
+        label: "失敗代碼",
+        help: "失敗原因旁的代碼，匯入被中斷時設定（IMPORT_JOB_INTERRUPTED）"
       },
       results: {
         label: "列結果（樣本）",
