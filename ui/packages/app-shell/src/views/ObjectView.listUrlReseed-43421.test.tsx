@@ -30,7 +30,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
+import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 
 const { perms } = vi.hoisted(() => ({
@@ -307,46 +307,44 @@ describe('the same link followed again applies again (objectstack#45141)', () =>
   const LINK = link(`${VIEW}/all`, URGENT);
 
   /** The query, the toolbar and the address all show the link's filter. */
-  function expectUrgent(host: Host) {
-    expect(JSON.parse(filterParamOf(host)!)).toEqual(URGENT);
+  const expectUrgent = (host: Host) => waitFor(() => {
+    expect(JSON.parse(filterParamOf(host) ?? 'null')).toEqual(URGENT);
     expect(filterOf(lastQuery())).toContain('"priority","=","urgent"');
     expect(screen.getByTestId('filter-chip-priority')).toBeTruthy();
-  }
+  });
   /** None of the three shows a filter. */
-  function expectNoFilter(host: Host) {
+  const expectNoFilter = (host: Host) => waitFor(() => {
     expect(filterParamOf(host)).toBeNull();
     expect(filterOf(lastQuery())).toBe('null');
     expect(screen.queryByTestId('filter-chip-priority')).toBeNull();
-  }
+  });
 
   it('after the reader removed its filter, each time; Back and Forward still open each entry\'s own list', async () => {
     const host = await mountHost(['/elsewhere', `${VIEW}/all`]);
     for (let round = 0; round < 2; round += 1) {
       await host.go(LINK);
-      expectUrgent(host);
+      await expectUrgent(host);
       fireEvent.click(screen.getByTestId('filter-chip-remove-priority'));
-      await settle();
-      expectNoFilter(host);
+      await expectNoFilter(host);
     }
     await host.go(LINK);
-    expectUrgent(host);
+    await expectUrgent(host);
 
     await host.go(-1);
-    expectNoFilter(host);
+    await expectNoFilter(host);
     await host.go(1);
-    expectUrgent(host);
+    await expectUrgent(host);
   });
 
   it('after Discard', async () => {
     const host = await mountHost(['/elsewhere', `${VIEW}/all`]);
     await host.go(LINK);
-    expectUrgent(host);
+    await expectUrgent(host);
     fireEvent.click(screen.getByTestId('list-draft-discard'));
-    await settle();
-    expectNoFilter(host);
+    await expectNoFilter(host);
 
     await host.go(LINK);
-    expectUrgent(host);
+    await expectUrgent(host);
   });
 
   it('a refused link is refused again: the notice comes back and the address loses the filter', async () => {
@@ -354,7 +352,7 @@ describe('the same link followed again applies again (objectstack#45141)', () =>
     const host = await mountHost(['/elsewhere', `${VIEW}/all`]);
     for (const notices of [1, 2]) {
       await host.go(REFUSED);
-      expectNoFilter(host);
+      await expectNoFilter(host);
       expect(toast.warning).toHaveBeenCalledTimes(notices);
     }
   });
@@ -365,9 +363,8 @@ describe('the same link followed again applies again (objectstack#45141)', () =>
     // An entry that keeps the list's state, as opening a record pushes one.
     await host.go(`${LINK}&side=1`);
     fireEvent.click(screen.getByTestId('filter-chip-remove-priority'));
-    await settle();
-    expectNoFilter(host);
+    await expectNoFilter(host);
     await host.go(-1);
-    expectUrgent(host);
+    await expectUrgent(host);
   });
 });
