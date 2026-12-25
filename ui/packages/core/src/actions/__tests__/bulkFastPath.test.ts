@@ -184,3 +184,50 @@ describe('executeBulkBatch — per-record results from the bulk call (objectui#1
     expect(count.errors).toEqual([{ id: 'batch_0', error: '1 record failed in bulk update' }]);
   });
 });
+
+/**
+ * objectstack#45450 — a refusal's `userMessage` (the words the server marked for
+ * the end user) used to be dropped here on both paths, so the result dialog fell
+ * back to `error`, which leads with the machine code.
+ */
+describe('executeBulkBatch — a refused record keeps its userMessage (objectstack#45450)', () => {
+  const LOCKED = {
+    message: 'RECORD_LOCKED: Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑',
+    userMessage: 'Announcement「Beta 2」正在审批中，已被锁定，审批完成前无法编辑',
+  };
+  const three = { ids: ['r1', 'r2', 'r3'], originalSize: 3, offset: 0, allowBulk: true, label: 'bulk update' };
+
+  it('on the bulk path: beside the whole message, and absent from a row that carried none', async () => {
+    const out = await executeBulkBatch(three, {
+      bulkCall: async () => ({
+        succeeded: 1,
+        errors: [
+          { id: 'r2', error: LOCKED.message, userMessage: LOCKED.userMessage },
+          { id: 'r3', error: 'Title is required' },
+        ],
+      }),
+      perRow: vi.fn(),
+    });
+    expect(out.errors).toStrictEqual([
+      { id: 'r2', error: LOCKED.message, userMessage: LOCKED.userMessage },
+      { id: 'r3', error: 'Title is required' },
+    ]);
+  });
+
+  it('on the per-row fallback: read off the rejection, or off its details', async () => {
+    const refusals: Record<string, Error> = {
+      r1: Object.assign(new Error(LOCKED.message), { userMessage: LOCKED.userMessage }),
+      r2: Object.assign(new Error('Validation failed'), { details: { userMessage: 'Enter a title' } }),
+      r3: new Error('Title is required'),
+    };
+    const out = await executeBulkBatch(three, {
+      bulkCall: async () => { throw new Error('bulk endpoint 500'); },
+      perRow: (id) => Promise.reject(refusals[id]),
+    });
+    expect(out.errors).toStrictEqual([
+      { id: 'r1', error: LOCKED.message, userMessage: LOCKED.userMessage },
+      { id: 'r2', error: 'Validation failed', userMessage: 'Enter a title' },
+      { id: 'r3', error: 'Title is required' },
+    ]);
+  });
+});

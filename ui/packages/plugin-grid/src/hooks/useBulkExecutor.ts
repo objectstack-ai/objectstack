@@ -18,10 +18,11 @@ export interface BulkRowError {
   /** The failure's whole text — what the error CSV records for the row. */
   error: string;
   /**
-   * The rejection's producer-marked `userMessage` (`declaredUserMessage`),
-   * set only when a promoted per-record action's refusal carried one: the
-   * words the handler wrote for the user. The result lists it for the row in
-   * place of `error`, which stays the whole text (objectstack#34215).
+   * The refusal's producer-marked `userMessage` (`declaredUserMessage`), set
+   * only when it carried one: the words written for the user, by a handler or
+   * by the server. Every operation sets it — update, delete, a promoted
+   * per-record action, and an undo. The result lists it for the row in place
+   * of `error`, which stays the whole text (objectstack#34215).
    */
   userMessage?: string;
 }
@@ -433,8 +434,6 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         ? Math.max(1, rows.length)
         : Math.max(1, def.batchSize ?? 200);
       const errors: BulkRowError[] = [];
-      // Record id → its per-record rejection's `userMessage` (custom runner only).
-      const userMessages = new Map<string, string>();
       // Record id → the refusal its per-record dispatch answered (custom runner only).
       const refusalMessages = new Map<string, string>();
       const refused: BulkRowRefusal[] = [];
@@ -571,21 +570,15 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
                 // per record through the injected runner. Without one, this is
                 // the historical callout shape — no mutation, caller wires
                 // onComplete.
-                // A rejection's producer-marked `userMessage` is kept per row
-                // and attached to the row's error below; the rejection itself
-                // still settles the row as failed with its whole message. A
-                // refusal or pause verdict settles the row as fulfilled and is
+                // A rejection settles the row as failed, and `executeBulkBatch`
+                // keeps its whole message and its `userMessage`. A refusal or
+                // pause verdict settles the row as fulfilled and is
                 // moved out of the succeeded count below.
                 return def.actionDef && runAction
                   ? runAction(def, rowById.get(id) ?? { id }, { ...params }).then(
                     (verdict) => {
                       if (verdict?.refusal) refusalMessages.set(id, verdict.refusal.message);
                       else if (verdict?.paused) pausedIds.add(id);
-                    },
-                    (e: unknown) => {
-                      const userMessage = declaredUserMessage(e);
-                      if (userMessage !== null) userMessages.set(id, userMessage);
-                      throw e;
                     },
                   )
                   : Promise.resolve();
@@ -609,10 +602,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           paused.push(...batchPaused);
           succeeded += outcome.succeeded - batchRefused.length - batchPaused.length;
           failed += outcome.failed;
-          errors.push(...outcome.errors.map((rowError) => {
-            const userMessage = userMessages.get(rowError.id);
-            return userMessage === undefined ? rowError : { ...rowError, userMessage };
-          }));
+          errors.push(...outcome.errors);
           setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: true });
         }
       });
@@ -677,9 +667,11 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       if (res.status === 'fulfilled') succeeded += 1;
       else {
         failed += 1;
+        const userMessage = declaredUserMessage(res.reason);
         errors.push({
           id: snapshot[idx].id,
           error: res.reason instanceof Error ? res.reason.message : String(res.reason),
+          ...(userMessage !== null ? { userMessage } : {}),
         });
       }
     });
