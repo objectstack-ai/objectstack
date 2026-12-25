@@ -725,9 +725,8 @@ see:
 - a `formula` field, which is computed on read and never stored
   (`flow-read-sort-field-unsortable`).
 
-A sort by an internal field fails the step. In a flow that runs as the user, so
-does a sort by a `secret` or `password` field, or by a field that user may not
-read.
+In a flow that runs as the user, a sort by an internal field, by a `secret` or
+`password` field, or by a field that user may not read fails the step.
 
 An object another package declares is not checked by `objectstack validate`, so
 check that spelling yourself. A field with `sortable: false` can be sorted by

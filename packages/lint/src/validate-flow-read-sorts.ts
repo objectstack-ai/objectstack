@@ -9,8 +9,8 @@
 //
 // A view's sort goes through the REST list door, which answers an unknown name
 // `400 INVALID_SORT`. A flow's does not: the node hands `sort` to the data
-// engine as `orderBy`. The engine refuses a sort by a field computed on read,
-// by an internal field and, for a run as the user, by a secret or password
+// engine as `orderBy`. The engine refuses a sort by a field computed on read
+// and, for a run as the user, by an internal field, by a secret or password
 // field and by a field that user may not read; the step then fails the run. A
 // name the object does not have is not among them. Measured through the real
 // AutomationEngine, the real node, the real engine and driver-sql on

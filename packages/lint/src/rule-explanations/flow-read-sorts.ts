@@ -12,7 +12,7 @@ import { UNPROVISIONED_ANCHOR_CAUSE, UNPROVISIONED_ANCHOR_REMEDY } from './share
 const FLOW_SORT_REACHES_THE_ENGINE =
   'A `get_record` node hands its `sort` to the data engine directly, not through the metadata API whose ' +
   'list door refuses an unknown sort name for a view. The engine refuses a sort by a field computed on ' +
-  'read, by an internal field and, when the flow runs as the user, by a secret or password field and by a ' +
+  'read and, when the flow runs as the user, by an internal field, by a secret or password field and by a ' +
   'field that user may not read.';
 
 /** Which entries go unjudged. */
