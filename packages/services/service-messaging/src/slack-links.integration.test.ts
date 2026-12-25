@@ -52,6 +52,7 @@ const SYS_USER = {
         email: { type: 'text', label: 'Email' },
         email_verified: { type: 'boolean', label: 'Email Verified' },
         banned: { type: 'boolean', label: 'Banned' },
+        ban_expires: { type: 'datetime', label: 'Ban Expires' },
     },
 };
 const silent: any = { debug() {}, info() {}, warn() {}, error() {}, fatal() {}, child() { return silent; } };
@@ -501,5 +502,122 @@ describe('the riders of ruling 7024100939', () => {
         // A write that leaves the organization as it was removes nothing.
         await t.ql.update('sys_member', { role: 'admin' }, { where: { id: 'm_ada' }, ...mover } as never);
         expect((await t.links()).map((l) => l.user_id)).toEqual(['u_ada']);
+    });
+});
+
+describe('the removal triggers act on the stored row, whatever an app\'s hook answers', () => {
+    const MOVE = { organization_id: 'org_b' };
+    const byId = (object: string, id: string, values: Record<string, unknown>) =>
+        (ql: ObjectQL) => ql.update(object, { ...values }, { where: { id }, ...SYSTEM } as never);
+    const bulk = (object: string, where: Record<string, unknown>, values: Record<string, unknown>) =>
+        (ql: ObjectQL) => ql.update(object, { ...values }, { where, multi: true, ...SYSTEM } as never);
+    const inTransaction = (write: (ql: ObjectQL) => Promise<unknown>) => (ql: ObjectQL) => ql.transaction(() => write(ql));
+    const removeMember = (ql: ObjectQL) => ql.delete('sys_member', { where: { id: 'm_ada' }, ...SYSTEM } as never);
+
+    type Shape = (ctx: any) => void;
+    const someoneElse: Shape = (ctx) => { ctx.previous.user_id = 'u_bob'; };
+    const without = (key: string): Shape => (ctx) => { delete ctx.input.data[key]; };
+    const withoutAndAnswers = (key: string, answer: unknown): Shape => (ctx) => {
+        delete ctx.input.data[key];
+        ctx.result = answer;
+    };
+
+    const CASES: Array<[label: string, object: string, event: string, shape: Shape, write: (ql: ObjectQL) => Promise<unknown>, left: string[]]> = [
+        ['sys_member delete: the pre-image names someone else', 'sys_member', 'afterDelete', someoneElse, removeMember, ['u_bob']],
+        ['sys_member update: the payload loses the column', 'sys_member', 'afterUpdate', without('organization_id'), byId('sys_member', 'm_ada', MOVE), ['u_bob']],
+        ['sys_member update in a transaction: the payload loses the column', 'sys_member', 'afterUpdate', without('organization_id'), inTransaction(byId('sys_member', 'm_ada', MOVE)), ['u_bob']],
+        ['sys_member update: the payload has the value from before', 'sys_member', 'afterUpdate', (ctx) => { ctx.input.data.organization_id = 'org_a'; }, byId('sys_member', 'm_ada', MOVE), ['u_bob']],
+        ['sys_member update: the pre-image names someone else', 'sys_member', 'afterUpdate', someoneElse, byId('sys_member', 'm_ada', MOVE), ['u_bob']],
+        ['sys_member update: the answer and the payload have the value from before', 'sys_member', 'afterUpdate', (ctx) => { ctx.result.organization_id = 'org_a'; ctx.input.data.organization_id = 'org_a'; }, byId('sys_member', 'm_ada', MOVE), ['u_bob']],
+        ['sys_member update: another column, the payload has another value', 'sys_member', 'afterUpdate', (ctx) => { ctx.input.data.organization_id = 'org_b'; }, byId('sys_member', 'm_ada', { role: 'admin' }), ['u_ada', 'u_bob']],
+        ['sys_member bulk update: the payload loses the column', 'sys_member', 'afterUpdate', without('organization_id'), bulk('sys_member', { user_id: 'u_ada' }, MOVE), ['u_bob']],
+        ['sys_user update: the payload loses the column', 'sys_user', 'afterUpdate', without('banned'), byId('sys_user', 'u_ada', { banned: true }), ['u_bob']],
+        ['sys_user update: the payload loses the column, the answer is empty', 'sys_user', 'afterUpdate', withoutAndAnswers('banned', {}), byId('sys_user', 'u_ada', { banned: true }), ['u_bob']],
+        ['sys_user update: the input has another id', 'sys_user', 'afterUpdate', (ctx) => { ctx.input.id = 'u_bob'; }, byId('sys_user', 'u_ada', { banned: true }), ['u_bob']],
+        ['sys_user update: another column, the payload has a value for this one', 'sys_user', 'afterUpdate', (ctx) => { ctx.input.data.banned = true; }, byId('sys_user', 'u_ada', { name: 'Ada' }), ['u_ada', 'u_bob']],
+        ['sys_user bulk update: the payload loses the column', 'sys_user', 'afterUpdate', without('banned'), bulk('sys_user', { email: 'u_ada@example.test' }, { banned: true }), ['u_bob']],
+    ];
+    it.each(CASES)('%s', async (_label, object, event, shape, write, left) => {
+        const t = await boot();
+        await t.install();
+        await t.connect('ada');
+        await t.connect('bob');
+        const ran = vi.fn(shape);
+        t.ql.registerHook(event, async (ctx: any) => { ran(ctx); }, { object, packageId: 'app', priority: 50 });
+        await write(t.ql);
+        expect(ran).toHaveBeenCalledTimes(1);
+        expect((await t.links()).map((l) => l.user_id).sort()).toEqual(left);
+    });
+
+    it('sys_user update: a value stored before and after removes nothing, one written again or with another end does', async () => {
+        const t = await boot();
+        await t.install();
+        await t.setUser('u_ada', { banned: true, ban_expires: '2020-01-01T00:00:00.000Z' });
+        const again = async (values: Record<string, unknown>) => {
+            await t.connect('ada');
+            expect(await t.links()).toHaveLength(1);
+            await t.setUser('u_ada', values);
+            return (await t.links()).length;
+        };
+        expect(await again({ name: 'Ada' })).toBe(1);
+        expect(await again({ ban_expires: '2030-01-01T00:00:00.000Z' })).toBe(0);
+        expect(await again({ banned: true })).toBe(0);
+        expect(await again({ banned: false })).toBe(1);
+    });
+
+    describe('as each side is spelled', () => {
+        /** The registered handlers of one object's event, run on a context as given; answers what they removed. */
+        const removed = async (object: string, ctx: Record<string, unknown>) => {
+            const calls: unknown[][] = [];
+            const handlers: Array<(ctx: unknown) => Promise<void>> = [];
+            bindSlackLinkRemovalTriggers(
+                { registerHook: (event, handler, opts) => { if (event === 'afterUpdate' && opts.object === object) handlers.push(handler); } },
+                { removeAllOf: async (...args: unknown[]) => { calls.push(args.slice(0, 2)); } } as never,
+                silent,
+            );
+            for (const handler of handlers) await handler(ctx);
+            return calls;
+        };
+        const ADA = [['u_ada', undefined]];
+        const user = (previous: unknown, result: unknown, data: unknown) => removed('sys_user', { previous, result, input: { id: 'u_ada', data } });
+
+        it.each([[true, ADA], [1, ADA], ['1', ADA], ['true', ADA], [false, []], [0, []], ['0', []], ['', []], [null, []]])('sys_user: %j as stored', async (banned, expected) => {
+            expect(await user({ id: 'u_ada', banned: false }, { id: 'u_ada', banned }, { name: 'Ada' })).toEqual(expected);
+        });
+
+        it('sys_user: one value before and after in two spellings is one value', async () => {
+            const end = '2030-01-01T00:00:00.000Z';
+            expect(await user({ id: 'u_ada', banned: 1, ban_expires: new Date(end) }, { id: 'u_ada', banned: true, ban_expires: new Date(end) }, { name: 'Ada' })).toEqual([]);
+            expect(await user({ id: 'u_ada', banned: 1, ban_expires: null }, { id: 'u_ada', banned: true, ban_expires: undefined }, { name: 'Ada' })).toEqual([]);
+        });
+
+        it('sys_user: a side that cannot tell counts as a change', async () => {
+            const banned = { id: 'u_ada', banned: true };
+            expect(await user(undefined, banned, { name: 'Ada' })).toEqual(ADA);
+            expect(await user(banned, null, { name: 'Ada' })).toEqual(ADA);
+            expect(await user(banned, { ...banned, ban_expires: null }, { name: 'Ada' })).toEqual(ADA);
+            expect(await user({ ...banned, ban_expires: new Date('2030-01-01T00:00:00.000Z') }, { ...banned, ban_expires: '2030-01-01T00:00:00.000Z' }, { name: 'Ada' })).toEqual(ADA);
+        });
+
+        it('sys_user: the payload answers where the stored row has no such column, or there is none', async () => {
+            expect(await user({ id: 'u_ada' }, { id: 'u_ada' }, { banned: true })).toEqual(ADA);
+            expect(await user({ id: 'u_ada' }, { id: 'u_ada' }, { name: 'Ada' })).toEqual([]);
+            expect(await user(undefined, undefined, { banned: true })).toEqual(ADA);
+            expect(await user(undefined, undefined, { banned: false })).toEqual([]);
+        });
+
+        it('sys_member: a row not read back counts as a change, the payload answers for a column it lacks, no value before is no change', async () => {
+            const before = { id: 'm_ada', user_id: 'u_ada', organization_id: 'org_a' };
+            const LEFT = [['u_ada', 'org_a']];
+            const member = (previous: unknown, result: unknown, data: unknown) => removed('sys_member', { previous, result, input: { id: 'm_ada', data } });
+            expect(await member(before, null, { role: 'admin' })).toEqual(LEFT);
+            expect(await member(before, { id: 'm_ada', user_id: 'u_ada' }, MOVE)).toEqual(LEFT);
+            expect(await member(before, { id: 'm_ada', user_id: 'u_ada' }, { role: 'admin' })).toEqual([]);
+            expect(await member(before, { ...before, organization_id: null }, MOVE)).toEqual(LEFT);
+            expect(await member(before, undefined, MOVE)).toEqual(LEFT);
+            expect(await member(before, undefined, { role: 'admin' })).toEqual([]);
+            expect(await member(before, before, { role: 'admin' })).toEqual([]);
+            expect(await member({ ...before, organization_id: null }, { ...before }, MOVE)).toEqual([]);
+        });
     });
 });

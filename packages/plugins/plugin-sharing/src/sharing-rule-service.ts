@@ -20,7 +20,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 // `sys_user_position` names; that predicate now reads the ADR-0095 rung.
 // [ADR-0131 D3, ADR-0126 §4] The activation ledger a position's deactivation is
 // read from — the table the authorization resolver reads it from, by name.
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
 // [#14754] The engine's organization refusal for a system write on a
 // tenant-scoped object (#8844). The runtime check is a `code` compare, which is
 // the convention that refusal itself documents ("a caller that catches it
@@ -424,9 +424,9 @@ export function bindSharingRuleActivationReconcile(
 ): void {
   engine.unregisterHooksByPackage?.(SHARING_RULE_ACTIVATION_RECONCILE_PACKAGE);
   const handler = async (ctx: any) => {
-    // The update patch carries `{ id, active, package_id }`; type and name come
-    // from the pre-image (`ctx.previous`), an insert's from the row itself.
-    const row = { ...(ctx?.previous ?? {}), ...(ctx?.result ?? ctx?.input?.data ?? {}) };
+    // The ledger row as stored; the payload names only what no stored side does.
+    const { previous, result } = storedHookRow(ctx);
+    const row = { ...ctx?.input?.data, ...(previous as object | null), ...(result as object | null) };
     if (row.metadata_type !== SHARING_RULE_ACTIVATION_TYPE || typeof row.name !== 'string' || !row.name) return;
     await rules.reconcileDeclaredRuleActivation(row.name);
   };
