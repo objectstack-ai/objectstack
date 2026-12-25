@@ -5818,6 +5818,20 @@ describe('RecordDetailView.unsavedActions-44855', () => {
     await waitFor(() => expect(document.querySelector('[data-record-column="details"]')?.textContent).toContain('From the assistant'));
   });
 
+  it('typed lines of a `record:line_items` hold that read too, until they are saved (objectstack#44608)', async () => {
+    const { dataSource } = await openLineItems();
+    typeLine('5');
+    await waitFor(() => expect(button('Submit')!.disabled).toBe(true));
+    dataSource.findOne.mockImplementation(async (_o: string, id: string) => ({ id, name: 'From the assistant', summary: 'First' }));
+    const reads = dataSource.findOne.mock.calls.length;
+    await act(async () => announceActionWrite({ reread: true }));
+    expect(dataSource.findOne.mock.calls.length).toBe(reads);
+    expect(cells('Quantity')[0].value).toBe('5');
+    await act(async () => { fireEvent.click(button('Save')!); });
+    await screen.findByText('From the assistant');
+    expect(dataSource.batchTransaction).toHaveBeenCalledTimes(1);
+  });
+
   it('a refused save keeps it held', async () => {
     const { dataSource } = renderPage();
     await openEditState();
