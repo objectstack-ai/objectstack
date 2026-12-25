@@ -4988,6 +4988,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "Recibo de guardado",
+    pluralLabel: "Recibos de guardado",
+    description: "Indica si un guardado quedó almacenado, una fila por guardado: si se envía de nuevo con la misma clave, se responde desde aquí y no se almacena dos veces. El usuario de la clave es aquel con cuyos permisos se escribe: el propietario de una clave de API o la persona por la que actúa un agente.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Hash de la organización, el usuario y la clave del guardado."
+      },
+      state: {
+        label: "Estado",
+        help: "Indica si el guardado quedó almacenado.",
+        options: {
+          done: "Almacenado",
+          void: "No almacenado"
+        }
+      },
+      fingerprint: {
+        label: "Huella",
+        help: "Hash de lo que se envió. La misma clave con otro contenido se rechaza."
+      },
+      result: {
+        label: "Resultado",
+        help: "Los registros que escribió el guardado, por objeto, ID y acción, en JSON. Sin valores de campos."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Cuándo empezó el guardado."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "Tipo de cambio",
     pluralLabel: "Tipos de cambio",

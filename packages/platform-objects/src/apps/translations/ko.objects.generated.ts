@@ -4988,6 +4988,37 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_write_receipt: {
+    label: "저장 접수 기록",
+    pluralLabel: "저장 접수 기록",
+    description: "저장이 반영되었는지를 저장마다 한 행으로 나타냅니다. 같은 키로 다시 보낸 저장은 이 행으로 응답하며 두 번 저장되지 않습니다. 키의 사용자는 쓰기 권한의 기준이 되는 사용자입니다. API 키라면 소유자, 에이전트라면 대신하는 사람입니다.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "조직, 사용자, 저장 키의 해시."
+      },
+      state: {
+        label: "상태",
+        help: "저장이 반영되었는지 여부.",
+        options: {
+          done: "저장됨",
+          void: "저장되지 않음"
+        }
+      },
+      fingerprint: {
+        label: "지문",
+        help: "보낸 내용의 해시. 같은 키에 다른 내용은 거부됩니다."
+      },
+      result: {
+        label: "결과",
+        help: "저장으로 기록된 레코드를 개체, ID, 작업별로 JSON으로 나타냅니다. 필드 값은 없습니다."
+      },
+      created_at: {
+        label: "생성 일시",
+        help: "저장이 시작된 시각."
+      }
+    }
+  },
   sys_exchange_rate: {
     label: "환율",
     pluralLabel: "환율",
