@@ -1015,7 +1015,7 @@ export function FormItemEditor(props: FormItemEditorProps): React.ReactElement {
 
         {/* Live preview: the runtime form, as the person filling it in sees it. */}
         {open && (
-          <aside className="hidden w-[420px] shrink-0 flex-col overflow-auto border-l bg-sidebar p-4 lg:flex" data-testid="public-form-preview">
+          <aside className="hidden w-[420px] shrink-0 flex-col overflow-auto border-s bg-sidebar p-4 lg:flex" data-testid="public-form-preview">
             <span className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               {t('engine.studio.publicForms.preview', locale)}
             </span>

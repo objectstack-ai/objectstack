@@ -96,7 +96,7 @@ export const STUDIO_PILLARS_HOST = 'group/studio-pillars @container/studio-pilla
 /** On the rail: 52 px while the narrow form applies (floating or not). */
 export const STUDIO_RAIL_NARROW_WIDTH = 'group-data-[studio-slot=open]/studio-pillars:@max-[900px]/studio-pillars:w-[52px]';
 /** The rail's contents while they float over the content column. */
-export const STUDIO_RAIL_FLOATING = 'absolute inset-y-0 left-0 z-30 w-60 border-r bg-sidebar shadow-lg';
+export const STUDIO_RAIL_FLOATING = 'absolute inset-y-0 start-0 z-30 w-60 border-e bg-sidebar shadow-lg';
 /** The 「»」 bar: drawn only while the narrow form applies. */
 export const STUDIO_RAIL_FLOAT_BAR =
   'hidden h-10 shrink-0 items-center justify-center border-b group-data-[studio-slot=open]/studio-pillars:@max-[900px]/studio-pillars:flex';
@@ -137,7 +137,7 @@ export const STUDIO_RAIL_HEADER = 'flex h-11 shrink-0 items-center gap-2 ps-4 pe
 export const STUDIO_RAIL_HEADING = 'text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground';
 export const STUDIO_RAIL_COUNT = 'inline-flex h-[18px] min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground';
 export const STUDIO_RAIL_SEARCH = 'h-8 w-full rounded-md border bg-background ps-8 pe-2.5 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:ring-1 focus:ring-primary';
-export const STUDIO_RAIL_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]';
+export const STUDIO_RAIL_ROW = 'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-[13px]';
 export const STUDIO_RAIL_ROW_ACTIVE = 'bg-primary/10 font-medium text-primary';
 export const STUDIO_RAIL_ROW_IDLE = 'text-foreground/90 hover:bg-muted/60 hover:text-foreground';
 export const STUDIO_RAIL_ROW_INDENT = 'ps-[22px]';

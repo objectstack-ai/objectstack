@@ -40,6 +40,7 @@
 import React, { createContext, useContext } from 'react';
 import type { FilterNode } from '@object-ui/core';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
+import type { ActionRecord } from '@object-ui/types';
 
 /** A child-object action surfaced in a related list's row menu. */
 export interface RelatedRowActionDef {
@@ -189,6 +190,13 @@ export interface ResolveRelatedRecordActionsInput {
    * (objectstack#28462).
    */
   filter?: ViewFilterElement[] | FilterNode;
+  /**
+   * The record the list's rows hang from, `null` when it cannot be named: a page
+   * its toolbar opens is told it. A list bound by `parentDataSource` hangs from
+   * a record the host is not mounted under, so only the list can say it. Absent
+   * means the host's own place answers.
+   */
+  pressedRecord?: ActionRecord | null;
 }
 
 export interface RelatedRecordActionsValue {

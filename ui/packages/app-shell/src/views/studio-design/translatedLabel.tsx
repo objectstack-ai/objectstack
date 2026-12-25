@@ -66,7 +66,7 @@ export function TranslatedBeside({
   const sentence = useShownTranslatedText(translated, locale);
   if (!translated || !sentence) return null;
   return (
-    <span className="ml-2 font-normal text-muted-foreground" title={sentence} aria-label={sentence} data-testid={testId}>
+    <span className="ms-2 [unicode-bidi:isolate] font-normal text-muted-foreground" title={sentence} aria-label={sentence} data-testid={testId}>
       {translated}
     </span>
   );

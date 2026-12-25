@@ -466,7 +466,7 @@ function AccessOverview(): React.ReactElement {
                     onClick={() => setSystemOpen((v) => !v)}
                     data-testid="access-overview-system-toggle"
                   >
-                    <span className="inline-block rtl:-scale-x-100">{systemOpen ? '▾' : '▸'}</span> {c('system.more', { count: folded.length })}
+                    <span className="rtl:inline-block rtl:-scale-x-100">{systemOpen ? '▾' : '▸'}</span> {c('system.more', { count: folded.length })}
                   </button>
                   {systemOpen ? (
                     <div className="mt-1 space-y-1" data-testid="access-overview-system-list">

@@ -42,7 +42,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 import { CharacterCount } from '../../custom/character-count';
 import { cn } from '../../lib/utils';
 import React from 'react';
-import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
+import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, saveTooLargeMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
@@ -3745,6 +3745,13 @@ ComponentRegistry.register('form',
         });
         if (notExecuted) {
           raiseRefusal(notExecuted, true);
+          return;
+        }
+        // The record and its lines are more changes than one save takes, so
+        // none was written (objectstack#45358). It names no field either.
+        const tooLarge = saveTooLargeMessage(error, t);
+        if (tooLarge) {
+          raiseRefusal(tooLarge);
           return;
         }
         // The server can reject field-by-field: `@objectstack/objectql`'s

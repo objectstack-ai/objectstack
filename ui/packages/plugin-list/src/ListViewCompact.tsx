@@ -86,7 +86,7 @@ export function ListViewCompactFooter({ destination, count }: { destination: Com
         }}
       >
         {count != null ? t('list.viewAllCount', { count }) : t('list.viewAll')}
-        <span aria-hidden="true">→</span>
+        <span aria-hidden="true" className="rtl:-scale-x-100">→</span>
       </a>
     </div>
   );
@@ -225,7 +225,7 @@ export function ListViewCompactRows({ rows, fields, objectName, objectDef, relat
               <button
                 type="button"
                 className={cn(
-                  'flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-left',
+                  'flex w-full min-w-0 flex-col items-start gap-0.5 px-3 py-2 text-start',
                   'hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
                 )}
                 onClick={(e) => {
@@ -351,7 +351,7 @@ export function ListViewCappedRows({ rows, fields, objectName, objectDef, relate
                     {c === 0 ? (
                       <button
                         type="button"
-                        className="w-full min-w-0 truncate text-left text-foreground focus-visible:underline focus-visible:outline-none"
+                        className="w-full min-w-0 truncate text-start text-foreground focus-visible:underline focus-visible:outline-none"
                         onClick={(e) => {
                           // The row's own click opens it; this one only stops a second open.
                           e.stopPropagation();
