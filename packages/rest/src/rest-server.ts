@@ -6436,8 +6436,8 @@ export class RestServer {
     /**
      * One object as a template describes it to this caller: see
      * {@link answerImportTemplate}. `columnsOf` is an explicit `?fields=` list,
-     * honoured as asked, or chooses the fields of a mapping, narrowed as the
-     * object's own columns are.
+     * honoured as asked, or chooses the fields of a mapping, narrowed to those
+     * the caller may write.
      */
     private async describeTemplateObject(
         req: any,

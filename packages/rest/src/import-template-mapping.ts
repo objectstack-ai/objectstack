@@ -57,6 +57,10 @@ export function mappingTemplateColumns(
   const byField = new Map(described.map((c) => [c.field, c]));
   const named = (field: string): string => (opts.objectName ? `${opts.objectName}.${field}` : field);
   const out = new Map<string, TemplateColumn>();
+  const sources = new Set(fieldMapping.flatMap((entry) => (entry.transform === 'constant' ? [] : importMappingEntrySources(entry))));
+  /** The header with its mark, but for a mapping that also reads a column spelled so. */
+  const marked = (source: string): string =>
+    (sources.has(`${source}${IMPORT_REQUIRED_HEADER_MARK}`) ? source : `${source}${IMPORT_REQUIRED_HEADER_MARK}`);
 
   for (const entry of fieldMapping) {
     const transform = entry.transform ?? 'none';
@@ -90,13 +94,13 @@ export function mappingTemplateColumns(
     for (const source of importMappingEntrySources(entry)) {
       const earlier = out.get(source);
       if (earlier) { // one column read by two entries
-        if (required && !earlier.required) out.set(source, { ...earlier, required, header: `${source}${IMPORT_REQUIRED_HEADER_MARK}` });
+        if (required && !earlier.required) out.set(source, { ...earlier, required, header: marked(source) });
         continue;
       }
       out.set(source, {
         ...base, ...own, required,
         field: targets.map(named).join(', '),
-        header: required ? `${source}${IMPORT_REQUIRED_HEADER_MARK}` : source,
+        header: required ? marked(source) : source,
       });
     }
   }
@@ -112,7 +116,7 @@ export async function resolveTemplateMapping(
   if (typeof mappingName !== 'string' || mappingName.trim() === '') {
     return { ok: false, status: 400, code: 'INVALID_REQUEST', error: 'The "mappingName" query parameter takes the name of a mapping.' };
   }
-  const resolved = await resolveNamedMapping(p, { mappingName: mappingName.trim(), objectName, detectedFormat: 'xlsx' });
+  const resolved = await resolveNamedMapping(p, { mappingName, objectName, detectedFormat: 'xlsx' });
   if (!resolved.ok) return resolved;
   return documentImportRefusal(resolved.artifact, {}) ?? resolved;
 }

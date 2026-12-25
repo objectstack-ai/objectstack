@@ -254,8 +254,11 @@ For a mapping with [`children`](#documents-with-their-lines-children) the column
 first, then those of the line, in two colours, and the example is one document with two lines.
 
 A column that writes a field you may not edit is left out. The template answers whoever may import:
-the object's `import` exposure and the permission to create records, of the lines' object too. A
-mapping that the import refuses for an `xlsx` file is refused here with the same code.
+the object's `import` exposure and the permission to create records, of the lines' object too.
+
+It is refused with the import's own code for a mapping that is not found, fills another object, does
+not read `xlsx`, has a `javascript` transform, writes a field the object does not declare, or breaks a
+rule of `children`. The match key is judged by the import alone, because a request may name another.
 
 ### What the artifact contributes to the request
 

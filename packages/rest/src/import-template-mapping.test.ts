@@ -62,6 +62,11 @@ describe('[#44963] the columns of a mapping\'s template', () => {
     expect(columnsOf([{ source: 'Client', target: 'code' }, { source: 'Pay', target: 'salary' }], ['salary']).map((c) => c.header)).toEqual(['Client *']);
   });
 
+  it('marks no column whose marked spelling is another column of the mapping', () => {
+    const headers = columnsOf([{ source: 'Client', target: 'code' }, { source: 'Client *', target: 'salary' }], []).map((c) => c.header);
+    expect(headers).toEqual(['Client', 'Client *']);
+  });
+
   it('puts the lines after their document, and shows one document with two lines', async () => {
     const described = await describeMappingTemplate(orders, describeObject, 'en');
     if (!described.ok) throw new Error(described.error);

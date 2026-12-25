@@ -92,9 +92,8 @@ function makeRes() {
   return res;
 }
 
-async function boot(decorateDriver?: (driver: any) => void) {
+async function boot() {
   const driver = makeSqliteDriver();
-  decorateDriver?.(driver);
   const engine = new ObjectQL();
   liveEngines.push(engine);
   engine.registerDriver(driver, true);
@@ -149,6 +148,18 @@ async function waitForTerminal(progress: any, jobId: string, tries = 100): Promi
     await new Promise((r) => setTimeout(r, 5));
   }
   throw new Error(`import job ${jobId} did not finish`);
+}
+
+/** Cancel the one job of `ctx` when its rows are about to be written; hands back the cancel's answer. */
+function cancelsDuringTheRows(ctx: Awaited<ReturnType<typeof boot>>): () => any {
+  let answer: any;
+  const write = ctx.protocol.insertManyData.bind(ctx.protocol);
+  ctx.protocol.insertManyData = async (request: any) => {
+    const [job] = (await callJob(ctx.list, ''))._json.jobs;
+    answer ??= (await callJob(ctx.cancel, job.jobId))._json;
+    return write(request);
+  };
+  return () => answer;
 }
 
 describe('async import job — real engine + protocol integration', () => {
@@ -310,41 +321,26 @@ describe('async import job — real engine + protocol integration', () => {
   // win the terminal state: the worker's final patch may not overwrite the
   // durable 'cancelled' with 'succeeded'.
   it('keeps the terminal state cancelled when the cancel lands after the last row', async () => {
-    // Slow the task writes so the cancel deterministically arrives while the
-    // job is running — but the 3-row job has no mid-loop checkpoint, so the
-    // loop still completes every row before noticing.
-    const slowCtx = await boot((driver) => {
-      // Every argument is forwarded: the options carry the organization the
-      // engine stamps (ADR-0131 D9), which a NOT NULL tenant column needs (D1).
-      const bulkCreate = driver.bulkCreate.bind(driver);
-      driver.bulkCreate = async (o: string, rows2: any[], ...rest: any[]) => {
-        if (o === 'task') await new Promise((r) => setImmediate(r));
-        return bulkCreate(o, rows2, ...rest);
-      };
-      const create = driver.create.bind(driver);
-      driver.create = async (o: string, data: any, ...rest: any[]) => {
-        if (o === 'task') await new Promise((r) => setImmediate(r));
-        return create(o, data, ...rest);
-      };
-    });
-    const created = await callCreate(slowCtx.create, {
+    // The 3-row job has no mid-loop checkpoint, so the loop still completes
+    // every row before noticing.
+    const lateCtx = await boot();
+    const cancelled = cancelsDuringTheRows(lateCtx);
+    const created = await callCreate(lateCtx.create, {
       format: 'json',
       rows: [{ id: 'lc1', title: 'a' }, { id: 'lc2', title: 'b' }, { id: 'lc3', title: 'c' }],
     });
     const jobId = created._json.jobId;
-    const c = await callJob(slowCtx.cancel, jobId);
-    expect(c._json).toMatchObject({ success: true });
-
-    const done = await waitForTerminal(slowCtx.progress, jobId);
+    const done = await waitForTerminal(lateCtx.progress, jobId);
+    expect(cancelled()).toMatchObject({ success: true });
     // The counts stay truthful (rows were written), but the user's cancel wins
     // the status — before the fix this flipped back to 'succeeded'.
     expect(done.status).toBe('cancelled');
     // Wait for the worker's final patch, the write that sets `completedAt`, then
     // re-check it did not overwrite the status.
     await vi.waitFor(async () => {
-      expect((await callJob(slowCtx.progress, jobId))._json.completedAt).toBeTruthy();
+      expect((await callJob(lateCtx.progress, jobId))._json.completedAt).toBeTruthy();
     }, { timeout: 4_000 });
-    const after = await callJob(slowCtx.progress, jobId);
+    const after = await callJob(lateCtx.progress, jobId);
     expect(after._json.status).toBe('cancelled');
     expect(after._json.processed).toBe(3);
   });
@@ -610,37 +606,24 @@ describe('async import job — a job whose every row failed ends failed', () => 
 
   it('control: a cancel that lands after the last row still wins over an all-failed outcome', async () => {
     // Every row collides with a seeded primary key, so each fails at the
-    // driver; the slowed writes let the cancel land while the job runs, and
-    // the 3-row job has no mid-loop checkpoint, so the loop finishes first.
-    const slowCtx = await boot((driver) => {
-      const bulkCreate = driver.bulkCreate.bind(driver);
-      driver.bulkCreate = async (o: string, rows2: any[], ...rest: any[]) => {
-        if (o === 'task') await new Promise((r) => setImmediate(r));
-        return bulkCreate(o, rows2, ...rest);
-      };
-      const create = driver.create.bind(driver);
-      driver.create = async (o: string, data: any, ...rest: any[]) => {
-        if (o === 'task') await new Promise((r) => setImmediate(r));
-        return create(o, data, ...rest);
-      };
-    });
+    // driver; the 3-row job has no mid-loop checkpoint, so the loop finishes first.
+    const lateCtx = await boot();
     for (const id of ['cf1', 'cf2', 'cf3']) {
-      await slowCtx.protocol.createData({ object: 'task', data: { id, title: 'seeded' } });
+      await lateCtx.protocol.createData({ object: 'task', data: { id, title: 'seeded' } });
     }
-    const created = await callCreate(slowCtx.create, {
+    const cancelled = cancelsDuringTheRows(lateCtx);
+    const created = await callCreate(lateCtx.create, {
       format: 'json',
       rows: [{ id: 'cf1', title: 'a' }, { id: 'cf2', title: 'b' }, { id: 'cf3', title: 'c' }],
     });
     const jobId = created._json.jobId;
-    const c = await callJob(slowCtx.cancel, jobId);
-    expect(c._json).toMatchObject({ success: true });
-
-    await waitForTerminal(slowCtx.progress, jobId);
+    await waitForTerminal(lateCtx.progress, jobId);
+    expect(cancelled()).toMatchObject({ success: true });
     // The cancel route writes `cancelled` first; wait until the worker's own
     // final patch has landed (it is the only write of `results`), then read the row.
     let reported = 0;
     for (let i = 0; i < 400; i++) {
-      const r = await callJob(slowCtx.results, jobId);
+      const r = await callJob(lateCtx.results, jobId);
       reported = (r._json?.results ?? []).length;
       if (reported === 3) break;
       await new Promise((rr) => setTimeout(rr, 5));
@@ -648,7 +631,7 @@ describe('async import job — a job whose every row failed ends failed', () => 
     // An exhausted wait must fail here: without the worker's final patch, the
     // cancel route's write and the progress flush alone could pass the checks below.
     expect(reported).toBe(3);
-    const after = await callJob(slowCtx.progress, jobId);
+    const after = await callJob(lateCtx.progress, jobId);
     expect(after._json.status).toBe('cancelled');
     expect(after._json).toMatchObject({ processed: 3, created: 0, updated: 0, skipped: 0, errors: 3 });
   });
