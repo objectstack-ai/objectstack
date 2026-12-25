@@ -107,7 +107,7 @@ import type { DriverOptions } from './driver.zod';
 // Type-only, and it must stay that way, for the reason `hook.zod.ts` states at
 // its own `contracts/` import: `contracts/` already imports `data/`, so a VALUE
 // import here would close a runtime cycle. `import type` is erased.
-import type { WriteObservabilityOptions } from '../contracts/data-engine';
+import type { EngineUpdateEachEntry, EngineUpdateEachResult, WriteObservabilityOptions } from '../contracts/data-engine';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -271,6 +271,32 @@ export interface HookObjectApi {
   updateById(id: string | number, data: HookUpdateDoc): Promise<Record<string, any> | null>;
 
   /**
+   * Update many records in one call, each with its own values and its own
+   * condition.
+   *
+   * ```ts
+   * const { unchanged } = await ctx.api.object('stock').updateEach([
+   *   { where: { id: 'a', on_hand: 100 }, data: { on_hand: 97 } },
+   *   { where: { id: 'b', on_hand: 40 }, data: { on_hand: 43 } },
+   * ]);
+   * ```
+   *
+   * Each entry runs the permissions, hooks and validation of an update of its
+   * own. `unchanged` holds the positions of the entries that changed nothing:
+   * the row is gone, the caller may not change it, it does not meet the entry's
+   * conditions, or every field of `data` was dropped as read-only. A refused
+   * entry fails the whole call; to take back the entries before it, let the
+   * refusal end the transaction. Prefer it to a loop of `update` calls: in a
+   * transaction of the object's own datasource, on SQLite, PostgreSQL or MySQL,
+   * the rows are read together, and on PostgreSQL written in one statement too.
+   * Not on an object that refers to itself or adds up its own records in a
+   * roll-up, nor on one whose rules, field conditions or stored computed fields
+   * read a related record or `parent`, nor on a platform object (`sys_*`), nor
+   * with a condition on a related record: there the entries run one by one.
+   */
+  updateEach(entries: readonly EngineUpdateEachEntry[]): Promise<EngineUpdateEachResult>;
+
+  /**
    * Delete records — `{ where, multi: true }` for the predicate form.
    *
    * `Promise<boolean | number>` is what `IDataEngine.delete` declares, one door
@@ -383,3 +409,4 @@ export interface HookApi {
  * declarations sharing a name, which is what `check:dual-source-exports` asks.
  */
 export type { EngineTransactionInfo, EngineTransactionOptions } from '../contracts/objectql-engine';
+export type { EngineUpdateEachEntry, EngineUpdateEachResult } from '../contracts/data-engine';

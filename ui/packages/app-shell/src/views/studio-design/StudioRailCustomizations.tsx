@@ -131,7 +131,7 @@ export function RailCustomizationMark({
       baseName={marks.baseName}
       pairId={marks.pairId}
       locale={locale}
-      className="ml-1"
+      className="ms-1"
       compact
     />
   );

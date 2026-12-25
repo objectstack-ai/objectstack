@@ -354,7 +354,7 @@ export class InsertFacet {
     // commit on every object. Nothing between here and the executor writes.
     const ownUnit = this.opensAfterAbortUnit('afterInsert', object, options?.context);
     const inOwnUnit = <T>(body: () => Promise<T>): (() => Promise<T>) =>
-      ownUnit ? () => this.inAfterAbortUnit(body) : body;
+      ownUnit ? () => this.inAfterAbortUnit(body, ownUnit) : body;
     this.logger.debug('Insert operation starting', { object, isBatch: Array.isArray(data) });
     this.assertWriteAllowed(object, 'insert');
     // [ADR-0153 D4] A `_sync_` provenance column is written by the sync-in pull

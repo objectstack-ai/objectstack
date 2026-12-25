@@ -267,7 +267,7 @@ function LookupStub({ referenceTo, placeholder, locale }: FieldStubProps) {
         {placeholder || (referenceTo ? tFormat('designer.stub.searchRef', locale, { ref: referenceTo }) : t('designer.stub.chooseRelated', locale))}
       </span>
       {referenceTo && (
-        <Badge variant="outline" className="text-[10px] shrink-0">→ {referenceTo}</Badge>
+        <Badge variant="outline" className="text-[10px] shrink-0"><span><span className="rtl:inline-block rtl:-scale-x-100">→</span> {referenceTo}</span></Badge>
       )}
       {!referenceTo && <Search className="h-3.5 w-3.5 shrink-0 text-amber-500" />}
       {/* swallow unused import warning */}

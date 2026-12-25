@@ -355,7 +355,7 @@ function MobileBottomNav({
             {item.badge != null && (
               <Badge
                 variant={item.badgeVariant}
-                className="absolute top-0.5 left-1/2 ml-1.5 px-1 py-0 text-[9px] leading-tight"
+                className="absolute top-0.5 start-1/2 ms-1.5 px-1 py-0 text-[9px] leading-tight"
               >
                 {item.badge}
               </Badge>
@@ -461,7 +461,7 @@ function InternalSidebar({
                     <Icon className="size-4" />
                   )}
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid flex-1 text-start text-sm leading-tight">
                   <span className="truncate font-semibold">
                     {schema.title ?? schema.name ?? 'App'}
                   </span>

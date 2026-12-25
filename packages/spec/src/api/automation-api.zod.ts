@@ -298,6 +298,11 @@ const screenSpecShape = () => z.object({
     + 'Absent = the engine cannot answer (a server that predates it, or a screen in a child run '
     + 'whose own graph shows no further screen); a runner then keeps its previous label',
   ),
+  timezone: z.string().optional().describe(
+    'IANA time zone whose calendar day `today()`, `daysFromNow()` and `daysAgo()` name in the '
+    + 'fields\' `visibleWhen`. The submit is judged in it, so a client evaluates the predicates in '
+    + 'it too. Absent = UTC',
+  ),
 });
 
 // ==========================================

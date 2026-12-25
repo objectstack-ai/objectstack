@@ -129,6 +129,21 @@ describe('form renderer: a save the starting environment did not execute (#43218
     expect(title(container).value).toBe('Ship it');
   });
 
+  it('a save refused for its size says how many changes one save takes, as a failure (#45358)', async () => {
+    const body = { error: 'Batch too large: 501 records (max 200)', code: 'BATCH_TOO_LARGE', count: 501, max: 200 };
+    const onSubmit = vi.fn().mockRejectedValue(
+      Object.assign(new Error(body.error), { httpStatus: 400, code: body.code, details: body }),
+    );
+    const { container } = renderForm(onSubmit);
+    await typeAndSave(container);
+
+    expect(banner(container).textContent).toBe(
+      'This save holds 501 changes, and one save takes at most 200. Nothing was saved, and everything you entered is still here. Undo at least 301 of the changes, save, then make them again.',
+    );
+    expect(container.querySelector('[data-form-not-executed]')).toBeNull();
+    expect(title(container).value).toBe('Ship it');
+  });
+
   it('a different failure after the notice is drawn as a failure again', async () => {
     const onSubmit = vi.fn().mockRejectedValueOnce(declared()).mockRejectedValue(new TypeError('Failed to fetch'));
     const { container } = renderForm(onSubmit);

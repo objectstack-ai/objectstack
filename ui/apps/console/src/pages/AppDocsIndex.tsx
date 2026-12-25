@@ -11,6 +11,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { BookOpen, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { DocShell } from './DocShell';
+import { DocsLoadFailure } from './DocsLoadFailure';
 import { useBookData } from './use-book-data';
 import { buildBookCards, pkgOfBook, type Book } from './book-nav';
 
@@ -28,7 +29,7 @@ import { buildBookCards, pkgOfBook, type Book } from './book-nav';
 export default function AppDocsIndex() {
   const { appName } = useParams<{ appName?: string }>();
   const { t } = useObjectTranslation();
-  const { books, docs, state } = useBookData();
+  const { books, docs, state, error } = useBookData();
 
   const myBooks = useMemo<Book[]>(
     () => books.filter((b) => pkgOfBook(b) === appName),
@@ -44,6 +45,15 @@ export default function AppDocsIndex() {
     );
   }
 
+  // The lists were never read, so nothing can be said to be missing from them.
+  if (state === 'error') {
+    return (
+      <DocShell>
+        <DocsLoadFailure message={error} />
+      </DocShell>
+    );
+  }
+
   // One book (the usual case) → land directly on its grouped reader.
   if (cards.length === 1) {
     return <Navigate to={`/apps/${appName}/docs/${cards[0].slug}`} replace />;
@@ -55,9 +65,9 @@ export default function AppDocsIndex() {
         {cards.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
             <BookOpen className="h-10 w-10" />
-            <p className="text-sm">This app does not ship any documentation yet.</p>
+            <p className="text-sm">{t('help.appHasNoDocs', { defaultValue: 'This app does not ship any documentation yet.' })}</p>
             <Link to="/docs" className="text-sm font-medium text-primary hover:underline">
-              Browse all documentation
+              {t('help.allDocs', { defaultValue: 'All documentation' })}
             </Link>
           </div>
         ) : (
@@ -81,7 +91,10 @@ export default function AppDocsIndex() {
                       </div>
                     ) : null}
                     <div className="mt-1 text-xs text-muted-foreground/80">
-                      {card.docCount} {card.docCount === 1 ? 'article' : 'articles'}
+                      {t('help.articleCount', {
+                        count: card.docCount,
+                        defaultValue: card.docCount === 1 ? '{{count}} article' : '{{count}} articles',
+                      })}
                     </div>
                   </div>
                 </Link>

@@ -108,6 +108,7 @@ import {
  * the only way a password with a character above U+00FF can be sent from a
  * browser; without it here a cross-origin client could send only the
  * passwords a raw header can carry.
+ * `Idempotency-Key` names a batch that may be sent twice (#44544).
  */
 export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'Content-Type',
@@ -119,6 +120,7 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
     'If-None-Match',
     'X-Share-Password',
     'X-Share-Password-Encoding',
+    'Idempotency-Key',
 ]);
 
 /**
@@ -131,12 +133,14 @@ export const DEFAULT_CORS_ALLOW_HEADERS: readonly string[] = Object.freeze([
  * channel remains the primary, cross-origin-safe surface. `ETag` is the version
  * the metadata reads answer, which a cached read sends back as `If-None-Match`
  * and a save can pin as `If-Match` — without it here cross-origin JS reads it
- * as `null` (#28970).
+ * as `null` (#28970). `Idempotent-Replayed` marks the answer to a batch that
+ * was stored before (#44544).
  */
 export const DEFAULT_CORS_EXPOSE_HEADERS: readonly string[] = Object.freeze([
     'set-auth-token',
     'x-objectstack-dropped-fields',
     'ETag',
+    'idempotent-replayed',
 ]);
 
 /**

@@ -233,6 +233,66 @@ function dimensionFieldMeta(
 }
 
 /**
+ * The label of each stored value of a column that declares select options, or
+ * `undefined` for one that declares none. The options are the ones
+ * `translateSelectOptions` answers for `locale` (#16773), else the authored
+ * ones, read under the object and column that declare them: the hop object's,
+ * for a relationship path. The one reading every pass that names a select value
+ * makes: the rows, the sort keys and a filter's values ({@link answerFilterOptionLabels}).
+ */
+function optionLabelsOf(
+  col: ReturnType<typeof dimensionFieldMeta>,
+  deps: DimensionLabelDeps,
+  locale: string | undefined,
+): Map<unknown, string> | undefined {
+  const options = col.meta?.options;
+  if (!Array.isArray(options) || options.length === 0) return undefined;
+  const labelByValue = new Map<unknown, string>();
+  for (const opt of deps.translateSelectOptions?.(col.object, col.column, options, locale) ?? options) {
+    if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
+  }
+  return labelByValue;
+}
+
+/**
+ * [#45042] What `query_dataset` hands `AnalyticsService.queryDataset` to name
+ * the select values of the caller's filter by, and the slot the answer is
+ * written to: for each of `fields` that declares select options, its option
+ * labels by stored value, in `locale`. A field is spelled as the filter spells
+ * it, a column of the dataset's object or a relationship path. The slot stays
+ * unset where no query ran against the live source, or no label could be read.
+ */
+export interface FilterOptionLabelRequest {
+  readonly fields: readonly string[];
+  readonly locale: string | undefined;
+  labels?: ReadonlyMap<string, ReadonlyMap<unknown, string>>;
+}
+
+/**
+ * Answer `request`. A field is read as a dimension over it is
+ * ({@link LabelDimension}), so a value in the filter and the same value in a row
+ * are named alike. No record is read. A label is decoration: a fault leaves the
+ * slot unset and is logged, and the answer stands.
+ */
+export function answerFilterOptionLabels(
+  request: FilterOptionLabelRequest,
+  baseObject: string,
+  columnObjectOfField: (field: string) => string,
+  deps: DimensionLabelDeps,
+  logger?: { warn?(message: string): void },
+): void {
+  try {
+    request.labels = new Map(request.fields.flatMap((field) => {
+      const col = dimensionFieldMeta(baseObject, { name: field, field, columnObject: columnObjectOfField(field) }, deps);
+      const labels = optionLabelsOf(col, deps, request.locale);
+      return labels ? [[field, labels] as const] : [];
+    }));
+  } catch (e) {
+    logger?.warn?.(`[Analytics] the option labels of a filter on "${baseObject}" could not be read: ${String((e as Error)?.message ?? e)}`);
+  }
+}
+
+/**
  * {@link DimensionLabelDeps.fetchOrganizationUnitLabels}'s answer from the
  * units grouped by {@link ORGANIZATION_UNIT_GROUPS}.
  */
@@ -395,21 +455,11 @@ export function createOrderLabelResolver(
       const col = columnFor(dimension);
       const meta = col?.meta;
       if (!col || !meta) return undefined;
-      if (Array.isArray(meta.options) && meta.options.length > 0) {
-        // [#22178] Sort by the label the display pass renders: the options
-        // `translateSelectOptions` answers for this request's locale, else the
-        // authored ones, exactly as `resolveDimensionLabels` reads them below.
-        // Sorting by the authored label while rendering the translated one
-        // ordered a localized grid, and windowed its `limit`, by text the user
-        // never sees. Translated under the object and column that declare the
-        // options — the hop object's, for a relationship path.
-        const translated = deps.translateSelectOptions?.(col.object, col.column, meta.options, context?.locale);
-        const labelByValue = new Map<unknown, string>();
-        for (const opt of translated ?? meta.options) {
-          if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
-        }
-        return labelByValue;
-      }
+      // [#22178] Sort by the label the display pass renders. Sorting by the
+      // authored label while rendering the translated one ordered a localized
+      // grid, and windowed its `limit`, by text the user never sees.
+      const optionLabels = optionLabelsOf(col, deps, context?.locale);
+      if (optionLabels) return optionLabels;
       const target = referenceLabelTarget(meta);
       if (target) {
         let scope: Record<string, unknown> | null | undefined;
@@ -631,7 +681,8 @@ export async function resolveDimensionLabels(
     // for a base field, the hop object (`columnObject`) for a relationship
     // path. Reading a path on the base object's field map found nothing, and
     // the stored FK id was served in place of the name.
-    const { object: columnObject, column, meta, holdsUnitCode: unitCodes } = dimensionFieldMeta(baseObject, dim, deps);
+    const col = dimensionFieldMeta(baseObject, dim, deps);
+    const { meta, holdsUnitCode: unitCodes } = col;
 
     // ── date: epoch / ISO → human bucket label ────────────────────────
     // A date dimension's grouped value is a raw timestamp (or a bucket start);
@@ -647,19 +698,14 @@ export async function resolveDimensionLabels(
     if (!meta) continue;
 
     // ── select: value → option label ──────────────────────────────────
-    if (Array.isArray(meta.options) && meta.options.length > 0) {
-      // #16773 — the field's own `options[].label` is the AUTHORED (usually
-      // English) text; consult the i18n translation bundle for this request's
-      // locale first, via the SAME translator `GET /meta/object/:name` uses,
-      // and fall back to the authored label when no translation is available
-      // (no i18n service configured, nothing for this locale, or the option's
-      // value carries no bundle entry at all).
-      const translated = deps.translateSelectOptions?.(columnObject, column, meta.options, context?.locale);
-      const options = translated ?? meta.options;
-      const labelByValue = new Map<unknown, string>();
-      for (const opt of options) {
-        if (opt && opt.label != null) labelByValue.set(opt.value, String(opt.label));
-      }
+    // #16773 — the field's own `options[].label` is the AUTHORED (usually
+    // English) text; the i18n translation bundle for this request's locale
+    // comes first, via the SAME translator `GET /meta/object/:name` uses, and
+    // the authored label when no translation is available (no i18n service
+    // configured, nothing for this locale, or the option's value carries no
+    // bundle entry at all).
+    const labelByValue = optionLabelsOf(col, deps, context?.locale);
+    if (labelByValue) {
       if (labelByValue.size === 0) continue;
       for (const row of rows) {
         const raw = row[dim.name];

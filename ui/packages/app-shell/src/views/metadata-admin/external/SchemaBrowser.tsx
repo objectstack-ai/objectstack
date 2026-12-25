@@ -326,7 +326,7 @@ function BatchResults({ results, locale }: { results: RemoteTableImport[]; local
               <span className="text-destructive">— {r.error}</span>
             ) : (
               <>
-                <span className="text-muted-foreground">→</span>
+                <span className="text-muted-foreground rtl:-scale-x-100">→</span>
                 <span className="font-mono font-medium break-all">{r.name}</span>
                 {r.review.length > 0 && (
                   <span className="text-amber-700 dark:text-amber-400">

@@ -273,7 +273,7 @@ export function ItemToolTabStrip({ tabs, active, onSelect, counts, labels, confi
             {own?.mark && (
               <span
                 data-testid={own.markTestId ?? `item-tab-mark-${tab}`}
-                className="ml-1.5 rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
+                className="ms-1.5 rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
               >
                 {own.mark}
               </span>
@@ -281,7 +281,7 @@ export function ItemToolTabStrip({ tabs, active, onSelect, counts, labels, confi
             {count !== undefined && (
               <span
                 data-testid={`item-tab-count-${tab}`}
-                className="ml-1.5 rounded-full border bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground"
+                className="ms-1.5 rounded-full border bg-muted px-1.5 text-[10px] tabular-nums text-muted-foreground"
               >
                 {count}
               </span>

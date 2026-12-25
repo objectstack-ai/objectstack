@@ -545,7 +545,7 @@ export function ObjectFormCanvas({
 
         {reviewing && diff && diff.removed.length > 0 && (
           <div className="space-y-2.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-destructive/80 pl-1">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-destructive/80 ps-1">
               {t('designer.canvas.diffRemoved', locale)}
             </div>
             {diff.removed.map((entry) => (
@@ -728,7 +728,7 @@ function BulkActionBar({
               <button
                 type="button"
                 onClick={() => { onMoveToGroup(null); setOpen(false); }}
-                className="w-full text-left px-2 py-1.5 rounded text-sm hover:bg-accent"
+                className="w-full text-start px-2 py-1.5 rounded text-sm hover:bg-accent"
               >
                 {ungroupedLabel}
               </button>
@@ -737,7 +737,7 @@ function BulkActionBar({
                   key={g.key}
                   type="button"
                   onClick={() => { onMoveToGroup(g.key); setOpen(false); }}
-                  className="w-full text-left px-2 py-1.5 rounded text-sm hover:bg-accent truncate"
+                  className="w-full text-start px-2 py-1.5 rounded text-sm hover:bg-accent truncate"
                 >
                   {g.label || g.key}
                 </button>
@@ -898,7 +898,7 @@ function SectionHeader({
   const Chevron = collapsed ? ChevronRight : ChevronDown;
 
   return (
-    <div className="group/sec flex items-center gap-1.5 pl-0.5 min-h-[24px]">
+    <div className="group/sec flex items-center gap-1.5 ps-0.5 min-h-[24px]">
       <button
         type="button"
         onClick={onToggleCollapse}
@@ -1177,12 +1177,12 @@ function FieldRow({
         draggable={draggable}
         onDragStart={handleDragStart}
         className={cn(
-          'group block w-full text-left rounded-md border bg-card px-3.5 py-2.5 transition-colors',
+          'group block w-full text-start rounded-md border bg-card px-3.5 py-2.5 transition-colors',
           'hover:border-primary/40 hover:bg-card outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
           selected ? 'border-primary ring-2 ring-primary/30 shadow-sm' : 'border-border',
           multiSelected && 'border-primary/60 ring-2 ring-primary/40 bg-primary/[0.04]',
-          diffStatus === 'added' && 'border-l-[3px] border-l-emerald-500',
-          diffStatus === 'changed' && 'border-l-[3px] border-l-amber-500',
+          diffStatus === 'added' && 'border-s-[3px] border-s-emerald-500',
+          diffStatus === 'changed' && 'border-s-[3px] border-s-amber-500',
           readOnly && 'cursor-default',
           draggable && 'cursor-grab active:cursor-grabbing',
         )}
@@ -1388,7 +1388,7 @@ function AddFieldButton({ onPick, compact, locale }: { onPick: (type: FieldTypeI
                           setOpen(false);
                           setFilter('');
                         }}
-                        className="flex items-center gap-2 px-2 py-1.5 rounded text-left text-xs hover:bg-accent"
+                        className="flex items-center gap-2 px-2 py-1.5 rounded text-start text-xs hover:bg-accent"
                       >
                         <Icon className={cn('h-3.5 w-3.5 shrink-0', CATEGORY_TONE[m.category].icon)} />
                         <span className="truncate">{typeLabel(m, locale)}</span>

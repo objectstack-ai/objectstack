@@ -56,7 +56,7 @@ type QuickDateWindow = (typeof QUICK_DATE_WINDOWS)[number];
  * the buttons around the panel on a phone (objectstack#43935).
  */
 const INPUT_CLASS = 'h-8 text-sm max-sm:h-11';
-const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-left text-sm hover:bg-accent max-sm:h-11';
+const CHOICE_CLASS = 'flex h-8 items-center rounded-sm px-2 text-start text-sm hover:bg-accent max-sm:h-11';
 
 export interface FilterValuePanelProps {
   field: ConditionField;
@@ -130,7 +130,7 @@ export function FilterValuePanel({ field, row, onChange, onBack, testId = 'filte
         <span className="truncate text-sm font-medium">{field.label}</span>
         <Select value={row.operator} onValueChange={setOperator}>
           <SelectTrigger
-            className="ml-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
+            className="ms-auto h-7 w-auto min-w-0 gap-1 border-0 px-2 text-sm text-muted-foreground shadow-none max-sm:h-11"
             aria-label={t('listConditions.filter.operator')}
             data-testid={`${testId}-operator`}
           >

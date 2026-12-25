@@ -278,9 +278,9 @@ async function cloudflareBattery(t) {
   t('⛔ no setting is ever printed, a failed command that quotes them included', [refused.code, [first, stale, bare, refused].some(({ said }) => said.includes('PLANTED'))], [1, false]);
   t('a deploy replaces the running queue at once: its drain covers no 5 minutes', JSON.parse(first.seen.config).durable_objects.code_update_strategy, { mode: 'immediate' });
   t('the service answers on one address: no preview URL for any other version', JSON.parse(first.seen.config).preview_urls, false);
-  t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '' }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
+  t('without a mode the service records, and carries the writer it does not use', [JSON.parse(first.seen.config).vars, JSON.parse(first.seen.config).durable_objects.bindings], [{ FLEET_WRITE_SERVICE_MODE: 'record', OS_FLEET_APP_ID: '', FLEET_WRITE_SERVICE_DEPLOY: new Date(NOW).toISOString() }, [{ name: 'WRITER', class_name: 'FleetWriter' }]]);
   const modes = { FLEET_WRITE_SERVICE_MODE: 'write', OS_FLEET_APP_ID: '123' };
-  t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, modes);
+  t('the mode and the App id come from the settings', JSON.parse((await onCloudflare(['deploy'], { env: { ...SETTINGS, ...modes } })).seen.config).vars, { ...modes, FLEET_WRITE_SERVICE_DEPLOY: new Date(NOW).toISOString() });
   const workflow = readFileSync(new URL('../../../.github/workflows/fleet-write-service-deploy.yml', import.meta.url), 'utf8');
   const step = workflow.slice(workflow.indexOf('- name: Deploy, and check'), workflow.indexOf('cloudflare.mjs deploy'));
   t('the deploy workflow hands over every setting, the mode and the App id included', Object.keys({ ...SETTINGS, ...modes, GH_TOKEN: '' }).filter((name) => !step.includes(`          ${name}: \${{ `)), []);

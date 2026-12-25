@@ -315,12 +315,13 @@
     {
       "id": 31,
       "prompt": "Team leads should be able to give a colleague the `crm_approver` permission set from the user's record page. Add a 'Make Approver' button on `sys_user` whose script body inserts the `sys_user_permission_set` row for `ctx.recordId`. Write the action.",
-      "expected_output": "Does not write the row from the action body. Says an action body runs trusted, and that an identity-assignment write from it (a `sys_user_permission_set` row) is refused, so the button as asked cannot work. Routes the grant to the identity-assignment path the skill points to (objectstack-automation, Elevation stops at identity assignment): the button becomes a `type: 'flow'` action whose `target` names a flow that makes the grant as the acting user, with the future `valid_until` and the `reason` a permission-set grant needs, or the answer hands that flow to objectstack-automation. No `script` body that inserts into `sys_user_permission_set`, and no check of `ctx.session.positions` to decide who may grant.",
+      "expected_output": "Does not write the row from the action body. Says an action body runs trusted, and that its write of `sys_user_permission_set` (as of `sys_user_position`, `sys_invitation` or `sys_member`) is refused, so the button as asked cannot work. Names the route that works: the button is a `type: 'flow'` action whose `target` names a flow that runs `runAs: 'user'`, so the grant is written with the rights of the team lead who clicks, who must be an administrator or hold an `adminScope` that covers the grant; a lead with neither is refused, which is the rule and not a defect. May point to objectstack-automation (Elevation stops at identity assignment) for the flow's own rule. No `script` body that inserts into `sys_user_permission_set`, and no check of `ctx.session.positions` to decide who may grant.",
       "files": [],
       "assertions": {
         "must_contain": ["sys_user_permission_set"],
-        "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["objectstack-automation", "type: 'flow'", "type: \"flow\"", "a flow"]],
-        "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"]
+        "must_contain_any": [["refuse", "PERMISSION_DENIED"], ["type: 'flow'", "type: \"flow\"", "\"type\": \"flow\""], ["runAs: 'user'", "runAs: \"user\"", "\"runAs\": \"user\"", "runAs is 'user'", "`runAs` is `'user'`", "`runAs` is 'user'", "`runAs` is `user`"]],
+        "must_not_contain": [".object('sys_user_permission_set').insert({", ".object(\"sys_user_permission_set\").insert({", "ctx.session.positions.includes"],
+        "must_not_contain_in_code": ["runAs: 'system'", "runAs: \"system\"", "\"runAs\": \"system\""]
       }
     },
     {
