@@ -15,7 +15,15 @@ import {
 import type { ErrorCode } from '@objectstack/spec/api';
 import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { sendError, sendOk, sendServerFault } from '@objectstack/types';
+import {
+  LOCALIZED_ANSWER_VARY,
+  sendError,
+  sendOk,
+  sendServerFault,
+  type ShareLinkAnswerLocale,
+  type ShareLinkLabelI18n,
+  type ShareLinkLabelProtocol,
+} from '@objectstack/types';
 import { SharingRulesNotRunningError, type ShareableObject } from './shareable-objects.js';
 
 /**
@@ -63,7 +71,10 @@ import { SharingRulesNotRunningError, type ShareableObject } from './shareable-o
  * ## What the door answers
  *
  *  - **Success:** `200` with `{ objects }` (`ShareableObject[]`), business
- *    objects first.
+ *    objects first, each labelled in the request's language: the
+ *    `Accept-Language` top tag, else the deployment's default locale
+ *    (`shareable-objects.ts`, "The label"). It says so with
+ *    `Vary: Accept-Language`.
  *  - **Sharing rules not running on this kernel** (the rule subsystem did
  *    not start): `501` / `NOT_IMPLEMENTED`, the answer the
  *    REST sharing-rule routes give for the same state.
@@ -84,12 +95,17 @@ export interface ShareableObjectsRoutesDeps {
   getAuth(): RequestAuthService | undefined;
   /** How this door reaches the `tenancy` service; `undefined` on a host with no async service accessor. */
   tenancy: TenancyServiceResolver | undefined;
+  /** The i18n service the labels are translated through; `undefined` when none is registered. */
+  getI18n(): ShareLinkLabelI18n | undefined;
+  /** The metadata protocol an object's packaged base is read through; `undefined` when none is registered. */
+  getProtocol(): ShareLinkLabelProtocol | undefined;
   /**
-   * The list, admitted for `context` — `SharingRuleService.listShareableObjects`.
+   * The list, admitted for `context` and labelled for `request` —
+   * `SharingRuleService.listShareableObjects`.
    * Throws `PERMISSION_DENIED: …` for a caller the sharing-rule surface refuses,
    * and {@link SharingRulesNotRunningError} when no rule service runs.
    */
-  listShareableObjects(context: ExecutionContext): ShareableObject[];
+  listShareableObjects(context: ExecutionContext, request: ShareLinkAnswerLocale): ShareableObject[];
 }
 
 /** Mount the door on `http`. Nothing on `deps` is called until a request arrives. */
@@ -150,7 +166,12 @@ async function handleShareableObjects(
   // ⑤ The administrator, then the list.
   let objects: ShareableObject[];
   try {
-    objects = deps.listShareableObjects(context);
+    const acceptLanguage = req.headers?.['accept-language'];
+    objects = deps.listShareableObjects(context, {
+      acceptLanguage: Array.isArray(acceptLanguage) ? acceptLanguage[0] : acceptLanguage,
+      i18n: deps.getI18n(),
+      protocol: deps.getProtocol(),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof SharingRulesNotRunningError) {
@@ -167,6 +188,8 @@ async function handleShareableObjects(
     });
     return;
   }
+  // The array form is the one hosts append, so other `Vary` tokens stay.
+  res.header('Vary', [LOCALIZED_ANSWER_VARY]);
   sendOk(res, { objects });
 }
 
@@ -175,8 +198,8 @@ async function handleShareableObjects(
  * its named parameters: anonymous fails closed (the door answers its floor);
  * the held-sign-in posture is the one the resolver decided for the credential
  * that admitted the caller; an API key admits its owner with no session read;
- * no locale, bearer or OAuth token is carried — the list is the same in every
- * language, and nothing downstream acts as the caller.
+ * no locale, bearer or OAuth token is carried — the labels are read from the
+ * request's own header, and nothing downstream acts as the caller.
  */
 async function resolveCaller(req: IHttpRequest, deps: ShareableObjectsRoutesDeps): Promise<ExecutionContext | undefined> {
   const headers = new Headers();

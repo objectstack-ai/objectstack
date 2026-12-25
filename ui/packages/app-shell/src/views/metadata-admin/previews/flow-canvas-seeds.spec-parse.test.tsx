@@ -11,7 +11,7 @@
  *    added from the palette or inserted on an edge (`FlowCanvas` `addNode` /
  *    `insertOnEdge`).
  * 2. `addReviseLoop()` (`FlowCanvas.tsx`), the one-click ADR-0044 revision
- *    loop, which writes its `wait` node inline.
+ *    loop, which adds a revise window and the two edges around it.
  *
  * When a spec property is retired via `retiredKey()` (`z.never().optional()`)
  * a seed still writing it is not "an extra key that gets stripped" — it is a
@@ -47,11 +47,18 @@ import * as React from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import * as Automation from '@objectstack/spec/automation';
+import { lintFlowPatterns } from '@objectstack/lint';
+// The first load of what the canvas reaches lazily, paid here and not in a case's window.
+import '@objectstack/formula/eval-permissions';
 // The Zod wrapper-key vocabulary — one list, read by the `.mjs` CI gates that
 // walk the same internals (objectui#6923, ruled 2026-08-31).
 import { ZOD_WRAPPER_KEYS } from '@object-ui/test-support';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { FlowCanvas } from './FlowCanvas';
 import { NODE_PALETTE, defaultNodeExtras, defaultNodeLabel } from './flow-canvas-parts';
+
+// The Chinese designer text is a lazy chunk; the branch-word tests read it.
+await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
 
@@ -260,13 +267,36 @@ describe('designer node seeds ↔ spec FlowNodeSchema (#3316)', () => {
   });
 });
 
-describe('FlowCanvas one-click revision loop ↔ spec FlowNodeSchema (#3316)', () => {
-  it('the wait node the revision-loop button creates parses as a spec FlowNode', () => {
-    const patches: Array<Record<string, unknown>> = [];
+type Rec = Record<string, unknown>;
+
+describe('FlowCanvas one-click revision loop ↔ what a publish checks (#3316, objectstack#45043)', () => {
+  const START = { id: 'start', type: 'start', label: 'Start', config: { triggerType: 'record-after-create', objectName: 'expense' } };
+  const APPROVAL = {
+    id: 'appr', type: 'approval', label: 'Manager approval',
+    config: { approvers: [{ type: 'position', value: 'manager' }], behavior: 'first_response' },
+  };
+  const ENDS = [
+    { id: 'approved', type: 'end', label: 'Approved' },
+    { id: 'rejected', type: 'end', label: 'Rejected' },
+  ];
+  const EDGES = [
+    { id: 'e1', source: 'start', target: 'appr' },
+    { id: 'e2', source: 'appr', target: 'approved', label: 'approve' },
+    { id: 'e3', source: 'appr', target: 'rejected', label: 'reject' },
+  ];
+  const expenseFlow = (graph: { nodes: unknown; edges: unknown }) => ({
+    name: 'expense_approval', label: 'Expense approval', type: 'record_change', status: 'active', ...graph,
+  });
+  const errorsOf = (flow: Rec) =>
+    lintFlowPatterns({ flows: [flow] }).filter((f) => f.severity === 'error').map((f) => f.rule);
+
+  /** The flow after one press of the button and nothing else. */
+  function pressed(): { nodes: Rec[]; edges: Rec[] } {
+    const patches: Rec[] = [];
     render(
       <FlowCanvas
-        nodes={[{ id: 'appr', type: 'approval', label: 'Manager approval' }]}
-        edges={[]}
+        nodes={[START, APPROVAL, ...ENDS]}
+        edges={EDGES}
         editable
         designMode
         selectedId={null}
@@ -274,20 +304,86 @@ describe('FlowCanvas one-click revision loop ↔ spec FlowNodeSchema (#3316)', (
         onPatch={(partial) => patches.push(partial)}
       />,
     );
-
     fireEvent.click(screen.getByRole('button', { name: 'Add revision loop' }));
-
     expect(patches, 'the revision-loop button must emit one patch').toHaveLength(1);
-    const nodes = patches[0]!.nodes as Array<Record<string, unknown>>;
-    const waitNode = nodes.find((n) => n.type === 'wait');
-    expect(waitNode, 'the patch must add a wait node').toBeDefined();
+    return patches[0] as { nodes: Rec[]; edges: Rec[] };
+  }
 
-    const result = FlowNodeSchema.safeParse(waitNode);
+  it('adds the revise window the node picker would, and the two edges around it', () => {
+    const { nodes, edges } = pressed();
+    const added = nodes.filter((n) => ![START, APPROVAL, ...ENDS].some((had) => had.id === n.id));
+    expect(added).toEqual([
+      { id: expect.any(String), type: 'approval_revise', label: 'Awaiting Revision', ...defaultNodeExtras('approval_revise') },
+    ]);
+    const id = added[0].id;
+    expect(edges.slice(EDGES.length)).toEqual([
+      { id: expect.any(String), source: 'appr', target: id, label: 'revise' },
+      { id: expect.any(String), source: id, target: 'appr', label: 'resubmit', type: 'back' },
+    ]);
+  });
+
+  it('the flow it makes passes the flow schema and the flow lint rules', () => {
+    const flow = expenseFlow(pressed());
+    const parsed = Automation.FlowSchema.safeParse(flow);
+    expect(parsed.success, parsed.success ? 'ok' : explain(parsed as never)).toBe(true);
+    expect(errorsOf(flow)).toEqual([]);
+
+    // Control: the same rules refuse the same loop over a `wait` node.
+    const overWait = flow.nodes as Rec[];
     expect(
-      result.success,
-      `revision-loop wait node rejected by FlowNodeSchema:\n${explain(result)}`,
-    ).toBe(true);
-    // The signal flavor is the point of the affordance — assert it survived.
-    expect(waitNode!.waitEventConfig).toEqual({ eventType: 'signal', signalName: 'revision' });
+      errorsOf({ ...flow, nodes: overWait.map((n) => (n.type === 'approval_revise' ? { ...n, type: 'wait' } : n)) }),
+    ).toEqual(['flow-approval-revise-target-not-service-owned']);
+  });
+});
+
+describe('an approval keyword on a branch reads in the viewer’s language (objectstack#45045)', () => {
+  /** Each pill as [what it reads, its tooltip], in edge order. */
+  function pills(edges: Rec[]) {
+    const { container } = render(
+      <FlowCanvas
+        nodes={[
+          { id: 'appr', type: 'approval', label: '经理审批' },
+          { id: 'window', type: 'approval_revise', label: '等待修订' },
+          { id: 'step', type: 'update_record', label: '更新记录' },
+        ]}
+        edges={edges as never}
+        editable={false}
+        designMode={false}
+        locale="zh-CN"
+        selectedId={null}
+        onSelect={() => {}}
+      />,
+    );
+    return Array.from(container.querySelectorAll('[data-branch-label]')).map((p) => [p.textContent, p.getAttribute('title')]);
+  }
+
+  it.each(Object.values(Automation.APPROVAL_BRANCH_LABELS))(
+    '`%s` has a word, and keeps the keyword in the tooltip',
+    (keyword) => {
+      // Out of an approval and out of a revise window: the engine reads each
+      // keyword on one of the two.
+      const drawn = pills([
+        { id: 'e1', source: 'appr', target: 'window', label: keyword },
+        { id: 'e2', source: 'window', target: 'appr', label: keyword, type: 'back' },
+      ]);
+      const worded = drawn.filter(([text]) => text !== keyword);
+      expect(worded, `no word for "${keyword}": ${JSON.stringify(drawn)}`).toHaveLength(1);
+      expect(worded[0][0]).toMatch(/^\p{Script=Han}+$/u);
+      expect(worded[0][1]).toBe(`${worded[0][0]}\n${keyword}`);
+    },
+  );
+
+  it('`resubmit` is translated only out of a revise window', () => {
+    expect(
+      pills([
+        { id: 'e1', source: 'window', target: 'appr', label: 'resubmit', type: 'back' },
+        { id: 'e2', source: 'step', target: 'window', label: 'resubmit' },
+        { id: 'e3', source: 'appr', target: 'step', label: 'resubmit' },
+      ]),
+    ).toEqual([
+      ['重新提交', '重新提交\nresubmit'],
+      ['resubmit', 'resubmit'],
+      ['resubmit', 'resubmit'],
+    ]);
   });
 });

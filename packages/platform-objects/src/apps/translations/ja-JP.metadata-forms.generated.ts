@@ -3364,21 +3364,140 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   },
   job: {
     label: "バックグラウンドジョブ",
-    fields: {
-      name: {
-        label: "名前"
-      },
-      label: {
-        label: "表示名"
+    sections: {
+      basics: {
+        label: "基本",
+        description: "ジョブの名前と、実行するかどうか。"
       },
       schedule: {
-        label: "スケジュール"
+        label: "実行するタイミング",
+        description: "ジョブはここで決めた日時に自動で実行されます。"
       },
-      enabled: {
-        label: "有効"
+      pull: {
+        label: "取り込むデータ",
+        description: "実行のたびにジョブが行う処理。ここで作成したジョブは、1 つのインポートマッピングのデータを取り込みます。"
+      },
+      limits: {
+        label: "制限時間と再試行",
+        description: "1 回の試行にかけられる時間と、失敗した後の動作。"
+      },
+      code: {
+        label: "パッケージ内のコード",
+        description: "パッケージが提供するジョブのコードを表示します。コードを持つジョブはパッケージ側で作成するもので、ここでは保存できません。"
+      }
+    },
+    fields: {
+      label: {
+        label: "表示名",
+        helpText: "画面に表示する名前。例: 夜間の注文取り込み。"
+      },
+      name: {
+        label: "名前",
+        helpText: "snake_case の一意の識別子。ジョブの作成後は変更できません。"
       },
       description: {
-        label: "説明"
+        label: "説明",
+        helpText: "管理する人のために、ジョブの内容と目的を書きます。"
+      },
+      enabled: {
+        label: "有効",
+        helpText: "オフにすると、ジョブは残りますが実行されません。"
+      },
+      schedule: {
+        label: "スケジュール",
+        helpText: "繰り返し方を選び、表示された項目を入力します。"
+      },
+      "schedule.type": {
+        label: "繰り返し",
+        helpText: "cron 式、一定の間隔、または 1 回だけ。",
+        options: {
+          cron: "Cron 式",
+          interval: "一定の間隔",
+          once: "1 回だけ"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron 式",
+        helpText: "分、時、日、月、曜日を空白で区切って入力します。例: 0 2 * * * は毎日 02:00 に実行します。"
+      },
+      "schedule.timezone": {
+        label: "タイムゾーン",
+        helpText: "cron 式を読み取るタイムゾーン。例: Asia/Shanghai、America/New_York。空欄の場合は UTC。"
+      },
+      "schedule.intervalMs": {
+        label: "間隔（ms）",
+        helpText: "実行と実行の間の時間（ミリ秒）。1 時間は 3600000 です。"
+      },
+      "schedule.at": {
+        label: "実行日時",
+        helpText: "実行する日時（UTC）。例: 2030-01-31T02:00:00Z。"
+      },
+      pull: {
+        label: "取り込み",
+        helpText: "実行のたびにデータを取り込むインポートマッピング。"
+      },
+      "pull.mapping": {
+        label: "インポートマッピング",
+        helpText: "インポートマッピングの名前（snake_case）。コネクタまたはデータソースから読み取るものを指定します。書き込み先のオブジェクトと書き込み方は、マッピングが決めます。"
+      },
+      organization: {
+        label: "組織",
+        helpText: "ジョブを実行する組織の ID。複数の組織が使う環境では、取り込みに必須です。それ以外は空欄にします。"
+      },
+      timeoutMs: {
+        label: "制限時間（ms）",
+        helpText: "1 回の試行にかけられる最長時間（ミリ秒）。空欄の場合、ジョブは制限を設けません。"
+      },
+      retryPolicy: {
+        label: "再試行",
+        helpText: "失敗またはタイムアウトした実行をやり直します。すべて空欄にすると、1 回だけ実行し、再試行しません。"
+      },
+      "retryPolicy.maxRetries": {
+        label: "再試行回数",
+        helpText: "やり直す回数（1～10）。ここの他の項目を設定するときは必ず入力します。"
+      },
+      "retryPolicy.backoffMs": {
+        label: "最初の待ち時間（ms）",
+        helpText: "最初の再試行までの待ち時間（ミリ秒）。"
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "待ち時間の倍率",
+        helpText: "2 回目以降の待ち時間は、直前の待ち時間にこの数を掛けた長さです。1 にすると毎回同じです。"
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "最長の待ち時間（ms）",
+        helpText: "再試行の間の待ち時間は、この長さ（ミリ秒）を超えません。"
+      },
+      "retryPolicy.jitter": {
+        label: "待ち時間をばらつかせる",
+        helpText: "待ち時間をランダムに短くし、同時に失敗したジョブが一斉に再試行するのを防ぎます。"
+      },
+      body: {
+        label: "スクリプト",
+        helpText: "取り込みの代わりにジョブが実行するスクリプト。"
+      },
+      "body.language": {
+        label: "言語",
+        helpText: "ジョブで実行できるのは JavaScript だけです。",
+        options: {
+          js: "JavaScript（サンドボックス）"
+        }
+      },
+      "body.source": {
+        label: "ソース",
+        helpText: "スクリプトの本文。他のファイルは読み込めません。"
+      },
+      "body.capabilities": {
+        label: "ケイパビリティ",
+        helpText: "スクリプトが使える機能: api.read、api.write、api.transaction、crypto.uuid、log、email.send、activity.append。"
+      },
+      "body.memoryMb": {
+        label: "メモリ上限（MB）",
+        helpText: "1 回の実行で使えるメモリの上限（MB）。最大 256。"
+      },
+      handler: {
+        label: "ハンドラー",
+        helpText: "ジョブが実行するパッケージの関数名。コードを渡す古い方法で、スクリプトも設定されている場合はスクリプトが使われます。"
       }
     }
   },

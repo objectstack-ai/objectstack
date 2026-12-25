@@ -549,8 +549,19 @@ which the 18.3.0 ensure door created) stays served as it is; its line asks for n
 
 `sys_user` and `sys_organization` take fields from the organization customization package
 (`com.objectstack.organization-customization`), the one a deployment keeps its own
-[permission sets, positions and views](/docs/permissions/permission-sets) in. Save an
-`object_extension` into it, then publish:
+[permission sets, positions and views](/docs/permissions/permission-sets) in.
+
+In Studio, open **Organization customization**, then **Objects**. The list holds Users and
+Organizations. Open one: it is the page of [an installed package's
+object](#customizing-an-installed-packages-object), with the same **Add field**, the same validation
+rules and the same labels to change. The field layout and the actions are read-only there, because
+this package takes neither. A new label is saved as the field's own text, so in a language the
+platform translates people keep seeing the shipped translation.
+
+A published field is not put on a list by itself. On **Setup → Users**, add it under
+**View settings → Add column**, and save the view to share it.
+
+Over the API, save an `object_extension` into the package, then publish:
 
 ```bash
 curl -X PUT "$URL/api/v1/meta/object_extension/sys_user?package=com.objectstack.organization-customization&mode=draft" \
