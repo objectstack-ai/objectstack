@@ -36,8 +36,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Herkunft der Anfrage — `flow:<flowName|nodeId>` bei knotengesteuerten Genehmigungen"
       },
       process_package: {
-        label: "Source Package",
-        help: "The app the flow that opened this request comes from. Filled in by the platform; empty for flows created here."
+        label: "Quell-App",
+        help: "Die App, aus der der Ablauf stammt, der diese Anfrage geöffnet hat. Wird von der Plattform ausgefüllt; leer bei hier erstellten Abläufen."
       },
       process_label: {
         label: "Ablauf",
@@ -432,12 +432,23 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       }
     },
+    _actions: {
+      end_delegation: {
+        label: "Vertretung beenden",
+        successMessage: "Die Vertretung endet jetzt zu dem von Ihnen festgelegten Zeitpunkt.",
+        params: {
+          valid_until: {
+            helpText: "Das neue Ende muss vor dem aktuellen liegen. Um eine Vertretung zu entfernen, die noch nicht begonnen hat, löschen Sie sie."
+          }
+        }
+      }
+    },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The delegation applies from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts never reroutes an approval. Leave either one empty for an open-ended window."
+        message: "„Gültig bis“ muss nach „Gültig ab“ liegen. Die Vertretung gilt ab „Gültig ab“ bis ausschließlich „Gültig bis“; ein Zeitfenster, das zu Beginn oder davor endet, leitet also nie eine Genehmigung um. Lassen Sie eines der beiden Felder leer, wenn das Zeitfenster offen sein soll."
       },
       delegate_not_delegator: {
-        message: "Delegate must be someone other than the Delegator. A delegation hands your approvals to another user while you are away, so naming yourself as the delegate never reroutes an approval."
+        message: "Die Vertretung muss eine andere Person sein als der Vertretene. Eine Abwesenheitsvertretung übergibt Ihre Genehmigungen während Ihrer Abwesenheit an einen anderen Benutzer; wenn Sie sich selbst als Vertretung angeben, wird also nie eine Genehmigung umgeleitet."
       }
     }
   },

@@ -1,0 +1,7 @@
+{
+  "file": "packages/objectql/src/base-quantity-recompute.ts",
+  "adrs": [
+    "ADR-0158"
+  ],
+  "invariant": "ADR-0158 L1 and U7 R2 — the explicit recompute of stored base quantities (`recomputeBaseQuantities`, `os migrate recompute-base-quantities`) computes NOTHING itself: its preview projects each stored row with the write's own `projectBaseQuantities`, over the write's own `sys_unit` reader and under the organization the write converts the row for, and its apply writes through `engine.update` with the base field in the payload, so the write projects the row again and the value stored is the write's. Do NOT add a second copy of the arithmetic or of the factor order here, and do NOT write the preview's value at the driver. L1: a changed ratio reaches a stored row only through this run, which previews first and writes on confirmation, so the quantities never converted (a gap) are counted apart from those stored with another result (history). A row a write would refuse is listed with its reason, never written, and keeps the run incomplete (`baseQuantityRecomputeComplete`, the command's exit 1), because `sum` leaves a blank base quantity out silently."
+}

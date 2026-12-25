@@ -127,6 +127,7 @@ import {
   type FlowProblemTally,
 } from '../metadata-admin/previews/FlowPreview.js';
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
+import { FlowSettingsInspector } from '../metadata-admin/inspectors/FlowSettingsInspector.js';
 import { edgeKey, type FlowDesignerEdge } from '../metadata-admin/previews/flow-canvas-layout.js';
 import { useFlowLabelTranslations } from '../metadata-admin/previews/flow-label-translations.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
@@ -1165,13 +1166,28 @@ export function AutomationsPillar({
         {t('engine.studio.auto.designersMissing', locale)}
       </div>
     ) : !current ? null : (
-      // objectui#12514 — the node prompt only where there are nodes to click.
-      <div className="flex flex-col items-center gap-2 px-2 py-10 text-center text-xs text-muted-foreground">
-        <MousePointer2 className="h-5 w-5" />
-        {t('engine.studio.auto.emptyLine1', locale)}
-        <br />
-        {t('engine.studio.auto.emptyLine2', locale)}
-      </div>
+      <>
+        {/* objectstack#45022 — with nothing selected, the flow's own settings. */}
+        {flowLoaded && (
+          <DraftVerdictContext.Provider value={shownVerdict}>
+            <FlowSettingsInspector
+              draft={draft}
+              onPatch={onPatch}
+              label={current.label || current.name}
+              readOnly={editLocked}
+              readOnlyReason={editLocked ? editLockedReason : undefined}
+              locale={locale}
+            />
+          </DraftVerdictContext.Provider>
+        )}
+        {/* objectui#12514 — the node prompt only where there are nodes to click. */}
+        <div className="flex flex-col items-center gap-2 px-2 py-10 text-center text-xs text-muted-foreground">
+          <MousePointer2 className="h-5 w-5" />
+          {t('engine.studio.auto.emptyLine1', locale)}
+          <br />
+          {t('engine.studio.auto.emptyLine2', locale)}
+        </div>
+      </>
     );
 
   // objectui#12459 — the switch and the "off by default" sentence sit in the

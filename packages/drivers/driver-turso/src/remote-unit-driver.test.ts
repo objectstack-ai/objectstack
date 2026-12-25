@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient, type Client, type Transaction } from '@libsql/client';
 import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
-import type { DriverOptions } from '@objectstack/spec/data';
+import { driverSupportsShortTransactions, type DriverOptions } from '@objectstack/spec/data';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REMOTE_FACE_ANSWERS, TursoDriver } from './turso-driver.js';
 import { REMOTE_UNIT_ANSWERS } from './remote-unit-roster.js';
@@ -189,6 +189,18 @@ describe('[#44244] what the driver still says about transactions', () => {
     for (const call of [() => driver.find('doc', {}, inUnit(foreign)), () => driver.commit(foreign), () => driver.rollback(foreign)]) {
       await expect(call()).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
     }
+  });
+
+  it('[#44542] says so, and bounds the writes that wait, on the remote face alone and only when switched on', () => {
+    const says = (config: object) => {
+      const it = new TursoDriver(config as never);
+      const { shortTransactions, transactionsUnsupported } = it.supports;
+      const gated = Boolean((it as unknown as { remoteTransport?: { writeGate?: unknown } }).remoteTransport?.writeGate);
+      return [shortTransactions, transactionsUnsupported, gated, driverSupportsShortTransactions(it)];
+    };
+    expect(says({ url: 'libsql://bench.turso.io', client })).toEqual([undefined, true, false, false]);
+    expect(says({ url: 'libsql://bench.turso.io', client, shortTransactions: true })).toEqual([true, true, true, true]);
+    expect(says({ url: ':memory:', shortTransactions: true })).toEqual([undefined, false, false, false]);
   });
 
   it('opens a short one on the remote face alone', async () => {
