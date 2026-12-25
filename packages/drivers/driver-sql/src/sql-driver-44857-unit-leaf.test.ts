@@ -32,7 +32,7 @@ import {
   type FilterCondition,
   type FixedReadLeafRow,
 } from '@objectstack/spec/data';
-import { RELATION_GROUP_JOINS } from './sql-driver-aggregation.js';
+import { AGGREGATE_ORDER_CUT_DIRECTIVE, RELATION_GROUP_JOINS, type AggregateOrderCutDirective } from './sql-driver-aggregation.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 import { SqlDriver } from './sql-driver.js';
 
@@ -324,6 +324,12 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
         resolvedAlias: 'parent_resolved',
       }],
     });
+    /** The engine's own directive: the grouped statement ordered and cut, as a derived table under the statement that cuts it. */
+    const topGroups = () => ({
+      [AGGREGATE_ORDER_CUT_DIRECTIVE]: {
+        orderBy: [{ column: 'n', order: 'desc' }, { column: 'label', order: 'asc' }], limit: 5, totalGroupsColumn: 'groups_total',
+      } satisfies AggregateOrderCutDirective,
+    });
     /** MySQL reads the grants once for a subquery in the select list whatever the limit, so this door has no control. */
     const IN_A_PROJECTION = 'aggregate, the leaf in a measure filter';
     const doors: [string, (d: SqlDriver) => Promise<unknown>][] = [
@@ -331,6 +337,9 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
       ['count, the person leaf', (d) => d.count(BIG, { where: scoped(personLeaf()) })],
       ['find with no page', (d) => d.find(BIG, { where: scoped(unitLeaf()), fields: ['id'] })],
       ['aggregate, grouped', (d) => d.aggregate(BIG, { where: scoped(unitLeaf()), groupBy: ['label'], aggregations: [{ function: 'count', alias: 'n' }] })],
+      ['aggregate, grouped, ordered and cut', (d) => d.aggregate(BIG, {
+        where: scoped(unitLeaf()), groupBy: ['label'], aggregations: [{ function: 'count', alias: 'n' }], ...topGroups(),
+      })],
       [IN_A_PROJECTION, (d) => d.aggregate(BIG, {
         aggregations: [{ function: 'count', alias: 'n', filter: scoped(unitLeaf()) }],
       })],
@@ -359,6 +368,18 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
         else expect(bare).toMatch(DEPENDENT);
       });
     }
+
+    // Why the hint is this one: it leaves the choice to MySQL. One that always
+    // builds the list would make a read of three records read every grant first.
+    it('a count already narrowed to a few records still looks up those few', async () => {
+      const driver = driverOf();
+      const few = { id: { $in: ['r000001', 'r000002', 'r003999'] } };
+      const where = seamed({ $and: [few, { $or: [{ owner: 'u_none' }, { id: { $in: unitLeaf() } }] }] });
+      expect(await driver.count(BIG, { where })).toBe(2);
+      const [{ sql, bindings }] = await statementsOf((driver as any).knex, () => driver.count(BIG, { where }));
+      expect(sql.startsWith(`select ${HINT} `), sql).toBe(true);
+      expect(await planOf(sql, bindings)).toMatch(DEPENDENT);
+    });
 
     it('a statement that holds no leaf carries no hint', async () => {
       const driver = driverOf();

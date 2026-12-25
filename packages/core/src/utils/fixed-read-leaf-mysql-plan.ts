@@ -21,9 +21,10 @@
  * list is always built). It reserves nothing. MySQL's own limit on such a
  * table, `tmp_table_size` or `temptable_max_ram`, stays as the server has it.
  *
- * It takes effect on the statement's TOP `SELECT` only. MySQL reads it inside a
- * subquery and ignores it there, without a warning. An `UPDATE` or a `DELETE`
- * takes the same hint after its verb.
+ * It takes effect on the statement's TOP `SELECT` only; MySQL ignores it inside
+ * a subquery or a derived table. An `UPDATE` or a `DELETE` takes the same hint
+ * after its verb. A server that does not know `SET_VAR` (MySQL before 8.0.3;
+ * read on 5.7.44) warns, ignores it and answers the same rows.
  *
  * One text for the two compilers that render such a statement, `driver-sql`
  * and `service-analytics`. ⛔ Neither spells its own.

@@ -8,7 +8,7 @@
 
 feat(driver-sql,driver-turso): the SQL drivers evaluate the unit-grant leaf, and a MySQL count reads the grants once
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - **`supports.fixedReadLeaves` lists `UnitSharedRecordIds`** beside `SharedRecordIds` on `driver-sql` and on the drivers built on it: `driver-sqlite-wasm`, and `driver-turso` in local, embedded-replica and remote mode. The engine now passes the leaf to them. Nothing in the platform writes the leaf yet, so no answer changes.

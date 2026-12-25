@@ -191,11 +191,6 @@ export class AggregationFacet {
     if (query.where) {
       this.applyFilters(builder, query.where, options);
     }
-    // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf in any condition this
-    // statement compiles (the where, a measure's filter, a joined object's
-    // scope), stated on the top SELECT.
-    hintFixedReadLeafPlan(builder, primedWhere, (relationJoins ?? []).map((join) => join.parent?.scope));
-
     // The same coercion key `applyFilters` just used, so every part of this
     // statement agrees on how each column is stored — the WHERE window, the
     // GROUP BY bucket expression (#3773) and the result presentation (#3797).
@@ -593,6 +588,10 @@ export class AggregationFacet {
       presentedOutput.set(orderCut.totalGroupsColumn, 'number');
       statement = outer;
     }
+    // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf in any condition this
+    // statement compiles (the where, a measure's filter, a joined object's
+    // scope), stated on the top SELECT: the derived table's own takes no hint.
+    hintFixedReadLeafPlan(statement, primedWhere, (relationJoins ?? []).map((join) => join.parent?.scope));
     let rows: unknown[];
     try {
       rows = await statement;

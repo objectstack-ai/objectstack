@@ -46,6 +46,7 @@ import {
   ReadableIds,
   SHARED_RECORD_IDS_CASE_SET,
   SharedRecordIds,
+  UnitSharedRecordIds,
   isSharedRecordIds,
   lowerFilterCondition,
   type FilterCondition,
@@ -1329,6 +1330,31 @@ const COMPILED: Record<string, { read: string; write: string }> = {
   },
 };
 
+/** The same two forms of the unit-grant leaf (ADR-0170 D3), for two units in one organization. */
+const unitInputs = { object: DOC, user: 'u1', recipientType: 'business_unit' as const, organization: 'org_a', units: ['bu_1', 'bu_2'] };
+const UNIT_COMPILED: Record<string, { read: string; write: string }> = {
+  sqlite: {
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+  },
+  pg: {
+    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "record_id" is not null and "record_id" <> $7)',
+    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "access_level" in ($7, $8) and "record_id" is not null and "record_id" <> $9)',
+  },
+  mysql: {
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+  },
+  mssql: {
+    read: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [source] = @p2 and [organization_id] = @p3 and [recipient_id] in (@p4, @p5) and [record_id] is not null and [record_id] <> @p6)',
+    write: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [source] = @p2 and [organization_id] = @p3 and [recipient_id] in (@p4, @p5) and [access_level] in (@p6, @p7) and [record_id] is not null and [record_id] <> @p8)',
+  },
+  oracle: {
+    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = :1 and "recipient_type" = :2 and "source" = :3 and "organization_id" = :4 and "recipient_id" in (:5, :6) and "record_id" is not null)',
+    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = :1 and "recipient_type" = :2 and "source" = :3 and "organization_id" = :4 and "recipient_id" in (:5, :6) and "access_level" in (:7, :8) and "record_id" is not null)',
+  },
+};
+
 describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no server)', () => {
   for (const [dialect, config] of Object.entries(COMPILE_CONFIGS)) {
     it(`${dialect}: one subquery in the list's position, every value bound, no tenant scope inside it`, async () => {
@@ -1343,6 +1369,20 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
       expect(write.bindings).toEqual(
         dialect === 'oracle' ? [DOC, 'user', 'u1', 'lvl_edit', 'lvl_full'] : [DOC, 'user', 'u1', 'lvl_edit', 'lvl_full', ''],
       );
+    });
+
+    it(`${dialect}: the unit-grant leaf compiles the same way, on its own predicates`, async () => {
+      const probe = new CompileProbe(config);
+      const guard = dialect === 'oracle' ? [] : [''];
+      const inner = [DOC, 'business_unit', 'rule', 'org_a', 'bu_1', 'bu_2'];
+      const readWhere = { id: { $in: UnitSharedRecordIds.read(unitInputs) } } as unknown as FilterCondition;
+      await probe.prime(readWhere);
+      const read = probe.compileWhere(readWhere);
+      expect(read.sql).toBe(UNIT_COMPILED[dialect].read);
+      expect(read.bindings).toEqual([...inner, ...guard]);
+      const write = probe.compileWhere({ id: { $in: UnitSharedRecordIds.write({ ...unitInputs, accessLevels: ['lvl_edit', 'lvl_full'] }) } } as unknown as FilterCondition);
+      expect(write.sql).toBe(UNIT_COMPILED[dialect].write);
+      expect(write.bindings).toEqual([...inner, 'lvl_edit', 'lvl_full', ...guard]);
     });
   }
 
