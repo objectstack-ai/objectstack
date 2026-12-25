@@ -36,12 +36,13 @@ vi.mock('recharts', async () => {
 });
 
 const namespace = vi.hoisted(() => ({ failed: false }));
-vi.mock('@object-ui/i18n/namespaces/chart-notes', async () => {
-  const actual = await vi.importActual<typeof import('@object-ui/i18n/namespaces/chart-notes')>(
-    '@object-ui/i18n/namespaces/chart-notes',
-  );
-  const failed = { status: 'failed' as const, retry: () => {} };
-  return { ...actual, useChartNotesNamespace: () => (namespace.failed ? failed : actual.useChartNotesNamespace()) };
+vi.mock('@object-ui/i18n/namespaces/chart-notes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/i18n/namespaces/chart-notes')>();
+  return {
+    ...actual,
+    useChartNotesNamespace: () =>
+      namespace.failed ? { status: 'failed' as const, retry: () => {} } : actual.useChartNotesNamespace(),
+  };
 });
 
 import AdvancedChartImpl from './AdvancedChartImpl';
