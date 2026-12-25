@@ -3872,6 +3872,18 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de falhas"
       },
+      failures_in_a_row: {
+        label: "Falhas seguidas",
+        help: "Execuções com falha desde a última bem-sucedida. Uma execução com novas tentativas conta uma única vez."
+      },
+      failing_since: {
+        label: "Falhando desde",
+        help: "Início da primeira execução com falha após a última bem-sucedida. Vazio enquanto a tarefa funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de falha em",
+        help: "Quando os administradores foram avisados pela última vez de que esta tarefa continua falhando"
+      },
       created_at: {
         label: "Criado em"
       },
@@ -3927,6 +3939,15 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Criado em"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recentes",
+        emptyState: {
+          title: "Nenhuma execução de tarefa",
+          message: "Nenhuma tarefa em segundo plano foi executada ainda."
+        }
       }
     }
   },

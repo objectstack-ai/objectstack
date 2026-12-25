@@ -97,7 +97,7 @@ import {
 } from '@object-ui/components';
 import { consoleApiFetch } from '../metadataClientFactory.js';
 import { useMetadataClient } from '../useMetadata.js';
-import { t, tFormat, useMetadataLocale, type SupportedLocale } from '../i18n.js';
+import { useMetadataLocale } from '../i18n.js';
 import { ChoicePrompt } from '../ChoicePrompt.js';
 import { humanizeKey } from '../inspectors/json-schema-to-fields.js';
 import { ColumnPage as ConsoleColumnPage } from '../../../layout/ColumnPage.js';
@@ -110,6 +110,7 @@ import {
   type DatasourcePackages,
 } from './DatasourcePackageField.js';
 import { CreatePackageDialog } from '../PackagesPage.js';
+import { SetupAccessFrame, joinNames, useSetupAccessWords, type SetupAccessSay } from '../../setup/positions/setupAccessWords.js';
 import { OrganizationScopeChoice, useOrganizationScope } from '../external/OrganizationScopeChoice.js';
 // objectui#7265 — this page used to re-describe the introspection row as a
 // module-local `interface RemoteTable { name; schema?; columnCount? }`. It is
@@ -124,6 +125,8 @@ import { OrganizationScopeChoice, useOrganizationScope } from '../external/Organ
 // client's row incapable of disagreeing.
 import type { RemoteTable } from '@objectstack/spec/contracts';
 import type { SchemaMode } from '@objectstack/spec/data';
+
+type Say = SetupAccessSay<'datasources'>;
 
 /** How a listed remote table is named on screen: with its schema, when the listing states one. */
 const remoteTableLabel = (table: RemoteTable) => (table.schema ? `${table.schema}.${table.name}` : table.name);
@@ -188,7 +191,8 @@ function appBaseOf(pathname: string): string {
  * object is in no app, and only a permission set that grants it lets anyone
  * but an administrator read it.
  */
-function SyncResultNote({ result, locale }: { result: SyncResult; locale: SupportedLocale }) {
+function SyncResultNote({ result }: { result: SyncResult }) {
+  const { say } = useSetupAccessWords('datasources');
   const { pathname } = useLocation();
   const base = appBaseOf(pathname);
   const count = result.objects.length;
@@ -196,9 +200,7 @@ function SyncResultNote({ result, locale }: { result: SyncResult; locale: Suppor
     <div role="status" data-testid="datasource-sync-result" className="space-y-3 py-2 text-sm">
       <p className="flex items-center gap-1.5 font-medium">
         <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-        {count === 1
-          ? tFormat('engine.datasource.syncedOne', locale, { name: result.datasource })
-          : tFormat('engine.datasource.synced', locale, { count, name: result.datasource })}
+        {say('synced', { count, name: result.datasource })}
       </p>
       <ul className="space-y-1 ps-5">
         {result.objects.map((o) => (
@@ -215,11 +217,11 @@ function SyncResultNote({ result, locale }: { result: SyncResult; locale: Suppor
       </ul>
       <div className="rounded-md border bg-muted/40 p-3">
         <p className="font-medium">
-          {count === 1 ? t('engine.datasource.syncNextStepsOne', locale) : t('engine.datasource.syncNextSteps', locale)}
+          {count === 1 ? say('syncNextStepsOne') : say('syncNextSteps')}
         </p>
         <ol className="mt-1.5 list-decimal space-y-1 ps-5 text-muted-foreground">
-          <li>{t('engine.datasource.syncNextStepApp', locale)}</li>
-          <li>{t('engine.datasource.syncNextStepAccess', locale)}</li>
+          <li>{say('syncNextStepApp')}</li>
+          <li>{say('syncNextStepAccess')}</li>
         </ol>
       </div>
     </div>
@@ -282,7 +284,7 @@ function RefusalHint({ hint, className = '' }: { hint?: string; className?: stri
  * "nothing is known", not "something is wrong" — while `error`/`blocked` carry
  * the operator-facing reason as a native tooltip (the file's existing idiom).
  */
-function StatusChip({ status, reason, locale }: { status?: string; reason?: string; locale: SupportedLocale }) {
+function StatusChip({ status, reason, say }: { status?: string; reason?: string; say: Say }) {
   if (!status) return null;
   const chip = (cls: string, label: string) => (
     <span
@@ -294,13 +296,13 @@ function StatusChip({ status, reason, locale }: { status?: string; reason?: stri
   );
   switch (status) {
     case 'ok':
-      return chip('bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', t('engine.datasource.statusOk', locale));
+      return chip('bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', say('statusOk'));
     case 'error':
-      return chip('bg-destructive/10 text-destructive', t('engine.datasource.statusError', locale));
+      return chip('bg-destructive/10 text-destructive', say('statusError'));
     case 'blocked':
-      return chip('bg-amber-500/10 text-amber-600 dark:text-amber-400', t('engine.datasource.statusBlocked', locale));
+      return chip('bg-amber-500/10 text-amber-600 dark:text-amber-400', say('statusBlocked'));
     case 'unvalidated':
-      return chip('bg-muted text-muted-foreground', t('engine.datasource.statusUnvalidated', locale));
+      return chip('bg-muted text-muted-foreground', say('statusUnvalidated'));
     default:
       return chip('bg-muted text-muted-foreground', status);
   }
@@ -348,8 +350,8 @@ interface EditorForm {
 }
 
 /**
- * The Schema mode select's options, in its order; each label is an
- * `engine.datasource.*` row (objectui#13460), and each `hintKey` is the
+ * The Schema mode select's options, in its order; each label is a
+ * word of the page (`setupAccess.datasources`), and each `hintKey` is the
  * sentence under the select that says, in business words, what the selected
  * mode does to the database and when to pick it (objectstack#30327).
  *
@@ -362,9 +364,9 @@ interface EditorForm {
  * which on an existing database changes a customer's tables.
  */
 const SCHEMA_MODES = [
-  { value: 'external', labelKey: 'engine.datasource.schemaModeExternal', hintKey: 'engine.datasource.schemaModeExternalHint' },
-  { value: 'managed', labelKey: 'engine.datasource.schemaModeManaged', hintKey: 'engine.datasource.schemaModeManagedHint' },
-  { value: 'validate-only', labelKey: 'engine.datasource.schemaModeValidateOnly', hintKey: 'engine.datasource.schemaModeValidateOnlyHint' },
+  { value: 'external', labelKey: 'schemaModeExternal', hintKey: 'schemaModeExternalHint' },
+  { value: 'managed', labelKey: 'schemaModeManaged', hintKey: 'schemaModeManagedHint' },
+  { value: 'validate-only', labelKey: 'schemaModeValidateOnly', hintKey: 'schemaModeValidateOnlyHint' },
 ] as const;
 
 /** The `schemaMode` a new datasource starts on (objectstack#30327, see {@link SCHEMA_MODES}). */
@@ -463,19 +465,28 @@ function withBoxDefaults(driver: DriverEntry | undefined, config: Record<string,
   return cfg;
 }
 
+/** The page in the console's language: its words are the lazy `setup-access` namespace (objectstack#44832). */
 export function DatasourceResourcePage(_props: { type?: string }): React.ReactElement {
+  return (
+    <SetupAccessFrame>
+      <DatasourcesPage />
+    </SetupAccessFrame>
+  );
+}
+
+function DatasourcesPage(): React.ReactElement {
   // One function for the session: a read waits there while the system starts, a write is sent once (objectstack#44574).
   const authFetch = consoleApiFetch();
   const metaClient = useMetadataClient();
-  // objectui#13460 — the page's copy is `engine.datasource.*` in the Studio
-  // table (en-US + zh-CN, the `engine.*` carve-out in `packages/i18n/README.md`).
   // Author data (names, driver labels and descriptions, server messages) stays
   // as served; an enum option's text is built from its value (objectui#13353,
   // `renderField`).
+  const { say } = useSetupAccessWords('datasources');
+  /** Studio's locale, for the empty choice's prompt alone (`ChoicePrompt`). */
   const locale = useMetadataLocale();
-  /** The locale the memoised loaders below read at call time, so a language switch does not refetch. */
-  const localeRef = React.useRef(locale);
-  React.useEffect(() => { localeRef.current = locale; }, [locale]);
+  /** The words the memoised loaders below read at call time, so a language switch does not refetch. */
+  const sayRef = React.useRef(say);
+  React.useEffect(() => { sayRef.current = say; }, [say]);
 
   const [rows, setRows] = React.useState<DatasourceRow[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -536,7 +547,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       const data = await api('/api/v1/datasources');
       setRows(Array.isArray(data?.datasources) ? data.datasources : []);
     } catch (err) {
-      refusalToast(tFormat('engine.datasource.loadFailed', localeRef.current, { error: (err as Error).message }), err);
+      refusalToast(sayRef.current('loadFailed', { error: (err as Error).message }), err);
       setRows([]);
     } finally {
       setLoading(false);
@@ -551,9 +562,9 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       const r = await api(`/api/v1/datasources/${encodeURIComponent(name)}/test`, { method: 'POST', body: '{}' });
       // A 200 `{ ok: false, error }` is a failed probe, so it is reported as a
       // failure with the server's text as given (objectui#13207).
-      if (r?.ok === false) toast.error(`${name}: ${r?.error ?? t('engine.datasource.failed', locale)}`);
-      else if (r?.latencyMs != null) toast.success(tFormat('engine.datasource.rowTestOkLatency', locale, { name, latency: r.latencyMs }));
-      else toast.success(tFormat('engine.datasource.rowTestOk', locale, { name }));
+      if (r?.ok === false) toast.error(`${name}: ${r?.error ?? say('failed')}`);
+      else if (r?.latencyMs != null) toast.success(say('rowTestOkLatency', { name, latency: r.latencyMs }));
+      else toast.success(say('rowTestOk', { name }));
       void load();
     } catch (err) {
       refusalToast(`${name}: ${(err as Error).message}`, err);
@@ -587,7 +598,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     setBusy(`del:${name}`);
     try {
       await api(`/api/v1/datasources/${encodeURIComponent(name)}`, { method: 'DELETE' });
-      toast.success(tFormat('engine.datasource.deleted', locale, { name }));
+      toast.success(say('deleted', { name }));
       void load();
     } catch (err) {
       // The bound-object refusal is told by its `details.reason` (objectstack#32305),
@@ -598,10 +609,10 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       // server's own line and hint.
       const objects = refusalReason(err) === 'objects_bound' ? await readBoundObjects(name).catch(() => []) : [];
       if (objects.length) {
-        const list = objects.map(objectText).join(t('engine.datasource.boundObjectSeparator', locale));
-        toast.error(tFormat('engine.datasource.deleteBoundRefused', locale, { name, objects: list }));
+        const list = joinNames(objects.map(objectText), say('boundObjectSeparator'));
+        toast.error(say('deleteBoundRefused', { name, objects: list }));
       } else {
-        refusalToast(tFormat('engine.datasource.deleteFailed', locale, { name, error: (err as Error).message }), err);
+        refusalToast(say('deleteFailed', { name, error: (err as Error).message }), err);
       }
     } finally {
       setBusy(null);
@@ -632,7 +643,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       setDrivers(list);
       return list;
     } catch (err) {
-      refusalToast(tFormat('engine.datasource.loadDriversFailed', localeRef.current, { error: (err as Error).message }), err);
+      refusalToast(sayRef.current('loadDriversFailed', { error: (err as Error).message }), err);
       return [];
     }
   }, [api, drivers]);
@@ -703,7 +714,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       setCreatingPackage(false);
       setEditorOpen(true);
     } catch (err) {
-      refusalToast(tFormat('engine.datasource.openFailed', locale, { name: row.name, error: (err as Error).message }), err);
+      refusalToast(say('openFailed', { name: row.name, error: (err as Error).message }), err);
     } finally {
       setBusy(null);
     }
@@ -772,9 +783,9 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     try {
       const r = await api('/api/v1/datasources/test', { method: 'POST', body: JSON.stringify({ driver: form.driver, config: requestConfig(form), ...(form.secret ? { secret: form.secret } : {}) }) });
       const res = r?.result ?? r;
-      if (res?.ok === false) setTestMsg({ ok: false, text: res?.error ?? t('engine.datasource.connectionFailed', locale) });
-      else if (res?.latencyMs != null) setTestMsg({ ok: true, text: tFormat('engine.datasource.connectionOkLatency', locale, { latency: res.latencyMs }) });
-      else setTestMsg({ ok: true, text: t('engine.datasource.connectionOk', locale) });
+      if (res?.ok === false) setTestMsg({ ok: false, text: res?.error ?? say('connectionFailed') });
+      else if (res?.latencyMs != null) setTestMsg({ ok: true, text: say('connectionOkLatency', { latency: res.latencyMs }) });
+      else setTestMsg({ ok: true, text: say('connectionOk') });
     } catch (err) {
       setTestMsg({ ok: false, text: (err as Error).message, hint: refusalHint(err) });
     } finally {
@@ -794,20 +805,20 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     try {
       if (editing) {
         await api(`/api/v1/datasources/${encodeURIComponent(editing)}`, { method: 'PATCH', body: JSON.stringify(draftBody(form)) });
-        toast.success(tFormat('engine.datasource.updated', locale, { name: editing }));
+        toast.success(say('updated', { name: editing }));
       } else {
         await api('/api/v1/datasources', {
           method: 'POST',
           body: JSON.stringify({ name: form.name, ...draftBody(form), ...(intoPackage ? { package: intoPackage } : {}) }),
         });
-        toast.success(tFormat('engine.datasource.created', locale, { name: form.name }));
+        toast.success(say('created', { name: form.name }));
       }
       setEditorOpen(false);
       void load();
     } catch (err) {
       const refusedLanding = editing ? undefined : datasourceLandingRefusal(err);
       if (refusedLanding) setLanding(refusedLanding);
-      else refusalToast(tFormat('engine.datasource.saveFailed', locale, { error: (err as Error).message }), err);
+      else refusalToast(say('saveFailed', { error: (err as Error).message }), err);
     } finally {
       setSavingEditor(false);
     }
@@ -858,7 +869,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       // was closed before the refusal arrived.
       const message = (err as Error).message;
       if (syncNameRef.current === name && syncSeqRef.current === seq) setSyncError({ text: message, hint: refusalHint(err) });
-      else refusalToast(tFormat('engine.datasource.introspectFailed', locale, { name, error: message }), err);
+      else refusalToast(say('introspectFailed', { name, error: message }), err);
     }
   };
 
@@ -898,7 +909,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       }
     }
     setSyncing(false);
-    if (failures.length) refusalToast(tFormat('engine.datasource.syncFailed', locale, { failures: failures.join('; ') }), ...failed);
+    if (failures.length) refusalToast(say('syncFailed', { failures: failures.join('; ') }), ...failed);
     // The dialog stays open on what was created, with the steps left (objectstack#30328).
     if (created.length) setSyncResult({ datasource: syncName, objects: created });
     else closeSync();
@@ -914,7 +925,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           <Input
             type="password"
             value={form?.secret ?? ''}
-            placeholder={editing && hasSecret ? '•••••••• (leave blank to keep)' : ''}
+            placeholder={editing && hasSecret ? `•••••••• ${say('secretKeep')}` : ''}
             onChange={(e) => setForm((f) => (f ? { ...f, secret: e.target.value } : f))}
           />
           {prop.description && <p className="text-[11px] text-muted-foreground">{prop.description}</p>}
@@ -946,7 +957,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         <div key={key} className="space-y-1">
           <Label className="text-xs">{label}{required ? ' *' : ''}</Label>
           <Select value={value != null ? String(value) : ''} onValueChange={(v) => setConfigValue(key, v)}>
-            <SelectTrigger><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
+            <SelectTrigger className="text-start"><SelectValue placeholder={<ChoicePrompt locale={locale} />} /></SelectTrigger>
             <SelectContent>
               {prop.enum.map((opt) => <SelectItem key={String(opt)} value={String(opt)}>{humanizeKey(String(opt))}</SelectItem>)}
             </SelectContent>
@@ -960,6 +971,10 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         <Label className="text-xs">{label}{required ? ' *' : ''}</Label>
         <Input
           type={isNum ? 'number' : 'text'}
+          // A path, a host or a schema name reads left to right on every page. Its end is the
+          // side an Arabic page starts from, where the label stands.
+          dir="ltr"
+          className="rtl:text-end"
           value={value != null ? String(value) : ''}
           // A new datasource's default is the placeholder, sent when the box is left empty (objectstack#30331).
           placeholder={!editing && prop.default !== undefined ? String(prop.default) : undefined}
@@ -976,27 +991,27 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
     // ADR-0167 D1 (objectstack#41436): a settings page is a column page, its
     // title the one `h1` in a centred 960px column (it holds a table); the bar names it.
     <ConsoleColumnPage
-      title={t('engine.datasource.title', locale)}
-      subtitle={t('engine.datasource.subtitle', locale)}
+      title={say('title')}
+      subtitle={say('subtitle')}
       icon={<Database className="h-4 w-4" />}
-      refresh={{ onRefresh: () => void load(), label: t('engine.datasource.refresh', locale), busy: loading }}
+      refresh={{ onRefresh: () => void load(), label: say('refresh'), busy: loading }}
       actions={
         <Button size="sm" onClick={() => void openCreate()}>
-          <Plus className="me-1.5 h-4 w-4" /> {t('engine.datasource.new', locale)}
+          <Plus className="me-1.5 h-4 w-4" /> {say('new')}
         </Button>
       }
       width={960}
     >
 
       {loading ? (
-        <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t('engine.datasource.loading', locale)}</div>
+        <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {say('loading')}</div>
       ) : rows.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-muted/20 py-16 text-center text-sm text-muted-foreground">
-          {/* The action's name is a slot so each language places it (`{action}`). */}
-          {t('engine.datasource.empty', locale).split(/\{action\}/).map((part, i, arr) => (
+          {/* The action's name stands where each language puts it. */}
+          {say('empty', { action: say('new') }).split(say('new')).map((part, i, arr) => (
             <React.Fragment key={i}>
               {part}
-              {i < arr.length - 1 && <span className="font-medium">{t('engine.datasource.new', locale)}</span>}
+              {i < arr.length - 1 && <span className="font-medium">{say('new')}</span>}
             </React.Fragment>
           ))}
         </div>
@@ -1005,16 +1020,17 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           {rows.map((ds) => {
             const isCode = ds.origin === 'code';
             return (
-              <div key={ds.name} className="flex items-center gap-3 px-4 py-3">
+              <div key={ds.name} className="flex items-center gap-3 px-4 py-3 max-sm:flex-wrap max-sm:justify-end max-sm:gap-y-2">
                 <Database className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                {/* On a phone the buttons take the line below: a translated label left the text no room. */}
+                <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-1.75rem)]">
+                  <div className="flex flex-wrap items-center gap-x-2">
                     <span className="font-medium">{ds.label || ds.name}</span>
                     <code className="text-[11px] text-muted-foreground">{ds.name}</code>
                   </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono">{ds.driver}</span>
-                    <StatusChip status={ds.status} reason={ds.statusReason} locale={locale} />
+                    <StatusChip status={ds.status} reason={ds.statusReason} say={say} />
                     {ds.origin && <span>· {ds.origin}</span>}
                   </div>
                   {ds.statusReason && (ds.status === 'error' || ds.status === 'blocked') && (
@@ -1024,27 +1040,28 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                   )}
                   {explainsNoSync(ds) && (
                     <div className="mt-0.5 text-[11px] text-muted-foreground" data-testid="datasource-no-sync-note">
-                      {t('engine.datasource.noSyncManaged', locale)}
+                      {say('noSyncManaged')}
                     </div>
                   )}
                 </div>
                 <Button variant="ghost" size="sm" disabled={busy === `test:${ds.name}`} onClick={() => void test(ds.name)}>
-                  {busy === `test:${ds.name}` ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {t('engine.datasource.test', locale)}
+                  {busy === `test:${ds.name}` ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {say('test')}
                 </Button>
                 {offersSync(ds) && (
                   <Button variant="secondary" size="sm" onClick={() => void openSync(ds.name)}>
-                    <Boxes className="me-1.5 h-4 w-4" /> {t('engine.datasource.sync', locale)}
+                    <Boxes className="me-1.5 h-4 w-4" /> {say('sync')}
                   </Button>
                 )}
                 {!isCode && (
-                  <>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" title={t('engine.datasource.edit', locale)} disabled={busy === `edit:${ds.name}`} onClick={() => void openEdit(ds)}>
+                  // One group, so that a narrow row never leaves one of the two on a line of its own.
+                  <div className="flex shrink-0 items-center gap-3">
+                    <Button variant="ghost" size="icon" className="h-8 w-8" title={say('edit')} disabled={busy === `edit:${ds.name}`} onClick={() => void openEdit(ds)}>
                       {busy === `edit:${ds.name}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pencil className="h-4 w-4" />}
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" title={t('engine.datasource.delete', locale)} disabled={busy === `del:${ds.name}`} onClick={() => openDeleteConfirm(ds)}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" title={say('delete')} disabled={busy === `del:${ds.name}`} onClick={() => openDeleteConfirm(ds)}>
                       {busy === `del:${ds.name}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                     </Button>
-                  </>
+                  </div>
                 )}
               </div>
             );
@@ -1055,12 +1072,12 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       {/* Create / edit connection */}
       <Dialog open={editorOpen && !creatingPackage} onOpenChange={(o) => { if (!o && !creatingPackage) setEditorOpen(false); }}>
         <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              {editing ? tFormat('engine.datasource.editTitle', locale, { name: editing }) : t('engine.datasource.new', locale)}
+          <DialogHeader className="px-6 sm:ps-0">
+            <DialogTitle className="leading-snug">
+              {editing ? say('editTitle', { name: editing }) : say('new')}
             </DialogTitle>
             <DialogDescription>
-              {editing ? t('engine.datasource.editDescription', locale) : t('engine.datasource.newDescription', locale)}
+              {editing ? say('editDescription') : say('newDescription')}
             </DialogDescription>
           </DialogHeader>
 
@@ -1068,37 +1085,38 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
             <div className="max-h-[60vh] space-y-3 overflow-y-auto pe-1">
               {!editing && (
                 <div className="space-y-1">
-                  <Label className="text-xs">{t('engine.datasource.name', locale)} *</Label>
+                  <Label className="text-xs">{say('name')} *</Label>
                   <Input
                     value={form.name}
                     placeholder="my_database"
+                    dir="ltr"
+                    className="rtl:text-end"
                     onChange={(e) => setForm((f) => (f ? { ...f, name: e.target.value } : f))}
                   />
                   {!nameValid && form.name.length > 0 && (
-                    <p className="text-[11px] text-destructive">{t('engine.datasource.nameInvalid', locale)}</p>
+                    <p className="text-[11px] text-destructive">{say('nameInvalid')}</p>
                   )}
                 </div>
               )}
 
               <div className="space-y-1">
-                <Label className="text-xs">{t('engine.datasource.label', locale)}</Label>
-                <Input value={form.label} placeholder={t('engine.datasource.labelPlaceholder', locale)} onChange={(e) => setForm((f) => (f ? { ...f, label: e.target.value } : f))} />
+                <Label className="text-xs">{say('label')}</Label>
+                <Input value={form.label} placeholder={say('labelPlaceholder')} onChange={(e) => setForm((f) => (f ? { ...f, label: e.target.value } : f))} />
               </div>
 
               {!editing && packages && (
                 <DatasourcePackageField
                   packages={packages}
                   value={form.packageId}
-                  locale={locale}
                   onChange={(id) => setForm((f) => (f ? { ...f, packageId: id } : f))}
                   onCreateNew={() => setCreatingPackage(true)}
                 />
               )}
 
               <div className="space-y-1">
-                <Label className="text-xs">{t('engine.datasource.driver', locale)} *</Label>
+                <Label className="text-xs">{say('driver')} *</Label>
                 <Select value={form.driver} onValueChange={onDriverChange} disabled={!!editing}>
-                  <SelectTrigger><SelectValue placeholder={t('engine.datasource.driverPlaceholder', locale)} /></SelectTrigger>
+                  <SelectTrigger className="text-start"><SelectValue placeholder={say('driverPlaceholder')} /></SelectTrigger>
                   <SelectContent>
                     {drivers.map((d) => <SelectItem key={d.id} value={d.id}>{d.label}</SelectItem>)}
                   </SelectContent>
@@ -1110,18 +1128,18 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
               {Object.entries(selectedDriver?.configSchema?.properties ?? {}).map(([k, p]) => renderField(k, p))}
 
               <div className="space-y-1">
-                <Label className="text-xs">{t('engine.datasource.schemaMode', locale)}</Label>
+                <Label className="text-xs">{say('schemaMode')}</Label>
                 <Select value={form.schemaMode} onValueChange={(v) => setForm((f) => (f ? { ...f, schemaMode: v } : f))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="text-start"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {schemaModesFor(selectedDriver).map((m) => <SelectItem key={m.value} value={m.value}>{t(m.labelKey, locale)}</SelectItem>)}
+                    {schemaModesFor(selectedDriver).map((m) => <SelectItem key={m.value} value={m.value}>{say(m.labelKey)}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 {selectedDriver?.federationOnly === true && (
-                  <p className="text-[11px] text-muted-foreground" data-testid="datasource-schema-mode-federation-only">{t('engine.datasource.schemaModeFederationOnly', locale)}</p>
+                  <p className="text-[11px] text-muted-foreground" data-testid="datasource-schema-mode-federation-only">{say('schemaModeFederationOnly')}</p>
                 )}
                 {selectedModeHint && (
-                  <p className="text-[11px] text-muted-foreground" data-testid="datasource-schema-mode-hint">{t(selectedModeHint, locale)}</p>
+                  <p className="text-[11px] text-muted-foreground" data-testid="datasource-schema-mode-hint">{say(selectedModeHint)}</p>
                 )}
               </div>
 
@@ -1136,20 +1154,21 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
               )}
 
               {landing && (
-                <DatasourceLandingPick landing={landing} locale={locale} busy={savingEditor} onPick={(id) => void saveEditor(id)} />
+                <DatasourceLandingPick landing={landing} busy={savingEditor} onPick={(id) => void saveEditor(id)} />
               )}
             </div>
           )}
 
-          <DialogFooter className="gap-2 sm:justify-between">
+          {/* The three labels do not fit one row in every language; Cancel and Save move down together. */}
+          <DialogFooter className="gap-2 sm:flex-wrap sm:justify-between">
             <Button variant="ghost" size="sm" disabled={!form?.driver || testingDraft} onClick={() => void testDraft()}>
-              {testingDraft ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {t('engine.datasource.testConnection', locale)}
+              {testingDraft ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Plug className="me-1.5 h-4 w-4" />} {say('testConnection')}
             </Button>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setEditorOpen(false)}>{t('engine.cancel', locale)}</Button>
+            <div className="flex items-center gap-2 sm:ms-auto">
+              <Button variant="ghost" size="sm" onClick={() => setEditorOpen(false)}>{say('cancel')}</Button>
               <Button size="sm" disabled={!canSave} onClick={() => void saveEditor()}>
                 {savingEditor && <Loader2 className="me-1.5 h-4 w-4 animate-spin" />}
-                {editing ? t('engine.datasource.saveChanges', locale) : t('engine.datasource.create', locale)}
+                {editing ? say('saveChanges') : say('create')}
               </Button>
             </div>
           </DialogFooter>
@@ -1164,21 +1183,21 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
       {/* Sync objects */}
       <Dialog open={!!syncName} onOpenChange={(o) => { if (!o) closeSync(); }}>
         <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{tFormat('engine.datasource.syncTitle', locale, { name: syncName ?? '' })}</DialogTitle>
-            <DialogDescription>{t('engine.datasource.syncDescription', locale)}</DialogDescription>
+          <DialogHeader className="px-6 sm:ps-0">
+            <DialogTitle className="leading-snug">{say('syncTitle', { name: syncName ?? '' })}</DialogTitle>
+            <DialogDescription>{say('syncDescription')}</DialogDescription>
           </DialogHeader>
           {syncResult ? (
-            <SyncResultNote result={syncResult} locale={locale} />
+            <SyncResultNote result={syncResult} />
           ) : syncError != null ? (
             <div role="alert" className="py-8 text-center text-sm text-destructive">
               {syncError.text}
               <RefusalHint hint={syncError.hint} className="mx-auto max-w-md text-start" />
             </div>
           ) : tables == null ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t('engine.datasource.introspecting', locale)}</div>
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {say('introspecting')}</div>
           ) : tables.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">{t('engine.datasource.noRemoteTables', locale)}</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{say('noRemoteTables')}</p>
           ) : (
             <div className="max-h-[50vh] space-y-1 overflow-y-auto">
               {tables.map((table) => {
@@ -1189,7 +1208,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                     <span className="flex-1">{key}</span>
                     {table.columnCount != null && (
                       <span className="text-[11px] text-muted-foreground">
-                        {tFormat('engine.datasource.columnCount', locale, { count: table.columnCount })}
+                        {say('columnCount', { count: table.columnCount })}
                       </span>
                     )}
                   </label>
@@ -1202,17 +1221,15 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
           )}
           <div className="mt-2 flex items-center justify-end gap-2">
             {syncResult ? (
-              <Button size="sm" onClick={closeSync}>{t('engine.close', locale)}</Button>
+              <Button size="sm" onClick={closeSync}>{say('close')}</Button>
             ) : (
               <>
-                <Button variant="ghost" size="sm" onClick={closeSync}>{t('engine.cancel', locale)}</Button>
+                <Button variant="ghost" size="sm" onClick={closeSync}>{say('cancel')}</Button>
                 <Button size="sm" disabled={syncing || selected.size === 0 || !syncScope.ready} onClick={() => void runSync()}>
                   {syncing ? <Loader2 className="me-1.5 h-4 w-4 animate-spin" /> : <Boxes className="me-1.5 h-4 w-4" />}
                   {selected.size === 0
-                    ? t('engine.datasource.createObjectsNone', locale)
-                    : selected.size === 1
-                      ? t('engine.datasource.createObjectsOne', locale)
-                      : tFormat('engine.datasource.createObjects', locale, { count: selected.size })}
+                    ? say('createObjectsNone')
+                    : say('createObjects', { count: selected.size })}
                 </Button>
               </>
             )}
@@ -1226,12 +1243,12 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
         <AlertDialogContent data-testid="datasource-delete-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirmDelete && tFormat('engine.datasource.deleteTitle', locale, { item: confirmDelete.label || confirmDelete.name })}
+              {confirmDelete && say('deleteTitle', { item: confirmDelete.label || confirmDelete.name })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {confirmDelete && (confirmBound.length
-                ? tFormat('engine.datasource.deleteBoundBody', locale, { name: confirmDelete.name })
-                : tFormat('engine.datasource.deleteBody', locale, { name: confirmDelete.name }))}
+                ? say('deleteBoundBody', { name: confirmDelete.name })
+                : say('deleteBody', { name: confirmDelete.name }))}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirmBound.length > 0 && (
@@ -1240,7 +1257,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
             </ul>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel data-testid="datasource-delete-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>
+            <AlertDialogCancel data-testid="datasource-delete-cancel">{say('cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               data-testid="datasource-delete-confirm"
@@ -1250,7 +1267,7 @@ export function DatasourceResourcePage(_props: { type?: string }): React.ReactEl
                 if (row) void remove(row.name);
               }}
             >
-              {t('engine.datasource.delete', locale)}
+              {say('delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

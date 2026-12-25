@@ -567,7 +567,7 @@ function ApiConsolePageBody() {
                     : t('console.developer.apiConsole.copy', { defaultValue: 'Copy' })}
                 </button>
               </div>
-              <pre className="flex-1 overflow-auto p-3 text-xs font-mono bg-muted/10 whitespace-pre-wrap break-all">
+              <pre dir="ltr" className="flex-1 overflow-auto p-3 text-xs font-mono bg-muted/10 whitespace-pre-wrap break-all">
                 {response.body}
               </pre>
             </div>
@@ -637,7 +637,7 @@ function ApiConsolePageBody() {
                       </button>
                     </button>
                     {expandedHistory === entry.id && (
-                      <pre className="px-3 py-2 text-xs font-mono bg-muted/10 border-t overflow-auto max-h-40 whitespace-pre-wrap break-all">
+                      <pre dir="ltr" className="px-3 py-2 text-xs font-mono bg-muted/10 border-t overflow-auto max-h-40 whitespace-pre-wrap break-all">
                         {entry.response}
                       </pre>
                     )}

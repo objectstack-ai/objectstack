@@ -3872,6 +3872,18 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Failure Count"
       },
+      failures_in_a_row: {
+        label: "Failures in a Row",
+        help: "Runs that have failed since the last successful one. A run with retries counts once."
+      },
+      failing_since: {
+        label: "Failing Since",
+        help: "Start of the first failed run after the last successful one. Empty while the job works."
+      },
+      failure_notice_at: {
+        label: "Last Failure Notice At",
+        help: "When the administrators were last told that this job keeps failing"
+      },
       created_at: {
         label: "Created At"
       },
@@ -3927,6 +3939,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Created At"
+      }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No job runs",
+          message: "No background job has run yet."
+        }
       }
     }
   },

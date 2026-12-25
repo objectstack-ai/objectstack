@@ -882,6 +882,7 @@ const ar = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "لا صلاحية للعرض",
+      fieldGone: "{{column}} (لم يعد الحقل موجودًا)",
       sortUnsupported: "الفرز حسب حقل مرتبط غير مدعوم بعد",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -2520,7 +2521,7 @@ const ar = {
     },
     objectData: {
       badge: "البيانات",
-      description: "شريحة بيانات محددة عبر الرابط — غير مرتبطة بأي عرض محفوظ.",
+      description: "يعرض فقط السجلات المطابقة لعوامل التصفية أدناه.",
       filteredBy: "مُرشَّح حسب",
       removeFilter: "إزالة عامل التصفية {{field}}",
       saveAsView: "الحفظ كعرض",

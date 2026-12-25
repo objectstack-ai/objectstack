@@ -11,13 +11,13 @@ import { toast } from 'sonner';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { useMetadataClient } from '../metadata-admin/useMetadata.js';
 import { plainRefusal } from '../studio-design/metadataError.js';
-import { readSchedule, startSync, SYNC_START_CAPABILITY, SyncDoorError, useSyncApi, type ScheduleState } from './syncDoors.js';
-import { syncJobsOf, syncReasonText, type SyncJobAddress } from './syncJobs.js';
+import { readSchedule, readServices, startSync, SYNC_START_CAPABILITY, SyncDoorError, useSyncApi, type ScheduleState } from './syncDoors.js';
+import { serviceReadOf, syncJobsOf, syncReasonText, type SyncJobAddress } from './syncJobs.js';
 
 interface Run {
   id: string; status: 'running' | 'completed' | 'degraded' | 'failed'; started_at: string; ended_at: string | null;
   source: string | null; datasource: string | null; read_count: number; created_count: number; updated_count: number;
-  refused_count: number; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
+  refused_count: number; open_refused_count?: number | null; watermark_from?: string | null; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
 }
 
 /** How often the list is read again while a sync runs. */
@@ -29,6 +29,13 @@ const MARK = {
   failed: [CircleX, 'text-destructive', 'engine.studio.sync.failed'],
   running: [Loader2, 'text-primary', 'engine.studio.sync.running'],
 } as const;
+/**
+ * A run whose service did not say whether there is a next page. `deletes` says so only where the sync marks deleted
+ * records; otherwise it is what is left when a run of a service is degraded and no record was refused. Only a read from the
+ * source's start is judged so: one that went on from a time is degraded by refused records past the list the run keeps.
+ */
+const moreUnknown = (r: Run) => r.deletes === 'unjudged, next page marker not found'
+  || (r.status === 'degraded' && !r.datasource && !r.refused_count && !r.open_refused_count && !r.watermark_from);
 const COUNTS = [
   ['engine.studio.sync.read', 'read_count'],
   ['engine.studio.sync.added', 'created_count'],
@@ -83,8 +90,15 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
 
   const { source, datasource } = runs?.[0] ?? {};
   React.useEffect(() => {
-    if (!source || !datasource) return;
+    if (!source) return;
     let stale = false;
+    if (!datasource) {
+      // The run names the connector; its label and what it is asked for are read beside it.
+      Promise.all([readServices(api).catch(() => []), client.list<Record<string, unknown>>('mapping').catch(() => [])]).then(([services, mappings]) => {
+        if (!stale) setFrom([services.find((s) => s.name === source)?.label || source, serviceReadOf(objectName, source, mappings)].filter(Boolean).join(' · '));
+      });
+      return () => { stale = true; };
+    }
     Promise.all([
       api<{ datasources: Array<{ name: string; label?: string }> }>('/datasources'),
       api<{ item?: { external?: { remoteSchema?: string; remoteName?: string } } }>(`/meta/object/${encodeURIComponent(source)}`),
@@ -94,7 +108,7 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
       if (!stale) setFrom([name, [remoteSchema, remoteName].filter(Boolean).join('.')].filter(Boolean).join(' · '));
     }, () => { if (!stale) setFrom(datasource); });
     return () => { stale = true; };
-  }, [api, source, datasource]);
+  }, [api, client, objectName, source, datasource]);
 
   const start = async () => {
     setStarting(true);
@@ -116,7 +130,7 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
   const failure = (r: Run) => syncReasonText(r.failure_reason, r.failure, locale);
   const skipped = (r: Run) => (r.skipped_null_watermark ? tFormat('engine.studio.sync.skippedWhy', locale, { n: r.skipped_null_watermark }) : null);
   /** A run that marks deletes by absence judges none where it did not see every row. */
-  const unmarked = (r: Run) => (r.deletes?.startsWith('unjudged') ? t('engine.studio.sync.deletesUnjudged', locale) : null);
+  const unmarked = (r: Run) => (moreUnknown(r) ? t('engine.studio.sync.moreUnknown', locale) : r.deletes?.startsWith('unjudged') ? t('engine.studio.sync.deletesUnjudged', locale) : null);
   const notes = (r: Run) => [skipped(r), unmarked(r)].filter(Boolean).join(' ');
   const last = runs?.[0];
   const runNow = jobs.length > 0 && schedule && (schedule.hostOff ? <span className="ms-auto text-xs text-muted-foreground">{schedule.hostOff}</span> : canStart ? (

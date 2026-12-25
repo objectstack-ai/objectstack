@@ -352,7 +352,7 @@ export function StudioPackageMenu({
       </DropdownMenuItem>
     );
   };
-  const iconClass = 'mr-2 h-3.5 w-3.5';
+  const iconClass = 'me-2 h-3.5 w-3.5';
 
   return (
     <>

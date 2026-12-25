@@ -1104,7 +1104,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                         <div key={group.key} className="border rounded-md">
                             <button
                                 type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-left bg-muted/50 hover:bg-muted transition-colors"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-sm font-medium text-start bg-muted/50 hover:bg-muted transition-colors"
                                 onClick={() => toggleGroup(group.key)}
                             >
                                 {group.collapsed
@@ -1115,13 +1115,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                                         <React.Fragment key={i}>
                                             {i > 0 && ' / '}
                                             {groupCaptions[i] && (
-                                                <span className="mr-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
+                                                <span className="me-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
                                             )}
                                             {part}
                                         </React.Fragment>
                                     ))}
                                 </span>
-                                <span className="ml-auto text-xs text-muted-foreground">{group.items.length}</span>
+                                <span className="ms-auto text-xs text-muted-foreground">{group.items.length}</span>
                             </button>
                             {!group.collapsed && renderGrid(group.items)}
                         </div>
