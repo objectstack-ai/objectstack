@@ -317,7 +317,7 @@
         },
         {
           "step": 5,
-          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (the stock maxBatchSize), four in flight",
+          "call": "POST /api/v1/data/qp_order/createMany, 500 times with 200 rows each (within the stock maxBatchSize), four in flight",
           "expect": "201 each; afterwards GET /api/v1/data/qp_order?top=1&count=true answers total 100000. Row i is rowAt(i); the member owns every other block of 32 rows (owner_id set on create), 49,984 rows. A re-run on a seeded DB writes nothing; any other count is refused",
           "source": "scripts/qa/perf-100k.mjs#rowAt, scripts/qa/perf-100k.mjs#memberOwns, packages/rest/src/batch-routes.ts#registerBatchEndpoints"
         },

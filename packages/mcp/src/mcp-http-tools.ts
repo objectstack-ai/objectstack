@@ -2538,13 +2538,14 @@ const DELETE_RECORDS_TOOL = 'delete_records';
 /**
  * [#30891] The most records one `delete_records` call deletes.
  *
- * 200 is the bound the platform's other many-row delete door already applies
- * per request: REST `POST /data/:object/deleteMany` refuses more ids than
- * `RestServerConfig.batch.maxBatchSize`, whose default is 200. Like that
- * route, this tool deletes ONE ROW AT A TIME (each row its own engine delete,
- * so each row meets its own delete rules and cascade), so the cap also bounds
- * the length of one call. A selection that matches more answers how many
- * remain, and the next call continues.
+ * This door's own bound. The platform's other many-row delete door, REST
+ * `POST /data/:object/deleteMany`, is bounded by
+ * `RestServerConfig.batch.maxBatchSize`, whose default is higher (501, sized
+ * for a record saved with its lines). Like that route, this tool deletes ONE
+ * ROW AT A TIME (each row its own engine delete, so each row meets its own
+ * delete rules and cascade), so the cap also bounds the length of one call. A
+ * selection that matches more answers how many remain, and the next call
+ * continues.
  */
 export const DELETE_RECORDS_MAX_PER_CALL = 200;
 
