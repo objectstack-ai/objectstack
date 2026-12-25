@@ -12,8 +12,10 @@
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
  * re-indented one level and otherwise unedited: the same reads, the same
  * cache key, epoch and TTL readings in the same order, and the same parse.
- * `primeActiveOverlayRows` (#43263) is not one of them: it was written here,
- * and it fills the cache `readActiveOverlayRows` reads.
+ * `primeActiveOverlayRows` (#43263) and `primeItemActiveRows` (#44842) are not
+ * among them: they were written here, and they fill the cache
+ * `readActiveOverlayRows` and `readItemActiveRows` read. [#44842] Those two also
+ * wait for the same read when one is in flight (`shareOverlayRead`).
  *
  * ## How the moved bodies reach the class
  *
@@ -26,7 +28,9 @@
  * protocol's engine at call time (the overlay cache keys its bucket on it); a
  * method is handed over as a closure that calls it on the protocol at call
  * time, so a test double or spy set on the instance is still the one the body
- * reaches. `namesWithOwnStoredRow` reads no member at all, so its method calls
+ * reaches. [#44842] The two cached reads and `primeItemActiveRows` are handed the
+ * shared host instead (`protocol-host.ts`), which is built the same way.
+ * `namesWithOwnStoredRow` reads no member at all, so its method calls
  * it directly, as `orderByFieldNames` does (cut 3). Every other reader of
  * these four methods, `protocol-save-door-refusals.ts` among them, keeps
  * calling the class method.
@@ -44,11 +48,13 @@ import {
     metaOverlayCacheTtlMs,
     readMetaOverlayCache,
     readOverlayCacheGeneration,
+    shareOverlayRead,
     writeMetaOverlayCache,
     type MetaOverlayCacheKey,
 } from './meta-overlay-cache.js';
 import type { ObjectStackProtocolImplementation, StoredOverlayEntry } from './protocol.js';
 import { addressPackages, withRowBinding } from './protocol.js';
+import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { isPairAdjustmentType, markUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 
 /**
@@ -132,16 +138,20 @@ export async function readActiveOverlayRows(
     if (cachedRecords !== undefined) {
         records = cachedRecords as any[];
     } else {
-        records = await queryActive();
-        // ⭐ An EMPTY row set is cached too, and that is the main point
-        // rather than an edge case: the empty result is what triggers the
-        // alt-type retry above, so "no overlay rows for this type" is the
-        // answer whose caching removes BOTH reads. #11633 §1 measured that
-        // an app whose objects are all code-authored pays the doubled read
-        // on every request; this is the line that stops it.
-        writeMetaOverlayCache(
-            this.engine, overlayCacheKey, overlayCacheEpoch, records, overlayCacheTtlMs, overlayCacheNow,
-        );
+        // [#44842] A caller that finds this read in flight waits for it.
+        records = await shareOverlayRead(this.engine, overlayCacheKey, overlayCacheEpoch, async () => {
+            const rows = await queryActive();
+            // ⭐ An EMPTY row set is cached too, and that is the main point
+            // rather than an edge case: the empty result is what triggers the
+            // alt-type retry above, so "no overlay rows for this type" is the
+            // answer whose caching removes BOTH reads. #11633 §1 measured that
+            // an app whose objects are all code-authored pays the doubled read
+            // on every request; this is the line that stops it.
+            writeMetaOverlayCache(
+                this.engine, overlayCacheKey, overlayCacheEpoch, rows, overlayCacheTtlMs, overlayCacheNow,
+            );
+            return rows;
+        });
     }
     return records;
 }
@@ -302,7 +312,68 @@ export async function readItemActiveRows(
     const now = Date.now();
     const hit = readMetaOverlayCache(this.engine, key, epoch, ttlMs, now);
     if (hit !== undefined) return hit as StoredOverlayRow[];
-    const rows = await read();
-    writeMetaOverlayCache(this.engine, key, epoch, rows, ttlMs, now);
-    return rows;
+    // [#44842] A caller that finds this read in flight waits for it.
+    return shareOverlayRead(this.engine, key, epoch, async () => {
+        const rows = await read();
+        writeMetaOverlayCache(this.engine, key, epoch, rows, ttlMs, now);
+        return rows;
+    });
+}
+
+/**
+ * [#44842] Fill the by-name entries of many items with ONE read, before a caller
+ * reads them all at once (the app bundle). {@link readItemActiveRows} asks for
+ * one name at a time, so a build sent one statement for each member.
+ *
+ * As {@link primeActiveOverlayRows}, it only fills the cache: each by-name read
+ * still asks for itself and gets the rows its own statement would have returned,
+ * both spellings of its type, in the store's order; a name with no row gets the
+ * empty set. The statement has the by-name read's own shape. Callers priming the
+ * same items at the same time send it once.
+ *
+ * It fills nothing, and each item reads for itself as before, when the cache is
+ * off or this engine cannot license it, when the read fails (the item's own read
+ * then reports the failure), and when a write retired the cache while the read
+ * was in flight. A type is folded as every `/meta` verb folds it, and a
+ * misspelled one is refused the same way.
+ */
+export async function primeItemActiveRows(
+    host: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
+    request: { items: ReadonlyArray<{ type: string; name: string }> },
+): Promise<void> {
+    const ttlMs = metaOverlayCacheTtlMs();
+    const epoch = ttlMs > 0 ? readOverlayCacheGeneration(host.engine) : undefined;
+    if (epoch === undefined) return;
+    const now = Date.now();
+    const items = request.items.map((request) => canonicalizeMetaRequestType(request));
+    const missing = items.filter(({ type, name }) => !hasMetaOverlayCacheEntry(host.engine, { type, name }, epoch, ttlMs, now));
+    // One item's read is what the item itself would send.
+    if (missing.length < 2) return;
+
+    const spellings = (type: string) => [type, otherCollectionSpelling(type)].filter((spelling) => spelling !== undefined);
+    const where = {
+        type: { $in: [...new Set(missing.flatMap(({ type }) => spellings(type)))].sort() },
+        name: { $in: [...new Set(missing.map(({ name }) => name))].sort() },
+        state: 'active',
+    };
+    try {
+        await shareOverlayRead(host.engine, where, epoch, async () => {
+            const rows = await host.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } });
+            if (readOverlayCacheGeneration(host.engine) !== epoch) return [];
+            const byName = new Map<string, any[]>();
+            for (const row of rows) {
+                const name = String(row?.name);
+                const held = byName.get(name);
+                if (held) held.push(row);
+                else byName.set(name, [row]);
+            }
+            for (const { type, name } of missing) {
+                const own = (byName.get(name) ?? []).filter((row) => spellings(type).includes(String(row?.type)));
+                writeMetaOverlayCache(host.engine, { type, name }, epoch, own, ttlMs, now);
+            }
+            return [];
+        });
+    } catch {
+        return;
+    }
 }

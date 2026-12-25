@@ -183,7 +183,7 @@ export function InlineEditing({
         </span>
         {justSaved && (
           <Check
-            className="ml-1.5 h-3.5 w-3.5 text-emerald-500 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-200"
+            className="ms-1.5 h-3.5 w-3.5 text-emerald-500 motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-200"
             aria-hidden
           />
         )}

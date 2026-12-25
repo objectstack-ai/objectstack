@@ -2224,6 +2224,16 @@ export class SysMetadataRepository implements MetadataRepository {
        * operation found, byte for byte.
        */
       refusePlatformRecord?: boolean;
+      /**
+       * [ADR-0067 D3] The stored hash of the ACTIVE row the caller means to
+       * replace, or `null` when it asserts that no active row exists at the
+       * address this restore writes: {@link promoteDraft}'s option of the
+       * same name. Stated → it is the `put`'s `parentVersion`, so the store's
+       * own lock refuses the restore with a {@link ConflictError} when the
+       * active row is another one. Omitted → the active row read here is the
+       * parent (unpinned), as before.
+       */
+      expectedActiveHash?: string | null;
     },
   ): Promise<{ version: string; seq: number; item: MetadataItem }> {
     this.assertOpen();
@@ -2313,7 +2323,7 @@ export class SysMetadataRepository implements MetadataRepository {
       (activeRow as { package_id?: string | null } | null)?.package_id ?? null;
     const currentActive = activeRow ? this.rowToItem(ref, activeRow) : null;
     return this.put(ref, body, {
-      parentVersion: currentActive?.hash ?? null,
+      parentVersion: opts.expectedActiveHash !== undefined ? opts.expectedActiveHash : currentActive?.hash ?? null,
       actor: opts.actor,
       source: opts.source ?? 'sys-metadata-repo.revert',
       message: opts.message ?? `revert to version ${targetVersion}`,
