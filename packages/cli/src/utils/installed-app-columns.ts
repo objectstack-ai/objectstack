@@ -111,8 +111,10 @@ export function columnsRecordedByUnreadApps(
       if (typeof extension?.extend !== 'string' || !extension.fields || typeof extension.fields !== 'object') continue;
       const table = StorageNameMapping.resolveTableName({ name: extension.extend });
       const columns = tables.get(table) ?? new Map<string, InstalledTableOwner>();
+      // The key is the column, whatever `name` the field carries. An earlier key
+      // (`renamedFrom`) holds the values until the app's own sync has carried them.
       for (const [key, field] of Object.entries<any>(extension.fields)) {
-        columns.set(typeof field?.name === 'string' ? field.name : key, { package: id, version });
+        for (const column of [key, ...listOf(field?.renamedFrom)]) columns.set(column, { package: id, version });
       }
       tables.set(table, columns);
     }

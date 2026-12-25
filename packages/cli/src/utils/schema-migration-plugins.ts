@@ -18,7 +18,7 @@ import { isAppPluginLike } from './graft-runtime-hooks.js';
 import {
   createInstalledPackagesProbe,
   installLocalDoorFor,
-  unavailableDefaultDatasource,
+  unavailableDatasource,
   uncomposedInstalledPackagesReading,
   type InstalledPackagesProbe,
 } from './installed-packages-reading.js';
@@ -2539,7 +2539,7 @@ export async function measureComposedCoverage(
     // folded into it.
     if (isFederatedObject(obj)) { federated++; continue; }
     // [#44990] Never planned against the primary the engine would fall back to.
-    const unavailable = unavailableDefaultDatasource(kernel, obj.name);
+    const unavailable = unavailableDatasource(kernel, obj.name);
     if (unavailable !== null) {
       unbound++;
       notes.push(

@@ -1509,8 +1509,8 @@ report does not cover these apps' data.
 
 - **Run them with the deployment's own `OS_HOME`** (`os start` prints it as
   `Home`). The database does not record which apps are installed, so a run with
-  another home finds none and cannot tell. Every run that boots names the
-  directory it read and the apps it found there. Check that line before
+  another home finds none and cannot tell. The runs name the directory they
+  read and the apps they found there. Check that line before
   `os migrate apply --allow-destructive`: a field that an unseen app added to
   one of your tables reads as orphaned.
 - **An app this release cannot load is named**, with the reason: it was built for
@@ -1529,9 +1529,10 @@ report does not cover these apps' data.
   that the app no longer declares is listed by `plan` and `apply` with the app's
   name, and `apply` does not drop it, with `--allow-destructive` either. Every
   other change to these tables is planned and applied as for your own.
-- **An app that declares its own datasource is planned against it.** If that
-  datasource cannot be connected, the app's tables there are named as not
-  examined and nothing is created for them in the primary database.
+- **`plan`, `apply` and `unmapped-columns` read an app's own datasource.** An app
+  that declares one is planned against it. If it cannot be connected, `plan` and
+  `apply` name the app's tables there as not examined and create nothing for them
+  in the primary database.
 
 Under `--json`, `installedPackages` holds the directory (`ledger`), the packages
 read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,

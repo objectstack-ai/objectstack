@@ -24,6 +24,7 @@
  */
 
 import chalk from 'chalk';
+import { resolveStackCollection } from '@objectstack/core';
 import type { InstalledPackageNotRead, InstalledPackagesReading } from '@objectstack/cloud-connection';
 import { printInfo, printWarning } from './format.js';
 
@@ -102,12 +103,13 @@ type HookContext = {
   hook: (name: string, handler: () => Promise<void>) => void;
   getService: (name: string) => unknown;
 };
-type InstalledManifest = { id?: unknown; version?: unknown; defaultDatasource?: unknown; datasources?: unknown; objects?: unknown };
 type InstalledRegistry = {
-  getAllPackages?: () => Array<{ source?: unknown; manifest?: InstalledManifest }>;
-  getPackage?: (id: string) => { source?: unknown; manifest?: InstalledManifest } | undefined;
+  getPackage?: (id: string) => { source?: unknown; manifest?: { defaultDatasource?: unknown } } | undefined;
   getObjectOwner?: (name: string) => { packageId?: unknown } | undefined;
 };
+
+/** Per engine: the datasources the installed packages declare and the served boot would connect ({@link connectInstalledDatasources}). */
+const ASKED_FOR = new WeakMap<object, Set<string>>();
 
 /**
  * [#44990] Connect the datasources the installed packages declare, as the served
@@ -115,51 +117,77 @@ type InstalledRegistry = {
  * path). Through the `datasource-connection` service this boot publishes, so the
  * connect policy, the held-back DDL and the write guard are the ones the
  * compiled packages' datasources meet.
+ *
+ * Read off the whole install record, as the install door reads it: a list, or a
+ * map at the top level, and for a bundle the datasources and objects of every
+ * member together, since one member's object may live in another's datasource.
  */
-async function connectInstalledDatasources(ctx: HookContext): Promise<void> {
-  const registry = (ctx.getService('objectql') as { registry?: InstalledRegistry } | undefined)?.registry;
+async function connectInstalledDatasources(ctx: HookContext, { ledger, read }: InstalledPackagesReading): Promise<void> {
+  const engine = ctx.getService('objectql') as { convertPackageBodyForward?: (body: unknown) => unknown };
+  const asked = new Set<string>();
+  ASKED_FOR.set(engine, asked);
   const { connectPackageDatasources } = await import('@objectstack/runtime');
-  for (const { source, manifest } of registry?.getAllPackages?.() ?? []) {
-    if (source !== 'marketplace' || typeof manifest?.id !== 'string') continue;
-    const { id, version, datasources, objects } = manifest;
-    if (!Array.isArray(datasources) || datasources.length === 0) continue;
+  const { isDatasourceAddressed } = await import('@objectstack/service-datasource');
+  const { LocalManifestSource } = await import('@objectstack/cloud-connection');
+  const { entries } = new LocalManifestSource(ledger).listWithoutAdopting();
+  for (const { id, version } of read) {
+    const record = entries.find((entry) => entry?.manifestId === id)?.manifest;
+    const body = (engine.convertPackageBodyForward?.(record) ?? record) as Record<string, any>;
+    const top = body.datasources;
+    const datasources: any[] = top && typeof top === 'object' && !Array.isArray(top)
+      ? Object.entries<any>(top).map(([name, definition]) => ({ name, ...definition }))
+      : resolveStackCollection(body, 'datasources');
+    const objects = resolveStackCollection(body, 'objects') as Array<{ name?: string; datasource?: string }>;
+    for (const datasource of datasources) {
+      if (datasource?.name && datasource.active !== false && isDatasourceAddressed(datasource, { objects })) asked.add(datasource.name);
+    }
     await connectPackageDatasources(ctx as never, {
       appId: id,
       source: 'os migrate',
       datasources,
-      owned: datasources.map((datasource) => ({
-        datasource, owner: { packageId: id, ...(typeof version === 'string' ? { packageVersion: version } : {}) },
-      })),
-      objects: Array.isArray(objects) ? objects : [],
+      owned: datasources.map((datasource) => ({ datasource, owner: { packageId: id, packageVersion: version } })),
+      objects,
       installed: true,
     });
   }
 }
 
 /**
- * [#44990] The datasource an installed app keeps `objectName` in by its
- * `defaultDatasource` while that datasource was asked for here and did not
- * connect, or `null`. The engine then answers its fallback, the primary, and a
- * plan would create the app's tables in a database they do not belong in.
+ * [#44990] The datasource an installed app keeps `objectName` in while this boot
+ * has no connection to it, or `null`. An object that names the datasource itself
+ * has no driver then. One kept there by its package's `defaultDatasource` is
+ * answered the engine's fallback, the primary, and a plan would create its table
+ * in a database it does not belong in. A default datasource the served boot does
+ * not ask for either (no `autoConnect`, inactive) is no such case: the primary
+ * is where the served engine keeps those tables too.
  */
-export function unavailableDefaultDatasource(
+export function unavailableDatasource(
   kernel: unknown,
   objectName: string,
 ): { package: string; datasource: string } | null {
   const service = <T>(name: string): T | undefined => {
     try { return (kernel as { getService?: (n: string) => T } | null)?.getService?.(name); } catch { return undefined; }
   };
-  const engine = service<{ registry?: InstalledRegistry; resolveEffectiveDatasource?: (name: string) => string | undefined }>('objectql');
+  const engine = service<{
+    registry?: InstalledRegistry;
+    resolveEffectiveDatasource?: (name: string) => string | undefined;
+    getDriverForObject?: (name: string) => unknown;
+  }>('objectql');
   const registry = engine?.registry;
   const owner = registry?.getObjectOwner?.(objectName)?.packageId;
   const pkg = typeof owner === 'string' ? registry?.getPackage?.(owner) : undefined;
-  const datasource = pkg?.manifest?.defaultDatasource;
-  if (pkg?.source !== 'marketplace' || typeof datasource !== 'string' || datasource === 'default') return null;
-  // An answer here is a binding of the object's own, a mapping rule, or the live default datasource.
-  if (engine?.resolveEffectiveDatasource?.(objectName) !== undefined) return null;
+  if (pkg?.source !== 'marketplace') return null;
+  // A binding of the object's own, a mapping rule, or the live default datasource.
+  const bound = engine?.resolveEffectiveDatasource?.(objectName);
+  if (bound !== undefined) {
+    return engine?.getDriverForObject?.(objectName) ? null : { package: owner as string, datasource: bound };
+  }
+  const datasource = pkg.manifest?.defaultDatasource;
+  if (typeof datasource !== 'string' || datasource === 'default') return null;
   const state = service<{ getConnectionState?: (name: string) => { availability?: unknown } | undefined }>('datasource-connection')
     ?.getConnectionState?.(datasource);
-  return state === undefined || state.availability === 'available' ? null : { package: owner as string, datasource };
+  const outOfReach = ASKED_FOR.get(engine!)?.has(datasource) || (state !== undefined && state.availability !== 'available');
+  return outOfReach ? { package: owner as string, datasource } : null;
 }
 
 /**
@@ -194,7 +222,7 @@ export async function createInstalledPackagesProbe(
       start: async (ctx: HookContext): Promise<void> => {
         ctx.hook('kernel:ready', async () => {
           reading = await door.registerInstalledPackagesForReading!(ctx);
-          if (options.connectDatasources && reading.read.length > 0) await connectInstalledDatasources(ctx);
+          if (options.connectDatasources && reading.read.length > 0) await connectInstalledDatasources(ctx, reading);
         });
       },
     },

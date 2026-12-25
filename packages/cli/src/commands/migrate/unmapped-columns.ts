@@ -23,12 +23,12 @@ import {
   refuseWhenHostConfigUnloadable,
   type SchemaMigrationComposition,
 } from '../../utils/schema-migration-plugins.js';
-import { describeKeptTable, installedAppTables } from '../../utils/installed-app-columns.js';
+import { columnsRecordedByUnreadApps, describeKeptTable, installedAppTables } from '../../utils/installed-app-columns.js';
 import {
   describeInstalledPackages,
   installedPackagesOf,
   printInstalledPackages,
-  unavailableDefaultDatasource,
+  unavailableDatasource,
 } from '../../utils/installed-packages-reading.js';
 
 /** [#44990] What this answer is missing for an installed package that could not be read. */
@@ -59,7 +59,8 @@ export interface UnmappedColumnRecord {
  * `created_at`, `updated_at`) and a driver-owned hash-shadow column, which
  * carries a UNIQUE index rather than a retired field's values. A column this
  * door emits is therefore always a column the plan reports, and a column the
- * plan reports for this table is always one this door emits.
+ * plan reports for this table is always one this door emits. One the plan lists
+ * as KEPT for an installed app (`installed-app-columns.ts`) is one of them.
  */
 export function unmappedColumnsOf(drift: readonly ManagedDriftEntry[], table: string): UnmappedColumn[] {
   return drift
@@ -367,7 +368,7 @@ export default class MigrateUnmappedColumns extends Command {
       // keeps one, or [#24120] the declared datasource a mapping rule routes
       // it to. The read goes to that driver, and the document names it.
       const objectDriver = stack.drivers.find((d) => d === bound) ?? null;
-      const unavailable = unavailableDefaultDatasource(stack.kernel, object);
+      const unavailable = unavailableDatasource(stack.kernel, object);
       const outside =
         isFederatedObject(declared)
           ? 'it is federated (no managed table)'
@@ -455,15 +456,26 @@ export default class MigrateUnmappedColumns extends Command {
         return;
       }
       printInfo(`${columns.length} unmapped column(s), as "os migrate plan" reports them:`);
-      for (const c of columns) console.log(`    ${chalk.bold(c.column)}  ${chalk.dim(c.actual)}`);
+      // [#44990] A live field of an installed app this run did not read: nothing replaced it, and `apply` keeps it.
+      const inUse = columnsRecordedByUnreadApps(stack.composition).get(table);
+      for (const c of columns) {
+        const app = inUse?.get(c.column);
+        console.log(`    ${chalk.bold(c.column)}  ${chalk.dim(c.actual)}${app ? `  a field of the installed app ${app.package}, KEPT` : ''}`);
+      }
       console.log('');
       for (const r of records) console.log(`  ${String(r.id)}  ${JSON.stringify(r.values)}`);
       console.log('');
       const owner = installedAppTables(stack).get(table);
-      printSuccess(
-        `Read ${records.length} record(s). Convert these values into the declared fields that replaced the columns` +
-          (owner ? `. ${describeKeptTable(owner)}` : ', then run "os migrate apply --allow-destructive" to drop them.'),
-      );
+      const kept = columns.filter((c) => inUse?.has(c.column)).length;
+      if (kept === columns.length) {
+        printSuccess(`Read ${records.length} record(s). There is nothing to convert: an installed app uses each of these columns.`);
+      } else {
+        const them = kept === 0 ? 'these values' : 'the values of the columns not marked KEPT';
+        printSuccess(
+          `Read ${records.length} record(s). Convert ${them} into the declared fields that replaced the columns` +
+            (owner ? `. ${describeKeptTable(owner)}` : ', then run "os migrate apply --allow-destructive" to drop them.'),
+        );
+      }
       console.log(chalk.dim(`  ${timer.display()}`));
     } catch (error: any) {
       // `this.exit(1)` throws oclif's exit signal; re-reporting it would print

@@ -331,25 +331,37 @@ describe('an installed app the release loads (#44990)', () => {
 
 describe('an installed app that brings its own datasource (#44990)', () => {
   const STORE = 'inst_store';
+  const storeAt = (filename: string) => ({ label: 'Store', driver: 'sqlite', config: { filename }, autoConnect: true });
   /** `inst_note` lives there by the package's default, `inst_log` by its own binding. */
-  const installWithStore = (filename: string): void => {
+  const NOTE = { name: 'inst_note', label: 'Note', sharingModel: 'private', fields: text('title') };
+  const LOG = { name: 'inst_log', label: 'Log', sharingModel: 'private', datasource: STORE, fields: text('title') };
+  const installWith = (body: Record<string, unknown>): void => install({ loads: true, manifest: {
+    ...instManifest, defaultDatasource: STORE, objects: [NOTE, LOG],
+    objectExtensions: [], views: [], forms: [], permissions: [], positions: [], sharingRules: [], ...body,
+  } });
+  /** A bundle: the first member declares the store, the second keeps its objects there. */
+  const installBundle = (datasources: unknown): void => {
+    const member = (id: string, body: Record<string, unknown>) =>
+      ({ manifest: { id, name: id.split('.').pop(), version: '1.4.0', type: 'app', ...body } });
     install({ loads: true, manifest: {
-      ...instManifest,
-      defaultDatasource: STORE,
-      datasources: [{ name: STORE, label: 'Store', driver: 'sqlite', config: { filename }, autoConnect: true }],
-      objects: [
-        { name: 'inst_note', label: 'Note', sharingModel: 'private', fields: text('title') },
-        { name: 'inst_log', label: 'Log', sharingModel: 'private', datasource: STORE, fields: text('title') },
+      manifest: { id: INST, name: 'inst', version: '1.4.0', type: 'app' },
+      packages: [
+        member(`${INST}.store`, { namespace: 'instdb', datasources }),
+        member(`${INST}.app`, { namespace: 'inst', defaultDatasource: STORE, objects: [NOTE, LOG] }),
       ],
-      objectExtensions: [], views: [], forms: [], permissions: [], positions: [], sharingRules: [],
     } });
   };
   const tablesOf = async (file: string): Promise<string[]> =>
     (await sql(file, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('inst_note', 'inst_log') ORDER BY name")).map((r) => r.name);
 
-  it('plan and apply create its tables in that datasource, and none in the primary', async () => {
+  it.each([
+    ['a list', (store: string) => installWith({ datasources: [{ name: STORE, ...storeAt(store) }] })],
+    ['a map', (store: string) => installWith({ datasources: { [STORE]: storeAt(store) } })],
+    // Asked for by the other member's binding alone.
+    ['another member of its bundle', (store: string) => installBundle([{ name: STORE, ...storeAt(store), autoConnect: false }])],
+  ])('plan and apply create its tables in that datasource, and none in the primary: declared by %s', async (_shape, declare) => {
     const store = join(dir, `store-${cases}.db`);
-    installWithStore(store);
+    declare(store);
     const planned = await run(MigratePlan, '--json');
     expect(planned.payload.pending.filter((w: any) => /^inst_/.test(w.table)).map((w: any) => w.table).sort()).toEqual(['inst_log', 'inst_note']);
     expect(planned.printed, planned.printed).not.toContain('is NOT in the plan below');
@@ -359,11 +371,17 @@ describe('an installed app that brings its own datasource (#44990)', () => {
     expect(await tablesOf(store)).toEqual(['inst_log', 'inst_note']);
   }, CASE_TIMEOUT_MS);
 
-  it('names the objects it did not examine when that datasource cannot be connected, and creates nothing in the primary', async () => {
-    installWithStore(dir); // a directory is no SQLite file
+  it.each([
+    // A directory is no SQLite file.
+    ['does not open', () => installWith({ datasources: [{ name: STORE, ...storeAt(dir) }] })],
+    // Refused before a connection is attempted, so it has no connection state.
+    ['is refused as declared', () => installWith({ datasources: [{ name: STORE, ...storeAt(join(dir, 'pooled.db')), pool: { max: 5 } }] })],
+  ])('names every object it did not examine when that datasource %s, and creates nothing in the primary', async (_why, declare) => {
+    declare();
     const { payload } = await run(MigrateApply, '--yes', '--json');
-    expect(payload.composition ?? payload.notes ?? payload, JSON.stringify(payload).slice(0, 600)).toBeTruthy();
-    expect(JSON.stringify(payload)).toContain(`inst_note of the installed app ${INST} is NOT in the plan below: the datasource '${STORE}'`);
+    for (const object of ['inst_note', 'inst_log']) {
+      expect(JSON.stringify(payload)).toMatch(new RegExp(`${object} of the installed app ${INST}[.a-z]* is NOT in the plan below: the datasource '${STORE}'`));
+    }
     expect(await tablesOf(db)).toEqual([]);
 
     const asked = await run(MigrateUnmappedColumns, '--object', 'inst_note', '--json');
@@ -421,6 +439,27 @@ describe('an installed app the release does not load (#44990)', () => {
     expect(payload).toMatchObject({ installedPackages: NOT_READ(), keptInstalledColumns: kept });
     expect(payload.applied).toEqual([expect.objectContaining({ table: 'hst_deal', column: 'old_stage' })]);
     expect(await sql(db, 'SELECT inst_score FROM hst_deal')).toEqual([{ inst_score: 42 }]);
+  }, CASE_TIMEOUT_MS);
+
+  it('keeps a column by its key when the field carries another name, and one under an earlier key of a field', async () => {
+    await sql(db, 'ALTER TABLE hst_deal ADD COLUMN inst_points float');
+    install({ loads: false, manifest: { ...instManifest, objectExtensions: [{ extend: 'hst_deal', fields: {
+      inst_score: { name: 'score', label: 'Score', type: 'number' },
+      inst_credit: { label: 'Credit', type: 'number', renamedFrom: ['inst_points'] },
+    } }] } });
+    const { payload } = await run(MigrateApply, '--allow-destructive', '--yes', '--json');
+    expect(payload.keptInstalledColumns.map((c: any) => c.column).sort()).toEqual(['inst_points', 'inst_score']);
+    expect(await sql(db, 'SELECT inst_score FROM hst_deal')).toEqual([{ inst_score: 42 }]);
+  }, CASE_TIMEOUT_MS);
+
+  it('unmapped-columns marks its live field as kept and gives the drop advice for the others alone', async () => {
+    const both = await run(MigrateUnmappedColumns, '--object', 'hst_deal');
+    expect(both.printed).toMatch(new RegExp(`inst_score .*a field of the installed app ${INST}, KEPT`));
+    expect(both.printed).toContain('Convert the values of the columns not marked KEPT');
+    await sql(db, 'ALTER TABLE hst_deal DROP COLUMN old_stage');
+    const alone = await run(MigrateUnmappedColumns, '--object', 'hst_deal');
+    expect(alone.printed).toContain('There is nothing to convert: an installed app uses each of these columns.');
+    expect(alone.printed).not.toContain('--allow-destructive');
   }, CASE_TIMEOUT_MS);
 
   it('unmapped-columns names it when the object it was asked for is not declared', async () => {
