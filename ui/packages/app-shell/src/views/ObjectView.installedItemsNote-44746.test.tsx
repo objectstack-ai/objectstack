@@ -246,10 +246,10 @@ describe('countInstalledItemsInForce', () => {
     await expect(count([packaged('a'), packaged('b')], { data: rows, total: 2 })).resolves.toBe(2);
   });
 
-  it('counts neither holder of a queue or sharing rule name two packages declare, and both assignment rules', async () => {
+  it('counts neither holder of a sharing rule name two packages declare, and both queues and assignment rules', async () => {
     const items = [packaged('a'), packaged('a', { _packageId: 'com.example.desk' }), packaged('b')];
     const none = { data: [], total: 0 };
-    await expect(count(items, none, 'queue')).resolves.toBe(1);
+    await expect(count(items, none, 'queue')).resolves.toBe(3);
     await expect(count(items, none, 'sharing_rule')).resolves.toBe(1);
     await expect(count(items, none, 'assignment_rule')).resolves.toBe(3);
   });

@@ -22,8 +22,9 @@
  * - not declared `active: false`;
  * - not switched off in the activation ledger, `sys_metadata_activation`: a row
  *   of the type and name with `active` false (or a driver's 0). No row is on;
- * - for a queue or a sharing rule, not a name two packages declare: the platform
- *   serves neither of the two.
+ * - for a sharing rule, not a name two packages declare: the platform serves
+ *   neither of the two. Two queues of one name both count, because each
+ *   package's own rules still route into its own queue.
  *
  * What only the server can tell still counts, and the server logs each case: a
  * declared sharing rule whose condition or recipient it cannot translate, or
@@ -113,7 +114,7 @@ export async function countInstalledItemsInForce(
   }
   let count = 0;
   for (const [name, declared] of holders) {
-    if (off.has(name) || (declared.length > 1 && type !== 'assignment_rule')) continue;
+    if (off.has(name) || (type === 'sharing_rule' && declared.length > 1)) continue;
     count += declared.filter((active) => !isOff(active)).length;
   }
   return count;
