@@ -26,6 +26,7 @@ import { describe, it, expect } from 'vitest';
 import type { SettingsManifest } from '@objectstack/spec/system';
 import { lifecycleSettingsManifest } from '@objectstack/objectql';
 import * as manifestsModule from '../manifests/index.js';
+import { AI_PROVIDERS, aiModelRuleRefusal } from '../manifests/ai-models.js';
 import { en, zhCN, jaJP, esES, zhHant, ar, fr, ptBR, ru, de, ko } from './index.js';
 
 // The manifests barrel also exports action handlers and the aggregate array;
@@ -372,4 +373,68 @@ describe('settings.ai title generation help is translated', () => {
       expect(help).not.toBe(source);
     });
   }
+});
+
+/**
+ * Chinese characters belong to the Chinese bundles (and kanji to the Japanese
+ * one). The AI and SMS pages wrote provider names as `阿里通义 DashScope` in the
+ * source labels, and every other language copied them, so an administrator who
+ * reads English met names they cannot read.
+ */
+describe('only the Chinese bundles write a name in Chinese', () => {
+  const HAN = /\p{Script=Han}/u;
+  /** Chinese spellings of the providers and terms; Japanese is held to these, since it writes kanji of its own. */
+  const CHINESE_NAMES = /阿里|通义|通義|智谱|智譜|硅基|矽基|火山引擎|短信/;
+  /** Source strings that keep Chinese characters: a language named in itself. */
+  const ALLOWED: Record<string, string> = {
+    'localization.locale.options.zh-CN': '简体中文',
+    'localization.locale.options.ja-JP': '日本語',
+  };
+
+  const sourceStrings = (m: SettingsManifest): Array<[string, string]> => {
+    const out: Array<[string, string]> = [];
+    const add = (path: string, v: unknown) => {
+      if (typeof v === 'string') out.push([`${m.namespace}.${path}`, v]);
+    };
+    add('label', m.label);
+    add('description', m.description);
+    add('helpText', m.helpText);
+    for (const s of m.specifiers) {
+      const at = s.key ?? s.id ?? s.type;
+      add(`${at}.label`, s.label);
+      add(`${at}.description`, s.description);
+      for (const o of s.options ?? []) add(`${at}.options.${o.value}`, o.label);
+    }
+    return out;
+  };
+
+  it('no manifest label, option or help carries a Chinese character, except a language named in itself', () => {
+    const hits = manifests.flatMap(sourceStrings).filter(([, v]) => HAN.test(v));
+    expect(Object.fromEntries(hits)).toEqual(ALLOWED);
+  });
+
+  for (const [locale, data] of [['en', en], ...LOCALES] as typeof LOCALES) {
+    if (locale === 'zh-CN' || locale === 'zh-Hant') continue;
+    it(`${locale} carries none`, () => {
+      const pattern = locale === 'ja-JP' ? CHINESE_NAMES : HAN;
+      const strings = stringsUnder(data.settings, 'settings', []);
+      expect(strings.length).toBeGreaterThan(50);
+      expect(strings.filter(([, v]) => pattern.test(v))).toEqual([]);
+    });
+  }
+
+  it('a refused save names the provider as its toggle on the page reads, in every language', () => {
+    for (const [locale, data] of [['en', en], ...LOCALES] as typeof LOCALES) {
+      for (const { id } of AI_PROVIDERS) {
+        const { message } = aiModelRuleRefusal(
+          { rule: 'structured_output_provider_off', keys: [], provider: id }, locale,
+        );
+        expect(message, `${locale} ${id}`).toContain(data.settings?.ai?.keys?.[`${id}_enabled`]?.label);
+      }
+    }
+    const off = (locale: string) =>
+      aiModelRuleRefusal({ rule: 'structured_output_provider_off', keys: [], provider: 'dashscope' }, locale).message;
+    expect(off('zh-Hans')).toContain('阿里通义 DashScope');
+    expect(off('en-US')).toContain('Alibaba Cloud DashScope');
+  });
 });

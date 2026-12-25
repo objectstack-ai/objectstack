@@ -1108,6 +1108,7 @@
     "dollarFilterOperatorOf": "src/data/filter-ast.ts#dollarFilterOperatorOf (function)",
     "driverConfigJsonSchema": "src/data/driver/common.zod.ts#driverConfigJsonSchema (function)",
     "driverHasLocalDefault": "src/data/driver/config-registry.zod.ts#driverHasLocalDefault (function)",
+    "driverSupportsShortTransactions": "src/data/driver.zod.ts#driverSupportsShortTransactions (function)",
     "driverSupportsTransactions": "src/data/driver.zod.ts#driverSupportsTransactions (function)",
     "dynamicRollupChainDefectOf": "src/data/record-currency-path.ts#dynamicRollupChainDefectOf (function)",
     "effectiveOperationsArray": "src/data/api-derivation.ts#effectiveOperationsArray (function)",

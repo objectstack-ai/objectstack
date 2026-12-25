@@ -305,7 +305,7 @@ describe('move-in into the organization customization package: the type gate bef
         const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
         expect(answer.outcome).toBe('refused');
         expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
-        expect(answer.refused[0].error).toMatch(/takes positions, permission sets and views only/);
+        expect(answer.refused[0].error).toMatch(/takes positions, permission sets, views and object extensions only/);
         expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
         expect(host.saveMetaItem).not.toHaveBeenCalled();
     });

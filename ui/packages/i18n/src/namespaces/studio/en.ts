@@ -3083,7 +3083,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.addFieldApiNameNotDerived': 'The label has no Latin letters to make an API name from. Type one: lowercase letters, digits and underscores.',
   'engine.studio.data.addFieldApiNameTaken': 'Another field is already named {name}. Type a different API name.',
   'engine.studio.data.editFieldProps': 'Edit field properties',
-  'engine.studio.data.columnMenu': 'Sort and hide',
+  'engine.studio.data.columnMenu': 'Sort, filter and hide',
   'engine.studio.data.draftObjectTitle': 'Unpublished new object',
   'engine.studio.data.draftObjectHint':
     'The Records grid queries real data, but this object has no table until it’s published. Design fields and groups in “Form · Layout” first, then publish it from Overview › Pending — after publishing, this becomes its live data grid.',
@@ -6109,6 +6109,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': 'The column that identifies a record holds numbers too long to be copied exactly. Choose a text column in the source.',
   'engine.studio.sync.reason.unavailable': 'The sync could not start because the server could not record it. Try again in a moment.',
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
+  'engine.inspector.flow.runAs.user': 'User',
+  'engine.inspector.flow.runAs.userHelp':
+    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',
+  'engine.inspector.flow.runAs.system': 'System',
+  'engine.inspector.flow.runAs.systemHelp':
+    'Steps are not limited by permission sets or record scope rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
 };
 
 export default STUDIO_EN;

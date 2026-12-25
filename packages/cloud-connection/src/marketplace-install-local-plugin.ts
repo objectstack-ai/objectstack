@@ -477,7 +477,7 @@ import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
     removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
-import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
+import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -7459,7 +7459,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions, permission sets and views only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets, views and object extensions only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7505,10 +7505,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 5. The whole package, asked of the save door before its first write.
-        //    Permission sets before the positions that may name them (both
-        //    load at the same order), views last, here and in the writes below.
-        const writeOrder = ['permission', 'position', 'view'];
-        const items = [...plan.items].sort((a, b) => writeOrder.indexOf(a.type) - writeOrder.indexOf(b.type));
+        //    One order here and in the writes below ({@link inOrganizationWriteOrder}).
+        const items = inOrganizationWriteOrder(plan.items);
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
         const check = await checkOrganizationCustomizationItems({

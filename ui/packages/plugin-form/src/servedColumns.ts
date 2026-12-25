@@ -22,7 +22,7 @@ export interface ServedColumn {
   name?: unknown;
   computed?: unknown;
   expr?: unknown;
-  readonlyWhen?: unknown;
+  uiReadonly?: unknown;
 }
 
 export interface ServedColumnsOptions {
@@ -65,7 +65,7 @@ export function servedColumns<T extends ServedColumn>(columns: T[], options: Ser
     if (c.computed !== true) return isReadable(c.name) ? [c] : [];
     if (perms.isLoaded && !perms.checkField(objectName, c.name, 'read')) return [];
     if (hasOperands(c)) return [c];
-    return isReadable(c.name) ? [{ ...c, computed: undefined, expr: undefined, readonlyWhen: 'true' }] : [];
+    return isReadable(c.name) ? [{ ...c, computed: undefined, expr: undefined, uiReadonly: true }] : [];
   });
 }
 
