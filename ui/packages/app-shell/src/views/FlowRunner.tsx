@@ -124,6 +124,17 @@
  * (objectui#12274). This file adds only its own default, the catalog's
  * sentence.
  *
+ * ## A run that goes on into a wait is not called completed (objectstack#44726)
+ *
+ * A resume can pause the run again with no screen: the next step is a `wait`,
+ * an approval, or a call answered later. There is nothing more to answer here,
+ * so the dialog ends as on completion (`notifyDataChanged`, `onComplete`: the
+ * steps before the pause may have written). The toast is `flowWaitingCopy`
+ * (`utils/flowResponse`), as on a launch: the invoking action's
+ * `successMessage`, whose author knows what the click starts, else the sentence
+ * that the flow is waiting (`announceFlowWaiting`). The flow's own
+ * `successMessage` is not shown, because the run has not ended.
+ *
  * ## The AUTHOR's copy is localized; the chrome is not (objectui#5920, objectstack#28054)
  *
  * A screen's heading, its body text, each field's copy and each option's
@@ -443,7 +454,6 @@ import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
   resolveFlowScreenFieldOptions,
-  translateFlow,
 } from '@objectstack/spec/browser-safe';
 import type { ResolveOptions, TranslationBundle } from '@objectstack/spec/system';
 import type { AutomationResult } from '@objectstack/spec/contracts';
@@ -462,8 +472,8 @@ import {
   type ScreenFieldSpec,
   type ScreenSpec,
 } from './ScreenView.js';
-import { flowSuccessCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
-import { announceFlowDroppedFields } from '../utils/flowLaunch.js';
+import { flowSuccessCopy, flowWaitingCopy, interpretFlowResponse, type ScreenInputFinding } from '../utils/flowResponse.js';
+import { announceFlowDroppedFields, announceFlowWaiting, displayFlowLabel } from '../utils/flowLaunch.js';
 import { activeFlowsBundle, flowsLocaleChain, flowsResolveOptions, type FlowsTranslation } from '@object-ui/i18n';
 
 export type { ScreenSpec, ScreenFieldSpec } from './ScreenView.js';
@@ -557,22 +567,6 @@ function localizeScreen(
     ),
   );
   return { ...screen, fields };
-}
-
-/**
- * The name the user reads for the flow (objectui#11092 — see the header): the
- * active language's `flows.<flow>.label`, then the served `flowLabel`, then
- * `flowName`. `translateFlow` takes the first two steps: handed the served
- * label as the authored one, it answers the bundle's string where the bundle
- * has one and that label otherwise.
- */
-function displayFlowLabel(
-  flowName: string,
-  flowLabel: string | undefined,
-  bundle: TranslationBundle | undefined,
-  resolveOptions: ResolveOptions,
-): string {
-  return translateFlow({ name: flowName, label: flowLabel }, bundle, resolveOptions).label || flowName;
 }
 
 /**
@@ -742,7 +736,7 @@ export interface FlowRunnerProps {
    * so `onComplete` can follow (objectstack#36849 — see the header).
    */
   onClose: () => void;
-  /** The flow ran to completion — host should refresh. */
+  /** The flow ran to completion, or went on into a wait (objectstack#44726) — host should refresh. */
   onComplete: () => void;
   /**
    * Data source — required to render `object-form` wizard steps. ObjectForm
@@ -963,6 +957,15 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // dismisses it).
     if (outcome.kind === 'refused') {
       setRefused({ message: outcome.message });
+      return;
+    }
+    if (outcome.kind === 'waiting') {
+      // Paused with no screen: not completed (objectstack#44726 — see the header).
+      const copy = flowWaitingCopy(state.actionSuccessMessage);
+      if (copy !== undefined) toast.success(copy);
+      else announceFlowWaiting({ t: t as TranslateFn, resources: i18n, language, flowName, flowLabel: outcome.flowLabel });
+      notifyDataChanged({ objectName: '*' });
+      onComplete();
       return;
     }
     if (outcome.kind === 'paused') {
