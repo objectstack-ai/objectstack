@@ -412,7 +412,9 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
  *   Its objects are `subjectObjects` when the host states them (the publish
  *   batch's fold WITHOUT the written object's own draft, so the stored self is
  *   the live body), `objects` otherwise; its permission sets are
- *   `subjectPermissions`, the same way, on a permission-set write.
+ *   `subjectPermissions`, the same way, on a permission-set write. Such a write
+ *   over a stored set has two passes, not three: the stored universe takes the
+ *   baseline's place (`runRuntimeAuthoringRules` says why).
  *
  * [commit a227afa41] `positions` / `apps` are the measured limit of that sentence, and
  * the reason it now says RESOLVES rather than reads. `security-role-word`
@@ -1873,7 +1875,8 @@ export function runRuntimeAuthoringRules(args: {
   // [#32666] The SUBJECT differential: the carried subjects, judged by only
   // the members declaring them (`ReferenceIntegrityRule.subjects`), against
   // `subjectObjects` when the host states them. Same three passes, so a
-  // conflict the stored universe already holds is not charged.
+  // conflict the stored universe already holds is not charged; a permission-set
+  // write over a stored set has no baseline pass (below).
   const subjectContext = subjectContextFor(args.type, args.context, args.subjectObjects, args.subjectPermissions);
   if (subjectContext) {
     const subjectRules = rules.filter((r) => SUBJECT_PASS_ENTRIES.has(r.name));

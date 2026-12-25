@@ -25,8 +25,9 @@
  * ── What each person may do ─────────────────────────────────────────────────
  *
  * Everybody holds the sets of the `everyone` position. The platform declares
- * that position, so the CLI's stack does not hold it; there, the sets marked
- * `isDefault` stand for it, because those are what the app gives every member.
+ * that position, so the CLI's stack does not hold it; there, the first set
+ * marked `isDefault` stands for it, because that is the one the app gives every
+ * member.
  * Sets merge as the runtime merges them: any set granting the verb grants it,
  * and a field is closed only when some set declares it and none of them opens
  * it.
@@ -60,8 +61,9 @@
  *   - a flow declared `runAs: 'system'`, and a flow with no approval node;
  *   - the steps before the first approval of a flow no record change starts;
  *   - an approver by `platform_admin`, who may write anything, or by
- *     organization membership level, which names no permission set: the levels
- *     above `member` administer the organization, and `member` is everybody;
+ *     organization membership level, which names no permission set: `owner` and
+ *     `admin` administer the organization, `member` is everybody, and
+ *     `external` does not hold `everyone`;
  *   - the person an approval keeps acting for when nobody decides it (a deadline
  *     or an empty approver list that approves by itself), and the people of
  *     `fallbackApprovers` and `escalateTo`;
@@ -69,6 +71,9 @@
  *     this stack, and a `fields` map that is not literal;
  *   - record-level reach (sharing, write depth) and a field permission's row
  *     condition: which rows they admit is a fact of the data;
+ *   - a change an administrator made in Setup to an installed app's permission
+ *     set or position (`permission_extension`, `position_extension`): it is
+ *     stored as its own item, which no caller of this rule joins to the set;
  *   - a stack that declares no permission sets.
  */
 
@@ -257,20 +262,20 @@ class Grants {
   private readonly positions = new Map<string, AnyRec>();
 
   constructor(stack: AnyRec) {
-    const defaults: SetRow[] = [];
+    let appDefault: SetRow | undefined;
     for (const set of recordsOf(stack.permissions)) {
       const name = strName(set.name);
       if (!name) continue;
       const row: SetRow = { name, objects: new Map(), fields: isRec(set.fields) ? set.fields : {} };
       this.sets.set(name, row);
-      if (set.isDefault === true) defaults.push(row);
+      if (set.isDefault === true) appDefault ??= row;
     }
     for (const entry of buildAccessMatrix(stack).entries) this.sets.get(entry.permissionSet)?.objects.set(entry.object, entry);
     for (const position of recordsOf(stack.positions)) {
       const name = strName(position.name);
       if (name) this.positions.set(name, position);
     }
-    const named = this.positions.has(EVERYONE_POSITION) ? this.namedBy(EVERYONE_POSITION) : defaults;
+    const named = this.positions.has(EVERYONE_POSITION) ? this.namedBy(EVERYONE_POSITION) : appDefault ? [appDefault] : [];
     this.everyone = named === 'unknown' ? null : named === 'unsaid' ? [] : named;
   }
 

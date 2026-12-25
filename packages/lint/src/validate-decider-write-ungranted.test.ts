@@ -283,6 +283,12 @@ describe('what everybody holds', () => {
       expect(findings[0]!.message).toContain('position "everyone"');
     });
 
+  it('counts the first isDefault set alone, the one the server gives every member', () => {
+    const permissions = [set('all_staff', { allowRead: true, allowCreate: true }, { isDefault: true }), set('second', EDIT, { isDefault: true }), set('managing', EDIT)];
+    const findings = run(purchasing({ permissions, positions: [position('manager', 'managing'), position('finance', 'managing')] }));
+    expect(findings.map((f) => f.userTextParams.person)).toEqual(['everyone']);
+  });
+
   it('an isDefault set is not everybody\'s when the everyone position is there and does not name it', () => {
     const findings = run(purchasing({
       permissions: [set('offered', EDIT, { isDefault: true }), set('member', OWN), set('managing', EDIT), set('finance_read', READ)],

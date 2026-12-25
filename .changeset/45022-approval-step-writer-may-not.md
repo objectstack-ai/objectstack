@@ -10,7 +10,7 @@ An approval flow that runs as the user changes whose rights it has as it goes: t
 - New advisory `flow-decider-write-ungranted`, on `os validate`, `os build`, `os lint` and when a flow is saved. It names the step, whose rights it runs with, and the two fixes: set Run as to System, or grant the right in a permission set. It reads object permissions and field permissions.
 - Saving a permission set returns the same advisory for each live flow of its package that the change breaks. A flow that already had the problem is not reported again.
 - It is always a warning. No save, build or publish is refused.
-- An approver named by position is read through the position's `permissionSets`, with the sets everybody holds: those of the `everyone` position, or on the command line the sets marked `isDefault`. A position that names a permission set from elsewhere is not judged. For any other approver the check cannot tell which sets the person holds, and it warns only when no set that reads the object allows the write.
+- An approver named by position is read through the position's `permissionSets`, with the sets everybody holds: those of the `everyone` position, or on the command line the first set marked `isDefault`. A position that names a permission set from elsewhere is not judged. For any other approver the check cannot tell which sets the person holds, and it warns only when no set that reads the object allows the write.
 
 `@objectstack/lint` exports `validateDeciderWriteUngranted` and `FLOW_DECIDER_WRITE_UNGRANTED`. `runRuntimeAuthoringRules` accepts `servedPositions` and `subjectPermissions`, both optional.
 

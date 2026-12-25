@@ -14,13 +14,13 @@ export const FLOW_DECIDER_WRITE_UNGRANTED_EXPLANATION: RuleExplanation = {
       'decision back is refused: the decision is recorded, the run fails and the record keeps its old status. An ' +
       'author testing as an administrator never sees it.',
     'An approver named by position holds the permission sets the position names in `permissionSets`, and everybody ' +
-      'holds those of the `everyone` position (on the command line, the sets marked `isDefault`). The write is ' +
+      'holds those of the `everyone` position (on the command line, the first set marked `isDefault`). The write is ' +
       'reported when none of them grants the verb (`allowCreate`, `allowEdit` or `allowDelete`) on the object, or ' +
       'when a field it sets is declared in `fields` by one of them and made `editable` by none.',
     'For any other approver (a user, a manager, a team), and for a position that names no permission set or is not in ' +
       'the stack, the metadata does not say which sets the person holds. The write is then reported only when no ' +
       'permission set that reads the object allows it. A position that names a set the stack does not hold is not ' +
-      'judged, because that set could grant anything.',
+      'judged, because that set could grant anything; when the `everyone` position names one, nobody is.',
     'The person who starts the flow is judged as everybody, when everybody may make the change the flow starts on, ' +
       'and as each position, and each permission set no position names, that may make it. When the write is refused ' +
       'for everybody, only that is reported. A flow no record change starts is judged from its first approval on.',
@@ -38,5 +38,8 @@ export const FLOW_DECIDER_WRITE_UNGRANTED_EXPLANATION: RuleExplanation = {
     'In Studio it appears when the flow is saved, and when a permission set is saved, for the flows of the set\'s ' +
       'own package that the change breaks. Saving a position with other `permissionSets` judges no flow: save the ' +
       'flow again, or run `os validate`.',
+    'A change made in Setup to an installed app\'s permission set or position is not read. After one, the warning can ' +
+      'name a right the person already has, or stay silent about one that was taken away; and making the change ' +
+      'judges no flow.',
   ],
 };
