@@ -299,8 +299,8 @@
     white-space: pre-line;
   }
 
-  [data-action-result-paper] h1,
-  [data-action-result-paper] h2 {
+  [data-action-result-paper] h2,
+  [data-action-result-paper] h3 {
     break-after: avoid;
   }
 }

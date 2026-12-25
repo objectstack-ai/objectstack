@@ -789,7 +789,7 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
     fireEvent.click(screen.getByRole('button', { name: 'list.print' }));
 
     const sheet = within(printed);
-    expect(sheet.getByRole('heading', { level: 1 })).toHaveTextContent('Batch trail');
+    expect(sheet.getByRole('heading', { level: 2 })).toHaveTextContent('Batch trail');
     expect(printed).toHaveTextContent('What went in and what came out.');
     expect(printed).toHaveTextContent('Kept in the vault');
     const tables = sheet.getAllByRole('table');
