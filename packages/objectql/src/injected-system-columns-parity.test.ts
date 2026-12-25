@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
+import { OWNING_COMPANY_FIELD_DEF, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { describe, it, expect } from 'vitest';
 
 import { applySystemFields } from './index.js';
@@ -10,7 +10,6 @@ import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
-  OWNING_COMPANY_FIELD_DEF,
   AUDIT_FIELD_DEFS,
   platformProvisionsStorage,
   resolveInjectedColumnProvenance,

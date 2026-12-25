@@ -548,7 +548,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       owningCompany: {
-        label: "Owning Business Unit",
+        label: "Owning Company",
         helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created."
       },
       sharingModel: {
