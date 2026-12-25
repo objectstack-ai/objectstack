@@ -83,7 +83,8 @@ export interface UnitGrantQuestion {
 /**
  * The records of `object` shared with a unit of the person, as leaves: one per
  * row type and organization, and none for a person with no unit or on an object
- * where unit rows do not count.
+ * where unit rows do not count. Neither set of a listed organization is empty
+ * ({@link CallerUnits.of} lists no other), so no leaf is built without a unit.
  */
 async function unitLeaves(
   engine: SharingEngine,
@@ -92,14 +93,12 @@ async function unitLeaves(
 ): Promise<UnitSharedRecordIds[]> {
   if (!unitGrantsCount(engine, object)) return [];
   return (await units.of(userId)).flatMap(({ organization, direct, reach }) =>
-    ([['business_unit', direct], ['unit_and_subordinates', reach]] as const)
-      .filter(([, ids]) => ids.length > 0)
-      .map(([recipientType, ids]) => {
-        const inputs = { object, user: userId, recipientType, organization, units: ids };
-        return accessLevels === undefined
-          ? UnitSharedRecordIds.read(inputs)
-          : UnitSharedRecordIds.write({ ...inputs, accessLevels });
-      }));
+    ([['business_unit', direct], ['unit_and_subordinates', reach]] as const).map(([recipientType, ids]) => {
+      const inputs = { object, user: userId, recipientType, organization, units: ids };
+      return accessLevels === undefined
+        ? UnitSharedRecordIds.read(inputs)
+        : UnitSharedRecordIds.write({ ...inputs, accessLevels });
+    }));
 }
 
 /** The unit arms of a sharing scope, each a disjunct beside the person arm. */
