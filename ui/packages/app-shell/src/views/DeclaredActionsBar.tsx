@@ -1268,7 +1268,8 @@ const DeclaredActionsToolbar: React.FC<
         ))}
         {headerOthers.map(foldedLever)}
         {(headerOthersDrawn || hasRecordItems) && (
-          <DropdownMenu>
+          // The header's one `⋯`: open here when the reader opened the record's.
+          <DropdownMenu {...headerParts.moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
