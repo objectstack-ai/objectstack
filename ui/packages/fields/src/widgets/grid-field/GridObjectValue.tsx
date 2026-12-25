@@ -56,7 +56,7 @@ export function objectTypeOf(c: GridColumn, value: unknown, defs: FieldDefs): st
  * prints to its end. Coordinates stay on one line of the screen.
  */
 export function GridObjectValue({ c, type, value, defs }: { c: GridColumn; type: string; value: unknown; defs: FieldDefs }) {
-  const Cell = getCellRenderer(type);
+  const field = { name: c.name, ...(defs?.[c.name] as object | undefined), type } as never;
   return (
     <div
       className={cn(
@@ -64,7 +64,7 @@ export function GridObjectValue({ c, type, value, defs }: { c: GridColumn; type:
         type === 'location' && 'whitespace-nowrap print:whitespace-normal',
       )}
     >
-      <Cell value={value} field={{ name: c.name, ...(defs?.[c.name] as object | undefined), type } as never} />
+      {React.createElement(getCellRenderer(type), { value, field })}
     </div>
   );
 }
