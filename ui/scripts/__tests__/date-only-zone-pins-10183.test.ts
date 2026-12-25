@@ -155,6 +155,10 @@ const PINS = [
   // objectstack#44763: the Save conflict dialog names the other save's time in
   // the display zone, and reads a version with no zone mark as UTC.
   'packages/plugin-form/src/occSave.displayZone-44763.test.tsx',
+  // objectstack#44988: the record page's conflict dialog, history, timeline,
+  // comments and chips write a moment in the display zone, and a stored day as
+  // that day.
+  'packages/plugin-detail/src/__tests__/recordPageTimes.displayZone-44988.test.tsx',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */
