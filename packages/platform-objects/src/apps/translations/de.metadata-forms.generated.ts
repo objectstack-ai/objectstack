@@ -3213,7 +3213,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
     sections: {
       basics: {
         label: "Grundlagen",
-        description: "Identität des Flows und wie er startet."
+        description: "Wie der Flow heißt und wofür er da ist."
       },
       canvas: {
         label: "Arbeitsfläche",

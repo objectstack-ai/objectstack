@@ -3213,7 +3213,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
     sections: {
       basics: {
         label: "基本",
-        description: "フロー ID と開始方法。"
+        description: "フローの名前と用途。"
       },
       canvas: {
         label: "キャンバス",
