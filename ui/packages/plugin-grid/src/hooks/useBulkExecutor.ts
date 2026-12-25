@@ -9,7 +9,8 @@
 import { useCallback, useRef, useState } from 'react';
 import type { ActionResult, BulkActionDef, BulkWriteResult, DataSource } from '@object-ui/types';
 import { RelatedCountStore } from '@object-ui/components';
-import { executeBulkBatch } from '@object-ui/core';
+import { captureUpdateUndoVersions, executeBulkBatch } from '@object-ui/core';
+import { isConcurrentUpdateError } from '@object-ui/plugin-detail';
 import { declaredUserMessage } from '@object-ui/react';
 import { readBulkPriorValues, type BulkUndoFind } from './bulkUndo';
 import { normalizeMultiValuePatch, type MultiValueFieldDef } from './multiValueFields';
@@ -26,6 +27,12 @@ export interface BulkRowError {
    * of `error`, which stays the whole text (objectstack#34215).
    */
   userMessage?: string;
+  /**
+   * Set only by an undo: the record was changed after the run, so the server
+   * refused the restore and the later values stay. The result says so in its
+   * own words and offers no retry, which would be refused every time.
+   */
+  changedSince?: true;
 }
 
 /**
@@ -255,7 +262,12 @@ export interface BulkExecutorOptions {
    */
   dataSource: {
     find?: BulkUndoFind;
-    update: (resource: string, id: string, patch: Record<string, unknown>) => Promise<unknown>;
+    update: (
+      resource: string,
+      id: string,
+      patch: Record<string, unknown>,
+      opts?: { ifMatch?: string },
+    ) => Promise<unknown>;
     delete: (resource: string, id: string) => Promise<unknown>;
     bulkUpdate?: DataSource['bulkUpdate'];
     bulkDelete?: DataSource['bulkDelete'];
@@ -330,6 +342,12 @@ export interface BulkExecutorOptions {
   ) => Promise<unknown>;
 }
 
+/** Note the version a write left a record at, where its answer carries one. */
+function keepVersion(versions: Map<string, string>, id: string, record: unknown): void {
+  const { version } = captureUpdateUndoVersions(undefined, record);
+  if (version) versions.set(id, version);
+}
+
 /** Whether a run wrote something and every value it replaced is known. */
 function isEveryPriorKnown(state: { prior: ReadonlyMap<string, unknown>; written: ReadonlySet<string> }): boolean {
   return state.written.size > 0 && [...state.written].every(id => state.prior.has(id));
@@ -390,13 +408,15 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
   // Whether Undo can put back everything the most recent update run wrote.
   const [undoable, setUndoable] = useState(false);
   // What the last update run needs to be undone: the values each selected
-  // record held before it, where all of them are known, and the ids the run
-  // wrote. `undone` says an undo ran, so what is left to retry is a restore.
+  // record held before it, where all of them are known, the ids the run wrote,
+  // and the version it left each of them at, where the write answered one.
+  // `undone` says an undo ran, so what is left to retry is a restore.
   const undoRef = useRef<{
     prior: Map<string, Record<string, unknown>>;
     written: Set<string>;
+    versions: Map<string, string>;
     undone: boolean;
-  }>({ prior: new Map(), written: new Set(), undone: false });
+  }>({ prior: new Map(), written: new Set(), versions: new Map(), undone: false });
   const lastRunRef = useRef<{
     def: BulkActionDef;
     rows: Array<Record<string, unknown>>;
@@ -421,7 +441,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     setProgress({ total: 0, done: 0, failed: 0, refused: 0, paused: 0, inFlight: false });
     setResult(null);
     setUndoable(false);
-    undoRef.current = { prior: new Map(), written: new Set(), undone: false };
+    undoRef.current = { prior: new Map(), written: new Set(), versions: new Map(), undone: false };
     lastRunRef.current = null;
   }, []);
 
@@ -476,6 +496,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           objectFields,
         })
         : new Map<string, Record<string, unknown>>();
+      const versions = new Map<string, string>();
 
       await holdingMutationEvents(async () => {
         for (let i = 0; i < rows.length; i += batchSize) {
@@ -558,7 +579,13 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           let bulkCall: ((ids: string[]) => Promise<number | BulkWriteResult>) | undefined;
           let label = 'bulk';
           if (def.operation === 'update' && typeof dataSource.bulkUpdate === 'function') {
-            bulkCall = (ids) => dataSource.bulkUpdate!(resource, ids, buildPatch());
+            bulkCall = async (ids) => {
+              const answer = await dataSource.bulkUpdate!(resource, ids, buildPatch());
+              if (typeof answer !== 'number') {
+                for (const [id, version] of Object.entries(answer.versions ?? {})) versions.set(id, version);
+              }
+              return answer;
+            };
             label = 'bulk update';
           } else if (def.operation === 'delete' && typeof dataSource.bulkDelete === 'function') {
             bulkCall = (ids) => dataSource.bulkDelete!(resource, ids);
@@ -570,7 +597,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
               case 'delete':
                 return dataSource.delete(resource, id);
               case 'update':
-                return dataSource.update(resource, id, buildPatch());
+                return dataSource.update(resource, id, buildPatch()).then(record => keepVersion(versions, id, record));
               case 'custom':
                 // (Aggregate mode never reaches here: it settled above.)
                 // A PROMOTED def (`actionDef` present) runs its object action once
@@ -632,7 +659,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
       const written = new Set(def.operation === 'update'
         ? rows.map(row => String(row.id ?? '')).filter(id => id !== '' && !failedIds.has(id))
         : []);
-      undoRef.current = { prior, written, undone: false };
+      undoRef.current = { prior, written, versions, undone: false };
       setUndoable(succeeded > 0 && isEveryPriorKnown(undoRef.current));
       lastRunRef.current = { def, rows, params };
       setProgress({ total, done: succeeded, failed, refused: refused.length, paused: paused.length, inFlight: false });
@@ -652,12 +679,25 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     [resource, dataSource, objectFields, runAction, runAggregate, holdingMutationEvents],
   );
 
+  /** Write one record's prior values back, over the version the run left it at. */
+  const restore = useCallback((id: string, values: Record<string, unknown>): Promise<unknown> => {
+    const ifMatch = undoRef.current.versions.get(id);
+    return ifMatch
+      ? dataSource.update(resource, id, values, { ifMatch })
+      : dataSource.update(resource, id, values);
+  }, [resource, dataSource]);
+
   /**
    * Reverse the most recent `update` run by writing each record's prior values
    * back through `dataSource.update`. No-op (returns null) when the last run
    * was a delete/custom operation, when it wrote nothing, or when a prior
    * value of any record it wrote is not known: a partial restore must not
    * read as a full one.
+   *
+   * Each write names the version the run left the record at, so a record
+   * someone changed since keeps those later values and is reported as not
+   * undone (`changedSince`). A record whose version is not known goes out
+   * without one, as every other Undo does.
    */
   const undo = useCallback(async (): Promise<BulkResult | null> => {
     const state = undoRef.current;
@@ -674,7 +714,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     // One refresh for the whole replay, not one per reverted row.
     const settled = await holdingMutationEvents(() =>
       Promise.allSettled(
-        ids.map(id => dataSource.update(resource, id, state.prior.get(id)!)),
+        ids.map(id => restore(id, state.prior.get(id)!)),
       ),
     );
     settled.forEach((res, idx) => {
@@ -686,6 +726,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
           id: ids[idx],
           error: res.reason instanceof Error ? res.reason.message : String(res.reason),
           ...(userMessage !== null ? { userMessage } : {}),
+          ...(isConcurrentUpdateError(res.reason) ? { changedSince: true as const } : {}),
         });
       }
     });
@@ -701,7 +742,7 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
     // A restored relation moves the record back under its old parent.
     if (succeeded > 0) RelatedCountStore.invalidate(resource);
     return undoResult;
-  }, [resource, dataSource, holdingMutationEvents]);
+  }, [resource, restore, holdingMutationEvents]);
 
   /**
    * Re-attempt a single previously-failed row using the same operation +
@@ -729,14 +770,16 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
             break;
           case 'update': {
             const state = undoRef.current;
-            const values = state.undone ? state.prior.get(rowId) : patch;
-            if (!values) return false;
-            await dataSource.update(resource, rowId, values);
-            if (!state.undone) {
-              // The run has now written this row too, so Undo covers it.
-              state.written.add(rowId);
-              setUndoable(isEveryPriorKnown(state));
+            if (state.undone) {
+              const values = state.prior.get(rowId);
+              if (!values) return false;
+              await restore(rowId, values);
+              break;
             }
+            keepVersion(state.versions, rowId, await dataSource.update(resource, rowId, patch));
+            // The run has now written this row too, so Undo covers it.
+            state.written.add(rowId);
+            setUndoable(isEveryPriorKnown(state));
             break;
           }
           case 'custom':
@@ -797,11 +840,18 @@ export function useBulkExecutor({ resource, dataSource, objectFields, runAction,
         });
         RelatedCountStore.invalidate(resource);
         return true;
-      } catch {
+      } catch (e) {
+        if (undoRef.current.undone && isConcurrentUpdateError(e)) {
+          // Someone changed the record while its restore waited for a retry.
+          setResult(prev => prev && {
+            ...prev,
+            errors: prev.errors.map(row => (row.id === rowId ? { ...row, changedSince: true } : row)),
+          });
+        }
         return false;
       }
     },
-    [resource, dataSource, objectFields, runAction],
+    [resource, dataSource, objectFields, runAction, restore],
   );
 
   return { run, undo, undoable, retry, progress, result, reset };

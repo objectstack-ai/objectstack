@@ -23,7 +23,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
-const { perms } = vi.hoisted(() => ({ perms: { isLoaded: true, denied: [] as string[] } }));
+const { perms } = vi.hoisted(() => ({ perms: { isLoaded: true, denied: [] as string[], capabilities: undefined as string[] | undefined } }));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
   return {
@@ -31,6 +31,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
     usePermissions: () => ({
       ...actual.usePermissions(),
       isLoaded: perms.isLoaded,
+      systemPermissions: perms.capabilities,
       checkField: (object: string, field: string) => !perms.denied.includes(`${object}.${field}`),
     }),
   };
@@ -56,6 +57,7 @@ beforeAll(() => {
 beforeEach(() => {
   perms.isLoaded = true;
   perms.denied = [];
+  perms.capabilities = undefined;
   __clearRecordCrudVerdictCache();
   vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
     const ids: string[] = init?.body ? JSON.parse(String(init.body)).recordIds ?? [] : [];
@@ -239,6 +241,34 @@ describe('what a related column says before and without the related definition',
     expect(cell('Shelves', 'Account › Old field').textContent).toBe(cell('No customer', 'Account › Old field').textContent);
   });
 
+  it('says to a reader who may edit the list that the field is gone, in their language, on every spelling of the columns', async () => {
+    perms.capabilities = ['manage_metadata'];
+    renderGrid(['name', 'account.old_field'], { language: 'zh' });
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Old field（字段已不存在）']));
+    cleanup();
+    renderGrid([{ field: 'name' }, { field: 'account.old_field', label: 'Old' }], { language: 'en' });
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Old (field no longer exists)']));
+  });
+
+  it('never calls a field gone that a switched-off package withholds, nor the id its object does not list', async () => {
+    perms.capabilities = ['manage_metadata'];
+    const { id: _id, ...fields } = ACCOUNT.fields;
+    const dataSource = dataSourceOf({
+      getObjectSchema: vi.fn(async (name: string) => structuredClone(name === 'account'
+        ? { ...ACCOUNT, fields, _withheldFields: { old_field: { packageId: 'com.vendor.accounts' } } }
+        : DEAL)),
+    });
+    renderGrid(['name', 'account.old_field', 'account.id', 'account.share'], { dataSource });
+    await waitFor(() => expect(cell('Shelves', 'Account › Share').textContent).toBe('25%'));
+    expect(headers()).toEqual(['Deal', 'Account › Id', 'Account › Share']);
+  });
+
+  it('draws no column of a gone field for a reader who may not edit the list', async () => {
+    perms.capabilities = [];
+    renderGrid(['name', 'account.old_field', 'account.share']);
+    await waitFor(() => expect(headers()).toEqual(['Deal', 'Account › Share']));
+  });
+
   it('leaves a value the host joined under the dotted name as the host sent it', async () => {
     const rows = [{ id: 'd1', name: 'Shelves', account: 'a1', 'account.industry': 'joined value' }];
     renderGrid(['name', 'account.industry'], { schema: { data: { provider: 'value', items: rows } } });
@@ -348,7 +378,7 @@ describe('the rows after a save', () => {
 
   it('a row just pointed at another record draws nothing, not a refusal, until it is read again', () => {
     const face: RelatedColumnFace = {
-      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry', shortLabel: 'Industry', offered: true,
+      lookup: 'account', field: 'industry', target: 'account', status: 'ready', readable: true, label: 'Account › Industry', header: () => 'Account › Industry', shortLabel: 'Industry', offered: true,
       def: { name: 'industry', type: 'text' }, declared: true, targetFields: {}, targetListed: true,
     };
     const saved = { id: 'd1', account: 'a9' };

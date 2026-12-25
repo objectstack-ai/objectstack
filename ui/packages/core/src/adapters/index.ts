@@ -14,3 +14,11 @@ export { ApiDataSource, type ApiDataSourceConfig } from './ApiDataSource.js';
 export { ValueDataSource, type ValueDataSourceConfig } from './ValueDataSource.js';
 export { resolveDataSource, type ResolveDataSourceOptions } from './resolveDataSource.js';
 export { emulateBatchTransaction, runBatchTransaction } from './batchTransaction.js';
+export {
+  SaveAlreadyStoredError,
+  SaveNotConfirmedError,
+  isSaveAlreadyStored,
+  isSaveNotConfirmed,
+  newRepeatableSave,
+  renewRepeatableSave,
+} from './repeatableSave.js';

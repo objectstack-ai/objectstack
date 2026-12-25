@@ -6,14 +6,13 @@
  * either be declared inline (`{ name, label, type, ... }`) or reference an
  * existing object field via `{ field, objectOverride? }`. Field-backed
  * params inherit label (i18n via `fieldLabel()`), type, options, placeholder,
- * and help text from the object's field definition. Inline properties on a
- * field-backed param act as overrides.
+ * help text and the settings of the field's control
+ * ({@link borrowedFieldSettings}) from the object's field definition. Inline
+ * properties on a field-backed param act as overrides.
  *
- * NOT validation: this comment used to claim it, but no `validation` was ever
- * inherited — `RuntimeField` below has no such key to read one from, and the
- * `ActionParamDef` it would have landed on no longer declares one either
- * (objectui#3201). A param's constraints reach the widgets through
- * `paramToField()` as `required` / `minLength` / `maxLength` / `pattern`.
+ * There is no `validation` key on either side (objectui#3201): a param's limits
+ * are the field's own `min` / `max` / `minLength` / `maxLength`, which
+ * `paramToField()` hands the widget and `ActionParamDialog` checks on Confirm.
  *
  * The resolver flattens each param to the runtime `ActionParamDef` shape
  * expected by `ActionParamDialog`, so the dialog itself stays agnostic to
@@ -56,6 +55,7 @@ import { resolveFormWidgetType } from './index.js';
 // The field's help line, read in the one order the record form reads it in.
 import { fieldHelpText } from './fieldHelpText.js';
 import { actionParamLookupFilters, type LookupFilterEntry } from './widgets/lookupRecordReference.js';
+import { NUMERIC_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // (renamed `resolveKeyedI18nLabel` by objectui#4167) over the translation-KEY
@@ -303,6 +303,46 @@ function rowValueKey(param: RawActionParam): string | undefined {
 }
 
 /**
+ * The settings of a borrowed field that its param keeps: each one changes what
+ * an edit widget stores, accepts or shows, and none can be written on a param.
+ *
+ * The settings an edit widget reads belong here. `precision` (total digits)
+ * and the display-only ones (`useGrouping`, `percentDisplay`, `format`) are
+ * read by no edit widget. Two that are read stay out: `lookupAutofill` fills
+ * sibling fields of the record form, which a dialog does not have, and an option
+ * field's `dependsOn` would hold the control shut for a parent the dialog may
+ * not collect.
+ */
+const BORROWED_FIELD_SETTINGS = [
+  'min',
+  'max',
+  'scale',
+  'step',
+  'minLength',
+  'maxLength',
+  'rows',
+  'language',
+  'currencyConfig',
+  'unitConfig',
+  'valueDomain',
+] as const satisfies readonly (keyof ActionParamDef)[];
+
+type BorrowedFieldSettings = Partial<Pick<ActionParamDef, (typeof BORROWED_FIELD_SETTINGS)[number]>>;
+
+/**
+ * The {@link BORROWED_FIELD_SETTINGS} `source` declares, under the names it
+ * declares them. The one list, asked at each hand-over: from the field to the
+ * resolved param ({@link inheritedSettings}), and from there to the widget's field by app-shell's
+ * `paramToField` and plugin-grid's `toBulkParam`. Dropping `max` on the way
+ * stores a percent field's 13 as 0.13 (objectstack#45510).
+ */
+export function borrowedFieldSettings(source: BorrowedFieldSettings): BorrowedFieldSettings {
+  return Object.fromEntries(
+    BORROWED_FIELD_SETTINGS.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]),
+  );
+}
+
+/**
  * Keys of the RESOLVED `ActionParamDef` that are not authorable on a raw param,
  * mapped to the prescription an author needs (objectui#3174).
  *
@@ -324,7 +364,7 @@ function rowValueKey(param: RawActionParam): string | undefined {
 export const RESOLVED_ONLY_PARAM_KEYS: Readonly<Record<string, string>> = (() => {
   const fromField =
     'It is inherited from the referenced field — make the param field-backed '
-    + "(`{ field: '<lookup_field>' }`) to pick it up.";
+    + "(`{ field: '<field_name>' }`) to pick it up.";
   return {
     referenceTo:
       "Use `reference` instead — `reference: '<object>'` is the spec's spelling for an inline "
@@ -337,6 +377,7 @@ export const RESOLVED_ONLY_PARAM_KEYS: Readonly<Record<string, string>> = (() =>
     lookupPageSize: fromField,
     allowCreate: fromField,
     dependsOn: fromField,
+    ...Object.fromEntries(BORROWED_FIELD_SETTINGS.map((key) => [key, fromField])),
   };
 })();
 
@@ -365,7 +406,7 @@ function warnResolvedOnlyKeys(param: RawActionParam): void {
 }
 
 /** Field metadata as exposed by `useMetadata().objects[].fields`. */
-interface RuntimeField {
+interface RuntimeField extends BorrowedFieldSettings {
   type?: string;
   /**
    * `@objectstack/spec`'s `FieldSchema.widget`, the field's input override.
@@ -598,6 +639,38 @@ function storedRow(
 }
 
 /**
+ * Whether a field-backed param holds a value of the field's own type: it names
+ * no `type`, or restates the field's. Compared through the one param-type fold,
+ * so an alias spelling (`reference` on a `lookup` field) still restates it.
+ */
+function keepsFieldType(param: RawActionParam, field: RuntimeField): boolean {
+  return param.type === undefined
+    || (field.type !== undefined && resolveParamWidgetType(param.type) === resolveParamWidgetType(field.type));
+}
+
+/**
+ * The {@link BORROWED_FIELD_SETTINGS} a param takes from its field. They are
+ * settings FOR the field's type, as its `widget` is ({@link inheritedWidget}):
+ * a lookup param over a text field takes no `maxLength` from it, or no record
+ * id would fit. One number type drawn as another keeps the number limits: a
+ * percent param over a number field with `max: 100` stores 13 for 13%.
+ *
+ * An amount's `homeAmount` stays with the record: it says what saving the
+ * record will store, and a dialog saves no record of its own.
+ */
+function inheritedSettings(param: RawActionParam, field: RuntimeField): BorrowedFieldSettings {
+  if (keepsFieldType(param, field)) {
+    const currencyConfig = field.currencyConfig as Record<string, unknown> | undefined;
+    if (!currencyConfig?.homeAmount) return borrowedFieldSettings(field);
+    const { homeAmount: _homeAmount, ...ownConfig } = currencyConfig;
+    return borrowedFieldSettings({ ...field, currencyConfig: ownConfig });
+  }
+  if (!NUMERIC_VALUE_TYPES.has(param.type ?? '') || !NUMERIC_VALUE_TYPES.has(field.type ?? '')) return {};
+  const { min, max, scale, step } = field;
+  return borrowedFieldSettings({ min, max, scale, step });
+}
+
+/**
  * The widget a FIELD-BACKED param is drawn with: its own `widget`, else the
  * field's — but the field's only while the param also inherits the field's
  * `type`.
@@ -614,13 +687,7 @@ function storedRow(
  */
 function inheritedWidget(param: RawActionParam, field: RuntimeField): string | undefined {
   if (param.widget !== undefined) return param.widget;
-  // Compared through the one param-type fold, so a param that restates the
-  // field's type in an alias spelling (`reference` on a `lookup` field) still
-  // restates it.
-  if (param.type === undefined) return field.widget;
-  const restated = field.type !== undefined
-    && resolveParamWidgetType(param.type) === resolveParamWidgetType(field.type);
-  return restated ? field.widget : undefined;
+  return keepsFieldType(param, field) ? field.widget : undefined;
 }
 
 /**
@@ -925,6 +992,7 @@ export function resolveActionParam(
     multiple: param.multiple ?? field.multiple,
     accept: param.accept ?? field.accept,
     maxSize: param.maxSize ?? field.maxSize,
+    ...inheritedSettings(param, field),
     ...lookupExtras,
   };
 }
@@ -984,6 +1052,22 @@ export function withKnownObjects<T>(
     out.push(o);
   }
   return out;
+}
+
+/**
+ * The objects `params` borrow fields from that are not in `held`, by name and
+ * once each: what a surface must ask for before {@link resolveActionParams} can
+ * read them. `objectName` owns the params that name no `objectOverride`.
+ */
+export function missingParamOwners(
+  params: readonly RawActionParam[] | undefined,
+  objectName: string,
+  held: readonly unknown[] | undefined,
+): string[] {
+  if (!Array.isArray(params)) return [];
+  const names = new Set((held ?? []).map((o) => (o as RuntimeObject | null | undefined)?.name));
+  const owners = params.filter((p) => p?.field).map((p) => p.objectOverride ?? objectName);
+  return [...new Set(owners)].filter((name) => name && !names.has(name));
 }
 
 /** Resolve an array of raw action params. */
