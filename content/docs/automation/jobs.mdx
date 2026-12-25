@@ -580,7 +580,10 @@ export const OrdersPullJob = defineJob({
     but not used (`holds_position` ends false), and its next pull reads from the
     start. That goes by which purges had ended when the pull opened its run, not by
     the servers' clocks. A purge that is refused has the same effect on a pull beside
-    it, except that an earlier position stays and the next pull starts from that one.
+    it. The position an earlier pull stored stays, and the next pull starts from that
+    one, unless the pull beside the purge had already stored one of its own (a
+    `datasourceSource` pull stores one after each window): then the next pull reads
+    from the start.
     While a purge row a stopped server left `running` is open, no pull into the
     object keeps the position it reaches.
   - **Links that pointed at a removed record stay empty.** A record the source still

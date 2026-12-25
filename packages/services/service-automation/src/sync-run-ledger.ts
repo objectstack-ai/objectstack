@@ -182,6 +182,9 @@ export interface SyncRunLedger {
      * [ADR-0153 D4] Where a purge of rows on the run's target ran beside it,
      * the position is recorded and not held: the purge can have removed rows
      * the run read before that position, so the next pull reads from the start.
+     * The record is read for such a purge before the write and after it. One
+     * case is left: a purge that both opens and ends between the first read and
+     * the write, beside a server that stops before the second read.
      */
     commit(runId: string, scope: SyncRunScope, position: string | number, open?: OpenRefusedRows): Promise<void>;
     /**
@@ -256,6 +259,10 @@ const text = (v: unknown): string | undefined => (typeof v === 'string' && v.len
 
 /** What this process knows of a run it opened, until the run is closed. */
 interface OpenedRun {
+    /** The run's target: a run that ends before its mapping is known has none. */
+    targetObject?: string;
+    /** The organization the row was stored with. */
+    readonly organizationId?: string;
     /** The purges on the run's target, in its organization, that had ended when it opened. */
     readonly endedPurges: readonly string[];
     /** A purge ran beside the run, or nobody could say that none did: it holds no position. */
@@ -309,11 +316,13 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
         const endedPurges = targetObject === undefined ? [] : rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
             where: { ...purgesOf(targetObject, organizationId), status: { $ne: 'running' } }, fields: ['id'], context: SYSTEM_CONTEXT,
         })).map((row) => String(row.id));
-        this.opened.set(id, { endedPurges, purged: false });
+        this.opened.set(id, { targetObject, organizationId, endedPurges, purged: false });
         return { id, ...(organizationId ? { organizationId } : {}) };
     }
 
     async describe(runId: string, d: SyncRunDescription): Promise<void> {
+        const run = this.opened.get(runId);
+        if (run) run.targetObject = d.targetObject;
         await this.engine.update(SYNC_RUN_OBJECT, {
             source_kind: d.sourceKind,
             source: d.source ?? null,
@@ -391,7 +400,11 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
 
     async commit(runId: string, scope: SyncRunScope, position: string | number, open?: OpenRefusedRows): Promise<void> {
         const committedAt = new Date().toISOString();
-        const run = this.opened.get(runId) ?? { endedPurges: [], purged: false };
+        const run = this.opened.get(runId) ?? await this.notOpenedHere(runId);
+        // Asked before the write as well: a server that stops right after it
+        // leaves the row as written, so a purge already on record must never
+        // meet a position that is held. One that fails stores nothing.
+        run.purged ||= await this.purgedBeside(run);
         const holds = !run.purged;
         await this.engine.update(SYNC_RUN_OBJECT, {
             watermark_committed: String(position),
@@ -400,13 +413,14 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             open_refused_rows: holds ? open ?? null : null,
         }, { where: { id: runId }, context: SYSTEM_CONTEXT });
         if (!holds) return;
-        // After the write, never before it: a purge that opens later than this
-        // read finds the position and drops it itself. Until the read has
-        // answered, the run counts as purged: one that fails lets the position
-        // go too, and `close` does where this write fails as well.
+        // And after the write: a purge that opened since the first read is found
+        // here, and one that opens later than this read finds the position and
+        // drops it itself. Until the read has answered, the run counts as
+        // purged: one that fails lets the position go too, and `close` does
+        // where this write fails as well.
         run.purged = true;
         try {
-            run.purged = await this.purgedBeside(runId, run.endedPurges);
+            run.purged = await this.purgedBeside(run);
         } finally {
             if (run.purged) {
                 await this.engine.update(SYNC_RUN_OBJECT, LET_GO, { where: { id: runId }, context: SYSTEM_CONTEXT });
@@ -437,15 +451,11 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
      * purge and the pull may run on two servers whose clocks disagree.
      * Whichever mapping's rows it removed: two mappings may write the same rows.
      */
-    private async purgedBeside(runId: string, endedPurges: readonly string[]): Promise<boolean> {
-        const run = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
-            where: { id: runId }, fields: ['id', 'target_object', 'organization_id'], limit: 1, context: SYSTEM_CONTEXT,
-        }))[0];
-        const targetObject = text(run?.target_object);
-        if (!run || targetObject === undefined) return false;
+    private async purgedBeside({ targetObject, organizationId, endedPurges }: OpenedRun): Promise<boolean> {
+        if (targetObject === undefined) return false;
         const purges = await this.engine.find(SYNC_RUN_OBJECT, {
             where: {
-                ...purgesOf(targetObject, text(run.organization_id)),
+                ...purgesOf(targetObject, organizationId),
                 ...(endedPurges.length > 0 ? { id: { $nin: [...endedPurges] } } : {}),
             },
             fields: ['id'],
@@ -453,6 +463,14 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
             context: SYSTEM_CONTEXT,
         });
         return rowsOf(purges).length > 0;
+    }
+
+    /** What the record says of a run this object did not open: no purge is known to have ended before it. */
+    private async notOpenedHere(runId: string): Promise<OpenedRun> {
+        const row = rowsOf(await this.engine.find(SYNC_RUN_OBJECT, {
+            where: { id: runId }, fields: ['id', 'target_object', 'organization_id'], limit: 1, context: SYSTEM_CONTEXT,
+        }))[0];
+        return { targetObject: text(row?.target_object), organizationId: text(row?.organization_id), endedPurges: [], purged: false };
     }
 
     async openRefusedSince(runId: string, scope: SyncRunScope, since: Date): Promise<OpenRefusedRows[]> {

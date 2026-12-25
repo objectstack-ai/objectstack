@@ -462,29 +462,81 @@ describe('sync purge: the read positions on the object', () => {
         expect((await h.ledger.lastCommitted(next.scope))?.runId).toBe(next.id);
     });
 
-    it.each([
-        ['nobody can say whether a purge ran beside it', 'find'],
-        ['a purge ran beside it, and the write that lets it go fails too', 'update'],
-    ] as const)('the position a pull stored is not held where %s', async (_what, fails) => {
+    /** Run `first` once the commit's position is written, before its second read; `then` decides on every later call. */
+    const afterTheWrite = (h: Harness, first: () => Promise<unknown>, then: (call: 'find' | 'update', data: Rec) => void) => {
+        let written = false;
+        for (const call of ['find', 'update'] as const) {
+            const real = h.ql[call].bind(h.ql) as (...args: unknown[]) => Promise<unknown>;
+            vi.spyOn(h.ql, call as 'find').mockImplementation((async (...args: unknown[]) => {
+                if (written && args[0] === SYNC_RUN_OBJECT) then(call, args[1] as Rec);
+                const answer = await real(...args);
+                if (!written && call === 'update' && (args[1] as Rec).watermark_committed !== undefined) {
+                    await first();
+                    written = true;
+                }
+                return answer;
+            }) as never);
+        }
+    };
+    const silent = () => { throw new Error('the store did not answer'); };
+
+    it('a commit that cannot ask for the purges stores nothing', async () => {
         const h = await harness();
-        await h.rows(PKG, ['A-1']);
         const pull = await pulling(h, 'com.other');
-        if (fails === 'update') await h.ended((await h.purger.start(request())).runId);
+        const find = vi.spyOn(h.ql, 'find').mockImplementation(silent as never);
+        await expect(pull.commit()).rejects.toThrow('the store did not answer');
+        find.mockRestore();
+        expect(await h.run(pull.id)).toMatchObject({ holds_position: false, watermark_committed: null });
+    });
+
+    it.each([
+        ['the read after the write fails', 'find'],
+        ['a purge opened in between, and the write that lets it go fails', 'update'],
+    ] as const)('the position a pull stored is not held once the run is closed, where %s', async (_what, fails) => {
+        const h = await harness();
+        const pull = await pulling(h, 'com.other');
         let armed = true;
-        const real = h.ql[fails].bind(h.ql) as (...args: unknown[]) => Promise<unknown>;
-        const spy = vi.spyOn(h.ql, fails as 'find').mockImplementation((async (...args: unknown[]) => {
-            // The read of the purges, or the second write of the commit.
-            const [object, second] = args as [string, Record<string, any>];
-            const it = fails === 'find' ? second?.where?.operation !== undefined : second?.holds_position === false && second?.status === undefined;
-            if (armed && object === 'sys_sync_run' && it) { armed = false; throw new Error('the store did not answer'); }
-            return real(...args);
-        }) as never);
+        // A row of a purge whose own drops are over: only the pull can let the position go.
+        const purge = () => h.ql.insert(SYNC_RUN_OBJECT, {
+            id: 'sync_between', mapping: NAME, target_object: TARGET, organization_id: ORG, operation: 'purge', status: 'completed',
+            started_at: new Date().toISOString(), ended_at: new Date().toISOString(), holds_position: false,
+        }, { context: SYSTEM } as never);
+        afterTheWrite(h, async () => { if (fails === 'update') await purge(); }, (call) => {
+            if (armed && call === fails) { armed = false; silent(); }
+        });
         await expect(pull.commit()).rejects.toThrow('the store did not answer');
         await pull.end();
-        spy.mockRestore();
+        vi.restoreAllMocks();
         expect(armed).toBe(false);
         expect(await h.ledger.lastCommitted(pull.scope)).toBeUndefined();
         expect(await h.run(pull.id)).toMatchObject({ status: 'completed', holds_position: false, open_refused_rows: null });
+    });
+
+    it('a server that stops right after the write leaves no position a purge before it should have taken', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const pull = await pulling(h, 'com.other');
+        await h.ended((await h.purger.start(request())).runId);
+        // Nothing this process does after the write reaches the store, its close included.
+        afterTheWrite(h, async () => {}, silent);
+        await pull.commit().catch(() => {});
+        vi.restoreAllMocks();
+        await closeInterruptedSyncRuns(h.ql as never, { info() {} } as never, [pull.id]);
+        expect(await h.run(pull.id)).toMatchObject({ status: 'failed', watermark_committed: '2026-02-01T00:00:00.000Z' });
+        expect(await h.ledger.lastCommitted(pull.scope)).toBeUndefined();
+    });
+
+    it('a refused purge beside a pull that had stored a position: the next pull reads from the start', async () => {
+        const h = await harness([note('restrict')]);
+        await h.rows(PKG, ['A-1']);
+        await h.ql.insert('crm_note', { title: 'keep', order: 'r_000000' }, { context: { isSystem: true, tenantId: ORG } as never });
+        await h.committed('com.other');
+        const beside = await pulling(h, 'com.other');
+        await beside.commit();
+        expect((await h.ledger.lastCommitted(beside.scope))?.runId).toBe(beside.id);
+        expect(await refused(h)).toMatchObject({ reason: 'rows_referenced' });
+        await beside.commit();
+        expect(await h.ledger.lastCommitted(beside.scope)).toBeUndefined();
     });
 
     it('a purge that was refused leaves the position a pull beside it had started from', async () => {
