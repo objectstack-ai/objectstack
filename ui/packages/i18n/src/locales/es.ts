@@ -193,6 +193,7 @@ const es = {
     completedNamed: 'Acción completada: {{action}}',
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
+    serverFault: 'La acción no se completó por un error en el servidor. Vuelva a intentarlo. Si sigue fallando, póngase en contacto con su administrador.',
     recordStillLoading: 'Este registro todavía se está cargando. Vuelva a intentarlo en un momento.',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este sistema. Contacte con su administrador.',
     printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',

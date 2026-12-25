@@ -200,6 +200,7 @@ const zh = {
     completedNamed: '“{{action}}”已完成',
     failed: '操作失败',
     parallelFailed: '一个或多个并行操作失败',
+    serverFault: '服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。',
     recordStillLoading: '此记录仍在加载，请稍后重试。',
     serviceUnavailable: '此操作所需的服务在本系统未启用，请联系管理员。',
     printInBrowser: '此处未配置打印为文件，已为你打开打印页，请用浏览器打印此页面。',

@@ -252,7 +252,7 @@ function actionsWidth(actions: HTMLElement): number {
  * objectui#12897 — the room the title row leaves its title with everything on
  * one line: the row's width less every other box it draws and the gaps
  * between them. The meta slot is not counted: it takes only what the row has
- * left (objectui#12611).
+ * left (objectui#12611), but for the item it keeps (objectstack#42846).
  */
 function titleRoom(row: HTMLElement, title: HTMLElement): number {
   const boxes = rowBoxes(row);
@@ -262,6 +262,8 @@ function titleRoom(row: HTMLElement, title: HTMLElement): number {
     if (el === title || el.dataset?.slot === 'meta') continue;
     others += el.matches(ACTIONS_BOX) ? actionsWidth(el) : el.getBoundingClientRect().width;
   }
+  // While the slot is hidden, the item it keeps measures 0.
+  others += row.querySelector('[data-slot="meta"] [data-studio-meta-keep]')?.getBoundingClientRect().width ?? 0;
   return row.clientWidth - others - gap * Math.max(0, boxes.length - 1);
 }
 
