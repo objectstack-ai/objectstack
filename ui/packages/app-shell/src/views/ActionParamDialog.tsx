@@ -148,6 +148,7 @@ import {
   // See `paramNeedsDependentValues` below; ⛔ never copied into a local literal
   // and never merged into the set above.
   EXPANDABLE_FIELD_TYPES,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   usePredicateScope,
@@ -679,20 +680,23 @@ function LockedParam({
   param,
   value,
   record,
+  params,
   hint,
   error,
 }: {
   param: ActionParamDef;
   value: unknown;
-  /** The dialog's values, which a `record`-mode amount reads its currency off. */
+  /** The dialog's values, which an amount reads its currency off and a quantity its unit. */
   record: Record<string, any>;
+  /** The dialog's params: a quantity among them makes the param it points at a unit code. */
+  params: ActionParamDef[];
   /** A sentence beside the lock. Absent, the lock says "Read-only" to assistive technology. */
   hint?: string;
   error?: string;
 }) {
   const { t } = useObjectTranslation();
   const labelId = useId();
-  const field = paramToField(param);
+  const field = withObjectUnitCode(paramToField(param), param.name, params);
   const folded = foldedText(field.type, value);
   const label = (
     <>
@@ -720,7 +724,8 @@ function LockedParam({
             aria-labelledby={labelId}
             className="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
           >
-            <div className="min-w-0 flex-1">
+            {/* A cell cuts its text to one line; this is the one place the value is read, so it wraps. */}
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere] [&_.truncate]:overflow-visible [&_.truncate]:whitespace-normal">
               {Reference ? (
                 <Suspense fallback={<WidgetFallback />}>
                   {/* eslint-disable-next-line react-hooks/static-components */}
@@ -1269,6 +1274,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   param={param}
                   value={formValues[param.name]}
                   record={formValues}
+                  params={dialogParams}
                   hint={t('actionDialog.preflight.seededHint')}
                   // A mark from a Confirm made before the answer came is
                   // stale once the answer fills the value.
@@ -1286,6 +1292,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
                   param={param}
                   value={values[param.name]}
                   record={values}
+                  params={dialogParams}
                   error={errorText(param)}
                 />
               );

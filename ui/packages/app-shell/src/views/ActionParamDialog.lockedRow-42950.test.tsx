@@ -102,6 +102,15 @@ describe('ActionParamDialog — a locked param reads as a read-only field (objec
     }
   });
 
+  it('a quantity names the unit the dialog holds for it, and the param it points at is that unit', () => {
+    openDialog([
+      locked({ name: 'weight', type: 'number', unitConfig: { unitMode: 'record', unitField: 'uom' }, defaultValue: 12 }),
+      locked({ name: 'uom', type: 'text', defaultValue: 'KGM' }),
+    ]);
+    expect(row('weight').querySelector('[data-quantity-unit="KGM"]')).toHaveTextContent('12');
+    expect(row('uom').querySelector('[data-quantity-unit="KGM"]')).not.toBeNull();
+  });
+
   it('JSON and long text stay folded, and a password is never printed', () => {
     openDialog([
       locked({ name: 'policies', type: 'textarea', defaultValue: '[{"name":"own"}]' }),
