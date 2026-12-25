@@ -43,33 +43,64 @@ const LINE = 'rest_each_line_44290';
 const RATE = 'sys_exchange_rate';
 /** A record of it may not come to stand under itself. */
 const NODE = 'rest_each_node_44290';
-const SHELF = 'rest_each_shelf_44290';
-/** Its rule, and the lock of its note, read how full its shelf is: what the entries before it left there. */
-const PARCEL = 'rest_each_parcel_44290';
+/** One parcel object for each way its update reads how full its shelf is: what the entries before it left there. */
+const PARCELS = {
+  "a rule that reads the parent's roll-up": {
+    validations: [{
+      name: 'shelf_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
+      message: 'The shelf is full.', condition: 'record.weight > previous.weight && record.shelf.load >= 100',
+    }],
+  },
+  'a readonlyWhen that reads `parent`': { note: { readonlyWhen: 'parent.load >= 100' } },
+  'a requiredWhen that reads `parent`': { note: { requiredWhen: 'parent.load >= 100' } },
+  'the visibleWhen of a required field, reading `parent`': { note: { required: true, visibleWhen: 'parent.load >= 100' } },
+  "a stored computed value that reads the parent's roll-up": { total: { expression: 'record.shelf.load + record.weight' } },
+  "a condition on the parent's roll-up": {},
+};
+const parcelOf = (way: string) => `rest_each_parcel${Object.keys(PARCELS).indexOf(way)}_44290`;
+const shelfOf = (way: string) => `rest_each_shelf${Object.keys(PARCELS).indexOf(way)}_44290`;
 /** Adds up the weight of the crates that stand on it, and its rule reads that sum. */
 const CRATE = 'rest_each_crate_44290';
+/** A chapter of a closed one is closed too. */
+const CHAPTER = 'rest_each_chapter_44290';
+/** Kept in a database of its own, outside the caller's transaction. */
+const LEDGER = 'rest_each_ledger_44290';
 const UNIT = 'sys_business_unit';
+/** A platform object with no reference of its own; its hook lets one layout be the standard one. */
+const LAYOUT = 'sys_each_layout_44290';
 const PACKAGE = 'com.objectstack.qa.update-each';
 
 const OBJECTS = [
   { name: COUNTER, label: 'Counter', fields: { qty: { name: 'qty', type: 'number' as const } } },
   { name: NODE, label: 'Node', fields: { parent: { name: 'parent', type: 'tree' as const } } },
+  { name: LAYOUT, label: 'Layout', fields: { standard: { name: 'standard', type: 'boolean' as const } } },
   { name: UNIT, label: 'Business Unit', fields: { parent_business_unit_id: { name: 'parent_business_unit_id', type: 'lookup' as const, reference: UNIT } } },
+  ...Object.entries(PARCELS).flatMap(([way, { validations = [], ...over }]: [string, any]) => [
+    {
+      name: shelfOf(way), label: 'Shelf',
+      fields: { load: { name: 'load', type: 'summary' as const, summaryOperations: { object: parcelOf(way), function: 'sum', field: 'weight' } } },
+    },
+    {
+      name: parcelOf(way), label: 'Parcel', validations,
+      fields: {
+        shelf: { name: 'shelf', type: 'master_detail' as const, reference: shelfOf(way) },
+        weight: { name: 'weight', type: 'number' as const },
+        note: { name: 'note', type: 'text' as const, ...over.note },
+        total: { name: 'total', type: 'number' as const, readonly: true, ...over.total },
+      },
+    },
+  ]),
   {
-    name: SHELF, label: 'Shelf',
-    fields: { load: { name: 'load', type: 'summary' as const, summaryOperations: { object: PARCEL, function: 'sum', field: 'weight' } } },
+    name: CHAPTER, label: 'Chapter', closedStates: { state: ['closed'] },
+    fields: {
+      of: { name: 'of', type: 'master_detail' as const, reference: CHAPTER },
+      words: { name: 'words', type: 'number' as const },
+      state: { name: 'state', type: 'select' as const, options: [{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }] },
+    },
   },
   {
-    name: PARCEL, label: 'Parcel',
-    fields: {
-      shelf: { name: 'shelf', type: 'master_detail' as const, reference: SHELF },
-      weight: { name: 'weight', type: 'number' as const },
-      note: { name: 'note', type: 'text' as const, readonlyWhen: 'parent.load >= 100' },
-    },
-    validations: [{
-      name: 'shelf_full', type: 'script' as const, severity: 'error' as const, events: ['update'] as const,
-      message: 'The shelf is full.', condition: 'record.weight > previous.weight && record.shelf.load >= 100',
-    }],
+    name: LEDGER, label: 'Ledger', datasource: 'ledger', lifecycle: { class: 'audit' as const, retention: { maxAge: '90d' } },
+    fields: { amount: { name: 'amount', type: 'number' as const }, seen: { name: 'seen', type: 'number' as const } },
   },
   {
     name: CRATE, label: 'Crate',
@@ -113,7 +144,7 @@ const OBJECTS = [
     },
   },
   {
-    name: LOT, label: 'Lot',
+    name: LOT, label: 'Lot', closedStates: { state: ['closed'] },
     fields: {
       name: { name: 'name', type: 'text' as const, required: true, maxLength: 20 },
       bin: { name: 'bin', type: 'master_detail' as const, reference: BIN },
@@ -315,6 +346,16 @@ const CASES: readonly Case[] = [
     unchanged: [1],
   },
   {
+    title: 'a before hook closes a LATER row of the list: that entry is refused',
+    entries: () => ['l1', 'l2'].map((id) => ({ where: { id }, data: { qty: 5 } })),
+    context: { userId: 'u9' },
+    hook: async (phase, id, ctx) => {
+      if (phase !== 'before' || id !== 'l1') return;
+      for (const state of ['open', 'closed']) await ctx.api.sudo().object(LOT).update({ id: 'l2', state });
+    },
+    refused: { code: 'RECORD_LOCKED' },
+  },
+  {
     title: 'a before hook writes the row of its own entry: a stored computed value is worked out from what it left',
     entries: () => [{ where: { id: 'l1', qty: 10 }, data: { qty: 9 } }, { where: { id: 'l2' }, data: { qty: 19 } }],
     hook: async (phase, id, ctx) => {
@@ -353,6 +394,7 @@ for (const cell of CELLS) {
       let engine: ObjectQL;
       let driver: SqlDriver;
       let hook: Case['hook'];
+      let ledgerHook: ((ctx: any) => Promise<void>) | undefined;
       let calls: Array<{ phase: Phase; id: string; seen: unknown }>;
       let events: unknown[];
       /** Whether the driver refuses every write of a bin, a roll-up's among them. */
@@ -362,7 +404,7 @@ for (const cell of CELLS) {
 
       const dropTables = async () => {
         if (cell.id === 'sqlite') return;
-        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE, UNIT, PARCEL, SHELF, CRATE]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
+        for (const table of [LOT, BIN, COUNTER, LINE, RATE, NODE, UNIT, LAYOUT, CRATE, CHAPTER, ...Object.keys(PARCELS).flatMap((way) => [parcelOf(way), shelfOf(way)])]) await driver.execute(`drop table if exists ${table}`).catch(() => {});
       };
       const system = { isSystem: true };
       const all = (object: string) => engine.find(object, { orderBy: [{ field: 'id', order: 'asc' }] } as never, { context: system } as never);
@@ -413,6 +455,7 @@ for (const cell of CELLS) {
         await dropTables();
         engine = new ObjectQL();
         engine.registerDriver(driver as never, true);
+        engine.registerDriver(Object.assign(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), { name: 'ledger' }) as never);
         await engine.init();
         for (const object of OBJECTS) engine.registry.registerObject(object as any);
         await driver.execute(`create table ${COUNTER} (id integer primary key)`);
@@ -436,6 +479,11 @@ for (const cell of CELLS) {
             await hook?.(phase, id, ctx);
           }, { object: LOT, packageId: PACKAGE });
         }
+        engine.registerHook('beforeUpdate', (ctx: any) => ledgerHook?.(ctx), { object: LEDGER, packageId: PACKAGE });
+        engine.registerHook('beforeUpdate', async (ctx: any) => {
+          const [taken] = ctx.input.data.standard ? await ctx.api.object(LAYOUT).find({ where: { standard: true } }) : [];
+          if (taken) throw Object.assign(new Error('There is a standard layout.'), { code: 'LAYOUT_TAKEN', status: 409 });
+        }, { object: LAYOUT, packageId: PACKAGE });
         // What `@objectstack/plugin-sharing` refuses on this object, for a loop of two.
         engine.registerHook('beforeUpdate', async (ctx: any) => {
           const above = ctx.input.data.parent_business_unit_id;
@@ -562,12 +610,12 @@ for (const cell of CELLS) {
 
       describe('a list whose entries are judged on what the earlier ones wrote runs one by one, and is refused as single calls are', () => {
         /** Both ways, each from the rows of `seed`; what each answered or was refused with, and the rows it left. */
-        const bothWays = async (object: string, seed: () => Promise<unknown>, entries: Entry[]) => {
+        const bothWays = async (object: string, seed: () => Promise<unknown>, entries: Entry[], context: Record<string, unknown> = system) => {
           const ways = [
             async () => {
-              for (const { where, data } of entries) await engine.update(object, data, { where: { $and: [where] }, multi: true, context: system } as never);
+              for (const { where, data } of entries) await engine.update(object, data, { where: { $and: [where] }, multi: true, context } as never);
             },
-            () => engine.updateEach(object, entries as never, { context: system } as never),
+            () => engine.updateEach(object, entries as never, { context } as never),
           ];
           const out: Array<{ refused?: unknown; rows: unknown }> = [];
           for (const way of ways) {
@@ -579,28 +627,42 @@ for (const cell of CELLS) {
           return out as [{ refused?: unknown; rows: any[] }, { refused?: unknown; rows: any[] }];
         };
         const insert = (object: string, rows: unknown[]) => engine.insert(object, rows as never, { context: system } as never);
-        const parcels = async () => {
-          await driver.execute(`delete from ${SHELF}`);
-          await insert(SHELF, [{ id: 's1' }]);
-          await insert(PARCEL, ['p1', 'p2'].map((id) => ({ id, shelf: 's1', weight: 40, note: 'old' })));
-        };
+        const heavier = { data: { weight: 60 } };
 
-        it("a rule that reads the parent's roll-up", async () => {
-          const [single, each] = await bothWays(PARCEL, parcels, ['p1', 'p2'].map((id) => ({ where: { id }, data: { weight: 60 } })));
-          expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+        it.each(Object.keys(PARCELS))('%s', async (way) => {
+          const parcels = async () => {
+            await driver.execute(`delete from ${shelfOf(way)}`);
+            await insert(shelfOf(way), [{ id: 's1' }]);
+            await insert(parcelOf(way), ['p1', 'p2'].map((id) => ({ id, shelf: 's1', weight: 40, note: 'old' })));
+          };
+          const second = way.startsWith('a condition') ? { where: { id: 'p2', shelf: { load: { $lt: 100 } } }, ...heavier }
+            : /readonlyWhen|requiredWhen|visibleWhen/.test(way) ? { where: { id: 'p2' }, data: { note: way.startsWith('a readonlyWhen') ? 'new' : null } }
+              : { where: { id: 'p2' }, ...heavier };
+          const [single, each] = await bothWays(parcelOf(way), parcels, [{ where: { id: 'p1' }, ...heavier }, second]);
+          // The first entry fills the shelf, so the second is refused, dropped, not met or computed from the new load.
+          if (/rule|requiredWhen|visibleWhen/.test(way)) expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+          else expect(single.rows[1]).toMatchObject(way.startsWith('a stored') ? { total: 160 } : { weight: 40, note: 'old' });
           expect(each.refused).toEqual(single.refused);
+          if (!single.refused) expect(each.rows).toEqual(single.rows);
         });
 
-        it("a field's condition that reads the parent's roll-up", async () => {
-          const [single, each] = await bothWays(PARCEL, parcels, [{ where: { id: 'p1' }, data: { weight: 60 } }, { where: { id: 'p2' }, data: { note: 'new' } }]);
-          expect(single.rows.map((r) => r.note)).toEqual(['old', 'old']);
-          expect(each).toEqual(single);
+        it('a closed record above it, of the same object', async () => {
+          const chapters = () => insert(CHAPTER, [{ id: 'c1', state: 'open' }]).then(() => insert(CHAPTER, [{ id: 'c2', of: 'c1', state: 'open', words: 1 }]));
+          const [single, each] = await bothWays(CHAPTER, chapters, [{ where: { id: 'c1' }, data: { state: 'closed' } }, { where: { id: 'c2' }, data: { words: 2 } }], { userId: 'u9' });
+          expect(single.refused).toMatchObject({ code: 'RECORD_LOCKED' });
+          expect(each.refused).toEqual(single.refused);
         });
 
         it('a roll-up over records of the same object', async () => {
           const crates = () => insert(CRATE, [{ id: 'c1', weight: 5 }]).then(() => insert(CRATE, [{ id: 'c2', weight: 1, on: 'c1' }]));
           const [single, each] = await bothWays(CRATE, crates, [{ where: { id: 'c2' }, data: { weight: 4 } }, { where: { id: 'c1' }, data: { weight: 3 } }]);
           expect(single.refused).toMatchObject({ code: 'VALIDATION_FAILED' });
+          expect(each.refused).toEqual(single.refused);
+        });
+
+        it('a hook of a platform object that reads its other records', async () => {
+          const [single, each] = await bothWays(LAYOUT, () => insert(LAYOUT, [{ id: 'y1' }, { id: 'y2' }]), ['y1', 'y2'].map((id) => ({ where: { id }, data: { standard: true } })));
+          expect(single.refused).toMatchObject({ code: 'LAYOUT_TAKEN' });
           expect(each.refused).toEqual(single.refused);
         });
 
@@ -612,6 +674,19 @@ for (const cell of CELLS) {
           expect(single.refused).toMatchObject({ code: 'BU_PARENT_CYCLE' });
           expect(each.refused).toEqual(single.refused);
         });
+      });
+
+      it("an object of another datasource, which the caller's transaction does not hold: one by one", async () => {
+        await engine.insert(LEDGER, [{ id: 'e1', amount: 1 }, { id: 'e2', amount: 2 }] as never, { context: system } as never);
+        // What the before hook of each entry finds in the other row.
+        const found: unknown[] = [];
+        ledgerHook = async (ctx) => {
+          const other = await ctx.api.object(LEDGER).findOne({ where: { id: ctx.previous.id === 'e1' ? 'e2' : 'e1' } });
+          found.push(Number(other.amount));
+        };
+        const entries = ['e1', 'e2'].map((id) => ({ where: { id }, data: { amount: 10 } }));
+        await engine.transaction((tx: any) => engine.updateEach(LEDGER, entries as never, { context: tx } as never), system as never);
+        expect(found).toEqual([2, 10]);
       });
 
       it('writes of other callers in the meantime do not split the list', async () => {

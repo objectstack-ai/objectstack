@@ -701,17 +701,20 @@ export interface IDataEngine {
    * - **Refused before anything runs** (400): an entry whose `where` has no plain
    *   `id` or whose `data` has one, and more than 10,000 entries. An empty list does nothing.
    *
-   * The rows are read together in a transaction on a driver that declares
-   * `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
+   * The rows are read together in a transaction of the object's own datasource,
+   * on a driver that declares `supports.lockRows`. Elsewhere the entries run one by one, hooks and write of
    * one before those of the next: slower, and a before hook sees what earlier
    * entries wrote. So does every list on:
    *
-   * - an object with a `tree` field;
+   * - an object with a reference to itself (`lookup`, `master_detail`, `tree`);
    * - an object with a validation rule that reads a related record
-   *   (`record.account.status`), with a `readonlyWhen`, `requiredWhen` or
-   *   `visibleWhen` that reads `parent`, or with a roll-up over records of the
-   *   object itself;
+   *   (`record.account.status`), with a `readonlyWhen`, a `requiredWhen` or the
+   *   `visibleWhen` of a required field that reads `parent`, or with a stored
+   *   computed field whose `expression` reads a related record;
    * - a platform object (`sys_*`, or `isSystem: true`).
+   *
+   * So does a list with a condition on a related record
+   * (`{ id, account: { tier: 'gold' } }`).
    *
    * So does a list in which one entry spells the `id` of a row
    * that was read unlike the row does (`07` for 7, upper case for a stored

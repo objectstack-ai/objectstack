@@ -54,10 +54,10 @@
  * Its write happens while rows that were read together are still held, so what
  * was read may no longer be true ({@link Part.reread}, {@link Part.write}):
  * once anything was written in this transaction, an entry that has not started
- * its hooks reads its own row again, and an entry that is ready to write sends
- * its own conditional `updateMany`, as the single call does. The database then
- * judges the condition again, and an entry it no longer holds for is left
- * unchanged.
+ * its hooks reads its own row again and is judged by the closed-state lock
+ * again, and an entry that is ready to write sends its own conditional
+ * `updateMany`, as the single call does. The database then judges the condition
+ * again, and an entry it no longer holds for is left unchanged.
  *
  * An entry that stores a computed value reads its row again after its before
  * hooks, locked (`stored-expression-fresh-row.ts`). It is held there until the
@@ -79,19 +79,23 @@
  * sees what earlier entries wrote.
  *
  * So does every list on an object whose updates are judged on other stored
- * records ({@link judgedOnOtherRecords}): each entry must find what the earlier
- * ones wrote, their roll-ups included.
+ * records ({@link judgedOnOtherRecords}), or with a condition on one
+ * ({@link readsRelated}): each entry must find what the earlier ones wrote,
+ * their roll-ups included.
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
-import type { DriverOptions } from '@objectstack/spec/data';
-import { MAX_BULK_PER_ROW_HOOK_ROWS, driverSupportsTransactions, isPlatformObjectSchema } from '@objectstack/spec/data';
+import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
+import { MAX_BULK_PER_ROW_HOOK_ROWS, driverSupportsTransactions, isPlatformObjectSchema, referenceTargetOf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { judgeClosedStatePredicateWrite } from './closed-state-lock.js';
+import { planStoredExpressions } from './engine-top-level.js';
 import { UpdateFacet, type UpdateHost } from './engine-update.js';
 import type { HooksAndFunctionsHost } from './engine-hooks-and-functions.js';
 import type { ObjectQL } from './engine.js';
 import { isExternalDriverFloor } from './external-driver-floor.js';
 import { copyValue } from './hook-stored-row.js';
+import { isNoOperatorObject } from './no-operator-object-door.js';
 import { SummaryRecomputeError } from './summary-errors.js';
 import { collectPredicateRelationships, hasParentScopedReadonlyWhenInPayload, hasParentScopedRequiredWhen } from './validation/rule-validator.js';
 import { writesInTransaction } from './write-epoch.js';
@@ -176,26 +180,50 @@ function ownData(entry: EngineUpdateEachEntry): Row {
 }
 
 /**
- * Whether an update of this object is judged on more than its own row, so that
- * what one entry wrote can decide a later one:
+ * Whether an update of this object is judged on, or stores a value worked out
+ * from, more than its own row, so that what one entry wrote can decide a later
+ * one:
  *
- *  - a `tree` field: a record may not come to stand under itself
- *    (`tree-parent-cycle.ts`);
+ *  - a reference to the object itself (`lookup`, `master_detail`, `tree`): the
+ *    referenced record may be one of the list. The check that no record stands
+ *    under itself (`tree-parent-cycle.ts`), the closed-state lock, the lock of a
+ *    followed currency code and a roll-up over the object's own records read it;
  *  - a validation rule that reads through a reference, or a field's
- *    `readonlyWhen`, `requiredWhen` or `visibleWhen` that reads `parent`: that
- *    record may be one of the list, or hold a roll-up over it. Asked of the
- *    functions by which `update` itself decides to read these records;
- *  - a roll-up over records of the object itself: an entry's own row then
- *    changes with another entry;
+ *    `readonlyWhen` or `requiredWhen`, or a required field's `visibleWhen`,
+ *    that reads `parent`: that record may hold a roll-up over the list. Asked of
+ *    the functions by which `update` itself decides to read these records;
+ *  - a stored computed value whose expression reads through a reference, for the
+ *    same reason, asked of the plan it is computed by;
  *  - a platform object, whose own package judges its writes in hooks.
  */
-function judgedOnOtherRecords(object: string, schema: ReturnType<UpdateHost['getSchema']>): boolean {
-  const fields: Record<string, { type?: string; summaryOperations?: { object?: string } }> = schema?.fields ?? {};
+function judgedOnOtherRecords(host: UpdateHost, object: string): boolean {
+  const schema = host.getSchema(object);
+  const fields: Record<string, unknown> = schema?.fields ?? {};
   return isPlatformObjectSchema(schema)
-    || Object.values(fields).some((field) => field?.type === 'tree' || (field?.type === 'summary' && field.summaryOperations?.object === object))
+    || Object.values(fields).some((field) => isReferenceTo(host, object, field))
     || collectPredicateRelationships(schema as never).size > 0
     || hasParentScopedRequiredWhen(schema as never)
-    || hasParentScopedReadonlyWhenInPayload(schema as never, fields);
+    || hasParentScopedReadonlyWhenInPayload(schema as never, fields)
+    || planStoredExpressions(schema).some((entry) => entry.hops !== undefined);
+}
+
+function isReferenceTo(host: UpdateHost, object: string, field: unknown): boolean {
+  const target = referenceTargetOf(field);
+  if (target === undefined || target === object) return target === object;
+  try { return host.resolveObjectName(target) === object; } catch { return false; }
+}
+
+/**
+ * Whether a condition asks for a value of a referenced record
+ * (`{ account: { tier: 'gold' } }`): `update` looks those records up before the
+ * read that is shared.
+ */
+function readsRelated(where: unknown, fields: Record<string, unknown>): boolean {
+  if (Array.isArray(where)) return where.some((part) => readsRelated(part, fields));
+  if (!isPlainObject(where)) return false;
+  return Object.entries(where).some(([key, value]) => (
+    key.startsWith('$') ? readsRelated(value, fields) : referenceTargetOf(fields[key]) !== undefined && isNoOperatorObject(value)
+  ));
 }
 
 /** Judge the call before anything runs. */
@@ -235,7 +263,9 @@ export async function updateEach(
   const context = options?.context;
   const threaded = context?.transaction;
   const open = (threaded !== undefined && !unit.isClosedUnitHandle(threaded)) || unit.txStore.getStore()?.transaction !== undefined;
-  const joins = !judgedOnOtherRecords(object, host.getSchema(object)) && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
+  const fields = host.getSchema(object)?.fields ?? {};
+  const joins = !judgedOnOtherRecords(host, object) && !entries.some((entry) => readsRelated(entry.where, fields))
+    && driver.supports?.lockRows === true && typeof driver.updateMany === 'function' && !isExternalDriverFloor(driver);
   const run = async (inContext: ExecutionContext | undefined, inTransaction: boolean): Promise<Outcome> => {
     const outcome: Outcome = { unchanged: [], stale: [] };
     if (inTransaction && joins && entries.length > 1) await runJoined(host, driver, object, entries, inContext, outcome);
@@ -365,7 +395,8 @@ class Part {
       for (const run of this.runs) {
         if (run.held?.at !== 'read') continue;
         await this.reread(run);
-        await this.go(run, () => run.held!.resume(run.row ? [run.row] : []));
+        const refused = await this.closedSince(run);
+        await this.go(run, () => (refused ? run.held!.reject(refused) : run.held!.resume(run.row ? [run.row] : [])));
       }
       // Computed values and validation of the entries that read their row again.
       for (const run of this.runs) {
@@ -459,12 +490,16 @@ class Part {
   }
 
   /**
-   * The locked reads for `runs`; each run gets its row. False when an entry
-   * spells the id of a row that was read unlike the row does, a number written
-   * `07` for one: two entries may then name one row, which their ids do not say.
+   * The locked reads for `runs`; each run gets its row. False when no
+   * transaction can hold the locks, and when an entry spells the id of a row that was
+   * read unlike the row does, a number written `07` for one: two entries may
+   * then name one row, which their ids do not say.
    */
   private async readRows(runs: readonly EntryRun[]): Promise<boolean> {
-    if (runs.length > 0) this.transaction = optionsOf(runs[0]!)?.transaction;
+    if (runs.length === 0) return true;
+    this.transaction = optionsOf(runs[0]!)?.transaction;
+    // The open transaction is another datasource's, so none holds these rows.
+    if (this.transaction === undefined) return false;
     this.seenWrites = writesInTransaction(this.transaction);
     const oneRead = runs.length <= ENTRIES_PER_READ && valuesIn(runs.map((run) => run.op?.ast?.where)) <= VALUES_PER_READ;
     // Each read locks its rows in id order. With more than one, they are locked
@@ -525,7 +560,7 @@ class Part {
 
   private async find(where: unknown, run: EntryRun, fields?: readonly string[]): Promise<Row[]> {
     const query = { object: this.object, where, orderBy: BY_ID, ...(fields && { fields }) };
-    const options = { ...optionsOf(run), ...(this.transaction === undefined ? {} : { lockRows: true }) } as DriverOptions;
+    const options = { ...optionsOf(run), lockRows: true } as DriverOptions;
     return ((await this.driver.find(this.object, query as never, options)) ?? []) as Row[];
   }
 
@@ -541,6 +576,20 @@ class Part {
   /** An entry's row again, when a hook may have changed it since it was read. */
   private async reread(run: EntryRun): Promise<void> {
     if (this.moved) await this.readOwn(run);
+  }
+
+  /**
+   * The closed-state lock asked again before an entry's hooks run, when an
+   * earlier entry's hook wrote: `update` asked it before the shared read, and
+   * that hook may have closed the row or the record above it.
+   */
+  private async closedSince(run: EntryRun): Promise<Error | undefined> {
+    if (!run.row || !this.moved) return undefined;
+    const { ast, data } = run.op as { ast: QueryAST; data: Row };
+    return judgeClosedStatePredicateWrite.call(this.host, {
+      object: this.object, verb: 'update', ast, payload: data, driverOptions: optionsOf(run),
+      context: this.context, readMatchedRows: async () => [run.row!],
+    }).then(() => undefined, (error: Error) => error);
   }
 
   /** Write what `runs` hold: together, or each on its own condition once a hook wrote. */
