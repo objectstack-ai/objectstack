@@ -473,6 +473,49 @@ export interface UpdateIncrementOptions {
 }
 
 /**
+ * A read that holds its records, on `find`'s and `findOne`'s trailing options.
+ *
+ * `lockRows: true` holds every record the read answers until the open
+ * transaction ends: another transaction that writes one of them waits, and the
+ * read itself waits for a transaction that already has, then answers what it
+ * committed. Nothing is written: no update hook runs, no history entry is
+ * kept and no audit column moves. Readers are not stopped.
+ *
+ * - **A transaction is needed.** Without one the read is refused,
+ *   `428 PRECONDITION_REQUIRED`: there is nothing to hold the records to.
+ * - **An object that cannot be held** is refused, `501 NOT_IMPLEMENTED`, never
+ *   answered unlocked: its driver has no row locks (`supports.lockRows`), or it
+ *   is on a datasource no engine transaction covers (any but the default one).
+ *   SQLite declares the bit: it has one writer at a time, so the same code runs
+ *   there.
+ * - **Order.** Several records are held in id order, whatever order the query
+ *   asks for, so two transactions that hold the same records queue instead of
+ *   deadlocking. The answer keeps the query's order.
+ * - **Which records.** Those the query selects when the call starts. One that
+ *   stopped matching while the read waited is left out of the answer; one that
+ *   came to match is not added. Above 500 records the read is refused,
+ *   `400 VALIDATION_ERROR`, with none held. A query that does not name its
+ *   records by `id` is read twice, first for the ids, so the object's
+ *   `beforeFind` and `afterFind` hooks run twice.
+ * - **Who.** A caller may hold a record they may edit. A record they can read
+ *   and not edit is refused, `403 PERMISSION_DENIED`, with none held; one they cannot
+ *   read is not answered, as on any read. A platform system context is not
+ *   asked; app automation that runs as system may hold what it may write. The
+ *   question is asked once per record, before any is held, and of every `id` the
+ *   condition names, also one its other terms leave out.
+ *
+ * Records reached through `expand` or a formula are read, not held.
+ *
+ * In-process only, like {@link UpdateIncrementOptions.increment}: not settable
+ * from a wire query. A hook or action body asks for it in the query it hands
+ * `ctx.api.object(name).find()`.
+ */
+export interface ReadLockOptions {
+  /** Hold the records this read answers until the transaction ends. */
+  lockRows?: boolean;
+}
+
+/**
  * One entry of {@link IDataEngine.updateEach}: the row, the condition it is
  * changed on, and its new values.
  */
@@ -656,7 +699,7 @@ export interface IDataEngine {
    * compiles and sorts ascending — the schema's declared default, and the same
    * value every driver already coalesced a missing `order` to.
    */
-  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<any[]>;
+  find(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<any[]>;
   /**
    * Read the ONE record the query selects, or `null`.
    *
@@ -673,7 +716,7 @@ export interface IDataEngine {
    *
    * [commit 74155c735] `query` is the author state (`z.input`), same as `find` above.
    */
-  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions): Promise<Record<string, any> | null>;
+  findOne(objectName: string, query?: EngineQueryOptions, options?: BaseEngineOptions & ReadLockOptions): Promise<Record<string, any> | null>;
   /**
    * Insert many records of one object in one call, with one outcome per record
    * in input order: a record the engine refuses costs the others nothing.

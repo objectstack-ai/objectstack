@@ -31,6 +31,7 @@ import {
   READ_SCOPE_FIXED_READ_LEAF_BRANDS,
   assertReadScopePlaceholdersResolvable,
   compileScopedFilterToSql,
+  fixedReadLeafPlanHintSql,
   readScopeInContextDay,
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
@@ -1301,7 +1302,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
     // [#31626] On SQL Server a lone limit is the `TOP (n)` after `SELECT` that
     // driver-sql's find path runs (`windowTopSql`, below with the rest).
     const dialect = sqlDialectFor(ctx, tableName);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM ${echoIdentifier(tableName)}`;
+    // [ADR-0170 D3] …and MySQL's plan hint, which that driver states too.
+    let sql = `SELECT ${fixedReadLeafPlanHintSql(dialect, [scope])}${windowTopSql(query.limit, query.offset, dialect)}${selectParts.join(', ')} FROM ${echoIdentifier(tableName)}`;
     if (joinClauses.length > 0) sql += ' ' + joinClauses.join(' ');
     if (whereParts.length > 0) {
       sql += ` WHERE ${whereParts.join(' AND ')}`;

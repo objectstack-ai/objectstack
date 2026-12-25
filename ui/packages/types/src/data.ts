@@ -266,6 +266,30 @@ export interface BatchTransactionOperation {
 }
 
 /**
+ * One save that may be sent more than once and is stored once. A form holds
+ * one from its opening until a save is confirmed, and passes it to every
+ * attempt. Made by `newRepeatableSave` in `@object-ui/core`; the data source
+ * writes both fields.
+ */
+export interface RepeatableSave {
+  /** The name the server knows this save by. New after each confirmed save. */
+  key: string;
+  /**
+   * What was sent under `key` and never answered, oldest first. Any of them may
+   * be stored.
+   */
+  unconfirmed: BatchTransactionOperation[][];
+}
+
+/** Options of {@link DataSource.batchTransaction}. */
+export interface BatchTransactionOptions {
+  /** The save this call belongs to, when it may be tried again after it failed. */
+  save?: RepeatableSave;
+  /** The answer was lost, and the data source now asks the server whether it was stored. */
+  onConfirming?: () => void;
+}
+
+/**
  * Universal data source interface.
  * This is the core abstraction that makes Object UI backend-agnostic.
  * 
@@ -682,6 +706,27 @@ export interface DataSource<T = any> {
   ): Promise<number | BulkWriteResult>;
 
   /**
+   * Update many records, each with its OWN patch, in as few requests as the
+   * server takes (objectstack#45404): a block of cells pasted into a list.
+   * {@link bulkUpdate} is the same patch for every id and answers no record.
+   *
+   * Each record stands alone: one that is refused leaves the others written.
+   * A record with an `ifMatch` is written only while it is still at that
+   * version, as {@link update}'s is; one that has moved on is an outcome with
+   * the code `CONCURRENT_UPDATE`, never a rejection.
+   *
+   * @param resource - Object/table name
+   * @param records - The records to update, each with its fields. Name a record
+   *   once: a second entry for it is judged against what the first one wrote.
+   * @returns One {@link RecordUpdateOutcome} per record, in the order asked. A
+   *   request that failed as a whole is the outcome of each record it carried.
+   */
+  updateRecords?(
+    resource: string,
+    records: ReadonlyArray<RecordUpdate<T>>,
+  ): Promise<RecordUpdateOutcome<T>[]>;
+
+  /**
    * Bulk delete multiple records by id in a single server call.
    *
    * Symmetric counterpart to `bulkUpdate` — collapses a "delete N rows"
@@ -724,11 +769,18 @@ export interface DataSource<T = any> {
    * Callers may therefore assume this method always saves, but only a
    * server-backed implementation is genuinely atomic.
    *
+   * An implementation whose server stores a save once per key repeats it by
+   * itself after an answer that was lost, and may then reject with
+   * `SaveNotConfirmedError` or `SaveAlreadyStoredError` (`@object-ui/core`).
+   * One whose server does not, ignores `options`.
+   *
    * @param operations - Ordered cross-object operations
+   * @param options - The save this call belongs to
    * @returns `{ results }` index-aligned with `operations`
    */
   batchTransaction?(
     operations: BatchTransactionOperation[],
+    options?: BatchTransactionOptions,
   ): Promise<{ results: any[] }>;
 
   /**
@@ -1690,7 +1742,62 @@ export interface BulkWriteResult {
   succeeded: number;
   /** One entry per failed record, with its id and the server's reason. */
   errors: BulkWriteRowError[];
+  /**
+   * The version each updated record ended at, by record id: what a later
+   * `update(..., { ifMatch })` sends so that it is refused when the record has
+   * changed since. `bulkUpdate` only. A record whose version the server did not
+   * answer has no entry, and an adapter that knows none leaves the member out.
+   */
+  versions?: Record<string, string>;
 }
+
+/** One record of {@link DataSource.updateRecords}. */
+export interface RecordUpdate<T = any> {
+  /** The record's id, a `string` per the record-id rule on {@link DataSource}. */
+  id: string;
+  /** The fields to write. */
+  data: Partial<T>;
+  /** The version the change was made on; the record is refused when it has moved on. */
+  ifMatch?: string;
+}
+
+/** What became of one record of {@link DataSource.updateRecords}. */
+export type RecordUpdateOutcome<T = any> =
+  | {
+      id: string;
+      ok: true;
+      /** The record as the server answered it, absent when it answered none. */
+      record?: T;
+      /**
+       * Fields the server did not take as sent though the record was written: one
+       * locked by a rule keeps its value, one computed from an expression gets
+       * the computed value. `record` holds what each one has now.
+       */
+      dropped?: string[];
+    }
+  | {
+      id: string;
+      ok: false;
+      /**
+       * The server's code for the refusal, when it gave one. `CONCURRENT_UPDATE`
+       * is a record that moved on from its `ifMatch`: an adapter answers this
+       * code whatever its backend calls it.
+       */
+      code?: string;
+      /**
+       * Why: the server's whole message, as {@link BulkWriteRowError}'s `error`.
+       * Never empty: the adapter says it in its own words where none came.
+       */
+      error: string;
+      /** The words the server marked for the end user, as {@link BulkWriteRowError}'s `userMessage`. */
+      userMessage?: string;
+      /**
+       * `'no'` when the server answered that it did not write the record.
+       * `'unknown'` when nothing says: the request got no answer (the connection
+       * dropped) or failed with a server error, or the answer leaves the record out.
+       */
+      written: 'no' | 'unknown';
+    };
 
 /**
  * Parameters for server-side aggregation.

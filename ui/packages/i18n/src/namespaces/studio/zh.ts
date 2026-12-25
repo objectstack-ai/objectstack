@@ -1105,6 +1105,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.publishWhere': '未发布。请检查{where}：详情中说明了需要修改的内容。',
   'engine.studio.refusal.publishUnlocated': '未发布：服务端拒绝了此草稿。详情中说明了原因。',
   'engine.studio.refusal.publishPlain': '未发布：{reason}',
+  // objectstack#44714 — 显示了其他软件包对象的条目被拒绝发布，以及解决办法。
+  'engine.studio.refusal.outsidePackage': '其中显示了这里不能使用的对象。',
+  'engine.studio.refusal.outsidePackageUse': '这里显示了软件包「{owner}」的{objects}。要使用其他软件包的对象，「{package}」需要先在依赖中声明那个软件包。',
+  'engine.studio.refusal.outsidePackageDeclared': '「{package}」已在依赖中声明「{owner}」。请再次保存或发布。',
+  'engine.studio.refusal.outsidePackageUnpublished': '{objects}还没有发布。请先发布，再重新发布此项。',
+  'engine.studio.refusal.outsidePackageWhoCan': '您的账号不能修改此软件包的信息。持有「管理元数据」权限的人可以修改，该权限由平台管理员持有。',
   'engine.studio.refusal.draftUnreadable': '此项有一份您无权读取的未发布草稿，因此应用搭建没有打开它：在这里编辑已发布版本会覆盖那份草稿。持有该草稿所需权限的人可以编辑或发布它。详情中有服务器的答复。',
   'engine.studio.publishRefused': '未发布：{count} 项需要修改。「待发布的变更」会保留每项原因，直到修复为止。',
   'engine.studio.publishRefusedOne': '未发布：{count} 项需要修改。「待发布的变更」会保留原因，直到修复为止。',
@@ -2951,7 +2957,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectstack#22801 → A — accepted / not-in-force / dismissed states and revoke.
   'engine.studio.access.suggestGuestUnsupported': '这里不能把权限集默认授予访客。',
   'engine.studio.access.suggestAcceptedState': '所有成员默认拥有这个权限集，新加入的人也会自动拥有。',
-  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但还没有生效。原因见服务器日志。',
+  'engine.studio.access.suggestNotInForceState': '已设为所有成员默认拥有「{set}」，但没有生效，成员不会因此得到它。',
   'engine.studio.access.suggestDismissedState': '成员不会默认拥有「{set}」：这条建议已被忽略或取消。',
   'engine.studio.access.suggestRevoke': '取消默认授予',
   'engine.studio.access.suggestRevoking': '取消中…',

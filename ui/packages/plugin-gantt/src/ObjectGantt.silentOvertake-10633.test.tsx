@@ -61,7 +61,7 @@ vi.mock('./GanttView', () => ({
 }));
 
 const OBJECT = 'tasks';
-const PLACEHOLDER = 'Loading Gantt chart...';
+const PLACEHOLDER = 'Loading Gantt chart…';
 
 const OBJECT_SCHEMA = {
   fields: {

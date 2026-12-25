@@ -21,6 +21,7 @@ import {
   type FileValueView,
 } from './file-value.js';
 import { fileValueForResubmit } from './file-refused.js';
+import { filesOf, useCurrentFiles, withUploadedFiles } from './uploadedFiles.js';
 import { pickNativeImage, useNativeImagePickOffered } from './nativeImagePick.js';
 // The one view/download affordance every `file` surface renders
 // (objectui#9161) — shared with `FileCellRenderer` rather than copied.
@@ -42,12 +43,17 @@ import { FileValueAffordance, useRestrictedFileText } from './file-affordance.js
  * renders immediately instead of as a bare token until a read enriches it.
  */
 function useFileUploads(opts: {
-  files: any[];
+  /** The field's value as it is drawn now. */
+  value: any;
   multiple: boolean;
   /** Comma-joined `accept` list; a pick it does not admit is refused with a hint. */
   accept?: string;
   maxSize?: number;
-  onChange: (value: any) => void;
+  /**
+   * `added` holds the newly uploaded files of a `multiple` value, which
+   * `value` already ends with.
+   */
+  onChange: (value: any, added?: string[]) => void;
   /**
    * Holds the enclosing uploading scope for the upload's own lifetime, which
    * can outlast this widget (objectui#10180) — see `useUploadingScopeHold`.
@@ -56,7 +62,8 @@ function useFileUploads(opts: {
    */
   holdScope?: () => () => void;
 }) {
-  const { files, multiple, accept, maxSize, onChange, holdScope } = opts;
+  const { value, multiple, accept, maxSize, onChange, holdScope } = opts;
+  const currentFiles = useCurrentFiles(value);
   const { upload } = useUpload();
   const { t } = useObjectTranslation();
   const [errors, setErrors] = useState<string[]>([]);
@@ -129,9 +136,9 @@ function useFileUploads(opts: {
 
       const nextValues = successful.map(({ value }) => value);
       if (multiple) {
-        // The values already on the field go back as they came, except the
-        // refused marker, which is reduced to its bare id (objectui#12339).
-        onChange([...files.map(fileValueForResubmit), ...nextValues]);
+        const next = withUploadedFiles(currentFiles.current, nextValues);
+        currentFiles.current = next;
+        onChange(next, nextValues);
       } else {
         onChange(nextValues[0]);
       }
@@ -140,7 +147,7 @@ function useFileUploads(opts: {
       setUploading(false);
       setUploadProgress({});
     }
-  }, [files, multiple, onChange, accept, maxSize, upload, t, holdScope]);
+  }, [currentFiles, multiple, onChange, accept, maxSize, upload, t, holdScope]);
 
   return { processFiles, errors, uploading, uploadProgress, recent };
 }
@@ -186,10 +193,10 @@ export function FileField({ value, onChange, field, readonly, onUploadingChange,
     : (captureMode ?? (acceptsImages && (isTouchDevice || nativePickOffered) ? 'environment' : null));
   const [isDragOver, setIsDragOver] = useState(false);
 
-  const files = value ? (Array.isArray(value) ? value : [value]) : [];
+  const files = filesOf(value);
   const holdScope = useUploadingScopeHold();
   const { processFiles, errors, uploading, uploadProgress, recent } = useFileUploads({
-    files, multiple, accept, maxSize, onChange, holdScope,
+    value, multiple, accept, maxSize, onChange: (next) => onChange(next), holdScope,
   });
   // The picked photo enters the same `processFiles` an input pick does.
   const pickNative = (camera: boolean) => pickNativeImage(camera, t as TranslateFn).then(processFiles);
@@ -532,7 +539,13 @@ export function FileCell({
   'data-cell': dataCell,
 }: {
   value: any;
-  onChange: (value: any) => void;
+  /**
+   * When an upload into a `multiple` cell ends, `added` holds the new files,
+   * which `value` already ends with. A host that draws its lines by position
+   * may be showing another line in this cell by then, so it adds `added` to the
+   * line the file was picked in instead of storing `value`.
+   */
+  onChange: (value: any, added?: string[]) => void;
   disabled?: boolean;
   multiple?: boolean;
   /** Comma-joined accept list for the native picker (e.g. `"image/*,.pdf"`). */
@@ -561,10 +574,10 @@ export function FileCell({
 }) {
   const { t } = useObjectTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
-  const files = value ? (Array.isArray(value) ? value : [value]) : [];
+  const files = filesOf(value);
   const holdScope = useUploadingScopeHold();
   const { processFiles, errors, uploading, recent } = useFileUploads({
-    files, multiple: !!multiple, accept, maxSize, onChange, holdScope,
+    value, multiple: !!multiple, accept, maxSize, onChange, holdScope,
   });
   useUploadingSignal(uploading);
   const fallbackName = t('fields.file.fileFallback', { defaultValue: 'File' });
