@@ -4,7 +4,7 @@
  * The name → identifier rule the Console and the server share. The dictionary
  * is the caller's, so a few readings stand in for it here; the two callers pin
  * the rule over the real one (`ui/packages/react/src/slugHan.test.ts`,
- * `service-datasource`'s `external-import-chinese-names-45293.test.ts`).
+ * `service-datasource`'s `external-column-names-45293.test.ts`).
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';

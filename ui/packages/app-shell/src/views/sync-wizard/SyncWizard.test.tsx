@@ -29,7 +29,7 @@ const DRAFTS: Record<string, unknown> = {
   },
   regions: { definition: { label: 'Regions', external: { remoteName: 'regions' }, fields: { region_no: { type: 'number', label: 'Region No' }, title: { type: 'text', label: 'Title' } } }, primaryKey: ['region_no'], digits: { region_no: { scale: 0 } } },
   codes: { definition: { label: 'Codes', external: { remoteName: 'codes' }, fields: { code: { type: 'text', label: 'Code' } } }, primaryKey: ['code'] },
-  // As the server drafts it: each column under its pinyin, labelled with its own name.
+  // As the server drafts it, table and columns named by the same rule (`external-column-names-45293.test.ts` of service-datasource).
   '订单表': {
     definition: {
       label: '订单表', external: { remoteName: '订单表', columnMap: { 订单编号: 'dingdan_bianhao', 客户名称: 'kehu_mingcheng' } },

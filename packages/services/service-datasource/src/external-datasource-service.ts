@@ -746,6 +746,21 @@ function importNameRefusedError(message: string): Error {
 /** The field the organization wall reads (ADR-0015 §10). */
 const ORGANIZATION_FIELD = 'organization_id';
 
+/**
+ * The field each column of `table` has on the object that already reads it. The
+ * organization field is left out: whose rows a table holds is what the import
+ * itself states, never what an earlier one did.
+ */
+function storedColumnNames(object: ObjectLike, table: IntrospectedTable): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const { name: column } of table.columns) {
+    const field = object.external?.columnMap?.[column] ?? column;
+    if (field === ORGANIZATION_FIELD || !Object.prototype.hasOwnProperty.call(object.fields ?? {}, field)) continue;
+    names.set(column, field);
+  }
+  return names;
+}
+
 /** The refusal of an `organizationScope` the import cannot apply, under the import route's own code. */
 function importScopeRefusedError(message: string): Error {
   return Object.assign(new Error(message), { code: 'EXTERNAL_IMPORT_ERROR', status: 400 });
@@ -1029,6 +1044,33 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
   }
 
   /**
+   * The object an import refreshes: the one under the name the import saves,
+   * when it already reads the imported table. With no name asked for, that is
+   * the derived name, or else the one a table's ASCII spelling alone gives: an
+   * object imported before Chinese was romanised holds that one, and a second
+   * object beside it would leave the first behind with every link to it.
+   */
+  private async refreshedImport(
+    schema: IntrospectedSchema,
+    datasource: string,
+    askedName: string | undefined,
+    draft: ObjectDraft,
+    namespace: string | undefined,
+  ): Promise<ObjectLike | undefined> {
+    const external = draft.definition.external as NonNullable<ObjectLike['external']>;
+    const names =
+      askedName !== undefined
+        ? [askedName]
+        : [draft.name, applyNamespacePrefix(toFieldName(external.remoteName!), namespace)];
+    for (const name of new Set(names)) {
+      const held = await this.config.getObject(name);
+      if (!held || (held.datasource ?? DEFAULT_DATASOURCE_NAME) !== datasource) continue;
+      if (this.readsImportedTable(schema, held, external, name) === 'same') return { ...held, name };
+    }
+    return undefined;
+  }
+
+  /**
    * [#42915] The table a draft or an import names, when its own name contains a
    * dot: the listing gives that name whole, so it is matched whole, with or
    * without its schema. A caller that names another schema means another table.
@@ -1248,6 +1290,8 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     landingNamespace?: { namespace: string | undefined },
     /** The scope an import states, its shape already judged ({@link assertOrganizationScope}). */
     organizationScope?: ImportObjectOpts['organizationScope'],
+    /** The object this import refreshes, whose columns keep the field names it gives them. */
+    refreshed?: ObjectLike,
   ): Promise<ObjectDraft> {
     const organizationColumn = typeof organizationScope === 'object' ? organizationScope.column : undefined;
     const dotted = this.findDottedTable(schema, remoteName, opts.remoteSchema);
@@ -1291,8 +1335,16 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // differently: the binding the driver reads and Gate 2 inverts.
     const columnMap: Record<string, string> = {};
 
+    // Each name that is one column's and no other's, wherever that column is in the
+    // table: a stored object's, and the organization field of the column the caller named.
+    const storedNames = refreshed ? storedColumnNames(refreshed, table) : new Map<string, string>();
+    const ownerOf = new Map([...storedNames].map(([column, field]) => [field, column]));
+    if (organizationColumn !== undefined) ownerOf.set(ORGANIZATION_FIELD, organizationColumn);
     // Settled over the whole table, so a column's name does not depend on which others are imported.
-    const derived = await remoteColumnNames(table.columns.map((c) => c.name), [ORGANIZATION_FIELD]);
+    const derived = await remoteColumnNames(
+      table.columns.map((c) => c.name),
+      [ORGANIZATION_FIELD, ...storedNames.values()],
+    );
     const derivedNames = new Set([...derived.values()].map((d) => d.name));
 
     for (const col of table.columns) {
@@ -1300,16 +1352,18 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       if (exclude.has(col.name)) continue;
 
       const given = col.name === organizationColumn ? ORGANIZATION_FIELD : opts.rename?.[col.name];
-      const own = given === undefined ? derived.get(col.name) : undefined;
+      const stored = given === undefined ? storedNames.get(col.name) : undefined;
+      const own = given === undefined && stored === undefined ? derived.get(col.name) : undefined;
       if (own?.note) review.push({ column: col.name, remoteType: col.type, note: own.note });
-      let fieldName = given ?? own?.name ?? toFieldName(col.name);
-      // The organization field is kept for the column the caller named, wherever it is in the table.
-      const kept = organizationColumn !== undefined && col.name !== organizationColumn && fieldName === ORGANIZATION_FIELD;
-      if (kept || Object.prototype.hasOwnProperty.call(fields, fieldName)) {
+      let fieldName = given ?? stored ?? own?.name ?? toFieldName(col.name);
+      const owner = ownerOf.get(fieldName);
+      const taken = (name: string) =>
+        Object.prototype.hasOwnProperty.call(fields, name) || derivedNames.has(name) || ownerOf.has(name);
+      if ((owner !== undefined && owner !== col.name) || Object.prototype.hasOwnProperty.call(fields, fieldName)) {
         // Two remote columns that spell one field name (`OrderId`, `order_id`):
         // the later one is numbered, never merged into the earlier.
         let n = 2;
-        while (Object.prototype.hasOwnProperty.call(fields, `${fieldName}_${n}`) || derivedNames.has(`${fieldName}_${n}`)) n += 1;
+        while (taken(`${fieldName}_${n}`)) n += 1;
         review.push({
           column: col.name,
           remoteType: col.type,
@@ -1568,19 +1622,27 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
 
     // Reuse the draft pipeline (type mapping, review notes, external binding).
     const schema = await this.config.introspect(datasource);
-    const draft = await this.draftObject(
-      schema,
-      datasource,
-      remoteName,
-      opts,
-      'import',
-      opts.name,
-      landingNamespace,
-      opts.organizationScope,
-    );
+    const drafted = (name: string | undefined, refreshed?: ObjectLike) =>
+      this.draftObject(
+        schema,
+        datasource,
+        remoteName,
+        opts,
+        'import',
+        name,
+        landingNamespace,
+        opts.organizationScope,
+        refreshed,
+      );
+    let draft = await drafted(opts.name);
+    // An object that already reads this table keeps its name and its fields': the
+    // rule that named them may have changed since, and a field that lost its name
+    // here would be a field dropped.
+    const refreshed = await this.refreshedImport(schema, datasource, opts.name, draft, landingNamespace.namespace);
+    if (refreshed) draft = await drafted(refreshed.name, refreshed);
 
     // Apply the runtime-persona overrides on top of the draft definition.
-    const name = opts.name ?? draft.name;
+    const name = opts.name ?? refreshed?.name ?? draft.name;
     const external = {
       ...(draft.definition.external as NonNullable<ObjectLike['external']>),
       ...(opts.writable ? { writable: true } : {}),
@@ -1589,7 +1651,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       ...draft.definition,
       name,
       // The draft's own label, unless the caller asked for another name.
-      ...(name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
+      ...(opts.name === undefined || name === draft.name ? {} : { label: labelForOverride(name, landingNamespace.namespace) }),
       external,
       ...(opts.organizationScope === 'shared' ? { tenancy: { enabled: false } } : {}),
     };

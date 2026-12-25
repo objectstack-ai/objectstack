@@ -144,7 +144,8 @@ The table's own name follows the same rule, except that a table with nothing to 
 `table_` and eight characters derived from its name. The label is the remote name itself wherever
 the spelling loses part of it, and `external.columnMap` holds the remote name of every column
 whose field is named differently. Over the API, `rename` gives a column a field name of your
-choice.
+choice. Importing a table again keeps the object's name and the field names it already gives the
+columns, so only a column added since is named by this rule.
 
 **An import never changes what an existing object reads.** Importing a remote table (the
 Tables tab, "Sync objects", `import_object`) names the object after the table, without

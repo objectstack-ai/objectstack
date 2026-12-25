@@ -127,6 +127,15 @@ describe('a table and columns named in Chinese', () => {
     expect(one).toMatchObject([{ kehu_bianhao: 1, kehu_mingcheng: '北京华星', lianxi_dianhua: '010-1' }]);
   });
 
+  it('names a table as the sync wizard names the object it proposes for it', async () => {
+    // `SyncWizard.test.tsx` (app-shell) pins the wizard's identifier for this
+    // table, and takes these columns as the draft it proposes from.
+    const { draft } = await over(await remote('create table "订单表" ("订单编号" integer primary key, "客户名称" text)'));
+    const { definition } = await draft('订单表');
+    expect(definition.name).toBe('crm_dingdan_biao');
+    expect(definition.external.columnMap).toEqual({ 订单编号: 'dingdan_bianhao', 客户名称: 'kehu_mingcheng' });
+  });
+
   it('keeps the Latin part of a mixed name as it was spelled, and a name that fits as it is', async () => {
     const { draft } = await over(
       await remote('create table orders (id integer primary key, "客户ID" integer, "订单OrderDate" text, "金额USD" real, "2024年销售" real, "OrderId" text, status_code text)'),
@@ -203,5 +212,90 @@ describe('names nothing can be spelled from', () => {
     expect(names[1]).not.toBe(names[0]);
     expect(names[2]).toBe(names[0]);
     expect((await draft('Заявки')).definition.label).toBe('Заявки');
+  });
+});
+
+describe('importing a table again', () => {
+  /** What an import stored under the rule that kept ASCII alone. */
+  const OLD: Definition = {
+    name: 'crm_clients',
+    label: 'Clients',
+    external: { remoteName: 'clients', columnMap: { 客户名称: '_', 联系电话: '__2', 金额USD: 'usd' } },
+    fields: {
+      id: { type: 'number', label: 'Id' },
+      _: { type: 'text', label: '' },
+      __2: { type: 'text', label: '2' },
+      usd: { type: 'number', label: 'Usd' },
+    },
+  };
+  const CLIENTS = (...added: string[]) =>
+    `create table clients (${[...added, 'id integer primary key', '"客户名称" text', '"联系电话" text', '"金额USD" real'].join(', ')})`;
+  const store = (saved: Map<string, Definition>, object: Definition) =>
+    saved.set(object.name, { ...object, datasource: 'erp' } as Definition);
+
+  it('keeps the names an earlier import gave the columns, and gives them their own labels', async () => {
+    const { saved, import: importTable } = await over(await remote(CLIENTS()));
+    store(saved, OLD);
+    const again = await importTable('clients');
+
+    expect(again.external).toEqual(OLD.external);
+    expect(Object.entries(again.fields).map(([name, f]) => [name, f.label])).toEqual([
+      ['id', 'Id'],
+      ['_', '客户名称'],
+      ['__2', '联系电话'],
+      ['usd', '金额USD'],
+    ]);
+    expect([...saved.keys()]).toEqual(['crm_clients']);
+  });
+
+  it('keeps them too when the caller names the object, and for a name a caller gave a column', async () => {
+    const { saved, import: importTable } = await over(await remote(CLIENTS()));
+    store(saved, {
+      ...OLD,
+      name: 'crm_partners',
+      external: { ...OLD.external, columnMap: { ...OLD.external.columnMap, 客户名称: 'customer_name' } },
+      fields: { ...OLD.fields, customer_name: { type: 'text', label: 'Customer Name' } },
+    });
+    const again = await importTable('clients', { name: 'crm_partners' });
+    expect(again.external.columnMap).toEqual({ 客户名称: 'customer_name', 联系电话: '__2', 金额USD: 'usd' });
+  });
+
+  it('names a column added since by the rule, clear of every kept name', async () => {
+    // Before the kept columns in the table, so each would be reached first.
+    const { saved, import: importTable } = await over(await remote(CLIENTS('"备注" text', 'USD real')));
+    store(saved, OLD);
+    const { external, fields } = await importTable('clients');
+
+    expect(external.columnMap).toEqual({ ...OLD.external.columnMap, 备注: 'beizhu', USD: 'usd_2' });
+    expect(fields.beizhu).toEqual({ type: 'text', label: '备注' });
+    expect(Object.keys(fields)).toEqual(expect.arrayContaining(Object.keys(OLD.fields)));
+  });
+
+  it('refreshes the object an earlier import made of a table whose name is partly Chinese', async () => {
+    const { saved, import: importTable } = await over(
+      await remote('create table "客户Orders" (id integer primary key, "备注" text)'),
+    );
+    store(saved, {
+      name: 'crm_orders',
+      label: 'Orders',
+      external: { remoteName: '客户Orders', columnMap: { 备注: '_' } },
+      fields: { id: { type: 'number', label: 'Id' }, _: { type: 'text', label: '' } },
+    });
+    const again = await importTable('客户Orders');
+
+    expect([...saved.keys()]).toEqual(['crm_orders']);
+    expect(again).toMatchObject({ name: 'crm_orders', label: '客户Orders', external: { columnMap: { 备注: '_' } } });
+  });
+
+  it('makes a new object where the earlier name belongs to another table', async () => {
+    const { saved, import: importTable } = await over(
+      await remote('create table "客户Orders" (id integer primary key)', 'create table orders (id integer primary key)'),
+    );
+    await importTable('orders');
+    await importTable('客户Orders');
+    expect([...saved].map(([name, o]) => [name, o.external.remoteName])).toEqual([
+      ['crm_orders', 'orders'],
+      ['crm_kehu_orders', '客户Orders'],
+    ]);
   });
 });
