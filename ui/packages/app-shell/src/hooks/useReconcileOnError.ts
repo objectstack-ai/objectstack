@@ -165,7 +165,7 @@ export function useReconcileOnError(opts: {
       try {
         const conv = await fetchConversation(aiBase, conversationId);
         const ui = toUIMessages(conv?.messages);
-        // A resume that broke off names its turn; a first run is asked as ever.
+        // A resume that broke off, or a Retry of one, names its turn; a first run is asked as ever.
         const resumed = turn?.resumedAnswerIn ? turn : undefined;
         const completed = resumed
           ? isStoredAnswerOfTurn(ui, resumed.turnId, resumed.resumedAnswerIn)
