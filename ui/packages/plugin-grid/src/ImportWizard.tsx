@@ -1465,6 +1465,8 @@ function useImportJobUndo(
 ): { undoingId: string | null; undo: (jobId: string) => Promise<void> } {
   // Job id currently being undone (disables its Undo button + confirm).
   const [undoingId, setUndoingId] = useState<string | null>(null);
+  // Jobs whose undo was last known to run: their outcome is still to be read.
+  const watched = React.useRef<ReadonlySet<string>>(new Set());
   const undo = useCallback(async (jobId: string) => {
     const ds = dataSource as Partial<DataSource> | undefined;
     if (typeof ds?.undoImportJob !== 'function') return;
@@ -1473,7 +1475,9 @@ function useImportJobUndo(
     try {
       const answer = await ds.undoImportJob(jobId);
       notifyDataChanged({ objectName });
-      if (!answer.success && !answer.running) onOutcome({ kind: 'partial', answer });
+      // The undo may end before the re-read below, which then never shows it running.
+      if (answer.running) watched.current = new Set([...watched.current, jobId]);
+      else if (!answer.success) onOutcome({ kind: 'partial', answer });
     } catch (err) {
       onOutcome({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -1495,7 +1499,6 @@ function useImportJobUndo(
     return () => { live = false; clearTimeout(timer); };
   }, [anyRunning, reread]);
 
-  const watched = React.useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const ended = jobs.filter((job) => watched.current.has(job.jobId) && !isImportUndoRunning(job));
     watched.current = new Set(jobs.filter(isImportUndoRunning).map((job) => job.jobId));

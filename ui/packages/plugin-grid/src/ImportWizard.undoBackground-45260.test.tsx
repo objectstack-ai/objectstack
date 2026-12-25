@@ -123,6 +123,21 @@ describe('ImportWizard: an import undo that runs in the background (objectstack#
     expect(undoButton()).toBeEnabled();
   }, 20000);
 
+  it('History list: an undo that ends before the list is read again still lists the rows it left', async () => {
+    const server = { job: JOB };
+    const ds = openHistory(server);
+    const changes = recordChanges();
+    ds.undoImportJob.mockImplementation(async () => { server.job = PARTLY; return RUNNING; });
+    fireEvent.click(await screen.findByTestId(`import-history-undo-${JOB_ID}`));
+
+    await says('import-history-undo-partial', '1 row was not undone. Undo again to retry only that row.');
+    expect(screen.getByTestId('import-history-undo-partial')).toHaveTextContent(CLOSED_CASE);
+    expect(ds.getImportJobProgress).toHaveBeenCalledTimes(1);
+    // Once for the answer, once for the end.
+    await waitFor(() => expect(changes).toHaveLength(2));
+    expect(undoButton()).toBeEnabled();
+  }, 20000);
+
   it('History list: an undo that was cut off says how far it got and offers Undo again', async () => {
     openHistory({ job: { ...JOB, undo: undoAt('interrupted', 150) } });
     await says(STATE, 'Undo stopped at 150 of 400 rows. Undo again to go on.');
