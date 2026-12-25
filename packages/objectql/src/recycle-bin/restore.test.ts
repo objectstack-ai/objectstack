@@ -1076,11 +1076,11 @@ describe('a restore that would close a parent loop', () => {
     return error.message as string;
   }
 
-  /** What a security layer does to a read of `area` by anyone but the system: withholds records, or a field. */
-  function limitReads(made: Made, change: (rows: Row[]) => Row[]) {
+  /** What a security layer does to a read of `area` by anyone but the system: withholds records or a field, or refuses the read. */
+  function limitReads(made: Made, change: (rows: Row[], ast: any) => Row[]) {
     made.engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
       await next();
-      if (opCtx.object === 'area' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = change(opCtx.result);
+      if (opCtx.object === 'area' && opCtx.operation === 'find' && opCtx.context?.isSystem !== true) opCtx.result = change(opCtx.result, opCtx.ast);
     });
   }
   const withoutRecord = (id: string) => (rows: Row[]) => rows.filter((r) => r.id !== id);
@@ -1182,8 +1182,11 @@ describe('a restore that would close a parent loop', () => {
     expect(message).not.toContain("'b'");
   });
 
-  it('does not name the parent when the caller cannot read it, or its field, or the read fails', async () => {
-    const refused = () => { throw new Error('refused'); };
+  it('does not name the parent when the caller cannot read it, or its field, or may not sort by the field', async () => {
+    const refused = (rows: Row[], ast: any) => {
+      if (ast.orderBy?.some((by: any) => by.field === 'parent')) throw new Error('refused');
+      return rows;
+    };
     for (const [change, path] of [
       [withoutRecord('x'), "'a' → … → 'b' → 'a'"],
       [withoutParent, "'a' → … → 'a'"],
