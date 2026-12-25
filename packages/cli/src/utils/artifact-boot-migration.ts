@@ -47,12 +47,32 @@
  *
  * Phase 3 also makes the verdict safe to record: every provider has registered
  * by then, so this is not the #4777 "judge a registry mid-fill" shape. The
- * drift set is final for this boot.
+ * drift set is final for this boot, with one exception.
+ *
+ * ## [#45343] The exception: the apps INSTALLED on the deployment
+ *
+ * The install-local door registers them on `kernel:ready` too, and this gate's
+ * hook is the first one there. What such an app adds to the artifact's tables
+ * read as orphaned, so the boot refused, advising the drop of columns in use.
+ * {@link createArtifactBootMigrationGatePlugin} therefore decides in two steps
+ * while an app is installed. First, as before: every entry that no installed
+ * app can explain. Then, right behind the door: the proposed drops, and only
+ * those that are still proposed. Three things follow.
+ *
+ *   - An entry on a column an installed app declares is the app's, not the
+ *     artifact's: it is never applied and never refuses. The schema sync
+ *     reports it.
+ *   - While an installed app is not loaded, nobody knows which columns it uses.
+ *     A drop is not judged then: the gate names the app and the boot goes on,
+ *     as it does when the report cannot be read.
+ *   - What only the second reading finds (an installed app's own tables, or
+ *     what it asks of the artifact's) is not the artifact's drift.
  */
 
 import chalk from 'chalk';
 import type { ManagedDriftEntry } from '@objectstack/driver-sql';
 import type { SqlDriverLike } from './schema-migrate.js';
+import { columnsOfInstalledApps, INSTALL_DOOR_PLUGIN, judgeDrops, proposesDrop, type HostInstallDoor } from './served-drift-report.js';
 
 /** What the gate decided, in a form a test can assert without booting a kernel. */
 export interface ArtifactBootMigrationVerdict {
@@ -84,6 +104,7 @@ function describeEntry(entry: ManagedDriftEntry): string {
 export function formatDestructiveDriftRefusal(
     destructive: ManagedDriftEntry[],
     artifactDisplay: string,
+    installedApps = false,
 ): string {
     return [
         chalk.red(`  ✗ Refusing to boot — ${destructive.length} destructive schema change(s) required.`),
@@ -99,31 +120,27 @@ export function formatDestructiveDriftRefusal(
         chalk.dim('     Resolve deliberately, with a backup taken first:'),
         chalk.dim('       os migrate plan                          # review'),
         chalk.dim('       os migrate apply --allow-destructive     # apply'),
+        // [#45343] Apps are installed here, and one of them may not load on this release.
+        ...(installedApps ? [
+            chalk.dim('     Run both with the OS_HOME of this deployment. The plan names each installed'),
+            chalk.dim('     app this release cannot load: install a version that loads before you apply.'),
+        ] : []),
         '',
         chalk.dim('     Then restart this runtime. A destructive change is never applied'),
         chalk.dim('     automatically at boot, and never skipped in silence.'),
     ].join('\n');
 }
 
-/**
- * Run the artifact-pinned boot's migration policy against a live SQL driver.
- *
- * Returns a verdict rather than throwing, so the caller owns how a refusal
- * travels (this one becomes a thrown boot failure; a test just reads it).
- */
-export async function runArtifactBootMigrationGate(opts: {
-    driver: SqlDriverLike | null;
-    artifactDisplay: string;
-    info?: (message: string) => void;
-    warn?: (message: string) => void;
-}): Promise<ArtifactBootMigrationVerdict> {
-    const { driver, artifactDisplay } = opts;
-    const info = opts.info ?? (() => {});
-    const warn = opts.warn ?? (() => {});
+type Say = (message: string) => void;
 
+/**
+ * The drift this gate acts on, or `null` when it must not act: no SQL driver, a
+ * report its driver says not to act on, or one that could not be read.
+ */
+async function readDrift(driver: SqlDriverLike | null, warn: Say): Promise<ManagedDriftEntry[] | null> {
     // No SQL driver (memory / mongo) — nothing issues managed DDL, so there is
     // no drift to classify and nothing for this policy to decide.
-    if (!driver) return { ok: true, applied: [], skipped: [], destructive: [] };
+    if (!driver) return null;
 
     // [#23816] A driver that declares its report must not be acted on
     // unattended gets this gate's "did not run" answer: warn, apply nothing,
@@ -138,12 +155,11 @@ export async function runArtifactBootMigrationGate(opts: {
     const caveat = driver.driftReportCaveat;
     if (typeof caveat === 'string' && caveat) {
         warn(`  ⚠ Did not check the physical schema against the artifact: ${caveat}. Boot continues.`);
-        return { ok: true, applied: [], skipped: [], destructive: [] };
+        return null;
     }
 
-    let drift: ManagedDriftEntry[];
     try {
-        drift = await driver.detectManagedDrift();
+        return await driver.detectManagedDrift();
     } catch (err: any) {
         // Refusing on an introspection failure would make an unrelated database
         // hiccup indistinguishable from a destructive change. Warn — loudly,
@@ -152,9 +168,16 @@ export async function runArtifactBootMigrationGate(opts: {
             `  ⚠ Could not check the physical schema against the artifact `
             + `(${err?.message ?? err}). Boot continues; run 'os migrate plan' to verify.`,
         );
-        return { ok: true, applied: [], skipped: [], destructive: [] };
+        return null;
     }
+}
 
+/** Apply what is not destructive, refuse over what is. */
+async function decide(
+    driver: SqlDriverLike,
+    drift: ManagedDriftEntry[],
+    opts: { artifactDisplay: string; installedApps?: boolean; info: Say; warn: Say },
+): Promise<ArtifactBootMigrationVerdict> {
     const destructive = drift.filter((d) => d.category === 'destructive');
     const safe = drift.filter((d) => d.category !== 'destructive');
 
@@ -165,12 +188,12 @@ export async function runArtifactBootMigrationGate(opts: {
         applied = result.applied;
         skipped = result.skipped;
         for (const d of applied) {
-            info(`  ↪ migrated ${d.op.type} on ${d.column ? `${d.table}.${d.column}` : d.table}`);
+            opts.info(`  ↪ migrated ${d.op.type} on ${d.column ? `${d.table}.${d.column}` : d.table}`);
         }
         // A skip here is the driver declining (unsupported on this dialect), not
         // this gate's policy — say so rather than let it pass as applied.
         for (const d of skipped) {
-            warn(`  ⚠ schema change not applied by the driver: ${describeEntry(d).trim()}`);
+            opts.warn(`  ⚠ schema change not applied by the driver: ${describeEntry(d).trim()}`);
         }
     }
 
@@ -181,6 +204,93 @@ export async function runArtifactBootMigrationGate(opts: {
         applied,
         skipped,
         destructive,
-        refusal: formatDestructiveDriftRefusal(destructive, artifactDisplay),
+        refusal: formatDestructiveDriftRefusal(destructive, opts.artifactDisplay, opts.installedApps),
+    };
+}
+
+/**
+ * Run the artifact-pinned boot's migration policy against a live SQL driver.
+ *
+ * Returns a verdict rather than throwing, so the caller owns how a refusal
+ * travels (this one becomes a thrown boot failure; a test just reads it).
+ */
+export async function runArtifactBootMigrationGate(opts: {
+    driver: SqlDriverLike | null;
+    artifactDisplay: string;
+    info?: (message: string) => void;
+    warn?: (message: string) => void;
+}): Promise<ArtifactBootMigrationVerdict> {
+    const { driver, artifactDisplay, info = () => {}, warn = () => {} } = opts;
+    const drift = await readDrift(driver, warn);
+    if (!drift) return { ok: true, applied: [], skipped: [], destructive: [] };
+    return decide(driver!, drift, { artifactDisplay, info, warn });
+}
+
+/**
+ * The gate as `os serve` composes it. `onRefusal` prints the text; the boot then
+ * fails with the error thrown here.
+ *
+ * With no app installed it decides at the first moment of `kernel:ready` and is
+ * done. With one, the drops wait for the hook registered from `start()`: the
+ * kernel runs `start()` in dependency order and the handlers of a hook in the
+ * order they were registered, so the dependency on the install door puts that
+ * hook behind the door's own.
+ */
+export function createArtifactBootMigrationGatePlugin(opts: {
+    driver: () => SqlDriverLike | null | Promise<SqlDriverLike | null>;
+    artifactDisplay: string;
+    installDoor?: HostInstallDoor;
+    info: Say;
+    warn: Say;
+    onRefusal: Say;
+}): object {
+    const { artifactDisplay, installDoor, info, warn } = opts;
+    /** The drops the first step left, for the second one to confirm. */
+    let waiting: ManagedDriftEntry[] = [];
+
+    const settle = async (driver: SqlDriverLike, drift: ManagedDriftEntry[], installedApps: boolean): Promise<void> => {
+        const verdict = await decide(driver, drift, { artifactDisplay, installedApps, info, warn });
+        if (verdict.ok) return;
+        opts.onRefusal(verdict.refusal!);
+        throw new Error(
+            `Refusing to boot: ${verdict.destructive.length} destructive schema change(s) `
+            + `required by the artifact named by OS_ARTIFACT_URL. `
+            + `Run 'os migrate apply --allow-destructive' deliberately, then restart.`,
+        );
+    };
+
+    return {
+        name: 'com.objectstack.cli.artifact-boot-migration-gate',
+        version: '1.0.0',
+        optionalDependencies: [INSTALL_DOOR_PLUGIN],
+        init: async (ctx: any): Promise<void> => {
+            ctx.hook('kernel:ready', async () => {
+                const driver = await opts.driver();
+                const drift = await readDrift(driver, warn);
+                if (!drift) return;
+                const installed = drift.length > 0 ? await columnsOfInstalledApps(ctx, installDoor) : null;
+                if (installed === null) return settle(driver!, drift, false);
+                const artifacts = drift.filter((d) => !d.column || !installed.get(d.table)?.has(d.column));
+                waiting = artifacts.filter(proposesDrop);
+                await settle(driver!, artifacts.filter((d) => !proposesDrop(d)), true);
+            });
+        },
+        start: async (ctx: any): Promise<void> => {
+            ctx.hook('kernel:ready', async () => {
+                if (waiting.length === 0) return;
+                const driver = await opts.driver();
+                const found = await readDrift(driver, warn);
+                if (!found) return;
+                const wanted = new Set(waiting.map((d) => JSON.stringify(d.op)));
+                const { orphaned, notLoaded } = await judgeDrops(ctx, installDoor, found.filter((d) => wanted.has(JSON.stringify(d.op))));
+                if (notLoaded.length > 0) {
+                    warn(
+                        `  ⚠ Did not check the columns and indexes that nothing in the artifact declares: this start did not load `
+                        + `${notLoaded.join(', ')}, which may use them. Nothing was dropped. Boot continues.`,
+                    );
+                }
+                await settle(driver!, orphaned, true);
+            });
+        },
     };
 }
