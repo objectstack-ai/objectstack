@@ -7,9 +7,9 @@
  * Moved here from the Installed Apps list (`InstalledList`), which carried
  * exactly these two: **Details**, which opens the package's marketplace page
  * (where Update and the sample-data Re-seed / Purge menu live), and
- * **Uninstall**, offered only when the list is this runtime's install-local
- * ledger (a cloud-connected environment's installs are managed by the control
- * plane). The Packages page renders this only when the marketplace capability
+ * **Uninstall**, offered only on an entry of this runtime's install-local
+ * ledger (an install the control plane lists is managed there). The Packages
+ * page renders this only when the marketplace capability
  * (`features.installLocal`) is present and the viewer is a workspace admin —
  * the same two gates the Installed Apps page had.
  *
@@ -39,9 +39,9 @@ import { AlertCircle, ExternalLink, Trash2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
   uninstallLocal,
-  type LocalInstallEntry,
   type LocalInstallNotLoaded,
   type LocalInstallNotLoadedProtocol,
+  type MarketplaceInstall,
 } from './marketplaceApi.js';
 
 /** The protocol arm, told by its code alone, as the console has always read it. */
@@ -96,15 +96,14 @@ export function MarketplaceNotLoaded({ marker }: { marker: LocalInstallNotLoaded
 }
 
 export interface MarketplaceRowActionsProps {
-  entry: LocalInstallEntry;
+  /** Its `listSource` says which list it came from; Uninstall is offered on `local` only. */
+  entry: MarketplaceInstall;
   /**
    * The app's name as the row shows it (objectstack#39802): what the uninstall
    * confirm names, so an administrator reads "HotCRM", not the package id.
    * The id stands in when the row has no name.
    */
   displayName?: string;
-  /** Which list the entry came from; Uninstall is offered on `local` only. */
-  listSource: 'cloud' | 'local';
   /** `/apps/APP`, or `''` outside an app. */
   basePath: string;
   /** The outcome of an action, for the page to show. */
@@ -113,7 +112,7 @@ export interface MarketplaceRowActionsProps {
   onChanged: () => void;
 }
 
-export function MarketplaceRowActions({ entry, displayName, listSource, basePath, onResult, onChanged }: MarketplaceRowActionsProps) {
+export function MarketplaceRowActions({ entry, displayName, basePath, onResult, onChanged }: MarketplaceRowActionsProps) {
   const navigate = useNavigate();
   const { t } = useObjectTranslation();
   const kernelNoteId = useId();
@@ -177,7 +176,7 @@ export function MarketplaceRowActions({ entry, displayName, listSource, basePath
         <ExternalLink className="h-4 w-4 me-1.5" aria-hidden="true" />
         {t('marketplace.action.details')}
       </Button>
-      {listSource === 'local' &&
+      {entry.listSource === 'local' &&
         (entry.notLoaded ? (
           uninstallButton
         ) : (

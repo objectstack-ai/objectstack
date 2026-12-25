@@ -460,18 +460,32 @@ const DECLARED_READ_CALLEE_DEPTH = 8;
 /** The three CRUD node types that address existing rows through `config.filter`. */
 const ROW_ADDRESSING_CRUD_NODE_TYPES: ReadonlySet<string> = new Set(['get_record', 'update_record', 'delete_record']);
 
+/** The whole of a CEL source that names one place of the run's variables: names, and quoted keys after the first. */
+const VARIABLE_PATH = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\["[^"\\]*"\]|\['[^'\\]*'\])*$/;
+/** One part of a {@link VARIABLE_PATH}: a quoted key, or a name. */
+const VARIABLE_PATH_PART = /\["([^"]*)"\]|\['([^']*)'\]|[A-Za-z_][A-Za-z0-9_]*/g;
+
 /**
  * The variable a value slot hands on unchanged, or `undefined`: a CEL value
  * envelope whose whole source is one variable name, bare or through `vars`.
- * Anything computed (a call, an operator, a member path, a literal) is not a
+ * Anything computed (a call, an operator, a literal, a list index) is not a
  * hand-off, so it is not read as one.
+ *
+ * A name may have several parts, joined here by dots: `ask.doc` is the value
+ * the step `ask` holds under `doc`, and `vars["wait-1"].doc` is the one of a
+ * step whose id is no CEL name. Whether such a name is a variable, or only a
+ * member of one, is the caller's to know: a flow input `ask` is not `ask.doc`.
  */
-function handedOnVariable(slot: unknown): string | undefined {
+export function handedOnVariable(slot: unknown): string | undefined {
     if (slot === null || typeof slot !== 'object' || Array.isArray(slot)) return undefined;
     const { dialect, source } = slot as { dialect?: unknown; source?: unknown };
     if (dialect !== 'cel' || typeof source !== 'string') return undefined;
-    const match = /^(?:vars\.)?([A-Za-z_][A-Za-z0-9_]*)$/.exec(source.trim());
-    return match ? match[1] : undefined;
+    const path = source.trim();
+    if (!VARIABLE_PATH.test(path)) return undefined;
+    const parts = Array.from(path.matchAll(VARIABLE_PATH_PART), (part) => part[1] ?? part[2] ?? part[0]);
+    if (parts.length > 1 && parts[0] === 'vars') parts.shift();
+    // A name of one part is handed on in its plain spelling alone.
+    return parts.length === 1 && path.includes('[') ? undefined : parts.join('.');
 }
 
 /** A node config's string value at `key`, when it is a non-empty literal. */
@@ -527,13 +541,14 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
  *    deep, never re-entering a flow already on the path.
  *
  * "Is the input" means a CEL value envelope whose whole source is the input's
- * name ({@link handedOnVariable}). A read computed from the input, or from a
- * value the flow derived, declares nothing here: the definition does not say
- * which object such a value addresses, so it is not judged. Nor is a name a
- * `loop` or `map` node binds as its item or index variable, in every place but
- * the two above that read the caller's own value (the declaration and a
- * screen's `lookup` field): that binding replaces the start's value in the
- * run's variables.
+ * name ({@link handedOnVariable}), as it is declared: `a.b` is the input of
+ * that name, and a member path of an input `a` is not. A read computed from the
+ * input, one of its members, or a value the flow derived, declares nothing
+ * here: the definition does not say which object such a value addresses, so it
+ * is not judged. Nor is a name a `loop` or `map` node binds as its item or
+ * index variable, in every place but the two above that read the caller's own
+ * value (the declaration and a screen's `lookup` field): that binding replaces
+ * the start's value in the run's variables.
  *
  * Read through the automation service's own `getFlow`, the probe
  * {@link flowStartRefusal} reads; a service that cannot be asked, or a flow it
