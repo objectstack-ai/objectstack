@@ -24,6 +24,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { injectedSystemColumnDefs } from '@objectstack/spec/data';
 import { RestServer } from './rest-server.js';
+// The server reaches it through a dynamic import, so its first load is paid here,
+// not in a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 
 // ---------------------------------------------------------------------------
 // Fixtures — one custom object, every injected column, a bundle that knows
