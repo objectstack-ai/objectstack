@@ -1,0 +1,145 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44981] New rows of a table whose key the database makes. They carry no id
+ * of ours, so nothing can tell a stored row from another one: each is sent
+ * once, and a row the database never confirmed is reported as such.
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import type { ExportFieldMeta } from './import-field-meta.js';
+import { runImport, type ImportProtocolLike, type RunImportOptions } from './import-runner';
+
+type Row = Record<string, unknown>;
+type CreateArgs = Parameters<ImportProtocolLike['createData']>[0];
+
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const metaMap = new Map<string, ExportFieldMeta>([['id', { name: 'id', type: 'text' }], ['name', { name: 'name', type: 'text' }]]);
+
+/** A table that numbers its rows. `fail` answers a row after the table did, or did not, take it. */
+function numbering(opts: { makesKey?: ImportProtocolLike['databaseMakesKey'] | false; fail?: (row: Row) => { stored: boolean; error: unknown } | undefined } = {}) {
+  const stored: Row[] = [];
+  const singles: Row[] = [];
+  const batches: Row[][] = [];
+  const take = (row: Row): Row => {
+    const failure = opts.fail?.(row);
+    const record = { ...row, id: row.id ?? stored.length + 1 };
+    if (failure?.stored !== false) stored.push(record);
+    if (failure) throw failure.error;
+    return record;
+  };
+  const p: ImportProtocolLike = {
+    findData: vi.fn(async () => []),
+    updateData: vi.fn(async () => ({})),
+    createData: async (args: CreateArgs) => {
+      singles.push({ ...args.data });
+      return { record: take(args.data) };
+    },
+    // Its presence is what turns the batches on; the runner prefers `insertManyData`.
+    createManyData: async () => { throw new Error('insertManyData is the batch door under test'); },
+    insertManyData: async (args) => {
+      batches.push(args.records.map((row) => ({ ...row })));
+      return { outcomes: args.records.map((row) => ({ ok: true, record: take(row) })) };
+    },
+    ...(opts.makesKey === false ? {} : { databaseMakesKey: opts.makesKey ?? vi.fn(async () => true) }),
+  };
+  return { p, stored, singles, batches };
+}
+
+const run = (p: ImportProtocolLike, rows: Row[], extra: Partial<RunImportOptions> = {}) => runImport({
+  p, objectName: 'order', metaMap, rows, writeMode: 'insert', matchFields: [], dryRun: false, runAutomations: false,
+  trimWhitespace: true, createMissingOptions: false, skipBlankMatchKey: false, ...extra,
+});
+const names = (rows: Row[]) => rows.map((row) => row.name);
+const lost = () => new Error('Connection terminated unexpectedly');
+
+describe('[#44981] rows whose key the database makes', () => {
+  it('are sent without an id, and the result names the key the database gave', async () => {
+    const { p, singles, batches } = numbering();
+    const summary = await run(p, [{ name: 'a' }, { id: '', name: 'b' }]);
+    expect(singles).toEqual([{ name: 'a' }, { name: 'b' }]);
+    expect(batches).toEqual([]);
+    expect(summary).toMatchObject({ created: 2, errors: 0 });
+    expect(summary.results).toEqual([
+      { row: 1, ok: true, action: 'created', id: '1' }, { row: 2, ok: true, action: 'created', id: '2' },
+    ]);
+  });
+
+  it.each([
+    ['stored', true, lost()],
+    ['not stored', false, lost()],
+    ['a dropped MySQL connection', true, Object.assign(new Error('Connection lost: The server closed the connection.'), { code: 'PROTOCOL_CONNECTION_LOST' })],
+    ['a dropped Oracle connection', true, new Error('NJS-500: connection to the Oracle Database was broken')],
+    ['an Oracle session that ended', true, new Error('ORA-03113: end-of-file on communication channel')],
+  ])('a lost answer (%s) is not sent again, and the row says it may be stored', async (_label, wasStored, error) => {
+    const { p, stored, singles } = numbering({ fail: (row) => (row.name === 'b' ? { stored: wasStored, error } : undefined) });
+    const summary = await run(p, [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    expect(names(singles)).toEqual(['a', 'b', 'c']);
+    expect(names(stored)).toEqual(wasStored ? ['a', 'b', 'c'] : ['a', 'c']);
+    expect(summary).toMatchObject({ created: 2, errors: 1 });
+    expect(summary.results[1]).toEqual({
+      row: 2, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN',
+      error: 'The database did not confirm that this row was stored, so it may be stored or not: look for the record before you import the row again',
+    });
+  });
+
+  it('the sentence comes in the language of the import', async () => {
+    const { p } = numbering({ fail: () => ({ stored: true, error: lost() }) });
+    const summary = await run(p, [{ name: 'a' }], { context: { locale: 'zh-CN' } as never });
+    expect(summary.results[0]!.error).toContain('可能已经存入');
+  });
+
+  it('a refusal keeps its own reason, also one whose text speaks of a timeout', async () => {
+    const refusal = Object.assign(new Error('The timeout field is out of its limits'), { code: 'VALIDATION_FAILED', status: 400 });
+    const { p, singles } = numbering({ fail: () => ({ stored: false, error: refusal }) });
+    const summary = await run(p, [{ name: 'a' }]);
+    expect(singles).toHaveLength(1);
+    expect(summary.results[0]).toMatchObject({ ok: false, code: 'VALIDATION_FAILED' });
+  });
+
+  it('a row that brings its own id goes the usual way, beside the others', async () => {
+    const { p, singles, batches } = numbering();
+    const summary = await run(p, [{ name: 'a' }, { id: '70', name: 'b' }, { name: 'c' }]);
+    expect(names(singles)).toEqual(['a', 'c']);
+    expect(batches).toEqual([[{ id: '70', name: 'b' }]]);
+    expect(summary.results.map(({ row, ok }) => [row, ok])).toEqual([[1, true], [2, true], [3, true]]);
+    expect(summary.results[1]!.id).toBe('70');
+  });
+
+  it('the undo log holds the keys, and the caller hears that a batch has rows it cannot name', async () => {
+    const { p } = numbering();
+    const onBeforeCreate = vi.fn();
+    const summary = await run(p, [{ name: 'a' }, { name: 'b' }], { captureUndo: true, onBeforeCreate });
+    expect(onBeforeCreate.mock.calls).toEqual([[[], true]]);
+    expect(summary.undoLog?.created).toEqual(['1', '2']);
+  });
+
+  it('a stop is heard between two rows', async () => {
+    const { p, singles } = numbering();
+    const summary = await run(p, [{ name: 'a' }, { name: 'b' }, { name: 'c' }], { shouldStop: () => singles.length >= 1 });
+    expect(names(singles)).toEqual(['a']);
+    expect(summary).toMatchObject({ created: 1, cancelled: true });
+  });
+});
+
+describe('[#44981] every other table', () => {
+  it.each([
+    ['answers no', vi.fn(async () => false)],
+    ['cannot be asked', vi.fn(async () => { throw new Error('no catalog'); })],
+    ['has no such question', false as const],
+  ])('a database that %s takes the ids made here, in a batch', async (_label, makesKey) => {
+    const { p, singles, batches } = numbering({ makesKey });
+    await run(p, [{ name: 'a' }, { name: 'b' }]);
+    expect(singles).toEqual([]);
+    expect(batches).toHaveLength(1);
+    for (const row of batches[0]!) expect(row.id).toMatch(UUID);
+  });
+
+  it('is not asked when every row brings its id, nor by a dry run', async () => {
+    const makesKey = vi.fn(async () => true);
+    const { p } = numbering({ makesKey });
+    await run(p, [{ id: '1', name: 'a' }]);
+    await run(p, [{ name: 'a' }], { dryRun: true });
+    expect(makesKey).not.toHaveBeenCalled();
+  });
+});

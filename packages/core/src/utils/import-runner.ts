@@ -39,6 +39,21 @@ import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnv
  * doesn't implement `createManyData` falls back to the original per-row
  * `createData` path unchanged.
  *
+ * ## A row whose key the database makes is sent once (#44981)
+ *
+ * A new row gets its id here, before the write, so that a retry after a lost
+ * answer can ask by that id which rows were stored (#3173). An external table
+ * whose key column is an identity, a `serial` or SQLite's
+ * `INTEGER PRIMARY KEY` takes no such id. Its rows are sent without one, and
+ * then nothing tells a stored row of ours from anybody else's: not the highest
+ * key, and not the content, because a file may hold two equal rows.
+ *
+ * So such a row is sent once, alone, and never again. Alone, because after a
+ * failed batch its rows could be sent singly only if the database surely
+ * stored none of them. A row it refuses fails with the usual reason; a row it
+ * never confirmed fails as `IMPORT_ROW_OUTCOME_UNKNOWN`, whose sentence says
+ * that it may be stored.
+ *
  * ## The dry run asks; it does not predict (#4633 ruling D)
  *
  * A dry run's contract is that it reports the verdict the real write produces.
@@ -218,6 +233,12 @@ export interface ImportProtocolLike {
    */
   insertManyData?(args: ImportProtocolRequest<{ object: string; records: any[] }>): Promise<{ outcomes: Array<{ ok: boolean; record?: any; error?: unknown; droppedFields?: DroppedFieldsEvent[] }> }>;
   /**
+   * [#44981] Whether the database makes the key of a new row of `object`
+   * (`IDataDriver.databaseMakesKey`). A protocol that omits it takes the
+   * runner's own ids on every object.
+   */
+  databaseMakesKey?(args: ImportProtocolRequest<{ object: string }>): Promise<boolean>;
+  /**
    * Validate-only (commit 18189983d — #4633 ruling D). The write path's verdict on a
    * candidate row, with nothing persisted. The dry run routes through THIS
    * rather than re-deriving a verdict of its own.
@@ -323,7 +344,8 @@ export interface RunImportOptions {
    * batch whose answer it never saw. Not every id becomes a record: a refused
    * row creates none. An id the row itself supplied is not named: it may be the
    * id of a record that was there before the import, which an undo must not
-   * delete. `unnamed` says that the batch holds such rows.
+   * delete. Nor is one the database makes, which nobody knows yet. `unnamed`
+   * says that the batch holds such rows.
    */
   onBeforeCreate?: (ids: string[], unnamed: boolean) => void | Promise<void>;
   /**
@@ -343,6 +365,20 @@ export interface RunImportOptions {
    * from `validateData` and the write's from `ValidationError`.
    */
   translate?: ValidationMessageTranslator;
+}
+
+/** The lost connections of node-oracledb and Oracle, which {@link defaultIsTransientError} does not name. */
+const ORACLE_CONNECTION_LOST = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
+
+/**
+ * [#44981] Did a write fail without the database's answer, so that the row may
+ * be stored all the same? A lost connection or a timeout says so. A refusal the
+ * create door recognises (any 4xx) is an answer, whatever words are in it.
+ */
+function isAnswerMissing(err: unknown, objectName: string): boolean {
+  if (mapDataError(err, objectName).status < 500) return false;
+  const e = err as { code?: unknown; message?: unknown } | null | undefined;
+  return defaultIsTransientError(err) || ORACLE_CONNECTION_LOST.test(`${String(e?.code)} ${String(e?.message)}`);
 }
 
 /** Extracts a created/updated record's id regardless of which response shape the protocol returned. */
@@ -1287,6 +1323,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
 
+  /** [#44981] The sentence of a row the database never confirmed (`validation.field.import_outcome_unknown`), read as its siblings above are. */
+  const outcomeUnknownMessage = (): string =>
+    renderValidationMessage({ messageKey: 'import_outcome_unknown', label: objectName }, { locale: coerceCtx.locale, translate: coerceCtx.translate });
+
   /**
    * [#26133] The rows of this import that share a match key, each mapped to
    * the row numbers carrying that key and the key set it was read by. Asked
@@ -1570,10 +1610,50 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     }));
     return new Map(findRows(r).map((rec: any) => [String(rec.id), rec]));
   };
+  // [#44981] Asked at each flush that holds a row without an id: the driver
+  // keeps its reading. A question that fails is a "no", the safe one: the id
+  // made here is then refused by the database, and nothing is stored twice.
+  const databaseMakesKey = async (): Promise<boolean> => {
+    try {
+      return await p.databaseMakesKey?.({ object: objectName, ...(context ? { context } : {}), ...(environmentId ? { environmentId } : {}) }) === true;
+    } catch {
+      return false;
+    }
+  };
+  const reportCreated = ({ index, rowNo }: PendingCreate, record: unknown, drops: readonly DroppedFieldsEvent[] | undefined): void => {
+    const id = extractRecordId(record);
+    okCount++; created++;
+    if (collectUndo && id != null) undoLog.created.push(id);
+    results[index] = { row: rowNo, ok: true, action: 'created', id,
+      ...(flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
+      ...rowDrops(drops) };
+  };
+  /** [#44981] Write one row whose key the database makes: one attempt, whatever it answers (module docblock). */
+  const createOnce = async (row: PendingCreate): Promise<void> => {
+    flushSummaryStale = false;
+    try {
+      const res = await p.createData({
+        object: objectName, data: row.data, context: writeCtxFor([row.kept]),
+        ...(environmentId ? { environmentId } : {}),
+      });
+      reportCreated(row, res, responseDrops(res));
+    } catch (e) {
+      const recovered = recoverSummaryStale(e);
+      if (recovered) return reportCreated(row, recovered[0], undefined); // record written; summary stale
+      errCount++;
+      results[row.index] = isAnswerMissing(e, objectName)
+        ? { row: row.rowNo, ok: false, action: 'failed', code: 'IMPORT_ROW_OUTCOME_UNKNOWN', error: outcomeUnknownMessage() }
+        : toFailedResult(row.rowNo, e, objectName);
+    }
+  };
   const flushPendingCreates = async (): Promise<void> => {
     if (pendingCreates.length === 0) return;
     flushSummaryStale = false;
-    const batch = pendingCreates.splice(0, pendingCreates.length);
+    const flushed = pendingCreates.splice(0, pendingCreates.length);
+    const isKeyless = ({ data }: PendingCreate) => data.id == null || data.id === '';
+    const databaseKeyed = flushed.some(isKeyless) && await databaseMakesKey() ? flushed.filter(isKeyless) : [];
+    for (const { data } of databaseKeyed) delete data.id;
+    const batch = databaseKeyed.length > 0 ? flushed.filter((b) => !databaseKeyed.includes(b)) : flushed;
     // Pre-assign ids once per row (framework#3173) — the closures below see
     // the same row objects on every retry attempt, so the ids are stable. An
     // id the user supplied explicitly is respected.
@@ -1581,7 +1661,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     for (const b of batch) {
       if (b.data.id == null || b.data.id === '') minted.push(b.data.id = randomUUID());
     }
-    if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < batch.length);
+    if (collectUndo && onBeforeCreate) await onBeforeCreate(minted, minted.length < flushed.length);
     if (shouldStop?.()) { cancelled = true; return; }
     // [#22183] Each row's kept option values, keyed by the row object itself
     // (the same objects `bulkWrite` hands the closures), so every write call
@@ -1726,18 +1806,18 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       },
     );
     for (const res of writeResults) {
-      const { index, rowNo, data } = batch[res.index];
+      const row = batch[res.index];
       if (res.ok) {
-        const id = extractRecordId(res.record);
-        okCount++; created++;
-        if (collectUndo && id != null) undoLog.created.push(id);
-        results[index] = { row: rowNo, ok: true, action: 'created', id,
-          ...(flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {}),
-          ...rowDrops(dropsByRow.get(data)) };
+        reportCreated(row, res.record, dropsByRow.get(row.data));
       } else {
         errCount++;
-        results[index] = toFailedResult(rowNo, res.error, objectName);
+        results[row.index] = toFailedResult(row.rowNo, res.error, objectName);
       }
+    }
+    for (const row of databaseKeyed) {
+      // Asked before each: sent singly, a flush can take longer than one batch.
+      if (shouldStop?.()) { cancelled = true; return; }
+      await createOnce(row);
     }
   };
 

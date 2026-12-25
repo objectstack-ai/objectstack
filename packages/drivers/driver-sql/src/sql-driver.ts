@@ -166,21 +166,18 @@ import {
 // (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
 // [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
 // `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence schema sync runs at init (the SQLite
-// backfills, and the MySQL widening's column reads and ALTER runner, `runWideningAlters`).
-// [#25521 cut 17] And the data-lifecycle rotation sub-banner's shard path (`ensureRotation`, `rotationShardKey`,
-// `rotationColumnList`), the builtin-column collision warning (`warnBuiltinColumnCollisions`) and the DDL-free
-// federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews (`previewDeferredSchemaWork`, `previewDatetimeConvergence`,
-// `previewTimeConvergence`): the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`):
-// what a field's `defaultValue` becomes in the DDL of a fresh or rebuilt column.
+// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
+// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
+// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
+// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
+// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
+import { databaseMakesKey } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -3308,15 +3305,18 @@ export class SqlDriver implements IDataDriver {
   // ===================================
 
   /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it: the inserted
-   * rows, each through `formatOutput()` for read-back parity with
-   * {@link create}. The annotation used to be an explicit `Promise<any>`, which
-   * erased both the array and the row shape on the published `.d.ts`; it is the
-   * contract's type now, pinned by `sql-driver-doors-declared-types.test.ts`.
+   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
+   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
+   * `formatOutput()` for read-back parity with {@link create}.
    */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
+  }
+
+  /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
+  databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    return databaseMakesKey(bulkOperationsHost.of(this), object, options);
   }
 
   /**
