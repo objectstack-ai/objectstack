@@ -11,6 +11,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ExplainDecisionSchema, PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { PermissionEvaluator } from './permission-evaluator';
 import { explainAccess, type ExplainEngineDeps } from './explain-engine';
@@ -211,7 +212,7 @@ describe('[#44927] the plugin names the set exactly where its read door keeps th
     const schema = { ...SCHEMA, fields: FIELDS, ...extra };
     const services: Record<string, unknown> = {
       manifest: { register: vi.fn() },
-      objectql: { registerMiddleware: vi.fn(), getSchema: () => schema, findOne: vi.fn(async () => null), find: vi.fn(async () => []) },
+      objectql: { registerMiddleware: vi.fn(), getSchema: () => schema, findOne: vi.fn(async (object: string, query?: any) => { assertEngineFindOnePredicate(object, query); return null; }), find: vi.fn(async () => []) },
       metadata: { get: async () => schema, list: async () => [MEMBER, AUDITOR, CONTRIBUTOR] },
       'org-scoping': { name: 'com.objectstack.org-scoping' },
     };
