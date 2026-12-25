@@ -57,7 +57,7 @@ describe('a job that starts to share its records', () => {
     expect(notices[0]!.issue.message).toContain("'pull_orders' (com.acme.erp)");
     expect(notices[0]!.issue.userMessage).toBe(
       '"Pull orders" and "Pull orders" (ERP) now write the same records in "Order". Nothing is duplicated while they run. '
-      + 'If you later switch one off or remove its records, records the other also uses can be left out of date or go missing.',
+      + 'If you later switch one off or remove its records, records still in use can be left out of date or go missing.',
     );
   });
 
@@ -100,7 +100,7 @@ describe('a job that stops writing records another job still writes', () => {
     const notices = said(live, type, change);
     expect(rules(notices)).toEqual([['sync-records-left-shared', B]]);
     expect(notices[0]!.issue.userMessage).toBe(
-      '"Pull orders" no longer writes to "Order"; "Pull orders" (ERP) still does. The records stay. '
+      '"Pull orders" no longer writes to "Order". Still writing to it: "Pull orders" (ERP). The records stay. '
       + 'Those "Pull orders" wrote last can keep an old value, or stay after they were deleted in the source.',
     );
   });

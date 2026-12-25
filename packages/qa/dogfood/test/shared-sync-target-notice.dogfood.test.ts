@@ -120,7 +120,7 @@ describe('two pull jobs that fill one object by one key', () => {
     const names = await jobAndMappingOf(COPY);
     const off = said(await ok('PUT', `/meta/job/${names.job}?package=${COPY}`, job(names.job, names.mapping, { enabled: false }), 'zh-CN'));
     expect(off.map(({ rule }) => rule)).toEqual(['sync-records-left-shared']);
-    expect(off[0]!.userMessage).toContain('“Sync orders”不再写入“Order”，“Sync orders”（Orders sync）仍在写入。');
+    expect(off[0]!.userMessage).toContain('“Sync orders”不再写入“Order”。仍在写入的任务：“Sync orders”（Orders sync）。');
     expect(said(await ok('PUT', `/meta/job/${names.job}?package=${COPY}&mode=draft`, job(names.job, names.mapping)))).toEqual([]);
     const published = said(await ok('POST', `/meta/job/${names.job}/publish?package=${COPY}`, {}, 'zh-CN'));
     expect(published.map(({ rule }) => rule)).toEqual(['sync-records-shared']);

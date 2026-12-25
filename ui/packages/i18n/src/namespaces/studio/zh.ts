@@ -3872,7 +3872,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
   'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需运行，请在副本的「{place}」中打开该流程并启用。',
   'engine.studio.packageMenu.duplicateJobsOff': '以下后台任务会自动运行，因此在副本中保存为关闭状态：{jobs}。如需运行，请在副本的「{place}」中打开该任务并启用。',
-  'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的映射改为写入单独的对象。',
+  'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的字段映射改为写入单独的对象。',
   'engine.studio.packageMenu.duplicateJobInto': '{job}（写入{object}）',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',

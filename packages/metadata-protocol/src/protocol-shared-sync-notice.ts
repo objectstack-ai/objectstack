@@ -228,13 +228,13 @@ const DEVELOPER_TEXT: Readonly<Record<SharedSyncRule, (job: PullJobTarget, other
     }),
     [SYNC_RECORDS_OVERWRITTEN]: (job, others) => ({
         message: `Job '${job.name}' pulls mapping '${job.mapping}' into '${job.object}' by ${keyText(job)}, and so do ${others} through a mapping `
-            + 'whose source is set up differently. Where both answer a record with the same key, each run overwrites what the other wrote.',
-        hint: `If the two sources do not hold the same records, give one mapping its own \`targetObject\`, or an \`upsertKey\` that tells them apart (with \`_sync_source\` and \`_sync_source_package\` in both).`,
+            + 'whose source is set up differently. Where both answer a record with the same key, each run overwrites what was there.',
+        hint: `If the sources do not hold the same records, give one mapping its own \`targetObject\`, or an \`upsertKey\` that tells them apart (with \`_sync_source\` and \`_sync_source_package\` in both).`,
     }),
     [SYNC_RECORDS_LEFT_SHARED]: (job, others) => ({
-        message: `Job '${job.name}' no longer fills '${job.object}', and ${others} still does by the same key (${keyText(job)}). `
-            + `The records mapping '${job.mapping}' wrote stay. One it wrote last keeps its value until the other source sends it again, `
+        message: `Job '${job.name}' no longer fills '${job.object}', which is still filled by the same key (${keyText(job)}) by: ${others}. `
+            + `The records mapping '${job.mapping}' wrote stay. One it wrote last keeps its value until another job's source sends it again, `
             + 'and is not marked when the source deletes it.',
-        hint: `To start clean, purge the records of mapping '${job.mapping}' and of the other mapping, then run the other job: a purge also makes its mapping read from the start.`,
+        hint: `To start clean, purge the records of mapping '${job.mapping}' and of each other mapping, then run the jobs that stay: a purge also makes its mapping read from the start.`,
     }),
 };
