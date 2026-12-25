@@ -515,8 +515,10 @@ function EdgeConditionEditor({
               </Button>
             </PopoverTrigger>
             {/* `end`: the panel sits at the window's right edge, so the
-                builder opens leftward over the canvas. */}
-            <PopoverContent align="end" className="w-[440px] max-w-[90vw] p-3">
+                builder opens leftward over the canvas. Wide enough that
+                "Greater than or equal" reads in full beside the field and
+                the value (objectstack#45035). */}
+            <PopoverContent align="end" className="w-[680px] max-w-[90vw] p-3">
               <FilterBuilder fields={fields as never} value={group as never} onChange={(g) => commitRows(g as EdgeConditionGroup)} />
             </PopoverContent>
           </Popover>
