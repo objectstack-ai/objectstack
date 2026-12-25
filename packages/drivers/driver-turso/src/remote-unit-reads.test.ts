@@ -109,6 +109,8 @@ describe('[#32500] the same read inside one short transaction', () => {
     expect(await rowsOf(run(`${QUOTE} LIMIT ?`, ['q', 1]))).toEqual([{ id: 'q', total: 0 }]);
     expect(sent).toHaveLength(1);
     await expect(run(`${QUOTE} LIMIT ?`, ['q', 1.5])).rejects.toThrow('SQLITE_MISMATCH');
+    await run(QUOTE, ['q']);
+    await expect(run(`${QUOTE} LIMIT ?`, ['q', 1e30])).rejects.toThrow('SQLITE_MISMATCH');
     sent.length = 1;
     await run('SELECT id FROM "quote" ORDER BY id');
     expect(await rowsOf(run('SELECT id FROM "quote" ORDER BY id LIMIT ?', [1]))).toEqual([{ id: 'q' }]);
@@ -214,7 +216,7 @@ describe('[#32500] what a short transaction asks again', () => {
 
   it.each([
     'SELECT random() % 10 AS v', "SELECT datetime('now') AS v", 'SELECT CURRENT_TIMESTAMP AS v', 'SELECT changes() AS v', 'SELECT last_insert_rowid() AS v',
-    `SELECT "datetime"('now') AS v`, `SELECT datetime /* now */ ('now') AS v`,
+    'SELECT * FROM pragma_page_count', `SELECT "datetime"('now') AS v`, `SELECT datetime /* now */ ('now') AS v`,
   ])('%s, every time', async (sql) => {
     await run(sql);
     await run(sql);
@@ -270,6 +272,38 @@ describe('[#32500] a schema in which a write reaches more than its table', () =>
     await run(`DELETE FROM quote WHERE id = 'r'`);
     expect((await run('SELECT id FROM note WHERE quote = ?', ['r'])).rows).toEqual([]);
     expect(sent).toHaveLength(3);
+  });
+
+  it('a virtual table over rows of another one: the same', async () => {
+    await db.batch([
+      `CREATE VIRTUAL TABLE found USING fts5(quote, content='quote_line')`,
+      `INSERT INTO quote_line VALUES ('a', 'old', 1)`,
+      `INSERT INTO found (found) VALUES ('rebuild')`,
+    ]);
+    const read = 'SELECT quote FROM found WHERE found MATCH ?';
+    expect(await rowsOf(run(read, ['old']))).toEqual([{ quote: 'old' }]);
+    await run(`UPDATE quote_line SET quote = 'new'`);
+    expect(await rowsOf(run(read, ['old']))).toEqual([{ quote: 'new' }]);
+  });
+
+  it.each([
+    'CREATE TRIGGER roll AFTER INSERT ON quote_line BEGIN UPDATE quote SET total = total + NEW.amount WHERE id = NEW.quote; END',
+    'CREATE TEMP TRIGGER roll AFTER INSERT ON quote_line BEGIN UPDATE quote SET total = total + NEW.amount WHERE id = NEW.quote; END',
+  ])('made by the short transaction itself: the same (%s)', async (ddl) => {
+    await run(QUOTE, ['q']);
+    await run(ddl);
+    await run(QUOTE, ['q']);
+    await run(LINE, ['a', 7]);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 7 }]);
+  });
+
+  it('a function that makes a new value each time is not kept', () => {
+    const reads = new UnitReads();
+    const answer = { rows: [], columns: [], columnTypes: [], rowsAffected: 0 } as unknown as ResultSet;
+    for (const sql of ['SELECT uuid4() AS v', 'SELECT gen_random_uuid() AS v']) {
+      reads.took([sql], [answer]);
+      expect(reads.recall([sql])).toBeUndefined();
+    }
   });
 
   it('no answer about the schema: a write forgets everything', () => {
