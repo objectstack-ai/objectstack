@@ -24,7 +24,9 @@
 - FROM `fields: { owning_company_id: { type: 'lookup', reference: 'sys_business_unit' } }`
 - TO `fields: { selling_company: { type: 'lookup', reference: 'sys_business_unit' } }`, with its data copied across
 
-One-line fix: rename the field, and once the data is copied empty the old column: `owning_company_id` is the platform's from then on, and the platform does not check values that were stored before. Where the field said which company a record belongs to, delete it and let the platform write it. An object with `ownership: 'business_unit'`, `'org'` or `'none'` may keep its field.
+One-line fix: rename the field, and once the data is copied empty the old column: `owning_company_id` is the platform's from then on, and the platform does not check values that were stored before. Where the field said which company a record belongs to, delete it and let the platform write it. An object with `ownership: 'business_unit'`, `'org'` or `'none'`, or an external object, may keep its field.
+
+**BREAKING, public forms.** A field named `owning_company_id` that such an object keeps is no longer offered on a public form: the anonymous form leaves the name out on every object, as it does `owner_id` and `owning_business_unit_id`. The form does not show the field, a value sent for it is not stored, and the form does not ask for it where it is required. Nothing refuses this at build. One-line fix: rename the field if a visitor has to fill it in.
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed

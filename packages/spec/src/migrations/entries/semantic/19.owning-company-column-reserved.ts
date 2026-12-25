@@ -12,7 +12,8 @@ export const entry: SemanticMigration = {
   surface:
     'an object field named owning_company_id that an app declares itself, on an object whose records have a user '
     + 'owner: ownership user (the default), not a managed or sys_ object, not an external object. An object with '
-    + 'ownership business_unit, org or none may keep its field. And the same field in the fields of an objectExtensions '
+    + 'ownership business_unit, org or none, and an external object, may keep its field, but a public form no longer '
+    + 'offers it: the anonymous form door leaves the name out on every object. And the same field in the fields of an objectExtensions '
     + 'entry, whatever it extends, because the entry does not say which ownership the extended object has',
   replacement:
     'a field under another name (for example `selling_company`), with its data copied across. Where the field said which '
@@ -33,5 +34,7 @@ export const entry: SemanticMigration = {
     + 'platform\'s from then on, and it does not check values stored before. Then `os validate` names none, and '
     + 'the stack boots with no `ObjectOwningCompanyColumnRefusedError` and no warning that an extension\'s '
     + '`owning_company_id` is ignored. A seed, a flow or a plugin that wrote to your field writes to its new name. '
+    + 'Where an object may keep its field and a public form offers it, rename the field too: the form neither shows it nor '
+    + 'stores a value sent for it, and nothing refuses that at build. '
     + 'A stack that declares no such field needs nothing; `owning_business_unit_id` is a different column and is unchanged.',
 };
