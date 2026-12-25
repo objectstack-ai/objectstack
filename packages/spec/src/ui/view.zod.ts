@@ -842,8 +842,8 @@ export type ViewFilterFieldReference = z.input<typeof ViewFilterFieldReferenceSc
 
 /**
  * [#45477] What a rule's `value` answers when it tried to name another field
- * and could not: the reference schema's own sentence, or the one a list of
- * fields gets. It sits on the `value` union because a union that fails says
+ * and could not: the reference schema's own sentence (for any object, since no
+ * other branch takes one), or the one a list of fields gets. It sits on the `value` union because a union that fails says
  * only "Invalid input" and buries the branch the author was writing for. Every
  * other value keeps zod's answer.
  */
@@ -854,7 +854,7 @@ function viewFilterFieldReferenceIssue(input: unknown): string | undefined {
         + 'Write one rule per field, e.g. `{ field: "left_to_do", operator: "greater_than", value: { $field: "on_order" } }`.'
       : undefined;
   }
-  if (!isViewFilterFieldReference(input)) return undefined;
+  if (typeof input !== 'object' || input === null) return undefined;
   const verdict = ViewFilterFieldReferenceSchema.safeParse(input);
   return verdict.success ? undefined : verdict.error.issues[0]?.message;
 }

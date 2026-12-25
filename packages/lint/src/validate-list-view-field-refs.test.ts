@@ -1896,11 +1896,22 @@ describe('[#45477] a list view filter that compares two fields', () => {
     }
   });
 
-  it('names the home amount and the base quantity as the way out', () => {
-    judge({ filter: [rule('own_a', 'usd_a')] });
-    expect(fired[fired.length - 1].hint).toContain('currencyConfig.homeAmount');
-    judge({ filter: [rule('any_a', 'kg_a')] });
-    expect(fired[fired.length - 1].hint).toContain('unitConfig.baseQuantity');
+  it.each([
+    ['own_a', 'usd_a', 'currencyConfig.homeAmount'], ['own_a', 'own_c', 'currencyConfig.homeAmount'],
+    ['any_a', 'kg_a', 'unitConfig.baseQuantity'],
+  ])('%s against %s: names the key a `record`-mode field declares', (field, other, key) => {
+    judge({ filter: [rule(field, other)] });
+    expect(fired[fired.length - 1].hint).toContain(key);
+  });
+
+  // The field schema refuses both keys outside `record` mode.
+  it.each([
+    ['usd_a', 'eur', 'never in one currency'], ['usd_a', 'home_a', 'never in one currency'], ['kg_a', 'gram', 'never in one unit'],
+  ])('%s against %s: names no key those fields cannot declare', (field, other, way) => {
+    judge({ filter: [rule(field, other)] });
+    const { hint } = fired[fired.length - 1];
+    expect(hint).toContain(way);
+    expect(hint).not.toMatch(/homeAmount|baseQuantity/);
   });
 
   it('a name the object lacks is the ordinary unknown field, at the name', () => {

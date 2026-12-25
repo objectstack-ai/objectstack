@@ -422,9 +422,16 @@ describe('a view filter that compares two fields names both of them', () => {
     });
 
     it('a type change of either field names the rule when the two no longer compare', async () => {
-        const at = [{ type: 'view', name: 'crm_lead_short', where: ['filter[0]'], operator: 'greater_than' }];
         for (const field of ['left', 'on_order']) {
-            expect(await shown({ ...fields, [field]: { name: field, type: 'date' } }, 'field_type_change', field)).toEqual(at);
+            const next = { ...fields, [field]: { name: field, type: 'date' } };
+            const err = await refusal([object, shortList], next);
+            const finding = err.issues.find((i: any) => i.code === 'field_type_change' && i.field === field);
+            // No `operator`: `greater_than` fits a date, the pair is what stops comparing.
+            expect(finding.stillShownBy, field).toEqual([{ type: 'view', name: 'crm_lead_short', where: ['filter[0]'] }]);
+            expect(finding.message, field).toContain(
+                'Still compared with a field its new type cannot be compared with in: view "crm_lead_short" (filter[0]);',
+            );
+            expect(finding.message, field).not.toContain('operator');
         }
     });
 });

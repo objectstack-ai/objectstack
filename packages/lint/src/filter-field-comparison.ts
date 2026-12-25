@@ -49,6 +49,21 @@ function measurePhrase(measure: FieldMeasure): string {
 }
 
 /**
+ * The way out of two numbers in two currencies or units. `homeAmount` and
+ * `baseQuantity` are declared on a `record`-mode field alone (the field schema
+ * refuses them on the others), so a pair without one is told to store the
+ * converted number itself.
+ */
+function measureHint(a: FieldMeasure, b: FieldMeasure): string {
+  const [noun, own, one] = a.kind === 'currency'
+    ? ['amount', '`currencyConfig.homeAmount` on the amount kept in each record\'s own currency', 'currency']
+    : ['quantity', '`unitConfig.baseQuantity` on the quantity kept in each record\'s own unit', 'unit'];
+  return a.mode === 'record' || b.mode === 'record'
+    ? `Declare ${own}, and compare the field it writes with a field in that same ${one}`
+    : `The two are never in one ${one}. Compare ${noun} fields that are: store one ${noun} converted to the other's ${one}, in a field written when its source changes`;
+}
+
+/**
  * Why `field` cannot be compared with `other` on `object`, or `undefined` when
  * it can, or when the graph cannot say.
  */
@@ -88,13 +103,10 @@ export function fieldComparisonRefusal(
   const a = left.measure;
   const b = right.measure;
   if (!a || !b || a.kind !== b.kind || sameMeasure(a, b)) return undefined;
-  const money = a.kind === 'currency';
   return {
     message:
       `compares "${field}" (${measurePhrase(a)}) with "${other}" (${measurePhrase(b)}); the query engine converts ` +
       'nothing, so wrong records would match',
-    hint: money
-      ? 'Declare `currencyConfig.homeAmount` on each amount kept in its own currency, and compare the two home amount fields'
-      : 'Declare `unitConfig.baseQuantity` on each quantity kept in its own unit, and compare the two base quantity fields',
+    hint: measureHint(a, b),
   };
 }

@@ -343,7 +343,8 @@ export const FILTER_FIELD_COMPARISON_REFUSED_EXPLANATION: RuleExplanation = {
       'and its blocks; a filter written as a query condition (a dashboard widget, a report, a dataset) is not.',
     'To fix it, name a stored field of the same kind. For amounts or quantities kept in each record\'s own ' +
       'currency or unit, declare `currencyConfig.homeAmount` or `unitConfig.baseQuantity` and compare those ' +
-      'fields. A record where either field is empty never matches an ordering, so give a number that starts ' +
+      'fields. Two fixed codes, or a fixed currency and the organization\'s, take neither key: store one side ' +
+      'converted in a field written when its source changes, and compare that. A record where either field is empty never matches an ordering, so give a number that starts ' +
       'empty a default of 0.',
   ],
 };

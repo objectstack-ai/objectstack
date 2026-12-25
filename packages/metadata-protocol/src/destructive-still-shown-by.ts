@@ -147,21 +147,24 @@ export async function withStillShownBy(
         if (issue.code === 'field_removed') { // adr0112-ok: D6 a field-addressed finding code of the refusal's issues[], not an error.code
             const shown = shownByRemoval?.get(issue.field);
             if (!shown) return { ...issue };
-            return withProse({ ...issue, stillShownBy: shown }, 'Still shown by');
+            return { ...withProse(issue, 'Still shown by', shown), stillShownBy: shown };
         }
         if (issue.code === 'field_type_change') {
             const definition = nextFields[issue.field];
             if (!isRecord(definition) || typeof definition.type !== 'string') return { ...issue };
-            const shown = unfitViewFilters(stack.views, objectName, issue.field, definition, nextFields);
-            return withProse({ ...issue, stillShownBy: shown }, 'Still filtered by an operator its new type does not fit in');
+            const { unfit, compared } = unfitViewFilters(stack.views, objectName, issue.field, definition, nextFields);
+            const named = withProse(issue, 'Still filtered by an operator its new type does not fit in', unfit);
+            return {
+                ...withProse(named, 'Still compared with a field its new type cannot be compared with in', compared),
+                stillShownBy: [...unfit, ...compared],
+            };
         }
         return { ...issue };
     });
 }
 
-/** The finding's prose, ending with the items it names when there are any. */
-function withProse(issue: DestructiveFinding, lead: string): DestructiveFinding {
-    const shown = issue.stillShownBy ?? [];
+/** The finding's prose, ending with the items of `shown` when there are any. */
+function withProse(issue: DestructiveFinding, lead: string, shown: readonly FieldStillShownBy[]): DestructiveFinding {
     if (shown.length === 0) return issue;
     const named = shown.slice(0, PROSE_CAP).map(phrase).join('; ');
     const more = shown.length > PROSE_CAP ? ` (+${shown.length - PROSE_CAP} more)` : '';
@@ -330,10 +333,12 @@ function boundObject(view: AnyRec): string | undefined {
 }
 
 /**
- * Each filter rule of a served view item bound to `objectName` that names
- * `field` by its bare name and whose operator does not fit `definition`'s type,
- * and each that compares `field` with another field, on either side, when the
- * two types cannot be compared (`fields` is the object as the save writes it).
+ * The filter rules of the served view items bound to `objectName` that stop
+ * working with the new type. `unfit`: the rule names `field` by its bare name
+ * and its operator does not fit `definition`'s type; an entry per operator.
+ * `compared` (#45477): the rule compares `field` with another field, on either
+ * side, and the two types cannot be compared (`fields` is the object as the save
+ * writes it). The operator is not at fault there, so an entry names none.
  * The rules read: the item's own `filter` (a flattened list overlay), its
  * `config.filter` (a view item, the canonical served shape), and the
  * `userFilters.tabs[].filter` of either. A site binds the object it names, else
@@ -345,23 +350,22 @@ function unfitViewFilters(
     field: string,
     definition: AnyRec,
     fields: AnyRec,
-): FieldStillShownBy[] {
+): { unfit: FieldStillShownBy[]; compared: FieldStillShownBy[] } {
     const meta = {
         type: definition.type as string,
         ...(typeof definition.returnType === 'string' ? { returnType: definition.returnType } : {}),
     };
-    const unfit = (rule: AnyRec, operator: string): boolean => {
+    const stopsComparing = (rule: AnyRec): boolean => {
         const other = isViewFilterFieldReference(rule.value) ? rule.value.$field : undefined;
-        if (other !== undefined && (rule.field === field || other === field)) {
-            const sides = [rule.field, other].map((name) => (typeof name === 'string' ? fields[name] : undefined));
-            if (sides.every((side): side is { type: string } => isRecord(side) && typeof side.type === 'string')) {
-                const { verdict } = crossFieldComparisonVerdict(sides[0], sides[1]);
-                if (verdict === 'cross-class' || verdict === 'no-class') return true;
-            }
-        }
-        return rule.field === field && filterOperatorFieldTypeFit(operator, meta) === 'unfit';
+        if (other === undefined || (rule.field !== field && other !== field)) return false;
+        const [left, right] = [rule.field, other].map((name) => (typeof name === 'string' ? fields[name] : undefined));
+        const typed = (side: unknown): side is { type: string } => isRecord(side) && typeof side.type === 'string';
+        if (!typed(left) || !typed(right)) return false;
+        const { verdict } = crossFieldComparisonVerdict(left, right);
+        return verdict === 'cross-class' || verdict === 'no-class';
     };
-    const shown: FieldStillShownBy[] = [];
+    const unfit: FieldStillShownBy[] = [];
+    const compared: FieldStillShownBy[] = [];
     for (const raw of views) {
         if (!isRecord(raw)) continue;
         const name = str(raw.name);
@@ -370,6 +374,7 @@ function unfitViewFilters(
         const roots: Array<[string, AnyRec]> = [['', raw]];
         if (isRecord(raw.config)) roots.push(['config.', raw.config]);
         const entries: Array<{ where: string; operator: string }> = [];
+        const comparedAt: string[] = [];
         for (const [prefix, root] of roots) {
             if ((boundObject(root) ?? itemBinding) !== objectName) continue;
             const filters: Array<[string, unknown]> = [[`${prefix}filter`, root.filter]];
@@ -387,7 +392,10 @@ function unfitViewFilters(
                         : [[`${at}[${i}]`, element]];
                     for (const [where, rule] of rules) {
                         if (!isRecord(rule) || typeof rule.operator !== 'string') continue;
-                        if (unfit(rule, rule.operator)) entries.push({ where, operator: rule.operator });
+                        if (stopsComparing(rule)) comparedAt.push(where);
+                        else if (rule.field === field && filterOperatorFieldTypeFit(rule.operator, meta) === 'unfit') {
+                            entries.push({ where, operator: rule.operator });
+                        }
                     }
                 });
             }
@@ -395,7 +403,8 @@ function unfitViewFilters(
         // One entry per operator, so each entry names the one operator its positions share.
         const byOperator = new Map<string, string[]>();
         for (const { where, operator } of entries) byOperator.set(operator, [...(byOperator.get(operator) ?? []), where]);
-        for (const [operator, where] of byOperator) shown.push({ type: 'view', name, where, operator });
+        for (const [operator, where] of byOperator) unfit.push({ type: 'view', name, where, operator });
+        if (comparedAt.length > 0) compared.push({ type: 'view', name, where: comparedAt });
     }
-    return shown;
+    return { unfit, compared };
 }

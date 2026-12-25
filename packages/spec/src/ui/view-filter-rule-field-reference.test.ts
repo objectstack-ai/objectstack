@@ -67,6 +67,9 @@ describe('[#45477] a filter rule that compares two fields', () => {
     ['a dotted path', { $field: 'order.on_order' }, 'follows a relationship'],
     ['an empty name', { $field: '' }, 'write its name'],
     ['a shifted date', { $field: 'due_on', addDays: 3 }, '`addDays` is not supported in a view filter'],
+    ['the likeliest slip, `field` for `$field`', { field: 'on_order' }, '$field'],
+    ['a name that is no text', { $field: 5 }, 'write its name'],
+    ['an object that names no field', {}, 'write its name'],
     ['a list of fields', [other], 'A list or a range holds values, never another field'],
   ])('refuses %s with its own sentence', (_label, value, sentence) => {
     const [first, ...rest] = issues(rule('greater_than', value));
@@ -75,9 +78,8 @@ describe('[#45477] a filter rule that compares two fields', () => {
     expect(first).toContain(sentence);
   });
 
-  it('refuses an unknown key beside the name, and an object that names no field', () => {
+  it('refuses an unknown key beside the name', () => {
     expect(issues(rule('greater_than', { $field: 'on_order', plus: 1 }))[0]).toContain('plus');
-    expect(ViewFilterRuleSchema.safeParse(rule('greater_than', { plus: 1 })).success).toBe(false);
   });
 
   it('refuses a rule whose own field is a relationship path', () => {
