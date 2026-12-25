@@ -20,7 +20,7 @@
  * Measured through the REAL `MasterDetailForm` and `GridField`.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 
 import { registerAllFields } from '@object-ui/fields';
@@ -72,14 +72,14 @@ const DERIVED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ n
 /** A fully configured entry: typed columns and the FK, so no child schema is read. */
 const CONFIGURED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }] }];
 
-function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit') {
+function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit', fields = ['ref', 'status']) {
   return render(
     <MasterDetailForm
       schema={{
         objectName: PARENT,
         mode,
         ...(mode === 'edit' ? { recordId: 'SO1' } : {}),
-        fields: ['ref', 'status'],
+        fields,
         details,
       } as any}
       dataSource={ds as any}
@@ -198,6 +198,27 @@ describe("MasterDetailForm: a new line reads the child's create.visibleWhen (obj
     await waitFor(() => expect(offered().add).toBe(false));
     fireEvent.change(screen.getByDisplayValue('confirmed'), { target: { value: 'draft' } });
     await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it.each([
+    ['an empty date the form reads as empty text is still null, as it is stored', { approved_on: null }, true],
+    ['a date the person just cleared is null too', { approved_on: '2026-12-01' }, false],
+  ] as const)('%s', async (_label, stored, shownFirst) => {
+    childUserActions = { create: { visibleWhen: 'record.approved_on == null' } };
+    const ds = plainDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', ...stored });
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, approved_on: { type: 'date', label: 'Approved' } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, DERIVED, 'edit', ['ref', 'status', 'approved_on']);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(shownFirst));
+    if (!shownFirst) fireEvent.change(container.querySelector('[name="approved_on"]')!, { target: { value: '' } });
+    fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
+    await waitFor(() => expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy());
+    // The header's edit reaches the lines in a transition, so give it one commit to land.
+    await act(async () => {});
+    await waitFor(() => expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true }));
   });
 
   it('CONTROL: a create form has no parent record, so the condition is not judged', async () => {

@@ -77,6 +77,7 @@ import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
+import { isStoredAsNull, type BlankableSchema } from './insertBlanks';
 import { rowAfterEditor, rowForEditor, settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
@@ -1270,6 +1271,21 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
     [loadedRecord, editedRecord],
   );
 
+  // The same record for the child's `create.visibleWhen` (objectstack#45599),
+  // read as New reads a stored record. An empty control scrapes as `''`: over a
+  // value the record does not hold it says nothing, so the loaded one stands;
+  // over one it does hold, it is the blank a save would store.
+  const createParentRecord = useMemo(() => {
+    if (!editedRecord) return loadedRecord;
+    const out: Record<string, unknown> = { ...loadedRecord };
+    const schema = (parentSchema ?? {}) as BlankableSchema;
+    for (const [name, value] of Object.entries(editedRecord)) {
+      if (value !== '') out[name] = value;
+      else if (loadedRecord?.[name] != null) out[name] = isStoredAsNull(name, value, schema) ? null : value;
+    }
+    return out;
+  }, [loadedRecord, editedRecord, parentSchema]);
+
   // objectstack#38249 — the PARENT's whole-record hand lock covers its lines.
   // Judged as the header's own fields judge it: over the live header record
   // (every header field seeded `null`, as the form seeds it), the stored one
@@ -1380,8 +1396,8 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // child created under this parent (`relatedNew`), a removed line a
         // child deleted (`relatedRowDelete`). Each is the child's policy, its
         // effective operation set and the caller's grant on it; the policy half
-        // reads the default bucket, since a fully configured entry loads no
-        // child schema into this render. Remove asks only on an EDIT form: a
+        // reads the default bucket, whatever child schema is loaded, and only
+        // the create condition below reads that schema. Remove asks only on an EDIT form: a
         // create form's batch holds nothing but creates
         // (`buildMasterDetailBatch`), so a line removed there is a draft dropped
         // before it is ever written, never a server delete. With no permission
@@ -1393,7 +1409,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed && (
           formMode !== 'edit' || relatedCreateVisible(
             resolveAffordance('relatedNew', { ...lineSource, objectSchema: (childSchemas[d.childObject] ?? null) as SchemaLike | null }).predicates,
-            { record: parentRecord, fields: (parentSchema as { fields?: unknown } | undefined)?.fields, scope: predicateScope },
+            { record: createParentRecord, fields: (parentSchema as { fields?: unknown } | undefined)?.fields, scope: predicateScope },
           )
         );
         const lineRemoveGranted =
