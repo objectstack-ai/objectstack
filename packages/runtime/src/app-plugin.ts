@@ -150,6 +150,45 @@ export interface AppPluginProjectContext {
 export type AppPluginSecurityMetadataRegistrar = 'app-plugin' | 'artifact-door';
 
 /**
+ * The package bodies of a stack that carries `packages[]` and names itself
+ * nowhere: no top-level `manifest` with an `id` or a `name`, nor either key on
+ * the bundle. The stack schema makes `manifest` optional, and `packages`
+ * present is iterated whatever `manifest` says (ADR-0130 D4), so such a stack
+ * is a whole app. Empty for every other bundle.
+ *
+ * Reads the authored array as it stands, for identity alone. What registers,
+ * and in which order, is the `manifest` service's (`resolveArtifactPackageOrder`);
+ * so is refusing an entry that is malformed, which is why one is skipped here.
+ */
+function packageBodiesOfUnnamedStack(bundle: any): any[] {
+    const own = bundle?.manifest || bundle;
+    if (own?.id || own?.name || !Array.isArray(bundle?.packages)) return [];
+    return bundle.packages
+        .map((entry: any) => entry?.manifest)
+        .filter((body: any) => typeof body?.id === 'string' && body.id.length > 0);
+}
+
+/**
+ * The body whose `id` names this app: in the plugin's name, on the hooks it
+ * binds, in the log and in the app catalog.
+ *
+ * It is the stack's own (`bundle.manifest`, or the bundle itself when flat).
+ * A stack that names itself nowhere is named by one of its packages: of those
+ * with `type: 'app'`, the unit a consumer opens (ADR-0019 D1), or of all of
+ * them when none is, the one whose `id` sorts first. The order `packages[]`
+ * lists them in does not count, so re-ordering the list never renames the app.
+ *
+ * ⛔ A name only. It decides nothing about which packages load, and it is not
+ * the owner of anything: each package owns what its own body declares.
+ */
+function appIdentity(bundle: any): any {
+    const bodies = packageBodiesOfUnnamedStack(bundle);
+    if (bodies.length === 0) return bundle?.manifest || bundle;
+    const apps = bodies.filter((body) => body.type === 'app');
+    return (apps.length > 0 ? apps : bodies).reduce((first, body) => (body.id < first.id ? body : first));
+}
+
+/**
  * AppPlugin
  *
  * Adapts a generic App Bundle (Manifest + Runtime Code) into a Kernel Plugin.
@@ -542,6 +581,18 @@ export class AppPlugin implements Plugin {
                 return Array.isArray(v) && v.length > 0;
             });
 
+            // `packages[]` and no name of its own: a whole app, not an empty
+            // environment (ADR-0130 D4). Every package registers through the
+            // `manifest` service like any other bundle's; only the name is
+            // picked here. Entries that carry no id leave none to pick, and
+            // that service refuses them by name.
+            if (!hasAppPayload && Array.isArray(bundle?.packages) && bundle.packages.length > 0) {
+                const identity = appIdentity(bundle);
+                this.name = `plugin.app.${identity?.id ?? 'packages'}`;
+                this.version = identity?.version;
+                return;
+            }
+
             if (!hasAppPayload) {
                 // Empty env — degrade to a no-op plugin so kernel boot
                 // succeeds. Auth / data routes will still work; there's
@@ -633,7 +684,7 @@ export class AppPlugin implements Plugin {
             });
             return;
         }
-        const sys = this.bundle.manifest || this.bundle;
+        const sys = appIdentity(this.bundle);
         const appId = sys.id || sys.name;
 
         // ADR-0087 D1 — protocol handshake on the code-defined-stack LOAD seam,
@@ -644,7 +695,12 @@ export class AppPlugin implements Plugin {
         // protocol, the runtime upgrade) instead of crashing later in a schema
         // `.parse()` or renderer contract. Absent/unparsable ranges are admitted
         // with a warning (grandfathering; never a false rejection).
-        assertProtocolCompat(sys, undefined, (m) => ctx.logger.warn(`[AppPlugin] ${m}`));
+        // A stack that names itself nowhere declares no range of its own, so
+        // each of its packages answers for the range it declares.
+        const unnamedStackBodies = packageBodiesOfUnnamedStack(this.bundle);
+        for (const body of unnamedStackBodies.length > 0 ? unnamedStackBodies : [sys]) {
+            assertProtocolCompat(body, undefined, (m) => ctx.logger.warn(`[AppPlugin] ${m}`));
+        }
 
         ctx.logger.info('Registering App Service', {
             appId,
@@ -1450,7 +1506,7 @@ export class AppPlugin implements Plugin {
             });
             return;
         }
-        const sys = this.bundle.manifest || this.bundle;
+        const sys = appIdentity(this.bundle);
         const appId = sys.id || sys.name;
 
         // The artifact's `plugins` (an envelope key: top level only) that this
@@ -2790,8 +2846,7 @@ export class AppPlugin implements Plugin {
     destroy = async (): Promise<void> => {
         const ctx = this.initCtx;
         if (!ctx) return;
-        const sys = this.bundle.manifest || this.bundle;
-        this.emitCatalogEvent(ctx, 'app:unregistered', sys);
+        this.emitCatalogEvent(ctx, 'app:unregistered', appIdentity(this.bundle));
     }
 
     /**

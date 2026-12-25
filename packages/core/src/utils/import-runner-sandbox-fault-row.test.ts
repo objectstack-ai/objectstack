@@ -106,6 +106,8 @@ const SAMPLES: Readonly<Record<string, string>> = {
   token: 'email.send',
   member: 'email',
   fnName: 'send',
+  // Why a hook's change to `ctx.result` cannot be carried back (`hook-result-carry.ts`).
+  reason: 'the new ctx.result holds itself',
 };
 
 /** The helper every capability gate throws through, read below from the producer. */

@@ -9,7 +9,8 @@
 /**
  * Whether an edit form's collection holds the stored lines of the record it is
  * open on, and what stands in the line grid's place until it does
- * (objectstack#44936).
+ * (objectstack#44936). `record:line_items` draws the same failed read in the
+ * place of its own grid (objectstack#45161).
  *
  * The first read replaces a collection's rows, so a line typed before it
  * answered was dropped, and an empty grid said "No items yet" about a document
@@ -52,6 +53,37 @@ export function linesStatus(answer: LinesRead | undefined, now: LinesSource): Li
 /** How long a read may take before the grid's place says that it is loading. */
 const LOADING_WORD_DELAY_MS = 200;
 
+/** Stands in the line grid's place after a read that brought no lines. */
+export const LinesLoadFailed: React.FC<{
+  /** What the server answered with, when it said something. */
+  reason?: string;
+  onRetry: () => void;
+}> = ({ reason, onRetry }) => {
+  const { t } = useFormChromeTranslation();
+  return (
+    <div
+      role="alert"
+      data-testid="md-lines-load-failed"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
+    >
+      <AlertTriangle className="h-4 w-4 shrink-0 text-destructive/70" aria-hidden />
+      <span className="font-medium">{t('form.lineItems.loadFailed')}</span>
+      {reason && <span className="min-w-0 text-muted-foreground">{reason}</span>}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="ms-auto h-11 gap-1 text-xs shadow-none sm:h-7"
+        onClick={onRetry}
+        data-testid="md-lines-retry"
+      >
+        <RotateCw className="h-3 w-3" aria-hidden />
+        {t('list.retry', { defaultValue: 'Retry' })}
+      </Button>
+    </div>
+  );
+};
+
 /**
  * Stands in the line grid's place while its lines are not read. Loading, it is
  * the empty grid's own frame (same header, one row, the add button held), so
@@ -77,29 +109,7 @@ export const LinesNotRead: React.FC<{
     };
   }, [status]);
 
-  if (status === 'failed') {
-    return (
-      <div
-        role="alert"
-        data-testid="md-lines-load-failed"
-        className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm"
-      >
-        <AlertTriangle className="h-4 w-4 shrink-0 text-destructive/70" aria-hidden />
-        <span className="font-medium">{t('form.lineItems.loadFailed')}</span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="ms-auto h-11 gap-1 text-xs shadow-none sm:h-7"
-          onClick={onRetry}
-          data-testid="md-lines-retry"
-        >
-          <RotateCw className="h-3 w-3" aria-hidden />
-          {t('list.retry', { defaultValue: 'Retry' })}
-        </Button>
-      </div>
-    );
-  }
+  if (status === 'failed') return <LinesLoadFailed onRetry={onRetry} />;
 
   const shown = columns.filter((c) => !c.defaultHidden || c.required);
   return (

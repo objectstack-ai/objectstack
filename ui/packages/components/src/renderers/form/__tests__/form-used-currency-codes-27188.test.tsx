@@ -133,6 +133,15 @@ describe('form renderer — used currency codes on the code field', () => {
     expect(queryGroupHeaders).toHaveBeenCalledTimes(1);
   });
 
+  it('marks the currency of an exchange rate as foreign only, and no other field (objectstack#44741)', () => {
+    renderForm({ find: async () => ({ data: [] }) }, 'sys_exchange_rate');
+    expect(seen.currency_code?.field?.foreignCurrencyOnly).toBe(true);
+    expect(seen.title?.field?.foreignCurrencyOnly).toBeUndefined();
+    cleanup();
+    renderForm({ find: async () => ({ data: [] }) }, 'deal');
+    expect(seen.currency_code?.field?.foreignCurrencyOnly).toBeUndefined();
+  });
+
   it('asks nothing without an object or a grouped-query capability', async () => {
     const queryGroupHeaders = vi.fn(async () => []);
     renderForm({ find: async () => ({ data: [] }), queryGroupHeaders });

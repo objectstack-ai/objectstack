@@ -47,6 +47,14 @@ export function usedCurrencyCodesOf(field: unknown): readonly string[] {
 }
 
 /**
+ * Whether the field takes a foreign currency only, as the form renderer marks
+ * the currency of an exchange rate (`foreignCurrencyOnly`, objectstack#44741).
+ */
+function takesForeignCurrencyOnly(field: unknown): boolean {
+  return (field as { foreignCurrencyOnly?: unknown } | null | undefined)?.foreignCurrencyOnly === true;
+}
+
+/**
  * CurrencyCodeField — the control a record-currency code field renders
  * (ADR-0144 D2): a searchable select of ISO 4217 codes, grouped "available"
  * (home + rated + used, D8 rule 3) and "all".
@@ -77,6 +85,7 @@ export function CurrencyCodeField({ value, onChange, field, readonly, error, cla
       home={home}
       rated={ratedCurrencyCodes()}
       used={usedCurrencyCodesOf(field)}
+      foreignOnly={takesForeignCurrencyOnly(field)}
       locale={locale}
       labels={{
         placeholder: field?.placeholder || t('fields.currencyCode.placeholder'),

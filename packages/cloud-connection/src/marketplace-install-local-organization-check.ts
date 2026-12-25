@@ -4,9 +4,9 @@
  * [#42515, ruling 7968260606] The whole-package check of an organization
  * customization package's install
  * (`MarketplaceInstallLocalPlugin.installOrganizationCustomization`): every
- * position, permission set and view of the file is asked of the save door before the
- * first one is written, so the install writes all of them or none, and one
- * answer names everything that stands in its way.
+ * object extension, permission set, position and view of the file is asked of
+ * the save door before the first one is written, so the install writes all of
+ * them or none, and one answer names everything that stands in its way.
  *
  * Before it, the items were saved one by one and the first refusal ended the
  * install: the sets before it stayed published, and an administrator met the
@@ -15,6 +15,15 @@
  *  - The judge is the save door itself, stopped at its write
  *    (`@objectstack/metadata-protocol`'s `judgeMetaItemSave`). ⛔ No check of a
  *    part of its refusals stands here.
+ *  - [#44447] A permission set or a view may name a field an object extension
+ *    of the same file adds, so the judge is told the file's extensions before
+ *    the item. ⛔ Nothing but the extensions: told an earlier position or view,
+ *    the judge leaves some refusals to the write, and this install takes back
+ *    nothing it has written.
+ *  - [#45229] An object extension is judged with every other extension of the
+ *    file in place ({@link requestObjectExtensionsOf}), the later ones too: a
+ *    roll-up on one object may read a field the file adds to the other. The
+ *    writes state the same.
  *  - A grant on an object this environment does not have is accepted when a
  *    permission set the PLATFORM ships here grants on it too
  *    ({@link platformGrantObjects}): a copy of `member_default` carries the
@@ -35,8 +44,30 @@
 
 import { permissionSetHolderIsPlatform, securityCatalogReaderOf } from '@objectstack/core';
 import { judgeMetaItemSave, type ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import type { ORGANIZATION_CUSTOMIZATION_METADATA_TYPES } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError } from '@objectstack/types';
 import type { PairInstallItem } from './marketplace-install-local-customization-pair.js';
+
+/**
+ * The order the install writes the types in: object extensions first, because
+ * a permission set and a view may name a field one adds; permission sets
+ * before the positions that may name them (both load at the same order); views
+ * last. Keyed by the package's own type list, so a type added there does not
+ * build here without a place.
+ */
+const WRITE_RANK: Readonly<Record<(typeof ORGANIZATION_CUSTOMIZATION_METADATA_TYPES)[number], number>> =
+    { object_extension: 0, permission: 1, position: 2, view: 3 };
+
+/** `items`, all of the package's types, in the order the install checks and writes them. */
+export function inOrganizationWriteOrder(items: readonly PairInstallItem[]): PairInstallItem[] {
+    const rank = (item: PairInstallItem): number => WRITE_RANK[item.type as keyof typeof WRITE_RANK];
+    return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The bodies of the file's object extensions, as the check and each write state them to the save door. */
+export function requestObjectExtensionsOf(items: readonly PairInstallItem[]): unknown[] {
+    return items.filter((item) => item.type === 'object_extension').map((item) => item.item);
+}
 
 /** One item the install would be refused at, as `details.refused[]` carries it. */
 export interface OrganizationItemRefusal {
@@ -121,12 +152,13 @@ export async function checkOrganizationCustomizationItems(args: {
     const { protocol, engine, packageId, items, actor, refusalText } = args;
     try {
         const inheritedGrantObjects = await platformGrantObjects(engine);
+        const requestObjectExtensions = requestObjectExtensionsOf(items);
         const refused: RefusedOrganizationItem[] = [];
-        for (const { type, name, path, item } of items) {
+        for (const [at, { type, name, path, item }] of items.entries()) {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item, mode: 'publish', packageId, inheritedGrantObjects,
+                type, name, item, mode: 'publish', packageId, inheritedGrantObjects, requestObjectExtensions,
                 ...(actor ? { actor } : {}),
-            });
+            }, items.slice(0, at).filter((earlier) => earlier.type === 'object_extension'));
             if (verdict.accepted) continue;
             const resolved = resolveThrownHttpError(verdict.error, 500);
             // No verdict on the item: the file is not judged by halves.
@@ -157,7 +189,7 @@ export async function checkOrganizationCustomizationItems(args: {
  */
 export function nothingWrittenSentence(packageCreated: boolean): string {
     return packageCreated
-        ? 'No position, permission set or view was written. The organization customization package did not exist here, so it was '
+        ? 'No object extension, permission set, position or view was written. The organization customization package did not exist here, so it was '
             + 'created and is empty; it stays (it is never uninstalled), and installing again writes into it.'
         : 'Nothing was installed or written.';
 }
