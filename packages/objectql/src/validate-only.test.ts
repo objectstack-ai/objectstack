@@ -294,7 +294,6 @@ describe('engine.validate() — validate-only (#6037)', () => {
     // The preview hands the write-gate probe the same rows the write's gate
     // judges — the row reduced to its own columns. A value the row carries only
     // through its prototype is not among them, so the probe never reads it.
-    // Red without the reduce: the probe would then read the prototype value.
     it('the write-gate probe sees the row’s own columns only', async () => {
       const { engine } = makeEngine();
       let seenEmail: unknown = 'unset';
