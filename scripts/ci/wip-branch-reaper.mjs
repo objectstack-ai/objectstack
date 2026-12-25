@@ -169,8 +169,9 @@ async function pullsOfCard(api, repo, n) {
 async function contentOfCommit(api, repo, sha) {
   const res = await api('GET', `repos/${repo}/commits/${sha}?per_page=100`);
   const files = res.body?.files;
-  // An empty list and a full page prove nothing.
-  if (res.status !== 200 || !Array.isArray(files) || files.length === 0 || files.length >= 100) return null;
+  // An empty list, a full page (GitHub cuts a larger commit there) and a file with no blob, which is a change of its
+  // mode alone, prove nothing.
+  if (res.status !== 200 || !Array.isArray(files) || files.length === 0 || files.length >= 100 || files.some((f) => !f.sha)) return null;
   return JSON.stringify(files.map((f) => [f.filename, f.status, f.previous_filename ?? '', f.sha]).sort());
 }
 
@@ -227,7 +228,7 @@ export async function classify({ api, repo, graceDays = GRACE_DAYS, now = Date.n
 export function readDeletionList(report, now = Date.now()) {
   if (report?.ok !== true || !Array.isArray(report.rows)) return { ok: false, reason: 'the report is not a finished classification' };
   const ageHours = (now - Date.parse(report.readAt ?? '')) / (60 * 60 * 1000);
-  if (!(ageHours <= LIST_MAX_AGE_HOURS)) return { ok: false, reason: `the classification is not from the last ${LIST_MAX_AGE_HOURS} hours: run the whole workflow again` };
+  if (!(ageHours >= -1 && ageHours <= LIST_MAX_AGE_HOURS)) return { ok: false, reason: `the classification is not from the last ${LIST_MAX_AGE_HOURS} hours: run the whole workflow again` };
   const list = report.rows.filter((r) => r.verdict === 'delete');
   const bad = list.filter((r) => !WIP_BRANCH.test(String(r.branch)) || !SHA.test(String(r.sha)));
   if (bad.length > 0) return { ok: false, reason: `${bad.length} entr(y/ies) are not a \`claude/issue-N-wip\` name with a full SHA` };
@@ -292,7 +293,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the names': 3,
   'commits no merged pull request has': 9,
   'what declares the card': 5,
-  'the sweep over a remote': 13,
+  'the sweep over a remote': 16,
   'an unread answer keeps the branch': 10,
   'the deletion': 10,
 });
@@ -416,10 +417,19 @@ async function selfTest() {
     t(B, 'so is one that is the base of one', (await own('base')).report.rows[0].reason.startsWith('open pull request #44'));
     const foreign = await look((method, path) => (path.includes('pulls?state=open&') ? { status: 200, body: [{ number: 45, head: { ref: 'claude/other' }, base: { ref: 'main' } }] } : undefined));
     t(B, 'an answer about another branch does not count', foreign.report.rows[0].verdict === 'delete');
-    const rewritten = (blob) => look((method, path) => {
+    // `twinFiles` is what the landed commit answers, when it is not the world's one file.
+    const rewritten = (blob, files = [{ filename: 'x.ts', status: 'modified', sha: blob }], twinFiles = undefined) => look((method, path) => {
       if (path.includes('/compare/')) return { status: 200, body: { total_commits: 1, commits: [commit('8', 'd', 'fix: a')] } };
-      return path.includes(`/commits/${sha('8')}?`) && !path.includes('/git/') ? { status: 200, body: { files: [{ filename: 'x.ts', status: 'modified', sha: blob }] } } : undefined;
+      if (path.includes('/git/')) return undefined;
+      if (path.includes(`/commits/${sha('8')}?`)) return { status: 200, body: { files } };
+      return twinFiles && path.includes(`/commits/${sha('1')}?`) ? { status: 200, body: { files: twinFiles } } : undefined;
     });
+    // Both sides answer the SAME list, so only the guard keeps the branch.
+    const alike = async (files) => (await rewritten('', files, files)).report.rows[0];
+    const many = (n) => Array.from({ length: n }, (_, k) => ({ filename: `f${k}.ts`, status: 'modified', sha: `blob${k}` }));
+    t(B, 'a file list of a full page may be cut, so it proves nothing: 99 files land, 100 do not', (await alike(many(99))).verdict === 'delete' && (await alike(many(100))).reason.endsWith('of the card: 1'));
+    t(B, 'nor does an empty file list', (await alike([])).reason.endsWith('of the card: 1'));
+    t(B, 'nor does a file with no blob, a change of its mode alone', (await alike([{ filename: 'x.sh', status: 'modified', sha: null }])).reason.endsWith('of the card: 1'));
     t(B, 'a rewritten commit counts by its blobs', (await rewritten('blob1')).report.rows[0].verdict === 'delete' && (await rewritten('blob2')).report.rows[0].reason.endsWith('of the card: 1'));
     const extra = await look((method, path) => (path.includes('/compare/') ? { status: 200, body: { total_commits: 2, commits: [commit('1', 'd', 'fix: a'), commit('8', 'e', 'wip: not in the pull request')] } } : undefined));
     t(B, 'a commit the pull request never had keeps the branch', extra.report.rows[0].verdict === 'keep' && extra.report.rows[0].reason.endsWith('of the card: 1'));
@@ -457,7 +467,7 @@ async function selfTest() {
     t(B, 'a refused delete is a failure', refused.rows[0].result === 'failed: the delete answered 403');
     const listed = (branch, s) => readDeletionList({ ...report, rows: [report.rows[0], { verdict: 'delete', branch, sha: s }] }, NOW).ok;
     t(B, 'one name outside the class refuses the whole list', !listed('claude/issue-1-more-wip', sha('a')) && !listed('main', sha('a')) && listed('claude/issue-4-wip', sha('a')));
-    t(B, 'a list of the last hours is taken, an old one is refused', readDeletionList(report, NOW + 5 * 3_600_000).ok && !readDeletionList(report, NOW + 7 * 3_600_000).ok);
+    t(B, 'a list of the last hours is taken, an old one and one from the future are refused', readDeletionList(report, NOW + 5 * 3_600_000).ok && !readDeletionList(report, NOW + 7 * 3_600_000).ok && !readDeletionList(report, NOW - 2 * 3_600_000).ok);
     t(B, 'so is one that does not say when it was read', !readDeletionList({ ...report, readAt: undefined }, NOW).ok);
     t(B, 'so does a short SHA', !listed('claude/issue-4-wip', 'abc1234'));
   }
