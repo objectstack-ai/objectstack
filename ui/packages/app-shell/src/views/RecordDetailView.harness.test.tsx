@@ -5994,14 +5994,9 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     );
     await waitFor(() => expect(rowOf('company')).toHaveTextContent('Old Company'), { timeout: 5000 });
     await waitFor(() => expect(rowOf('company').querySelector('[title="Click to edit"]')).not.toBeNull());
-    await settled();
   }
-  /** Everything asked for has been answered and drawn. */
-  const settled = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
-  const turnOver = async () => {
-    await act(async () => announceActionWrite({ reread: true }));
-    await settled();
-  };
+  const turnOver = () => act(async () => announceActionWrite({ reread: true }));
+  const shows = (field: string, value: string) => waitFor(() => expect(rowOf(field)).toHaveTextContent(value));
   const layer = (field: string) => document.querySelector<HTMLElement>(`[data-field-in-place-editor="${field}"]`);
   const editor = (field: string) => layer(field)?.querySelector('input') ?? null;
   async function type(field: string, text: string) {
@@ -6036,20 +6031,25 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     const stop = subscribeDataChanges((change) => told.push(change.objectName));
     s.assistant({ company: 'New Company' });
     await turnOver();
+    await shows('company', 'New Company');
+    await waitFor(() => expect(told).toEqual([LEAD, NOTE]));
     stop();
-    expect(rowOf('company')).toHaveTextContent('New Company');
     expect(s.recordReads()).toBe(records + 1);
-    expect(told).toEqual([LEAD, NOTE]);
   });
 
   it('moves nothing after a turn that changed nothing, for one read', async () => {
     const s = source();
     await open(s);
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- what opening the page still draws must be over before silence is measured
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
     const [records, lists, others] = [s.recordReads(), s.dataSource.find.mock.calls.length, vi.mocked(fetch).mock.calls.length];
     const moves: MutationRecord[] = [];
     const watch = new MutationObserver((seen) => moves.push(...seen));
     watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- nothing may happen after the read, and no condition says so
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
     watch.disconnect();
     expect(moves).toEqual([]);
     expect(s.recordReads()).toBe(records + 1);
@@ -6068,21 +6068,23 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     expect(s.recordReads()).toBe(records);
     seen.mockReturnValue('visible');
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    await settled();
-    expect(rowOf('company')).toHaveTextContent('New Company');
+    await shows('company', 'New Company');
     expect(s.recordReads()).toBe(records + 1);
   });
 
   it('says so when the assistant deleted the record, and keeps the page when the read fails', async () => {
     const s = source();
     await open(s);
+    const records = s.recordReads();
     s.dataSource.findOne.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
+    await act(async () => {});
     expect(rowOf('company')).toHaveTextContent('Old Company');
     s.assistant(null);
     await turnOver();
+    expect(await screen.findByText('Record not found')).toBeInTheDocument();
     expect(rowOf('company')).toBeNull();
-    expect(screen.getByText('Record not found')).toBeInTheDocument();
   });
 
   it('keeps an open field edit as typed, asks before it is saved over the change, and shows what was saved', async () => {
@@ -6100,10 +6102,9 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     expect(s.value('company')).toBe('New Company');
     expect(s.recordReads()).toBe(records);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Overwrite anyway' })); });
-    await settled();
+    await waitFor(() => expect(layer('company')).toBeNull());
     expect(s.value('company')).toBe('My draft');
-    expect(layer('company')).toBeNull();
-    expect(rowOf('company')).toHaveTextContent('My draft');
+    await shows('company', 'My draft');
   });
 
   it('asks as well when the assistant changed another field of the record', async () => {
@@ -6124,24 +6125,24 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     s.assistant({ company: 'New Company' });
     await turnOver();
     await act(async () => { fireEvent.keyDown(editor('company')!, { key: 'Escape' }); });
-    await settled();
-    expect(layer('company')).toBeNull();
-    expect(rowOf('company')).toHaveTextContent('New Company');
+    await waitFor(() => expect(layer('company')).toBeNull());
+    await shows('company', 'New Company');
     expect(s.saves).toEqual([]);
   });
 
   it('leaves alone an edit that opened while the turn was being read', async () => {
     const s = source();
     await open(s);
+    const records = s.recordReads();
     s.assistant({ company: 'New Company' });
     let answer = () => {};
     s.dataSource.findOne.mockImplementationOnce(() => new Promise((done) => {
       answer = () => done({ id: 'L-1', name: 'Marie', company: 'New Company', phone: '555-0100', updated_at: s.value('updated_at')! });
     }));
     await turnOver();
+    await waitFor(() => expect(s.recordReads()).toBe(records + 1));
     await type('company', 'My draft');
     await act(async () => answer());
-    await settled();
     expect(editor('company')).toHaveValue('My draft');
     await enter('company');
     await asked();
@@ -6152,11 +6153,9 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     const s = source();
     await open(s);
     await type('company', 'My draft');
-    s.assistant({ company: 'New Company' });
-    const records = s.recordReads();
+    s.assistant({ company: 'New Company', phone: '555-0199' });
     await act(async () => notifyDataChanged({ objectName: LEAD, recordId: 'L-1' }));
-    await settled();
-    expect(s.recordReads()).toBe(records + 1);
+    await shows('phone', '555-0199');
     expect(editor('company')).toHaveValue('My draft');
     await enter('company');
     await asked();
@@ -6176,16 +6175,19 @@ describe('RecordDetailView.assistantTurn-44608', () => {
     await enter('company');
     // The next field opens while that save is on its way.
     await type('phone', '555-0111');
+    const records = s.recordReads();
     await act(async () => land());
-    await settled();
+    await waitFor(() => expect(s.recordReads()).toBeGreaterThan(records));
+    await shows('company', 'My company');
     await enter('phone');
-    await settled();
+    await waitFor(() => expect(s.saves).toHaveLength(2));
+    await waitFor(() => expect(layer('phone')).toBeNull());
     expect(s.saves).toEqual([
       { changes: { company: 'My company' }, status: 200 },
       { changes: { phone: '555-0111' }, status: 200 },
     ]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(rowOf('company')).toHaveTextContent('My company');
-    expect(rowOf('phone')).toHaveTextContent('555-0111');
+    await shows('company', 'My company');
+    await shows('phone', '555-0111');
   });
 });
