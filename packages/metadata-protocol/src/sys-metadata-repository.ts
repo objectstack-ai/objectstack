@@ -1509,13 +1509,25 @@ export class SysMetadataRepository implements MetadataRepository {
   }
 
   /**
-   * [#40196] Take the store lock of every name a multi-name write will put, all
-   * before the first put, in the one order every such writer shares
+   * [#39998 follow-up] Take the name's store lock inside the caller's open
+   * (ambient) transaction, so the reads that follow it there see every
+   * committed write of the name. Outside a transaction, or on a store that
+   * needs none, nothing runs: this never opens one.
+   *
+   * For a caller outside this package that opens its own transaction and reads
+   * the name in it before it writes. {@link put} needs no such call: it takes
+   * the lock itself, before the rows it reads.
+   */
+  async lockName(ref: Pick<MetaRef, 'type' | 'name'>): Promise<void> {
+    this.assertOpen();
+    await lockMetadataName(this.engine, ref);
+  }
+
+  /**
+   * [#40196] {@link lockName} for every name a multi-name write will put, all
+   * taken before the first put, in the one order every such writer shares
    * (`lockMetadataNames`), so two overlapping writers queue instead of
-   * deadlocking. Inside the caller's open (ambient) transaction, so the reads
-   * that follow it there see every committed write of those names. Outside a
-   * transaction, or on a store that needs none, nothing runs: this never opens
-   * one. {@link put} takes its own name's lock itself, before the rows it reads.
+   * deadlocking. Same transaction rules as {@link lockName}.
    */
   async lockNames(refs: Iterable<{ type: string; name: string }>): Promise<void> {
     this.assertOpen();
