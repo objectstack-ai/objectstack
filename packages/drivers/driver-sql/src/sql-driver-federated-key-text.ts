@@ -29,7 +29,9 @@
  * with, else as 0. By `'1abc'` it answers row 1, and by `'abc'`, an empty text
  * or a space row 0, which an UPDATE or a DELETE then changes. SQLite matches no row by one, and PostgreSQL refuses it itself.
  *
- * A column whose type was not read refuses nothing, as before. A host with a
+ * A column whose type was not read refuses nothing, as before, but for a
+ * fixed-read leaf on MySQL, which is not compiled then
+ * (`InternalHelpersFacet.fixedReadLeafSubquery`). A host with a
  * catalog of its own ({@link KeyColumnHost.keyCatalog}) is stricter: there a
  * read that fails is thrown.
  *
@@ -55,6 +57,14 @@
  *
  * SQL Server and Oracle are not read: neither was measured to round.
  *
+ * ## A uuid kept as bytes
+ *
+ * [#43139] On MySQL the same reading finds the `BINARY(16)` columns, which hold
+ * uuids (`mysql-binary-uuid.ts`). A read has to know them before it presents a
+ * row, so on MySQL the catalog is read for every external table, once per table
+ * and knex client, whatever the filter holds. A filter on any such column, a
+ * key or not, and an id of one, is refused where it is no uuid.
+ *
  * [#43784] `driver-turso`'s remote face compiles its own SQL, so it asks these
  * same functions through a host of its own: {@link KeyColumnHost.keyCatalog}
  * and {@link KeyColumnHost.ownsTableOf} are what differs there.
@@ -68,6 +78,7 @@ import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 
@@ -142,8 +153,15 @@ function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined):
   return undefined;
 }
 
-/** A table's number columns. SQLite and MySQL match a column name in any case, so theirs are kept in lower case. */
-type KeyColumns = ReadonlyMap<string, KeyColumn>;
+/** What a column's type says of the texts it is compared with; `undefined` when it says nothing. */
+type ColumnKind = KeyColumn | 'uuid' | undefined;
+
+/** The columns of a table that say something. SQLite and MySQL match a column name in any case, so theirs are kept in lower case. */
+interface KeyColumns {
+  readonly numbers: ReadonlyMap<string, KeyColumn>;
+  /** MySQL's `BINARY(16)` columns. */
+  readonly uuids: ReadonlySet<string>;
+}
 
 /** What was read through one knex client. */
 interface Readings {
@@ -175,7 +193,7 @@ export interface KeyColumnHost {
 
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
 
-type ColumnReader = (runner: Pick<Knex, 'raw'>, path: string[]) => Promise<Array<[string, KeyColumn | undefined]>>;
+type ColumnReader = (runner: Pick<Knex, 'raw'>, path: string[]) => Promise<Array<[string, ColumnKind]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -186,7 +204,7 @@ const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
 };
 
 /** `to_regclass` resolves the name as the statement does; a domain answers as the type under it. */
-async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
+async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const { rows } = (await runner.raw(
     `WITH RECURSIVE col AS (
        SELECT a.attname::text AS name, a.atttypid AS oid FROM pg_catalog.pg_attribute a
@@ -205,23 +223,24 @@ async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promi
  * `'1.00'` names the key 1.00 and `'1.004'` names none. A list of texts it
  * compares as doubles, plain digits too (#43363).
  */
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const [rows] = (await runner.raw(
-    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS ' +
+    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, CHARACTER_MAXIMUM_LENGTH AS length FROM information_schema.COLUMNS ' +
       'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
-  )) as unknown as [Array<{ name: string; type: string }>];
-  return rows.map(({ name, type }) => [name, mysqlKind(type)]);
+  )) as unknown as [Array<{ name: string; type: string; length: number | string | null }>];
+  return rows.map(({ name, type, length }) => [name, mysqlKind(type, Number(length))]);
 }
 
-function mysqlKind(type: string): KeyColumn | undefined {
+function mysqlKind(type: string, length: number): ColumnKind {
+  if (/^binary$/i.test(type) && length === 16) return 'uuid';
   if (/^(?:tiny|small|medium|big)?int$/i.test(type)) return MYSQL_INTEGER;
   if (/^(?:float|double)$/i.test(type)) return MYSQL_FLOAT;
   return /^decimal$/i.test(type) ? MYSQL_DECIMAL : undefined;
 }
 
 /** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
-async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
+async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind]>> {
   const rows = (await runner.raw('SELECT name, type FROM pragma_table_info(?, ?)', [
     path[path.length - 1]!, path.length > 1 ? path[path.length - 2]! : 'main',
   ])) as unknown as Array<{ name: string; type: string | null }>;
@@ -234,7 +253,7 @@ function sqliteKind(type: string): KeyColumn | undefined {
   return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
-/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when no reading was made. */
+/** The columns of `object` a text is judged against, read once per table and knex client; `undefined` for a managed object, and when no reading was made. */
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
@@ -272,10 +291,14 @@ async function tableColumns(
     // wait on a pool the transaction holds.
     const rows = await read((host.keyCatalog ?? options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
     if (rows.length === 0) return undefined;
-    const columns = new Map<string, KeyColumn>();
-    for (const [name, kind] of rows) {
-      if (kind !== undefined) columns.set(dialect === 'sqlite3' || dialect === 'mysql' ? name.toLowerCase() : name, kind);
+    const numbers = new Map<string, KeyColumn>();
+    const uuids = new Set<string>();
+    for (const [spelled, kind] of rows) {
+      const name = dialect === 'sqlite3' || dialect === 'mysql' ? spelled.toLowerCase() : spelled;
+      if (kind === 'uuid') uuids.add(name);
+      else if (kind !== undefined) numbers.set(name, kind);
     }
+    const columns: KeyColumns = { numbers, uuids };
     byTable.set(key, columns);
     return columns;
   } catch (err) {
@@ -288,16 +311,48 @@ async function tableColumns(
 }
 
 function kindOf(columns: KeyColumns | undefined, column: string): KeyColumn | undefined {
-  return columns?.get(column) ?? columns?.get(column.toLowerCase());
+  return columns?.numbers.get(column) ?? columns?.numbers.get(column.toLowerCase());
 }
 
-/** Add to `out` the object each suspect text in `node` is compared under; `object` until a `ReadableIds` scope names its own. */
+/** A column as a joined statement spells it, without its table. */
+const unqualified = (column: string): string => column.slice(column.lastIndexOf('.') + 1);
+
+/**
+ * [#43139] The `BINARY(16)` columns of `object` in lower case, as its last prime
+ * read them; `undefined` where it has none. Read by `formatOutput` for each row,
+ * so it is one lookup.
+ */
+export function binaryUuidColumns(client: object, object: string): ReadonlySet<string> | undefined {
+  const uuids = readingsByClient.get(client)?.byObject.get(object)?.uuids;
+  return uuids !== undefined && uuids.size > 0 ? uuids : undefined;
+}
+
+/** [#43139] Whether the last prime of `object`, an external one, read its columns. */
+export function keyColumnsWereRead(client: object, object: string): boolean {
+  return readingsByClient.get(client)?.byObject.has(object) === true;
+}
+
+/** [#43139] Whether `column` of `object`, as the statement names it, is one of its {@link binaryUuidColumns}. */
+export function isBinaryUuidColumn(client: object, object: string, column: string): boolean {
+  const uuids = binaryUuidColumns(client, object);
+  return uuids !== undefined && (uuids.has(column.toLowerCase()) || uuids.has(unqualified(column).toLowerCase()));
+}
+
+/** Whether `value` can be compared with a uuid column: nothing, or what {@link binaryUuidBytes} reads. */
+const namesUuid = (value: unknown): boolean => value === null || value === undefined || binaryUuidBytes(value) !== undefined;
+
+/**
+ * Add to `out` the object each suspect text in `node` is compared under; `object`
+ * until a `ReadableIds` scope names its own. On MySQL such an object is added
+ * for its uuid columns too, whatever its scope holds.
+ */
 function collectSuspectObjects(node: unknown, object: string, mysql: boolean, out: Set<string>): void {
   if (isSuspect(node, mysql)) {
     out.add(object);
     return;
   }
   if (isComposedReadableIds(node)) {
+    if (mysql) out.add(readableIdsLeafObject(node));
     collectSuspectObjects(node.scope, readableIdsLeafObject(node), mysql, out);
     return;
   }
@@ -314,7 +369,8 @@ function collectSuspectObjects(node: unknown, object: string, mysql: boolean, ou
 /**
  * Read the column types {@link assertExactKeyText} will ask for as `where`
  * compiles. Called by every door that compiles one, beside its other catalog
- * primes; a `where` with no suspect text reads nothing.
+ * primes; a `where` with no suspect text reads nothing, but on MySQL, where a
+ * read also asks which columns hold uuids.
  */
 export async function primeKeyColumnTypes(
   host: KeyColumnHost,
@@ -323,7 +379,10 @@ export async function primeKeyColumnTypes(
   options?: DriverOptions,
 ): Promise<void> {
   const objects = new Set<string>();
-  collectSuspectObjects(where, object, isMysql((host.getBuilder(object) as Knex.QueryBuilder).client), objects);
+  const builder = host.getBuilder(object) as Knex.QueryBuilder;
+  const mysql = isMysql(builder.client);
+  if (mysql && objectOf(builder) !== undefined) objects.add(object);
+  collectSuspectObjects(where, object, mysql, objects);
   for (const target of objects) await keyColumnsOf(host, target, options);
 }
 
@@ -347,7 +406,8 @@ export interface KeyTextFilterHost {
 
 /**
  * Refuse (`INVALID_FILTER` / 400) a comparison of a key of `object`, an external
- * object, with a text its column would round or misread. `column` is the field's column, as
+ * object, with a text its column would round or misread, and of any uuid column
+ * kept as bytes with a value that is no uuid. `column` is the field's column, as
  * the statement names it.
  */
 export function assertExactKeyText(
@@ -361,12 +421,20 @@ export function assertExactKeyText(
 ): void {
   if (object === null || !COMPARISONS.has(operator)) return;
   const members = Array.isArray(value) ? value : [value];
+  if (isBinaryUuidColumn(host.knex.client, object, column)) {
+    if (members.every(namesUuid)) return;
+    throw withheldFilterError(
+      `This filter compares a uuid column with a value that ${NOT_A_BINARY_UUID} The filter was NOT applied. ` +
+        'The field is withheld from the message; the full diagnostic is in the server log.',
+      `"${field}" is compared with a value that ${NOT_A_BINARY_UUID} The filter was NOT applied.`,
+      subtree,
+    );
+  }
   if (!members.some((member) => isSuspect(member, isMysql(host.knex.client)))) return;
   if (host.managedObjectFields.has(object)) return;
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
   const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
-  // A joined statement qualifies the column by its table.
-  const kind = kindOf(columns, column) ?? kindOf(columns, column.slice(column.lastIndexOf('.') + 1));
+  const kind = kindOf(columns, column) ?? kindOf(columns, unqualified(column));
   const why = firstRefusal(members, kind);
   if (why === undefined) return;
   throw withheldFilterError(
@@ -380,7 +448,7 @@ export function assertExactKeyText(
 /**
  * Refuse (`VALIDATION_FAILED` / 400, naming `id`) a door that was handed the
  * keys `ids` of `object`, or rows that carry them, when the key column would
- * round or misread one. Asked before the statement, so nothing was written.
+ * round or misread one, or holds uuids as bytes and one is no uuid. Asked before the statement, so nothing was written.
  */
 export async function assertExactKeys(
   host: KeyColumnHost & { remoteColumn: SqlDriver['remoteColumn']; readonly physicalTableByObject: SqlDriver['physicalTableByObject'] },
@@ -392,15 +460,23 @@ export async function assertExactKeys(
   // but for a host that registers its own tables there too.
   if (host.physicalTableByObject[object] === undefined || host.ownsTableOf?.(object)) return;
   const mysql = isMysql((host.getBuilder(object) as Knex.QueryBuilder).client);
-  if (!ids.some((id) => isSuspect(id, mysql))) return;
-  const kind = kindOf(await keyColumnsOf(host, object, options), host.remoteColumn(object, 'id', 'id'));
-  const why = firstRefusal(ids, kind);
+  if (!mysql && !ids.some((id) => isSuspect(id, mysql))) return;
+  const columns = await keyColumnsOf(host, object, options);
+  const column = host.remoteColumn(object, 'id', 'id');
+  if (columns?.uuids.has(column.toLowerCase())) {
+    if (ids.every(namesUuid)) return;
+    const message = `id ${NOT_A_BINARY_UUID} Nothing was written.`;
+    throw keyRefusal(object, { field: 'id', code: 'invalid_format' satisfies FieldErrorCode, message });
+  }
+  const why = firstRefusal(ids, kindOf(columns, column));
   if (why === undefined) return;
   const message = `id ${why} ${REMEDY} Nothing was written.`;
-  const err = validationFailure(message, [
-    { field: 'id', code: 'invalid_number' satisfies FieldErrorCode, message },
-  ]) as Error & { status?: number; object?: string };
+  throw keyRefusal(object, { field: 'id', code: 'invalid_number' satisfies FieldErrorCode, message });
+}
+
+function keyRefusal(object: string, finding: { field: string; code: FieldErrorCode; message: string }): Error {
+  const err = validationFailure(finding.message, [finding]) as Error & { status?: number; object?: string };
   err.status = VALIDATION_FAILED_STATUS;
   err.object = object;
-  throw err;
+  return err;
 }

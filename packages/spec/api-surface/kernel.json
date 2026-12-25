@@ -519,6 +519,7 @@
     "getMetadataTypeSchema (function)",
     "getOverrideTypeClassification (function)",
     "isConsumerInstallable (function)",
+    "isCustomerLayerPackage (function)",
     "isCustomizationPackage (function)",
     "isCustomizationPairOf (function)",
     "isKnownPlatformCapability (function)",

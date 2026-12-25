@@ -174,7 +174,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "تمت المطالبة بواسطة",
-        help: "معرّف العقدة أثناء in_flight"
+        help: "معرّف العقدة أثناء «قيد الإرسال»"
       },
       claimed_at: {
         label: "وقت المطالبة (مللي ثانية)"

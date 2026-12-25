@@ -21,6 +21,7 @@ import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger, ResumeSignal } from '@objectstack/spec/contracts';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { carryChildEndingDelegation } from './run-parent-delegation.js';
+import { wasEndedByJudge } from './resume-judges.js';
 import { carriedRefusalOfResult } from './inner-refusal.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { failSuspendedRun, failAncestors, takeSubflowParentStrand } from './run-resume.js';
@@ -299,6 +300,8 @@ export class SubflowBubbleModule {
                 : engineBuilt(this.buildSubflowResumeSignal(run.context, output), run.runId);
             carryChildEndingDelegation(sig, endingContext ?? run.context);
             const parentRes = await this.engineResumeInternal(parentRunId, sig, false, summary, refusal, droppedFields);
+            // The parent was ended as it was asked, by the one that says why.
+            if (wasEndedByJudge(parentRes)) return;
             if (!parentRes.success) {
                 // #6499 — `parentRes.error` is the envelope field that carries
                 // a failing node's / driver's text VERBATIM (#5912 left it
@@ -447,11 +450,13 @@ export class SubflowBubbleModule {
      *   descendant is beyond repair promises a chain repair that cannot be
      *   completed, and an operator acting on that promise resumes the ancestor
      *   past a nested node whose child never ran.
+     * @param durableRecordAlreadyConsumed - `forgetSuspendedRun`'s own: the
+     *   delegation path has claimed this pause, so its stored row is gone.
      *
      * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
-     * traversal has touched: this seam is reached with the pause still live
-     * (the ancestor never resumed at all, or — on the delegation path — its
-     * own resume has not passed the consumption point yet), so `run.steps` is
+     * traversal has touched: this seam is reached with no node run since the
+     * pause (the ancestor never resumed at all, or — on the delegation path —
+     * its own resume took the pause only to fail it), so `run.steps` is
      * the pause's own step log and `run.variables` the pause's own scope. That
      * is why there is no {@link ConsumedSuspensionModule.cloneVariablesAtPause} here: the #15660
      * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
@@ -461,6 +466,7 @@ export class SubflowBubbleModule {
         run: SuspendedRun,
         error: string,
         repairableDescendant?: string,
+        durableRecordAlreadyConsumed?: boolean,
     ): Promise<void> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof failSuspendedRun> = {
@@ -468,7 +474,7 @@ export class SubflowBubbleModule {
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
             recordLog: (...a) => this.recordLog(...a),
         };
-        return failSuspendedRun.call(host, run, error, repairableDescendant);
+        return failSuspendedRun.call(host, run, error, repairableDescendant, durableRecordAlreadyConsumed);
     }
 
     /**
