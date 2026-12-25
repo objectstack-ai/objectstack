@@ -241,11 +241,19 @@ export const ShowcaseTranslationBundle = {
           amount: { label: 'Total incl. Tax' },
           amount_home: { label: 'Total incl. Tax (Home Currency)' },
           amount_rate: { label: 'Exchange Rate' },
+          // The seller's company profile (#44078), translated at birth too.
+          seller_company: { label: 'Seller Company' },
+          seller_legal_name: { label: 'Seller' },
+          seller_tax_id: { label: 'Tax Number' },
+          seller_address: { label: 'Registered Address' },
+          seller_bank_name: { label: 'Bank' },
+          seller_bank_account: { label: 'Bank Account' },
         },
         // `ui/pages/invoice-document.page.ts` `record:details` sections — the
         // invoice print page's headings.
         _sections: {
           invoice: { label: 'Invoice' },
+          seller: { label: 'Seller' },
           amounts: { label: 'Amounts' },
         },
         // The object's ONE authored rule message, on the #14253 channel. The
@@ -808,9 +816,16 @@ export const ShowcaseTranslationBundle = {
           amount: { label: '含税总额' },
           amount_home: { label: '含税总额（本位币）' },
           amount_rate: { label: '汇率' },
+          seller_company: { label: '卖方公司' },
+          seller_legal_name: { label: '卖方名称' },
+          seller_tax_id: { label: '税号' },
+          seller_address: { label: '注册地址' },
+          seller_bank_name: { label: '开户银行' },
+          seller_bank_account: { label: '银行账号' },
         },
         _sections: {
           invoice: { label: '发票' },
+          seller: { label: '卖方' },
           // The line items' grid heading: the `lines` group places it (#41414).
           lines: { label: '发票明细' },
           amounts: { label: '金额' },

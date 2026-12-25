@@ -149,8 +149,9 @@ answers which, and hands the cell, or its editor, a field that says so.
 A unit code field is chosen, not typed: `TextField` draws `UnitCodeField`, a searchable picker over
 `unitPickerOptions` (the organization's non-retired units, then the standard codes, by name and limited to
 the `unitDimension`), for a `text` field declaring `unitMode: 'code'` and for the `unitField` a quantity on
-the same object points at (the form stamps that pointer with `withUnitCodePointer`; a list cell, the record page
-and the fill-in dialog ask `withObjectUnitCode`). It stores the code; read-only,
+the same object points at (a record form, a list cell, the record page and the fill-in dialog ask
+`withObjectUnitCode` of all the object's fields, a read-only quantity included; a standalone `form` stamps the
+pointers of its own fields with `withUnitCodePointer`). It stores the code; read-only,
 it shows the unit's name. The line grid's cell opens the same list (`UnitCodeList`) under the cell, on a click,
 Enter or a typed letter, for the same fields: `@object-ui/plugin-form` carries the child field's `unitConfig`
 onto its column.
