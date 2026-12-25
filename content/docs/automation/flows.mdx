@@ -2148,8 +2148,11 @@ When the child is cancelled, the parent shows the form the call first paused at,
 and a resume of it is checked against that form.
 
 **A child that ended with no result gives none.** A child that was cancelled is the
-usual case; one that failed while the parent could not be read is another. A resume
-of the parent then moves it on along the way the flow has for no result.
+usual case. The other is rare: the child failed while it was itself being resumed,
+and the server could not read the parent at that moment to fail it too. A resume of
+the parent then moves it on along the way the flow has for no result. A failure that
+did not reach a run further up, or a parent slow to pause, answers **409** instead,
+as above.
 Nothing the resume sends (`inputs`, `output`, `branchLabel`) is taken in the
 child's place. The step's output variable goes back to the `defaultValue` the flow
 declares for it, whatever it held: the result of an earlier call, or a value an
