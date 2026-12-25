@@ -478,6 +478,7 @@
     "data/Hook:events",
     "data/Hook:handler",
     "data/Hook:label",
+    "data/Hook:memoryMb",
     "data/Hook:name",
     "data/Hook:object",
     "data/Hook:onError",

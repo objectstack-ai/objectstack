@@ -4,6 +4,8 @@
  * [ADR-0117] What the registry does with an object's say about the company its
  * records belong to:
  *
+ *  - {@link provisionOwningCompanyColumn}: the column itself, put on an object
+ *    whose records have an owner;
  *  - {@link objectOwningCompanyColumnRefusal}: the registration-door refusal of
  *    an object's own field under the platform column's name;
  *  - {@link withoutExtensionOwningCompanyColumn}: the same for an extension's
@@ -71,11 +73,34 @@ export function objectOwningCompanyColumnRefusal(schema: unknown): Error | null 
  * earlier version's own definition (a stored document). Empty where there is
  * nothing to replace.
  */
-export function currentOwningCompanyColumn(schema: unknown): AnyRecord {
+function currentOwningCompanyColumn(schema: unknown): AnyRecord {
   const held = (schema as { fields?: AnyRecord } | undefined)?.fields?.[COLUMN];
   if (!isPlatformOwningCompanyColumn(held) || isInjectedColumnDefinition(held, OWNING_COMPANY_FIELD_DEF)) return {};
   if (!platformProvisionsStorage(schema) || !resolveInjectedSystemColumns(schema).owningCompany) return {};
   return { [COLUMN]: { ...OWNING_COMPANY_FIELD_DEF } };
+}
+
+/**
+ * The column on an object the plan gives it to, for `applySystemFields`. Shaped
+ * after `organization_id` (a server-stamped scope anchor), NOT after `owner_id`
+ * (a user-assignable business field):
+ *
+ *   • `readonly: true`: the engine writes the value at insert
+ *     (`owning-company-stamp.ts`). A create may name a company, which the insert
+ *     judges; a caller's update never sets it. Moving a record to another
+ *     company is a transfer-class operation (ADR-0117 D4), which has not landed.
+ *   • `hidden: true`: no default layout shows it. Presentation, not a grant.
+ *   • `required: false`: a record no company answers for keeps it empty.
+ *
+ * No index: nothing the engine ships filters by it.
+ *
+ * A field of the author's own under this name never reaches this function
+ * ({@link objectOwningCompanyColumnRefusal}); the platform's own coming back on
+ * a stored document gives way to the current definition.
+ */
+export function provisionOwningCompanyColumn(schema: unknown, additions: AnyRecord, overrides: AnyRecord): void {
+  if ((schema as { fields?: AnyRecord } | undefined)?.fields?.[COLUMN]) Object.assign(overrides, currentOwningCompanyColumn(schema));
+  else additions[COLUMN] = { ...OWNING_COMPANY_FIELD_DEF };
 }
 
 /** Does the platform write a company on this object's records? The objects the insert's stamp covers (`carriesOwningCompany`), read off the declaration. */

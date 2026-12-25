@@ -159,7 +159,7 @@ const authored = (name: string) => ({
 /** The columns the platform provisions on such an object, absent any declaration. */
 const INJECTED = [
     'created_at', 'created_by', 'updated_at', 'updated_by',
-    'organization_id', 'owner_id', 'owning_business_unit_id',
+    'organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
     // [ADR-0142 D3] the ownership queue rides with `owner_id`.
     'queue',
 ] as const;
@@ -244,6 +244,7 @@ describe('[#6562] every /meta object read exit serves the effective schema', () 
                 }
                 expect(served!.fields.organization_id).toMatchObject({ readonly: true, system: true });
                 expect(served!.fields.owning_business_unit_id).toMatchObject({ readonly: true, system: true });
+                expect(served!.fields.owning_company_id).toMatchObject({ readonly: true, system: true });
                 // Ownership is TRANSFERABLE — `owner_id` and its ownership queue
                 // (ADR-0142 D3) are the injected columns that are `system` but
                 // deliberately NOT `readonly`.
@@ -319,14 +320,14 @@ describe('[#6562] the opt-out rows are the spec derivation’s, re-derived nowhe
             { managedBy: 'better-auth' }, []],
         ['systemFields.audit: false — no audit family',
             { systemFields: { audit: false } },
-            ['organization_id', 'owner_id', 'owning_business_unit_id', 'queue']],
+            ['organization_id', 'owner_id', 'owning_business_unit_id', 'owning_company_id', 'queue']],
         ['systemFields.tenant: false — no tenant anchor',
             { systemFields: { tenant: false } },
-            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id',
+            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
                 'queue']],
         ['tenancy.enabled: false — the schema-level shared-catalog declaration',
             { tenancy: { enabled: false } },
-            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id',
+            ['created_at', 'created_by', 'updated_at', 'updated_by', 'owner_id', 'owning_business_unit_id', 'owning_company_id',
                 'queue']],
         ['ownership: org — no per-record ownership anchor, either tier',
             { ownership: 'org' },

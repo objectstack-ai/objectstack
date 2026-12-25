@@ -10,7 +10,6 @@ import {
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
   OWNING_BUSINESS_UNIT_FIELD_DEF,
-  OWNING_COMPANY_FIELD_DEF,
   QUEUE_FIELD_DEF,
   ITEM_KEY_DISCRIMINATORS,
   readDiscriminatorValue as discriminatorValue,
@@ -38,7 +37,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import { provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, syncProvenanceColumnAdditions } from './sync-provenance-index.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
-import { currentOwningCompanyColumn } from './owning-company-declaration.js';
+import { provisionOwningCompanyColumn } from './owning-company-declaration.js';
 import { ObjectStackManifest, InstalledPackage, type InstalledPackageSource, customizationBasePackageId, type NamespaceObjectNameClash } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 // [ADR-0130 D1] The ONE derivation of the key a package is installed under
@@ -133,7 +132,7 @@ import {
   DEFAULT_RECORD_PAGE_CONFLICT_CODE, DUPLICATE_ARTIFACT_OBJECT_NAME_CODE, EXTENDED_OBJECTS_LISTED,
   EXTENSION_DEFAULT_ROW_SCOPE_REFUSED_CODE, EXTENSION_MEMBERSHIP_KEYS_REFUSED_CODE, FIND_BOUND_ACTION_COLLISIONS,
   MISPLACED_DEFAULT_PAGE_CODE, NAMESPACE_CONFLICT_CODE, NO_PACKAGE_REFERRER, OBJECT_FIELD_TYPE_REFUSED_CODE,
-  OBJECT_OWNERSHIP_CONFLICT_CODE, OBJECT_QUEUE_COLUMN_REFUSED_CODE, OWNING_BUSINESS_UNIT_FIELD, OWNING_COMPANY_FIELD, QUEUE_FIELD,
+  OBJECT_OWNERSHIP_CONFLICT_CODE, OBJECT_QUEUE_COLUMN_REFUSED_CODE, OWNING_BUSINESS_UNIT_FIELD, QUEUE_FIELD,
   RESERVED_NAMESPACES, SECURITY_CATALOG_NAME_RULE, VALIDATION_RULE_COPY_REFUSED_CODE, applyFieldPatches,
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
@@ -385,9 +384,6 @@ export const REGISTRY_LOG_LEVELS: readonly RegistryLogLevel[] = [
  *     and the stamping middleware (ADR-0117 D2/D4) has not landed — so the
  *     column is provisioned but inert. See {@link applySystemFields}' injection
  *     site for why that shape presumes nothing about the undecided D2 policy.
- *   - `owning_company_id` — [ADR-0117] the company a record belongs to (lookup
- *     to `sys_business_unit`), on exactly the objects `owner_id` is injected
- *     on. The insert writes it (`owning-company-stamp.ts`).
  */
 /**
  * [#6562] The column-definition tables — `AUDIT_FIELD_DEFS` and the three
@@ -404,7 +400,7 @@ export const REGISTRY_LOG_LEVELS: readonly RegistryLogLevel[] = [
  * two field sets, and nothing telling the caller which it had received. The read
  * exits and this injection now derive one answer from one table.
  */
-export { AUDIT_FIELD_DEFS, TENANT_SCOPE_FIELD_DEF, OWNER_FIELD_DEF, OWNING_BUSINESS_UNIT_FIELD_DEF, OWNING_COMPANY_FIELD_DEF, QUEUE_FIELD_DEF };
+export { AUDIT_FIELD_DEFS, TENANT_SCOPE_FIELD_DEF, OWNER_FIELD_DEF, OWNING_BUSINESS_UNIT_FIELD_DEF, QUEUE_FIELD_DEF };
 
 /**
  * [#7865] Injected-column PROVENANCE — the registry face of the 2026-08-12
@@ -570,8 +566,6 @@ export function applySystemFields(
   // reaches the same verdict instead of guessing (#5378).
   const wantOwner = plan.owner;
   const wantOwningBusinessUnit = plan.owningBusinessUnit;
-  // [ADR-0117] The company rides with the owner anchor.
-  const wantOwningCompany = plan.owningCompany;
   // [ADR-0142 D3] The queue column rides with the owner anchor (the plan's
   // `queue` is its `owner`): "sits in Q" is `queue == Q AND owner_id IS NULL`.
   const wantQueue = plan.queue;
@@ -700,30 +694,9 @@ export function applySystemFields(
   // D6) ships with the enterprise scope resolver. An index on a column nothing
   // writes and nothing filters is dead weight — the same reasoning that gates
   // `organization_id`'s index on `multiTenant`.
-  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) {
-    additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
-  }
-
-  // [ADR-0117] The company a record belongs to. Shaped after
-  // `organization_id` (a server-stamped scope anchor), NOT after `owner_id` (a
-  // user-assignable business field):
-  //
-  //   • `readonly: true` — the engine writes the value at insert
-  //     (`owning-company-stamp.ts`). A create may name a company, which the
-  //     insert judges; a caller's update never sets it. Moving a record to
-  //     another company is a TRANSFER-class operation (D4), which has not landed.
-  //   • `hidden: true` — no default layout shows it. Presentation, not a grant.
-  //   • `required: false` — a record no company answers for keeps it empty.
-  //
-  // No index: nothing this package ships filters by it.
-  //
-  // A field of the author's own under this name never reaches this line
-  // ({@link objectOwningCompanyColumnRefusal}); the platform's own coming back on
-  // a stored document gives way to the current definition.
-  if (wantOwningCompany) {
-    if (!schema.fields?.[OWNING_COMPANY_FIELD]) additions[OWNING_COMPANY_FIELD] = { ...OWNING_COMPANY_FIELD_DEF };
-    else Object.assign(overrides, currentOwningCompanyColumn(schema));
-  }
+  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
+  // [ADR-0117] The company a record belongs to rides with the owner anchor.
+  if (plan.owningCompany) provisionOwningCompanyColumn(schema, additions, overrides);
 
   // [ADR-0142 D3] The ownership-queue column: the queue machine name a record
   // with no owner SITS IN, and an owned record's home queue. Text, not a lookup

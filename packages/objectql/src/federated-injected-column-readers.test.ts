@@ -488,7 +488,7 @@ const READERS: Record<string, Row> = {
   },
   'owning-company-declaration.ts#<module> :: owning_company_id': {
     disposition: 'not-a-read',
-    why: 'names the column whose own declaration is refused; reads the definition, no row',
+    why: 'names the column the injection writes and whose own declaration is refused; reads the definition, no row',
   },
   'owning-company-declaration.ts#currentOwningCompanyColumn :: platformProvisionsStorage()': {
     disposition: 'not-a-read',
@@ -723,10 +723,6 @@ const READERS: Record<string, Row> = {
   'registry-top-level.ts#<module> :: owning_business_unit_id': {
     disposition: 'not-a-read',
     why: 'the name the injection writes the ADR-0117 D1 anchor under',
-  },
-  'registry-top-level.ts#<module> :: owning_company_id': {
-    disposition: 'not-a-read',
-    why: 'the name the injection writes the ADR-0117 company column under',
   },
   'registry-top-level.ts#<module> :: queue': {
     disposition: 'not-a-read',
