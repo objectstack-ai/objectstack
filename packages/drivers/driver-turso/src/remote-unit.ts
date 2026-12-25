@@ -69,16 +69,23 @@ export interface ShortTransactionOptions {
 
 /** What one short transaction cost the database, for the host's log. No data of the save. */
 export interface ShortTransactionReading {
-  /** From its first request until the database had the transaction, or until it gave up. */
+  /** From its first request until the database's first answer, or until it gave up. */
   waitedMs: number;
-  /** How long it kept every other write waiting. 0 when it never got the lock. */
+  /**
+   * How long it held the write lock: from the database's first answer until the
+   * driver ended it. 0 when it had no answer. Without the ROLLBACK, and without
+   * the time a lost answer to COMMIT was looked for.
+   */
   heldMs: number;
-  /** Requests to the database. */
+  /**
+   * What its caller asked for, COMMIT included. One that ended while it waited
+   * for its turn counts 1, though nothing had reached the database.
+   */
   requests: number;
   /**
-   * `rolled-back`: its caller gave it up, or its COMMIT was refused or did not
-   * run. Any other word but `committed` is the {@link RemoteUnitReason} for which
-   * it ended before its caller was done.
+   * `rolled-back`: its caller gave it up, or a statement or its COMMIT was
+   * refused or did not run. Any other word but `committed` is the
+   * {@link RemoteUnitReason} for which it ended before its caller was done.
    */
   outcome: 'committed' | 'rolled-back' | RemoteUnitReason;
 }
@@ -219,6 +226,7 @@ export class RemoteUnit {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private askedAt = 0;
   private heldSince = 0;
+  private endedAt = 0;
   private requests = 0;
 
   constructor(private readonly host: RemoteUnitHost, options: ShortTransactionOptions = {}, private readonly receipt?: WriteReceipt) {
@@ -605,6 +613,7 @@ export class RemoteUnit {
 
   private close(end: RemoteUnitError): void {
     this.end = end;
+    this.endedAt = Date.now();
     clearTimeout(this.timer);
     this.settling = end.reason === 'commit-unknown' && this.receipt !== undefined;
     this.endNow();
@@ -617,7 +626,7 @@ export class RemoteUnit {
       // [#44543] Whoever asked for this COMMIT is answered by the receipt.
       if (!(this.settling && waiting.commit && waiting.sent)) waiting.refuse(end);
     }
-    const held = this.started ? Date.now() - this.heldSince : 0;
+    const held = this.started ? this.endedAt - this.heldSince : 0;
     if (held > WARN_HOLD_MS) {
       this.host.warn(
         `[TursoDriver] A short transaction held the database's write lock for ${held} ms in ${this.requests} request(s) and ended as `
@@ -630,10 +639,9 @@ export class RemoteUnit {
 
   private tellReading(): void {
     if (this.requests === 0) return;
-    const now = Date.now();
     this.host.onReading?.({
-      waitedMs: (this.started ? this.heldSince : now) - this.askedAt,
-      heldMs: this.started ? now - this.heldSince : 0,
+      waitedMs: (this.started ? this.heldSince : this.endedAt) - this.askedAt,
+      heldMs: this.started ? this.endedAt - this.heldSince : 0,
       requests: this.requests,
       outcome: this.committed ? 'committed' : (this.end!.reason === 'commit-unknown' ? this.end : this.early)?.reason ?? 'rolled-back',
     });

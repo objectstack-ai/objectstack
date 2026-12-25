@@ -361,9 +361,27 @@ describe('[#45232] what the host is told about each short transaction', () => {
     expect(readings).toEqual([]);
   });
 
-  it('an error of the host is logged, and the save is stored', async () => {
+  it('the time a lost answer to COMMIT was looked for is not time it held the lock', async () => {
+    const { driver, net } = await start();
+    net.commit = 'answer lost';
+    const read = WriteReceipt.prototype.read;
+    const slow = vi.spyOn(WriteReceipt.prototype, 'read').mockImplementation(function (this: WriteReceipt, ...answer) {
+      const until = Date.now() + 200;
+      while (Date.now() < until);
+      return read.apply(this, answer);
+    });
+    await save(driver, 'a');
+    slow.mockRestore();
+    expect(readings).toMatchObject([{ outcome: 'committed' }]);
+    expect(readings[0]!.heldMs).toBeLessThan(200);
+  });
+
+  it.each<[string, () => void]>([
+    ['throws', () => { throw new Error('the log is full'); }],
+    ['rejects', async () => { throw new Error('the log is full'); }],
+  ])('a callback that %s is logged, and the save is stored', async (_how, callback) => {
     const { driver } = await start();
-    told = () => { throw new Error('the log is full'); };
+    told = callback;
     await save(driver, 'a');
     expect(await docs()).toEqual(['a']);
     expect(logged.join('\n')).toContain('the log is full');

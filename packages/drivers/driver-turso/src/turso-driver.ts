@@ -300,8 +300,8 @@ export interface TursoDriverConfig {
 
   /**
    * [#45232] Called when a short transaction has ended, with how long it waited
-   * for the database and how long it kept every other write waiting. For the
-   * host's log. An error it throws is logged and goes nowhere else.
+   * for the database and how long it held the write lock. For the host's log.
+   * Nothing waits for it. An error it throws is logged and goes nowhere else.
    */
   onShortTransaction?: (reading: ShortTransactionReading) => void;
 }
@@ -4601,10 +4601,15 @@ export class TursoDriver extends SqlDriver {
       warn: (message) => this.logger.warn(message),
       onEnd: () => this.openShortTransactions.delete(unit),
       onReading: (reading) => {
+        const failed = (error: unknown) => {
+          this.logger.warn(`[TursoDriver] \`onShortTransaction\` failed. ${error instanceof Error ? error.message : String(error)}`);
+        };
         try {
-          this.tursoConfig.onShortTransaction?.(reading);
+          // An async function fits the type too.
+          const told: unknown = this.tursoConfig.onShortTransaction?.(reading);
+          if (told instanceof Promise) told.catch(failed);
         } catch (error) {
-          this.logger.warn(`[TursoDriver] \`onShortTransaction\` threw. ${error instanceof Error ? error.message : String(error)}`);
+          failed(error);
         }
       },
       onHandle: (handle, owner) => {
