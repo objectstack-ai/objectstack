@@ -424,14 +424,14 @@ type ServerFaultLinePack = { actions?: { serverFault?: unknown } } | undefined;
 
 /**
  * [objectstack#45504] What a person reads when the target of a `type: 'api'`
- * action crashed and the answer holds only the server's fixed phrase
- * ("Internal server error"): the sentence a crashed script action reads
- * (`actions.serverFault`, objectstack#42846) in `locale`, read from the
- * resident catalogue as {@link serviceUnavailableLine} reads its line.
- * `undefined` for every other answer. Core's `interpretActionResponse` decides
- * which answers those are and names them by `errorKey`, so both action types
- * follow one rule; its English sentence is the last resort. The phrase itself
- * goes to the console, for a developer.
+ * action, or the door that starts or resumes a flow, crashed and the answer
+ * holds only the server's fixed phrase ("Internal server error"): the sentence
+ * a crashed script action reads (`actions.serverFault`, objectstack#42846) in
+ * `locale`, read from the resident catalogue as {@link serviceUnavailableLine}
+ * reads its line. `undefined` for every other answer. Core's
+ * `interpretActionResponse` decides which answers those are and names them by
+ * `errorKey`, so every action type follows one rule; its English sentence is
+ * the last resort. The phrase itself goes to the console, for a developer.
  */
 function serverFaultLine(res: { status: number }, json: unknown, locale: string | undefined): string | undefined {
     // The data routes answer flat, `{ code, error: '<text>' }`: read as the envelope.
@@ -441,7 +441,7 @@ function serverFaultLine(res: { status: number }, json: unknown, locale: string 
     const outcome = interpretActionResponse({ ok: false, status: res.status }, { error }, 'Action');
     if (outcome.errorKey === undefined || !error || refusalBodyUserMessage(json)) return undefined;
     const { code, message } = error;
-    console.warn(`[api action] The target answered HTTP ${res.status} ${code}: ${message}`);
+    console.warn(`[action] The server answered HTTP ${res.status} ${code}: ${message}`);
     const usable = (line: unknown): string | undefined =>
         typeof line === 'string' && line.trim() ? line : undefined;
     const tag = locale ? resolveBuiltInLanguage(locale) : null;
@@ -703,10 +703,11 @@ export function interpretFlowResponse<S = unknown>(
         }
 
         // Every other non-2xx is a genuine transport failure: it did not consume
-        // the suspension, so retrying the same run is meaningful.
+        // the suspension, so retrying the same run is meaningful. A crash that
+        // says nothing more reads the localized line (objectstack#45504).
         return {
             kind: 'failed',
-            error: refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
+            error: serverFaultLine(res, json, locale) ?? refusalEnvelopeMessage(json, `${label} failed (HTTP ${res.status})`, locale),
             retryable: true,
             // The screen's own values were refused (objectstack#37526).
             ...(res.status === 400 && errorCodeIs(json?.error, 'INVALID_SCREEN_INPUT')

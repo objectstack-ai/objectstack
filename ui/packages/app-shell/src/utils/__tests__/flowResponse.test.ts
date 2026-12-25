@@ -7,7 +7,7 @@
  * incomplete ones got wrong.
  */
 
-import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi, type MockInstance } from 'vitest';
 import { ActionRunner } from '@object-ui/core';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
 import { ApiErrorSchema, FlowFailureDetailsSchema } from '@objectstack/spec/api';
@@ -883,9 +883,11 @@ describe('apiActionFailureMessage — an api action whose service is not compose
 
 describe('apiActionFailureMessage — a crashed target reads what to do, not the server\'s fixed phrase (objectstack#45504)', () => {
     registerBuiltInLocales();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    beforeEach(() => warn.mockClear());
-    afterAll(() => warn.mockRestore());
+    let warn: MockInstance<typeof console.warn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
 
     const crash = (error: Record<string, unknown> = {}) => ({
         success: false,
@@ -927,6 +929,34 @@ describe('apiActionFailureMessage — a crashed target reads what to do, not the
         expect(apiActionFailureMessage({ status: 500 }, crash({ userMessage: '已保存，但通知没有发出。' }), 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
         const flat = { code: 'INTERNAL_ERROR', error: 'Internal server error', userMessage: '已保存，但通知没有发出。' };
         expect(apiActionFailureMessage({ status: 500 }, flat, 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
+        expect(warn).not.toHaveBeenCalled();
+    });
+});
+
+describe('interpretFlowResponse — a door that crashed reads what to do, not the server\'s fixed phrase (objectstack#45504)', () => {
+    registerBuiltInLocales();
+    let warn: MockInstance<typeof console.warn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    const crash = (error: Record<string, unknown> = {}) => ({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error', httpStatus: 500, ...error },
+    });
+    const read = (json: unknown, locale: string) => interpretFlowResponse({ ok: false, status: 500 }, json, 'Flow "convert_lead"', locale);
+
+    it('reads the sentence every crashed action reads, in the host\'s language, and may be sent again', () => {
+        expect(read(crash(), 'zh-CN')).toEqual({ kind: 'failed', error: builtInLocales['zh-Hans'].actions.serverFault, retryable: true });
+        expect(read(crash(), 'en')).toEqual({ kind: 'failed', error: builtInLocales.en.actions.serverFault, retryable: true });
+        expect(warn.mock.calls[0]!.join(' ')).toContain('INTERNAL_ERROR: Internal server error');
+    });
+
+    it('CONTROL: a sentence the server wrote under the same code, or marked for the person, is kept', () => {
+        const sentence = 'The flow ran out of time after 30 seconds.';
+        expect(read(crash({ message: sentence }), 'zh-CN')).toMatchObject({ error: sentence, retryable: true });
+        expect(read(crash({ userMessage: '流程正在维护。' }), 'zh-CN')).toMatchObject({ error: '流程正在维护。', retryable: true });
         expect(warn).not.toHaveBeenCalled();
     });
 });
