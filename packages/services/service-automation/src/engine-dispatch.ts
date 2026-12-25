@@ -245,6 +245,29 @@ export class DispatchModule {
         };
     }
 
+    /** `AutomationEngine#readDispatches`; the method's docblock there is its contract. */
+    async readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[]> {
+        const store = this.flowDispatchStore;
+        if (store && typeof store.readMany === 'function') {
+            try {
+                return await store.readMany(keys);
+            } catch (err) {
+                this.logger().warn(
+                    `[automation] reading ${keys.length} flow-dispatch claim(s) failed against the persisted ledger — ` +
+                        `reporting none of them. The store failure is in this record's meta.`,
+                    describeThrownForLog(err),
+                );
+                return [];
+            }
+        }
+        const claims: FlowDispatchClaim[] = [];
+        for (const key of keys) {
+            const claim = await this.readDispatch(key);
+            if (claim) claims.push(claim);
+        }
+        return claims;
+    }
+
     /** `AutomationEngine#missedRunLimit`; the method's docblock there is its contract. */
     missedRunLimit(): number | null {
         const ledger = this.flowDispatchStore;

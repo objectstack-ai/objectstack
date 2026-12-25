@@ -29,7 +29,15 @@ import {
     createRecordWallOrganizationResolver,
     type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import type { FlowTrigger, FlowTriggerBinding, FlowTriggerRunFailure, JobServiceSurface, TriggerLogger } from './schedule-trigger.js';
+import type {
+    FlowTrigger,
+    FlowTriggerBinding,
+    FlowTriggerRunFailure,
+    JobServiceSurface,
+    ScheduleDispatchOutcome,
+    TriggerLogger,
+} from './schedule-trigger.js';
+import { SweepClaims, leftBehindNote, nothingRunNote, type LeftBehind, type LocalClaim, type RecordOutcomes } from './time-relative-claims.js';
 
 /**
  * The slice of the ObjectQL data engine this trigger needs: run a filtered
@@ -100,6 +108,14 @@ export interface FlowDispatchClaimSurface {
      * `flowName` is a slot key (`PACKAGE/NAME`): the key spells the name.
      */
     flowDispatchHolder?(flowName: string): { packageId: string | null; claimBare: boolean; name?: string };
+    /**
+     * Record how the dispatch claimed under `key` ended. Optional: with a
+     * surface that has none, a failed record cannot be told from a delivered
+     * one, so no replay runs it again.
+     */
+    settleDispatch?(key: string, outcome: ScheduleDispatchOutcome): Promise<void>;
+    /** The claims held for `keys`, each with its outcome; a key with no claim is left out. Optional, as above. */
+    readDispatches?(keys: readonly string[]): Promise<ReadonlyArray<{ key: string; outcome: ScheduleDispatchOutcome | null }>>;
 }
 
 /**
@@ -330,10 +346,21 @@ export class TimeRelativeTrigger implements FlowTrigger {
     private readonly getClaimSurface: () => FlowDispatchClaimSurface | null;
     /**
      * In-process claim fallback when no claim surface resolves (#10220):
-     * key → claim time (epoch ms), TTL-pruned. Dedups re-scans within THIS
-     * process only — which is why falling to it is warned once, below.
+     * key → claim time (epoch ms) and outcome, TTL-pruned. Dedups re-scans
+     * within THIS process only — which is why falling to it is warned once,
+     * below.
      */
-    private readonly localClaims = new Map<string, number>();
+    private readonly localClaims = new Map<string, LocalClaim>();
+    /** How the swept records ended today: see `time-relative-claims.ts`. */
+    private readonly claims: SweepClaims;
+    /**
+     * flowName → the `replay()` its job service has announced and the handler
+     * has not begun. Only a manual run takes it, so a tick never repeats a
+     * failed record, not even one that starts in between.
+     */
+    private readonly replayPasses = new Map<string, { readonly force: boolean }>();
+    /** The claim keys whose runs are in flight here: a replay beside a running sweep skips them. */
+    private readonly inFlight = new Set<string>();
     /** Whether the in-process-only dedup degradation has been said (once). */
     private claimDegradationWarned = false;
     /**
@@ -359,6 +386,7 @@ export class TimeRelativeTrigger implements FlowTrigger {
         this.now = now;
         this.getClaimSurface = getClaimSurface;
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
+        this.claims = new SweepClaims(getClaimSurface, this.localClaims, logger);
     }
 
     start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
@@ -506,17 +534,22 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const jobName = `${JOB_PREFIX}:${binding.flowName}`;
         const maxRecords = desc.maxRecords ?? TIME_RELATIVE_DEFAULT_MAX_RECORDS;
 
-        const handler: JobHandler = async () => {
+        const handler: JobHandler = async ({ trigger }) => {
+            const replay = trigger === 'manual' ? this.replayPasses.get(binding.flowName) : undefined;
+            if (replay) this.replayPasses.delete(binding.flowName);
             let failure: Error | undefined;
+            let undone: string | undefined;
             try {
-                const failed = await this.sweep(
+                const { failed, degraded } = await this.sweep(
                     binding.flowName,
                     desc,
                     maxRecords,
                     organization,
                     policy.runOwnership,
                     callback,
+                    replay,
                 );
+                undone = degraded;
                 // Each failed record has its own log line already.
                 if (failed !== undefined) failure = new Error(failed);
             } catch (err) {
@@ -539,7 +572,18 @@ export class TimeRelativeTrigger implements FlowTrigger {
             // `JobHandler` contract has: by rejecting. As `ScheduleTrigger`
             // does, and for its reasons.
             if (failure) throw failure;
+            // Not a failure, and no clean success either: the job service
+            // leaves its count of failures in a row as it was.
+            return undone === undefined ? undefined : { outcome: 'degraded', reason: undone };
         };
+
+        // Never a refusal, unlike a cron flow's guard: a sweep matches its
+        // records when it runs, so only the run knows whether one is left. A
+        // job service without the registration has no replay to announce.
+        jobService.setReplayGuard?.(jobName, async ({ force }) => {
+            this.replayPasses.set(binding.flowName, { force });
+            return { allow: true };
+        });
 
         this.bound.set(binding.flowName, jobName);
         // FlowTrigger.start is sync; the job service's schedule() is async.
@@ -584,8 +628,9 @@ export class TimeRelativeTrigger implements FlowTrigger {
      * by id, capped at `maxRecords`), and launch the flow once per record. A
      * per-record failure is isolated so one bad row never aborts the batch.
      *
-     * Answers a sentence saying how many records failed and why the first one
-     * did, or `undefined` when none failed.
+     * `failed` says how many records failed and why the first one did, when any
+     * did. `degraded` says what was not done though nothing failed: records an
+     * earlier run today left behind, or a replay that found nothing to run.
      */
     private async sweep(
         flowName: string,
@@ -630,13 +675,15 @@ export class TimeRelativeTrigger implements FlowTrigger {
          */
         ownership: ScheduledRunOwnership,
         callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>,
-    ): Promise<string | undefined> {
+        /** Set on a `replay()`: which claimed records run again is `time-relative-claims.ts`'s table. */
+        replay?: { readonly force: boolean },
+    ): Promise<{ failed?: string; degraded?: string }> {
         const engine = this.getDataEngine();
         if (!engine || typeof engine.find !== 'function') {
             this.logger.warn(
                 `[time-relative] data engine unavailable — flow '${flowName}' sweep skipped this tick`,
             );
-            return undefined;
+            return {};
         }
 
         // The zone goes on every query too, so the engine reads the window's
@@ -737,15 +784,12 @@ export class TimeRelativeTrigger implements FlowTrigger {
         let failed = 0;
         let firstFailure = '';
         let deduped = 0;
+        const left: LeftBehind = { failed: [], unsettled: [] };
+        const ended = await this.claims.read(
+            flowName,
+            matched.flatMap(({ claimKey, legacyKey }) => (claimKey != null ? [{ claimKey, legacyKey }] : [])),
+        );
         for (const { record, claimKey, legacyKey } of matched) {
-            // #10220 — idempotency gate: launch only if this (flow, record,
-            // window) key has not been dispatched before. A re-scan of the same
-            // window (denser schedule, kernel rebuild + persisted ledger,
-            // future catch-up sweep) skips instead of re-minting.
-            if (claimKey != null && !(await this.claimDispatch(flowName, claimKey, legacyKey))) {
-                deduped++;
-                continue;
-            }
             // [#18378] The acting organization for THIS record's run.
             //
             // Order is declaration → record → nothing, and it is the order
@@ -779,9 +823,30 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     ? this.organizationOfRecord(engine, desc.object, record)
                     : null);
             const recordName = String((record as { id?: unknown }).id ?? '?');
+            let outcome: ScheduleDispatchOutcome = 'succeeded';
             const noteFailure = (error: string) => {
+                outcome = 'failed';
                 if (failed++ === 0) firstFailure = `record '${recordName}': ${error}`;
             };
+            // #10220 — idempotency gate: launch only if this (flow, record,
+            // window) key has not been dispatched before. A re-scan of the same
+            // window (denser schedule, kernel rebuild + persisted ledger,
+            // future catch-up sweep) skips instead of re-minting; only a
+            // replay runs a claimed record, and never a delivered one.
+            if (claimKey != null) {
+                if (this.inFlight.has(claimKey)) {
+                    deduped++;
+                    continue;
+                }
+                this.inFlight.add(claimKey);
+                const admitted = await this.admit(flowName, { claimKey, legacyKey }, ended, replay);
+                if (admitted !== 'run') {
+                    this.inFlight.delete(claimKey);
+                    deduped++;
+                    if (admitted !== 'delivered') left[admitted].push(String((record as { id?: unknown }).id));
+                    continue;
+                }
+            }
             try {
                 const ctx: AutomationContext = {
                     record,
@@ -840,6 +905,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
                     `[time-relative] flow '${flowName}' failed for record '${recordName}': ${errMessage(err)}`,
                 );
             }
+            if (claimKey != null) {
+                await this.claims.settle(flowName, { claimKey, legacyKey }, outcome);
+                this.inFlight.delete(claimKey);
+            }
         }
 
         this.logger.debug?.(
@@ -851,9 +920,44 @@ export class TimeRelativeTrigger implements FlowTrigger {
                       : 'with no acting organization') +
                 `: ${matched.length} matched, ${launched} launched, ${deduped} already dispatched, ${failed} failed`,
         );
-        return failed > 0
-            ? `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`
-            : undefined;
+        const note = leftBehindNote(left);
+        if (failed > 0) {
+            const failure = `${failed} of ${launched + failed} records failed; the first was ${firstFailure}`;
+            return { failed: note ? `${failure}. ${note}` : failure };
+        }
+        return { degraded: note ?? (replay && launched === 0 ? nothingRunNote(matched.length) : undefined) };
+    }
+
+    /**
+     * Whether a matched record runs now, and if not, what its claim says: the
+     * table of `time-relative-claims.ts`. `ended` is this sweep's one read of
+     * the claims; a record about to be repeated is read again first, because
+     * another replay may have repaired it since.
+     *
+     * Not closed: two processes that replay one failed record at the same
+     * moment both run it. The ledger has no conditional write (see
+     * `ObjectStoreFlowDispatchStore.settle`), and a cron flow's replay has the
+     * same limit.
+     */
+    private async admit(
+        flowName: string,
+        keys: { claimKey: string; legacyKey: string | null },
+        ended: RecordOutcomes,
+        replay: { readonly force: boolean } | undefined,
+    ): Promise<'run' | 'delivered' | 'failed' | 'unsettled'> {
+        const outcome = ended.get(keys.claimKey);
+        if (outcome === undefined) {
+            if (await this.claimDispatch(flowName, keys.claimKey, keys.legacyKey)) return 'run';
+            // Claimed since the read, or the claims could not be read. A tick
+            // says nothing, as before; a replay does not call it done.
+            return replay ? 'unsettled' : 'delivered';
+        }
+        if (outcome === 'succeeded') return 'delivered';
+        const standing = outcome ?? 'unsettled';
+        if (!replay || (standing === 'unsettled' && !replay.force)) return standing;
+        const now = (await this.claims.read(flowName, [keys])).get(keys.claimKey);
+        if (now === 'succeeded') return 'delivered';
+        return now === undefined ? standing : 'run';
     }
 
     /**
@@ -978,10 +1082,10 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const now = this.now().getTime();
         const cutoff = now - LOCAL_CLAIM_TTL_MS;
         for (const [k, t] of this.localClaims) {
-            if (t < cutoff) this.localClaims.delete(k);
+            if (t.at < cutoff) this.localClaims.delete(k);
         }
         if (this.localClaims.has(key)) return false;
-        this.localClaims.set(key, now);
+        this.localClaims.set(key, { at: now, outcome: null });
         return true;
     }
 
@@ -994,8 +1098,12 @@ export class TimeRelativeTrigger implements FlowTrigger {
         const jobName = this.bound.get(flowName);
         if (!jobName) return;
         this.bound.delete(flowName);
+        this.replayPasses.delete(flowName);
         const jobService = this.getJobService();
         if (!jobService || typeof jobService.cancel !== 'function') return;
+        if (typeof jobService.setReplayGuard === 'function') {
+            try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
+        }
         void Promise.resolve(jobService.cancel(jobName))
             .then(() => this.logger.debug?.(`[time-relative] unbound flow '${flowName}'`))
             .catch((err) => {

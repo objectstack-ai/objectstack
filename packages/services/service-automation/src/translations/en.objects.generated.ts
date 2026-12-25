@@ -347,7 +347,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Outcome",
-        help: "For a scheduled-flow (schedule:) claim, what the dispatch turned into: succeeded (delivered — an unforced replay of this window is refused) or failed (the flow threw; a replay re-runs it). Succeeded is absorbing: a later failed run never overwrites it. Null means not delivered — claimed and never settled, written before this column existed, or a time-relative claim, which never settles.",
+        help: "What the dispatch turned into: succeeded (done, and a plain replay does not do it again) or failed (the run failed; a replay runs it again). A later failed run never overwrites succeeded. A flow that acts on records by date has one row per record. Empty means that no result was recorded: the run was cut off, or the row is older than this field. A plain replay runs a scheduled flow again in that case, but a record of a date-based flow only when it is forced.",
         options: {
           succeeded: "succeeded",
           failed: "failed"

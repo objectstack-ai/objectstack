@@ -214,6 +214,10 @@ export interface JobReplayOptions {
      * stating that the window is known to have been delivered and is to be
      * delivered again, and takes the duplicate knowingly. It never touches a
      * window whose claim is absent or failed — those re-run either way.
+     *
+     * For a `timeRelative` flow the claim is per record and `force` never
+     * repeats a succeeded one: it adds the records whose claim has no outcome.
+     * See {@link IJobService.replay}.
      */
     force?: boolean;
 }
@@ -277,9 +281,16 @@ export interface IJobService {
      * | **failed** — claimed, and the dispatch did not succeed | re-runs the window (unchanged behaviour) | re-runs the window |
      * | **succeeded** — the window was delivered | **refused**, loudly — see below | re-runs the window: sends anyway, the duplicate is the operator's, taken knowingly |
      *
-     * A job that never takes a claim — every job that is not a scheduled
-     * flow — is the **absent** row: it re-runs, with or without `force`, and
-     * nothing about it changes.
+     * A job that never takes a claim — every job that runs neither a scheduled
+     * flow nor a `timeRelative` one — is the **absent** row: it re-runs, with or
+     * without `force`, and nothing about it changes.
+     *
+     * A `timeRelative` flow's replay is never refused: it sweeps the current
+     * window and judges each record by its own claim. Absent or **failed**, the
+     * record runs. **Succeeded**, it is left alone, with `force` too. With no
+     * outcome (the run was cut off, or the claim is older than outcomes), it
+     * runs only with `force`. A replay that ran nothing, or left such a record
+     * behind, settles `degraded` and its reason says so.
      *
      * **The refusal is an ADR-0112 envelope, never a silent no-op.** The
      * promise **rejects** (it does not resolve having done nothing — the

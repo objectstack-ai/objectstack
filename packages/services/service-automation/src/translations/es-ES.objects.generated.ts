@@ -347,7 +347,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       outcome: {
         label: "Resultado",
-        help: "Solo para flujos programados. «Completado»: el flujo se ejecutó y el período solo se repite si se fuerza. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Vacío significa no completado: no llegó ningún resultado, la entrada es anterior a este campo o el flujo depende de la fecha de un registro y nunca tiene resultado.",
+        help: "En qué terminó el inicio. «Completado»: está hecho y una repetición normal no lo vuelve a hacer. «Falló»: hubo un error en el flujo y una repetición lo ejecuta de nuevo. Un fallo posterior no cambia «Completado». Un flujo que depende de la fecha de los registros tiene una fila por registro. Vacío significa que no se anotó ningún resultado: la ejecución se cortó o la fila es anterior a este campo. En ese caso, una repetición normal ejecuta de nuevo un flujo programado, pero un registro de un flujo por fecha solo si se fuerza.",
         options: {
           succeeded: "Completado",
           failed: "Falló"
