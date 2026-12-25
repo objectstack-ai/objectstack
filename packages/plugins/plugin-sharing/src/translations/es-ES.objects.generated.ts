@@ -38,7 +38,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           user: "Usuario",
           group: "Grupo",
           position: "Puesto",
-          unit_and_subordinates: "Unidad de negocio y subordinados"
+          unit_and_subordinates: "Unidad de negocio y subordinados",
+          business_unit: "Unidad de negocio"
         }
       },
       recipient_id: {

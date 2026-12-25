@@ -46,6 +46,7 @@ import {
 import { toast } from 'sonner';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { useWalledCatalogReadOnly } from '../../metadata-admin/catalog-scope.js';
 import { HighPrivilegeTag } from '../../setup/permission-sets/permissionSetsUi.js';
 import { isHighPrivilege } from '../../setup/permission-sets/permissionSetsModel.js';
 import { refusalSentence } from '../../setup/positions/positionWrites.js';
@@ -85,16 +86,18 @@ export interface StudioAccessSetsSectionProps {
 
 /**
  * Why the section offers no write, said in one line; `null` when it offers
- * writes. `unread`: the package is read-only and whether it is declared in
+ * writes. `walled`: the deployment's organization wall leaves the catalog to
+ * the platform operator, so the server refuses this caller. `unread`: the package is read-only and whether it is declared in
  * code is still being read, so there is no write and no line yet.
  */
-export type StudioAccessReadOnly = 'installed' | 'code' | 'viewer' | 'unread' | null;
+export type StudioAccessReadOnly = 'installed' | 'code' | 'viewer' | 'walled' | 'unread' | null;
 
 /** The one read-only line, by reason; none while the reason is unread. */
 export function readOnlyLineOf(reason: StudioAccessReadOnly, c: StudioAccessC): string | null {
   if (reason === 'installed') return c('ro.installed');
   if (reason === 'code') return c('ro.code');
   if (reason === 'viewer') return c('ro.viewer');
+  if (reason === 'walled') return c('ro.walled');
   return null;
 }
 
@@ -127,8 +130,10 @@ function useDeclaredInCode(packageId: string, readOnly: boolean): boolean | null
 /** Why the open package's Access pages offer no write, or `null` when they do. */
 export function useStudioAccessReadOnly(packageId: string, readOnly: boolean): StudioAccessReadOnly {
   const canAuthor = useCanAuthorMetadata();
+  // Permission sets and positions stand behind the same wall, so one of the two answers for both.
+  const walled = useWalledCatalogReadOnly('permission');
   const declaredInCode = useDeclaredInCode(packageId, readOnly);
-  if (!readOnly) return canAuthor ? null : 'viewer';
+  if (!readOnly) return walled ? 'walled' : canAuthor ? null : 'viewer';
   if (declaredInCode === null) return 'unread';
   return declaredInCode ? 'code' : 'installed';
 }

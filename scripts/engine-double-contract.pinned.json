@@ -7117,7 +7117,17 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-job/src/failing-job-notice.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-job/src/job-run-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-job/src/rejecting-handler-keeps-ticking-45515.test.ts",
       "verb": "update",
       "pinned": 1
     },

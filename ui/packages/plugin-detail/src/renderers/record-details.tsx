@@ -40,7 +40,7 @@ import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry } from '../sy
 import { deriveRemainderEntries } from '../synth/remainderSections';
 import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
-import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from '../fieldPredicateVisibility';
+import { dropFieldPredicateHidden, fieldGroupPredicateVisible, recordPredicateGate, type RecordPredicateGate } from '../fieldPredicateVisibility';
 import { ProvisionalRecordContext } from '../provisionalRecord';
 
 /** Normalize a field entry (string | {field} | {name}) to its machine name. */
@@ -197,10 +197,10 @@ function fillSectionHeadingCount(heading: string, count: number): string {
  *  - `record` — `assemblePredicateRecord` (`../fieldPredicateVisibility`);
  *    values bind under `record.` only, so a bare `kind == 'pro'` is an
  *    unbound identifier on both surfaces;
- *  - `previous` — the SAME record. An edit form binds `previous` to the
- *    persisted row, and the row this page shows IS the persisted row, so a
- *    `previous.*` predicate reaches the verdict it reaches on that record's
- *    unedited edit form;
+ *    While the record is edited in place it holds the values being edited
+ *    (`recordPredicateGate`), as the form's does;
+ *  - `previous` — the persisted row, as an edit form binds it: with nothing
+ *    edited, the same record;
  *  - `scope` — `usePredicateScope()`, the host's `current_user` / `features`
  *    roots, the hook the form calls.
  *
@@ -223,11 +223,10 @@ function fillSectionHeadingCount(heading: string, count: number): string {
  */
 function sectionPredicateVisible(
   visibleWhen: FieldRulePredicate,
-  record: Record<string, unknown>,
-  scope: Record<string, unknown>,
+  gate: RecordPredicateGate,
   where: string,
 ): boolean {
-  return fieldGroupPredicateVisible(visibleWhen, record, scope, where);
+  return fieldGroupPredicateVisible(visibleWhen, gate, where);
 }
 
 /**
@@ -404,7 +403,8 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // conditional.
   const isPrintPage = usePrintPage() !== null;
 
-  // The page's approval state, read by the empty-body check below only.
+  // The page's in-place edit: its draft decides which fields and sections are
+  // drawn, and its approval state is read by the empty-body check below.
   const inline = useInlineEdit();
 
   // Inline-edit save + OCC now live in the record-level <InlineEditSaveBar>
@@ -477,7 +477,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     return (
       <div className={className} {...designer} role="status" aria-live="polite">
         <p className="text-sm text-muted-foreground italic">
-          Insufficient permissions to view details.
+          {t('detail.notPermitted.details', { defaultValue: 'Insufficient permissions to view details.' })}
         </p>
       </div>
     );
@@ -899,10 +899,10 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     });
   };
 
-  // The record a group's or a field's `visibleWhen` is evaluated against —
-  // assembled only when a predicate is actually declared, so a body without
-  // one does no extra work and renders exactly as before.
-  const predicateRecord = lazyPredicateRecord(ctx.data, objSchemaFields);
+  // The record a group's or a field's `visibleWhen` is evaluated against: the
+  // saved one, or while it is edited in place the values being edited —
+  // assembled only when a predicate is actually declared.
+  const predicateGate = recordPredicateGate(ctx.data, objSchemaFields, predicateScope, inline?.draft);
 
   /**
    * Drop every row whose field's own `visibleWhen` is FALSE for this record —
@@ -914,8 +914,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   const dropPredicateHidden = (list: any[] | undefined): any[] | undefined =>
     dropFieldPredicateHidden(list, {
       objectFields: objSchemaFields,
-      record: predicateRecord,
-      scope: predicateScope,
+      gate: predicateGate,
       where: (n) => `field '${n}' of record:details on object '${objectName}'`,
     });
 
@@ -990,8 +989,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     entry.visibleWhen == null ||
     sectionPredicateVisible(
       entry.visibleWhen as FieldRulePredicate,
-      predicateRecord(),
-      predicateScope,
+      predicateGate,
       `group '${key}' of record:details on object '${objectName}'`,
     );
 

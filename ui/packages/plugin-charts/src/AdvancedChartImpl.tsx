@@ -52,11 +52,44 @@ import {
   ChartContainerConfig
 } from './ChartContainerImpl';
 import { CategoryAtPointer, type LocateCategory } from './CategoryAtPointer';
+import {
+  ChartNote,
+  NoCategoryField,
+  NoChartType,
+  NoScale,
+  NoSeriesDeclared,
+  NoSeriesField,
+  NoSeriesReached,
+  NothingToFlow,
+  NothingToPlace,
+  NothingToSize,
+  OneSeriesOnly,
+  TabularChartType,
+  UnknownChartType,
+  UnplottedPoints,
+  UnsizedRows,
+  XAxisRefusedSide,
+  YAxisRefusedSide,
+  YAxisTakenSide,
+  YAxisUndrawnOfOne,
+  YAxisUndrawnOfTwo,
+  type DrawnSide,
+  type OneSeriesFamily,
+} from './chartNotes';
 import { fitRadarLabel, radarOuterRadius, RadarBoxReporter, type RadarBox } from './radarLabels';
 import { mapScatterClick, mapTreemapClick, mapSankeyClick } from './chartDrillEvents';
-import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
-import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
+import { formatterFor, compactTickFormatter, measureTickFormatter, sharedMeasureFormat, valueTickExponent, valueAxisTickCandidates, domainFor, ticksFor, plotsWholeNumbers, wholeNumberTickCount, RENDERABLE, SINGLE_VALUE_CHART_TYPES, TABULAR_CHART_TYPES, effectiveChartFamily, comboBaseFamily, placeYAxes, type DeclaredChartFamily, type MeasureValueFormat, type NormalizedAxis, type NormalizedSeries, type ValueAxisSlot, type YAxisPlacement } from './normalizeChartSchema';
+import { buildCategoryRank, CHART_BUCKET_ID_KEY, chartRowBucketId, formatMeasure, formatMonthBucketLabel, isRealCalendarDate, toDateInputValue, toDisplayDate, type ChartSegmentClickEvent } from '@object-ui/core';
 import { createSafeTranslation, useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+
+/**
+ * `value` as a table prints the measure `measure` describes. `undefined` when
+ * the measure declares no format and no currency.
+ */
+function formatInMeasure(value: unknown, measure: MeasureValueFormat | undefined, locale: string): string | undefined {
+  if (!measure?.format && !measure?.currency) return undefined;
+  return formatMeasure(value, measure.format, measure.currency, measure.percentScale, locale);
+}
 
 // Default color fallback for chart series
 const DEFAULT_CHART_COLOR = 'hsl(var(--primary))';
@@ -1060,15 +1093,9 @@ function placeXAxis(
 function xAxisPositionNote(refused: AxisSide | undefined, categoriesRunDown: boolean): React.ReactNode {
   if (!refused) return null;
   return (
-    <p role="note" data-chart-note="x-axis-position" className="px-1 text-xs text-muted-foreground">
-      <code className="font-mono">xAxis.position</code> is{' '}
-      <code className="font-mono">{refused}</code> &mdash;{' '}
-      {categoriesRunDown ? (
-        <>this chart&apos;s categories run down its side, so its x axis sits on the left or the right. It is drawn on the left.</>
-      ) : (
-        <>this chart&apos;s x axis runs across it, so it sits at the top or the bottom. It is drawn at the bottom.</>
-      )}
-    </p>
+    <FootnoteLine kind="x-axis-position">
+      <XAxisRefusedSide position={refused} categoriesRunDown={categoriesRunDown} />
+    </FootnoteLine>
   );
 }
 
@@ -1076,14 +1103,9 @@ function xAxisPositionNote(refused: AxisSide | undefined, categoriesRunDown: boo
  * The side a value-axis slot is drawn on — the slot itself up the side of the
  * plot, the transposed side on `horizontal-bar` (see `ValueAxisSlot`).
  */
-function valueAxisSide(slot: ValueAxisSlot, valueAxesRunAcross: boolean): 'left' | 'right' | 'top' | 'bottom' {
+function valueAxisSide(slot: ValueAxisSlot, valueAxesRunAcross: boolean): DrawnSide {
   if (!valueAxesRunAcross) return slot;
   return slot === 'left' ? 'bottom' : 'top';
-}
-
-/** "on the left" / "at the bottom" — how the notes below say where an axis sits. */
-function onSide(side: 'left' | 'right' | 'top' | 'bottom'): string {
-  return side === 'left' || side === 'right' ? `on the ${side}` : `at the ${side}`;
 }
 
 /**
@@ -1128,25 +1150,17 @@ function valueAxisIdFor(valueAxesHaveIds: boolean, valueAxesRunAcross: boolean) 
  */
 function yAxisPositionNotes(placement: YAxisPlacement, valueAxesRunAcross: boolean): React.ReactNode {
   if (placement.notes.length === 0) return null;
-  const open = valueAxesRunAcross
-    ? "this chart's value axes run across it, so each sits at the bottom or the top."
-    : "this chart's value axes run up its side, so each sits on the left or the right.";
   return joinNotes(
     ...placement.notes.map((note) => {
-      const drawn = onSide(valueAxisSide(note.drawn, valueAxesRunAcross));
+      const drawn = valueAxisSide(note.drawn, valueAxesRunAcross);
       return (
-        <p key={note.index} role="note" data-chart-note="y-axis-position" className="px-1 text-xs text-muted-foreground">
-          <code className="font-mono">{`yAxis[${note.index}].position`}</code> is{' '}
-          <code className="font-mono">{note.position}</code> &mdash;{' '}
+        <FootnoteLine key={note.index} kind="y-axis-position">
           {note.reason === 'side' ? (
-            <>{open} It is drawn {drawn}.</>
+            <YAxisRefusedSide index={note.index} position={note.position} drawn={drawn} />
           ) : (
-            <>
-              <code className="font-mono">yAxis[0]</code> already sits {onSide(note.position)}, so this axis is
-              drawn {drawn}.
-            </>
+            <YAxisTakenSide index={note.index} position={note.position} drawn={drawn} />
           )}
-        </p>
+        </FootnoteLine>
       );
     }),
   );
@@ -1182,45 +1196,21 @@ function yAxisUndrawnNotes(
   // An entry is undrawn only once every slot is taken, so `slotOf` holds
   // exactly the value axes this chart draws: one on `scatter`, two elsewhere.
   const oneValueAxis = placement.slotOf.length === 1;
-  const sides = valueAxesRunAcross ? 'one at the bottom and one at the top' : 'one on each side';
   return joinNotes(
-    ...placement.undrawn.map((note) => {
-      const against = placement[note.boundTo];
-      if (oneValueAxis) {
-        return (
-          <p key={note.index} role="note" data-chart-note="y-axis-undrawn" className="px-1 text-xs text-muted-foreground">
-            <code className="font-mono">{`yAxis[${note.index}]`}</code> is not drawn &mdash; this chart draws one
-            value axis
-            {against !== undefined ? (
-              <>
-                , <code className="font-mono">{`yAxis[${against}]`}</code>
-              </>
-            ) : null}
-            .
-          </p>
-        );
-      }
-      const field = yAxes?.[note.index]?.field;
-      return (
-        <p key={note.index} role="note" data-chart-note="y-axis-undrawn" className="px-1 text-xs text-muted-foreground">
-          <code className="font-mono">{`yAxis[${note.index}]`}</code> is not drawn &mdash; this chart draws at most two
-          value axes, {sides}.
-          {field ? (
-            <>
-              {' '}When the chart declares neither <code className="font-mono">series</code> nor{' '}
-              <code className="font-mono">categories</code>, its field <code className="font-mono">{field}</code> is
-              plotted against the axis {onSide(valueAxisSide(note.boundTo, valueAxesRunAcross))}
-              {against !== undefined ? (
-                <>
-                  , <code className="font-mono">{`yAxis[${against}]`}</code>
-                </>
-              ) : null}
-              .
-            </>
-          ) : null}
-        </p>
-      );
-    }),
+    ...placement.undrawn.map((note) => (
+      <FootnoteLine key={note.index} kind="y-axis-undrawn">
+        {oneValueAxis ? (
+          <YAxisUndrawnOfOne index={note.index} drawnIndex={placement.slotOf.indexOf(note.boundTo)} />
+        ) : (
+          <YAxisUndrawnOfTwo
+            index={note.index}
+            valueAxesRunAcross={valueAxesRunAcross}
+            field={yAxes?.[note.index]?.field}
+            boundIndex={placement.slotOf.indexOf(note.boundTo)}
+          />
+        )}
+      </FootnoteLine>
+    )),
   );
 }
 
@@ -1634,6 +1624,19 @@ function ChartFootnote({ note, children }: { note?: React.ReactNode; children: R
 }
 
 /**
+ * One line of a `ChartFootnote`, holding one sentence of `chartNotes.tsx`.
+ * `min-h-4` is one line of `text-xs`: the line keeps its place while its
+ * sentence loads, so the plot above it is not measured twice.
+ */
+function FootnoteLine({ kind, children }: { kind: string; children: React.ReactNode }) {
+  return (
+    <p role="note" data-chart-note={kind} className="min-h-4 px-1 text-xs text-muted-foreground">
+      <ChartNote>{children}</ChartNote>
+    </p>
+  );
+}
+
+/**
  * How many rows a MAGNITUDE chart can actually give area to (objectui#7147).
  *
  * ## The third mechanism, and why neither landed answer reaches it
@@ -1729,17 +1732,11 @@ function countSizableRows(rows: unknown[], dataKey: string): { sizable: number; 
  * hands a list and the sentence names each one, as `no-positive-flow` does.
  */
 function MagnitudeRefusal({ dataKey, className }: { dataKey: string | readonly string[]; className?: string }) {
-  const keys = typeof dataKey === 'string' ? [dataKey] : dataKey;
   return (
     <ChartRefusal code="no-positive-magnitude" className={className}>
-      This chart has nothing to size: no row&apos;s{' '}
-      {keys.map((key, i) => (
-        <React.Fragment key={`${i}-${key}`}>
-          {i > 0 ? ' / ' : null}
-          <code className="font-mono">{key}</code>
-        </React.Fragment>
-      ))}{' '}
-      is above zero.
+      <ChartNote>
+        <NothingToSize fields={typeof dataKey === 'string' ? [dataKey] : dataKey} />
+      </ChartNote>
     </ChartRefusal>
   );
 }
@@ -1764,20 +1761,15 @@ function OneSeriesFamilyRefusal({
   groups,
   className,
 }: {
-  family: string;
+  family: OneSeriesFamily;
   groups: readonly NormalizedSeries[];
   className?: string;
 }) {
   return (
     <ChartRefusal code="one-series-family" className={className}>
-      A {family} draws one series, and this chart carries {groups.length}:{' '}
-      {groups.map((s, i) => (
-        <React.Fragment key={s.dataKey}>
-          {i > 0 ? ', ' : null}
-          <code className="font-mono">{String(s.label ?? s.dataKey)}</code>
-        </React.Fragment>
-      ))}
-      . Drawing only the first would hide the others, so none is drawn.
+      <ChartNote>
+        <OneSeriesOnly family={family} series={groups.map((s) => String(s.label ?? s.dataKey))} />
+      </ChartNote>
     </ChartRefusal>
   );
 }
@@ -1813,11 +1805,9 @@ function unsizedRowsNote(sizable: number, total: number, dataKey: string): React
   const unsized = total - sizable;
   if (unsized <= 0) return null;
   return (
-    <p role="note" data-chart-note="unsized-rows" className="px-1 text-xs text-muted-foreground">
-      {unsized} of {total} rows {unsized === 1 ? 'has' : 'have'} no{' '}
-      <code className="font-mono">{dataKey}</code> above zero &mdash; this chart sizes by value, so{' '}
-      {unsized === 1 ? 'that row is' : 'those rows are'} not drawn to scale.
-    </p>
+    <FootnoteLine kind="unsized-rows">
+      <UnsizedRows count={unsized} total={total} field={dataKey} />
+    </FootnoteLine>
   );
 }
 
@@ -1971,9 +1961,9 @@ function PositionRefusal({
 }: { xKey: string; yKey: string; className?: string }) {
   return (
     <ChartRefusal code="no-plottable-points" className={className}>
-      This chart has nothing to place: no row carries a number for both{' '}
-      <code className="font-mono">{xKey}</code> and{' '}
-      <code className="font-mono">{yKey}</code>.
+      <ChartNote>
+        <NothingToPlace x={xKey} y={yKey} />
+      </ChartNote>
     </ChartRefusal>
   );
 }
@@ -2116,8 +2106,7 @@ function stackModeOf(chartType: string, series: NormalizedSeries[], index: numbe
  *
  * The sentence is keyed on the whole dataset — "none of the N rows" — so it is
  * true exactly when nothing can be placed and cannot fire over a mixed tile
- * that draws. It names every dead key, and only those. English literal, no
- * locale key, matching the `no-plottable-series` sentences. No console warning,
+ * that draws. It names every dead key, and only those. No console warning,
  * matching the scatter answers above: the sentence already carries the key and
  * the count.
  */
@@ -2128,15 +2117,9 @@ function NumericValueRefusal({
 }: { keys: string[]; total: number; className?: string }) {
   return (
     <ChartRefusal code="no-numeric-value" className={className}>
-      This chart has no scale to draw on:{' '}
-      {total === 1 ? 'its only row has no' : `none of the ${total} rows has a`} numeric value for{' '}
-      {keys.map((key, i) => (
-        <React.Fragment key={`${i}-${key}`}>
-          {i > 0 ? ' or ' : ''}
-          <code className="font-mono">{key}</code>
-        </React.Fragment>
-      ))}
-      .
+      <ChartNote>
+        <NoScale fields={keys} total={total} />
+      </ChartNote>
     </ChartRefusal>
   );
 }
@@ -2222,12 +2205,9 @@ function unplottedPointsNote(
   const unplotted = total - plottable;
   if (unplotted <= 0) return null;
   return (
-    <p role="note" data-chart-note="unplotted-points" className="px-1 text-xs text-muted-foreground">
-      {unplotted} of {total} rows {unplotted === 1 ? 'has' : 'have'} no number for both{' '}
-      <code className="font-mono">{xKey}</code> and{' '}
-      <code className="font-mono">{yKey}</code> &mdash; this chart plots by position, so{' '}
-      {unplotted === 1 ? 'that point is' : 'those points are'} not drawn.
-    </p>
+    <FootnoteLine kind="unplotted-points">
+      <UnplottedPoints count={unplotted} total={total} x={xKey} y={yKey} />
+    </FootnoteLine>
   );
 }
 
@@ -2743,6 +2723,20 @@ function AdvancedChartImplInner({
     },
     [axisValues, slotSeries, displayLocale],
   );
+
+  /**
+   * A tooltip value in the full format of the measure its series plots, as the
+   * table of that measure prints it (an axis tick is that format shortened).
+   * `undefined` for a series whose measure declares no format and no currency:
+   * its tooltip keeps the plain number.
+   */
+  const tooltipValueTextOf = (item: { dataKey?: unknown; value?: unknown }): string | undefined =>
+    formatInMeasure(item.value, series.find((s) => s.dataKey === item.dataKey)?.measureFormat, displayLocale);
+  // A treemap leaf or a sankey link carries no series key. Its series are the
+  // groups of one measure, so the first one's format is every leaf's.
+  const flowTooltipFormatter = series[0]?.measureFormat
+    ? (value: any) => formatInMeasure(value, series[0].measureFormat, displayLocale) ?? value
+    : undefined;
   const yTickFormatter = React.useMemo(
     () => valueAxisTickFormatter(primaryY, soleYSlot),
     [valueAxisTickFormatter, primaryY, soleYSlot],
@@ -3093,7 +3087,12 @@ function AdvancedChartImplInner({
         data-testid="advanced-chart-tabular-notice"
         role="note"
       >
-        Chart type &ldquo;{chartType}&rdquo; is tabular — render it with the data-table / pivot components; a chart block draws series charts.
+        {/* One line of `text-xs`, held while the sentence loads. */}
+        <div className="min-h-4">
+          <ChartNote>
+            <TabularChartType type={chartType} />
+          </ChartNote>
+        </div>
       </div>
     );
   }
@@ -3104,11 +3103,9 @@ function AdvancedChartImplInner({
         data-testid="advanced-chart-unknown-type"
         role="note"
       >
-        {chartType ? (
-          <>Chart type &ldquo;{chartType}&rdquo; is not a spec chart type — nothing was drawn.</>
-        ) : (
-          <>This chart names no chart type — nothing was drawn.</>
-        )}
+        <div className="min-h-4">
+          <ChartNote>{chartType ? <UnknownChartType type={chartType} /> : <NoChartType />}</ChartNote>
+        </div>
       </div>
     );
   }
@@ -3174,7 +3171,7 @@ function AdvancedChartImplInner({
     const pieChart = (
       <ChartContainer config={pieConfig} className={className} {...containerProps}>
         <PieChart>
-          <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel />} />
+          <ChartTooltip cursor={false} content={<ChartTooltipContent hideLabel valueTextOf={tooltipValueTextOf} />} />
           <Pie
             data={data}
             dataKey={pieDataKey}
@@ -3277,7 +3274,7 @@ function AdvancedChartImplInner({
     const funnelChart = (
       <ChartContainer config={config} className={className} {...containerProps}>
         <FunnelChart>
-          <ChartTooltip content={<ChartTooltipContent />} />
+          <ChartTooltip content={<ChartTooltipContent valueTextOf={tooltipValueTextOf} />} />
           <Funnel
             dataKey={dataKey}
             data={funnelData}
@@ -3338,7 +3335,7 @@ function AdvancedChartImplInner({
         >
           <ChartContainer config={config} className={className} {...containerProps}>
             <Treemap data={cells.nodes} dataKey="size" nameKey="name" {...animProps} content={<TreemapCell />} {...treemapCellClickProps}>
-              <Tooltip />
+              <Tooltip formatter={flowTooltipFormatter} />
             </Treemap>
           </ChartContainer>
         </ChartFootnote>
@@ -3367,7 +3364,7 @@ function AdvancedChartImplInner({
     const treemapChart = (
       <ChartContainer config={config} className={className} {...containerProps}>
         <Treemap data={tmData} dataKey="size" nameKey="name" {...animProps} content={<TreemapCell />} {...treemapClickProps}>
-          <Tooltip />
+          <Tooltip formatter={flowTooltipFormatter} />
         </Treemap>
       </ChartContainer>
     );
@@ -3396,14 +3393,9 @@ function AdvancedChartImplInner({
         }
         return (
           <ChartRefusal code="no-positive-flow" className={className}>
-            This chart has no flow to draw: no row&apos;s{' '}
-            {flowSeries.map((s, i) => (
-              <React.Fragment key={s.dataKey}>
-                {i > 0 ? ' / ' : null}
-                <code className="font-mono">{s.label ?? s.dataKey}</code>
-              </React.Fragment>
-            ))}{' '}
-            is above zero.
+            <ChartNote>
+              <NothingToFlow fields={flowSeries.map((s) => String(s.label ?? s.dataKey))} />
+            </ChartNote>
           </ChartRefusal>
         );
       }
@@ -3429,7 +3421,7 @@ function AdvancedChartImplInner({
               node={SankeyNodeShape}
               {...sankeyFlowClickProps}
             >
-              <Tooltip />
+              <Tooltip formatter={flowTooltipFormatter} />
             </Sankey>
           </ChartContainer>
         </ChartFootnote>
@@ -3491,8 +3483,9 @@ function AdvancedChartImplInner({
       }
       return (
         <ChartRefusal code="no-positive-flow" className={className}>
-          This chart has no flow to draw: no row&apos;s{' '}
-          <code className="font-mono">{dataKey}</code> is above zero.
+          <ChartNote>
+            <NothingToFlow fields={[dataKey]} />
+          </ChartNote>
         </ChartRefusal>
       );
     }
@@ -3561,7 +3554,7 @@ function AdvancedChartImplInner({
             node={SankeyNodeShape}
             {...sankeyClickProps}
           >
-            <Tooltip />
+            <Tooltip formatter={flowTooltipFormatter} />
           </Sankey>
         </ChartContainer>
       </ChartFootnote>
@@ -3600,7 +3593,7 @@ function AdvancedChartImplInner({
             )}
           />
           <PolarRadiusAxis tick={AXIS_TICK_STYLE} axisLine={{ stroke: GRID_STROKE }} />
-          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} />
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}
             content={<ChartLegendContent />}
@@ -3760,7 +3753,7 @@ function AdvancedChartImplInner({
               prop sitting here. Variable-area marks remain possible — they need
               a `dataKey` and a schema key to feed it, which is a new capability
               and its own card, not a prop restored here (objectui#9681). */}
-          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent />} />
+          <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent valueTextOf={tooltipValueTextOf} />} />
           {/* `nameKey` is REQUIRED here, for a reason unique to scatter
               (objectui#7248). `ChartLegendContent` resolves a label as
               `config[nameKey || item.dataKey || 'value']`, and a `<Scatter>`
@@ -3838,7 +3831,7 @@ function AdvancedChartImplInner({
               only, and its title is not drawn on both sides (objectui#10654). */}
           <YAxis yAxisId="left" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={leftYTickFormatter} width={leftYAxisWidth} {...yAxisSpecProps(leftY, 'left')} />
           <YAxis yAxisId="right" orientation="right" tick={AXIS_TICK_STYLE} tickLine={false} axisLine={false} tickFormatter={rightYTickFormatter} width={rightYAxisWidth} {...yAxisSpecProps(rightY, 'right')} />
-          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+          {tooltipsEnabled ? <ChartTooltip cursor={HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} /> : null}
           {legendVisible ? (
             <ChartLegend
               itemSorter={LEGEND_IN_DRAWN_ORDER}
@@ -4067,7 +4060,7 @@ function AdvancedChartImplInner({
             )}
           </>
         )}
-        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} />} /> : null}
+        {tooltipsEnabled ? <ChartTooltip cursor={chartType === 'bar' || chartType === 'horizontal-bar' ? HOVER_BAND : HOVER_LINE} content={<ChartTooltipContent labelOf={categoryLabelOf} valueTextOf={tooltipValueTextOf} />} /> : null}
         {legendVisible ? (
           <ChartLegend
             itemSorter={LEGEND_IN_DRAWN_ORDER}
@@ -4425,19 +4418,13 @@ function hasNoCarriedSeriesKey(props: AdvancedChartImplProps): string[] | null {
  * series key (objectui#10396). Worded after `missing-category-key`, whose
  * sentence it mirrors for the other half of the binding: it names every
  * missing key, joined with "or" as `NumericValueRefusal` joins its keys.
- * English literal, no locale key, matching every sibling sentence.
  */
 function MissingSeriesKeyRefusal({ keys, className }: { keys: string[]; className?: string }) {
   return (
     <ChartRefusal code="missing-series-key" className={className}>
-      This chart cannot plot its series: no row has a{' '}
-      {keys.map((key, i) => (
-        <React.Fragment key={`${i}-${key}`}>
-          {i > 0 ? ' or ' : ''}
-          <code className="font-mono">{key}</code>
-        </React.Fragment>
-      ))}{' '}
-      field.
+      <ChartNote>
+        <NoSeriesField fields={keys} />
+      </ChartNote>
     </ChartRefusal>
   );
 }
@@ -4561,8 +4548,9 @@ export default function AdvancedChartImpl(props: AdvancedChartImplProps) {
   if (missingCategoryKey) {
     return (
       <ChartRefusal code="missing-category-key" className={props.className}>
-        This chart cannot plot its category axis: no row has a{' '}
-        <code className="font-mono">{xAxisKey}</code> field.
+        <ChartNote>
+          <NoCategoryField field={xAxisKey} />
+        </ChartNote>
       </ChartRefusal>
     );
   }
@@ -4570,8 +4558,9 @@ export default function AdvancedChartImpl(props: AdvancedChartImplProps) {
   if (noPlottableSeries === 'undeclared') {
     return (
       <ChartRefusal code="no-plottable-series" className={props.className}>
-        This chart cannot plot any series: none was declared to draw against its{' '}
-        <code className="font-mono">{xAxisKey}</code> axis.
+        <ChartNote>
+          <NoSeriesDeclared axis={xAxisKey} />
+        </ChartNote>
       </ChartRefusal>
     );
   }
@@ -4579,8 +4568,9 @@ export default function AdvancedChartImpl(props: AdvancedChartImplProps) {
   if (noPlottableSeries === 'empty') {
     return (
       <ChartRefusal code="no-plottable-series" className={props.className}>
-        This chart cannot plot any series: no measure or group reached its{' '}
-        <code className="font-mono">{xAxisKey}</code> axis.
+        <ChartNote>
+          <NoSeriesReached axis={xAxisKey} />
+        </ChartNote>
       </ChartRefusal>
     );
   }

@@ -52,6 +52,9 @@
  * `watermark.field` into the same target object, and never below
  * `watermark.start`; otherwise, and on every run of a mapping that declares
  * `full: true`, from `watermark.start`.
+ * A mapping that states a re-read stretch (`rereadSeconds` / `rereadAmount`)
+ * starts that much below the stored position, and never below
+ * `watermark.start`; nothing below the stored position is stored again.
  * It stores the position it reached at each window's end (invariant 8), so a
  * run that stops part-way keeps its last finished window's position and the
  * next run reads on from there, re-reading only rows that share that canon
@@ -105,7 +108,7 @@ import {
 import { markSyncPullWrite, needsExternalDriverFloor, resolveExternalRowCap } from '@objectstack/objectql';
 import { EXTERNAL_SCOPE_REMEDY, externalOrganizationScopeOf } from '@objectstack/core';
 import { postureEnforcesWall } from '@objectstack/spec/security';
-import { externalPullTargetRefusal, incrementalSourceDeleteRefusal, NUMERIC_VALUE_TYPES } from '@objectstack/spec/data';
+import { externalPullTargetRefusal, incrementalSourceDeleteRefusal, NUMERIC_VALUE_TYPES, rereadStretchRefusal } from '@objectstack/spec/data';
 import { resolveQueryReadLimits, resolveTenancyPosture } from '@objectstack/types';
 import type { ConnectorPullDeps, ConnectorPullOptions, SyncRunHandle } from './connector-pull.js';
 import {
@@ -114,7 +117,9 @@ import {
     canonOfStart,
     overCapOf,
     readSourceInWindows,
+    rereadFrom,
     spellCanon,
+    stretchOf,
     type SyncReadPath,
     type SyncWatermarkKind,
     type SyncWindowQuery,
@@ -151,7 +156,11 @@ export interface DatasourcePullResult {
     /** The datasource that object lives on. */
     datasource: string;
     readPath: SyncReadPath;
-    /** The window field, where the read started, and the position the run committed (absent when it wrote no row). */
+    /**
+     * The window field, where the read started, and the position the run
+     * committed: absent when it wrote no row, or only rows of a re-read stretch,
+     * below the position it resumed from.
+     */
     watermark: { field: string; from: string | number; committed?: string | number };
     /** Rows the windows answered. */
     pulled: number;
@@ -338,6 +347,10 @@ export async function pullDatasourceSource(
             + 'declares scale: 0.');
     }
 
+    // [D2] The re-read stretch, judged again for a mapping no build saw.
+    const unmoved = rereadStretchRefusal('datasourceSource', ds, { field: `source field '${wmName}'`, type: String(wmField?.type) });
+    if (unmoved) return invalid('reread_unhonourable', `${unmoved.message} Nothing was pulled.`);
+
     // D3: the watermark is copied unchanged onto a target field of its type.
     // The copy is what the delete mark's range is judged on.
     let copied: string | undefined;
@@ -368,18 +381,22 @@ export async function pullDatasourceSource(
     };
     // [D7] Where the run starts: the position the latest committed run of this
     // mapping (its holder package and name) in this organization stored, when
-    // it read this source object on this field into this target, and never
+    // it read this source object on this field into this target, less the
+    // re-read stretch the mapping states, and never
     // below `watermark.start`. `full: true`, a first run, or a position from
     // another source, field or target starts at `watermark.start`.
     const start = canonOfStart(windowSource, wm.start);
     const previous = ds.full === true ? undefined : await run.lastCommitted();
     let from = start;
+    // The position the run resumes from, which `from` lies a stretch below: the floor of every commit.
+    let floor = start;
     let resumed: string | undefined;
     const sameRead = previous !== undefined && previous.source === sourceObject && previous.watermarkField === wmName;
     if (previous && sameRead && previous.targetObject === targetObject) {
         const reading = canonOf(kind, previous.position);
         if (reading.ok) {
-            from = Math.max(reading.canon, start);
+            floor = Math.max(reading.canon, start);
+            from = Math.max(rereadFrom(kind, floor, stretchOf(wm)), start);
             resumed = previous.runId;
             run.refused.resume(previous.runId, previous.openRefused);
         }
@@ -515,11 +532,11 @@ export async function pullDatasourceSource(
     logger.info(
         `[Automation] datasource pull: mapping "${mapping}" ← ${sourceObject} (datasource '${datasource}', ${readPath} read, `
         + `windows on ${wmName} from ${JSON.stringify(spellCanon(kind, from))}, `
-        + `${resumed ? `the position run ${resumed} committed` : ds.full === true ? 'watermark.start: full: true' : 'watermark.start'})`,
+        + `${resumed ? `${from < floor ? `a re-read stretch below ${JSON.stringify(spellCanon(kind, floor))}, ` : ''}the position run ${resumed} committed` : ds.full === true ? 'watermark.start: full: true' : 'watermark.start'})`,
     );
     let report: Awaited<ReturnType<typeof readSourceInWindows>>;
     try {
-        report = await readSourceInWindows(windowSource, { find, write, commit }, { path: readPath, from, pageSize });
+        report = await readSourceInWindows(windowSource, { find, write, commit }, { path: readPath, from, resumed: floor, pageSize });
     } catch (error) {
         // [D6] The first read already names the watermark column, so a gone one fails there.
         await drift.judgeFailedRead(error, wmName);

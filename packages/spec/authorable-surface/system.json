@@ -500,6 +500,7 @@
     "system/Job:enabled",
     "system/Job:handler",
     "system/Job:label",
+    "system/Job:memoryMb",
     "system/Job:name",
     "system/Job:organization",
     "system/Job:pull",

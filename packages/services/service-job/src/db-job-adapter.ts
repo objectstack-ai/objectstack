@@ -92,6 +92,13 @@ export interface DbJobAdapterOptions {
   shutdownDrainMs?: number;
 }
 
+/**
+ * Told of a job's failing run once it is counted on the job's `sys_job` row.
+ * Awaited inside the run, so a shutdown waits for it; what it throws is logged
+ * and never fails the run.
+ */
+export type FailedRunListener = (row: Record<string, unknown>) => Promise<void>;
+
 /** Terminal statuses a finished run can land in — everything except `running`. */
 type TerminalStatus = 'success' | 'failed' | 'degraded' | 'timeout';
 
@@ -278,6 +285,8 @@ function uid(prefix: string): string {
  *   - every execution updates `sys_job.last_run_at / last_status / run_count /
  *     failure_count` — unconditionally: `recordRuns` gates the per-attempt rows
  *     above, never these counters.
+ *   - every failing run, its retries included, counts once in
+ *     `sys_job.failures_in_a_row / failing_since`; a success clears both.
  *
  * The persistence is best-effort: a DB failure is logged but does not
  * break job execution. This keeps a healthy job system resilient to
@@ -289,6 +298,7 @@ export class DbJobAdapter implements IJobService {
   private readonly engine: JobEngineLike;
   private readonly logger?: JobLoggerLike;
   private readonly recordRuns: boolean;
+  private readonly onRunFailed?: FailedRunListener;
   /** job name → its `replay()` pre-flight (#14501). See {@link ReplayGuard}. */
   private readonly replayGuards = new Map<string, ReplayGuard>();
   /**
@@ -306,8 +316,10 @@ export class DbJobAdapter implements IJobService {
     logger?: JobLoggerLike;
     options?: DbJobAdapterOptions;
     cron?: IJobService;
+    onRunFailed?: FailedRunListener;
   }) {
     this.engine = args.engine;
+    this.onRunFailed = args.onRunFailed;
     this.logger = args.logger;
     this.recordRuns = args.options?.recordRuns ?? true;
     // The logger reaches `inner` so its skipped-tick line (#31811) is heard on
@@ -720,6 +732,12 @@ export class DbJobAdapter implements IJobService {
    * adapter, which can be any `IJobService` — and this class never calls that
    * adapter's `trigger()`, so a call arriving through it is its scheduled fire.
    * `inner`, which serves every manual call, always states it.
+   *
+   * **A run counts once in `sys_job.failures_in_a_row`** (#45484), whatever its
+   * retry policy: a run whose last attempt failed or timed out adds one, a
+   * successful one sets it back to 0. A `degraded` run and a run a shutdown
+   * ended do neither: the first is not a failure, and the second says nothing
+   * about the job.
    */
   private wrap(
     name: string,
@@ -729,10 +747,14 @@ export class DbJobAdapter implements IJobService {
     const wrapped: JobHandler = async (ctx) => {
       const trigger = runTriggerOf(wrapped, ctx);
       const scheduled = trigger === 'schedule';
+      const runStartedAt = new Date();
+      /** A shutdown ended this run, so its outcome says nothing about the job. */
+      let endedByShutdown = false;
       // Per-FIRE state: one of these closures exists per invocation, so two
       // overlapping fires of the same job never share a run row.
       const fire: OpenScheduledRun = {
         interrupt: async () => {
+          endedByShutdown = true;
           const startedMs = fire.current?.startedMs;
           await settle('failed', INTERRUPTED_BY_SHUTDOWN, startedMs === undefined ? undefined : Date.now() - startedMs);
           // Already settled by its own path? Then that terminal write may still
@@ -765,7 +787,10 @@ export class DbJobAdapter implements IJobService {
         // `current` is set by `onAttemptStart`, which runs before each attempt.
         return await runWithPolicy<void | JobRunOutcome>(name, () => handler(fire.current?.id ? { ...ctx, runId: fire.current.id } : ctx), options, {
           onAttemptStart: async (attempt) => {
-            if (scheduled && this.shuttingDown) throw shutdownBeforeAttempt(name, attempt);
+            if (scheduled && this.shuttingDown) {
+              endedByShutdown = true;
+              throw shutdownBeforeAttempt(name, attempt);
+            }
             const startedMs = Date.now();
             const id = this.recordRuns ? await tracked(this.startRun(name, trigger, attempt)) : undefined;
             fire.current = { id, settled: false, startedMs };
@@ -797,6 +822,10 @@ export class DbJobAdapter implements IJobService {
             await settle(result.timedOut ? 'timeout' : 'failed', msg, result.durationMs);
           },
         });
+      } catch (err) {
+        // Every attempt the policy allows has failed.
+        if (!endedByShutdown) await tracked(this.countFailedRun(name, runStartedAt));
+        throw err;
       } finally {
         this.openScheduledRuns.delete(fire);
       }
@@ -970,10 +999,32 @@ export class DbJobAdapter implements IJobService {
         run_count: (row.run_count ?? 0) + 1,
         failure_count:
           (row.failure_count ?? 0) + (last_status === 'failed' || last_status === 'timeout' ? 1 : 0),
+        ...(last_status === 'success' ? { failures_in_a_row: 0, failing_since: null } : {}),
         updated_at: now,
       }, { context: SYSTEM_CTX });
     } catch (err) {
       this.logger?.warn?.('DbJobAdapter: bumpJob failed', err as any);
+    }
+  }
+
+  /** Count one failing run of `name`, started at `startedAt`, and tell the listener. */
+  private async countFailedRun(name: string, startedAt: Date): Promise<void> {
+    try {
+      const existing = await this.engine.find(JOB_TABLE, {
+        where: { name },
+        limit: 1,
+        context: SYSTEM_CTX,
+      });
+      const row = existing?.[0];
+      if (!row) return;
+      const counted = {
+        failures_in_a_row: (row.failures_in_a_row ?? 0) + 1,
+        ...(row.failing_since == null ? { failing_since: startedAt.toISOString() } : {}),
+      };
+      await this.engine.update(JOB_TABLE, { id: row.id, ...counted }, { context: SYSTEM_CTX });
+      await this.onRunFailed?.({ ...row, ...counted });
+    } catch (err) {
+      this.logger?.warn?.(`DbJobAdapter: the failing run of "${name}" could not be counted or told`, err as any);
     }
   }
 }

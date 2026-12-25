@@ -315,6 +315,7 @@ function ChartTooltipContent({
   labelFormatter,
   labelClassName,
   formatter,
+  valueTextOf,
   color,
   nameKey,
   labelKey,
@@ -437,9 +438,10 @@ function ChartTooltipContent({
                           {itemConfig?.label || item.name}
                         </span>
                       </div>
-                      {item.value && (
+                      {(item.value || item.value === 0) && (
                         <span className="text-foreground font-mono font-medium tabular-nums">
-                          {item.value.toLocaleString(displayLocale)}
+                          {/* `valueTextOf` prints an item in its measure's own format; `undefined` keeps the plain number. */}
+                          {valueTextOf?.(item) ?? item.value.toLocaleString(displayLocale)}
                         </span>
                       )}
                     </div>

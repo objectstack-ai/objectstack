@@ -301,6 +301,10 @@ product's `list_price`.
   form says why, naming both currencies and the picked amount so the price can be
   entered by hand. Nothing is converted. A `number` carries no currency and copies
   as before. The grid's same-named copy follows the same rule.
+- **Permission rule.** A pick fills no `target` the user may not edit (field-level
+  permission `editable: false`): the save would leave the value out, so the field
+  stays as it was. The other targets of the same pick still fill. In a line-item grid
+  the same holds for each line.
 - **Client-side only.** The fill edits the form, and the filled value is saved as an
   ordinary write. Nothing on the write path reads the key: an import or an API
   write that sets the lookup fills nothing.
@@ -352,6 +356,36 @@ in the [Field reference](/docs/references/data/field)).
 record is deleted; the integrity check above governs what may be **written**
 here in the first place. They are two halves of the same relationship contract.
 </Callout>
+
+#### A delete and a save at the same moment
+
+On PostgreSQL and SQLite the two halves hold together: a delete and a save that
+names the deleted record end as if one had come after the other. When the save is
+first, the delete finds the new record and `restrict`, `cascade` or `set_null`
+applies to it. When the delete is first, the save is refused with
+`reference_not_found`, as any link to a missing record is. The later of the two
+waits until the other is done. If the database ends that wait, the request is
+refused with `LOCK_CONFLICT` (409) and can be sent again.
+
+When two records that one multi-value link names are deleted at the same moment,
+PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
+that delete is stored; send it again.
+
+A link to a deleted record can still be stored in these cases:
+
+- The data is on MySQL, SQL Server, Oracle, MongoDB, in memory, or on a remote
+  libSQL server.
+- One of the two objects is not on the default datasource or is an external object,
+  or the delete cascades into an object that is not on the default datasource.
+- The PostgreSQL server runs its transactions at another level than its default,
+  `READ COMMITTED`.
+- One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
+- The record with the link is restored from the recycle bin while the record it
+  names is deleted.
+- The link is changed through `updateEach`.
+- The save is a system write, or the link was filled in by a hook or a default value
+  and not sent by the caller. Neither is checked for missing records at all. A flow
+  that runs as the system is checked.
 
 A `user` field takes part only when it declares a `deleteBehavior`. Declared, it
 works as it does on a `lookup` when the user is deleted: `cascade` deletes the

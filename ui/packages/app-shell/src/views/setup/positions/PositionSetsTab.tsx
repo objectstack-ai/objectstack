@@ -33,6 +33,10 @@
  *    to give a set to everyone is accepted or declined on the suggestion
  *    record (`/security/suggested-bindings`), and an accepted one removed is
  *    a revoke, which puts it under "Declined" where it can be reconsidered.
+ *    An accepted one the server no longer gives, since an app upgrade or
+ *    while its app is switched off, keeps one card, in a section of its own
+ *    that says why and can be removed, whether or not the definition still
+ *    names it (objectstack#45238).
  *    Every refusal is the server's sentence.
  *  - Guest: the platform's guest set, read-only.
  *  - Platform administrator: held through derived standing, it can always
@@ -77,6 +81,7 @@ import {
   nextExtension,
   rowsAfter,
   supplementalSetName,
+  withoutNotInForce,
   type ExtensionChange,
   type PositionSource,
   type ServedPermissionSet,
@@ -100,6 +105,7 @@ import {
   writePositionLive,
 } from './positionWrites.js';
 import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
+import { NotInForceReason } from './NotInForceReason.js';
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
@@ -122,12 +128,12 @@ interface SetCardProps {
   state: string;
   actions?: React.ReactNode;
   tone?: 'pending';
-  /** The server's granted list leaves this set out. */
-  notInForce?: boolean;
+  /** Holders do not get this set now: the sentence that says so, or why. */
+  notInForce?: React.ReactNode;
   locale: string;
 }
 
-function SetCard({ name, set, source, state, actions, tone, notInForce = false, locale }: SetCardProps): React.ReactElement {
+function SetCard({ name, set, source, state, actions, tone, notInForce, locale }: SetCardProps): React.ReactElement {
   const { c } = usePositionsCopy();
   const { data } = usePositionsContext();
   const summary = useSetSummary();
@@ -150,7 +156,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce = false, 
           </p>
           {notInForce && (
             <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400" data-testid="position-set-not-in-force">
-              {c('sets.state.notInForce')}
+              {notInForce}
             </p>
           )}
           {state && (
@@ -210,11 +216,12 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const orgAdminIdentity = ORG_ADMIN_IDENTITIES.has(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
-  const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
   const addedByOrg = new Set(adjustedRows?.filter((r) => r.origin === 'added').map((r) => r.name) ?? []);
   const holders = holderCountOf(position);
   const label = positionLabelOf(position);
   const suggestions = everyone && data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows) : null;
+  const named = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
+  const names = suggestions ? withoutNotInForce(named, suggestions, granted) : named;
   const setSource = (name: string): PositionSource | null => {
     const set = data.setsByName.get(name);
     return set ? sourceOf.set(set) : null;
@@ -259,8 +266,8 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
     setBusySuggestion(row.id);
     try {
       if (act === 'accept') {
-        const { bindingCreated } = await confirmSuggestedBinding(row.id);
-        if (bindingCreated) toast.success(c('suggest.accepted', { set: setName }));
+        const { suggestion, bindingCreated } = await confirmSuggestedBinding(row.id);
+        if (suggestion?.in_force ?? bindingCreated) toast.success(c('suggest.accepted', { set: setName }));
         else toast.warning(c('suggest.acceptedNotInForce', { set: setName }));
       } else if (act === 'decline') {
         await dismissSuggestedBinding(row.id);
@@ -459,11 +466,35 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
               source={setSource(name)}
               state={stateOf(name)}
               actions={removeAction(name)}
-              notInForce={granted !== null && !granted.includes(name)}
+              notInForce={granted !== null && !granted.includes(name) ? c('sets.state.notInForce') : undefined}
               locale={locale}
             />
           ))}
         </div>
+      )}
+
+      {suggestions && suggestions.notInForce.length > 0 && (
+        <section className="space-y-2" data-testid="position-suggestions-not-in-force">
+          <h2 className="pt-2 text-sm font-medium text-muted-foreground">{c('sets.withheld.title')}</h2>
+          {suggestions.notInForce.map((row) => (
+            <SetCard
+              key={row.id}
+              name={row.permission_set_name}
+              set={data.setsByName.get(row.permission_set_name)}
+              source={setSource(row.permission_set_name)}
+              state=""
+              notInForce={<NotInForceReason binding={row} appName={(id) => data.packages?.get(id)?.name || id} />}
+              locale={locale}
+              actions={
+                canWrite ? (
+                  <Button size="sm" variant="outline" className="h-7" onClick={() => setRevoking(row)} data-testid="position-set-remove">
+                    {c('sets.remove')}
+                  </Button>
+                ) : null
+              }
+            />
+          ))}
+        </section>
       )}
 
       {adjustment && adjustment.removedSets.length > 0 && (
@@ -618,7 +649,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
         <ConfirmWriteDialog
           testId="position-remove-set-confirm"
           title={c('remove.title', { position: label, set: setLabelOf(data.setsByName, revoking.permission_set_name) })}
-          body={c('remove.body', { who })}
+          body={revoking.in_force === false ? c('remove.bodyNotInForce') : c('remove.body', { who })}
           confirm={c('remove.confirm')}
           onClose={() => setRevoking(null)}
           onConfirm={() => suggestionAct(revoking, 'decline')}

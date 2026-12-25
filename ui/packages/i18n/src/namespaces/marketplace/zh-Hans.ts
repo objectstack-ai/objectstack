@@ -345,7 +345,7 @@ const zh = {
         dismissedToast: '已忽略「{{set}}」的建议。',
         guestUnsupported: '此处无法授予：Guest 岗位的权限集不由已接受的建议派生。',
         acceptedState: '「{{set}}」已为所有已登录用户（Everyone 岗位）接受。',
-        notInForceState: '「{{set}}」已接受，但尚未生效：本次请求未改变 Everyone 岗位。原因见服务器日志。',
+        notInForceState: '「{{set}}」已接受，但没有生效，成员不会因此得到它。',
         dismissedState: '「{{set}}」未授予：该建议已被忽略或撤销。',
         revoke: '撤销',
         revoking: '撤销中…',

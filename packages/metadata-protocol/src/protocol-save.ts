@@ -61,6 +61,7 @@ import { flowVerdictBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
+import { objectExtensionLoss } from './protocol-destructive-extension.js';
 import { withStillShownBy } from './destructive-still-shown-by.js';
 import { canonicalMetaType, canonicalizeMetaRequestType, resolveOverlaySchema } from './protocol-meta-type-schema.js';
 import {
@@ -1288,7 +1289,11 @@ export class ProtocolSaveFacet {
         // caller has acknowledged the risk with `force: true`. The admin UI
         // surfaces the structured `issues` payload in a confirmation dialog.
         //
-        // [commit 2d8b92ff1] `object` ALONE. This condition used to read
+        // An `object_extension` write is asked the same question about the
+        // live fields it removes or retypes: a field added to an installed
+        // app's object is stored there. See {@link objectExtensionLoss}.
+        //
+        // [commit 2d8b92ff1] ⛔ Not `field`. This condition used to read
         // `(singularType === 'object' || singularType === 'field')`, and the
         // `field` limb could not produce a finding — two independent reasons,
         // BOTH RE-MEASURED through the real `saveMetaItem` before the trim:
@@ -1332,8 +1337,16 @@ export class ProtocolSaveFacet {
         // then as a Feature with that change.
         // `protocol.destructive-gate-reachable-types.test.ts` pins the
         // reachable type set and carries the measurements above.
-        if (!request.force && singularType === 'object') {
+        if (!request.force && (singularType === 'object' || singularType === OBJECT_EXTENSION_TYPE)) {
             try {
+                // The extension's row is addressed by the package this save
+                // writes into; a save bound to none is refused below.
+                const extensionPackage = singularType === OBJECT_EXTENSION_TYPE
+                    ? await host.saveWriteBinding(singularType, request, mode)
+                    : undefined;
+                const extensionLoss = typeof extensionPackage === 'string' && extensionPackage !== ''
+                    ? await objectExtensionLoss(host, { object: request.name, packageId: extensionPackage, item: request.item })
+                    : undefined;
                 // [#23291, ADR-0048] Judged against the row this save
                 // overwrites: the read at the save's own address. A
                 // package-less publish save has resolved `packageId` to the
@@ -1349,12 +1362,12 @@ export class ProtocolSaveFacet {
                 // The API face refuses one, and the `catch` below would read
                 // that refusal as "skip the check", so a field drop would land
                 // without its 409.
-                const existing = await host.readMetaItem({
+                const existing = singularType === 'object' ? await host.readMetaItem({
                     type: request.type,
                     name: request.name,
                     ...(request.packageId ? { packageId: request.packageId } : {}),
-                } as any);
-                const prev = (existing as any)?.item;
+                } as any) : undefined;
+                const prev = extensionLoss?.prev ?? (existing as any)?.item;
                 if (prev) {
                     // [ADR-0029 D9.2] Both sides as the object is SERVED. The
                     // read above folds every enabled extension's `extend`
@@ -1369,12 +1382,12 @@ export class ProtocolSaveFacet {
                     // declared is still a drop. The fold judges nothing and
                     // is not persisted; the body this save writes is the
                     // owner's own.
-                    const next = host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
+                    const next = extensionLoss?.next ?? host.foldObjectExtendersFromRegistry(request.type, request.name, request.item);
                     // [#28665, ADR-0055 §1] The master of a `controlled_by_parent`
                     // detail made required: its finding names how many stored rows
                     // hold no master, since those stop serving everyone. One count
                     // per such finding, none on any other save; see the module.
-                    const counted = await withNullMasterRowCounts(
+                    const counted = extensionLoss?.findings ?? await withNullMasterRowCounts(
                         detectDestructiveObjectChanges(prev, next), next, request.name,
                         (field) => host.engine.count(request.name, { where: { [field]: { $null: true } }, context: { isSystem: true } }),
                     );

@@ -51,7 +51,7 @@ import { collectionHeading } from './collectionHeading';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
-import { FormDirtyReportContext } from './formDirtyReport';
+import { FormDirtyReportContext, SaveUnknownReportContext } from './formDirtyReport';
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
@@ -67,6 +67,8 @@ import {
   type ChildSchema,
 } from './masterDetailTx';
 import { isSameStoredValue } from './sanitize';
+import { SaveConfirming } from './SaveConfirming';
+import { useRepeatableSave } from './useRepeatableSave';
 import { OCC_SAVE_KEPT_EDITING, useOccSave, type OccBatchOutcome } from './occSave';
 import { masterDetailBaseRecords } from './masterDetailVersions';
 import { editHeaderWrite, storedHeaderTotals, type WrittenTotals } from './masterDetailHeader';
@@ -207,7 +209,11 @@ export interface MasterDetailFormSchema {
    *  this field, a live Subtotal / Tax / Total stack renders under the lines.
    *  Defaults to `tax_rate`; the stack only appears if the field is present. */
   taxRateField?: string;
-  onSuccess?: (parent: any) => void | Promise<void>;
+  /**
+   * Called with the saved header. `outcome.openSaved`: the person asked for the
+   * version an earlier attempt had stored, so the host opens that record.
+   */
+  onSuccess?: (parent: any, outcome?: { openSaved?: boolean }) => void | Promise<void>;
   /**
    * Called after a refused save, for bookkeeping only (logging, custom focus
    * handling, …) — NOT for showing the failure to the user. The form
@@ -1600,10 +1606,18 @@ export interface MasterDetailFormProps {
   className?: string;
 }
 
-export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
+export const MasterDetailForm: React.FC<MasterDetailFormProps> = (props) => {
+  // A new number mounts the document again, read from the server.
+  const [reading, setReading] = useState(0);
+  const readAgain = useCallback(() => setReading((n) => n + 1), []);
+  return <MasterDetailDocument key={reading} {...props} readAgain={readAgain} />;
+};
+
+const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => void }> = ({
   schema,
   dataSource,
   className,
+  readAgain,
 }) => {
   // The line grid's body loads on first use (objectstack#36102). Start it now,
   // while the child schema is fetched, so the grid is there before its columns.
@@ -2107,6 +2121,11 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // objectstack#42729 — the batch carries each record's version, and a stale
   // one opens the same conflict dialog the single-record forms open.
   const { saveBatchWithOcc, conflictDialog } = useOccSave();
+  // objectstack#44545 — one save per document until it is confirmed.
+  const { step: saveStep, attempt: attemptSave, startOver } = useRepeatableSave(
+    JSON.stringify([schema.objectName, isEdit ? String(schema.recordId) : null]),
+  );
+  const saveOpen = saveStep !== null;
   /**
    * A batch is about to go out: hold the guard until its outcome. Also reached
    * by a submit that did not come through the Save button (an implicit
@@ -2396,6 +2415,12 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // Unmounted (the overlay closed, or the host swapped forms): nothing of this
   // document is on screen to discard any more.
   useEffect(() => () => reportUnsaved?.(false), [reportUnsaved]);
+  const reportSaveUnknown = useContext(SaveUnknownReportContext);
+  const saveUnknown = saveStep?.is === 'confirming' || saveStep?.is === 'unconfirmed';
+  useEffect(() => {
+    reportSaveUnknown?.(saveUnknown);
+    return () => reportSaveUnknown?.(false);
+  }, [reportSaveUnknown, saveUnknown]);
 
   // Header tax-rate field name — the live value is read by <MasterDetailLines>
   // (from the header record and the user's edits) and drives the Subtotal / Tax
@@ -2440,16 +2465,23 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     [nextEntryStarted, entries, childSchemas, defaultsFacts, perms],
   );
 
-  /** List/form mode "Add": append a blank row and open it in the full form. */
+  /**
+   * List/form mode "Add": append a line and open it in the full form. It starts
+   * as a line of the grid's Add does: on the child's defaults, those of a field
+   * the form does not draw or this person may not write included, and untouched
+   * until the form is applied, so no save writes it and no total counts it.
+   */
   const addRowViaForm = useCallback((entryId: string) => {
     nextEntryStarted(true);
+    const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
+    const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
-      const rows = [...cur.rows, {}];
+      const rows = [...cur.rows, line];
       setExpanded({ entryId, rowIdx: rows.length - 1, isNew: true });
       return { ...prev, [entryId]: { ...cur, rows } };
     });
-  }, [nextEntryStarted]);
+  }, [nextEntryStarted, entries, newRowValuesByChild]);
 
   /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
   const cancelRowEdit = useCallback(() => {
@@ -2479,7 +2511,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
    * (objectstack#44210).
    */
   const handleSaved = useCallback(
-    async (parent: any) => {
+    async (parent: any, outcome?: { openSaved?: boolean }) => {
       releaseSave();
       setHeaderDirty(false);
       setSaveTried(false);
@@ -2511,7 +2543,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         seededEntriesRef.current.clear();
         setFormKey((k) => k + 1);
       }
-      await schema.onSuccess?.(parent);
+      await (outcome ? schema.onSuccess?.(parent, outcome) : schema.onSuccess?.(parent));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isEdit, schema.onSuccess, titleText, entries.length, releaseSave, outcomeToastId, formInstanceId, t, pageCreate, recordCreated],
@@ -2649,6 +2681,13 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       const parentIndex = editDetails
         ? editBatchParentIndex(ops, schema.objectName, String(schema.recordId))
         : 0;
+      if (ops.length === 0 && saveOpen) {
+        // Every change was taken back, but an earlier attempt may have stored
+        // them: show what the server holds (objectstack#44545).
+        releaseSave();
+        readAgain();
+        return OCC_SAVE_KEPT_EDITING;
+      }
       let res: Awaited<ReturnType<typeof runBatchTransaction>>;
       try {
         // objectstack#42729 — every update and delete carries the version of
@@ -2656,8 +2695,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         // refused whole (409 CONCURRENT_UPDATE) instead of overwriting a newer
         // one, and the conflict dialog decides. A create form reads nothing.
         // An edit with nothing to write anywhere sends no request.
-        const outcome = ops.length === 0 ? NOTHING_TO_WRITE : await saveBatchWithOcc({
+        const outcome = ops.length === 0 ? NOTHING_TO_WRITE : await attemptSave((options) => saveBatchWithOcc({
           dataSource,
+          options,
           operations: ops,
           baseRecords: editDetails
             ? masterDetailBaseRecords(
@@ -2667,7 +2707,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                 editDetails.map((d) => ({ childObject: d.input.childObject, original: d.input.original })),
               )
             : [],
-        });
+        }));
         // "Keep editing": nothing was written. The draft and every baseline
         // stay as they were, the guard is released, and the header form skips
         // its success path.
@@ -2708,13 +2748,16 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             // deletes the created record and creates the row as it now stands.
             // A line the save skipped untouched (objectstack#35940) leaves
             // with the save, as it does on the record page: it was never
-            // written, and the notice above says so.
+            // written, and the notice above says so. Not while a row editor is
+            // open on the collection: it holds its line by position, and that
+            // line is untouched until Apply.
+            const editing = rowEditorEntryRef.current === s.entryId;
             const rows = (s.createdIds.size === 0
               ? cur.rows
               : cur.rows.map((r) => {
                   const id = s.createdIds.get(r);
                   return id === undefined ? r : { ...r, id };
-                })).filter((r) => !isUntouchedNewRow(r));
+                })).filter((r) => editing || !isUntouchedNewRow(r));
             next = { ...next, [s.entryId]: { ...cur, rows, original: s.original } };
           }
           return next;
@@ -2736,8 +2779,25 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       return res?.results?.[parentIndex]
         ?? { ...(editDetails ? headerRead : {}), ...parentValues, ...totals, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave, linesStatusOf],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, attemptSave, saveOpen, readAgain, saveBatchWithOcc, releaseSave, linesStatusOf],
   );
+
+  /**
+   * Leave the entry on screen for the version an earlier attempt stored: a
+   * create goes on as after any save, with that record; an edit reads the
+   * record and its lines again. ⛔ Never saves what is on screen: lines that
+   * attempt created would be created a second time.
+   */
+  const storedHeader = saveStep?.is === 'stored' && !isEdit ? saveStep.results?.[0] : undefined;
+  const openStored = useCallback(() => {
+    if (isEdit) {
+      readAgain();
+      return;
+    }
+    startOver();
+    untouchedSkippedRef.current = 0;
+    void handleSaved(storedHeader, { openSaved: true });
+  }, [isEdit, readAgain, startOver, handleSaved, storedHeader]);
 
   /** One batch out, with the save guard held until its outcome. */
   const writeBatch = useCallback(
@@ -3006,7 +3066,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                 schema={{
                   type: 'object-form',
                   objectName: expandedDetail.childObject,
-                  mode: 'edit',
+                  // A new line is saved as a create, so its form asks the
+                  // create right, as its cells in the grid do (`fieldAccess`).
+                  mode: idOf(expandedRow) == null ? 'create' : 'edit',
                   connectComputedDefaults: (form: ComputedDefaultsForm) => { rowEditorRef.current = form; },
                   // No recordId → ObjectForm uses initialData (no backend fetch).
                   initialData: rowForEditor(expandedRow ?? {}, childSchemas[expandedDetail.childObject]),
@@ -3074,7 +3136,8 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           {/* Why Save is unavailable — above the row so it reads before the
               dead control (objectui#10166). */}
           <UploadInFlightNotice gate={uploadGate} />
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <SaveConfirming step={saveStep} />
             {schema.onCancel && (
               <Button
                 type="button"
@@ -3087,15 +3150,25 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
                 {cancelText}
               </Button>
             )}
-            <Button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || (needsDerive && !resolvedEntries) || uploadGate.uploading}
-              className="min-h-[44px] sm:min-h-0"
-              data-testid="md-form-submit"
-            >
-              {uploadGate.uploading ? uploadGate.busyLabel : saving ? t('detail.saving') : submitText}
-            </Button>
+            {saveStep?.is === 'stored' && (isEdit || storedHeader) ? (
+              <Button type="button" onClick={openStored} className="min-h-[44px] sm:min-h-0" data-testid="md-form-open-saved">
+                {t('form.saveOutcome.openSaved')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={handleSave}
+                disabled={saving || (needsDerive && !resolvedEntries) || uploadGate.uploading}
+                className="min-h-[44px] sm:min-h-0"
+                data-testid="md-form-submit"
+              >
+                {uploadGate.uploading
+                  ? uploadGate.busyLabel
+                  : saving
+                    ? t('detail.saving')
+                    : saveStep?.is === 'unconfirmed' && saveStep.canAskAgain ? t('form.saveOutcome.checkAgain') : submitText}
+              </Button>
+            )}
           </div>
         </div>
       )}

@@ -840,6 +840,109 @@ describe('[ADR-0153 D2, D7] a pull reads on from the position the last committed
     });
 });
 
+describe('[ADR-0153 D2] a re-read stretch: a run starts below the committed position, which never moves back', () => {
+    const DAY = (n: number): string => new Date(Date.UTC(2026, 0, n)).toISOString().slice(0, 10);
+    const typed = (def: Rec, name: string, field: Rec): Rec => ({ ...def, fields: { ...(def.fields as Rec), [name]: { name, label: name, ...field } } });
+    interface Kind {
+        over: { source: Rec; target: Rec }; watermark: Rec; stretch: Rec; from: string | number;
+        value: (n: number) => string | number; row: (n: number) => { no: string; at: string; amount?: number };
+    }
+    const no = (n: number) => `K-${String(n).padStart(2, '0')}`;
+    const NUMBER = { type: 'number', scale: 0, precision: 15 };
+    const KINDS: Array<[string, Kind]> = [
+        ['a date-time', {
+            over: { source: SOURCE, target: TARGET }, watermark: { field: 'updated_at', start: '2026-01-01' }, stretch: { rereadSeconds: 3 },
+            from: at(7000), value: (n) => at(n * 1000), row: (n) => ({ no: no(n), at: at(n * 1000) }),
+        }],
+        ['a date, in whole days', {
+            over: { source: typed(SOURCE, 'updated_at', { type: 'date' }), target: typed(TARGET, 'source_updated_at', { type: 'date' }) },
+            watermark: { field: 'updated_at', start: '2026-01-01' }, stretch: { rereadSeconds: 2 * 86_400 + 600 },
+            from: DAY(7), value: DAY, row: (n) => ({ no: no(n), at: DAY(n) }),
+        }],
+        ['a number', {
+            over: { source: typed(SOURCE, 'amount', NUMBER), target: typed(TARGET, 'amount', NUMBER) },
+            watermark: { field: 'amount', start: 0 }, stretch: { rereadAmount: 3 },
+            from: 7, value: (n) => n, row: (n) => ({ no: no(n), at: at(n), amount: n }),
+        }],
+    ];
+    async function onKind(kind: Kind, stretch: Rec, first: number[], more: Rec = {}) {
+        const h = await harness(first.map(kind.row), {
+            ...kind.over, runs: true,
+            mapping: { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, watermark: { ...kind.watermark, ...stretch }, ...more } },
+        });
+        const pull = async () => {
+            const res = await pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
+            if (res.source !== 'datasource') throw new Error('a datasource pull answers the datasource arm');
+            return res;
+        };
+        const add = async (n: number) => {
+            const r = kind.row(n);
+            await h.erp.knex.raw('insert into ERP_ORDERS values (?, ?, ?, ?)', [r.no, r.at, r.amount ?? 1, DEFAULT_ORGANIZATION_ID]);
+        };
+        const ids = async () => (await copies(h.ql)).map((c) => c.external_no);
+        return { h, pull, add, ids };
+    }
+
+    it.each(KINDS)('%s: a row stamped below the position and visible only after the read is found by the next run', async (_name, kind) => {
+        const { h, pull, add, ids } = await onKind(kind, kind.stretch, [1, 5, 10]);
+        expect((await pull()).watermark.committed).toBe(kind.value(10));
+        await add(8);
+        const next = await pull();
+        // K-10 is read again: it updates its one copy, and K-05 lies past the stretch.
+        expect([next.pulled, next.summary.created, next.summary.updated]).toEqual([2, 1, 1]);
+        expect(await ids()).toEqual([no(1), no(5), no(8), no(10)]);
+        expect(next.watermark).toMatchObject({ from: kind.from, committed: kind.value(10) });
+        // The run record says where the read began, and the position is where it was.
+        const last = (await runRows(h.ql))[1]!;
+        expect([last.watermark_from, last.watermark_committed]).toEqual([String(kind.from), String(kind.value(10))]);
+        await pull();
+        expect(await ids()).toHaveLength(4);
+    });
+
+    it.each(KINDS)('CONTROL: %s: without the setting it is missed, and no run says so', async (_name, kind) => {
+        const { h, pull, add, ids } = await onKind(kind, {}, [1, 5, 10]);
+        await pull();
+        await add(8);
+        expect((await pull()).pulled).toBe(1);
+        expect(await ids()).toEqual([no(1), no(5), no(10)]);
+        expect((await runRows(h.ql)).map((r) => r.status)).toEqual(['completed', 'completed']);
+    });
+
+    it('a run that wrote only rows below the position stores nothing: the run that holds it keeps it', async () => {
+        const [, kind] = KINDS[0]!;
+        const { h, pull, add, ids } = await onKind(kind, { rereadSeconds: 3 }, [5, 10]);
+        await pull();
+        await h.erp.knex.raw('delete from ERP_ORDERS where ORDER_NO = ?', [no(10)]);
+        await add(8);
+        const next = await pull();
+        expect([next.pulled, next.watermark.committed]).toEqual([1, undefined]);
+        expect(await ids()).toEqual([no(5), no(8), no(10)]);
+        expect((await runRows(h.ql)).map((r) => [r.watermark_committed, Boolean(r.holds_position)])).toEqual([[at(10_000), true], [null, false]]);
+        expect((await pull()).watermark.from).toBe(at(7000));
+    });
+
+    it('never below watermark.start', async () => {
+        const { pull } = await onKind(KINDS[2]![1], { rereadAmount: 1_000_000 }, [1, 10]);
+        await pull();
+        expect((await pull()).watermark.from).toBe(0);
+    });
+
+    it.each([
+        ['both keys', KINDS[2]![1], { rereadSeconds: 5, rereadAmount: 5 }, {}, /states both rereadSeconds and rereadAmount/],
+        ['seconds on a number', KINDS[2]![1], { rereadSeconds: 5 }, {}, /source field 'amount', of type 'number'\. Write rereadAmount/],
+        ['an amount on a date', KINDS[1]![1], { rereadAmount: 5 }, {}, /source field 'updated_at', of type 'date'\. Write rereadSeconds/],
+        ['a stretch beside full: true', KINDS[0]![1], { rereadSeconds: 5 }, { full: true }, /moves nothing beside full: true/],
+        ['a value no parse saw', KINDS[0]![1], { rereadSeconds: 0 }, {}, /is 0, and it is a positive whole number/],
+    ])('%s refuses the run reread_unhonourable (400) before the source is read', async (_name, kind, stretch, more, sentence) => {
+        const { h } = await onKind(kind, stretch, [1], more);
+        const reads = onSourceReads(h);
+        const err = await refusalOf(pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM }));
+        expect([err.code, err.status, err.reason]).toEqual(['VALIDATION_ERROR', 400, 'reread_unhonourable']);
+        expect(err.message).toMatch(sentence);
+        expect(reads).toEqual([]);
+    });
+});
+
 /**
  * [ADR-0153 D7, contract review S1] A mapping is addressed by `(package, name)`
  * (ADR-0150 D3), so the read position is kept per holder package, name and

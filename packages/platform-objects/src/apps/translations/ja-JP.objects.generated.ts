@@ -3872,6 +3872,18 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "失敗回数"
       },
+      failures_in_a_row: {
+        label: "連続失敗回数",
+        help: "最後に成功したあとに失敗した実行の回数。再試行のある実行は 1 回と数えます。"
+      },
+      failing_since: {
+        label: "失敗の開始日時",
+        help: "最後に成功したあと、最初に失敗した実行の開始日時。ジョブが正常な間は空です。"
+      },
+      failure_notice_at: {
+        label: "最終失敗通知日時",
+        help: "このジョブが失敗し続けていることを最後に管理者へ知らせた日時"
+      },
       created_at: {
         label: "作成日時"
       },
@@ -3927,6 +3939,15 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "作成日時"
+      }
+    },
+    _views: {
+      recent: {
+        label: "最近",
+        emptyState: {
+          title: "ジョブの実行はありません",
+          message: "まだジョブは実行されていません。"
+        }
       }
     }
   },
@@ -4053,6 +4074,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       error_count: {
         label: "エラー数"
+      },
+      document_counts: {
+        label: "伝票と明細",
+        help: "伝票を明細とともに取り込むインポートが終わると設定されます。伝票の件数と明細の件数です。上の各件数はファイルの行数です"
       },
       write_mode: {
         label: "書き込みモード",

@@ -18,6 +18,7 @@
 
 import * as React from 'react';
 import { X } from 'lucide-react';
+import { useObjectTranslation } from '@object-ui/i18n';
 import {
   useNotifications,
   useNotificationsByPresentation,
@@ -49,6 +50,7 @@ export interface NotificationInlineProps {
  * ```
  */
 export function NotificationInline({ scope, className }: NotificationInlineProps) {
+  const { t } = useObjectTranslation();
   const items = useNotificationsByPresentation('inline', scope);
   const { dismiss, config } = useNotifications();
 
@@ -100,7 +102,7 @@ export function NotificationInline({ scope, className }: NotificationInlineProps
                 size="icon"
                 variant="ghost"
                 className="-me-1 h-6 w-6 shrink-0"
-                aria-label={`Dismiss ${notification.title}`}
+                aria-label={t('common.dismissNamed', { title: notification.title, defaultValue: 'Dismiss {{title}}' })}
                 onClick={() => dismiss(notification.id)}
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />

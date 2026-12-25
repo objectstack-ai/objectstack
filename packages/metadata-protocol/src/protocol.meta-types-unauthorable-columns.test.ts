@@ -235,16 +235,16 @@ function componentRow(served: Record<string, unknown> | undefined): Record<strin
 }
 
 /**
- * The two columns the parse door refuses on the pinned repeater row
+ * The three columns the parse door refuses on the pinned repeater row
  * (`ui/page.zod.ts` tombstones: `visibility` → `visibleWhen` at 17.7.0,
- * `responsive` removed at 17.2.0). [#25767] The five `dashboard.widgets[]`
+ * `responsive` removed at 17.2.0, `events` removed at 19.1.0). [#25767] The five `dashboard.widgets[]`
  * columns this file pinned before aged out of the shape with the ≤16.x kits.
  */
-const RETIRED_COMPONENT_COLUMNS = ['visibility', 'responsive'] as const;
+const RETIRED_COMPONENT_COLUMNS = ['visibility', 'responsive', 'events'] as const;
 
 /** The live component columns that must survive beside them — the lit control. */
 const LIVE_COMPONENT_COLUMNS = [
-    'aria', 'className', 'dataSource', 'events', 'id', 'label', 'properties',
+    'aria', 'className', 'dataSource', 'id', 'label', 'properties',
     'responsiveStyles', 'style', 'type', 'visibleWhen',
 ] as const;
 
@@ -256,7 +256,7 @@ const LIVE_WIDGET_COLUMNS = [
 ] as const;
 
 describe('#17502 — the served repeater row offers no column the parse door refuses', () => {
-    it('control: the pre-strip derivation really did carry the two tombstone columns', () => {
+    it('control: the pre-strip derivation really did carry the three tombstone columns', () => {
         // Without this, both halves below could pass over a payload that never
         // had the nodes — and the pin would be green on `origin/main` too.
         const row = componentRow(preStripDerivation('page'));
@@ -286,7 +286,7 @@ describe('#17502 — the served repeater row offers no column the parse door ref
         expect(Object.keys(row).sort()).toEqual([...LIVE_WIDGET_COLUMNS].sort());
     });
 
-    it('dark: the two retired columns are gone from the served component row', async () => {
+    it('dark: the three retired columns are gone from the served component row', async () => {
         const row = componentRow((await servedSchemas()).get('page'));
         for (const key of RETIRED_COMPONENT_COLUMNS) {
             expect(Object.keys(row), `page.regions[].components must not offer ${key}`).not.toContain(key);
