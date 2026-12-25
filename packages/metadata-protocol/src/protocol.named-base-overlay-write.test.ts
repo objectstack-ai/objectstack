@@ -480,7 +480,12 @@ describe('a fresh install, the pair not yet ensured: an email template at a loca
 
         expect(resolveThrownHttpError(packageless)).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
         expect(String(packageless.message)).toContain(`'${PAIR}' (?package=${PAIR})`);
-        expectClosed(namedBase, email.type, email.name, 'save');
+        expect(resolveThrownHttpError(namedBase)).toMatchObject({ status: 403, code: 'NOT_OVERRIDABLE' });
+        // The sentence names the step that creates the pair, in the room of the longer rule.
+        expect(String(namedBase.message)).toBe(`'${email.type}/${email.name}' ships in '${BASE}': save it into '${PAIR}' (?package=${PAIR}) `
+            + `(create that package first, with POST /api/v1/packages/${BASE}/ensure-customization), `
+            + `declaring overrides: { package: '${BASE}', basedOn }. The base takes none (ADR-0146 D1, D11); `
+            + '`os migrate packageless-overlays` moves a row bound to it.');
         expect(rows(email.type, email.name)).toEqual([]);
     });
 });
