@@ -17,7 +17,8 @@
  *  - the row condition of a field entry, in the same editor.
  *
  * Both edit the page's one buffer, and an expression with an error in it holds
- * the save, whichever tab wrote it.
+ * the save, whichever tab wrote it. One still as the set was read is held on the
+ * server's verdict alone.
  */
 
 import * as React from 'react';
@@ -162,28 +163,32 @@ interface SetExpression {
   source: string;
   clause: 'using' | 'check';
   path?: string;
+  /** Still as the set was read with: the server has judged it, and its verdict is the one that holds. */
+  asRead: boolean;
 }
 
-/**
- * Every expression of the set the save answers for, whichever tab wrote it. Source can write any
- * JSON, so each is read off with care. A row condition still as it was read is the server's to
- * judge: it accepts spellings the editor refuses, and one of those is no reason to hold another edit.
- */
-function expressionsOf(definition: SetDefinition, asRead: SetDefinition | null): SetExpression[] {
+type RuleParts = { object?: unknown; using?: unknown; check?: unknown };
+
+/** Every expression of the set, whichever tab wrote it. Source can write any JSON, so each is read off with care. */
+function expressionsOf(definition: SetDefinition, read: SetDefinition | null): SetExpression[] {
   const found: SetExpression[] = [];
-  const add = (object: unknown, source: unknown, clause: 'using' | 'check', path?: string) => {
+  const add = (object: unknown, source: unknown, clause: 'using' | 'check', asRead: boolean, path?: string) => {
     if (typeof source !== 'string' || source.trim() === '') return;
-    found.push({ object: typeof object === 'string' ? object : undefined, source, clause, path });
+    found.push({ object: typeof object === 'string' ? object : undefined, source, clause, path, asRead });
   };
-  const rules: readonly unknown[] = Array.isArray(definition.rowLevelSecurity) ? definition.rowLevelSecurity : [];
-  rules.forEach((entry, i) => {
-    const rule = (entry ?? {}) as { object?: unknown; using?: unknown; check?: unknown };
-    add(rule.object, rule.using, 'using', `rowLevelSecurity.${i}.using`);
-    add(rule.object, rule.check, 'check', `rowLevelSecurity.${i}.check`);
+  const rulesOf = (set: SetDefinition | null): readonly unknown[] =>
+    Array.isArray(set?.rowLevelSecurity) ? set.rowLevelSecurity : [];
+  rulesOf(definition).forEach((entry, i) => {
+    const rule = (entry ?? {}) as RuleParts;
+    const was = (rulesOf(read)[i] ?? {}) as RuleParts;
+    for (const clause of ['using', 'check'] as const) {
+      const asRead = rule.object === was.object && rule[clause] === was[clause];
+      add(rule.object, rule[clause], clause, asRead, `rowLevelSecurity.${i}.${clause}`);
+    }
   });
   for (const [key, entry] of Object.entries(definition.fields ?? {})) {
     const when = (entry as { when?: unknown } | null)?.when;
-    if (when !== asRead?.fields?.[key]?.when) add(key.split('.')[0], when, 'check');
+    add(key.split('.')[0], when, 'check', when === read?.fields?.[key]?.when);
   }
   return found;
 }
@@ -206,9 +211,11 @@ export function useSaveHold(
   // Read once per object: a `record.<field>` the object does not have is an error, not a warning.
   const fieldNames = React.useRef(new Map<string, Promise<string[]>>());
   // An expression reads the same wherever it stands, so an answer is kept by the text it was given for.
+  // One still as read is not linted: the server accepts spellings the lint refuses, and a stored one
+  // of those is no reason to hold another edit.
   const [errorsOf, setErrorsOf] = React.useState<ReadonlyMap<string, number>>(new Map());
   const expressions = definition ? expressionsOf(definition, verdictBody) : [];
-  const unjudged = JSON.stringify([...new Set(expressions.map(expressionKey))].filter((key) => !errorsOf.has(key)));
+  const unjudged = JSON.stringify([...new Set(expressions.filter((e) => !e.asRead).map(expressionKey))].filter((key) => !errorsOf.has(key)));
   React.useEffect(() => {
     const keys = JSON.parse(unjudged) as string[];
     if (keys.length === 0) return undefined;
@@ -235,7 +242,7 @@ export function useSaveHold(
   }, [unjudged, readFieldNames]);
   if (!definition) return { hold: null, judging: false };
   const errors = expressions.reduce(
-    (n, e) => n + (errorsOf.get(expressionKey(e)) ?? 0) + serverHoldAt(verdict, verdictBody ?? undefined, e.path, e.source).length,
+    (n, e) => n + (e.asRead ? 0 : (errorsOf.get(expressionKey(e)) ?? 0)) + serverHoldAt(verdict, verdictBody ?? undefined, e.path, e.source).length,
     0,
   );
   return { hold: ruleHoldOf(definition, errors, locale), judging: unjudged !== '[]' };
@@ -253,7 +260,10 @@ function ruleHoldOf(definition: SetDefinition, celErrors: number, locale: string
   return rlsClauseFindingCount(rules) > 0 ? t('perm.rls.clauseHeld', locale) : null;
 }
 
-/** Reads an object's field names with the pending drafts laid over: one not published yet still lists its fields. */
+/**
+ * Reads an object's field names with the pending drafts laid over: one not published yet still lists
+ * its fields. `id` is on every record and in no served field list, so it is added.
+ */
 function useFieldNamesReader(): (object: string) => Promise<string[]> {
   const client = useMetadataClient();
   return React.useCallback(
@@ -268,7 +278,8 @@ function useFieldNamesReader(): (object: string) => Promise<string[]> {
         : fields && typeof fields === 'object'
           ? Object.keys(fields)
           : [];
-      return [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+      const listed = names.filter(Boolean);
+      return [...new Set(listed.length > 0 ? ['id', ...listed] : listed)].sort((a, b) => a.localeCompare(b));
     },
     [client],
   );

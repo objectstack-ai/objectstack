@@ -432,14 +432,40 @@ describe('[objectstack#45242] the set page', () => {
     expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
   });
 
-  it('lets another edit be saved beside a row condition the set was read with', async () => {
-    const fields = { 'crm_account.phone': { readable: true, editable: false, when: "name = 'a'" } };
-    writes.readSetForDraft.mockResolvedValue(read('set', { body: { ...REP, fields } }));
+  it('takes a rule over the record id, which no object lists as a field', async () => {
+    const rule = { name: 'own', object: 'crm_account', operation: 'select', using: 'record.id == current_user.id', enabled: true };
     open('set', '&tab=source');
     await screen.findByTestId('tool-panel');
-    React.act(() => toolPanel().source?.onChange?.({ ...REP, fields, description: '改过' }));
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [rule] }));
     await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
     expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
+  });
+
+  describe('expressions the set was read with, in a spelling the editor refuses', () => {
+    const rule = { name: 'own', object: 'crm_account', operation: 'select', using: "name = 'a'", enabled: true };
+    const stored = {
+      ...REP,
+      rowLevelSecurity: [rule],
+      fields: { 'crm_account.phone': { readable: true, editable: false, when: "name = 'a'" } },
+    };
+    const editBeside = async (over: Record<string, unknown>) => {
+      writes.readSetForDraft.mockResolvedValue(read('set', { body: stored, ...over }));
+      open('set', '&tab=source');
+      await screen.findByTestId('tool-panel');
+      React.act(() => toolPanel().source?.onChange?.({ ...stored, description: '改过' } as never));
+    };
+
+    it('hold no other edit', async () => {
+      await editBeside({});
+      expect(await screen.findByTestId('studio-access-set-save')).toBeEnabled();
+      expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
+    });
+
+    it('hold it where the server’s own verdict refuses one', async () => {
+      const verdict = { valid: false, errors: [{ path: 'rowLevelSecurity.0.using', message: '不能编译' }] };
+      await editBeside({ verdict });
+      expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
+    });
   });
 
   it('keeps the edit when Source holds a rule of the wrong shape', async () => {

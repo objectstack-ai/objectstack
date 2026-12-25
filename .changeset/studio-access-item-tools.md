@@ -17,4 +17,4 @@ What these tools edit is saved as a draft and takes effect when the package is p
 
 Where the platform operator defines permission sets and positions for every organization, the pages are read-only for everyone else and say why.
 
-A record rule or a row condition that does not parse, or a rule with no name, holds the save and says why.
+A new or changed record rule or row condition that does not parse, or a rule with no name, holds the save and says why.
