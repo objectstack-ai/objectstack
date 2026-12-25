@@ -65,7 +65,7 @@ import {
   ToggleGroupItem,
   cn,
 } from '@object-ui/components';
-import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
+import { isZhLocale, useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import { useMetadataClient } from './useMetadata.js';
 import { newAppStep } from '../studio-design/newAppDoor.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
@@ -96,6 +96,7 @@ import {
   getMarketplacePackage,
   readMarketplaceInstalls,
   type LocalInstallEntry,
+  type MarketplaceInstall,
   type OpenAddress,
 } from '../../console/marketplace/marketplaceApi.js';
 import { updateTarget } from '../../console/marketplace/installState.js';
@@ -254,11 +255,13 @@ function ScopeBadge({ pkg }: { pkg: InstalledPackageRow }) {
       </Badge>
     );
   }
+  // objectstack#44751 — "· code" names an origin, so it is drawn only on a row
+  // served `source: 'code'`: a marketplace install may be `project`-scoped too.
   const scope = pkg.manifest.scope;
   const variant =
     scope === 'system' ? 'secondary' : scope === 'cloud' ? 'outline' : 'default';
   const labelKey =
-    scope === 'project'
+    scope === 'project' && pkg.source === 'code'
       ? 'engine.packages.scope.project'
       : scope === 'system'
         ? 'engine.packages.scope.system'
@@ -347,7 +350,7 @@ interface PackageListRow {
   id: string;
   pkg: InstalledPackageRow | null;
   source: PackageSource;
-  install: LocalInstallEntry | null;
+  install: MarketplaceInstall | null;
 }
 
 /**
@@ -356,7 +359,7 @@ interface PackageListRow {
  * row actions. The Actions header reads this same answer over the rows in view
  * (objectui#13166), so a header never stands over a column of empty cells.
  */
-function rowActionEntry(row: PackageListRow): LocalInstallEntry | null {
+function rowActionEntry(row: PackageListRow): MarketplaceInstall | null {
   return row.source === 'marketplace' ? row.install : null;
 }
 
@@ -614,11 +617,14 @@ export function PackageDetailSheet({
   open,
   onOpenChange,
   onChanged,
+  uninstallInList = false,
 }: {
   pkg: InstalledPackageRow | null;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onChanged: () => void;
+  /** The list behind this sheet draws Uninstall on the package's own line. */
+  uninstallInList?: boolean;
 }) {
   const locale = useMetadataLocale();
   const { packageName, packageDescription } = useObjectLabel();
@@ -677,6 +683,28 @@ export function PackageDetailSheet({
   // an action this caller may not run, so the sheet says why none is drawn.
   const offers = packageLifecycleOffers(pkg, canManage);
   const allowed = packageLifecycleOffers(pkg, true);
+  // objectstack#44751 — a marketplace install's read-only reason, as whole
+  // sentences one after the other: what the row is, where it is upgraded, where
+  // it is customized, how it goes. A module is called a module, as its Type row
+  // does (the only read-only row the server serves `disableable` is one), and
+  // it is upgraded with its app. Upgrade is said only where this runtime has a
+  // marketplace to upgrade from, and "uninstall it from the list" only where
+  // the list offers it and this caller holds what its door requires.
+  const marketplaceModule = pkg.manifest.type === 'module' || (disableable && canManage);
+  const marketplaceReason = [
+    marketplaceModule
+      ? disableable && canManage
+        ? 'engine.packages.detail.marketplaceModuleReadOnlyDisableable'
+        : 'engine.packages.detail.marketplaceModuleReadOnly'
+      : 'engine.packages.detail.marketplaceReadOnly',
+    isMarketplaceEnabled() &&
+      (marketplaceModule ? 'engine.packages.detail.marketplaceModuleUpgrade' : 'engine.packages.detail.marketplaceUpgrade'),
+    'engine.packages.detail.marketplaceCustomize',
+    !marketplaceModule && uninstallInList && canManage && 'engine.packages.detail.marketplaceUninstall',
+  ]
+    .filter((key): key is string => typeof key === 'string')
+    .map((key) => t(key, locale))
+    .join(isZhLocale(locale) ? '' : ' ');
   const withheld = !canManage && (allowed.disable || allowed.enable || allowed.delete);
   // The name the delete dialog asks the author to type: the one the sheet's
   // title shows — the package's name in the reader's language where its
@@ -822,8 +850,13 @@ export function PackageDetailSheet({
             </p>
           ) : pkg.writable === false ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
-              {/* "…but you can disable it" is said only to a caller who can. */}
-              {pkg.manifest.scope === 'project'
+              {/* "…but you can disable it" is said only to a caller who can.
+                  objectstack#44751 — a marketplace install is told apart by
+                  the row's served `source`, never by `scope`: its reader has
+                  no source code to change. */}
+              {pkg.source === 'marketplace'
+                ? marketplaceReason
+                : pkg.source === 'code' && pkg.manifest.scope === 'project'
                 ? t(disableable && canManage ? 'engine.packages.detail.codeReadOnlyDisableable' : 'engine.packages.detail.codeReadOnly', locale)
                 : t(disableable && canManage ? 'engine.packages.detail.readOnlyDisableable' : 'engine.packages.detail.readOnly', locale)}
             </p>
@@ -999,7 +1032,9 @@ export function PackagesPage() {
   // the row's served `source`, and the marketplace slice's list only supplies
   // the row actions and the installs the runtime did not load.
   const [rows, setRows] = React.useState<PackageListRow[]>([]);
-  const [marketplaceList, setMarketplaceList] = React.useState<'cloud' | 'local'>('local');
+  // objectstack#45138 — a cloud-connected environment whose own install list
+  // could not be read: its local installs draw no actions, and the page says so.
+  const [localListUnread, setLocalListUnread] = React.useState(false);
   const [marketplaceMsg, setMarketplaceMsg] = React.useState<{ ok: boolean; message: string } | null>(null);
   // The marketplace capability is the install-local plugin, which the runtime
   // reports as `features.installLocal` — the signal the marketplace package
@@ -1076,7 +1111,7 @@ export function PackagesPage() {
       }
       setPackages(list);
       setRows(next);
-      setMarketplaceList(marketplace?.source ?? 'local');
+      setLocalListUnread(marketplace?.localListUnread ?? false);
     } catch (e: any) {
       setError(
         e instanceof PackageSourceRefusal
@@ -1201,6 +1236,12 @@ export function PackagesPage() {
       })
       .filter((g): g is InstalledAppGroup & { matchedModules: boolean } => g !== null);
   }, [rows, query, sourceFilter.value, rowName]);
+  // objectstack#44751 — whether the open package's own line offers Uninstall:
+  // a line of its own (a folded module has no actions) with an entry of this
+  // runtime's install list, to the reader the row actions are drawn for.
+  const selectedUninstallable =
+    showMarketplaceActions &&
+    groupInstalledApps(rows).some((g) => g.row.id === selected?.manifest.id && rowActionEntry(g.row)?.listSource === 'local');
   const [expandedApps, setExpandedApps] = React.useState<ReadonlySet<string>>(() => new Set());
   const moduleIdBase = React.useId();
   const toggleApp = (id: string) =>
@@ -1372,6 +1413,12 @@ export function PackagesPage() {
         <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-updates-unavailable">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {t('engine.packages.installedApps.updatesUnavailable', locale)}
+        </p>
+      )}
+      {!loading && !error && showMarketplaceActions && localListUnread && (
+        <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-local-list-unread">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('engine.packages.installedApps.localListUnread', locale)}
         </p>
       )}
 
@@ -1600,7 +1647,6 @@ export function PackagesPage() {
                             <MarketplaceRowActions
                               entry={actionEntry}
                               displayName={p ? packageName({ id: rowId, name: p.manifest.name }) : undefined}
-                              listSource={marketplaceList}
                               basePath={appBase}
                               onResult={setMarketplaceMsg}
                               onChanged={() => void load()}
@@ -1634,6 +1680,7 @@ export function PackagesPage() {
         open={detailOpen}
         onOpenChange={setDetailOpen}
         onChanged={() => void load()}
+        uninstallInList={selectedUninstallable}
       />
     </ConsoleColumnPage>
   );

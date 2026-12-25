@@ -355,7 +355,7 @@ function MobileBottomNav({
             {item.badge != null && (
               <Badge
                 variant={item.badgeVariant}
-                className="absolute top-0.5 left-1/2 ml-1.5 px-1 py-0 text-[9px] leading-tight"
+                className="absolute top-0.5 start-1/2 ms-1.5 px-1 py-0 text-[9px] leading-tight"
               >
                 {item.badge}
               </Badge>

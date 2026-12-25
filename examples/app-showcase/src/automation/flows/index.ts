@@ -641,8 +641,9 @@ export const ShowcaseMcpConnectorEchoFlow = defineFlow({
  * (ADR-0019 durable pause, like `screen`/`approval`); a one-shot job scheduled
  * via the job service (`{ type: 'once', at }`) resumes it when the timer
  * elapses — so the delayed reminder fires end-to-end with no manual
- * `engine.resume()`. Without a job service the run still suspends and can be
- * resumed by an external `resume(runId)` (it never silently no-ops).
+ * `engine.resume()`. The wait ends when its time comes; before that only an
+ * operator may continue the run, which is also the way on without a job service
+ * (the run still suspends, it never silently no-ops).
  *
  * A short demo delay keeps it observable in-session; a production reminder would
  * use e.g. `timerDuration: 'P3D'`. Install `requires: ['automation', 'triggers']`

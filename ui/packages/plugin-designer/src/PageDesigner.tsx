@@ -768,7 +768,7 @@ export function PageDesigner({
                       key={comp.id}
                       onClick={(e) => multiSelect.toggle(comp.id, e.shiftKey)}
                       className={cn(
-                        'w-full flex items-center gap-2 py-1.5 pr-2 pl-[calc(0.5rem+var(--tree-depth)*0.75rem)] text-sm rounded text-left',
+                        'w-full flex items-center gap-2 py-1.5 pe-2 ps-[calc(0.5rem+var(--tree-depth)*0.75rem)] text-sm rounded text-start',
                         multiSelect.isSelected(comp.id) ? 'bg-accent' : 'hover:bg-accent/50',
                         comp.visible === false && 'text-muted-foreground',
                       )}

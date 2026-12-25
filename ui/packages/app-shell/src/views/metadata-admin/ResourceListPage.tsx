@@ -148,6 +148,7 @@ import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePl
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
 import { FlowOffMark } from '../studio-design/FlowOffMark.js';
+import { isPlatformObjectOfPackage } from '../studio-design/platformObjects.js';
 import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
 import { ExtensionDoorHint, isMadeOnExtendedItem } from './extensionDoor.js';
 import {
@@ -785,8 +786,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // tagged with it — under the area, with its pair's (ADR-0146 D3).
   // `scopeListRows` is shared with the detail's ‹ › order.
   const scopedItems = React.useMemo(
-    () => scopeListRows(items, { listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
-    [items, activePackage, config, envScope, allLeg, pairId],
+    () => scopeListRows(items, { type, listFilter: config.listFilter, unscoped: envScope || allLeg, activePackage, pairId }),
+    [items, type, activePackage, config, envScope, allLeg, pairId],
   );
 
   // objectstack#32537 (ADR-0150 D4) — a permission set is identified by
@@ -1191,7 +1192,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     // environment scope keeps its own scope instead: the editor reads the name
     // as a caller with no package does (ADR-0150 D5, `holdingOfRead`).
     const rowPkg = (row.item as { _packageId?: string })._packageId;
-    const editSuffix = envScope
+    // objectstack#44452 — a platform object opens in the package that lists it.
+    const editSuffix = envScope || isPlatformObjectOfPackage(activePackage, type, row.item.name)
       ? pkgSuffix
       : rowPkg && rowPkg !== 'sys_metadata'
         ? `?package=${encodeURIComponent(rowPkg)}`
