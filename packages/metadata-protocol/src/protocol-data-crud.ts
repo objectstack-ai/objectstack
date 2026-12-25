@@ -63,6 +63,7 @@ import {
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { assertExpandConditionFieldsExist, resolveQueryFields } from './protocol-query-validation.js';
 
 /**
  * The engine's latest-per read option (`@objectstack/objectql`, `latest-per.ts`):
@@ -391,6 +392,19 @@ export class ProtocolDataCrudFacet {
             // target is judged, named or read.
             options.expand = host.servedExpand(request.object, options.expand, 0);
             if (Object.keys(options.expand).length === 0) delete options.expand;
+            // [expand-condition field check] …and every served entry's own
+            // `where` condition, at every level, is judged for undeclared field
+            // names against that entry's TARGET object — the same
+            // field-existence check the top-level filter takes. An expand
+            // condition filters the engine's sub-read of the target, so its field
+            // names are judged against the target as the top-level filter's are
+            // judged against the source. Over the SERVED tree, so a dropped
+            // target is judged on nothing, exactly as it is named and read on
+            // nothing above.
+            if (options.expand) assertExpandConditionFieldsExist.call({
+                assertFilterFieldsExist: host.assertFilterFieldsExist,
+                resolveQueryFields: (object: string) => resolveQueryFields.call({ engine: host.engine }, object),
+            }, request.object, options.expand);
         }
 
         // [#4254] The `searchFields` override is validated on the value the

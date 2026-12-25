@@ -903,8 +903,8 @@ Sorting uses the **`orderBy`** array of `SortNode` objects.
 Over the REST/protocol ingress, `orderBy` also accepts `'-created_at'`,
 `['-created_at']` and `{created_at: 'desc'}` — all normalized to the
 `SortNode[]` above. A sort naming a field the object does not have is
-`400 INVALID_SORT` there, rather than being dropped. Internal callers reaching
-`engine.find()` directly are unaffected.
+`400 INVALID_SORT`, at the engine read path and the REST/protocol ingress alike
+— an internal caller reaching `engine.find()` directly is refused the same way.
 </Callout>
 
 ### Single Field Sort

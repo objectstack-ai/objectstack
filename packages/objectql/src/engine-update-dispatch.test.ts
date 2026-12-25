@@ -71,9 +71,13 @@ async function makeEngine() {
   const { driver, calls } = makeRecordingDriver();
   engine.registerDriver(driver, true);
   await engine.init();
+  // `status` / `tenant` join the declared fields so the write-by-condition
+  // undeclared-field guard (which now judges an update's `where`, as it judges
+  // a read's) passes and the DISPATCH decision under test is what runs; the
+  // predicate column names are incidental to that decision.
   engine.registry.registerObject({
     name: 'task',
-    fields: { title: { type: 'text' }, tenant: { type: 'text' } },
+    fields: { title: { type: 'text' }, tenant: { type: 'text' }, status: { type: 'text' } },
   } as any);
   return { engine, calls };
 }

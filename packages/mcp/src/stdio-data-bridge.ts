@@ -157,6 +157,7 @@ import { apiKeyManagementCredentialRefusal } from '@objectstack/core';
 // [#36689] The disabled-package question `callData` asks of every caller, and
 // the data plane's one refusal for it: ⛔ never a second copy of either.
 import { objectPackageDisabledError, registryObjectPackageDisabled } from '@objectstack/core';
+import { assertObjectFieldsJudgeable } from '@objectstack/core';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -1064,6 +1065,43 @@ export async function enforceApiExposure(
 }
 
 /**
+ * [undeclared-field-refusal] The MCP data tools' schema-less-object refusal on
+ * this transport, the one {@link enforceApiExposure} already runs as the HTTP
+ * twin runs {@link assertObjectFieldsJudgeableBy}: asked AFTER the
+ * disabled-package and exposure verdicts above, of an object otherwise served.
+ * Judged by the registry definition the engine judges by, read first (as the
+ * relation walk below reads it), the protocol's merged read / copy only when
+ * the registry answers nothing. An object neither read holds passes (the engine
+ * verbs settle existence and answer `404`); one held WITHOUT a resolvable field
+ * set is refused, because no query name can be checked against its columns. A
+ * system caller and an outage fall open, as the exposure gate does.
+ */
+async function assertStdioObjectFieldsJudgeable(
+  reads: StdioObjectReads,
+  object: string,
+  action: string,
+  context: ExecutionContext,
+): Promise<void> {
+  if (context?.isSystem) return;
+  // [#36689 S1] Judge by the source the engine judges by: the registry
+  // definition first (the read the engine and the HTTP gate use, and the
+  // read the relation walk below reads), the protocol's merged read / copy
+  // only when the registry answers nothing. Reading the merged copy first
+  // could pass an object the registry holds with no field set, or whose copy
+  // carries fields the registry does not, leaving the engine to judge nothing.
+  let def: ObjectDef | null | undefined = reads.engineObjectDefinition?.(object);
+  if (!def) {
+    try {
+      def = await readObjectDeclaration(reads, object);
+    } catch (err) {
+      if (isObjectPackageDisabledRefusal(err)) throw err;
+      def = undefined; // an outage falls open, as the exposure gate does
+    }
+  }
+  assertObjectFieldsJudgeable(object, action, def ?? undefined, context);
+}
+
+/**
  * [#22777] A NESTED-RELATION condition in the caller's filter is evaluated on
  * its TARGET object: the engine lowers it by reading the target as the caller
  * (`ObjectQL.lowerRelationConditions`) and keeps the rows whose related record
@@ -1701,6 +1739,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
     async query(object, opts) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.query, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.query, context);
       // [#22777] …and each nested-relation condition's target, before the engine reads it.
       await enforceRelationTargetExposure(reads, object, opts?.where, context);
       // [latest per group] The partition and order fields are sort keys to
@@ -1814,6 +1853,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
     async get(object, id) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.get, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.get, context);
       // `null` rather than a throw: `get_record` branches on a nullish record
       // and refuses it with the shared `recordNotFoundError`, the value the
       // HTTP bridge's `get` throws, so the two doors answer one coded 404.
@@ -2125,6 +2165,7 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       // `list` must not leak row statistics through GROUP BY either. The
       // derivation lives in the spec helpers, so that holds here for free.
       await enforceApiExposure(reads, object, GATED_ACTIONS.aggregate, context);
+      await assertStdioObjectFieldsJudgeable(reads, object, GATED_ACTIONS.aggregate, context);
       // [#22777] …and each nested-relation condition's target, as `query` asks it.
       await enforceRelationTargetExposure(reads, object, opts?.where, context);
       // [#21207] A grouping, filter or aggregate member on a stored metadata

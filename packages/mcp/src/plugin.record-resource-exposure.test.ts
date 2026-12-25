@@ -182,7 +182,14 @@ function fakeObjectQL() {
 function fakeMetadata(def: unknown) {
   return {
     listObjects: vi.fn(async () => [{ name: 'task', label: 'Task', fields: { title: {} } }]),
-    getObject: vi.fn(async (name: string) => (name === 'task' ? def : null)),
+    // A real served object has a field set; these fixtures test the exposure
+    // verdict, not field judgement, so give a fieldless def one — the schema-less
+    // MCP gate passes and the record-resource/exposure verdict is what is tested.
+    getObject: vi.fn(async (name: string) => (name === 'task'
+      ? (def && typeof def === 'object' && !('fields' in (def as Record<string, unknown>))
+        ? { ...(def as Record<string, unknown>), fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } } }
+        : def)
+      : null)),
     get: vi.fn(async () => null),
     list: vi.fn(async () => []),
     exists: vi.fn(async () => true),

@@ -141,7 +141,7 @@ import {
   unresolvedPostureLogLine,
   type UnresolvedPostureCause,
 } from './unresolved-posture.js';
-import { assertReadableQueryFields } from './predicate-guard.js';
+import { assertReadableQueryFields, collectConditionFields } from './predicate-guard.js';
 import { DelegationScopeViolationError, PermissionDeniedError, MaskedValueWriteError } from './errors.js';
 import {
   masterGateRefusalUserCopyOf,
@@ -2204,6 +2204,16 @@ export function registerAuthzMiddleware(
         }
         for (const a of Array.isArray(ast.aggregations) ? ast.aggregations : []) {
           if (typeof a?.field === 'string' && a.field) referenced.add(a.field);
+          // Each aggregation's own `filter` names fields of the object, so gate
+          // its keys (head segment, and every `{ $field }` comparand) the way
+          // the group key and operand above are gated, with the same collector
+          // the FLS predicate guard uses.
+          collectConditionFields(a?.filter, referenced);
+        }
+        // An `orderBy` names fields too, so gate its sort keys the same way.
+        for (const s of Array.isArray(ast.orderBy) ? ast.orderBy : []) {
+          const f = typeof s === 'string' ? s : s?.field;
+          if (typeof f === 'string' && f) referenced.add(f.split('.')[0]);
         }
         const forbidden = [...referenced].filter((f) => queryGuard[f]?.readable === false);
         if (forbidden.length > 0) {

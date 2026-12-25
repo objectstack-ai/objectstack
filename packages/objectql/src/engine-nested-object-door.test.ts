@@ -233,7 +233,10 @@ describe('[#20745] a no-operator object beneath a relation, structured-JSON or p
     expect(reads).toHaveLength(0);
   });
 
-  it('CONTROL the named routes, a file field and an unknown key reach the driver exactly as written', async () => {
+  it('CONTROL the named routes and a file field reach the driver exactly as written', async () => {
+    // A name the object does not declare no longer reaches this door: the
+    // engine refuses an unresolvable field before any field-class door, so the
+    // routes here all name declared fields (or `id`).
     for (const where of [
       { owner: { $in: ['u1'] } },
       { owners: { $contains: 'u1' } },
@@ -244,8 +247,6 @@ describe('[#20745] a no-operator object beneath a relation, structured-JSON or p
       { id: { $in: ['d1', 'd3'] } },
       // The #8371 carve-out: a legacy stored file value is an inline object.
       { photo: { url: 'x' } },
-      // The registry-less tolerance: no second opinion about a name.
-      { not_a_field: { a: 1 } },
     ] as FilterCondition[]) {
       reads.length = 0;
       await expect(engine.find(OBJECT, { where }), JSON.stringify(where)).resolves.toBeDefined();

@@ -151,6 +151,37 @@ describe('roll-up summary fields', () => {
     expect(parent(p.id).line_count).toBe(2);
   });
 
+  it('a child write still succeeds when a roll-up names a field the child does not declare — the roll-up is left out before any read, so the field-existence refusal never sees the name', async () => {
+    // A roll-up whose source names a column the child does not declare is left
+    // out of the recompute index before any aggregate is built (summary-read
+    // -guard). The engine's own read-path refusal would throw INVALID_FIELD on
+    // an aggregate that named an undeclared field, so it must never be built:
+    // a child write must not start to fail over such a roll-up.
+    engine.registry.registerObject({
+      name: 'ord',
+      fields: {
+        name: { type: 'text' },
+        line_total: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'amount', function: 'sum' } },
+        stale_rollup: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'gone', function: 'sum' } },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'ord_line',
+      fields: {
+        amount: { type: 'number' },
+        ord: { type: 'master_detail', reference: 'ord' },
+      },
+    } as any);
+
+    const p = await engine.insert('ord', { name: 'ORD-1' });
+    // The read the undeclared roll-up would have made is never built, so this
+    // resolves rather than throwing INVALID_FIELD over `gone`.
+    await expect(engine.insert('ord_line', { ord: p.id, amount: 10 })).resolves.toBeTruthy();
+    // The declared roll-up still computes; the undeclared one stays unwritten.
+    expect(storeFor('ord').get(p.id).line_total).toBe(10);
+    expect(storeFor('ord').get(p.id).stale_rollup).toBeUndefined();
+  });
+
   it('recomputes when a child amount is updated', async () => {
     const p = await engine.insert('inv', { name: 'INV-2' });
     const l1 = await engine.insert('inv_line', { inv: p.id, amount: 10 });
