@@ -42,6 +42,7 @@ import { cn } from '@object-ui/components';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import {
+  declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
   useInlineEdit,
@@ -173,7 +174,7 @@ export interface RecordEditRefusal {
   rowErrors: Record<string, BodyTableRowError[]>;
   /** Reasons about a table that no single line carries, by table id. */
   tableErrors: Record<string, string[]>;
-  /** The summary line for the whole save. */
+  /** The summary line for the whole save: the sentence the server marked for the person, else its text. */
   message: string;
 }
 
@@ -185,13 +186,17 @@ export interface RecordEditRefusal {
  * only the record's update carries it, on a line when exactly one line's write
  * carries it, and on its table when several lines of one table do. A reason
  * that names no field (a lock, a permission refusal) stays the summary.
+ *
+ * The summary is the server's own sentence for the person where the refusal
+ * carries one (`declaredUserMessage`, the reader the New and Edit forms ask
+ * first), so one refusal reads the same on the page and in the form.
  */
 export function attributeRecordEditRefusal(
   err: unknown,
   ops: ReadonlyArray<BatchTransactionOperation>,
   owners: ReadonlyArray<RecordEditOpOwner>,
 ): RecordEditRefusal {
-  const message = extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
+  const message = declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? (err instanceof Error ? err.message : String(err));
   const out: RecordEditRefusal = { fieldErrors: null, rowErrors: {}, tableErrors: {}, message };
   const fields = extractFieldErrors(err);
   if (!fields) return out;

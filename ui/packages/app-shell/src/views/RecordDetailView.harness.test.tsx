@@ -3541,6 +3541,35 @@ describe('RecordDetailView.recordEditState-35599', () => {
     expect(summaryInput(view.container)).not.toBeNull();
   });
 
+  it.each([
+    ['with body tables, the batch', undefined, 'batchTransaction' as const],
+    ['with none to edit, the plain update', { apiMethods: ['get', 'list', 'create', 'update', 'delete'] }, 'update' as const],
+  ])('a refused save reads the sentence the server marked for the person, %s (objectstack#45163)', async (_name, lineEnable, door) => {
+    const view = renderPage(objectsWith({ lineEnable }));
+    if (door === 'batchTransaction') {
+      await enterEditState(view);
+    } else {
+      await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+      await waitFor(() => expect(view.container.querySelector('[data-record-column="details"]')?.textContent).toContain('Tasks'), { timeout: 5000 });
+      fireEvent.click(headerButton('Edit')!);
+    }
+    await waitFor(() => expect(summaryInput(view.container)).not.toBeNull(), { timeout: 5000 });
+    const developer = 'Field write denied: not permitted to edit [summary] on showcase_quote';
+    const marked = '您无权编辑“摘要”，请撤销这些修改后重试，或联系管理员。';
+    const denied = (carried: object) =>
+      Object.assign(new Error(developer), { httpStatus: 403, code: 'PERMISSION_DENIED', details: { error: developer } }, carried);
+    view.dataSource[door].mockRejectedValueOnce(denied({ userMessage: marked })).mockRejectedValueOnce(denied({}));
+    fireEvent.change(summaryInput(view.container)!, { target: { value: 'Second' } });
+    const line = () => view.container.querySelector('[data-record-edit-error]')?.textContent;
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()).toBe(marked), { timeout: 5000 });
+    expect(view.dataSource[door]).toHaveBeenCalledTimes(1);
+
+    // CONTROL: the same refusal without the marking reads as before.
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(line()).toBe(developer), { timeout: 5000 });
+  });
+
   it('objectstack#35940 (ruling 7056413638): a line Add started and nobody edited is not written, and the save says so', async () => {
     const view = renderPage(objectsWith(), { i18n: true });
     await enterEditState(view);
