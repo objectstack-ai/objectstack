@@ -1207,7 +1207,7 @@ describe('a record that names another takes over the rate that one stored (`home
       await bill('b3', { bill_date: '2026-03-15' });
       await t.engine.insert('fx_credit', { id: 'c3', currency_code: 'EUR', bill_date: '2026-03-20', amount: -133.33, reverses: 'b3' });
       t.rate('EUR', '2026-01-01', 0.5);
-      const messageOf = async (id: string) => (await refusalOf(t.engine.update('fx_bill', { id, amount: 200 })))?.fields?.[0]?.message;
+      const messageOf = async (id: string) => (await refusalOf(t.engine.update('fx_bill', { id, amount: 200 })))?.message;
       expect(await messageOf('b3')).toContain("Recompute the home amounts of 'fx_bill', then those of 'fx_credit', first");
       expect(await messageOf('b1')).toContain("Recompute the home amounts of 'fx_bill' first");
     });
