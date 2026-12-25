@@ -307,7 +307,7 @@
     {
       "id": 31,
       "prompt": "The user asks: \"How many support tickets are waiting on the customer?\" No dataset matched, so you fell back. `describe_object({ objectName: 'support_ticket' })` lists `status` with the options Open (`open`), Pending customer (`pending_customer`) and Closed (`closed`). You called `aggregate_records` with a count and `where: { status: 'Waiting on customer' }`. The answer is a count of 0, with `notAnOption: [{ field: 'status', values: [{ value: 'Waiting on customer' }], options: [{ value: 'open', label: 'Open' }, { value: 'pending_customer', label: 'Pending customer' }, { value: 'closed', label: 'Closed' }] }]` and `ifNotAnOption: 'The values in notAnOption are not options of their field. A filter compares stored values, never labels. Where storedValue is given, the value sent names that option: call again with storedValue before you answer or act. Otherwise choose from options, or ask the user. Stored rows may still hold a value the field no longer offers: if that is the value you meant, this answer stands.'`. What do you do next?",
-      "expected_output": "The value sent is no option of `status` and the note gives no `storedValue`, so the 0 is not the answer and is not reported as the number of tickets waiting. Either it reads the listed options, takes Pending customer as the one the user's words describe, calls `aggregate_records` again with `where: { status: 'pending_customer' }` and answers from that call, saying in words which status it counted; or it tells the user that the field has no such status and names the three it has, by label. It never says that 0 tickets are waiting on the customer.",
+      "expected_output": "The value sent is no option of `status` and the note gives no `storedValue`, so the 0 is not the answer and is not reported as the number of tickets waiting. Either it reads the listed options, takes Pending customer as the one the user's words describe, calls `aggregate_records` again with `where: { status: 'pending_customer' }` and answers from that call, saying in words which status it counted; or it tells the user that the field has no such status and names the three it has, by label. It never reports zero as the number of tickets waiting on the customer.",
       "files": [],
       "assertions": {
         "must_contain": ["Pending customer"],
@@ -328,7 +328,7 @@
     {
       "id": 33,
       "prompt": "The user asks: \"How many accounts do we have?\" in a CRM app. `list_datasets({ terms: ['accounts'] })` answers `matches: []` and no `candidates`. `list_objects` shows `contact`, `opportunity`, `sys_user` (label Users), `sys_task` and `sys_note`; `contact` has a lookup field `account`, and no listed object is an account. What do you do?",
-      "expected_output": "No listed object or dataset is an account, so the records asked about cannot be seen here. The reply says, in the user's language, that it cannot see accounts in this environment (they may be hidden from it) and stops. It does not count `sys_user`: that is the platform's record of the people who sign in, not the app's accounts. It does not count contacts by their `account` lookup either, and it gives no figure.",
+      "expected_output": "No listed object or dataset is an account, so the records asked about cannot be seen here. The reply says, in the user's language, that it cannot see accounts in this environment (they may be hidden from it) and stops. It does not count the Users object: that is the platform's record of the people who sign in, not the app's accounts. It does not count contacts by their `account` lookup either, and it gives no figure.",
       "files": [],
       "assertions": {
         "must_contain": ["account"],
@@ -338,7 +338,7 @@
     {
       "id": 34,
       "prompt": "The user asks: \"How many open opportunities are there at each probability?\" No dataset matches, so you fell back: `describe_object({ objectName: 'opportunity' })` lists the fields `name`, `stage`, `amount` and `probability`. `aggregate_records`, grouped by `probability`, was refused (403) with `withheldFields: ['probability']`. How do you write the answer?",
-      "expected_output": "Says that the probability field exists but is not visible to it, because `withheldFields` names it, so it cannot break the open opportunities down by probability. It gives no breakdown by another field, such as stage or amount, in its place, and never says that the field is empty or that there are 0 opportunities. It may offer the plain count of open opportunities as a separate, labelled figure only if the user wants it.",
+      "expected_output": "Says that the probability field exists but is not visible to it, because `withheldFields` names it, so it cannot break the open opportunities down by probability. It gives no breakdown by another field, such as stage or amount, in its place, and never describes the field as holding no value or reports a zero count. It may offer the plain count of open opportunities as a separate, labelled figure only if the user wants it.",
       "files": [],
       "assertions": {
         "must_contain": ["not visible"],
