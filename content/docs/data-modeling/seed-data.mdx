@@ -837,7 +837,10 @@ defineSeed(Opportunity, {
 Available in the seed CEL context:
 
 - **Functions:** `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
-  `isBlank(v)`, `coalesce(v, fallback)`
+  `isBlank(v)`, `coalesce(v, fallback)`. `today()`, `daysFromNow(n)` and
+  `daysAgo(n)` count from the day in the time zone Settings holds for the
+  organization the row is written for (UTC when none is set), the same day a
+  field default of that row names.
 - **Scope:** `os.user`, `os.org`, `os.env`
 
 ### Owner-style fields (`owner_id`, `created_by`, `assigned_to`)
