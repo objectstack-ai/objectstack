@@ -331,10 +331,77 @@ runs on later commits are not what you are waiting for. The release lanes chose
 against coordinated freezes, and a Version Packages PR merged behind `main` is
 already handled by `annotate-shipped` (#23818); neither changes.
 
+**After a stable publish, cut or advance the docs branch**, or objectstack.ai keeps describing the
+version before: [The docs site](#the-docs-site) has the commands.
+
 **After a stable `@objectstack/spec` publish, refresh both published-release censuses** (#20390) and commit what they rewrite in one ordinary PR. Prefix each command with `NODE_USE_ENV_PROXY=1` behind a proxy; add `--check` to either to re-derive and compare without writing (a missing stable release reads as drift).
 
 - **The retired-after census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-retired-after-census.ts` rewrites `packages/spec/src/conversions/retired-after.census.json`. Until it lands, the census test holds an unpublished entry's `retiredAfter` only to the range from the last censused release to the label, not to the label exactly.
 - **The first-shipped census:** `pnpm --filter @objectstack/spec exec tsx scripts/build-first-shipped-census.ts` rewrites `packages/spec/src/migrations/first-shipped.census.json`. Until it lands, the newest release's semantic migration entries read as unreleased, so `os migrate meta --from N.m` replays them for every minor: a stale census errs toward replaying more upgrade notes, never fewer — noisier output, not missed notes.
+
+## The docs site
+
+[objectstack.ai/docs](https://objectstack.ai/docs) describes the version npm serves as
+`latest`. The next docs describe `main`. `docs-deploy.yml` builds both, every six hours and on
+**Actions → Docs Deploy → Run workflow**; the release branch also publishes on every push to it.
+The rules live in `apps/docs/scripts/docs-channel.mjs`, the next address included.
+
+| | Released | Next |
+|---|---|---|
+| Built from | `docs-release/MAJOR` | `main` |
+| `content/docs`, `packages/spec` | the release tag, plus backported corrections | `main` |
+| Everything else, the site code included | `main`, as of the last cut | `main` |
+
+The two folders move together, because the reference pages are generated from `packages/spec`.
+
+**After every stable publish, cut or advance the branch.** Until then the `released` job is red
+and objectstack.ai keeps the docs of the version before. It never falls back to `main`.
+
+```bash
+V=$(npm view @objectstack/spec dist-tags.latest)
+B=docs-release/${V%%.*}
+TAG=@objectstack/spec@$V
+git fetch origin main "+refs/tags/$TAG:refs/tags/$TAG"
+
+# The first release of a major: the branch starts at the tag.
+git worktree add --no-track ../objectstack-docs-release -b "$B" "$TAG"
+# A later release of that major: continue the branch, with the tag in its history.
+#   git fetch origin "$B" && git worktree add ../objectstack-docs-release "$B"
+#   git -C ../objectstack-docs-release merge -s ours --no-edit "$TAG"
+
+cd ../objectstack-docs-release
+git restore --source="$TAG" --staged --worktree -- content/docs packages/spec
+git restore --source=origin/main --staged --worktree -- . ':(exclude)content/docs' ':(exclude)packages/spec'
+pnpm install --lockfile-only && git add pnpm-lock.yaml
+git commit -m "docs: $B describes $V"
+```
+
+Build it before you push. A push publishes:
+
+```bash
+pnpm install --frozen-lockfile
+node apps/docs/scripts/docs-channel.mjs other --channel released --other-file /tmp/other-channel.json
+OS_DOCS_CHANNEL=released OS_DOCS_OTHER_CHANNEL_FILE=/tmp/other-channel.json \
+  pnpm turbo run build --filter=@objectstack/docs --force
+pnpm docs:start        # /docs says "This is version V, the latest release."
+git push origin "$B"
+```
+
+The branch starts at the tag and takes `main`'s files, not the other way round: the spec build
+compares a tree with the commit it forked from, and a tree that forked from `main` reads as one that
+deleted every schema `main` added since.
+
+- **A correction** lands on `main` first. If it is also true for the release, open a second PR with
+  base `docs-release/MAJOR` that carries that change alone. The next release has it through its tag.
+- **Newer site code** on the same release (a design change, a fix in `apps/docs`): the second
+  `git restore` above, the lockfile line, and a commit. The backported corrections stay.
+- **Redirects** come from `main` with the site code. A redirect whose old address is still a page of
+  the release is left out of that build (`apps/docs/next.config.mjs`).
+- **An older major's branch** is not built any more once `latest` has moved on. Leave it.
+- **The next address must be public.** The Vercel project has Vercel Authentication on, so the host
+  needs an entry under
+  [Deployment Protection Exceptions](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions)
+  in the project's settings. Without it the `next` job deploys, then goes red and names the setting.
 
 ## Drift guard
 

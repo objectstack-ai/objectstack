@@ -4110,6 +4110,9 @@ jobs:
           # PRODUCTION side, where nothing forces a rebuild, is a separate
           # defect and is filed separately - this env var fixes the gate only.
           TURBO_FORCE: 'true'
+          # The production command names no version: whoever starts a build does,
+          # and a build without one fails. This tree is the development version.
+          OS_DOCS_CHANNEL: next
         run: |
           set -euo pipefail
           BUILD_COMMAND="$(node -p "JSON.parse(require('node:fs').readFileSync('vercel.json','utf8')).buildCommand || ''")"

@@ -108,6 +108,9 @@ export function yamlScalar(text) {
   return value;
 }
 
+/** What the next docs are built from. A local run is as fresh as its last `git fetch`. */
+const MAIN = 'origin/main';
+
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
 /** Every docs page of a commit, address -> title. */
@@ -153,8 +156,8 @@ const describeReleased = ({ latest, branch, problem }) => ({
   pages: problem ? {} : pagesAt(branch.sha),
 });
 
-/** The next docs as the released build sees them. `HEAD` is the tip of `main`. */
-const describeNext = () => ({ channel: 'next', origin: CHANNELS.next.origin, pages: pagesAt('HEAD') });
+/** The next docs as the released build sees them. */
+const describeNext = () => ({ channel: 'next', origin: CHANNELS.next.origin, pages: pagesAt(MAIN) });
 
 function readRelease() {
   const latest = npmLatest();
@@ -174,7 +177,7 @@ function released() {
 /** Reads npm and git, and answers for one channel, or throws. */
 function plan(channel) {
   // The next site never waits for the released one.
-  if (channel === 'next') return { sha: git('rev-parse', 'HEAD').trim(), ...released() };
+  if (channel === 'next') return { sha: git('rev-parse', MAIN).trim(), ...released() };
   const { latest, branch, problem } = readRelease();
   if (problem) {
     throw new Error(`The released docs are not deployed and ${CHANNELS.released.origin} stays as it is: ${problem}`);
