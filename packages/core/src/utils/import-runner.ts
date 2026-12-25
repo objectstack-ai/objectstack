@@ -21,7 +21,7 @@ import {
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
 export { multiValueMatchKeyRefusal };
-import { isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
+import { declaredUserMessage, isUniqueViolationError, isEngineDuplicateRecordEnvelope, mapDataError, sandboxBusinessMessage, isSandboxOrigin, isSandboxOwnFault, resolveThrownHttpError, UNDECLARED_HOOK_REFUSAL_CODE } from '@objectstack/types';
 
 /**
  * import-runner — the shared row-processing core for bulk import.
@@ -267,6 +267,14 @@ export interface RunImportOptions {
    * matched nor created (ruling 7792937708 on #39764).
    */
   matchFields: string[] | string[][];
+  /**
+   * [#44912] The fields of the one key set a row may leave blank: the row is
+   * then matched to a record where that field is empty too, instead of having
+   * no key (a saved mapping's `blankKeyFields`). A row blank on every field of
+   * the key still has none. Not read with ordered key sets, where a blank
+   * field means the next set.
+   */
+  blankKeyFields?: string[];
   /**
    * Target fields written only when a row is created (`FieldMappingEntry.applyOn:
    * 'create'`): an update leaves them out of its patch, except the fields of
@@ -586,21 +594,34 @@ export function sanitizeRowError(raw: unknown): string {
  * error DECLARED ({@link declaredRefusalSentence}), and only a text nothing
  * vouches for is cleaned. An author's validation message, which a
  * `ValidationError` carries, is such a sentence too.
+ *
+ * ## A sentence written for the person comes first (#44692)
+ *
+ * A refusal can carry two texts: a `message` for the developer
+ * (`[Security] Field write denied: not permitted to edit [unit_cost] on …`)
+ * and a `userMessage` for the person who made the write, with the field's
+ * label in their language. Every other door answers both; a row has one text
+ * and a person reads it, so the row takes `userMessage` whenever the producer
+ * wrote one, through {@link declaredUserMessage}, the one read those doors
+ * make. It wins over every rule above, the withheld fault included: the doors
+ * carry it on a 5xx too, since its producer wrote it for exactly this reader.
+ * The row's `code` and `field` are unchanged.
  */
 function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
   const first = firstFinding(e?.fields);
   const door = mapDataError(err, objectName);
+  const forPeople = declaredUserMessage(err);
   if (first === undefined) {
     const adopted = adoptDoorVerdict(rowNo, door.body);
-    if (adopted !== undefined) return adopted;
+    if (adopted !== undefined) return forPeople === undefined ? adopted : { ...adopted, error: forPeople };
   }
   const thrownCode = isEngineDuplicateRecordEnvelope(e) ? 'UNIQUE_VIOLATION' : e?.code;
   const code = first?.code ?? thrownCode ?? (isUndeclaredHookAbort(err) ? UNDECLARED_HOOK_REFUSAL_CODE : 'IMPORT_ROW_FAILED');
   const field = first?.field != null && first.field !== '' ? first.field : e?.field;
   const sandboxed = isSandboxOrigin(err) || isSandboxOwnFault(err);
   const sandboxFault = sandboxed && door.status >= 500 ? String(door.body.error) : undefined;
-  const message = sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
+  const message = forPeople ?? sandboxFault ?? sandboxBusinessMessage(err) ?? declaredRefusalSentence(err) ?? sanitizeRowError(e?.message);
   return {
     row: rowNo, ok: false, action: 'failed', error: message, code: String(code),
     ...(field != null && field !== '' ? { field: String(field) } : {}),
@@ -990,6 +1011,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // blank on it: only the ordered form reports that row as an error.
   const blankKeyIsRowError = isMatchKeySets(matchFields);
   const keySets: string[][] = matchKeySetsOf(matchFields);
+  const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
   const createOnly = new Set(createOnlyFields ?? []);
   // The patch an update writes: the row minus its create-only columns. The
   // key set the row was matched by stays, as the value it was found by.
@@ -1149,7 +1171,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // rule (`match-key.ts`), read through this import's own `findData`, as the
   // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'inexact',
   // 'none', 'ambiguous') and the key set the row was matched by.
-  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data);
+  const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data, blankKeyFields);
   // The organization the match lookup is scoped to ({@link loadMatchScope}),
   // read from the target's declaration once per import, on the first lookup.
   let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
@@ -1161,6 +1183,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       keySets,
       data,
       inexactFields,
+      blankKeyFields,
       scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
       read: async (where, limit) => findRows(await p.findData(findArgsBase({
         object: objectName,
@@ -1312,7 +1335,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    return rowsSharingKeyOf(keyed, keySets, inexact);
+    return rowsSharingKeyOf(keyed, keySets, inexact, blankKeyFields);
   };
 
   const writeCtx = {

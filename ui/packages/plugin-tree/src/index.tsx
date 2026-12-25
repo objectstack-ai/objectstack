@@ -54,19 +54,25 @@ const treeInputs = [
     name: 'data',
     type: 'object' as const,
     description:
-      'A `{ provider, … }` data-source configuration, read FIRST on the record-source ladder: a tree carrying one never reaches `staticData` and never queries `objectName`. `{ provider: \'value\', items }` draws those records and `{ provider: \'object\', object }` queries that object, both narrowed by `filter`. The `api` and `schema` providers draw no rows on the tree. A bare array is not this key’s shape and is not a record source: the tree falls through to `staticData`, then `objectName`, so inline rows belong under `staticData`.',
+      'A `{ provider, … }` data-source configuration, read FIRST on the record-source ladder: a tree carrying one never reaches `staticData` and never queries `objectName`. `{ provider: \'value\', items }` draws those records and `{ provider: \'object\', object }` queries that object, both narrowed by `filter` and ordered by `sort`. The `api` and `schema` providers draw no rows on the tree. A bare array is not this key’s shape and is not a record source: the tree falls through to `staticData`, then `objectName`, so inline rows belong under `staticData`.',
   },
   {
     name: 'staticData',
     type: 'array' as const,
     description:
-      'Inline records, read SECOND on the record-source ladder: a `data` configuration wins and this key is then never reached, while `objectName` is read AFTER it, so a tree carrying both draws these rows and never queries that object. Each record is placed under the record its `parentField` value names, and one naming no record is drawn as a root. `filter` narrows these rows exactly as it does fetched ones.',
+      'Inline records, read SECOND on the record-source ladder: a `data` configuration wins and this key is then never reached, while `objectName` is read AFTER it, so a tree carrying both draws these rows and never queries that object. Each record is placed under the record its `parentField` value names, and one naming no record is drawn as a root. `filter` and `sort` narrow and order these rows exactly as they do fetched ones.',
   },
   {
     name: 'filter',
     type: 'array' as const,
     description:
       'Base query filter in the rule-array form `[{ field, operator, value }, ...]`, narrowing the records the tree draws — fetched rows and inline (`staticData`, `{ provider: \'value\' }`) rows alike. Context tokens such as `{current_user_id}` are resolved first, then the filter is lowered to `$filter` on the query. A record whose parent the filter removed is drawn as a root. The MongoDB-style record form is not this key’s shape.',
+  },
+  {
+    name: 'sort',
+    type: 'array' as const,
+    description:
+      'Row order in `[{ field, order }]` form, ordering fetched rows and inline (`staticData`, `{ provider: \'value\' }`) rows alike. Lowered to `$orderby` on the same query. A child stays under its parent: the records under one parent, and the roots, are each drawn in this order.',
   },
   {
     name: 'navigation',

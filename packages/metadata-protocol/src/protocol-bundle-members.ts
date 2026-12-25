@@ -134,8 +134,17 @@ function mutationEventMember(type: string, member: string | null | undefined): {
  * other item is stored byte-identical to what it was. [#23073] The commit
  * timeline serves it on every item of a bundled type, the canonical member
  * spelled out ({@link ObjectStackProtocolImplementation.listCommits}).
+ *
+ * [ADR-0067 D3] `writtenVersion` is the history version the item's row stood
+ * at once the commit's writes were made, read back by each writer of the
+ * plan; `null` says the commit left no row. Absent on a commit recorded
+ * before the field: unknown, unless the commit's event range gives one answer
+ * (`protocol-commit-changed-since.ts`).
  */
-export type CommitPlanItem = { type: string; name: string; existedBefore: boolean; prevVersion: number | null; member?: string };
+export type CommitPlanItem = {
+    type: string; name: string; existedBefore: boolean; prevVersion: number | null; member?: string;
+    writtenVersion?: number | null;
+};
 
 /** [#22877] The identity of a plan item or a draft within one batch: two members of one name are two. */
 function commitPlanKey(item: { type: string; name: string; member?: string }): string {

@@ -418,7 +418,7 @@ export default {
   "packages/app-shell/src/views/metadata-admin/packageDisableAccess-40301.test.tsx": ["6460a11b20"],
   "packages/app-shell/src/views/metadata-admin/packagedItemWriteGate-12169.test.tsx": ["6bd92055ce"],
   "packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.oneRegistry-26745.test.tsx": ["379be382e0","6460a11b20"],
-  "packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx": ["04921d8fdb","bbd6942bc4","bbd6942bc4","bbd6942bc4","feb78e97e8"],
+  "packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.test.tsx": ["04921d8fdb"],
   "packages/app-shell/src/views/metadata-admin/previews/AgentItemTabs.draftPending-41985.test.tsx": ["f1ae024c37","f1ae024c37"],
   "packages/app-shell/src/views/metadata-admin/previews/EmailTemplatePreview.serverRender-39571.test.tsx": ["25569f1722","25569f1722"],
   "packages/app-shell/src/views/metadata-admin/previews/FlowPreview.connectorOutputProblems-11085.test.tsx": ["379be382e0","379be382e0","6460a11b20"],

@@ -3403,6 +3403,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Habilitado",
         helpText: "Desactívelo para conservar el trabajo sin ejecutarlo."
       },
+      organization: {
+        label: "Organización",
+        helpText: "ID de la organización con la que se ejecuta el trabajo. Es obligatorio para una importación cuando el despliegue atiende a más de una organización; si no, déjelo en blanco."
+      },
       schedule: {
         label: "Programación",
         helpText: "Elija cómo se repite el trabajo y rellene los campos que aparezcan."
@@ -3439,10 +3443,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "pull.mapping": {
         label: "Mapeo de importación",
         helpText: "Nombre del mapeo de importación, en snake_case. Debe leer de un conector o de una fuente de datos; determina en qué objeto se escriben las filas y cómo."
-      },
-      organization: {
-        label: "Organización",
-        helpText: "ID de la organización con la que se ejecuta el trabajo. Es obligatorio para una importación cuando el despliegue atiende a más de una organización; si no, déjelo en blanco."
       },
       timeoutMs: {
         label: "Límite de tiempo (ms)",
@@ -3497,7 +3497,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       handler: {
         label: "Manejador",
-        helpText: "Nombre de la función del paquete que ejecuta el trabajo. Es una forma antigua de darle código; si también hay un script, se usa el script."
+        helpText: "Nombre de la función del paquete que ejecuta el trabajo. Es una forma antigua de darle código; si también hay un script, se usa el script. Vacíe este campo para convertir el trabajo en una importación; un trabajo con código no se puede guardar aquí."
       }
     }
   },
@@ -3621,42 +3621,136 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   doc: {
     label: "Documentación",
     description: "Página de ayuda en Markdown, incluida en un paquete o redactada directamente",
+    sections: {
+      basics: {
+        label: "Aspectos básicos",
+        description: "Cómo se llama la página y cómo la encuentran los lectores."
+      },
+      page: {
+        label: "Página",
+        description: "El texto de la página, sus traducciones y su lugar en un libro."
+      }
+    },
     fields: {
-      name: {
-        label: "Nombre"
-      },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "El título que ven los lectores. En blanco: el nombre de la página."
       },
-      group: {
-        label: "Grupo"
-      },
-      tags: {
-        label: "Etiquetas"
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case, que también es la dirección de la página. No se puede cambiar después de crearla."
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "Una línea sobre el contenido de la página, que se muestra en las listas de páginas."
+      },
+      order: {
+        label: "Orden",
+        helpText: "Posición de la página en su grupo: primero los números más bajos y, después, por título."
+      },
+      tags: {
+        label: "Etiquetas",
+        helpText: "Un grupo del libro puede reunir sus páginas por etiqueta: entonces muestra todas las que la tienen."
+      },
+      group: {
+        label: "Grupo",
+        helpText: "Clave del grupo del libro al que pertenece esta página. Déjela en blanco si el grupo ya reúne la página por nombre o etiqueta."
+      },
+      content: {
+        label: "Contenido",
+        helpText: "El texto de la página, en Markdown."
+      },
+      translations: {
+        label: "Traducciones",
+        helpText: "La página en otros idiomas, una entrada por idioma, por ejemplo zh-CN. Si falta el idioma del lector, se muestra el texto de arriba."
+      },
+      "translations.label": {
+        label: "Etiqueta",
+        helpText: "El título en este idioma."
+      },
+      "translations.description": {
+        label: "Descripción",
+        helpText: "La descripción de una línea en este idioma."
+      },
+      "translations.content": {
+        label: "Contenido",
+        helpText: "El texto de la página en este idioma, en Markdown."
       }
     }
   },
   book: {
     label: "Libro de documentación",
     description: "Índice que organiza las páginas de ayuda en secciones ordenadas",
+    sections: {
+      basics: {
+        label: "Aspectos básicos",
+        description: "Cómo se llama el libro y quién puede leerlo."
+      },
+      contents: {
+        label: "Índice",
+        description: "Los grupos que ven los lectores. Cada grupo reúne sus páginas por nombre o etiqueta, o las toma de una lista que usted indique."
+      }
+    },
     fields: {
-      name: {
-        label: "Nombre"
-      },
       label: {
-        label: "Etiqueta"
+        label: "Etiqueta",
+        helpText: "El título que ven los lectores. En blanco: el nombre del libro."
       },
-      audience: {
-        label: "Audiencia"
-      },
-      groups: {
-        label: "Grupos"
+      name: {
+        label: "Nombre",
+        helpText: "Identificador único en snake_case. No se puede cambiar después de crear el libro."
       },
       description: {
-        label: "Descripción"
+        label: "Descripción",
+        helpText: "De qué trata el libro."
+      },
+      audience: {
+        label: "Audiencia",
+        helpText: "Quién puede leer el libro. En blanco: todas las personas que han iniciado sesión. Para limitarlo a un conjunto de permisos o a una capacidad, indíquelo en el código fuente del libro.",
+        options: {
+          org: "Todas las personas que han iniciado sesión",
+          public: "Cualquiera, sin iniciar sesión"
+        }
+      },
+      slug: {
+        label: "Dirección",
+        helpText: "Última parte de la dirección web del libro. En blanco: se crea a partir del nombre."
+      },
+      icon: {
+        label: "Icono",
+        helpText: "Se muestra junto al título."
+      },
+      order: {
+        label: "Orden",
+        helpText: "Posición del libro en la lista de libros: primero los números más bajos."
+      },
+      groups: {
+        label: "Grupos",
+        helpText: "Una entrada por grupo, en orden de lectura."
+      },
+      "groups.label": {
+        label: "Etiqueta",
+        helpText: "Título del grupo."
+      },
+      "groups.key": {
+        label: "Clave",
+        helpText: "Identificador corto en snake_case, único en este libro. Una página puede indicarlo para unirse al grupo."
+      },
+      "groups.include": {
+        label: "Páginas que se reúnen",
+        helpText: "Nombres de las páginas que se reúnen; * equivale a cualquier texto. Por ejemplo, crm_guide_* reúne todas las páginas cuyo nombre empieza por crm_guide_. Para reunir por etiqueta, indíquelo en el código fuente del libro."
+      },
+      "groups.pages": {
+        label: "Páginas en este orden",
+        helpText: "Nombres de las páginas en el orden en que se muestran. Si se rellena esta lista, no se usan los nombres de arriba."
+      },
+      "groups.order": {
+        label: "Orden",
+        helpText: "Posición del grupo en el libro: primero los números más bajos. En blanco: el orden de esta lista."
+      },
+      "groups.package": {
+        label: "Paquete",
+        helpText: "ID del paquete del que se reúnen las páginas. En blanco: el paquete del propio libro."
       }
     }
   },
@@ -3848,7 +3942,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       write_back: {
         label: "Escritura de resultado",
-        description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó."
+        description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó: un objeto y hasta cinco de sus campos."
       },
       trigger: {
         label: "Disparador en segundo plano",
@@ -3915,11 +4009,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       writeBack: {
         label: "Destino de escritura",
-        helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
+        helpText: "El objeto y sus campos (de 1 a 5) en los que una ejecución escribe un valor cada uno: texto, área de texto, markdown, número, booleano o selección de un solo valor. La publicación rechaza un objeto o campo que no existe, un campo de cualquier otro tipo o nombrado dos veces, una selección múltiple, una selección sin opciones propias y un número sin mínimo y máximo a la vez."
       },
       "writeBack.object": {
         label: "Objeto",
-        helpText: "El objeto en cuyos registros una ejecución escribe su respuesta."
+        helpText: "El objeto en cuyos registros escribe una ejecución."
       },
       "writeBack.fields": {
         label: "Campos",
@@ -3934,8 +4028,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Solo campos de selección: los valores de opción que una ejecución puede escribir, por su valor almacenado. Déjalo vacío para permitir todas las opciones."
       },
       "writeBack.field": {
-        label: "Campo",
-        helpText: "El campo de ese objeto en el que se escribe la respuesta: un campo de texto, área de texto o markdown. Elija primero el objeto; la lista ofrece sus campos."
+        label: "Campo (forma antigua de un solo campo)",
+        helpText: "Este agente indica su único campo de escritura de la forma antigua, que sigue funcionando. Para escribir más campos, vacía este y enumera todos en Campos: un destino no puede usar ambas formas."
       },
       trigger: {
         label: "Disparador",
@@ -3952,7 +4046,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "trigger.condition": {
         label: "Condición",
-        helpText: "Opcional. Una expresión CEL que debe ser verdadera para que se inicie una ejecución: record es el registro tal como se guardó, previous es el registro antes del cambio (p. ej., record.status == 'open'). Déjalo vacío para ejecutar en cada cambio de ese tipo."
+        helpText: "Opcional. Una expresión CEL que debe ser verdadera para que se inicie una ejecución: record es el registro tal como se guardó, previous es el registro antes del cambio (p. ej., record.status == 'open'). Un registro nuevo no tiene previous: una condición que lea uno de sus campos no inicia ninguna ejecución para él. Déjalo vacío para ejecutar en cada cambio de ese tipo."
       },
       guardrails: {
         label: "Reglas de protección",

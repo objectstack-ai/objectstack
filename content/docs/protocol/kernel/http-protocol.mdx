@@ -65,7 +65,8 @@ Host: api.acme.com
     "cron": { "enabled": false },
     "automation": { "enabled": false },
     "search": { "enabled": false },
-    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" }
+    "transactionalBatch": { "enabled": true, "description": "Atomic cross-object batch endpoint (POST {basePath}/batch)…" },
+    "idempotentBatch": { "enabled": false }
   },
   "scoping": {
     "enabled": false,
@@ -104,7 +105,7 @@ always one of `production` / `sandbox` / `development` — never a raw `NODE_ENV
 Disabled/uninstalled route keys are omitted from `routes` entirely rather than set to
 `null`; check `services` to tell "not installed" apart from "installed but not yet mounted
 here." `capabilities` maps each platform capability (`comments`, `automation`, `cron`,
-`search`, `export`, `chunkedUpload`, `transactionalBatch`) to a `{ "enabled": … }`
+`search`, `export`, `chunkedUpload`, `transactionalBatch`, `idempotentBatch`) to a `{ "enabled": … }`
 descriptor, each derived from what is actually registered — never hardcoded. See
 [API → Discovery](/docs/api#discovery) for the field-by-field reference.
 
@@ -818,9 +819,10 @@ under an object it does not belong to answers `404 RECORD_NOT_FOUND`. An overvie
 carries `object`, and each of its `rows` is masked by its own object's fields. The overview has no
 empty: restore, purge and empty stay per object.
 
-A restore that cannot write the entry back answers `409` with the reason and writes
-nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
-`RESTORE_PACKAGE_UNINSTALLED`, `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
+A restore that cannot write the entry back answers with the reason and writes nothing.
+Every reason but one, the parent loop below, is a `409`:
+`RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`, `RESTORE_PACKAGE_UNINSTALLED`,
+`RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
 the parent's entry (`parentEntryId`) so it can be restored first, or
 `RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete ended that
 approval (it cancelled the pending request, or, when the delete landed between two steps of an
@@ -835,6 +837,23 @@ the `beforeDelete` of the record the delete names: the record's own when it is d
 when it leaves through a cascade, the hook of the record that delete names, however many levels
 above it, because the recycle bin snapshots every cascade member before any member's own
 `beforeDelete` runs.
+
+The one refusal that is not a `409` is a parent loop. When the object, or an object of the
+entry's rows, has a `tree` field and the restore would leave a record below itself, it answers
+`400 VALIDATION_FAILED`, as an edit that closes a loop does. `details.fields` holds one
+`invalid_value` on that field, and the message names the record, the parent it would come back
+with and the loop. A record the restore does not bring back is named only when the caller's own
+read returns it with that field: a parent the caller cannot read is not named, `value` is then
+left out, and any other record left out of the loop shows as `…`. A caller who may not query the
+field gets no parent of any record, a restored one included: the message then names at most one
+restored record, with `…` for the rest of the loop, and `value` is left out. The restored records and the
+references the restore gives back are judged together. When records were moved while one was
+deleted, change the parent of the record the message names, then restore again. When the message
+says that record has no parent now, the restore itself would put it back below the restored one,
+so clearing its parent does not help: give it another parent first. When everything in the loop
+is in the entry, the loop was stored before the delete and the entry can never be restored:
+create the records again. A chain of more than 1000 records above a restored one is refused the
+same way, because it cannot be checked.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a
@@ -957,6 +976,46 @@ Content-Type: application/json
 - A `{ "$ref": <index> }` that does not resolve to an earlier create's id
   returns `400 BATCH_UNRESOLVED_REF` (never a silently-written null value)
 - Returns HTTP 501 if the underlying runtime does not support transactions
+
+**Sending a save twice.** When an answer is lost, the client cannot tell whether
+the batch was stored. Where `/discovery` reports `capabilities.idempotentBatch`
+as `true`, name the batch in a header, 8 to 128 visible ASCII characters, and
+send it again under the same name:
+
+```http
+POST /api/v1/batch
+Idempotency-Key: 5f0c9a1e-6d0b-4a57-9d0f-0b7a3c1f2e88
+```
+
+- The batch is stored once. The repeat answers `200` with the header
+  `Idempotent-Replayed: true` and, in `results`, the `id` of each record in
+  order, without its other fields.
+- The same key with other operations is refused with
+  `422 ERR_IDEMPOTENCY_KEY_REUSED`. A key belongs to the user who sent it, so
+  without a user the answer is `400`. It is kept for 7 days.
+- `POST /data/{object}/batch` takes the header too when `options.atomic` is `true`.
+
+<Callout type="warn">
+Where `idempotentBatch` is `false` or missing, the header is not read, and a
+repeat creates the records a second time.
+</Callout>
+
+**On a remote Turso database** the transaction is a short one, and every other
+write waits for it. So a batch holds at most **50** operations there, and three
+more answers are possible. After each of them nothing of the batch is stored:
+
+| Answer | Meaning |
+|:---|:---|
+| `409 ERR_TRANSACTION_BUSY` | It did not get its turn. The body carries `retryable: true` and `retryAfterSeconds`: send it again after that. |
+| `409 ERR_TRANSACTION_ENDED` | The database or the connection ended it. The same two fields. |
+| `409 ERR_TRANSACTION_TIME_LIMIT` | It took longer than 5 seconds. Send fewer operations. |
+
+An operation that would be refused with `404`, `405` or `501` is answered `422`
+there, with its own `code`.
+
+`500 ERR_TRANSACTION_OUTCOME_UNKNOWN` says that the database could not be asked
+whether the batch was stored. Send it again under the same key, or look for the
+records first.
 
 ## Metadata API
 

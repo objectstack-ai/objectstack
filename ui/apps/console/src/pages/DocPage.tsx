@@ -378,7 +378,7 @@ export default function DocPage() {
           </p>
           <ul
             aria-label={t('help.docConflictCandidates', { defaultValue: 'Packages that provide this document' })}
-            className="mt-2 flex w-full max-w-md flex-col gap-2 text-left"
+            className="mt-2 flex w-full max-w-md flex-col gap-2 text-start"
           >
             {candidates.map((candidate) => {
               // The package as the portal names it: its home book for this doc.
@@ -452,7 +452,7 @@ export default function DocPage() {
         * above it. */}
       <div className="flex min-h-full" data-testid="doc-reader">
         {pageNav ? (
-          <aside className="hidden w-72 shrink-0 border-r lg:block">
+          <aside className="hidden w-72 shrink-0 border-e lg:block">
             <nav
               aria-label={t('help.docsNavigation', { defaultValue: 'Documentation navigation' })}
               className={`sticky overflow-auto px-4 py-6 ${appName ? 'top-0 max-h-[calc(100svh-3rem)]' : 'top-12 max-h-[calc(100svh-3rem)]'}`}
@@ -576,7 +576,7 @@ function ArticlePager({
       {previous ? (
         <Link to={href(previous)} rel="prev" className={`${card} hover:bg-muted/50`} data-testid="doc-pager-previous">
           <span className="text-xs text-muted-foreground">{t('help.previousArticle', { defaultValue: 'Previous' })}</span>
-          <span className="font-medium text-primary">← {previous.label}</span>
+          <span className="font-medium text-primary"><span className="rtl:inline-block rtl:-scale-x-100">←</span> {previous.label}</span>
         </Link>
       ) : (
         <div className={`${card} text-muted-foreground`} data-testid="doc-pager-first">
@@ -585,12 +585,12 @@ function ArticlePager({
         </div>
       )}
       {next ? (
-        <Link to={href(next)} rel="next" className={`${card} items-end text-right hover:bg-muted/50`} data-testid="doc-pager-next">
+        <Link to={href(next)} rel="next" className={`${card} items-end text-end hover:bg-muted/50`} data-testid="doc-pager-next">
           <span className="text-xs text-muted-foreground">{t('help.nextArticle', { defaultValue: 'Next' })}</span>
-          <span className="font-medium text-primary">{next.label} →</span>
+          <span className="font-medium text-primary">{next.label} <span className="rtl:inline-block rtl:-scale-x-100">→</span></span>
         </Link>
       ) : (
-        <div className={`${card} items-end text-right text-muted-foreground`} data-testid="doc-pager-last">
+        <div className={`${card} items-end text-end text-muted-foreground`} data-testid="doc-pager-last">
           <span className="text-xs">{t('help.nextArticle', { defaultValue: 'Next' })}</span>
           <span className="text-sm">{t('help.lastInBook', { defaultValue: 'This is the last article in this book' })}</span>
         </div>

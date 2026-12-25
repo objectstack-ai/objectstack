@@ -198,7 +198,7 @@ export function StudioAccessSetPage({
   const tab = studioAccessSetTabOf(searchParams);
   const { label: objectLabel } = useObjectLabels();
   const { items: appItems } = useMetadataType('app');
-  // The served object rows: `useObjectLabels` keeps only name and label, and the closure reads
+  // The served object rows: `useObjectLabels` keeps no owning package, and the closure reads
   // `_packageId` / `isSystem` (objectstack#42691: read off the labels, every object was unpackaged).
   const { items: objectItems } = useMetadataType('object');
   const closure = usePackageObjectClosure(packageId);

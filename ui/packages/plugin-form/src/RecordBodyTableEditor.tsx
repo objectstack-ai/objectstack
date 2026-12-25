@@ -435,7 +435,16 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   }, [register, id]);
 
   const reportDirty = session?.reportDirty;
+  // objectstack#45351 — a file still uploading when the edit is cancelled
+  // reaches the grid after this editor is gone: the closed edit has no change
+  // to report, or the next one would open as already changed.
+  const openRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   const onChange = useCallback((next: Record<string, any>[]) => {
+    if (!openRef.current) return;
     setRows(next);
     reportDirty?.(id, true);
   }, [reportDirty, id]);

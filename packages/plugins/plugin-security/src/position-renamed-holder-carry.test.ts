@@ -167,6 +167,22 @@ describe('the holders of an old name move to the new one, in every organization'
     expect(report.carried[0]).toMatchObject({ rows: 1, byOrganization: { org_b: 1 }, alreadyHolds: [{ id: 'h1', organization: 'org_a' }] });
   });
 
+  it('[#44073] a person who holds the old name in several units holds the new one in each; only a row of the same unit is left', async () => {
+    const engine = await boot();
+    await seed(engine, 'sys_user_position', [
+      holder('east', 'u1', 'sales_rep', 'org_a', { business_unit_id: 'bu_east' }),
+      holder('south', 'u1', 'sales_rep', 'org_a', { business_unit_id: 'bu_south' }),
+      holder('none', 'u1', 'sales_rep', 'org_a'),
+      // Already on the new name in one of those units.
+      holder('new_south', 'u1', 'crm_sales_rep', 'org_a', { business_unit_id: 'bu_south' }),
+    ]);
+
+    const report = await carryRenamedPositionHolders(engine as any, { catalog: catalogOf(entry('crm_sales_rep', CRM, ['sales_rep'])) });
+
+    expect(await positionsById(engine)).toEqual({ east: 'crm_sales_rep', south: 'sales_rep', none: 'crm_sales_rep', new_south: 'crm_sales_rep' });
+    expect(report.carried[0]).toMatchObject({ rows: 2, byOrganization: { org_a: 2 }, alreadyHolds: [{ id: 'south', organization: 'org_a' }] });
+  });
+
   it('reads nothing when no position declares `renamedFrom`', async () => {
     const engine = await boot();
     const find = vi.spyOn(engine, 'find');

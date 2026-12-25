@@ -872,7 +872,7 @@ function NavCard({
         // keeps the handle, the label, the kind chip and the trash, which fit
         // the Studio's 240 px rail.
         title={target ? `${label} · ${target}` : label}
-        className={`group flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-1.5 text-left text-xs transition-colors hover:border-primary/40 ${
+        className={`group flex h-8 w-full items-center gap-1.5 rounded-md border bg-card px-1.5 text-start text-xs transition-colors hover:border-primary/40 ${
           isSelected ? 'border-primary ring-1 ring-primary' : 'border-border'
         } ${canEdit && !editing ? 'cursor-grab active:cursor-grabbing' : ''}`}
       >

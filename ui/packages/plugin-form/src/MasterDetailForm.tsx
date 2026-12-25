@@ -2331,13 +2331,19 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // The grid's own change: the user added, edited, pasted, moved or removed a
   // line, so the next entry has started. The starting lines a collection is
   // seeded with (`initialRowsFor`) never come through here.
+  // objectstack#45351 — not from another record's grid either: a file picked
+  // there reaches it when its upload ends, after this form may have moved on.
+  const linesOwner = useMemo(() => ({ recordId: schema.recordId }), [schema.recordId]);
+  const linesOwnerRef = useRef(linesOwner);
+  linesOwnerRef.current = linesOwner;
   const setRows = useCallback((entryId: string, rows: Record<string, any>[]) => {
+    if (linesOwnerRef.current !== linesOwner) return;
     nextEntryStarted(true);
     setRowState((prev) => ({
       ...prev,
       [entryId]: { ...prev[entryId], rows, original: prev[entryId]?.original ?? [] },
     }));
-  }, [nextEntryStarted]);
+  }, [nextEntryStarted, linesOwner]);
 
   const settleLines = useCallback<MasterDetailLinesProps['settleLines']>((entryId, from, settled) => {
     setRowState((prev) => (prev[entryId]?.rows === from ? { ...prev, [entryId]: { ...prev[entryId], rows: settled } } : prev));

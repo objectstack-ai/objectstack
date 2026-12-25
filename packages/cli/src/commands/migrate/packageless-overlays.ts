@@ -20,6 +20,11 @@ import type { PackagelessOverlayCensus, PackagelessOverlayMigration } from '@obj
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -290,6 +295,8 @@ export default class MigratePackagelessOverlays extends Command {
         ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
         composeHostStack: true,
         composeAuthGatedSecurity: true,
+        // [#44990] A name an INSTALLED package ships is a shipped name too.
+        composeInstalledPackages: true,
         // The package registry, live, under `--apply` only: the pair the
         // ensure door creates is persisted to `sys_packages` (the server
         // installs it from there at its next boot), and a pair an earlier run
@@ -365,6 +372,7 @@ export default class MigratePackagelessOverlays extends Command {
         database: stack.dbLabel,
         apply,
         hostConfig: stack.composition.hostConfigPath,
+        installedPackages: installedPackagesOf(stack.composition),
         movable: movable.length,
         moved: result.outcomes.filter((o) => o.outcome === 'moved').length,
         declarationsCompleted: result.outcomes.filter((o) => o.outcome === 'declaration_completed').length,
@@ -386,11 +394,17 @@ export default class MigratePackagelessOverlays extends Command {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
+    printInstalledPackages(stack.composition, 'A row stored over a name it ships counts as environment metadata here.');
     if (result.environmentRows > 0) {
       printInfo(`${result.environmentRows} package-less row(s) of a name no package ships are environment metadata and are not touched.`);
     }
     console.log('');
     if (movable.length === 0 && left.length === 0 && result.incompleteDeclarations.length === 0) {
+      const incomplete = incompleteAnswer(stack.composition, 'No row to move was found');
+      if (incomplete !== null) {
+        printWarning(incomplete);
+        return exitCode;
+      }
       printSuccess(`No package-less overlay row is stored over a name a package ships — nothing to move ${chalk.dim(`(${timer.display()})`)}`);
       return exitCode;
     }

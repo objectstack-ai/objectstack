@@ -1977,6 +1977,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.installedApps.updatesSummaryOne': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesSummary': '{count} 个应用在应用市场有新版本。',
   'engine.packages.installedApps.updatesUnavailable': '暂时读不到应用市场的更新信息，这里无法显示哪些应用有新版本。',
+  'engine.packages.installedApps.localListUnread': '暂时读不到直接安装在本系统中的应用清单，部分应用可能未显示，或没有「详情」和「卸载」。',
   'engine.packages.installedApps.modulesOne': '{count} 个模块',
   'engine.packages.installedApps.modules': '{count} 个模块',
   'engine.packages.installedApps.showModules': '展开 {name} 的 {count} 个模块',
@@ -2053,7 +2054,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.dependencies.remove': '移除依赖',
   'engine.packages.dependencies.empty': '暂无依赖。',
   'engine.packages.dependencies.nameRequired': '请输入软件包名称。',
+  'engine.packages.dependencies.rangeRequired': '请输入版本范围。',
   'engine.packages.dependencies.duplicate': '该软件包已在列表中。',
+  'engine.packages.dependencies.pick': '选择软件包…',
+  'engine.packages.dependencies.search': '搜索软件包或输入 ID…',
+  'engine.packages.dependencies.noMatch': '没有匹配的已安装软件包。',
+  'engine.packages.dependencies.installed': '已安装 {version}',
   // `add10d8f9` — help text for the package manifest form.
   //
   // The LABELS above have always been translated while the help line under
@@ -3333,7 +3339,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBackground.offline': '连不上后台运行状态。',
   'engine.agentBackground.unreadable': '读不到后台运行状态：{message}',
   'engine.agentBackground.readOnly': '只有组织管理员能绑定账号、开关后台运行。你可以查看状态和运行记录；要改动请联系组织管理员。',
-  'engine.agentBackground.nameShared': '另一个应用包里也有叫「{name}」的 AI 员工。两边共用「后台运行」里的账号和开关，在这里改动，两边都会变。',
   'engine.agentBackground.someone': '管理员',
   'engine.agentBackground.listSeparator': '、',
   'engine.agentBackground.unknownObject': '目标对象',
@@ -3909,6 +3914,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.packageMenu.duplicateWebhooksOff': '以下 Webhook 在副本中保存为关闭状态：{webhooks}。如需从副本发送，请在副本的「{place}」中打开该 Webhook 并启用。',
   'engine.studio.packageMenu.duplicateFlowsOff': '以下流程会自动运行，因此在副本中保存为关闭状态：{flows}。如需运行，请在副本的「{place}」中打开该流程并启用。',
   'engine.studio.packageMenu.duplicateJobsOff': '以下后台任务会自动运行，因此在副本中保存为关闭状态：{jobs}。如需运行，请在副本的「{place}」中打开该任务并启用。',
+  'engine.studio.packageMenu.duplicateJobsShared': '以下任务仍会写入原包使用的对象：{jobs}。启用后，它会和原包的任务写入同一批记录。如需让副本的数据独立，请先把该任务的字段映射改为写入单独的对象。',
+  'engine.studio.packageMenu.duplicateJobInto': '{job}（写入{object}）',
   'engine.studio.packageMenu.duplicateListSeparator': '、',
   'engine.studio.packageMenu.duplicateOpen': '打开副本',
   'engine.studio.packageMenu.duplicateClose': '关闭',
@@ -4818,6 +4825,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowSim.note.loopCollection': '集合 “{ref}” 有 {count} 项;按单次执行模拟。',
   'engine.flowSim.note.loopNotArray': '集合 “{ref}” 不是数组;运行时循环可能不会执行。',
   'engine.flowSim.note.loopCollectionNotList': '集合 “{ref}” 不是列表;运行时该循环在此失败。',
+  'engine.flowSim.note.createCollectionNotList': '集合 “{ref}” 不是列表;运行时该步骤在此失败,不创建任何记录。',
   'engine.flowSim.note.mockedCall': '已模拟对 “{fn}” 的调用(未执行任何函数)。',
   'engine.flowSim.note.retiredAction':
     '已退役的 “{action}” 动作 —— 它从未投递过任何内容;请改用通知节点(Slack 请用连接器)。',
@@ -5470,7 +5478,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBatch.refusal.noWriteBack': '已发布版本没有设置把回答写到哪里',
   'engine.agentBatch.refusal.objectMismatch': '已发布版本现在写入另一个对象，请刷新页面后重新选择',
   'engine.agentBatch.refusal.batchRunning': '这个 AI 员工的另一批还在运行',
-  'engine.agentBatch.refusal.otherPackageRunning': '另一个应用包里叫「{name}」的 AI 员工正在批量运行，两边要轮流运行，等那一批结束后再试',
   'engine.agentBatch.reason.agentChanged': '这一批开始之后，AI 员工改了',
   'engine.agentBatch.reason.expired': '这一批的时限到了',
   'engine.agentBatch.status.running': '正在运行',

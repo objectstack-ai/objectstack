@@ -205,7 +205,7 @@ describe('os migrate record-depth', () => {
         'read rdc_deal + -Shut switch_unit_on:undefined',
         'write rdc_deal + -Shut switch_unit_on:undefined'],
       ['Pat', 'Example Org',
-        'write rdc_deal + -West use_second_position:rdc_lead'],
+        'write rdc_deal + -West assign_in_second_unit:rdc_lead'],
     ]);
     expect(payload.owners).toEqual([expect.objectContaining({
       name: 'Una', unit: { id: 'bu_east', name: 'East' }, membership: 'ended', effectiveTo: '2026-01-01T00:00:00.000Z', inUnits: [],
@@ -228,7 +228,7 @@ describe('os migrate record-depth', () => {
     expect(exitCode).toBe(0);
     const lines = [
       'Reach gained (1)', 'Lee <lee@example.test> (Example Org)', '+ Home',
-      'Reach lost (4)', 'Pat <pat@example.test> (Example Org)', 'write rdc_deal', 'reach before: East, West', 'reach after:  East', '- West', 'assign a second position there',
+      'Reach lost (4)', 'Pat <pat@example.test> (Example Org)', 'write rdc_deal', 'reach before: East, West', 'reach after:  East', '- West', "assign position 'rdc_lead' there as well",
       'People who own records, with a business unit membership outside its dates (1)', 'Una <una@example.test> (Example Org)',
       'East: ended, from 2025-01-01 00:00 UTC to 2026-01-01 00:00 UTC; in today: no unit', 'owns 3 record(s): rdc_deal 3',
       '- no longer reached by Kim: read rdc_deal; write rdc_deal', '- no longer reached by Pat: read rdc_deal; write rdc_deal',

@@ -1474,8 +1474,9 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
   // objectstack#43597 — the filter and the sort for a node whose renderer
   // queries for itself (`gantt`, `tree`, `timesheet`; see
   // `VIEW_TYPES_DRAWING_FETCHED_ROWS`): the node is the only way either one
-  // reaches that query. Same precedence as the fetch below. The sort is held by
-  // structure because `ObjectGantt` keys its read on the array's identity.
+  // reaches that query. Same precedence as the fetch below. `timesheet` declares
+  // no sort. The sort is held by structure because `ObjectGantt` keys its read
+  // on the array's identity.
   const selfQueryFilter = authoredFilters.view || authoredFilters.table;
   const selfQuerySort = useStableIdentity(
     (currentNamedViewConfig?.sort as ObjectGridSchema['sort']) || activeViewQueryInputs?.sort
@@ -2647,8 +2648,8 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
         return {
           type: 'object-tree',
           ...baseProps,
-          // No `sort`: `object-tree` declares none and `ObjectTree` reads none.
           filter: selfQueryFilter,
+          sort: selfQuerySort,
           // Single-parent pointer field; auto-detected from the object's
           // `tree`/self-reference field when not specified.
           parentField: viewOptions.tree?.parentField,

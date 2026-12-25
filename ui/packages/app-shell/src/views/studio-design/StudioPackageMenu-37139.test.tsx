@@ -1117,6 +1117,20 @@ describe('Delete asks with Setup’s confirmation, and Studio leaves for its ent
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('says under the deleted line what the uninstall leaves to know', async () => {
+    const dialog = await openDelete();
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-mode-structure'));
+    typeName(dialog, 'Sales');
+    const finding = { rule: 'sync-records-left-shared', path: '', where: 'job "pull_orders"', message: 'for the developer', hint: '', severity: 'info' };
+    srv.refuseNextWrite = { status: 200, body: { success: true, data: { advisories: [{ ...finding, userMessage: 'The records stay.' }, finding] } } };
+    fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-confirm'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(
+      tFormat('engine.studio.packageMenu.deleted', 'en-US', { name: 'Sales' }),
+      expect.objectContaining({ description: 'The records stay.\nfor the developer' }),
+    ));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('a delete the server refuses closes the confirmation, shows the refusal, and Studio stays on the package', async () => {
     const dialog = await openDelete();
     fireEvent.click(within(dialog).getByTestId('pkg-detail-delete-mode-structure'));

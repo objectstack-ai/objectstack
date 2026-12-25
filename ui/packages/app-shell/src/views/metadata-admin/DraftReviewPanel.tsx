@@ -112,7 +112,7 @@ export function DraftReviewPanel({ published, draft, locale, className }: DraftR
             ) : (
               <span className="inline-flex items-baseline gap-1.5 text-muted-foreground">
                 <del className="text-rose-700 dark:text-rose-400">{formatValue(row.codeValue)}</del>
-                <span aria-hidden="true">→</span>
+                <span aria-hidden="true" className="rtl:-scale-x-100">→</span>
                 <ins className="text-emerald-700 no-underline dark:text-emerald-400">
                   {formatValue(row.effectiveValue)}
                 </ins>

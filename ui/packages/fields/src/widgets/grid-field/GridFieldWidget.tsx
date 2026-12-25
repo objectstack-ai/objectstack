@@ -1,4 +1,5 @@
 import React, { useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { FieldWidgetComponentProps } from '../types.js';
 import {
   cn,
@@ -19,7 +20,7 @@ import { formatDate, formatDateTime, getDisplayTimeZone, resolveFieldRuleState, 
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
-import type { LookupFilterEntry } from '../lookupRecordReference.js';
+import { RECORD_BEING_EDITED_KEY, type LookupFilterEntry } from '../lookupRecordReference.js';
 import {
   amountCurrencyOf,
   pickedAmountCurrencyOf,
@@ -53,6 +54,7 @@ import { GRID_FIELD_RETIRED_KEYS, type GridFieldMetadata, type GridFieldRetiredK
 import { SchemaRendererContext, usePrintPage } from '@object-ui/react';
 import { GridUnitCell, unitCodeFieldOf } from './GridUnitCell.js';
 import { gridNumberStored, gridNumberText, gridNumberTyped, withoutResidue } from './gridNumber.js';
+import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValue.js';
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { useAdornmentInset } from '../adornmentInset.js';
@@ -633,9 +635,11 @@ export type GridFieldWidgetProps = FieldWidgetComponentProps<Row[]> & {
    *  so the master-detail host that holds the header and the child schema
    *  hands it over. A column it does not name is in the tenant currency. */
   columnCurrencies?: ColumnCurrencies;
-  /** The child field definition behind each `currency` column, by column
-   *  name (objectstack#36249): a grid column carries no `currencyConfig`, so
-   *  the host that holds the child schema hands the definitions over. A pick
+  /** The child field definition behind each `currency` column, and each column
+   *  over a field that stores an object (objectstack#45162, `GridObjectValue`),
+   *  by column name (objectstack#36249): a grid column carries no
+   *  `currencyConfig` and no type for an address, so the host that holds the
+   *  child schema hands the definitions over. A pick
    *  copies an amount into a column only in the same currency, and a column
    *  named here is in its definition's currency (a `fixed` code, or the code
    *  a sibling field on the line holds), read as the record form reads it.
@@ -813,19 +817,31 @@ interface CellNotes {
 const cellNotesOf = (row: Row): CellNotes => (row as { [CELL_NOTES]?: CellNotes })[CELL_NOTES] ?? {};
 const withCellNotes = (patch: Row, notes: CellNotes): Row => Object.assign(patch, { [CELL_NOTES]: notes });
 
-/** A line the server already stores carries its id (`id`, `_id` or `recordId`). */
+/** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
+function lineIdOf(row: Row): unknown {
+  return [row.id, row._id, row.recordId].find((v) => v != null && v !== '');
+}
+
+/** A line the server already stores carries its id. */
 function rowHasId(row: Row): boolean {
-  return [row.id, row._id, row.recordId].some((v) => v != null && v !== '');
+  return lineIdOf(row) !== undefined;
 }
 
 /**
  * The read-only face of a cell that is not text (objectstack#36043): people
  * by name, a rating as its stars, a unit code by its unit's name
- * (objectstack#44333; `row` picks the organization's own unit); `null` for
- * every other cell, which reads through `displayText`. Shared by the
+ * (objectstack#44333; `row` picks the organization's own unit), an object as a
+ * list draws it (objectstack#45162; `defs` is the grid's `columnFields`);
+ * `null` for every other cell, which reads through `displayText`. Shared by the
  * read-only table and list mode.
  */
-function readOnlyFace(c: GridColumn, value: any, row: Row, cellSource: unknown): React.ReactNode | null {
+function readOnlyFace(
+  c: GridColumn,
+  value: any,
+  row: Row,
+  cellSource: unknown,
+  defs: GridFieldWidgetProps['columnFields'],
+): React.ReactNode | null {
   if (isEmptyCell(value)) return null;
   const unitField = unitCodeFieldOf(c);
   if (unitField) return <UnitCodeField value={value} onChange={() => {}} readonly field={unitField as any} dependentValues={row} />;
@@ -835,7 +851,8 @@ function readOnlyFace(c: GridColumn, value: any, row: Row, cellSource: unknown):
   if (c.type === 'rating') {
     return <RatingField value={Number(value)} onChange={() => {}} readonly field={{ type: 'rating', max: ratingMax(c) } as any} />;
   }
-  return null;
+  const objectType = objectTypeOf(c, value, defs);
+  return objectType ? <GridObjectValue c={c} type={objectType} value={value} defs={defs} /> : null;
 }
 
 /**
@@ -997,10 +1014,27 @@ function GridFieldBody({
   // (objectui#11070 round 8).
   const allowReorder = cfg.allowReorder !== false && !readonly && !disabled;
 
+  /**
+   * Which line each row object is, for a value that arrives after the lines
+   * have changed (`setLateCellValue`). A stored line is known by its id. A line
+   * not saved yet has nothing in it that says which one it is, so the grid
+   * keeps that here, by row object, and writes nothing into the row.
+   */
+  const lineKeys = useRef(new WeakMap<Row, object>());
+  /** The line the entry line of an empty grid becomes with its first value. */
+  const entryLineKey = useRef<object>({});
+
   /** Hand the next rows out; `renumber: false` is a cell edit, which moves no row. */
   const emit = useCallback(
     (next: Row[], renumber = true) => {
-      onChange?.(sortField && renumber ? next.map((r, i) => ({ ...r, [sortField]: i })) : next);
+      onChange?.(sortField && renumber
+        ? next.map((r, i) => {
+          const numbered = { ...r, [sortField]: i };
+          const line = lineKeys.current.get(r);
+          if (line) lineKeys.current.set(numbered, line);
+          return numbered;
+        })
+        : next);
     },
     [onChange, sortField],
   );
@@ -1024,7 +1058,10 @@ function GridFieldBody({
       const isGhost = rowIdx >= rows.length;
       if (isGhost) {
         if (maxRows != null && rows.length >= maxRows) return;
-        emit([...rows, computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies, fieldAccess)]);
+        const line = computeRow(workedOutColumns, { ...blankRow(), ...patch }, tenantCurrency, columnCurrencies, fieldAccess);
+        lineKeys.current.set(line, entryLineKey.current);
+        entryLineKey.current = {};
+        emit([...rows, line]);
         return;
       }
       emit(rows.map((r, i) => (i === rowIdx ? computeRow(workedOutColumns, { ...touched(r), ...patch }, tenantCurrency, columnCurrencies, fieldAccess) : r)), false);
@@ -1206,6 +1243,17 @@ function GridFieldBody({
   const rowsRef = useRef(rows);
   const emitRef = useRef(emit);
   React.useLayoutEffect(() => {
+    // A line not saved yet that is a new row object where another one stood is
+    // that line edited, by this grid or by the host (its computed defaults).
+    // Lines the grid moved or removed are the same objects (`emit` carries a
+    // renumbered one over), so any other new row object is a new line.
+    const before = rowsRef.current;
+    rows.forEach((row, i) => {
+      if (rowHasId(row) || lineKeys.current.has(row)) return;
+      const stood = before.length === rows.length ? before[i] : undefined;
+      const edited = stood && !rowHasId(stood) && !rows.includes(stood) ? lineKeys.current.get(stood) : undefined;
+      lineKeys.current.set(row, edited ?? {});
+    });
     rowsRef.current = rows;
     emitRef.current = emit;
   });
@@ -1246,6 +1294,32 @@ function GridFieldBody({
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [editable]);
+
+  /**
+   * Write a value that arrives long after it was asked for: a file, once its
+   * upload has ended (objectstack#45351). `line` is the row the cell was drawn
+   * with when the file was picked. The value goes to that line among today's
+   * lines, wherever it stands now; when the line is gone, so is its value.
+   */
+  const setLateCellValue = (line: Row, isGhost: boolean, columnName: string, value: any) => {
+    const id = lineIdOf(line);
+    const key = lineKeys.current.get(line);
+    let rowIdx = id !== undefined
+      ? rows.findIndex((r) => lineIdOf(r) === id)
+      : rows.findIndex((r) => key !== undefined && lineKeys.current.get(r) === key);
+    // The entry line is no row until a value makes it one.
+    if (rowIdx < 0 && isGhost && key === entryLineKey.current) rowIdx = rows.length;
+    if (rowIdx < 0) return;
+    // Esc takes back what the person did in the cell they are in, and this
+    // value is not that: the snapshot takes it too.
+    const visit = cellVisit.current;
+    if (visit?.rowIdx === rowIdx && visit.key !== `${rowIdx}:${columnName}`) {
+      visit.row = { ...touched(visit.row), [columnName]: value };
+    }
+    // Drawn before anything else runs: a second upload that ends, or a key
+    // pressed, right after this one must find the value in the lines.
+    flushSync(() => applyCell(rowIdx, columnName, value));
+  };
 
   const removeRow = useCallback(
     (rowIdx: number) => {
@@ -1292,7 +1366,7 @@ function GridFieldBody({
   // The handlers of the grid as last drawn, behind functions that never
   // change: a line that was not drawn again still writes over today's rows.
   const handlers: LineActions = {
-    setCell, setCellValue, applyLookupSelection, onCellKeyDown, duplicateRow, removeRow, moveRow,
+    setCell, setCellValue, setLateCellValue, applyLookupSelection, onCellKeyDown, duplicateRow, removeRow, moveRow,
     openRow: (rowIdx) => onRowExpand?.(rowIdx),
   };
   const handlersRef = useRef(handlers);
@@ -1300,6 +1374,7 @@ function GridFieldBody({
   const [act] = React.useState<LineActions>(() => ({
     setCell: (...args) => handlersRef.current.setCell(...args),
     setCellValue: (...args) => handlersRef.current.setCellValue(...args),
+    setLateCellValue: (...args) => handlersRef.current.setLateCellValue(...args),
     applyLookupSelection: (...args) => handlersRef.current.applyLookupSelection(...args),
     onCellKeyDown: (...args) => handlersRef.current.onCellKeyDown(...args),
     duplicateRow: (...args) => handlersRef.current.duplicateRow(...args),
@@ -1410,13 +1485,16 @@ function GridFieldBody({
     // table fits its frame (objectstack#44908, `gridPaper.ts`).
     const paper = onPaper
       ? paperSheet(cellIdBase, columns.map((c, i) => ({
-          whole: staysWhole(c),
+          whole: staysWhole(c) || objectTypeOf(c, null, columnFields) === 'location',
           heading: c.label || c.name,
           cells: [
-            ...rows.map((row) =>
-              c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
+            ...rows.map((row) => {
+              const objectType = objectTypeOf(c, row[c.name], columnFields);
+              if (objectType && !isEmptyCell(row[c.name])) return objectPaperText(objectType, row[c.name], displayLocale);
+              return c.type === 'lookup' || c.type === 'user' || unitCodeFieldOf(c)
                 ? isEmptyCell(row[c.name]) ? '' : null
-                : cellText(c, row[c.name])),
+                : cellText(c, row[c.name]);
+            }),
             ...(showTotal && i === totalColIndex ? [totalText] : []),
           ],
         })))
@@ -1489,7 +1567,7 @@ function GridFieldBody({
                         // (objectui#3569), a select's stored value instead of
                         // its option label, and an amount ungrouped and in no
                         // locale (objectui#12915).
-                        readOnlyFace(c, row[c.name], row, cellSource) ?? cellText(c, row[c.name])
+                        readOnlyFace(c, row[c.name], row, cellSource, columnFields) ?? cellText(c, row[c.name])
                       )}
                     </td>
                   ))}
@@ -1521,7 +1599,9 @@ function GridFieldBody({
   // invalid. Typing into it materialises a real line, as before.
   const hostFailedEmpty = !!error && rows.length === 0;
   const hasGhost = !isList && allowAdd && hostFailedEmpty && (maxRows == null || maxRows > 0);
-  const displayRows: Row[] = hasGhost ? [...rows, blankRow()] : rows;
+  const entryLine = hasGhost ? blankRow() : null;
+  if (entryLine) lineKeys.current.set(entryLine, entryLineKey.current);
+  const displayRows: Row[] = entryLine ? [...rows, entryLine] : rows;
   // objectstack#41552 — the one-line hint under the grid, while any line is
   // still drawn muted as untouched.
   const hasUntouchedLine = !isList && rows.some(isUntouchedNewRow);
@@ -1678,6 +1758,7 @@ function GridFieldBody({
 interface LineActions {
   setCell: (rowIdx: number, col: GridColumn, raw: string) => void;
   setCellValue: (rowIdx: number, columnName: string, value: any) => void;
+  setLateCellValue: (line: Row, isGhost: boolean, columnName: string, value: any) => void;
   applyLookupSelection: (rowIdx: number, col: GridColumn, option: any, picked?: LookupPick) => void;
   onCellKeyDown: (e: React.KeyboardEvent, rowIdx: number, colIdx: number) => void;
   duplicateRow: (rowIdx: number) => void;
@@ -1812,7 +1893,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
             dataSource={cellSource} />
         );
       }
-      const face = readOnlyFace(c, val, row, cellSource);
+      const face = readOnlyFace(c, val, row, cellSource, columnFields);
       if (face) return face;
       return (
         // Muted exactly when the text is the em dash an empty cell reads as,
@@ -1834,14 +1915,26 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         </span>
       );
     }
+    // No editor of the grid takes an object apart, and a text box over one
+    // stores what is typed over the whole object (objectstack#45162).
+    if (objectTypeOf(c, val, columnFields)) {
+      return (
+        <div className={cn('px-2 text-sm', isEmptyCell(val) ? 'text-muted-foreground' : 'text-foreground')} data-object-value={c.name}>
+          {readOnlyFace(c, val, row, cellSource, columnFields) ?? '—'}
+        </div>
+      );
+    }
     if (c.type === 'lookup') {
       // The child field's picker keys, carried onto the column in memory by
       // `@object-ui/plugin-form`'s column derivation (objectstack#41749; the
       // spec's inline column declares neither): the cell's candidates and its
       // "+ New" follow the field's declaration, as on the record form. A
-      // `{ $record }` entry is left out by the picker: this cell carries no
-      // record-form stamp.
-      const picker = c as GridColumn & { lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean };
+      // `{ $record }` entry reads the line being edited, unsaved cells
+      // included, where that derivation stamped the column
+      // (objectstack#44929); on any other column the picker leaves it out.
+      const picker = c as GridColumn & {
+        lookupFilters?: LookupFilterEntry[]; allowCreate?: boolean; [RECORD_BEING_EDITED_KEY]?: unknown;
+      };
       return (
         <LookupField
           value={val}
@@ -1854,7 +1947,9 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
           field={{
             reference: c.reference, displayField: c.displayField, idField: c.idField, multiple: c.multiple, options: c.options, placeholder: '—',
             lookupFilters: picker.lookupFilters, allowCreate: picker.allowCreate,
+            [RECORD_BEING_EDITED_KEY]: picker[RECORD_BEING_EDITED_KEY],
           } as any}
+          dependentValues={ruleRecordOf(booleanColumns, row)}
           disabled={locked}
           // The published `error` slot, not a hand-rolled attribute: LookupField
           // already puts `aria-invalid` on its own focusable trigger from it.
@@ -1868,7 +1963,8 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
       return (
         <FileCell
           value={val}
-          onChange={(v: any) => act.setCellValue(rowIdx, c.name, v)}
+          // By line, not by position: the upload ends after any number of draws.
+          onChange={(v: any) => act.setLateCellValue(row, isGhost, c.name, v)}
           multiple={c.multiple}
           accept={Array.isArray(c.accept) && c.accept.length > 0 ? c.accept.join(',') : undefined}
           disabled={locked}
@@ -1937,7 +2033,7 @@ const GridLine = React.memo(function GridLine({ row, rowIdx, isGhost, withheldPi
         <GridPanelCell<any>
           value={val ?? null}
           onWrite={(next) => act.setCellValue(rowIdx, c.name, emptyListAsNull(next))}
-          display={readOnlyFace(c, val, row, cellSource) ?? <span className="text-muted-foreground">—</span>}
+          display={readOnlyFace(c, val, row, cellSource, columnFields) ?? <span className="text-muted-foreground">—</span>}
           disabled={locked}
           invalid={invalid}
           label={c.label || c.name}
