@@ -54,6 +54,9 @@ export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
 // the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
 // runtime that cannot enforce it with the same words the publish gate uses.
 export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
+// [ADR-0015 §10] The external-object scope rule and the posture it is judged by, exported for the package
+// install door (`@objectstack/cloud-connection`), which refuses what the publish gate refuses, in its words.
+export { bootTenancyPostureOf, findExternalObjectScopeGaps } from './external-object-scope-gaps.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.
@@ -115,6 +118,8 @@ export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFiel
 // [#42788] An object extension that would stop people from signing up: one
 // judge, asked by `os validate`, `os build` and the marketplace install.
 export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
+// [#44447] What a condition, a default and a rule read: the one reading that judge and the boot share.
+export { extensionDefaultVaries, readsOfExpression, readsOfValidationRule, type ExpressionReads } from './protocol-extension-sign-up-reads.js';
 
 // The probe-first replacement's shared vocabulary: the raw-SQL seam type the
 // exported migrations below take, and the dialect classifier their reports

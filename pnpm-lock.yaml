@@ -3469,6 +3469,9 @@ importers:
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../../metadata-core
+      '@objectstack/objectql':
+        specifier: workspace:*
+        version: link:../../objectql
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../../platform-objects
@@ -3485,9 +3488,6 @@ importers:
       '@objectstack/metadata-protocol':
         specifier: workspace:*
         version: link:../../metadata-protocol
-      '@objectstack/objectql':
-        specifier: workspace:*
-        version: link:../../objectql
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

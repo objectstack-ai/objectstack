@@ -143,7 +143,7 @@ ObjectStack is governed by four unshakable principles:
 - **Spec before Engine:** Features must be defined in the Specification layer before any engine code is written
 - **Zero Leakage:** Implementation details (React, SQL, etc.) never leak into Protocol definitions
 
-This ensures ObjectStack apps can run on Node.js + PostgreSQL today, Python + SQLite tomorrow, or Rust WASM in the browser.
+This keeps an ObjectStack app independent of the engine that runs it: the same metadata runs on SQLite, PostgreSQL, MySQL or MongoDB today, and a different runtime could implement the same protocol without the app changing.
 
 ### Mechanism over Policy
 

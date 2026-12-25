@@ -17,7 +17,7 @@ import {
 } from './bulk-recompute.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
-import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
+import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
@@ -305,18 +305,20 @@ export function bindRuleHooks(
     const reportFollowUpFailure = (what: string, err: any): void => reportError(
       logger,
       `[sharing-rule] an update of '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
-        `not match the rules until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+        `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object: objectName, error: err?.message },
     );
 
     /**
      * The unbounded branch: revoke now, re-grant later. Ordered so that the
      * process can die between the two and still be safe — the grants are
-     * already gone, and the `kernel:bootstrapped` backfill re-grants on the
-     * next start.
+     * already gone, and the rules are recorded as owed a pass
+     * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
+     * before it listens, a declared rule's grants after.
      *
      * Inside a transaction both halves run after its commit, on the committed
-     * state: the revoke once more, and then the re-grant.
+     * state: the revoke once more, and then the re-grant. The mark commits with
+     * the first revoke, so it stands before either of them runs.
      */
     const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
       await service.revokeRuleGrantsForObject(objectName);

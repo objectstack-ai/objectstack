@@ -176,8 +176,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "Aplicativo",
+        help: "O aplicativo ao qual pertence uma regra que veio com um aplicativo. Preenchido pela plataforma; vazio nas regras criadas aqui."
       },
       customized: {
         label: "Personalizada",
@@ -340,8 +340,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "O nome da fila à qual este membro pertence."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "Aplicativo da fila",
+        help: "O aplicativo de onde vem a fila. Preenchido pela plataforma; vazio nas filas criadas aqui."
       },
       recipient_type: {
         label: "Tipo de membro",
@@ -468,21 +468,56 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "Concessão retroativa de regra de compartilhamento",
+    pluralLabel: "Concessões retroativas de regras de compartilhamento",
+    description: "A versão de cada regra de compartilhamento declarada cujos acessos foram concedidos retroativamente.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "Regra de compartilhamento",
+        help: "O nome da regra de compartilhamento declarada."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "Versão",
+        help: "O hash da declaração para a qual a concessão retroativa foi concluída."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "Concluída em",
+        help: "Quando a concessão retroativa desta versão foi concluída."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Recálculo de regra de compartilhamento",
+    pluralLabel: "Recálculos de regras de compartilhamento",
+    description: "Indica se ainda falta um recálculo completo de cada regra de compartilhamento e até onde chegou um que foi interrompido.",
+    fields: {
+      rule: {
+        label: "Regra de compartilhamento",
+        help: "O ID da regra de compartilhamento armazenada, ou o nome da declarada."
+      },
+      owed: {
+        label: "Pendente",
+        help: "Indica se um recálculo completo da regra está em andamento, interrompido ou aguardando."
+      },
+      pass: {
+        label: "Passagem",
+        help: "A passagem que pode registrar aqui o seu progresso. Cada nova passagem, e cada gravação que exige uma, a substitui."
+      },
+      version: {
+        label: "Versão",
+        help: "O hash da regra para a qual este ponto foi alcançado. Um ponto alcançado para outra versão não é usado."
+      },
+      settled_through: {
+        label: "Processado até",
+        help: "O ID do último registro cujos acessos a passagem processou. Vazio quando ela começa pelo primeiro registro."
+      },
+      records_changed: {
+        label: "Registros alterados",
+        help: "Registros que mudaram durante a passagem até este ponto."
+      },
+      finished_at: {
+        label: "Concluído em",
+        help: "Quando o último recálculo completo da regra foi concluído."
       }
     }
   }

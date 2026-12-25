@@ -615,6 +615,34 @@ describe('a summary rolled up through the master_detail its children follow regi
     }
   });
 
+  it('a summary on Users that names no relation is read through the authored master_detail, not the platform\'s created_by (#44748)', async () => {
+    const user = {
+      name: 'sys_user', managedBy: 'better-auth',
+      fields: {
+        ...PP_INVOICE.fields,
+        subtotal: { ...PP_INVOICE.fields.subtotal, summaryOperations: { object: 'pp_line', field: 'amount', function: 'sum' } },
+      },
+    };
+    const line = (via: string) => ({
+      name: 'pp_line',
+      fields: {
+        [via]: { type: 'master_detail', reference: 'sys_user' },
+        amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'person.currency_code' } },
+        person: { type: 'master_detail', reference: 'sys_user' },
+      },
+    });
+    const { engine } = await bootEngine();
+    engine.registry.registerObject(line('person') as any);
+    engine.registry.registerObject(user as any);
+    expect(engine.registry.getObject('sys_user')).toBeDefined();
+    // The control: another authored link before the one the amount follows is the one read, and refused.
+    const other = await bootEngine();
+    other.engine.registry.registerObject(line('reviewer') as any);
+    const err = await refusalOf(() => other.engine.registry.registerObject(user as any));
+    expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+    expect(err?.message).toContain("goes through 'reviewer'");
+  });
+
   it('a summary on the parent read through another relation back to it is refused, naming the relation', async () => {
     const { engine } = await bootEngine();
     engine.registry.registerObject(lineWith({ origin: { type: 'lookup', reference: 'pp_invoice' } }) as any);

@@ -248,19 +248,19 @@ describe(`${ENSURE_PATH}: each refusal is worded and leaves nothing`, () => {
     });
 
     // [ruling record 6691217245] The kernel — the packages of scope `system`
-    // and `cloud` — ships with the runtime, at its version: no kernel
-    // object is customizable in this version, so the door ensures no pair for
-    // one. A narrowing: before it, this call created `<kernel id>.custom`.
+    // and `cloud` — ships with the runtime, at its version, and has no pair:
+    // what of it is customizable goes into the organization customization
+    // package (ADR-0146 D3, #44447). A narrowing: before it, this call created `<kernel id>.custom`.
     for (const scope of ['system', 'cloud'] as const) {
-        it(`a kernel base (scope '${scope}'): 409, not customizable in this version, nothing created`, async () => {
+        it(`a kernel base (scope '${scope}'): 409, has no pair, names the organization customization package, nothing created`, async () => {
             const d = door();
             const kernel = { id: 'com.objectstack.plugin-auth', name: 'Auth', version: '18.3.0', type: 'plugin', namespace: 'sys', scope };
             register(d, kernel, 'code');
             const r = await leavesNothing(d, () => ensure(d, kernel.id));
             expectRefusal(r, 409, 'RESOURCE_CONFLICT',
                 `Package '${kernel.id}' is a kernel package (scope '${scope}')`,
-                'kernel objects are not customizable in this version',
-                `'${kernel.id}.custom' is not ensured`);
+                `'${kernel.id}.custom' is not ensured`,
+                "go into package 'com.objectstack.organization-customization'");
             expect(d.registry.getPackage(`${kernel.id}.custom`)).toBeUndefined();
         });
     }

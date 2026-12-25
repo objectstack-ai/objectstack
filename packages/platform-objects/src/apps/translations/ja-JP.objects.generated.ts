@@ -861,7 +861,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "組織から退出",
-        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。",
+        confirmText: "この組織から退出しますか？この組織のシステムとメンバーへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び参加した場合は設定し直す必要があります。",
         successMessage: "組織から退出しました"
       }
     },
@@ -982,7 +982,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "メンバーを削除",
-        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。",
+        confirmText: "このメンバーを組織から削除しますか？組織のすべてのリソースへのアクセスを失います。この組織での API キー、カレンダーリンク、接続済みアプリは完全に無効になり、再び追加された場合は本人が設定し直す必要があります。",
         successMessage: "メンバーを削除しました"
       },
       transfer_ownership: {
@@ -1323,7 +1323,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "有効",
-        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。"
+        help: "ユニットを廃止するにはオフにします。このユニットまたは上位のユニットに与えられた共有などのアクセスは、そのメンバーと下位のユニットに及ばなくなります。上位のユニットでユニット単位のレコードアクセスを持つ人は、引き続きそのメンバーのレコードを参照できます。このユニットでポジションを割り当てられている人は、そのポジションの権限を保持します。権限を終了するには、割り当ての「有効終了」を設定するか、割り当てを削除します。"
       },
       effective_from: {
         label: "有効開始日",
@@ -1398,7 +1398,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "主要割り当て",
-        help: "ユーザーが複数のビジネスユニットに所属する場合、レポーティングの正規ビジネスユニットをマークします。"
+        help: "この人の主となるビジネスユニットです。1 つの組織につき 1 人最大 1 つです。その組織で最初に所属したビジネスユニットが主になります。ここでオンにすると、同じ組織にあるこの人のほかのビジネスユニットではオフになります。"
       },
       effective_from: {
         label: "有効開始日",
@@ -4050,6 +4050,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       error: {
         label: "失敗理由"
       },
+      error_code: {
+        label: "失敗コード",
+        help: "失敗理由に添えるコード。インポートが中断されたときに設定されます（IMPORT_JOB_INTERRUPTED）"
+      },
       results: {
         label: "行ごとの結果（サンプル）",
         help: "UI 用の行ごとの結果サンプル（失敗を優先、件数に上限あり）"
@@ -4981,6 +4985,37 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "投入日時",
         help: "シードローダーがこの組織でこのキーを最初に記録した日時。"
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "保存の受領記録",
+    pluralLabel: "保存の受領記録",
+    description: "保存が格納されたかどうかを、保存ごとに 1 行で示します。同じキーで再送された保存はこの行から応答され、二重に格納されません。キーに含まれるユーザーは書き込みの認可対象となるユーザーです。API キーならその所有者、エージェントなら代理される本人です。",
+    fields: {
+      id: {
+        label: "ID",
+        help: "組織、ユーザー、保存のキーのハッシュ値。"
+      },
+      state: {
+        label: "状態",
+        help: "保存が格納されたかどうか。",
+        options: {
+          done: "格納済み",
+          void: "未格納"
+        }
+      },
+      fingerprint: {
+        label: "フィンガープリント",
+        help: "送信内容のハッシュ値。同じキーで内容が異なる場合は拒否されます。"
+      },
+      result: {
+        label: "結果",
+        help: "保存で書き込まれたレコード。オブジェクト、ID、操作を JSON で示し、項目の値は含みません。"
+      },
+      created_at: {
+        label: "作成日時",
+        help: "保存が始まった日時。"
       }
     }
   },

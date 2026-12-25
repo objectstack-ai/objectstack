@@ -662,6 +662,7 @@ const es = {
     selectRow: "Seleccionar fila",
     selectAllRows: "Seleccionar todas las filas",
     rowActions: "Acciones de fila",
+    filterByColumn: "Filtrar por esta columna",
     hideColumn: "Ocultar columna",
     pageInfo: "Página {{current}} de {{total}}",
     firstPage: "Primera página",
@@ -930,6 +931,12 @@ const es = {
     loadErrorRejectedMessage: "El servidor no pudo procesar el filtro ni las opciones de consulta de esta vista. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
     loadErrorUnknownColumnMessage: "La columna «{{column}}» muestra el campo «{{field}}», que {{object}} no tiene. Un administrador debe corregir o quitar la columna de esta vista.",
     loadErrorUnknownFieldMessage: "La consulta de esta vista nombra el campo «{{field}}», que {{object}} no tiene. Borrar los filtros suele resolverlo; si la vista está guardada así, un administrador debe corregirla.",
+    loadErrorRelatedLimitTitle: "Coinciden demasiados registros relacionados",
+    loadErrorRelatedLimitMessage: "Más de {{limit}} registros de «{{lookup}}» cumplen este filtro. Acote la condición de «{{lookup}}» para ver esta lista.",
+    loadErrorRelatedUnsupportedTitle: "Esta lista no se puede filtrar por un campo de un registro relacionado",
+    loadErrorRelatedUnsupportedMessage: "Quite la condición sobre un campo de «{{lookup}}» y filtre por un campo de esta lista.",
+    loadErrorRelatedClosedTitle: "Esta lista no se puede filtrar por un campo de «{{lookup}}»",
+    loadErrorRelatedClosedMessage: "Los registros de «{{lookup}}» no están abiertos al filtrado. Quite la condición de «{{lookup}}» para ver esta lista. Si la define la propia vista, un administrador tiene que cambiar la vista.",
     loadErrorApiDisabledTitle: "Este objeto no está disponible a través de la API",
     loadErrorApiDisabledMessage: "Esta página no puede cargar sus registros porque el objeto no está expuesto a través de la API. Es un ajuste del propio objeto, no un permiso: un administrador debe habilitar el acceso por API para que esta página funcione.",
     refreshFailed: 'No se pudieron actualizar estos registros. Es posible que no estén al día.',
@@ -1029,6 +1036,7 @@ const es = {
     groupingUnstoredRemove: "Quitar de la agrupación",
     draftOnlyQueryDropped: "Sin filtrar ni ordenar por {{fields}}: solo existe en el borrador hasta que publiques.",
     withheldFieldsLeftOut: "Sin mostrar, filtrar, ordenar ni agrupar por {{fields}}: el paquete que lo añade está desactivado. Vuelve cuando se activa el paquete.",
+    relatedConditionLeftOut: 'Un campo de este filtro no está disponible. La lista se muestra sin esa condición.',
     inlineEditShort: "Edición en línea",
     inlineEditLabel: "Editar registros en línea (haga clic en una celda para editar)",
     // The list's Options menu.
@@ -1070,6 +1078,11 @@ const es = {
     },
     readOnly: {
       short: "Solo lectura",
+    },
+    synced: {
+      title: 'Sincronizado desde otro sistema',
+      body: 'Una sincronización escribe estos registros, por lo que aquí son de solo lectura. Modifíquelos en el sistema de origen; la próxima sincronización traerá el cambio.',
+      note: 'Sincronizado de otro sistema, aquí solo lectura. Edítelo allí',
     },
     systemWritable: {
       short: "Integrado · editable",
@@ -1314,8 +1327,8 @@ const es = {
     addView: "Añadir vista",
     moreViews: "{{count}} más",
     manageViews: "Administrar vistas",
-    manageAllViews: "Administrar todas las vistas…",
-    manageViewsDescription: "Reordenar, renombrar, fijar o eliminar todas las vistas de este objeto.",
+    manageAllViews: "Administrar vistas compartidas…",
+    manageViewsDescription: "Reordenar, renombrar, fijar o eliminar las vistas compartidas de este objeto. Sus propias vistas se renombran y eliminan en el selector de vistas, en «Mis vistas».",
     searchViews: "Buscar vistas",
     addNewView: "Agregar nueva vista",
     done: "Listo",
@@ -1638,6 +1651,7 @@ const es = {
     bodyTableRow: "Fila {{row}}",
     bodyTablesReadOnlyBulk: "Estas tablas de líneas quedan en solo lectura mientras editas: guardarlas junto con el registro requiere habilitar escrituras masivas en sus objetos. Los campos del propio registro aún se pueden editar y guardar.",
     discardInlineEditsMessage: "Tienes cambios sin guardar en los campos de este registro. Descártalos para editar el registro completo, o sigue editando y guárdalos primero.",
+    editWaitsForUpload: "Un archivo aún se está cargando. Podrás editar cuando termine.",
     writeStrippedTitle: "Guardado, pero algunos campos no se aplicaron",
     writeWarningsTitle: "Guardado, con advertencias",
     writeStrippedReadonly: "De solo lectura, por lo que no se aplicó: {{fields}}",
@@ -1885,13 +1899,14 @@ const es = {
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
     // objectui#7125 deleted those two keys from all ten packs once nothing
-    // read them. The copy here has to read as a state rather than a failure,
-    // which is why it says the widget loaded. `sourceLabel` carries its own
+    // read them. Lists, charts and pivots all draw this copy, and empty may be
+    // the good answer: it names no list, query or record and does not say
+    // "yet". `sourceLabel` carries its own
     // punctuation so the call site concatenates no separator (see
     // `WidgetEmptyState`).
     empty: {
-      title: "Aún no hay datos",
-      message: "Este widget se cargó correctamente, pero la consulta todavía no ha devuelto ningún registro.",
+      title: "Nada que mostrar",
+      message: "No hay nada aquí en este momento.",
       sourceLabel: "Origen de datos:",
     },
     loading: "Cargando…",
@@ -2478,6 +2493,19 @@ const es = {
       recordWriteCancelReason: "Cancelado desde la tarjeta",
       recordWriteOpenFormReason: "Se abrió el formulario completo en su lugar",
       recordWriteDropped: "No incluido",
+      recordWriteDropReason: {
+        unknown_field: "este campo no existe",
+        system_field: "lo rellena el sistema",
+        computed_field: "se calcula automáticamente",
+        readonly_field: "solo lectura",
+        hand_locked_field: "no se puede editar a mano",
+        unsupported_type: "no se puede definir desde el chat",
+        not_editable: "no tiene permiso para editar este campo",
+        record_not_editable: "no tiene permiso para editar este registro",
+        empty_value: "no se indicó ningún valor",
+        invalid_value: "el valor no es válido para este campo",
+        lookup_unresolved: "no se encontró un registro correspondiente que pueda ver",
+      },
       recordWriteUnnamedFileLabel: "Archivo adjunto",
       recordWriteSubmitting: "Escribiendo…",
       recordWriteWritten: "Guardado",
@@ -3640,7 +3668,7 @@ const es = {
         submitting: "Actualizando…",
         mismatch: "Las nuevas contraseñas no coinciden.",
         sameAsTemporary: "Elija una nueva contraseña distinta de su contraseña temporal.",
-        wrongPassword: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+        wrongPassword: "La contraseña actual es incorrecta. Revísela e inténtelo de nuevo.",
         failed: "No se pudo cambiar la contraseña.",
       },
       mfa: {
@@ -3804,6 +3832,13 @@ const es = {
     docConflictTitle: 'Elija un paquete',
     docConflictDescription: 'Más de un paquete instalado proporciona un documento llamado {{name}}. Abra el que quiera leer.',
     docConflictCandidates: 'Paquetes que proporcionan este documento',
+    docAccessDenied: 'No tiene acceso a esta documentación',
+    docNotFoundTitle: 'Documentación no encontrada',
+    docNotFoundDescription: 'No hay ningún documento instalado con el nombre {{name}}. Puede pertenecer a un paquete que no está instalado o haberse eliminado en una versión más reciente.',
+    bookNotFoundTitle: 'Manual no encontrado',
+    bookNotFoundDescription: 'No hay ningún manual instalado con el nombre {{name}}.',
+    bookOrDocNotFoundDescription: 'No hay ningún manual ni documento instalado con el nombre {{name}}.',
+    bookEmpty: 'Este manual aún no tiene documentos.',
     documentation: 'Documentación',
     uncategorized: 'Sin categoría',
     backToApp: 'Volver a {{app}}',
@@ -6022,6 +6057,13 @@ const es = {
       between: 'entre',
       before: 'antes de',
       after: 'después de',
+    },
+    related: {
+      leavesOutEmpty: 'No se muestran los registros con «{{lookup}}» vacío.',
+      onlyEmpty: 'Mostrar solo los registros con «{{lookup}}» vacío',
+      gone: 'Campo no disponible',
+      goneValue: 'no se aplica',
+      goneHint: 'Este campo no está disponible, así que la lista omite esta condición. Puede quitarla.',
     },
     sort: {
       advanced: 'Todos los niveles de orden',

@@ -174,7 +174,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Reivindicado por",
-        help: "ID do nó durante in_flight"
+        help: "ID do nó enquanto o status é \"em trânsito\""
       },
       claimed_at: {
         label: "Reivindicado em (ms)"

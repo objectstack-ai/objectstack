@@ -34,6 +34,7 @@ import {
   DialogHeader,
   DialogTitle,
   Button,
+  cn,
   Table,
   TableBody,
   TableCell,
@@ -139,7 +140,10 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
         // Block the X close button's intent too.
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => e.preventDefault()}
-        className={drawsTable ? 'max-w-3xl' : 'max-w-lg'}
+        // One column of the dialog's own width: the content grid's implicit
+        // column grows to its widest child, so a wide table would push the
+        // body past the dialog instead of scrolling in its box.
+        className={cn('grid-cols-1', drawsTable ? 'max-w-3xl' : 'max-w-lg')}
       >
         <DialogHeader>
           <DialogTitle>

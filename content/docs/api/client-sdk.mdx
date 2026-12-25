@@ -161,32 +161,32 @@ The `@objectstack/client` SDK aims to implement the ObjectStack API protocol spe
 | Namespace | Status | Methods | Purpose |
 |:----------|:------:|:--------|:--------|
 | **discovery** | ✅ | 1 | API version & capabilities detection |
-| **meta** | ✅ | 18 | Metadata read/write, published versions & drafts (ADR-0033), per-item publish/rollback/diff, FSM introspection (ADR-0020), diagnostics, references, audit trail, book trees (ADR-0046) |
+| **meta** | ✅ | 18 | Metadata read/write, published versions & drafts, per-item publish/rollback/diff, FSM introspection, diagnostics, references, audit trail, book trees |
 | **data** | ✅ | 12 | CRUD & query operations, record clone, streaming export (M10.9) |
 | **auth** | ✅ | 5 | Authentication & user management |
-| **packages** | ✅ | 18 | Package lifecycle: install/enable, drafts (ADR-0033), commits & rollback (ADR-0067), export/duplicate (ADR-0070), a read-only base's paired customization package and the deployment's organization customization package (ADR-0146) |
-| **analytics** | ✅ | 4 | Analytics queries + semantic-layer dataset query (ADR-0021) |
+| **packages** | ✅ | 18 | Package lifecycle: install/enable, drafts, commits & rollback, export/duplicate, a read-only base's paired customization package and the deployment's organization customization package |
+| **analytics** | ✅ | 4 | Analytics queries + semantic-layer dataset query |
 | **automation** | ✅ | 18 | Flow CRUD, trigger/execute, runs, screen-flow resume, descriptor/status registries |
 | **actions** | ✅ | 2 | Server-registered action handlers (`engine.registerAction`) |
-| **approvals** | ✅ | 12 | Approval requests (ADR-0019): inbox, decisions, recall, revise/resubmit (ADR-0044), thread interactions, audit trail |
+| **approvals** | ✅ | 12 | Approval requests: inbox, decisions, recall, revise/resubmit, thread interactions, audit trail |
 | **shares** | ✅ | 8 | Per-record sharing grants (list/grant/revoke) + tenant-wide sharing rules (`shares.rules.*`, M10.17) |
 | **search** | ✅ | 1 | Global cross-object search (M10.5) |
 | **email** | ✅ | 1 | Transactional send via IEmailService (M11.B1) |
-| **datasources** | ✅ | 5 | External-datasource federation admin: browse/draft/import remote tables (ADR-0015) |
+| **datasources** | ✅ | 5 | External-datasource federation admin: browse/draft/import remote tables |
 | **keys** | ✅ | 1 | API key minting (one-time secret) |
 | **shareLinks** | ✅ | 3 | Record share-link management |
-| **security** | ✅ | 4 | Access explanation (ADR-0090 D6) + suggested audience bindings (admin) |
+| **security** | ✅ | 4 | Access explanation + suggested audience bindings (admin) |
 | **storage** | ✅ | 2 | File upload & download |
 | **i18n** | ✅ | 3 | Internationalization |
-| **notifications** | ✅ | 3 | List, mark-read, mark-all-read (inbox/receipt spine, ADR-0030) |
+| **notifications** | ✅ | 3 | List, mark-read, mark-all-read (inbox/receipt spine) |
 | **ai** | ✅ | 10 | Chat (JSON + streaming), completion, model picker, conversation CRUD — the surface `service-ai` (Cloud/EE) mounts |
 
 The former `permissions`, `views`, `workflow`, and `realtime` namespaces (and
-the notifications device/preference helpers) were removed in #3612: no server
+the notifications device/preference helpers) were removed: no server
 surface ever mounted their routes, so every call was a guaranteed 404.
 
 <Callout type="info">
-**Coverage is CI-enforced, not hand-asserted**: the #3563 route ledger
+**Coverage is CI-enforced, not hand-asserted**: the route ledger
 ([`route-ledger.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/runtime/src/route-ledger.ts))
 records the audited disposition of every server route, and conformance tests
 on both sides fail when a route lands without a reviewed disposition or the
@@ -224,7 +224,7 @@ const listView = await client.meta.getView('account', 'list');
 // Sub-resource identity is DOT-qualified — `<object>.<viewKey>`, never a `/`
 const view = await client.meta.getItem('view', 'crm_lead.pipeline');
 
-// Per-item draft lifecycle (ADR-0033)
+// Per-item draft lifecycle
 // Read a package's pending draft (?package=…&state=draft). Its item._diagnostics
 // carries the publish verdict: what publishing that draft would refuse.
 // 'active', the default, sends nothing. A caller the server does not admit to
@@ -235,7 +235,7 @@ const draft = await client.meta.getItem('object', 'account', { packageId: 'com.a
 const draftItem = draft.item as { _diagnostics?: { valid: boolean } } | undefined;
 console.log(draftItem?._diagnostics?.valid);
 const published = await client.meta.publishItem('object', 'account', { message: 'go live' });
-// Pin what you publish (ADR-0008): `draftVersion` is the draft you mean, your own
+// Pin what you publish: `draftVersion` is the draft you mean, your own
 // draft save's receipt `version` (or the draft read's), never a fresh re-read;
 // `parentVersion` is the live row you mean to replace, here the one the publish
 // above wrote (`null`: no live row is stored). A draft or live row that moved
@@ -258,7 +258,7 @@ const refs = await client.meta.getReferences('object', 'account');
 const trail = await client.meta.getAudit('object', 'account', { limit: 20 });
 const tree = await client.meta.getBookTree('handbook');
 
-// Operator: rewrite stored rows into today's canonical shape (ADR-0087).
+// Operator: rewrite stored rows into today's canonical shape.
 // Preview unless `apply: true`; requires the `manage_metadata` capability.
 const report = await client.meta.migrateStored({ apply: true });
 ```
@@ -383,17 +383,17 @@ await client.packages.enable('com.acme.helpdesk');
 await client.packages.disable('com.acme.helpdesk');
 await client.packages.uninstall('com.acme.helpdesk');
 
-// The deployment's organization customization package (ADR-0146 D3): created when
+// The deployment's organization customization package: created when
 // absent, answered unchanged after (`created` says which).
 const org = await client.packages.ensureOrganizationCustomization();
 // { packageId: 'com.objectstack.organization-customization', namespace: 'org_customization', created, writable }
 ```
 
 `ensureOrganizationCustomization()` takes no argument: the package's id, namespace and
-name are the platform's. The package takes positions, permission sets and views only. Its row in
-`packages.list()` and `packages.get()` serves `admittedTypes: ['position', 'permission', 'view']`
-and `disableable: false`, `uninstallable: false`, and `disable`, `uninstall` and `duplicate`
-on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
+name are the platform's. The package takes positions, permission sets, views and object
+extensions only. Its row in `packages.list()` and `packages.get()` serves
+`admittedTypes: ['position', 'permission', 'view', 'object_extension']`,
+`disableable: false` and `uninstallable: false`, and `disable`, `uninstall` and `duplicate` on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
 id. A save, move-in or rollback of another type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`. See
 [Package Management](/docs/api/metadata-api#package-management).
@@ -410,7 +410,7 @@ await client.auth.me();
 await client.auth.logout();
 await client.auth.refreshToken('refresh-token-string');
 
-// Approvals — request-based decision API (ADR-0019)
+// Approvals — request-based decision API
 // Approval is a flow node, not a workflow step: decisions are keyed by request id.
 await client.approvals.listRequests({ status: 'pending' }); // "my approvals" inbox
 await client.approvals.getRequest(requestId);
@@ -418,12 +418,12 @@ await client.approvals.approve(requestId, { comment: 'Looks good' });
 await client.approvals.reject(requestId, { comment: 'Incomplete' });
 await client.approvals.listActions(requestId); // audit trail
 
-// Notifications — inbox/receipt spine (ADR-0030)
+// Notifications — inbox/receipt spine
 await client.notifications.list({ read: false });
 await client.notifications.markRead(['notif-1', 'notif-2']);
 await client.notifications.markAllRead();
 
-// ADR-0030 note: the framework pipeline now materializes in-app messages
+// Note: the framework pipeline now materializes in-app messages
 // through sys_inbox_message and tracks read-state in sys_notification_receipt.
 // These helpers will be repointed during the objectui bell cut-over.
 
@@ -443,7 +443,7 @@ for await (const frame of await client.ai.chatStream({ messages })) {
 }
 
 await client.ai.complete({ prompt: 'Summarise this account in one line:' });
-await client.ai.models();                // plan-filtered picker list (cloud ADR-0028)
+await client.ai.models();                // plan-filtered picker list
 
 // Conversations — all six routes, scoped to the authenticated user server-side.
 const conv = await client.ai.conversations.create({ title: 'Q3 pipeline' });
@@ -456,7 +456,7 @@ await client.ai.conversations.update(conv.id, { title: 'Renamed' });
 await client.ai.conversations.delete(conv.id);
 
 // Named agents — `ai.chat` talks to the environment default; these talk to one
-// you name. The catalog is access-filtered server-side (ADR-0049), so an empty
+// you name. The catalog is access-filtered server-side, so an empty
 // list is a legitimate answer for a seat-less user, not an error to retry.
 const agents = await client.ai.agents.list();
 await client.ai.agents.chat('build', { messages, context: { appId: 'crm' } });
@@ -492,7 +492,7 @@ await client.ai.pendingActions.reject('pa_1', 'wrong account');
 // everything that is not a component — server code, jobs, CLIs, tests
 // (approve and reject excepted: those are the person's own act in the app).
 //
-// #3718 history: `client.ai` used to hold `nlq`, `suggest` and `insights`,
+// History: `client.ai` used to hold `nlq`, `suggest` and `insights`,
 // building /api/v1/ai/{nlq,suggest,insights}. No server in any repo ever
 // mounted those paths, so every call 404ed for the whole life of the
 // namespace. They were typed and shipped, which is exactly why they looked
@@ -555,7 +555,7 @@ const link = await client.shareLinks.create('crm_account', recordId, {
 await client.shareLinks.list({ object: 'crm_account' });
 await client.shareLinks.revoke(link.token);
 
-// Security (admin) — resolve package audience-binding suggestions (ADR-0090)
+// Security (admin) — resolve package audience-binding suggestions
 const { suggestions } = await client.security.suggestedBindings.list({ status: 'pending' });
 // A suggestion ROW is deliberately open (`Record<string, unknown>`) — its column
 // set belongs to the backing object, not the contract. Read the fields you know
@@ -578,7 +578,7 @@ Two installed packages can ship an item under the same name. The by-name calls
 (and their twins on `client.environment(id)`) take an optional `namespace`: the
 holding package's manifest `namespace`, or `'_env'` for an item authored in the
 environment, which no package holds. The SDK puts it in the path segment the
-server reads it from (ADR-0150 D5):
+server reads it from:
 
 | Call | Bare | With `namespace` |
 |:--|:--|:--|
@@ -799,10 +799,9 @@ the numeric HTTP status lives on `error.httpStatus` and nowhere else, and is set
 even when no code was. This holds regardless of which server surface answered:
 the REST server replies with a flat `{ error, code, fields }` body and the runtime dispatcher replies with a wrapped
 `{ success, error: { code, message, httpStatus, details } }` body, and the
-client normalizes both before throwing. (Dispatcher bodies from servers older
-than #3842 put the status in `error.code` and the semantic code in
-`error.details.code`; that fallback read was retired in #4007 — SDK and server
-ship as one release group, so that pairing is not a supported deployment.)
+client normalizes both before throwing. (Dispatcher bodies from older servers put the status in `error.code` and the
+semantic code in `error.details.code`; that fallback read has been retired —
+SDK and server ship as one release group, so that pairing is not a supported deployment.)
 
 ### Per-field validation errors
 
@@ -828,7 +827,7 @@ field-anchored".
 
 ### Error Codes
 
-`error.code` is drawn from a **two-tier vocabulary** (ADR-0112), and
+`error.code` is drawn from a **two-tier vocabulary**, and
 `packages/spec` is the authority for the full set:
 
 - **Standard catalog** — the closed `StandardErrorCode` enum
@@ -1062,7 +1061,7 @@ Integration tests verify end-to-end communication with a live ObjectStack server
 
 For detailed information about the client's protocol implementation:
 
-- **[Protocol Compliance Matrix (retired)](https://github.com/objectstack-ai/objectstack/blob/main/packages/client/CLIENT_SPEC_COMPLIANCE.md)** — Historical only: retired 2026-07-27 by the #3563 route audit, which disproved its "fully compliant" verdict (27 routes had no SDK expression on the day it still claimed one). Kept so inbound links don't break; coverage today is asserted in CI by [`packages/runtime/src/route-ledger.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/runtime/src/route-ledger.ts) and the conformance tests on both sides
+- **[Protocol Compliance Matrix (retired)](https://github.com/objectstack-ai/objectstack/blob/main/packages/client/CLIENT_SPEC_COMPLIANCE.md)** — Historical only: retired 2026-07-27 by a route audit, which disproved its "fully compliant" verdict (27 routes had no SDK expression on the day it still claimed one). Kept so inbound links don't break; coverage today is asserted in CI by [`packages/runtime/src/route-ledger.ts`](https://github.com/objectstack-ai/objectstack/blob/main/packages/runtime/src/route-ledger.ts) and the conformance tests on both sides
 - **[Integration Tests](https://github.com/objectstack-ai/objectstack/blob/main/packages/client/tests/integration/README.md)** — What client-server integration coverage exists today, and the backlog of namespaces still unwritten
 - **[Package README](https://github.com/objectstack-ai/objectstack/blob/main/packages/client/README.md)** — Developer navigation and API reference
 

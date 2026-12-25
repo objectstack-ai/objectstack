@@ -66,6 +66,7 @@ import {
   SysAssignmentCursor,
   SysAssignmentRule,
   SysSharingRuleBackfill,
+  SysSharingRulePass,
 } from './objects/index.js';
 import { SysQueueDetailPage } from './sys-queue.page.js';
 import { OwnershipQueueService, specsReadBusinessUnits, type OwnershipQueueEngine } from './ownership-queue-service.js';
@@ -92,6 +93,7 @@ import {
   type DeclaredRuleBackfillPlan,
   type DeclaredRuleBackfillReport,
 } from './declared-rule-backfill.js';
+import { RulePassProgress, inPassOrder, type RulePassRow } from './rule-pass-progress.js';
 import { ShareLinkService } from './share-link-service.js';
 import { registerShareLinkRoutes } from './share-link-routes.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
@@ -114,6 +116,7 @@ import { bindBusinessUnitTreeRecompute } from './bu-tree-recompute.js';
 import { bindBusinessUnitParentCycleGuard } from './business-unit-parent-cycle-guard.js';
 import { bindRecipientMembershipRecompute } from './recipient-membership-recompute.js';
 import { bindPositionSwitchRecompute } from './position-switch-recompute.js';
+import { ZoneChangeRecompute, type ZoneChangeEngine, type ZoneChangeSettings } from './zone-change-recompute.js';
 import {
   PASSED_DATES_INTERVAL_MS,
   PASSED_DATES_JOB_NAME,
@@ -280,7 +283,9 @@ export interface SharingPluginOptions {
  * Reconcile every rule once per boot: `evaluateRule` is idempotent
  * (diff-based grant/update/revoke), so repeated boots are no-ops.
  * Best-effort per rule — one broken rule must not block startup or its
- * siblings. Returns the number of rules successfully reconciled.
+ * siblings. Returns the number of rules successfully reconciled. A rule whose
+ * grants could not be confirmed is reported by the pass itself, on the rule
+ * service's own logger; `logger` here carries every other failure.
  *
  * [#4433] Callers must pass EVERY rule, not just the active ones. This pass is
  * the last line of defence for withdrawal: `evaluateRule` purges the grants of
@@ -289,27 +294,46 @@ export interface SharingPluginOptions {
  * physically never revoke anything a deactivated rule had left behind, which
  * is why the #4433 repro survived a full restart with the rule reading
  * `active: false` and the grant still answering.
+ *
+ * With `passes` (`rule-pass-progress.ts`) a rule whose pass a stopped process
+ * left unfinished goes first and goes on from where it stood, and the others
+ * follow, the one reconciled longest ago first. `resumed` names each rule that
+ * went on: the records before its place were not read by this pass, so the
+ * caller owes it a whole one, which need not hold the start.
  */
 export async function backfillRuleGrants(
   ruleService: SharingRuleService,
   rules: Array<{ id?: string; name?: string }>,
   logger?: { info?: (msg: string, meta?: any) => void; warn?: (msg: string, meta?: any) => void },
+  options: { passes?: RulePassProgress; shouldStop?: () => boolean; resumed?: (rule: string) => void } = {},
 ): Promise<number> {
   const start = Date.now();
   let reconciled = 0;
+  const { passes, shouldStop, resumed } = options;
+  const keyOf = (rule: { id?: string; name?: string }): string => (rule.id ?? rule.name) as string;
+  let rows: ReadonlyMap<string, RulePassRow> = new Map();
+  try {
+    if (passes) rows = await passes.rows();
+  } catch (err: any) {
+    logger?.warn?.('SharingServicePlugin: could not read where the last boot\'s rule backfill stood — every rule starts again', {
+      error: err?.message,
+    });
+  }
   // [ADR-0131 D2] A declared rule under a wall is listed once per organization,
   // every projection under its one id, and `evaluateRule(id)` reconciles all of
   // them in one pass across the organizations — so each id is evaluated once,
   // and the pass's query count grows with pages of rows, not organizations.
   const evaluated = new Set<string>();
-  for (const rule of rules) {
-    const key = (rule.id ?? rule.name) as string;
+  for (const rule of inPassOrder(rules, keyOf, rows)) {
+    if (shouldStop?.()) break;
+    const key = keyOf(rule);
     if (evaluated.has(key)) continue;
     evaluated.add(key);
     try {
-      await ruleService.evaluateRule(key, { isSystem: true } as any);
+      await ruleService.evaluateRule(key, { isSystem: true } as any, passes && { onResumed: () => resumed?.(key) });
       reconciled += 1;
     } catch (err: any) {
+      if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
       logger?.warn?.('SharingServicePlugin: boot rule backfill failed for rule', {
         rule: rule.name ?? rule.id,
         error: err?.message,
@@ -506,10 +530,14 @@ export class SharingServicePlugin implements Plugin {
   private declaredRuleBackfill: Promise<DeclaredRuleBackfillReport | null> = Promise.resolve(null);
   /** What the declared-rule backfill's revoke half (before listening) left for its grant half. */
   private declaredRuleBackfillPlan: DeclaredRuleBackfillPlan | null = null;
+  /** Re-evaluates the rules that name a day when an organization's time zone changes. */
+  private zoneChanges?: ZoneChangeRecompute;
   /** The pass over membership and assignment dates that passed, and the job service it is scheduled on. */
   private passedDates?: PassedDateRecompute;
   private passedDatesJobs?: IJobService;
-  /** Set by {@link destroy}: the backfill stops at its next organization or rule, the pass at its next person. */
+  /** Where each rule's whole-rule recompute stands, across restarts. */
+  private rulePasses?: RulePassProgress;
+  /** Set by {@link destroy}: the backfill stops at its next organization or rule, the passes over passed dates and a changed zone at their next person or rule. */
   private stopping = false;
 
   constructor(options: SharingPluginOptions = {}) {
@@ -859,6 +887,9 @@ export class SharingServicePlugin implements Plugin {
         // The declared-rule backfill's record of the rule versions it has
         // completed (`declared-rule-backfill.ts`): engine state, no API.
         SysSharingRuleBackfill,
+        // Where each rule's whole-rule recompute stands
+        // (`rule-pass-progress.ts`): engine state, no API.
+        SysSharingRulePass,
       ],
       // The queue's record page: its fields, and its members listed by the
       // queue's name with "New" pre-filled (`sys-queue.page.ts`).
@@ -959,6 +990,8 @@ export class SharingServicePlugin implements Plugin {
    */
   async destroy(): Promise<void> {
     this.stopping = true;
+    // The pass after a time zone change likewise.
+    await this.zoneChanges?.stop();
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
@@ -1190,6 +1223,8 @@ export class SharingServicePlugin implements Plugin {
             logger: ctx.logger as any,
           }),
         });
+        this.rulePasses = new RulePassProgress(engine, ctx.logger as any);
+        this.ruleService.keepRulePasses(this.rulePasses, () => this.stopping);
         ctx.registerService('sharingRules', this.ruleService);
 
         // [#10103] Declared rules are served ONCE PER ORGANIZATION under a
@@ -1341,6 +1376,22 @@ export class SharingServicePlugin implements Plugin {
         }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: sharing-rule subsystem not started', { error: err?.message });
+      }
+
+      // A day in a rule's criteria is the day of the record's organization, and
+      // that organization's time zone changes with no write to the record.
+      if (this.ruleService && typeof engine.registerHook === 'function' && typeof engine.unregisterHooksByPackage === 'function') {
+        this.zoneChanges = new ZoneChangeRecompute({
+          engine: engine as unknown as ZoneChangeEngine,
+          rules: this.ruleService,
+          settings: () => {
+            try { return ctx.getService<ZoneChangeSettings>('settings'); } catch { return undefined; }
+          },
+          backfillEnded: () => this.declaredRuleBackfill,
+          logger: ctx.logger as any,
+          shouldStop: () => this.stopping,
+        });
+        this.zoneChanges.bind();
       }
 
       // A unit membership and a position assignment count within their dates,
@@ -1690,7 +1741,8 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: orphaned share-link sweep (kernel:bootstrapped) failed', { error: err?.message });
       }
 
-      if (!this.ruleService) return;
+      const ruleService = this.ruleService;
+      if (!ruleService) return;
       try {
         // [#4433] EVERY stored rule, not `activeOnly` — a deactivated rule's
         // grants are withdrawn by reconciling it, so excluding inactive rules
@@ -1698,9 +1750,25 @@ export class SharingServicePlugin implements Plugin {
         // Declared rules are not reconciled here: under a wall each is served
         // once per organization, and their backfill runs once per rule
         // version, in the background after `kernel:listening` (below).
-        const rules = (await this.ruleService.listEveryRule({}, { isSystem: true } as any))
+        const rules = (await ruleService.listEveryRule({}, { isSystem: true } as any))
           .filter((rule) => !isDeclaredSharingRule(rule));
-        await backfillRuleGrants(this.ruleService, rules, ctx.logger as any);
+        const resumed: string[] = [];
+        await backfillRuleGrants(ruleService, rules, ctx.logger as any, {
+          passes: this.rulePasses,
+          shouldStop: () => this.stopping,
+          resumed: (rule) => resumed.push(rule),
+        });
+        // A rule that went on from where the last process stopped has not had
+        // the records before that place read at this boot, and rows no hook
+        // reached (above) may be among them: it is read whole once more, in the
+        // background, so a boot still reconciles every stored rule in full.
+        if (resumed.length > 0) {
+          runAfterBoot(ctx, 'sharing: whole recompute of the resumed sharing rules', async () => {
+            await backfillRuleGrants(ruleService, resumed.map((id) => ({ id })), ctx.logger as any, {
+              shouldStop: () => this.stopping,
+            });
+          });
+        }
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: boot rule backfill (kernel:bootstrapped) failed', { error: err?.message });
       }
@@ -1709,7 +1777,7 @@ export class SharingServicePlugin implements Plugin {
       // separately so "the rule is gone" and "its access is gone" mean the
       // same thing after a restart, whichever path removed the rule.
       try {
-        await this.ruleService.sweepOrphanedRuleGrants();
+        await ruleService.sweepOrphanedRuleGrants();
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: orphaned rule-grant sweep (kernel:bootstrapped) failed', { error: err?.message });
       }
@@ -1721,7 +1789,8 @@ export class SharingServicePlugin implements Plugin {
         try {
           this.declaredRuleBackfillPlan = await prepareDeclaredRuleBackfill({
             engine: this.engine,
-            rules: this.ruleService,
+            rules: ruleService,
+            passes: this.rulePasses,
             logger: ctx.logger as any,
             shouldStop: () => this.stopping,
           });
@@ -1737,7 +1806,7 @@ export class SharingServicePlugin implements Plugin {
       try {
         await reconcileAdjustedDefaultVisibilityAtBoot(
           (this.engine as { registry?: AdjustedVisibilityRegistry } | undefined)?.registry,
-          this.ruleService,
+          ruleService,
           ctx.logger as any,
         );
       } catch (err: any) {
@@ -2020,7 +2089,18 @@ export function buildSharingMiddleware(
         // its twin, the authored policies' own scope ORed into the bulk write
         // scope, sits in the bulk branch below (#37535, ruling record
         // 7190344023 (2a), which replaced the #6736 deferral).
-        if (!(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
+        //
+        // [ruling record 8033782226] Not asked of the engine's own referential
+        // write: the `set_null` clear of one lookup on a record that points at
+        // a deleted one, and the restore's re-link of it. The delete is what the
+        // person was authorized for, and the author chose what happens to the
+        // link. Told by the engine's mark on the OPERATION, which names the row,
+        // the lookup and the value it wrote; ⛔ never by a key of the execution
+        // context. Another field beside the lookup is the person's write.
+        const mark = verb === 'update' ? ctx.referentialClear : undefined;
+        const engineReferentialWrite = mark?.id === String(id) &&
+          Object.entries(ctx.data ?? {}).every(([key, value]) => key === 'id' || (key === mark.field && Object.is(value, mark.value)));
+        if (!engineReferentialWrite && !(await service.admitsByIdWrite(ctx.object, String(id), verb, exec ?? {}))) {
           // [ADR-0111 D10] A fail-closed delete denial gets a specific,
           // greppable reason so the "edit-share does not grant delete"
           // tightening is diagnosable rather than a mystery 403.

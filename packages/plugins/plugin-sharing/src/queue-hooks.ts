@@ -43,9 +43,11 @@
  * A member row names a SET of people, not one user, so this module recomputes
  * the way the business-unit module does: the revocation half synchronously
  * (`revokeRuleGrantsForRetiredRecipients`) and the re-grant half on the shared
- * re-grant queue, coalesced per rule. Inside a transaction the re-grant is
- * queued after its commit, and the revocation runs once more there, over the
- * rules listed again (`after-commit-repeat.ts`). ⛔ The recipient never confers
+ * re-grant queue, coalesced per rule, and recorded as owed so the next boot
+ * runs one lost to a stop (`rule-pass-progress.ts`). Inside a transaction the
+ * mark commits with the write, the re-grant is queued after the commit, and the
+ * revocation runs once more there, over the rules listed again
+ * (`after-commit-repeat.ts`). ⛔ The recipient never confers
  * sitting-record access — that is the access path's (`SharingService`), read
  * per request, and needs no recompute at all.
  */
@@ -54,7 +56,7 @@ import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import type { RuleSelection } from './sharing-rule-service.js';
 import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
@@ -211,6 +213,7 @@ export interface QueueRecipientRuleService {
     options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
   ): Promise<number>;
   evaluateRule(idOrName: string, context: any, options?: { onFailedLedgerRead?: FailedLedgerReadAnswer }): Promise<unknown>;
+  oweWholePass?(ruleIds: readonly string[]): Promise<void>;
 }
 
 /**
@@ -270,6 +273,11 @@ export async function recomputeRuleRecipients(
 ): Promise<unknown[]> {
   const failures: unknown[] = [];
   const { cause, ...meta } = source;
+  // Recorded before anything is withdrawn or queued, and with the write when its
+  // transaction is open, so a process that stops before the queued pass ran
+  // leaves the next boot the work. ⛔ Also when a pass is queued already:
+  // another pass of the rule may be running (`bu-tree-recompute.ts`).
+  if (affected.length > 0) await service.oweWholePass?.(affected.map((rule) => String(rule.id)));
   for (const rule of affected) {
     try {
       const retired = await service.revokeRuleGrantsForRetiredRecipients(rule, options);
@@ -310,6 +318,7 @@ export async function recomputeRuleRecipients(
       },
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);
+        if (err instanceof RulePassUnconfirmedError) return; // already reported, naming the rule and the remedy
         logger?.warn?.(
           `[sharing-rule] ${cause}: the re-grant failed — new recipients stay without the rule's access until the ` +
             'next reconcile (any sharing-rule write, or a restart)',
@@ -356,7 +365,7 @@ export function bindQueueRecipientRecompute(
           reportError(
             logger,
             `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming the queue could not be ` +
-              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+              `recomputed, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
             { ...source, queues: [...every], error: err?.message },
           );
         }

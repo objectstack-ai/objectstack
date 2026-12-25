@@ -485,5 +485,40 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "该版本补授完成的时间。"
       }
     }
+  },
+  sys_sharing_rule_pass: {
+    label: "共享规则重算进度",
+    pluralLabel: "共享规则重算进度",
+    description: "记录每条共享规则是否还欠一次完整重算，以及中断的重算做到了哪里。",
+    fields: {
+      rule: {
+        label: "共享规则",
+        help: "已存储规则的 ID，或代码声明的规则的名称。"
+      },
+      owed: {
+        label: "待重算",
+        help: "该规则的完整重算是否正在运行、已中断或等待运行。"
+      },
+      pass: {
+        label: "重算标识",
+        help: "当前可以在此写入进度的那次重算。每次新的重算，以及每次需要重算的写入，都会替换它。"
+      },
+      version: {
+        label: "版本",
+        help: "记录该进度时规则的哈希值。为其他版本记录的进度不会使用。"
+      },
+      settled_through: {
+        label: "已处理到",
+        help: "授权已处理完的最后一条记录的 ID。从第一条记录开始时为空。"
+      },
+      records_changed: {
+        label: "期间变更的记录数",
+        help: "到此进度为止，重算期间发生变更的记录数。"
+      },
+      finished_at: {
+        label: "完成时间",
+        help: "该规则上一次完整重算完成的时间。"
+      }
+    }
   }
 };

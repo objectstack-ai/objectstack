@@ -49,7 +49,8 @@ import {
   useRecordContext,
 } from '@object-ui/react';
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
-import { applyColumnPermissions, fieldWriteGate } from './fieldWriteGate';
+import { applyColumnPermissions, fieldWriteGate, type FieldWritePrincipal } from './fieldWriteGate';
+import { servedAmountField, servedColumns } from './servedColumns';
 import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
@@ -83,6 +84,8 @@ export interface BodyTableSnapshot {
   rows: Record<string, any>[];
   original: Record<string, any>[];
   childSchema: ChildSchema;
+  /** Who saves: the batch leaves out the line fields this person may not write (objectstack#44719). */
+  perms?: FieldWritePrincipal | null;
 }
 
 /** One body-table editor, as the host's session sees it. */
@@ -279,17 +282,24 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
   const derived = useMemo(() => {
     if (!childSchema || !parentObject) return null;
     try {
-      return deriveDetail(objectName, childSchema as any, parentObject, {
+      const detail = deriveDetail(objectName, childSchema as any, parentObject, {
         booleanLabel,
         relationshipField,
         parentFieldGroups,
       });
+      // objectstack#44800 — the columns and the total this reader has values for.
+      const served = { objectName, objectSchema: childSchema, perms };
+      return {
+        ...detail,
+        columns: servedColumns(detail.columns, served),
+        amountField: servedAmountField(detail.amountField, served),
+      };
     } catch {
       return null;
     }
     // Keyed on the two WORDS, not on `booleanLabel` (a new function each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse]);
+  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse, perms]);
 
   // The lines as stored, read once per edit session (the editor mounts with it).
   useEffect(() => {
@@ -398,7 +408,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
 
   const snapshotRef = useRef<BodyTableSnapshot | null>(null);
   snapshotRef.current = rows && derived
-    ? { childObject: objectName, relationshipField, rows, original, childSchema }
+    ? { childObject: objectName, relationshipField, rows, original, childSchema, perms }
     : null;
 
   const register = session?.register;

@@ -176,8 +176,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       package_id: {
-        label: "Package",
-        help: "The app a rule that came with an app belongs to. Filled in by the platform; empty for rules created here."
+        label: "제공 앱",
+        help: "앱과 함께 제공된 규칙이 속한 앱입니다. 플랫폼이 자동으로 채우며, 여기에서 만든 규칙은 비어 있습니다."
       },
       customized: {
         label: "사용자 지정됨",
@@ -340,8 +340,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 구성원이 속한 대기열의 이름입니다."
       },
       queue_package: {
-        label: "Queue Package",
-        help: "The app the queue comes from. Filled in by the platform; empty for queues created here."
+        label: "대기열 제공 앱",
+        help: "대기열을 제공한 앱입니다. 플랫폼이 자동으로 채우며, 여기에서 만든 대기열은 비어 있습니다."
       },
       recipient_type: {
         label: "구성원 유형",
@@ -468,21 +468,56 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_sharing_rule_backfill: {
-    label: "Sharing Rule Backfill",
-    pluralLabel: "Sharing Rule Backfills",
-    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    label: "공유 규칙 소급 부여",
+    pluralLabel: "공유 규칙 소급 부여",
+    description: "선언된 공유 규칙별로 접근 권한 소급 부여가 완료된 버전입니다.",
     fields: {
       rule: {
-        label: "Sharing Rule",
-        help: "The name of the declared sharing rule."
+        label: "공유 규칙",
+        help: "선언된 공유 규칙의 이름입니다."
       },
       version: {
-        label: "Version",
-        help: "The hash of the declaration the backfill completed for."
+        label: "버전",
+        help: "소급 부여가 완료된 선언의 해시입니다."
       },
       completed_at: {
-        label: "Completed At",
-        help: "When the backfill for this version completed."
+        label: "완료 일시",
+        help: "이 버전의 소급 부여가 완료된 시각입니다."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "공유 규칙 재계산 상태",
+    pluralLabel: "공유 규칙 재계산 상태",
+    description: "각 공유 규칙에 전체 재계산이 남아 있는지, 중단된 재계산이 어디까지 진행되었는지 나타냅니다.",
+    fields: {
+      rule: {
+        label: "공유 규칙",
+        help: "저장된 공유 규칙의 ID 또는 선언된 공유 규칙의 이름입니다."
+      },
+      owed: {
+        label: "재계산 필요",
+        help: "규칙의 전체 재계산이 실행 중이거나 중단되었거나 실행을 기다리는지 여부입니다."
+      },
+      pass: {
+        label: "재계산 식별자",
+        help: "여기에 진행 위치를 기록할 수 있는 재계산입니다. 새 재계산과 재계산이 필요한 쓰기가 있을 때마다 바뀝니다."
+      },
+      version: {
+        label: "버전",
+        help: "이 위치에 도달했을 때 규칙의 해시입니다. 다른 버전에서 도달한 위치는 사용하지 않습니다."
+      },
+      settled_through: {
+        label: "처리된 위치",
+        help: "접근 권한 처리가 끝난 마지막 레코드의 ID입니다. 첫 레코드부터 시작하면 비어 있습니다."
+      },
+      records_changed: {
+        label: "변경된 레코드 수",
+        help: "이 위치까지 재계산하는 동안 변경된 레코드 수입니다."
+      },
+      finished_at: {
+        label: "완료 시각",
+        help: "규칙의 전체 재계산이 마지막으로 완료된 시각입니다."
       }
     }
   }

@@ -167,15 +167,15 @@ describe('AiUsageIndicator', () => {
     const NOTICE_PAID = {
       messages: {
         en: "This month's AI credits are used up. Top up to keep going.",
-        zh: '本月 AI 积分已用完，充值后可继续使用。',
+        'zh-Hans': '本月 AI 积分已用完，充值后可继续使用。',
         ja: '今月の AI クレジットを使い切りました。',
         es: 'Se agotaron los créditos de IA de este mes.',
       },
-      actionLabels: { en: 'Top up credits', zh: '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' },
+      actionLabels: { en: 'Top up credits', 'zh-Hans': '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' },
     };
     const NOTICE_FREE = {
       messages: { ...NOTICE_PAID.messages, en: "This month's AI credits are used up. Upgrade to keep going." },
-      actionLabels: { en: 'Upgrade plan', zh: '升级方案', ja: 'プランをアップグレード', es: 'Mejorar plan' },
+      actionLabels: { en: 'Upgrade plan', 'zh-Hans': '升级方案', ja: 'プランをアップグレード', es: 'Mejorar plan' },
     };
     const onCredits = (over: Partial<NonNullable<AiUsageResponse['credits']>> = {}, poolOver: Partial<AiMeterUsage> = {}): AiUsageResponse => ({
       pool: pool({ planType: 'paid', fraction: 0.2, resetKind: 'monthly', resetsAt: NEXT_GRANT, upgrade: false, topUp: false, ...poolOver }),
@@ -268,8 +268,8 @@ describe('AiUsageIndicator', () => {
     });
 
     it.each([
-      ['zh-Hans', NOTICE_PAID.messages.zh, NOTICE_PAID.actionLabels.zh],
-      ['zh-Hant', NOTICE_PAID.messages.zh, NOTICE_PAID.actionLabels.zh],
+      ['zh-Hans', NOTICE_PAID.messages['zh-Hans'], NOTICE_PAID.actionLabels['zh-Hans']],
+      ['zh-Hant', NOTICE_PAID.messages['zh-Hans'], NOTICE_PAID.actionLabels['zh-Hans']],
       ['ja', NOTICE_PAID.messages.ja, NOTICE_PAID.actionLabels.ja],
       ['es', NOTICE_PAID.messages.es, NOTICE_PAID.actionLabels.es],
       ['fr', NOTICE_PAID.messages.en, NOTICE_PAID.actionLabels.en],

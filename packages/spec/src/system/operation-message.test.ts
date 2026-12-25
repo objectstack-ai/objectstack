@@ -441,6 +441,26 @@ describe('operation message catalog — sharing write denial and approvals recal
 });
 
 /**
+ * The delegation write guard's sentence (plugin-approvals): someone other than
+ * the delegator changed an out-of-office delegation. The call site is pinned in
+ * `packages/plugins/plugin-approvals/src/sys-approval-delegation-inert-shapes.integration.test.ts`.
+ */
+describe('operation message catalog — an out-of-office delegation that belongs to someone else', () => {
+  const KEY = 'approval_delegation_not_delegator';
+
+  it('every locale words it, placeholder-free, its own, and naming no API name or wire vocabulary', () => {
+    const catalogs = Object.entries(BUILTIN_OPERATION_MESSAGES);
+    expect(catalogs.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(catalogs.map(([, catalog]) => catalog[KEY])).size).toBe(catalogs.length);
+    for (const [locale, catalog] of catalogs) {
+      expect(catalog[KEY], `${locale} defines ${KEY}`).toBeTypeOf('string');
+      expect(catalog[KEY], locale).not.toMatch(/[{}]|FORBIDDEN|sys_|_id\b|valid_until|delegator_id/);
+      expect(catalog[KEY], locale).not.toBe(catalog.record_write_denied);
+    }
+  });
+});
+
+/**
  * The queue refusal's two sentences: `record_queue_change_denied` for a change
  * of an existing record's queue, `record_queue_assign_denied` for a create into
  * a queue the caller does not belong to. The call sites are pinned in
@@ -841,7 +861,7 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
  */
 describe('operation message catalog — not found, unreadable query field, delegated scope', () => {
   // [#42105] …and the aggregate input gate's, beside the filter-oracle guard's.
-  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'delegation_scope_violation'] as const;
+  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'increment_field_not_readable', 'delegation_scope_violation'] as const;
 
   it('every locale defines each, placeholder-free', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {

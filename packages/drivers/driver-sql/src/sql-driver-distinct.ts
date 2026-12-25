@@ -144,7 +144,8 @@ export class DistinctFacet {
     } catch (error) {
       throw this.distinctBackendFault(object, field, error, filters);
     }
-    const values = results.map((row: any) => row[column]);
+    // The row's one column. SQLite and MySQL may key it by the table's spelling, which can differ from the map's in case.
+    const values = results.map((row: any) => Object.values(row)[0]);
 
     // Same presentation `find()` gives the column (#3797, #3849) — a caller
     // listing a datetime's values should not get epoch integers here and ISO

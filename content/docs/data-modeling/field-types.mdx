@@ -115,7 +115,7 @@ grid, the value is a `tel:` link. The widget applies no input mask: the value is
 typed.
 
 ### `password`
-Masked password input. On a generic object the value is **plaintext at rest** but **masked to `••••••••` on read** (ADR-0100) — it is *not* one-way hashed. One-way hashing is owned by the auth subsystem and applies only to its identity tables, never to an authored `password` field. For reversible encrypted-at-rest secrets (API keys, tokens, DB passwords), use the `secret` type instead; for login credentials, model them on the auth user object.
+Masked password input. On a generic object the value is **plaintext at rest** but **masked to `••••••••` on read** — it is *not* one-way hashed. One-way hashing is owned by the auth subsystem and applies only to its identity tables, never to an authored `password` field. For reversible encrypted-at-rest secrets (API keys, tokens, DB passwords), use the `secret` type instead; for login credentials, model them on the auth user object.
 
 ```typescript
 { name: 'password', label: 'Password', type: 'password', required: true }
@@ -140,7 +140,7 @@ with a value, a range, `$startsWith` / `$contains`, `$in`, a `{ "$field": … }`
 `orderBy` entry, a group-by or a min / max over one is refused with `400 INVALID_FIELD` before
 the query runs. That holds for every caller, administrators included. A search also never scans
 such a column, even one listed in `searchableFields`. Only server-side code running as the
-system context may match on the stored value (ADR-0100).
+system context may match on the stored value.
 
 ---
 
@@ -515,7 +515,7 @@ Reference to a record in another object (foreign key).
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
 | `reference` | `string` | **required** | Target object name (snake_case). A stored-metadata table (`sys_metadata`, `sys_metadata_history`) is refused — see [below](#a-relationship-never-targets-a-stored-metadata-table) |
-| `referenceFilters` | `string[]` | — | **Removed** (#2377, ADR-0049) — no longer a recognized field property. `FieldSchema` is a strict object, so an unknown key is **rejected with guidance**, not silently stripped (ADR-0078): the error echoes the offending key and prescribes the replacement. Use structured `lookupFilters` + `dependsOn` instead; see [Relationships](/docs/data-modeling/relationships) |
+| `referenceFilters` | `string[]` | — | **Removed** — no longer a recognized field property. `FieldSchema` is a strict object, so an unknown key is **rejected with guidance**, not silently stripped: the error echoes the offending key and prescribes the replacement. Use structured `lookupFilters` + `dependsOn` instead; see [Relationships](/docs/data-modeling/relationships) |
 | `deleteBehavior` | `'restrict' \| 'cascade' \| 'set_null'` | `'set_null'` | Behavior when referenced record is deleted. On a *required* lookup `set_null` is escalated to `restrict`, since a NOT NULL foreign key cannot be cleared — **whether the `set_null` was defaulted or written out explicitly**. On a `multiple: true` required lookup the escalation is judged per referencing row: only a row the member removal would leave EMPTY is refused. `cascade` and `restrict` are the values honored as written. Where `set_null` does run, a `multiple: true` lookup loses only the deleted **member** — the other members are kept, and on an optional field a set emptied that way is stored as `null`, the same as one never set |
 
 ```typescript
@@ -580,9 +580,9 @@ Parent-child relationship (cascading delete by default).
 | Property | Type | Default | Description |
 |:---|:---|:---|:---|
 | `reference` | `string` | **required** | Target (master) object name. A stored-metadata table is refused — see [below](#a-relationship-never-targets-a-stored-metadata-table) |
-| `referenceFilters` | `string[]` | — | **Removed** (#2377, ADR-0049) — no longer a recognized field property. `FieldSchema` is a strict object, so an unknown key is **rejected with guidance**, not silently stripped (ADR-0078): the error echoes the offending key and prescribes the replacement. Use structured `lookupFilters` + `dependsOn` instead; see [Relationships](/docs/data-modeling/relationships) |
-| `deleteBehavior` | `'restrict' \| 'cascade'` | `'cascade'` | Behavior when parent is deleted. `restrict` refuses the parent delete while children exist; `cascade` (and omitting the key) deletes the children with the parent. An explicit `set_null` is a **parse-time rejection** on this type (#9689) — a detail row cannot outlive its master; use a `lookup` if children must survive the parent |
-| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | — | **Removed** in 19.1.0 (#41414): how the parent's form draws the child is the parent's layout, written on the field group that places it as `inlineEdit`, `formColumns` and `amountField` (below). The parse refuses the three keys with that prescription, and `os migrate meta --from 19.0` moves each value onto the placing group |
+| `referenceFilters` | `string[]` | — | **Removed** — no longer a recognized field property. `FieldSchema` is a strict object, so an unknown key is **rejected with guidance**, not silently stripped: the error echoes the offending key and prescribes the replacement. Use structured `lookupFilters` + `dependsOn` instead; see [Relationships](/docs/data-modeling/relationships) |
+| `deleteBehavior` | `'restrict' \| 'cascade'` | `'cascade'` | Behavior when parent is deleted. `restrict` refuses the parent delete while children exist; `cascade` (and omitting the key) deletes the children with the parent. An explicit `set_null` is a **parse-time rejection** on this type — a detail row cannot outlive its master; use a `lookup` if children must survive the parent |
+| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | — | **Removed** in 19.1.0: how the parent's form draws the child is the parent's layout, written on the field group that places it as `inlineEdit`, `formColumns` and `amountField` (below). The parse refuses the three keys with that prescription, and `os migrate meta --from 19.0` moves each value onto the placing group |
 
 ```typescript
 {
@@ -767,8 +767,15 @@ Roll-up summary from child records.
 | `summaryOperations.object` | `string` | **required** | Child object to aggregate |
 | `summaryOperations.field` | `string` | **required** for `sum`, `avg`, `min`, `max` | Child field to aggregate; a `count` counts the child rows and reads no field, so it may omit it |
 | `summaryOperations.function` | `enum` | **required** | `count`, `sum`, `avg`, `min`, or `max` |
-| `summaryOperations.relationshipField` | `string` | auto | Child FK back to the parent when it cannot be inferred |
+| `summaryOperations.relationshipField` | `string` | auto | Child field that points back to the parent. Left out, it is the child's first authored `lookup` / `master_detail` to the parent that holds one record (then, for a roll-up on Users, its first `user` field that holds one person) |
 | `summaryOperations.filter` | `FilterCondition` | — | Only child rows matching this `where` predicate are aggregated |
+
+The platform gives a business object lookups of its own: `created_by`, `updated_by` and
+`owner_id` to Users, `owning_business_unit_id` to business units, `organization_id` to
+organizations. To roll up through one of them, name it: `relationshipField: 'created_by'`
+on a Users field counts the records that person created. When such a column is the child's
+only link to the parent, an unnamed roll-up uses it and the publish check warns
+(`rollup/platform-column-as-parent-reference`).
 
 A `sum`, `avg`, `min` or `max` over a child amount declared `currencyMode: 'record'` is
 refused when the object registers (`INVALID_METADATA` / 422): child rows in different
@@ -916,7 +923,7 @@ child object (see above).
 ```
 
 ### `record`
-Name-keyed map of embedded sub-objects (`Record<string, SubObject>`). Insertion order is display order. Used for collections where each item has a stable machine name. See ADR-0007.
+Name-keyed map of embedded sub-objects (`Record<string, SubObject>`). Insertion order is display order. Used for collections where each item has a stable machine name.
 
 ```typescript
 { name: 'settings', label: 'Settings', type: 'record' }
@@ -927,7 +934,7 @@ Name-keyed map of embedded sub-objects (`Record<string, SubObject>`). Insertion 
 ## Enhanced Types
 
 ### `location`
-Geographic coordinates. Stored as `{ lat, lng, altitude?, accuracy? }` (`lat` −90..90, `lng` −180..180). No per-type config properties. The key names are `lat`/`lng`, not `latitude`/`longitude` — see `LocationValueSchema` in `field-value.zod.ts` (ADR-0104 D1). The schema is strict (#13802): an undeclared key is refused by name, not silently dropped.
+Geographic coordinates. Stored as `{ lat, lng, altitude?, accuracy? }` (`lat` −90..90, `lng` −180..180). No per-type config properties. The key names are `lat`/`lng`, not `latitude`/`longitude` — see `LocationValueSchema` in `field-value.zod.ts`. The schema is strict: an undeclared key is refused by name, not silently dropped.
 
 ```typescript
 { name: 'headquarters', label: 'Location', type: 'location' }
@@ -940,7 +947,9 @@ the field. To plot the records of an object on a map, use an `object-map` view o
 `center` used when no record matches).
 
 ### `address`
-Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). No per-type config properties. The schema is strict (#13802): an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
+Structured postal address. Stored as `{ street, city, state, postalCode, country, countryCode, formatted }` (all parts optional). No per-type config properties. The schema is strict: an undeclared key such as `postal_code` or `zipCode` is refused with a rename to `postalCode`, not silently dropped.
+
+A `required` address needs at least one filled part. An address whose parts are all missing or blank, `{}` included, is refused like a missing value. A `requiredWhen` that holds asks for the same. There is no setting that names which parts must be filled.
 
 ```typescript
 { name: 'billing_address', label: 'Billing Address', type: 'address' }
@@ -1078,12 +1087,12 @@ These properties are available on **all** field types:
 | `description` | `string` | — | Field description / help text |
 | `type` | `FieldType` | **required** | One of the supported field types |
 | `required` | `boolean` | `false` | Whether the field is required |
-| `unique` | `boolean \| 'global' \| 'organization'` | `false` (`'organization'` on `autonumber`) | Unique constraint **and its scope** (ADR-0120). `'organization'` = one holder per organization; `true` = that same per-organization scope (positional synonym — prefer the explicit spelling in new code); `'global'` = one holder across the whole installation; `false` = no constraint. Omitted ⇒ `false`, except on an `autonumber` field, where omitted ⇒ `'organization'` — an auto-number is a business identifier, so the platform makes it unique per organization by default; write `unique: false` explicitly to opt out. `'tenant'`/`'org'` are rejected — the word is `'organization'`. Full rule in the `unique` doc block in [`FieldSchema`](/docs/references/data/field) |
+| `unique` | `boolean \| 'global' \| 'organization'` | `false` (`'organization'` on `autonumber`) | Unique constraint **and its scope**. `'organization'` = one holder per organization; `true` = that same per-organization scope (positional synonym — prefer the explicit spelling in new code); `'global'` = one holder across the whole installation; `false` = no constraint. Omitted ⇒ `false`, except on an `autonumber` field, where omitted ⇒ `'organization'` — an auto-number is a business identifier, so the platform makes it unique per organization by default; write `unique: false` explicitly to opt out. `'tenant'`/`'org'` are rejected — the word is `'organization'`. Full rule in the `unique` doc block in [`FieldSchema`](/docs/references/data/field) |
 | `multiple` | `boolean` | `false` | Allow array of values (multi-record lookup, multi-select, multi-file). An emptied optional multi-value field is stored as `null`, the same as one never set (`[]` and `""` written to it store `null`); a row stored before that rule can still hold `[]`, and `is_empty` matches both — the `multiple` doc block in [`FieldSchema`](/docs/references/data/field) |
 | `searchable` | `boolean` | `false` | Search this field when the object declares no `searchableFields` — any type but `secret` / `password` / `vector`; a declared `searchableFields` is the whole set |
 | `sortable` | `boolean` | `true` | Allow sorting by this field |
 | `hidden` | `boolean` | `false` | Hide from default views |
-| `readonly` | `boolean` | `false` | Server contract — non-system writes to this field are stripped on **both** INSERT and UPDATE (the value falls back to `defaultValue`), not just hidden in the UI (#2948 / #3043) |
+| `readonly` | `boolean` | `false` | Server contract — non-system writes to this field are stripped on **both** INSERT and UPDATE (the value falls back to `defaultValue`), not just hidden in the UI |
 | `externalId` | `boolean` | `false` | Not read: nothing matches on it. A seed dataset names its match field in its own `externalId`, an import in its mapping's `upsertKey` |
 | `defaultValue` | `any` | — | Default value for new records |
 | `group` | `string` | — | Field grouping / section |

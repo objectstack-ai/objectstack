@@ -404,8 +404,8 @@ permission set grants `allowEdit`. That model keys reads to the row's `owner_id`
 a remote row does not carry, so the member's read scope admits no row: lists come back
 empty and an edit answers `404`. On `public_read` the rows are readable, but before a write
 the platform's ownership checks ask the remote for `owner_id` and for `created_by` equal to
-the caller, find neither, and refuse the edit with `403`
-([#27332](https://github.com/objectstack-ai/objectstack/issues/27332)). Declare
+the caller, find neither, and refuse the edit with `403`.
+Declare
 `sharingModel: 'public_read_write'` and decide who may edit in `beforeUpdate`, as above.
 Serving an owner column the checks can read is the other way out; the reference test
 does not cover it, so pin it in your own test if you take it.
@@ -421,9 +421,8 @@ same way. There are two ways out:
 
 On `public_read_write`, a member's delete is still refused: the ownership floor keeps
 deletes by design. A delete passes only when your driver returns `created_by`, or when a
-policy or a share grants it. The validation warning for an external object whose owner
-is unmapped is tracked in
-[#27332](https://github.com/objectstack-ai/objectstack/issues/27332).
+policy or a share grants it. There is no validation warning yet for an external object whose owner
+is unmapped.
 </Callout>
 
 ### Several organizations on one deployment: declare the object's scope
@@ -482,9 +481,10 @@ yourself — the engine does not apply `columnMap` there. `tenancy.tenantField` 
 alone, so on an external object a `tenantField` naming another column is refused at boot
 with the same remedy. A save, a publish, a restore or an import of an object that states
 nothing is refused the same way, naming the three ways out; a draft is saved, and its publish
-is refused. An object that reaches a running server some other way (a package installed at
-runtime) and states nothing is **denied**: every read answers zero rows and every write is
-refused, and the server log says why, until it declares one of the three.
+is refused. Installing a package that carries such an object is refused too, and nothing of the
+package is installed. An object that reaches a running server some other way and states nothing
+is **denied**: every read answers zero rows and every write is refused, and the server log says
+why, until it declares one of the three.
 
 ### The engine re-applies every query
 
@@ -518,7 +518,7 @@ So a driver grows in three steps, each correct:
    engine still re-checks every row, so a translation slip shows up as a missing row
    (step 1's rule), never as an extra one.
 3. **Skip the floor with a conformance-tested driver.** This is planned for a later
-   phase ([#27261](https://github.com/objectstack-ai/objectstack/issues/27261)): a driver
+   phase: a driver
    that passes the platform's conformance kit would be trusted with paging and the cap.
    The kit ships ([Run the conformance kit](#run-the-conformance-kit)); the trust does
    not exist yet.
@@ -532,7 +532,7 @@ more rows than the [row cap](#the-row-cap) is refused, never answered from a par
   so a write that selects its rows by a filter is refused rather than handed to your
   driver. Read the ids, then write each one.
 - A read whose scope composes a `ReadableIds` leaf, such as an object
-  `controlled_by_parent`, is refused (ADR-0139): the engine has no semi-join over a
+  `controlled_by_parent`, is refused: the engine has no semi-join over a
   plugin driver's rows.
 
 ### The row cap
@@ -870,4 +870,3 @@ separate data-sync metadata type: a sync is defined on its target, as that mappi
 - [Hooks](/docs/automation/hooks) and [Hook bodies](/docs/automation/hook-bodies) — the
   `beforeUpdate` guard.
 - [Views](/docs/ui/views) — the gantt and every other list view.
-- ADR-0015 (federation spec) — `schemaMode`, the `external` binding and the write gates.
