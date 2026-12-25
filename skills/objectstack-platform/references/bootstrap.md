@@ -116,20 +116,19 @@ export default defineStack({
 ### Scaffolding Command
 
 ```bash
-# Interactive — prompts for a name
-npx create-objectstack
-
-# Direct — skip prompts (blank is the default, and the only, template)
+# On a terminal, asks for the template and the languages
 npx create-objectstack my-app
+
+# For an empty project; `--locale` answers the other question
+npx create-objectstack my-app -t blank
 ```
 
-`blank` is bundled (no network fetch) and scaffolds no object (its
-`src/objects/index.ts` is `export {};`);
-`requires: ['automation', 'triggers', 'approvals']` and no `plugins:` yet; and the generator barrels,
-each `src/*/index.ts` handed to its stack key through
-`exportsOf` — the scaffolded `AGENTS.md` says how to add to them. The retired
-remote templates (`todo`, `compliance`, `content`, `contracts`, `procurement`)
-are refused by name.
+With no name it uses the current directory and its name. With no terminal
+it asks nothing: no `-t` means `starter`, no `--locale` all languages.
+`starter` holds companies, contacts and help articles; `blank` holds no object.
+Both are bundled, with `requires: ['automation', 'triggers', 'approvals']`,
+no `plugins:`, and each `src/*/index.ts` handed to its stack key. The
+scaffolded `AGENTS.md` says how to add to them.
 
 ## Runtime Boot Sequence
 

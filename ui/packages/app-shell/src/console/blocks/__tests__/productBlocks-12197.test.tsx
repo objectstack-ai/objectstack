@@ -174,8 +174,8 @@ describe('stat with a quiet binding keeps its label and hint (objectstack#41762)
     expect(screen.getByText('Seats')).toBeInTheDocument();
     expect(screen.getByText('this month')).toBeInTheDocument();
     expect(screen.getByTestId('stat-value')).toContainElement(face);
-    expect(face.getAttribute('title')).toContain('503');
-    expect(face.querySelector('.sr-only')?.textContent).toContain('503');
+    expect(face.getAttribute('title')).toContain('can’t be reached right now');
+    expect(face.querySelector('.sr-only')?.textContent).toContain('can’t be reached right now');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

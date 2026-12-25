@@ -155,7 +155,7 @@ const STARTS: ReadonlyArray<{ seam: string; pattern: RegExp; prefilter: readonly
     pattern: /\bresolveRunDataContext\(/g,
     prefilter: ['resolveRunDataContext('],
     rows: {
-      'packages/services/service-automation/src/builtin/crud-nodes.ts': [4, "the data nodes; the run's context carries `flowRunId`, the flow's own provenance"],
+      'packages/services/service-automation/src/builtin/crud-nodes.ts': [5, "the data nodes, `create_record` once per form (one record, a list); the run's context carries `flowRunId`, the flow's own provenance"],
       'packages/services/service-automation/src/plugin.ts': [1, "a run's own reads, under the same context"],
       'packages/services/service-automation/src/runtime-identity.ts': [1, 'its declaration'],
     },

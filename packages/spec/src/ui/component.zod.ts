@@ -3065,7 +3065,7 @@ export const ElementTextPropsSchema = lazySchema(() => strictObject({
   )
     .optional().default('body').describe('Text style variant'),
   align: z.enum(['left', 'center', 'right'])
-    .optional().default('left').describe('Text alignment'),
+    .optional().describe('Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from'),
   /** ARIA accessibility */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));

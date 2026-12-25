@@ -50,7 +50,7 @@ import { useRecordScope } from '../chrome/recordScopes.js';
 import { RecordPageShortcuts } from './RecordPageShortcuts.js';
 import { RecordChangesScope } from './RecordChangesScope.js';
 import { useRecordPageReread } from './recordPageReread.js';
-import { confirmUnsavedLeave } from '../chrome/unsavedEdits.js';
+import { confirmUnsavedLeaveTo } from '../chrome/unsavedEdits.js';
 import { RecordEditStateController, RecordEditUploadNotice, bodyTablesSaveTogether, isMasterDetailChild, withDetailWritesWithheld, type RecordEditHold, type RecordEditStateControl, type RecordEditStateEntry } from './recordEditState.js';
 import { isRecordPagePushed, useRecordPageScrollMemory } from './recordPagePush.js';
 import { phoneRecordHeader } from './recordPhoneHeader.js';
@@ -1859,9 +1859,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (options?.external || options?.newTab) {
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
-      // An action that only opens an address is never held, so it asks
-      // before it drops what the page has not saved (objectstack#44855).
-      confirmUnsavedLeave(() => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
+      // An action that only opens an address is never held, so it asks before
+      // it drops what the page has not saved (objectstack#44855). A link the
+      // page follows itself comes here too, asked at its click already.
+      confirmUnsavedLeaveTo(url, () => { navigate(hostInConsolePath(url, hostAppSegment, appName)); });
     }
   }, [navigate, hostAppSegment, appName]);
 
