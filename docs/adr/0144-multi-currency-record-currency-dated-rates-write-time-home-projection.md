@@ -322,9 +322,9 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > clears it when the named record is deleted, and the amount would then convert by its date. A `master_detail` is
 > refused. `AMOUNT` is a `record`-mode amount with its own `homeAmount` on the object the lookup references.
 > Amounts that share one `rateField` must take their rate through the same lookup, from amounts that share one
-> too: one column cannot hold two rates. The object's parse judges `LOOKUP`
-> (`packages/spec/src/data/object.zod.ts#refuseDishonestHomeAmount`). The stack judges `AMOUNT`, and so does the
-> engine registry at a save, an install and a reload, extensions included
+> too: one column cannot hold two rates. The object's parse judges `LOOKUP`, and `AMOUNT` where the lookup
+> references that same object (`packages/spec/src/data/object.zod.ts#refuseDishonestHomeAmount`). The stack judges
+> `AMOUNT`, and so does the engine registry at a save, an install and a reload, extensions included
 > (`packages/objectql/src/record-currency-aggregate-door.ts#recordCurrencyFollowRefusal`). `currencyField` is not
 > widened: its path through a `lookup` stays refused (D2). Units get no twin (`unitConfig.baseQuantity`,
 > [ADR-0158](./0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md)).
@@ -335,7 +335,8 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > the rate the table holds then. An amount equal to the named one, or its exact opposite, stores the named home
 > amount with that sign. This is the single exception to "never a copied-in number" (header of
 > `packages/objectql/src/home-amount-projection.ts`): a reversal must cancel its original to the last digit,
-> whatever a second division would give. The recompute applies it too.
+> whatever a second division would give. The recompute applies it too. Part credits each round once, so their
+> home amounts need not sum to the original's.
 >
 > **Refusals.** None falls back to the document date. A named record the writer's read door does not return
 > answers `reference_not_found` on the lookup, as a missing one does, whichever organization holds it. So does a
@@ -344,25 +345,28 @@ a parent's code field, while the finding answers a metadata save that changes wh
 > rate or is in another currency. No message states a value of the named record, and no error code is new. The
 > copied rate is read under the follower's own field permissions.
 >
-> **The lock.** The ruling picks the lock over a cascade, as D2's amendment did. Its reason: one edit of the
-> original must not leave the pair apart, and a cascade "would re-rate stored history". While a row names a record
-> through such a lookup, an update of that record is refused when it changes its document date, its currency or
-> the record it follows itself, or when it would convert the amount again at another rate than the stored one, or
-> at none. The ruling names the first two; the others move the same stored rate. The answer is D2's
-> `invalid_value`, before anything is written. Its limits: the same value again passes where the stored rate stays
-> the same, and so does a first date or code over a blank one. A follower in the recycle bin counts, as in D2. The
-> lock lifts once no row names the record. For a write refused as converting again, the remedy is to recompute
-> first, then write: the explicit recompute is not held, for the record it writes and nothing else. A `validate()`
-> preview sees no converted rate, so it does not name that refusal; the write does. A delete is `restrict`'s to
-> refuse, on live rows.
+> **The lock.** The ruling picks the lock over leaving the original free to change, where one edit would leave the
+> pair apart. No cascade is this amendment's own reading, for D2's reason: a cascade "would re-rate stored
+> history". While a row names a record through such a lookup, an update of that record is refused when it changes
+> its document date, its currency or the record it follows itself, or when it would convert the amount again at
+> another rate than the stored one, or at none. The ruling names the first two; the others move the same stored
+> rate. The answer is D2's `invalid_value`, before anything is written. Its limits: the same value again, or a
+> first date or code over a blank one, passes where the stored rate stays the same. A follower in the recycle bin
+> counts, as in D2. The lock lifts once no row names the record. For a write refused as converting again, the
+> remedy is to recompute first, then write: the explicit recompute is not held, for the record it writes and
+> nothing else. A `validate()` preview sees no converted rate, so it does not name that refusal; the write does. A
+> delete is `restrict`'s to refuse, on live rows. A follower restored after its original was deleted returns as
+> stored: a write that converts it answers `reference_not_found`, and a recompute skips it for the first reason
+> below.
 >
 > **The recompute.** Amounts that name no record convert first, then the others, the shortest chain first. Under
 > `--since`, an amount that names a record is in the window when the record its chain ends at is, so a pair moves
-> together. Two skip reasons are added: a named record that gives no rate, and a loop. A record that names itself
-> is refused at write and the lock stops a longer loop, so a loop stands only in rows the engine did not judge. A
-> run covers one object and does not write followers on another: the report names them and counts those that store
-> an older rate. Until that count is zero the run is not complete, as with a skipped row: the command exits
-> non-zero and the audit entry carries the count
+> together. One whose chain reaches no end, by a loop or a missing record, is in every window. Two skip reasons
+> are added: a named record that gives no rate, and a loop. A record that names itself is refused at write and the
+> lock stops a longer loop, so a loop stands only in rows the engine did not judge. A run covers one object and
+> does not write followers on another: the report names them and counts those that store another home amount or
+> rate than a write would now. Until that count is zero the run is not complete, as with a skipped row: the
+> command exits non-zero and the audit entry carries the count
 > (`packages/objectql/src/home-amount-recompute.ts#homeAmountRecomputeComplete`).
 >
 > **Removing or re-pointing `rateFrom`** on a stored amount converts nothing, and the next write or recompute would
