@@ -161,6 +161,12 @@ const ko = {
     ungroupedSection: "기타",
   },
   actions: {
+    nav: {
+      notConfigured: "이 메뉴 항목에는 실행할 작업이 설정되어 있지 않습니다.",
+      loadFailed: "작업 “{{name}}”을(를) 불러오지 못했습니다.",
+      notDefined: "작업 “{{name}}”이(가) 정의되어 있지 않습니다.",
+      runFailed: "작업 “{{name}}”을(를) 실행하지 못했습니다.",
+    },
     decisionOutput: {
       help: '결정 출력으로 플로우에 전달됩니다.',
     },
@@ -1103,6 +1109,10 @@ const ko = {
       attachments: "첨부 파일: {{count}}",
     },
     uncategorized: "미분류",
+    laneFull: "가득 참",
+    boardLabel: "칸반 보드",
+    swimlaneBoardLabel: "스윔레인이 있는 칸반 보드",
+    loadError: "칸반 데이터 로딩 오류: {{message}}",
     loadMore: "더 보기",
     columns: "열",
     addCard: "카드 추가",
@@ -1162,6 +1172,9 @@ const ko = {
     unconfigured: {
       noDateAxis: "타임라인 날짜 축이 필요합니다 — 이 뷰는 날짜 필드를 선언하지 않았으며, 객체 바인딩 타임라인은 날짜 필드를 지어내지 않습니다. 다음 중 하나를 선언하세요: {{fields}}. 첫 번째가 spec 표기이고 나머지는 레거시 별칭입니다.",
     },
+    loadError: "타임라인 로딩 오류: {{message}}",
+    loading: "타임라인을 불러오는 중…",
+    itemTitle: "타임라인 항목",
   },
   gantt: {
     viewMode: {
@@ -1954,6 +1967,13 @@ const ko = {
     drillTooMany: '이 값과 관련된 레코드가 너무 많아 여기에 나열할 수 없습니다. 대시보드 필터 범위를 좁힌 후 다시 시도하세요.',
     drillUnavailable: '이 값에 해당하는 레코드는 여기에서 나열할 수 없습니다.',
     drillFailed: '이 값에 해당하는 레코드를 불러오지 못했습니다. 잠시 후 다시 시도하세요.',
+    dataLoadFailed: "데이터를 불러오지 못했습니다",
+    metricLoadFailed: "지표를 불러오지 못했습니다",
+    pivot: {
+      unsupportedAggregation: "집계 “{{aggregation}}”은(는) 지원되지 않습니다. 이 피벗 테이블은 {{supported}}을(를) 사용합니다.",
+      drillHeader: "{{field}}: {{value}} 상세 보기",
+      drillCell: "{{row}}, {{column}} 상세 보기",
+    },
     config: {
       breadcrumb: {
         dashboard: "대시보드",
@@ -2944,6 +2964,17 @@ const ko = {
       gridOnly: '여러 레코드의 소유자를 한 번에 변경하려면 그리드 보기로 전환하세요.',
     },
     objectView: {
+      installedItems: {
+        queue: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_one: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        queue_other: '설치된 앱의 작업 대기열 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_one: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        assignmentRule_other: '설치된 앱의 배정 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_one: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+        sharingRule_other: '설치된 앱의 공유 규칙 {{count}}개가 적용 중이며, 이 목록에는 표시되지 않습니다.',
+      },
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
         inviteLine: "클라우드에서 관리됩니다. 이 페이지에서 멤버를 추가하세요. '권한 없음' 사용자는 기본 접근 권한만 있으니 권한 세트나 직위를 지정하세요.",
@@ -4342,6 +4373,8 @@ const ko = {
     noAppsConfiguredDescription: "등록된 앱이 없습니다. 첫 번째 앱을 만들거나 시스템 설정에서 시스템을 구성하세요.",
     appNotAvailable: "앱을 사용할 수 없습니다",
     appNotAvailableDescription: "이 앱을 사용할 수 없습니다 — 잠시 후 다시 시도하세요.",
+    componentNotRegistered: "구성 요소가 등록되지 않음",
+    componentNotRegisteredDescription: "{{ref}}에 등록된 구성 요소가 없습니다. 이 화면을 제공하는 플러그인이 설치되어 있고 {{call}}을(를) 호출했는지 확인하세요.",
     appNotFound: "이 앱을 열 수 없습니다",
     appNotFoundDescription: "서버가 회원님의 계정에 대해 이 앱을 반환하지 않았습니다.",
     appUnreachable: "서버에 연결할 수 없습니다",
@@ -6246,6 +6279,23 @@ const ko = {
       retry: "지도 다시 시도",
       listLabel: "위치",
       listEmpty: "표시할 위치가 없습니다.",
+      loading: "지도를 불러오는 중…",
+      searchPlaceholder: "위치 검색…",
+      showMyLocation: "내 위치 표시",
+      yourLocation: "내 위치",
+      geolocationUnavailable: "이 브라우저에서는 위치 정보를 사용할 수 없습니다.",
+      locationFailed: "위치를 가져오지 못했습니다.",
+      detailsTitle: "위치 상세 정보",
+      detailsLabel: "위치 상세 정보",
+      closeDetails: "상세 정보 닫기",
+      untitledMarker: "마커",
+      clusterCount: "마커 {{count}}개",
+      clusterCount_one: "마커 {{count}}개",
+      clusterCount_other: "마커 {{count}}개",
+      canvasLabel: "지도",
+      closePopup: "팝업 닫기",
+      resetBearing: "드래그하여 지도 회전, 클릭하여 북쪽으로 재설정",
+      toggleAttribution: "지도 출처 표시 전환",
     },
     timeline: {
       sourceUnresolved: "이 타임라인의 데이터 소스를 확인할 수 없습니다",
@@ -6256,6 +6306,9 @@ const ko = {
       apiRefused: "이 구성 요소의 API 데이터 소스가 거부되었습니다",
       apiUnreadable: "이 구성 요소의 API 데이터 소스를 읽을 수 없습니다",
       unavailable: "페이지의 이 부분을 표시할 수 없습니다.",
+      unknownType: "알 수 없는 구성 요소 유형: {{type}}",
+      unknownTypeSuggestion: "알 수 없는 구성 요소 유형: {{type}}. “{{suggestion}}”을(를) 찾으셨나요?",
+      pluginLoadFailed: "플러그인을 불러오지 못했습니다: {{message}}",
     },
     metadataViewer: {
       missingKey: "이 보기에 {{key}}이(가) 없습니다.",

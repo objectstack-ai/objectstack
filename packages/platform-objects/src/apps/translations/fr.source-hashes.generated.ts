@@ -243,6 +243,7 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_business_unit.fields.active.label": "eee107cf4e466779",
   "objects.sys_business_unit.fields.code.label": "083180bdf83435b3",
   "objects.sys_business_unit.fields.kind.options.division": "fc8aef76b6a50eec",
+  "objects.sys_business_unit.fields.logo.label": "0ec59ac84fe9aecc",
   "objects.sys_email.fields.cc_addresses.label": "02946d952cf15623",
   "objects.sys_email.fields.message_id.label": "14cd089a4062f4b1",
   "objects.sys_email.fields.reply_to.label": "90ad8f2ca791a95a",

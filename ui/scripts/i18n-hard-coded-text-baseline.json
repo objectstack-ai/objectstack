@@ -34,12 +34,6 @@
   "avatar-stack: items resolved to ${}, not a list of avatars.": 1,
   "tile-grid: items resolved to ${}, not a list of tiles.": 1
  },
- "packages/app-shell/src/hooks/useNavActionDispatch.ts": {
-  "Action \"${}\" failed to run.": 1,
-  "Action \"${}\" is not defined.": 1,
-  "Could not load action \"${}\".": 1,
-  "This menu item is not configured to run an action.": 1
- },
  "packages/app-shell/src/layout/AccountMenu.tsx": {
   "User": 4
  },
@@ -55,15 +49,6 @@
  },
  "packages/app-shell/src/services/lazyPage.tsx": {
   "Loading": 1
- },
- "packages/app-shell/src/views/ActionResultDialog.tsx": {
-  "I have saved this": 1,
-  "Save this value now": 1
- },
- "packages/app-shell/src/views/ComponentNavView.tsx": {
-  ". Ensure the plugin that provides this surface is installed and has called": 1,
-  "Component not registered": 1,
-  "No component is registered for": 1
  },
  "packages/app-shell/src/views/DashboardInPageEditor.tsx": {
   "New ${}": 1,
@@ -106,21 +91,6 @@
  "packages/app-shell/src/views/metadata-admin/PageShell.tsx": {
   "Writable per ADR-0005 overlay opt-in": 1,
   "Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships": 1
- },
- "packages/app-shell/src/views/metadata-admin/RelatedPanel.tsx": {
-  ". You can register one via": 1,
-  "Edit in Form tab": 1,
-  "Failed:": 1,
-  "Label": 1,
-  "Loading": 1,
-  "Name": 1,
-  "New ${}": 1,
-  "No matches.": 1,
-  "No metadata types are configured to anchor at": 1,
-  "No related metadata": 1,
-  "Nothing here yet.": 1,
-  "Scanning…": 1,
-  "Search related…": 1
  },
  "packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx": {
   "Loading": 1,
@@ -444,28 +414,6 @@
  "packages/plugin-dashboard/src/DashboardWithConfig.tsx": {
   "Settings": 1
  },
- "packages/plugin-dashboard/src/MetricCard.tsx": {
-  "Loading…": 1
- },
- "packages/plugin-dashboard/src/MetricWidget.tsx": {
-  "Loading…": 2
- },
- "packages/plugin-dashboard/src/ObjectDataTable.tsx": {
-  "Failed to load data": 1
- },
- "packages/plugin-dashboard/src/ObjectMetricWidget.tsx": {
-  "Failed to load metric": 1
- },
- "packages/plugin-dashboard/src/ObjectPivotTable.tsx": {
-  "Failed to load data": 1,
-  "No data source available for &ldquo;": 1
- },
- "packages/plugin-dashboard/src/PivotTable.tsx": {
-  "&rdquo; — this pivot table renders": 1,
-  "Drill into ${}: ${}": 2,
-  "Drill into ${}=${}, ${}=${}": 1,
-  "Unsupported aggregation &ldquo;": 1
- },
  "packages/plugin-designer/src/AppCreationWizard.tsx": {
   "App logo": 1,
   "Favicon": 2,
@@ -675,12 +623,6 @@
   "Enter ${}...": 2,
   "Save": 1
  },
- "packages/plugin-kanban/src/KanbanImpl.tsx": {
-  "Full": 1
- },
- "packages/plugin-kanban/src/ObjectKanban.tsx": {
-  "Error loading kanban data:": 1
- },
  "packages/plugin-list/src/ListView.tsx": {
   "Clear": 1
  },
@@ -701,15 +643,7 @@
   "Tab name": 1
  },
  "packages/plugin-map/src/ObjectMap.tsx": {
-  "Delete": 2,
-  "Edit": 2,
-  "Error:": 1,
-  "Geolocation is not available in this browser.": 1,
-  "Loading map...": 1,
-  "Location Details": 1,
-  "Map configuration required — declare": 1,
-  "Search locations…": 1,
-  "Unable to retrieve location.": 1
+  "Map configuration required — declare": 1
  },
  "packages/plugin-report/src/DatasetReportRenderer.tsx": {
   "&rdquo; is not a spec chart type — the report&rsquo;s table carries its numbers.": 1,
@@ -728,17 +662,6 @@
   "Print": 1,
   "Print: ${}": 1,
   "Refresh": 1
- },
- "packages/plugin-timeline/src/ObjectTimeline.tsx": {
-  "Error loading timeline:": 1,
-  "Loading timeline…": 1,
-  "Pull to refresh": 1,
-  "Refreshing…": 1,
-  "Timeline Item": 1
- },
- "packages/plugin-tree/src/ObjectTree.tsx": {
-  "Collapse": 1,
-  "Expand": 1
  },
  "packages/plugin-view/src/FilterUI.tsx": {
   "Apply": 1,
@@ -783,11 +706,6 @@
   "Refresh": 1,
   "Retry": 1,
   "failed to render": 1
- },
- "packages/react/src/UnknownComponentPanel.tsx": {
-  "Failed to load plugin:": 1,
-  "Unknown component type:": 1,
-  "— did you mean '": 1
  },
  "packages/react/src/context/ActionContext.tsx": {
   "Action failed": 1,

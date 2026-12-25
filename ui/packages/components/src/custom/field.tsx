@@ -72,7 +72,7 @@ const FieldContainer = React.forwardRef<HTMLDivElement, FieldProps>(
               // spelled here: Tailwind scans comments too, and would compile
               // it back into the published sheet.
               <span
-                className="ml-0.5 text-destructive"
+                className="ms-0.5 text-destructive"
                 data-required-marker="true"
                 aria-hidden="true"
               >
