@@ -4,7 +4,7 @@
 
 fix(cli): `os migrate protocol` says when a refused run is on a deployment that has already switched, and `--json` says when a run is still owed
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A run of `os migrate protocol --to 19 --apply` that switches while an installed app cannot be read leaves the forms it could not place without the app, and says to run it again once the app loads. Two things change for that second run:
