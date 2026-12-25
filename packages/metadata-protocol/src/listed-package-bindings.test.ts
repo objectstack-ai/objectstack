@@ -10,7 +10,7 @@
  */
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import type { MetadataPackageBinding } from '@objectstack/spec/contracts';
-import { DEGRADED_LIST_BOUND_MS, LIST_BOUND_MS, listedPackageBoundItems } from './listed-package-bindings.js';
+import { DEGRADED_LIST_BOUND_MS, LIST_BOUND_MS, listedPackageBoundItems, withoutUnshippedStandInBases } from './listed-package-bindings.js';
 
 const ROW_PKG = 'com.example.policy';
 const BODY_PKG = 'com.example.crm';
@@ -116,5 +116,32 @@ describe('[#38573] listedPackageBoundItems', () => {
             `differs|${BODY_PKG}`, `legacy|${BODY_PKG}`, `shipped|${BODY_PKG}`,
         ]);
         expect(svc.list).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('[#44485] withoutUnshippedStandInBases', () => {
+    const shipping = (byName: Record<string, string[]>, anyName: string[] = []) => () => ({
+        byName: new Map(Object.entries(byName).map(([name, ids]) => [name, new Set(ids)])),
+        anyName: new Set(anyName),
+    });
+    const runtime = [{ name: 'f', _packageId: 'gone' }, { name: 'f', _packageId: 'kept' }, { name: 'g', _packageId: 'gone' }, { name: 'f' }];
+    const stored = [{ name: 'f' }];
+    const names = (items: unknown[]) => (items as Array<{ name: string; _packageId?: string }>).map((i) => `${i.name}|${i._packageId ?? '(none)'}`);
+
+    it('leaves out the item of a package that no longer ships the name, when a package-less stored item of the name is listed', () => {
+        expect(names(withoutUnshippedStandInBases('form', runtime, stored, shipping({ f: ['kept'] }))))
+            .toEqual(['f|kept', 'g|gone', 'f|(none)']);
+    });
+
+    it('keeps the item of a package probed for every name (a disabled package)', () => {
+        expect(names(withoutUnshippedStandInBases('form', runtime, stored, shipping({ f: ['kept'] }, ['gone']))))
+            .toEqual(names(runtime));
+    });
+
+    it('keeps every item with no package-less stored item of the name, and for a type outside the sealed siblings', () => {
+        const ask = vi.fn(shipping({}));
+        expect(names(withoutUnshippedStandInBases('form', runtime, [{ name: 'f', _packageId: 'kept' }], ask))).toEqual(names(runtime));
+        expect(names(withoutUnshippedStandInBases('skill', runtime, stored, ask))).toEqual(names(runtime));
+        expect(ask).not.toHaveBeenCalled();
     });
 });
