@@ -142,6 +142,11 @@ export interface LineItemsPanelSchema {
    */
   title?: I18nLabel;
   readonly?: boolean;
+  /**
+   * Draw nothing, the title included, once the lines were read and there is
+   * none (objectstack#45681). Read only beside `readonly: true`.
+   */
+  hideEmpty?: boolean;
   minRows?: number;
   maxRows?: number;
   /**
@@ -1082,6 +1087,19 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const [noChildObjectBefore, noChildObjectAfter] = t('form.lineItems.noChildObject', {
     property: '{{property}}',
   }).split('{{property}}');
+
+  // objectstack#45681 — an empty table is left out only on an answer: this
+  // record's lines were read and there is none. A refused filter, a withheld
+  // relationship, a missing parent, a load in flight and a failed read each
+  // keep the block, with their own words, so none of them reads as "no lines".
+  if (
+    schema.hideEmpty === true && schema.readonly === true
+    && linesRead && rows.length === 0
+    && !loading && !error && !filterRefusal && !relationshipFieldWithheld
+    && schema.childObject && parentId && !heldForAnotherParent
+  ) {
+    return null;
+  }
 
   return (
     <UploadGateProvider gate={uploadGate}>

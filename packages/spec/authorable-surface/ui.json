@@ -1292,6 +1292,7 @@
     "ui/RecordLineItemsProps:childObject",
     "ui/RecordLineItemsProps:columns",
     "ui/RecordLineItemsProps:filter",
+    "ui/RecordLineItemsProps:hideEmpty",
     "ui/RecordLineItemsProps:limit",
     "ui/RecordLineItemsProps:maxRows",
     "ui/RecordLineItemsProps:minRows",
