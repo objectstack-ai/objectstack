@@ -58,10 +58,10 @@
  *
  * ## `en` and `zh-Hans` have a subpath of their own
  *
- * A few of these dialogs also open on surfaces that speak two languages only:
- * Studio (objectstack#25922), and the Setup access pages that have not moved
- * yet. There they read `./en.ts` and `./zh-Hans.ts` directly, through app-shell's
- * `views/setup/positions/setupAccessWords.tsx`, so the words are written once.
+ * A few of these dialogs also open in Studio, which speaks two languages only
+ * (objectstack#25922). There they read `./en.ts` and `./zh-Hans.ts` directly,
+ * through app-shell's `views/setup/positions/setupAccessWords.tsx`, so
+ * the words are written once.
  *
  * ## Residency
  *

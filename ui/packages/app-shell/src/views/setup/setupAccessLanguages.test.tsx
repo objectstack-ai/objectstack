@@ -200,7 +200,7 @@ describe('a Setup page speaks every console language', () => {
   });
 
   it('the pages that moved ask the reader, never the two-language view beside it', () => {
-    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|accessOverviewCopy|accessOverviewFormatter|twoLanguageTable|twoLanguageSay)\(/.test(text));
+    const callers = read.filter(([, text]) => /\b(?:positionsCopy|membersCopy|upgradeNoticesCopy|accessOverviewCopy|accessOverviewFormatter|permissionSetsCopy|twoLanguageTable|twoLanguageSay)\(/.test(text));
     expect(callers.map(([path]) => path).sort()).toEqual([
       'accessOverview/accessOverviewCopy.ts',
       'permission-sets/permissionSetsCopy.ts',
@@ -493,7 +493,7 @@ describe('the banner speaks the language of the page it stands on', () => {
     expect(banner).toHaveTextContent(builtInLocales[language].setupAccess.upgradeNotices.banner.open);
   });
 
-  it('on a page that has not moved, English beside its English', async () => {
+  it('outside the frame, one of two languages: English on a Japanese console', async () => {
     render(inLanguage('ja', <MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="set_a" enabled /></MemoryRouter>));
     const line = 'The app’s upgrade touched this set’s adjustment: 3 notices. Open upgrade notices';
     await waitFor(() => expect(screen.getByTestId('upgrade-notice-banner')).toHaveTextContent(line));

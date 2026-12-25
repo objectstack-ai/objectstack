@@ -754,7 +754,7 @@ const de = {
         direct: "Persönliche Ausnahmen: {{n}}", adjusted: "{{n}} angepasst",
         noMatch: "Kein Berechtigungssatz gefunden.", empty: "Es gibt noch keine Berechtigungssätze.",
         loadFailed: "Die Berechtigungssätze konnten nicht gelesen werden.", retry: "Erneut versuchen", loading: "Wird geladen…",
-        high: "Hohe Berechtigung", highTitle: "Enthält Systemfunktionen, Alles anzeigen/ändern, Löschen, Papierkorb verwalten, Übertragen oder Exportieren",
+        high: "Hohe Berechtigung", highTitle: "Enthält Systemfunktionen, „Alle ansehen“ oder „Alle ändern“, Löschen, Papierkorb verwalten, Übertragen oder Exportieren",
         positionOnly: "Nur für diese Position", positionOnlyTitle: "Die ergänzenden Berechtigungen der Position „{{position}}“",
       },
       people: {
@@ -818,7 +818,7 @@ const de = {
       new: {
         title: "Neuer Berechtigungssatz", name: "Name", namePlaceholder: "Zum Beispiel: Export Region Süd", nameSuffix: "{{label}} (neu)", description: "Beschreibung",
         start: "Ausgangspunkt", blank: "Leer", copyOf: "Inhalt von „{{label}}“ kopieren",
-        copyHint: "Die Kopie ist nur ein Ausgangspunkt: Der neue Satz ist nicht mit dem Original verknüpft, und Aktualisierungen des Originals werden nicht angekündigt.",
+        copyHint: "Die Kopie ist nur ein Ausgangspunkt: Der neue Satz ist nicht mit dem Original verknüpft, und Sie werden über Aktualisierungen des Originals nicht benachrichtigt.",
         systemName: "Systemname: {{key}} (generiert)", systemNameHint: "Wird für Import, Export und Verweise im Code verwendet. Kann nach dem Erstellen nicht geändert werden.",
         where: "Wird in „Organisationsanpassungen“ gespeichert.",
         whereReadOnly: "Nicht gespeichert: „Organisationsanpassungen“ ist in dieser Bereitstellung schreibgeschützt, daher kann dort kein Berechtigungssatz erstellt werden.",
@@ -979,7 +979,7 @@ const de = {
           externalPositionHere_other: "Position „{{position}}“, {{count}} Personen in dieser Organisation",
           delegated: "Dieser Berechtigungssatz steht auf der Liste der Sätze, die ein delegierter Administrator vergeben darf; was vergeben werden kann, ändert sich also mit.",
           everyone: "Alle Mitglieder haben diesen Berechtigungssatz.",
-          split: "Nur einigen Positionen entziehen? Entziehen Sie es zuerst dem ganzen Satz, und geben Sie es dann den Positionen zurück, die es brauchen.",
+          split: "Soll die Berechtigung nur bei einigen Positionen wegfallen? Entfernen Sie sie zuerst aus dem ganzen Berechtigungssatz, und fügen Sie sie dann bei den Positionen wieder hinzu, die sie brauchen.",
           note: "Notiz (optional)", notePlaceholder: "Zum Beispiel: Compliance-Vorgabe",
           confirmWiden: "Bestätigen und speichern", confirmRestrict: "Einschränken und speichern",
           recordsRead: "Beim Speichern wird auch festgehalten, dass Inhaber dieses Berechtigungssatzes „{{fields}}“ lesen dürfen. Wem ein anderer Berechtigungssatz das bisher verbirgt, kann es danach lesen.",
