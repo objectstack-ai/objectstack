@@ -18,7 +18,7 @@ import { useAdapter } from '@object-ui/react';
 // Declares the ObjectStackAdapter this page reads `getClient` off.
 import '../adapter-context-register';
 import { useAuthoredObjectReader } from './authoredObjectReader';
-import { AppPageWordsFrame, useAppPageTranslation } from '../appPageWords';
+import { AppPageWordsFrame, useAppPageToastTranslation } from '../appPageWords';
 import { toast } from 'sonner';
 
 const DRAFT_STORAGE_KEY = 'objectui-app-wizard-draft';
@@ -42,7 +42,7 @@ export function CreateAppPage(props: CreateAppPageProps = {}) {
 }
 
 function CreateAppPageBody({ saveApp }: CreateAppPageProps) {
-  const { t } = useAppPageTranslation();
+  const { t } = useAppPageToastTranslation();
   const navigate = useNavigate();
   const { appName } = useParams();
   const { objects, refresh } = useMetadata();

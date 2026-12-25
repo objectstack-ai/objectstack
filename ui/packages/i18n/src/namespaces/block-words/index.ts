@@ -11,7 +11,7 @@
  * these groups (`./zh-Hant.ts` generated from `./zh-Hans.ts` by
  * `gen:zh-hant`):
  *
- *   - `chatWords`, read by `@object-ui/plugin-chatbot` (`chatWords.ts`): the
+ *   - `chatWords`, read by `@object-ui/plugin-chatbot` (`chatWords.tsx`): the
  *     line under a running turn, a decision on a waiting action, the count of
  *     sources;
  *   - `appPages`, read by `@object-ui/plugin-designer` (`appPageWords.tsx`):

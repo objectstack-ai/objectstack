@@ -18,7 +18,7 @@ import { useAdapter } from '@object-ui/react';
 // Declares the ObjectStackAdapter this page reads `getClient` off.
 import '../adapter-context-register';
 import { owningPackage, useAuthoredObjectReader } from './authoredObjectReader';
-import { AppPageWordsFrame, useAppPageTranslation } from '../appPageWords';
+import { AppPageWordsFrame, useAppPageToastTranslation, useAppPageTranslation } from '../appPageWords';
 import { toast } from 'sonner';
 
 /**
@@ -59,6 +59,7 @@ export function EditAppPage() {
 
 function EditAppPageBody() {
   const { t } = useAppPageTranslation();
+  const { t: tt } = useAppPageToastTranslation();
   const navigate = useNavigate();
   const { appName, editAppName } = useParams();
   const [searchParams] = useSearchParams();
@@ -181,14 +182,14 @@ function EditAppPageBody() {
             ? client.meta.saveItem('app', draft.name, merged, { packageId: servedPackageId })
             : client.meta.saveItem('app', draft.name, merged));
         }
-        toast.success(t('appPages.updated', { title: draft.title }));
+        toast.success(tt('appPages.updated', { title: draft.title }));
         await refresh?.();
         navigate(`/apps/${returnSegment ?? draft.name}`);
       } catch (err: any) {
-        toast.error(err?.message || t('appPages.updateFailed'));
+        toast.error(err?.message || tt('appPages.updateFailed'));
       }
     },
-    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment, t],
+    [navigate, refresh, adapter, appToEdit, servedPackageId, returnSegment, tt],
   );
 
   const handleCancel = useCallback(() => {
@@ -202,11 +203,11 @@ function EditAppPageBody() {
   const handleSaveDraft = useCallback((draft: AppWizardDraft) => {
     try {
       localStorage.setItem(`objectui-edit-draft-${targetAppName}`, JSON.stringify(draft));
-      toast.info(t('appPages.draftSaved'));
+      toast.info(tt('appPages.draftSaved'));
     } catch {
       // localStorage full
     }
-  }, [targetAppName, t]);
+  }, [targetAppName, tt]);
 
   if (servedApp && (!authored || authored.for !== servedKey)) {
     return <div className="mx-auto max-w-4xl py-8 px-4" data-testid="edit-app-loading" />;

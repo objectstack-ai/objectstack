@@ -50,13 +50,15 @@ const unsaid: Translate = () => '';
 /**
  * `embeddableForm.*`. Every word is empty until the page's language has
  * arrived, so a translated form never shows English for a moment; where the
- * language cannot be fetched the words are the English above.
+ * language cannot be fetched the words are the English above. `loading` says
+ * the words are still empty.
  *
  * ⛔ The namespace hook runs first: it puts the words into the translator the
  * second one reads.
  */
-export function useEmbeddableFormTranslation(): { t: Translate } {
+export function useEmbeddableFormTranslation(): { t: Translate; loading: boolean } {
   const namespace = useBlockWordsNamespace();
   const { t } = useWordsTranslation();
-  return { t: namespace.status === 'loading' ? unsaid : t };
+  const loading = namespace.status === 'loading';
+  return { t: loading ? unsaid : t, loading };
 }

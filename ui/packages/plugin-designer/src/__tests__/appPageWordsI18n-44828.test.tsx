@@ -30,26 +30,26 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useMetadata: () => ({ apps, objects: [], refresh: () => Promise.resolve() }),
 }));
 
-const namespace = vi.hoisted(() => ({ failed: false }));
-vi.mock('@object-ui/i18n/namespaces/block-words', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@object-ui/i18n/namespaces/block-words')>();
-  return {
-    ...actual,
-    useBlockWordsNamespace: () =>
-      namespace.failed ? { status: 'failed' as const, retry: () => {} } : actual.useBlockWordsNamespace(),
-  };
+// A catalogue the server no longer has: its request is refused, as it is for a
+// tab left open across a deployment. The namespace's own loader does the rest.
+// It answers after a turn, so a page that asks without end fails here, not hangs.
+vi.mock('../../../i18n/src/namespaces/block-words/ru', async () => {
+  await new Promise((resolve) => setTimeout(resolve));
+  throw new Error('404');
 });
 
-import { I18nProvider } from '@object-ui/i18n';
+import { I18nProvider, useObjectTranslation } from '@object-ui/i18n';
 import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import koPack from '@object-ui/i18n/locales/ko';
 import ruPack from '@object-ui/i18n/locales/ru';
+import frPack from '@object-ui/i18n/locales/fr';
 import { CreateAppPage } from '../pages/CreateAppPage';
 import { EditAppPage } from '../pages/EditAppPage';
 
-// These two as a page that has not opened yet knows them: the packs alone.
+// These as a page that has not opened yet knows them: the packs alone.
 registerBuiltInLocale('ko', koPack);
 registerBuiltInLocale('ru', ruPack);
+registerBuiltInLocale('fr', frPack);
 
 const providerFor = (language: string) =>
   function Provider({ children }: { children: React.ReactNode }) {
@@ -67,10 +67,7 @@ beforeEach(() => {
   getAuthoredItem.mockReset().mockResolvedValue(null);
   for (const fn of Object.values(toast)) fn.mockReset();
 });
-afterEach(() => {
-  cleanup();
-  namespace.failed = false;
-});
+afterEach(cleanup);
 
 const EN = {
   title: 'My Application', created: 'Application "Acme" created successfully', createFailed: 'Failed to create application',
@@ -133,8 +130,34 @@ describe('a language that is not there yet', () => {
   });
 
   it('draws the page in English when it cannot be fetched', async () => {
-    namespace.failed = true;
     render(<EditAppPage />, { wrapper: providerFor('ru') });
     expect(await screen.findByText(EN.notFound)).toBeInTheDocument();
+  });
+
+  it('opens the page once when it cannot be fetched, and keeps it', async () => {
+    render(<CreateAppPage />, { wrapper: providerFor('ru') });
+    const page = await screen.findByTestId('create-app-page');
+    fireEvent.change(screen.getByTestId('app-title-input'), { target: { value: 'Acme' } });
+    // The words below the frame ask once more on their own mount; that answer is in too.
+    await waitFor(() => expect(screen.getByTestId('app-title-input')).toHaveAttribute('placeholder', EN.title));
+    expect(screen.getByTestId('create-app-page')).toBe(page);
+    expect(screen.getByTestId('app-title-input')).toHaveValue('Acme');
+  });
+
+  it('keeps what was typed when the reader changes the language, and answers a press meanwhile', async () => {
+    function Switch() {
+      const { changeLanguage } = useObjectTranslation();
+      return <button onClick={() => void changeLanguage('fr')}>fr</button>;
+    }
+    render(<><Switch /><CreateAppPage /></>, { wrapper: providerFor('en') });
+    const title = screen.getByTestId('app-title-input');
+    fireEvent.change(title, { target: { value: 'Acme' } });
+    fireEvent.click(screen.getByText('fr'));
+    await waitFor(() => expect(title).not.toHaveAttribute('placeholder', EN.title));
+    fireEvent.click(screen.getByTestId('wizard-save-draft'));
+    expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/.+/));
+    await waitFor(() => expect(title).toHaveAttribute('placeholder', 'Mon application'));
+    expect(screen.getByTestId('app-title-input')).toBe(title);
+    expect(title).toHaveValue('Acme');
   });
 });

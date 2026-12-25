@@ -18,29 +18,24 @@ import { I18nProvider } from '@object-ui/i18n';
 import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import koPack from '@object-ui/i18n/locales/ko';
 import ruPack from '@object-ui/i18n/locales/ru';
+import frPack from '@object-ui/i18n/locales/fr';
 import { registerAllFields } from '@object-ui/fields';
 
-const namespace = vi.hoisted(() => ({ failed: false }));
-vi.mock('@object-ui/i18n/namespaces/block-words', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@object-ui/i18n/namespaces/block-words')>();
-  return {
-    ...actual,
-    useBlockWordsNamespace: () =>
-      namespace.failed ? { status: 'failed' as const, retry: () => {} } : actual.useBlockWordsNamespace(),
-  };
+// A catalogue the server no longer has: its request is refused, as it is for a
+// tab left open across a deployment. The namespace's own loader does the rest.
+vi.mock('../../../i18n/src/namespaces/block-words/ru', () => {
+  throw new Error('404');
 });
 
 import { EmbeddableForm, type EmbeddableFormConfig } from '../EmbeddableForm';
 
 registerAllFields();
-// These two as a page that has not opened the form yet knows them: the packs alone.
+// These as a page that has not opened the form yet knows them: the packs alone.
 registerBuiltInLocale('ko', koPack);
 registerBuiltInLocale('ru', ruPack);
+registerBuiltInLocale('fr', frPack);
 
-afterEach(() => {
-  cleanup();
-  namespace.failed = false;
-});
+afterEach(cleanup);
 
 const providerFor = (language: string) =>
   function Provider({ children }: { children: React.ReactNode }) {
@@ -103,6 +98,10 @@ describe.each([
     await press();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(w.failed));
     cleanup();
+    render(form(() => Promise.reject(new Error(''))), { wrapper });
+    await press();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(w.failed));
+    cleanup();
     render(form(() => Promise.reject(new Error('Quota reached.'))), { wrapper });
     await press();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Quota reached.'));
@@ -137,9 +136,15 @@ describe('a language that is not there yet', () => {
     expect(await screen.findByText('* 필수 항목')).toBeInTheDocument();
   });
 
-  it('draws them in English when it cannot be fetched', () => {
-    namespace.failed = true;
+  it('draws them in English when it cannot be fetched', async () => {
     render(form(vi.fn()), { wrapper: providerFor('ru') });
-    expect(screen.getByText(EN.required)).toBeInTheDocument();
+    expect(await screen.findByText(EN.required)).toBeInTheDocument();
+  });
+
+  it('takes no consent before the sentence is there', async () => {
+    render(form(vi.fn(), { consent: { required: true } }), { wrapper: providerFor('fr') });
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeEnabled());
+    expect(screen.getByRole('checkbox').closest('label')).toHaveTextContent('J’accepte');
   });
 });

@@ -243,7 +243,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
   );
   const [consentError, setConsentError] = useState(false);
   const { t } = usePublicFormTranslation();
-  const { t: tt } = useEmbeddableFormTranslation();
+  const { t: tt, loading: wordsLoading } = useEmbeddableFormTranslation();
 
   // The accepted thank-you destination, together with the delay declared for
   // it, held from the moment the write succeeds until the wait below elapses
@@ -417,7 +417,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? { message: err.message } : 'submitFailed');
+        setError(err instanceof Error && err.message ? { message: err.message } : 'submitFailed');
       } finally {
         setSubmitting(false);
       }
@@ -513,6 +513,17 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
   const texts = config.texts ?? {};
   const consentRequired = !!config.consent?.required;
   const consentId = `${config.formId}-consent`;
+  const consentLabel = config.consent?.label ?? texts.consentLabelDefault;
+  // Empty where the author emptied it, or while the page's language is on its
+  // way: no banner is drawn around nothing.
+  const errorText =
+    error === null
+      ? ''
+      : error === 'rateLimited'
+        ? texts.rateLimited ?? tt('embeddableForm.rateLimited')
+        : error === 'submitFailed'
+          ? tt('embeddableForm.submitFailed')
+          : error.message;
   return (
     <div
       className={`min-h-screen flex items-center justify-center p-4 sm:p-6 bg-gradient-to-b from-muted/40 via-background to-background ${className || ''}`}
@@ -553,17 +564,13 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
 
         {/* Form body */}
         <div className="relative px-6 sm:px-8 py-6">
-          {error && (
+          {errorText && (
             <div
               role="alert"
               aria-live="assertive"
               className="mb-4 p-3 bg-destructive/10 border border-destructive/30 rounded-md text-sm text-destructive"
             >
-              {error === 'rateLimited'
-                ? texts.rateLimited ?? tt('embeddableForm.rateLimited')
-                : error === 'submitFailed'
-                  ? tt('embeddableForm.submitFailed')
-                  : error.message}
+              {errorText}
             </div>
           )}
           <ObjectForm
@@ -612,6 +619,8 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                   type="checkbox"
                   id={consentId}
                   checked={consentAccepted}
+                  // Nobody agrees to a sentence that is not on the page yet.
+                  disabled={wordsLoading && consentLabel === undefined}
                   onChange={(e) => {
                     setConsentAccepted(e.target.checked);
                     if (e.target.checked) setConsentError(false);
@@ -622,7 +631,7 @@ export const EmbeddableForm: React.FC<EmbeddableFormProps> = ({
                   className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
                 />
                 <span className="leading-relaxed">
-                  {config.consent.label ?? texts.consentLabelDefault ?? tt('embeddableForm.consentLabel')}
+                  {consentLabel ?? tt('embeddableForm.consentLabel')}
                   {consentRequired && (
                     <span aria-hidden="true" className="text-destructive ms-0.5">*</span>
                   )}

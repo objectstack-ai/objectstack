@@ -1467,7 +1467,7 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
   // objectstack#44828: `chatWords.*`, `appPages.*` and `embeddableForm.*`, each
-  // read by one package behind its own frame (`chatWords.ts`,
+  // read by one package behind its own frame (`chatWords.tsx`,
   // `appPageWords.tsx`, `embeddableFormWords.ts`).
   'packages/i18n/src/namespaces/block-words/': Object.freeze([
     'packages/plugin-chatbot/src/',

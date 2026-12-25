@@ -21,14 +21,10 @@ import { registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
 import koPack from '@object-ui/i18n/locales/ko';
 import ruPack from '@object-ui/i18n/locales/ru';
 
-const namespace = vi.hoisted(() => ({ failed: false }));
-vi.mock('@object-ui/i18n/namespaces/block-words', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@object-ui/i18n/namespaces/block-words')>();
-  return {
-    ...actual,
-    useBlockWordsNamespace: () =>
-      namespace.failed ? { status: 'failed' as const, retry: () => {} } : actual.useBlockWordsNamespace(),
-  };
+// A catalogue the server no longer has: its request is refused, as it is for a
+// tab left open across a deployment. The namespace's own loader does the rest.
+vi.mock('../../../i18n/src/namespaces/block-words/ru', () => {
+  throw new Error('404');
 });
 
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
@@ -45,7 +41,6 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  namespace.failed = false;
 });
 
 const providerFor = (language: string) =>
@@ -233,9 +228,8 @@ describe('a language that is not there yet', () => {
     await waitFor(() => expect(container.textContent).toBe('어시스턴트가 응답하는 중'));
   });
 
-  it('says it in English when it cannot be fetched', () => {
-    namespace.failed = true;
+  it('says it in English when it cannot be fetched', async () => {
     const { container } = render(<ThinkingDots />, { wrapper: providerFor('ru') });
-    expect(container.textContent).toBe(EN.responding);
+    await waitFor(() => expect(container.textContent).toBe(EN.responding));
   });
 });
