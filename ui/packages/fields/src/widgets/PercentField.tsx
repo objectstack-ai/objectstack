@@ -1,6 +1,7 @@
 import React from 'react';
 import { resolveFieldScale, percentScaleOf } from '@objectstack/spec/browser-safe';
 import { Input, Slider, EmptyValue, cn } from '@object-ui/components';
+import { percentDisplayValue } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -98,7 +99,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   // answer, never `percentScaleOf`'s `undefined` for a non-percent type.
   const maxAttr = typeof percentField?.max === 'number' ? (percentField.max as number) : undefined;
   const whole = percentScaleOf({ type: 'percent', max: maxAttr }) === 'whole';
-  const toDisplay = (v: number) => (whole ? v : v * 100);
+  const toDisplay = (v: number) => percentDisplayValue(v, whole ? 'whole' : 'fraction');
   // ⛔ NOT `n / 100` — see `storedFraction` above: the quotient's binary
   // residue overflows the `scale + 2` stored width ruling B derives, for 27.6%
   // of the values this widget's own step offers (objectui#9810).

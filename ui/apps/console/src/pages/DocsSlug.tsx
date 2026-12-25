@@ -11,6 +11,7 @@ import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAdapter } from '@object-ui/app-shell';
+import { useDataInvalidation } from '@object-ui/react';
 import { DocShell } from './DocShell';
 import { DocsLoadFailure } from './DocsLoadFailure';
 import BookPage, { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
@@ -24,8 +25,8 @@ import { conflictCandidates, readsByNameAfter } from './doc-address';
  */
 type NameAnswer = { kind: 'refused' | 'failed'; message?: string } | null;
 
-/** What the server says about one segment the member's lists do not answer. */
-type SegmentAnswer = { slug: string; answer: NameAnswer };
+/** What the server says about one segment the member's lists do not answer, and which asking (`again`) it answers. */
+type SegmentAnswer = { slug: string; again: number; answer: NameAnswer };
 
 /**
  * objectui#10188 — ask the server about ONE name: the doc, then the book. The
@@ -114,20 +115,22 @@ export default function DocsSlug() {
     !docs.some((d) => d.name === slug) &&
     !bookNamedBy(slug, books);
   const [answer, setAnswer] = useState<SegmentAnswer | null>(null);
+  // A failed read of the name is asked again after the connection notice's Retry (objectstack#44398).
+  const again = useDataInvalidation(answer?.slug === slug && answer?.answer?.kind === 'failed' ? 'doc' : undefined);
   useEffect(() => {
     if (!unanswered || !slug || !adapter) return;
     let cancelled = false;
     void answerFor(adapter.getClient(), slug, appName ? { packageId: appName } : undefined).then(
       (said) => {
-        if (!cancelled) setAnswer({ slug, answer: said });
+        if (!cancelled) setAnswer({ slug, again, answer: said });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [unanswered, slug, appName, adapter]);
+  }, [unanswered, slug, appName, adapter, again]);
 
-  if (state === 'loading' || (unanswered && !!adapter && answer?.slug !== slug)) {
+  if (state === 'loading' || (unanswered && !!adapter && (answer?.slug !== slug || answer?.again !== again))) {
     return (
       <div className="flex h-full items-center justify-center p-10 text-muted-foreground">
         <Loader2 className="h-5 w-5 animate-spin" aria-label={t('help.loadingDocumentation', { defaultValue: 'Loading documentation' })} />

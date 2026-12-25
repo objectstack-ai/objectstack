@@ -53,7 +53,7 @@ import { AlertTriangle } from 'lucide-react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { declaredUserMessage } from '@object-ui/react';
 import { formatDateTime, runBatchTransaction, toDisplayDate } from '@object-ui/core';
-import type { BatchTransactionOperation } from '@object-ui/types';
+import type { BatchTransactionOperation, BatchTransactionOptions } from '@object-ui/types';
 
 // Localized strings for the conflict dialog. Falls back to English when no
 // i18n provider is mounted (createSafeTranslation handles that).
@@ -199,6 +199,8 @@ export interface OccBatchArgs {
    * for `saveWithOcc`.
    */
   baseRecords: ReadonlyArray<unknown>;
+  /** The save this batch is an attempt of, as `runBatchTransaction` takes it. */
+  options?: BatchTransactionOptions;
 }
 
 /** The batch committed, or the user kept editing after a conflict. */
@@ -391,7 +393,7 @@ export function useOccSave(): {
    * falls back to an unguarded write when the 409 names no version.
    */
   const saveBatchWithOcc = React.useCallback(
-    async ({ dataSource, operations, baseRecords }: OccBatchArgs): Promise<OccBatchOutcome> => {
+    async ({ dataSource, operations, baseRecords, options }: OccBatchArgs): Promise<OccBatchOutcome> => {
       const keyOf = (op: BatchTransactionOperation): string | undefined =>
         (op.action === 'update' || op.action === 'delete') && op.id != null ? recordKey(op.object, op.id) : undefined;
       const readVersions = operations.map((op, k) => (keyOf(op) ? occVersionOf(baseRecords[k]) : undefined));
@@ -415,7 +417,7 @@ export function useOccSave(): {
       for (;;) {
         const guarded = operations.map((op, k) => (versions[k] ? { ...op, expectedVersion: versions[k] } : op));
         try {
-          const sent = await runBatchTransaction(dataSource, pendingOperations(guarded, pending, committed));
+          const sent = await runBatchTransaction(dataSource, pendingOperations(guarded, pending, committed), options);
           const sentEchoes = Array.isArray(sent?.results) ? sent.results : [];
           const echoes = committed.size === 0
             ? sentEchoes

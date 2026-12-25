@@ -253,7 +253,7 @@ export function ImportObjectDialog({
               <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
                 <FileCode2 className="h-3 w-3" /> {tr('engine.externalDatasource.import.source', locale)}
               </div>
-              <pre className="max-h-64 overflow-auto rounded border bg-muted/30 p-2.5 text-[11px] leading-relaxed font-mono">
+              <pre dir="ltr" className="max-h-64 overflow-auto rounded border bg-muted/30 p-2.5 text-[11px] leading-relaxed font-mono">
                 {draft.source}
               </pre>
             </div>

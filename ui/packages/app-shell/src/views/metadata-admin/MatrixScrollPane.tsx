@@ -1,24 +1,25 @@
 /**
  * The permission matrix's scroll pane (objectstack#27866): the grid's floor is
  * wider than the content column at 1440 px, so the pane scrolls sideways. A
- * fade on the right edge says columns are cut while any remain past it, and
+ * fade on the end edge says columns are cut while any remain past it, and
  * `data-scrolled-x` lets the pinned first column draw its edge once rows slide
  * under it.
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
 
-/** Where the pane's horizontal scroll sits: content cut on the right, scrolled off the left. */
+/** Where the pane's horizontal scroll sits: content cut at its end, scrolled off its start. */
 export interface PaneOverflow {
-  right: boolean;
-  left: boolean;
+  end: boolean;
+  start: boolean;
 }
 
-/** Read off the pane's box; a sub-pixel remainder is not a cut column. */
+/** Read off the pane's box, whose `scrollLeft` counts down from 0 right to left; a sub-pixel remainder is not a cut column. */
 export function readPaneOverflow(el: Pick<HTMLElement, 'scrollLeft' | 'scrollWidth' | 'clientWidth'>): PaneOverflow {
+  const past = Math.abs(el.scrollLeft);
   return {
-    right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-    left: el.scrollLeft > 0,
+    end: past + el.clientWidth < el.scrollWidth - 1,
+    start: past > 0,
   };
 }
 
@@ -33,12 +34,12 @@ export function MatrixScrollPane({
   children: React.ReactNode;
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = React.useState<PaneOverflow>({ right: false, left: false });
+  const [overflow, setOverflow] = React.useState<PaneOverflow>({ end: false, start: false });
   const measure = React.useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const next = readPaneOverflow(el);
-    setOverflow((prev) => (prev.right === next.right && prev.left === next.left ? prev : next));
+    setOverflow((prev) => (prev.end === next.end && prev.start === next.start ? prev : next));
   }, []);
   React.useLayoutEffect(() => {
     measure();
@@ -56,16 +57,16 @@ export function MatrixScrollPane({
         ref={ref}
         onScroll={measure}
         data-testid={testId}
-        data-scrolled-x={overflow.left || undefined}
+        data-scrolled-x={overflow.start || undefined}
         className="group/matrix min-h-0 flex-1 overflow-auto"
       >
         {children}
       </div>
-      {overflow.right && (
+      {overflow.end && (
         <div
           aria-hidden="true"
           data-testid="perm-matrix-overflow-cue"
-          className="pointer-events-none absolute inset-y-0 right-0 z-20 w-10 bg-gradient-to-l from-background via-background/70 to-transparent"
+          className="pointer-events-none absolute inset-y-0 end-0 z-20 w-10 bg-gradient-to-l rtl:bg-gradient-to-r from-background via-background/70 to-transparent"
         />
       )}
     </div>

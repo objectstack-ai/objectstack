@@ -7367,7 +7367,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       if (related) {
         if (!related.readable) return [];
         const own = f && typeof f === 'object' ? resolveInlineI18nLabel(f.label, displayLocale) : undefined;
-        return [{ name: columnIdentity(f)!, label: own || related.label, groupable: false, colorable: false }];
+        return [{ name: columnIdentity(f)!, label: related.header(own), groupable: false, colorable: false }];
       }
       if (typeof f === 'string') {
         if (!canReadField(perms, schema.objectName, f)) return [];
@@ -8186,7 +8186,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const phoneSearch = toolbarFlags.showSearch ? (phoneSearchOpen ? (
               <div className="relative flex items-center sm:hidden" data-testid="phone-search">
                 <Search
-                  className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-muted-foreground"
+                  className="pointer-events-none absolute start-2 h-3.5 w-3.5 text-muted-foreground"
                   aria-hidden="true"
                 />
                 <Input
@@ -8202,14 +8202,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     if (!searchTerm) setPhoneSearchOpen(false);
                   }}
                   // 16px text: a smaller font makes iOS Safari zoom on focus.
-                  className="h-7 w-36 pl-7 pr-7 text-base max-sm:h-11 max-sm:pr-11 [&::-webkit-search-cancel-button]:hidden"
+                  className="h-7 w-36 ps-7 pe-7 text-base max-sm:h-11 max-sm:pe-11 [&::-webkit-search-cancel-button]:hidden"
                   autoFocus
                   data-testid="phone-search-input"
                 />
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="absolute right-0 h-7 w-7 p-0 text-muted-foreground hover:text-primary max-sm:h-11 max-sm:w-11"
+                  className="absolute end-0 h-7 w-7 p-0 text-muted-foreground hover:text-primary max-sm:h-11 max-sm:w-11"
                   aria-label={t('list.clearSearch')}
                   title={t('list.clearSearch')}
                   onClick={() => {
@@ -8800,10 +8800,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   offeredHiddenFields.size > 0 && "text-primary"
                 )}
               >
-                <EyeOff className="h-3.5 w-3.5 mr-1.5" />
+                <EyeOff className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.hideFields')}</span>
                 {offeredHiddenFields.size > 0 && (
-                  <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
+                  <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
                     {offeredHiddenFields.size}
                   </span>
                 )}
@@ -8882,10 +8882,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   chosenGroupingConfig && "text-foreground font-medium"
                 )}
               >
-                <Group className="h-3.5 w-3.5 mr-1.5" />
+                <Group className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.group')}</span>
                 {chosenGroupingConfig && chosenGroupingConfig.fields?.length > 0 && (
-                  <span className="ml-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
+                  <span className="ms-1 flex h-4 min-w-[16px] items-center justify-center text-xs font-medium text-muted-foreground tabular-nums">
                     {chosenGroupingConfig.fields.length}
                   </span>
                 )}
@@ -8940,7 +8940,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   offeredRowColorConfig && "text-foreground font-medium"
                 )}
               >
-                <Paintbrush className="h-3.5 w-3.5 mr-1.5" />
+                <Paintbrush className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.color')}</span>
               </Button>
             </PopoverTrigger>
@@ -9082,7 +9082,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   className="h-7 px-2 text-muted-foreground hover:text-primary text-xs transition-colors duration-150"
                   aria-label={t('list.export')}
                 >
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
+                  <Download className="h-3.5 w-3.5 me-1.5" />
                   <span className="hidden sm:inline">{t('list.export')}</span>
                 </Button>
               </PopoverTrigger>
@@ -9099,8 +9099,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                       onClick={() => exportAs(format)}
                     >
                       {exportBusy
-                        ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                        : <Download className="h-3.5 w-3.5 mr-2" />}
+                        ? <Loader2 className="h-3.5 w-3.5 me-2 animate-spin" />
+                        : <Download className="h-3.5 w-3.5 me-2" />}
                       {t('list.exportAs', { format: format.toUpperCase() })}
                     </Button>
                   ))}
@@ -9134,7 +9134,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 title={lockedLabel}
                 data-testid="sharing-locked-by"
               >
-                <Lock className="h-3 w-3 mr-1" aria-hidden="true" />
+                <Lock className="h-3 w-3 me-1" aria-hidden="true" />
                 <span className="hidden sm:inline">{lockedLabel}</span>
               </span>
             );
@@ -9160,7 +9160,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 title={printHint}
                 data-testid="print-button"
               >
-                <Printer className="h-3.5 w-3.5 mr-1.5" />
+                <Printer className="h-3.5 w-3.5 me-1.5" />
                 <span className="hidden sm:inline">{t('list.print')}</span>
               </Button>
             );
@@ -9186,7 +9186,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               aria-label={t('list.addRecord')}
               onClick={() => props.onAddRecord?.()}
             >
-              <Plus className="h-3.5 w-3.5 mr-1.5" />
+              <Plus className="h-3.5 w-3.5 me-1.5" />
               <span className="hidden sm:inline">{t('list.addRecord')}</span>
             </Button>
           )}
@@ -9225,7 +9225,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                         trigger so the active search is visible without opening it. */}
                     {searchTerm && (
                       <span
-                        className="ml-1.5 max-w-[8rem] truncate text-xs @max-[48rem]/list:hidden"
+                        className="ms-1.5 max-w-[8rem] truncate text-xs @max-[48rem]/list:hidden"
                         data-testid="search-active-keyword"
                       >
                         {searchTerm}
@@ -9235,19 +9235,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 </PopoverTrigger>
                 <PopoverContent align="end" className="w-[calc(100vw-2rem)] sm:w-64 p-2" data-testid="search-popover">
                   <div className="relative">
-                    <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Search className="absolute start-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                     <Input
                       placeholder={t('table.search')}
                       value={searchTerm}
                       onChange={(e) => handleSearchChange(e.target.value)}
-                      className="pl-7 h-8 text-xs"
+                      className="ps-7 h-8 text-xs"
                       autoFocus
                     />
                     {searchTerm && (
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="absolute right-0.5 top-1/2 -translate-y-1/2 h-5 w-5 p-0 hover:bg-muted-foreground/20"
+                        className="absolute end-0.5 top-1/2 -translate-y-1/2 h-5 w-5 p-0 hover:bg-muted-foreground/20"
                         onClick={() => handleSearchChange('')}
                       >
                         <X className="h-3 w-3" />
@@ -9522,7 +9522,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                 data-testid="list-error-retry"
                 onClick={() => setRefreshKey((k) => k + 1)}
               >
-                <RotateCw className="h-4 w-4 mr-1.5" />
+                <RotateCw className="h-4 w-4 me-1.5" />
                 {t('list.retry')}
               </Button>
             )}
@@ -9861,7 +9861,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
             aria-label={t('list.addRecord')}
             onClick={() => props.onAddRecord?.()}
           >
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
+            <Plus className="h-3.5 w-3.5 me-1.5" />
             <span className="hidden sm:inline">{t('list.addRecord')}</span>
           </Button>
         </div>
@@ -9872,14 +9872,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         <div
           className="border-t border-primary/30 px-4 py-2 flex items-center gap-2 text-xs bg-primary/10 text-foreground shrink-0 shadow-sm"
           role="region"
-          aria-label="Bulk actions"
+          aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
           data-testid="bulk-actions-bar"
         >
           <CheckSquare className="h-3.5 w-3.5 text-primary shrink-0" />
           <span className="font-medium">
-            {selectedRows.length} {selectedRows.length === 1 ? 'item' : 'items'} selected
+            {t('grid.bulkSelected', { count: selectedRows.length, defaultValue: '{{count}} selected' })}
           </span>
-          <div className="flex items-center gap-1.5 ml-3">
+          <div className="flex items-center gap-1.5 ms-3">
             {nonGridBulkBar.drawn.map(({ name: action, label }) => {
               const actionStr = action.toLowerCase();
               const isDestructive = actionStr.includes('delete') || actionStr.includes('remove') || actionStr.includes('destroy');
@@ -9920,7 +9920,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {bulkDeleteEligibility.skipped > 0
             && nonGridBulkBar.drawn.some(({ name }) => name.toLowerCase() === 'delete') && (
             <span
-              className="text-muted-foreground ml-3"
+              className="text-muted-foreground ms-3"
               data-testid="bulk-skipped-notice"
             >
               {/* The grid dialog's own key, deliberately: this is the same
@@ -9936,11 +9936,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs ml-auto gap-1"
+            className="h-7 px-2 text-xs ms-auto gap-1"
             onClick={() => setSelectedRows([])}
           >
             <X className="h-3 w-3" />
-            Clear
+            {t('list.clear')}
           </Button>
         </div>
       )}
@@ -9998,7 +9998,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           {/* Nor on a board that pages its own lanes (objectui#12619): each
               lane asks its own page, so a page size changes nothing it draws. */}
           {currentView !== 'grid' && !calendarWindowed && !kanbanLanesPaged && schema.pagination?.pageSizeOptions && schema.pagination.pageSizeOptions.length > 0 && (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ms-auto flex items-center gap-2">
               <span>{t('table.rowsPerPage', { defaultValue: 'Rows per page' })}</span>
               <ListOptionPicker
                 className="h-7 w-[72px] px-2 text-xs"
