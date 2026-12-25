@@ -521,7 +521,8 @@ export interface ExplainEngineDeps {
    * [#39485 · ruling 7402324742] The second admission the read door makes
    * beside the CRUD grant: the pending approver reads the records a pending
    * step waits on them for. The door's own judgment
-   * (`pendingApproverReadAdmission`): the scope `id IN <the vouched ids>` and
+   * (`pendingApproverUngrantedRead`): the scope `id IN <the vouched ids>`, or
+   * the details directly under them (`detailOf` names the object under review), and
    * the requests that vouch for them, or null.
    *
    * Optional, as {@link delegatedUnitReadScope} is: absent, such a read is
@@ -532,7 +533,7 @@ export interface ExplainEngineDeps {
     engineOperation: string,
     context: any,
     delegatorSets: PermissionSet[] | null,
-  ) => Promise<{ scope: Record<string, unknown>; requestIds: readonly string[] } | null>;
+  ) => Promise<{ scope: Record<string, unknown>; requestIds: readonly string[]; detailOf?: string } | null>;
 
   // ── [C2 / ADR-0095] Record-grained deps. All OPTIONAL: absent → the engine
   // stays object-level and byte-compatible. Present → the sharing / rls / owd /
@@ -3614,7 +3615,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         : pendingApprover !== null
         ? `${operation} on '${object}' is granted via approval request ${pendingApprover.requestIds.join(', ')}: ` +
           `the principal may read, as a pending approver, the records the request's pending step waits on ` +
-          `them for, and no other, until the step resolves (see readFilter). No resolved permission set ` +
+          `them for${pendingApprover.detailOf ? `, themselves or as the '${pendingApprover.detailOf}' record they stand directly under` : ''}` +
+          `, and no other, until the step resolves (see readFilter). No resolved permission set ` +
           `grants ${operation} on '${object}'.`
         : (transferHalves
           ? `${operation} on '${object}' is granted: edit by [${transferHalves.edit.join(', ')}] and the transfer ` +
@@ -3972,7 +3974,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         ? 'Row-level security narrows the row set (see readFilter for the composed predicate)' +
           (delegatorFilter ? ' — intersection of agent + delegator filters (D10).' : '.') +
           (delegatedUnitScope ? ' The delegated business-unit read is confined to the units the delegated admin scope covers (ADR-0090 D12).' : '') +
-          (pendingApproverScope ? ' The pending approver\'s read is confined to the records the pending approval requests are about.' : '') +
+          (pendingApproverScope ? ' The pending approver\'s read is confined to the records the pending approval requests are about' +
+            (pendingApprover?.detailOf ? ', and those directly under them.' : '.') : '') +
           (objectDefaults.length > 0 ? objectDefaultRowScopeSource(object, objectDefaults) : '')
         : 'No RLS policy applies.') +
       (membershipKeys.length > 0 ? await membershipKeySource(deps, membershipKeys) : ''),
