@@ -25,8 +25,7 @@ import {
   useRowActionPlan,
   type RowActionMenuProps,
 } from './RowActionMenu';
-import type { RecordCrudVerdicts } from '../hooks/useRecordCrudVerdicts';
-import { orderSelectionMenuItems, useBulkActionDisabled, useBulkActionItems, type OrderedBulkItem } from './BulkActionBar';
+import { orderSelectionMenuItems, useBulkActionDisabled, useBulkActionItems, type BulkRecordVerdicts, type OrderedBulkItem } from './BulkActionBar';
 import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '../bulkSelectAllMatchingCap';
 
 /**
@@ -242,7 +241,7 @@ export const SelectionContextMenuItems: React.FC<{
   actionDefs?: BulkActionDef[];
   objectFields?: unknown;
   /** The grid's per-record edit answers, as the bar takes them (`BulkActionBarProps.recordVerdicts`). */
-  recordVerdicts?: RecordCrudVerdicts;
+  recordVerdicts?: BulkRecordVerdicts;
   allMatchingSelected?: boolean;
   totalMatching?: number;
   onAction?: (action: string, selectedRows: any[]) => void;

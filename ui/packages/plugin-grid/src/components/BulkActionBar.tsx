@@ -14,7 +14,6 @@ import { useObjectTranslation, usePredicateScope, useCapabilityGate } from '@obj
 import { isActionSwitchedOff } from '@object-ui/core';
 import type { BulkActionDef } from '@object-ui/types';
 import { hasVisibilityGate, isBulkActionDisabled, partitionVisibleRows } from '../bulkEligibility';
-import type { RecordCrudVerdictLookup, RecordCrudVerdicts } from '../hooks/useRecordCrudVerdicts';
 import { formatActionLabel } from './RowActionMenu';
 
 /**
@@ -43,7 +42,7 @@ function isBulkDefOffered(
   selectedRows: any[],
   scope: Record<string, unknown>,
   objectFields: unknown,
-  recordVerdict: RecordCrudVerdictLookup | undefined,
+  recordVerdict: BulkRecordVerdicts | undefined,
 ): boolean {
   const asksEachRecord = def.operation === 'update' && !!recordVerdict && selectedRows.length > 0;
   if (!hasVisibilityGate(def) && !asksEachRecord) return true;
@@ -67,6 +66,18 @@ export interface LegacyBulkActionItem {
    */
   label: string;
   destructive: boolean;
+}
+
+/**
+ * May the caller edit this selected record? What a field update's gate reads
+ * (objectstack#45546). `ObjectGrid` passes the answers its row menu reads; a
+ * host that draws the bar itself passes its own.
+ */
+export interface BulkRecordVerdicts {
+  /** `false` leaves the record out. `undefined` is unanswered, and the record stays in. */
+  (recordId: string | number | null | undefined, operation: 'update'): boolean | undefined;
+  /** Called when a selection has a field update to offer; it may be called again. A host with its answers in hand leaves it out. */
+  readonly requestVerdicts?: () => void;
 }
 
 /** What a selection is offered — the selection bar's buttons, and the selection's context menu. */
@@ -106,7 +117,7 @@ export function useBulkActionItems(input: {
   actionDefs?: readonly BulkActionDef[];
   objectFields?: unknown;
   /** The grid's per-record edit answers. Absent, a field update is offered on every record. */
-  recordVerdicts?: RecordCrudVerdicts;
+  recordVerdicts?: BulkRecordVerdicts;
   /**
    * The run covers every match, not only `selectedRows`: records nobody asked
    * about are in it, so the answers on screen do not withhold a field update.

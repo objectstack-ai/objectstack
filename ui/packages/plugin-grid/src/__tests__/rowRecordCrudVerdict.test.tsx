@@ -71,6 +71,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 
 import { ObjectGrid } from '../ObjectGrid';
 import { BulkActionBar } from '../components/SelectionBar';
+import type { BulkRecordVerdicts } from '../components/BulkActionBar';
 import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
@@ -772,12 +773,7 @@ describe('[objectstack#45546] a bulk update reads the record-level edit verdict'
   });
 
   it('stays offered once every match is selected: the run reaches records nobody asked about', () => {
-    const refused = Object.assign(() => false, {
-      requestVerdicts: () => {},
-      pending: false,
-      settling: () => null,
-      current: () => false,
-    });
+    const refused: BulkRecordVerdicts = () => false;
     const bar = (allMatchingSelected: boolean) => (
       <BulkActionBar
         selectedRows={[OTHER_ROW, THIRD_ROW]}

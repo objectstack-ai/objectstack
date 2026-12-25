@@ -65,7 +65,7 @@ import {
 import { hasDeclaredVisibilityGate } from '@object-ui/components';
 import type { BulkActionDef } from '@object-ui/types';
 import { isRowActionDisabled } from './components/RowActionMenu';
-import type { RecordCrudVerdictLookup } from './hooks/useRecordCrudVerdicts';
+import type { BulkRecordVerdicts } from './components/BulkActionBar';
 import { rowRecordId } from './objectGridLinkCell';
 
 export interface BulkEligibility<TRow> {
@@ -102,7 +102,7 @@ interface BulkPredicateOptions {
    */
   fields?: FieldContainerLike;
   /** The per-record answers the row menu reads. Absent: nothing was asked, every record is unanswered. */
-  recordVerdict?: RecordCrudVerdictLookup;
+  recordVerdict?: BulkRecordVerdicts;
 }
 
 /**

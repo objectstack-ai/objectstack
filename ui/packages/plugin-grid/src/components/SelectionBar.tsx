@@ -37,11 +37,11 @@ import {
   orderSelectionMenuItems,
   useBulkActionDisabled,
   useBulkActionItems,
+  type BulkRecordVerdicts,
   type OrderedBulkItem,
 } from './BulkActionBar';
 import { SelectionActionMenuEntries } from './RowContextMenu';
 import { useIsListPageGrid } from '../listPageScope';
-import type { RecordCrudVerdicts } from '../hooks/useRecordCrudVerdicts';
 import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '../bulkSelectAllMatchingCap';
 
 /**
@@ -405,7 +405,7 @@ const BulkActions: React.FC<{
   actionDefs?: BulkActionDef[];
   pinned?: readonly string[];
   objectFields?: unknown;
-  recordVerdicts?: RecordCrudVerdicts;
+  recordVerdicts?: BulkRecordVerdicts;
   allMatchingSelected?: boolean;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
@@ -576,7 +576,7 @@ export interface BulkActionBarProps {
    * menu reads. A field update (`operation: 'update'`) is withheld when no
    * selected record may be edited. Absent, it is offered on every record.
    */
-  recordVerdicts?: RecordCrudVerdicts;
+  recordVerdicts?: BulkRecordVerdicts;
   /** Callback when a legacy string-id bulk action button is clicked */
   onAction?: (action: string, selectedRows: any[]) => void;
   /** Callback when a rich-def bulk action button is clicked. */

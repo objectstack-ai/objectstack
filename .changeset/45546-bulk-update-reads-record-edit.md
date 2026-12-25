@@ -14,5 +14,6 @@ each selected record, the one the row menu's Edit reads: the entry is not shown 
 records may be edited, and when only some may, it runs on those and the dialog says how many it leaves out.
 
 For a host that draws them itself, `BulkActionBar` and `useBulkActionItems` take a new optional
-`recordVerdicts`, and `useBulkActionItems` an optional `allMatchingSelected`. Left out, a bulk update is offered
-on every selection, as before.
+`recordVerdicts`, and `useBulkActionItems` an optional `allMatchingSelected`. `recordVerdicts` has the new
+exported type `BulkRecordVerdicts`: a function `(recordId, 'update') => boolean | undefined`, where `false`
+leaves the record out. Left out, a bulk update is offered on every selection, as before.
