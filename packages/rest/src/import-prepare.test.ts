@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { prepareImportRequest, mergeLocalizedOptionSynonyms } from './import-prepare';
+import { prepareImportRequest, mergeLocalizedOptionSynonyms, parseCsvToRows } from './import-prepare';
 import { matchOption } from '@objectstack/core';
 import { buildFieldMetaMap } from './export-format';
 
@@ -122,4 +122,16 @@ describe('prepareImportRequest — runAutomations default (#2922)', () => {
     expect(await prepWith({ runAutomations: true })).toBe(true);
     expect(await prepWith({ runAutomations: 'no' })).toBe(true);
   });
+});
+
+describe('an import builder builds each row from its own columns', () => {
+    it('a CSV header named like the reserved key, unmapped, is the row\'s own column on a plain row', () => {
+        const rows = parseCsvToRows('__proto__,name\nv,Acme');
+        expect(rows).toHaveLength(1);
+        const row = rows[0];
+        // A header becomes the row's own column, on a plain-prototype row.
+        expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+        expect(Object.prototype.hasOwnProperty.call(row, '__proto__')).toBe(true);
+        expect(row.name).toBe('Acme');
+    });
 });

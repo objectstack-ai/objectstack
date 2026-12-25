@@ -276,7 +276,7 @@ export function MemberSettingsDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-members-edit-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>
             {c(reAdd ? 'edit.titleReAdd' : 'edit.title', { name: view.personLabel, position: positionLabel })}
           </DialogTitle>
@@ -310,7 +310,7 @@ export function MemberSettingsDialog({
             onClick={() => void run(() => onSave(choiceOf(state)))}
             data-testid="position-members-edit-confirm"
           >
-            {busy ? c('write.working') : reAdd ? c('reAdd') : c('edit.save')}
+            {busy ? c('write.working') : reAdd ? c('action.reAdd') : c('edit.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -377,11 +377,11 @@ export function MoveMemberDialog({
   const canSubmit = !!target && personRows !== null && !busy && settingsValid(state, nowMs, zone);
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="sm:max-w-lg" data-testid="position-members-move-dialog">
-        <DialogHeader>
+      <DialogContent className="max-h-[95vh] overflow-y-auto sm:max-w-lg" data-testid="position-members-move-dialog">
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('move.title', { name: view.personLabel })}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <p className="text-sm text-muted-foreground">{c('move.from', { position: positionLabel })}</p>
           <div className="space-y-1.5">
             <Label htmlFor="position-members-move-search">{c('move.to')}</Label>
@@ -413,14 +413,14 @@ export function MoveMemberDialog({
                       <label
                         key={t.name}
                         className={cn(
-                          'flex items-center gap-2 rounded px-2 py-1.5 text-sm',
+                          'flex min-w-0 items-center gap-2 rounded px-2 py-1.5 text-sm',
                           why ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/50',
                         )}
                         data-testid="position-members-move-option"
                         data-position={t.name}
                       >
                         <RadioGroupItem value={t.name} disabled={why !== null} />
-                        <span className="min-w-0 truncate">{t.label}</span>
+                        <span className="max-w-full shrink-0 truncate">{t.label}</span>
                         <span className="min-w-0 truncate text-xs text-muted-foreground">{why ?? t.name}</span>
                       </label>
                     );

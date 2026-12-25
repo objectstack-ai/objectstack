@@ -69,7 +69,21 @@ describe('packageAddedFields (ADR-0092 D2 Amendment)', () => {
     expect(added('sys_organization')).toEqual(['acme_code']);
   });
 
-  it('leaves out a field added through the interface (a stored extension)', () => {
+  it('answers the fields an administrator adds: the stored extension of the organization customization package', () => {
+    const ORG = 'com.objectstack.organization-customization';
+    extend('sys_user', { acme_badge: text('Badge') });
+    extend('sys_user', { number__c: text('Number'), email: text('Mail'), owner_id: text('Owner'), emailVerified: text('Verified') }, ORG, { _provenance: 'org' });
+    extend('sys_organization', { region__c: text('Region') }, ORG, { _provenance: 'org' });
+    extend('sys_member', { note__c: text('Note') }, ORG, { _provenance: 'org' });
+    // `email` stays the owner's column, `owner_id` the platform's; no save admits a name without `__c`.
+    expect(added('sys_user')).toEqual(['acme_badge', 'number__c']);
+    expect(added('sys_organization')).toEqual(['region__c']);
+    expect(added('sys_member')).toEqual([]);
+    engine.registry.unregisterObjectsByPackage(ORG);
+    expect(added('sys_user')).toEqual(['acme_badge']);
+  });
+
+  it('leaves out a stored extension\'s field in any other package', () => {
     extend('sys_user', { zz_stored: text('Stored') }, 'com.acme.people.custom', { _provenance: 'org' });
     expect(engine.getSchema('sys_user').fields).toHaveProperty('zz_stored');
     expect(added('sys_user')).toEqual([]);

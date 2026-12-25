@@ -17,8 +17,36 @@ import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { assembleFieldKeyedParts, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import { assembleFieldKeyedParts, defineOwnColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { indexImportMappingTargets, judgeImportMappingTarget } from '@objectstack/spec/data';
+
+/**
+ * [#44370] The refusal of a match key that names a declared part of a compound
+ * field (`mailing_address.street`), or `undefined`. The parts a row fills are
+ * assembled into the field's one value, so no row carries the part's own key,
+ * and the field itself is no match key either: an upsert matched by a part
+ * would find nothing and create every row again. Judged with a saved mapping
+ * and without one, whichever of `matchFields` and `upsertKey` named it.
+ */
+function partMatchKeyRefusal(
+    matchFields: string[] | string[][],
+    objectSchema: unknown,
+    keyedBy: string,
+): ImportRefusal | undefined {
+    const index = indexImportMappingTargets(objectSchema);
+    if (!index) return undefined;
+    for (const name of (matchFields as Array<string | string[]>).flat()) {
+        const verdict = judgeImportMappingTarget(index, name);
+        if (verdict.kind !== 'part') continue;
+        return {
+            ok: false, status: 400, code: 'INVALID_REQUEST',
+            error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
+                + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
+        };
+    }
+    return undefined;
+}
 
 /**
  * Minimal RFC-4180-style CSV parser used by the bulk-import endpoint
@@ -80,7 +108,7 @@ export function parseCsvToRows(csv: string, mapping: Record<string, string> = {}
     if (cells.length < 2) return [];
 
     const header = cells[0].map(h => unmarkCsvTextCell(h).trim());
-    const fields = header.map(h => mapping[h] ?? h);
+    const fields = header.map(h => Object.prototype.hasOwnProperty.call(mapping, h) ? mapping[h] : h);
     const out: Array<Record<string, any>> = [];
     for (let r = 1; r < cells.length; r++) {
         const row = cells[r];
@@ -89,7 +117,7 @@ export function parseCsvToRows(csv: string, mapping: Record<string, string> = {}
             const key = fields[c];
             if (!key) continue;
             const raw = row[c] ?? '';
-            obj[key] = unmarkCsvTextCell(raw);
+            defineOwnColumn(obj, key, unmarkCsvTextCell(raw));
         }
         out.push(obj);
     }
@@ -181,7 +209,7 @@ export async function parseXlsxToRows(
     if (cells.length < 2) return [];
 
     const header = cells[0].map(h => h.trim());
-    const fields = header.map(h => mapping[h] ?? h);
+    const fields = header.map(h => Object.prototype.hasOwnProperty.call(mapping, h) ? mapping[h] : h);
     const out: Array<Record<string, any>> = [];
     for (let r = 1; r < cells.length; r++) {
         const line = cells[r];
@@ -189,7 +217,7 @@ export async function parseXlsxToRows(
         for (let c = 0; c < fields.length; c++) {
             const key = fields[c];
             if (!key) continue;
-            obj[key] = line[c] ?? '';
+            defineOwnColumn(obj, key, line[c] ?? '');
         }
         out.push(obj);
     }
@@ -278,7 +306,7 @@ function applyInlineEntryRules(
     const misses = new Map<InlineEntryRule, number[]>();
     rows.forEach((row, i) => {
         for (const rule of rules) {
-            let value = row[rule.targetField];
+            let value = Object.prototype.hasOwnProperty.call(row, rule.targetField) ? row[rule.targetField] : undefined;
             // Blankness is judged on the raw cell: a case transform would rewrite a
             // `nullValues` sentinel (matched exactly) out of being one, so a blank
             // cell is never transformed and stays blank for the rules below and
@@ -286,7 +314,7 @@ function applyInlineEntryRules(
             if (typeof value === 'string' && !isBlank(value, nullValues)) value = INLINE_TRANSFORMS[rule.transform](value);
             // Each row gets its own copy of the entry's default, which is JSON off the request.
             if (rule.hasDefault && isBlank(value, nullValues)) value = structuredClone(rule.defaultValue);
-            if (value !== undefined) row[rule.targetField] = value;
+            if (value !== undefined) defineOwnColumn(row, rule.targetField, value);
             if (rule.required && isBlank(value, nullValues)) {
                 const at = misses.get(rule) ?? [];
                 at.push(i + 1);
@@ -620,7 +648,7 @@ export async function prepareImportRequest(
     if (Array.isArray(body?.mapping)) {
         for (const e of body.mapping) {
             if (e && typeof e.sourceField === 'string' && typeof e.targetField === 'string') {
-                mapping[e.sourceField] = e.targetField;
+                defineOwnColumn(mapping, e.sourceField, e.targetField);
                 const read = readInlineEntryRule(e);
                 if (!read.ok) return read;
                 if (read.rule) entryRules.push(read.rule);
@@ -636,13 +664,13 @@ export async function prepareImportRequest(
         }
     } else if (body?.mapping && typeof body.mapping === 'object') {
         for (const [k, v] of Object.entries(body.mapping)) {
-            if (typeof v === 'string') mapping[k] = v;
+            if (typeof v === 'string') defineOwnColumn(mapping, k, v);
         }
     }
     const applyMapping = (row: Record<string, any>): Record<string, any> => {
         if (Object.keys(mapping).length === 0) return row;
         const out: Record<string, any> = {};
-        for (const [k, val] of Object.entries(row)) out[mapping[k] ?? k] = val;
+        for (const [k, val] of Object.entries(row)) defineOwnColumn(out, Object.prototype.hasOwnProperty.call(mapping, k) ? (mapping[k] as string) : k, val);
         return out;
     };
 
@@ -723,6 +751,8 @@ export async function prepareImportRequest(
     if (writeMode !== 'insert') {
         const refusedKey = multiValueMatchKeyRefusal(matchFields, metaMap, matchFieldsFrom);
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
+        const refusedPart = partMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
+        if (refusedPart) return refusedPart;
     }
 
     if (mappingArtifact) {
@@ -750,17 +780,6 @@ export async function prepareImportRequest(
         if (!assembled.ok) return assembled;
         rows = assembled.rows;
         const { partFields } = assembled;
-        // No row carries a part's own key any more, so an upsert matched by one
-        // would create every row again.
-        const partKey = writeMode === 'insert' ? undefined
-            : (matchFields as Array<string | string[]>).flat().find((name) => partFields.has(name));
-        if (partKey !== undefined) {
-            return {
-                ok: false, status: 400, code: 'INVALID_REQUEST',
-                error: `matchFields names "${partKey}", a part of the field "${partFields.get(partKey)}", which holds a structured value, `
-                    + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
-            };
-        }
         const createOnly = new Set(createOnlyFields);
         for (const [part, field] of partFields) {
             // An entry for the whole field counts too: left blank it gives way

@@ -41,6 +41,14 @@
  * The read is made only when the edited column can open the dialog at all
  * (`requiredWhenPromptAsksOn`): a column that no askable field's `requiredWhen`
  * reads leaves every verdict where it was, so its commit reads nothing.
+ *
+ * ## More than one change at a time (objectstack#44659)
+ *
+ * The list stays usable during that read, so other changes can be committed
+ * before it answers. One dialog shows at a time: a change whose turn comes
+ * later is judged again then, on what the record holds by then. A newer change
+ * of the same cell replaces the one still being read. Once the grid is gone
+ * nobody can fill anything in: the change is written and the server judges it.
  */
 
 import React from 'react';
@@ -91,6 +99,8 @@ interface PendingPrompt {
   columnKey: string;
   value: unknown;
   fields: RequiredWhenPromptField[];
+  /** Tells one dialog from the next, so none opens with another's typing. */
+  turn: number;
   resolve: (written: boolean) => void;
 }
 
@@ -140,17 +150,86 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
   };
 
   // Unmounting the grid answers an open ask "no", as the state confirm does.
-  React.useEffect(() => () => { pendingRef.current?.resolve(false); pendingRef.current = null; }, []);
+  const goneRef = React.useRef(false);
+  React.useEffect(() => {
+    goneRef.current = false;
+    return () => { goneRef.current = true; pendingRef.current?.resolve(false); pendingRef.current = null; };
+  }, []);
+
+  // The changes still being asked about, the newest of each cell only.
+  const asksRef = React.useRef(new Set<{ record: unknown; columnKey: string }>());
+  // The question on screen: the next one waits for it.
+  const shownRef = React.useRef<Promise<boolean> | null>(null);
+  const turnRef = React.useRef(0);
+  const show = (question: Promise<boolean> | null): Promise<boolean> | null => {
+    if (!question) return null;
+    shownRef.current = question;
+    const over = () => { if (shownRef.current === question) shownRef.current = null; };
+    question.then(over, over);
+    return question;
+  };
 
   const open = (row: any, startedOn: any, record: any, columnKey: string, value: unknown, fields: RequiredWhenPromptField[]) =>
     // The table writes nothing either way: the grid's own save did, or the
-    // reader cancelled. A second ask while one is open answers the first no.
+    // reader cancelled.
     new Promise<boolean>((resolve) => {
-      pendingRef.current?.resolve(false);
-      const next: PendingPrompt = { row, startedOn, record, columnKey, value, fields, resolve: () => resolve(false) };
+      const next: PendingPrompt = { row, startedOn, record, columnKey, value, fields, turn: ++turnRef.current, resolve: () => resolve(false) };
       pendingRef.current = next;
       setPending(next);
     });
+
+  const judgeAndAsk = (
+    row: any,
+    columnKey: string,
+    value: unknown,
+    otherwise: () => Promise<boolean> | null,
+    startedOn: any,
+    isNewest: () => boolean,
+  ): Promise<boolean> | null => {
+    const judge = (record: any) =>
+      collectRequiredWhenPromptFields(objectFields, record, { [columnKey]: value }, { fillable });
+    const reads = requiredWhenPromptReads(objectFields, { fillable }).filter((key) => key !== columnKey);
+    const lacking = reads.filter((key) => !(key in row));
+    const read = inputs.read;
+    if ((lacking.length === 0 || !read) && !shownRef.current) {
+      const fields = judge(row);
+      return show(fields.length > 0 ? open(row, startedOn, row, columnKey, value, fields) : otherwise());
+    }
+    // A column no askable predicate reads cannot move any verdict, so the read
+    // could change nothing: the change goes on as if nothing were asked.
+    if (lacking.length > 0 && !requiredWhenPromptAsksOn(objectFields, [columnKey], { fillable })) return show(otherwise());
+    // The record as the change is judged on it, or `null` when it is not known:
+    // then nothing is asked, the write goes ahead and the server judges it, as
+    // it did before this card. Only `keys` are read: the rest of the row is
+    // what the reader sees and what the write is guarded on. A key the read did
+    // not answer (no value, or not readable) stays absent and reads as empty.
+    const recordWith = async (keys: string[]): Promise<any> => {
+      if (keys.length === 0 || !read) return row;
+      try {
+        const fresh = await read(row, keys);
+        if (!fresh || typeof fresh !== 'object') return null;
+        return { ...row, ...Object.fromEntries(keys.map((key) => [key, (fresh as Record<string, unknown>)[key]])) };
+      } catch {
+        return null;
+      }
+    };
+    return (async () => {
+      let keys = lacking;
+      for (;;) {
+        const record = await recordWith(keys);
+        if (!isNewest()) return false;
+        const fields = record ? judge(record) : [];
+        if (goneRef.current && fields.length > 0) return true;
+        if (!shownRef.current) {
+          return (await show(fields.length > 0 ? open(row, startedOn, record, columnKey, value, fields) : otherwise())) ?? true;
+        }
+        // Its turn comes after the question on screen, whose save may have
+        // written this very record: judged again then, on what it holds.
+        await shownRef.current.catch(() => false);
+        keys = reads;
+      }
+    })();
+  };
 
   const ask = (
     row: any,
@@ -160,36 +239,18 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
     startedOn: any = row,
   ): Promise<boolean> | null => {
     if (!row || typeof row !== 'object') return otherwise();
-    const judge = (record: any) =>
-      collectRequiredWhenPromptFields(objectFields, record, { [columnKey]: value }, { fillable });
-    const lacking = requiredWhenPromptReads(objectFields, { fillable })
-      .filter((key) => key !== columnKey && !(key in row));
-    if (lacking.length === 0 || !inputs.read) {
-      const fields = judge(row);
-      return fields.length > 0 ? open(row, startedOn, row, columnKey, value, fields) : otherwise();
-    }
-    // A column no askable predicate reads cannot move any verdict, so the read
-    // could change nothing: the change goes on as if nothing were asked.
-    if (!requiredWhenPromptAsksOn(objectFields, [columnKey], { fillable })) return otherwise();
-    const read = inputs.read;
-    return (async () => {
-      let record: any;
-      try {
-        const fresh = await read(row, lacking);
-        if (!fresh || typeof fresh !== 'object') return (await otherwise()) ?? true;
-        // Only the keys the row lacked: the rest of the row is what the reader
-        // sees and what the write is guarded on. A key the read did not answer
-        // (no value, or not readable) stays absent and reads as empty.
-        record = { ...row };
-        for (const key of lacking) record[key] = (fresh as Record<string, unknown>)[key];
-      } catch {
-        // Not knowing the record, ask nothing: the write goes ahead and the
-        // server judges it, as it did before this card.
-        return (await otherwise()) ?? true;
-      }
-      const fields = judge(record);
-      return fields.length > 0 ? open(row, startedOn, record, columnKey, value, fields) : ((await otherwise()) ?? true);
-    })();
+    const asks = asksRef.current;
+    const mine = { record: row._id ?? row.id ?? row, columnKey };
+    const older = Array.from(asks).find((a) => a.record === mine.record && a.columnKey === columnKey);
+    if (older) asks.delete(older);
+    // Back to the stored value: the older change is taken back, with nothing to ask.
+    if (older && (value ?? '') === (row[columnKey] ?? '')) return null;
+    asks.add(mine);
+    const over = () => { asks.delete(mine); };
+    const answer = judgeAndAsk(row, columnKey, value, otherwise, startedOn, () => asks.has(mine));
+    if (answer) answer.then(over, over);
+    else over();
+    return answer;
   };
 
   const renderDialog = (): React.ReactNode => {
@@ -217,6 +278,7 @@ export function useCellRequiredPrompt(inputs: CellRequiredPromptInputs): {
     };
     return (
       <RequiredFieldsDialog
+        key={pending.turn}
         open
         fields={pending.fields.map(label)}
         recordName={getRecordDisplayName(objectSchema, record)}

@@ -1518,6 +1518,7 @@ const STUDIO_ZH: Record<string, string> = {
   // objectui#11788 — 新建/更新记录节点的字段值键,从目标对象中选取。
   'engine.inspector.fieldMap.chooseObject': '请先在上方选择对象，才能列出它的字段。',
   'engine.inspector.fieldMap.field': '字段',
+  'engine.inspector.fieldMap.recordId': '记录 ID',
   'engine.inspector.fieldMap.missingField': '这个值没有选择字段，不会保存。请选择字段，或删除这个条目。',
   'engine.inspector.fieldMap.duplicateField': '上面的条目已经用了这个字段，这个条目不会保存。请换一个字段，或删除这个条目。',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
@@ -5553,6 +5554,12 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': '区分记录的列里有太长的数字，不能准确复制。请改用源表里的文本列。',
   'engine.studio.sync.reason.unavailable': '服务器暂时无法登记这次同步，所以没有开始。请稍后再试。',
   'engine.studio.sync.reason.disabled': '这个同步已停用。',
+  'engine.inspector.flow.runAs.user': '用户',
+  'engine.inspector.flow.runAs.userHelp':
+    '各步骤按发起流程的人的权限执行。审批之后，接下来的步骤按审批人的权限执行：如果审批人只能查看这条记录，修改记录的步骤就会失败。如果流程不是由人发起的，例如按计划运行，读取或修改记录的步骤会被拒绝。',
+  'engine.inspector.flow.runAs.system': '系统',
+  'engine.inspector.flow.runAs.systemHelp':
+    '各步骤不受权限集和数据范围规则限制，可以读取和修改发起人或审批人无权处理的记录。少数内容仍受保护，例如谁担任哪个岗位，以及审计日志。',
 };
 
 export default STUDIO_ZH;

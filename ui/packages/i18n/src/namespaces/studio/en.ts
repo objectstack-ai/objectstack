@@ -1706,6 +1706,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#11788 — the create/update record nodes' field-value keys, picked from the target object.
   'engine.inspector.fieldMap.chooseObject': 'Choose the Object above to list its fields.',
   'engine.inspector.fieldMap.field': 'Field',
+  'engine.inspector.fieldMap.recordId': 'Record ID',
   'engine.inspector.fieldMap.missingField': 'This value has no field, so it is not saved. Choose a field, or remove this entry.',
   'engine.inspector.fieldMap.duplicateField': 'An entry above already uses this field, so this one is not saved. Choose another field, or remove this entry.',
   // objectui#11783 — the shared object picker (inspectors/ObjectPicker.tsx).
@@ -6104,6 +6105,12 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.reason.keyInexact': 'The column that identifies a record holds numbers too long to be copied exactly. Choose a text column in the source.',
   'engine.studio.sync.reason.unavailable': 'The sync could not start because the server could not record it. Try again in a moment.',
   'engine.studio.sync.reason.disabled': 'This sync is switched off.',
+  'engine.inspector.flow.runAs.user': 'User',
+  'engine.inspector.flow.runAs.userHelp':
+    'Steps run with the rights of the person who started the flow. After an approval they run with the rights of the approver, so a step that changes the record fails if the approver may only read it. If no person started the flow, for example on a schedule, steps that read or change records are refused.',
+  'engine.inspector.flow.runAs.system': 'System',
+  'engine.inspector.flow.runAs.systemHelp':
+    'Steps are not limited by permission sets or record scope rules. They can read and change records that the person who started the flow, or an approver, may not. A few things stay protected, such as who holds which position, and the audit log.',
 };
 
 export default STUDIO_EN;
