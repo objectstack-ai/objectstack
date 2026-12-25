@@ -1,12 +1,12 @@
 ---
-"@objectstack/spec": patch
+"@objectstack/spec": minor
 "@objectstack/rest": patch
 ---
 
 fix(rest,spec): one save takes a record and 500 lines
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: semantic
 
 A line table loads 500 lines and all of them can be changed, but one save took at most 200, so a person who changed more
 had to split the work by hand. The default of `batch.maxBatchSize` is now 501: a record and 500 lines, stored as one unit.
