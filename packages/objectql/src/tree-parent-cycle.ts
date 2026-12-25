@@ -142,9 +142,9 @@ const LOOP_NAMES_MAX = 10;
 /**
  * The refusal of a restore: a row would come back into `loop`, which starts at
  * it and climbs, or (`loop` undefined) the chain above its parent `proposed` is
- * too deep to check. The
- * chain is read elevated, so only `named` ids, the ones the entry holds, are
- * spelled out; the records between them show as an ellipsis.
+ * too deep to check. The chain is read elevated, so only the ids the entry
+ * holds are spelled out: its rows, the parent a row comes back with, and the
+ * records it re-links. The others show as an ellipsis.
  */
 function restoreRefusal(
   field: string,

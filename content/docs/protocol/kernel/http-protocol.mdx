@@ -818,8 +818,8 @@ under an object it does not belong to answers `404 RECORD_NOT_FOUND`. An overvie
 carries `object`, and each of its `rows` is masked by its own object's fields. The overview has no
 empty: restore, purge and empty stay per object.
 
-A restore that cannot write the entry back answers `409` with the reason and writes
-nothing: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
+A restore that cannot write the entry back answers with the reason and writes nothing.
+Every reason but one, the parent loop below, is a `409`: `RESTORE_UNIQUE_VALUE_TAKEN`, `RESTORE_PARENT_PURGED`,
 `RESTORE_PACKAGE_UNINSTALLED`, `RESTORE_PARENT_IN_RECYCLE_BIN`, whose `details` name
 the parent's entry (`parentEntryId`) so it can be restored first, or
 `RESTORE_APPROVAL_CANCELLED`, when the row was deleted mid-approval and the delete ended that
@@ -835,6 +835,17 @@ the `beforeDelete` of the record the delete names: the record's own when it is d
 when it leaves through a cascade, the hook of the record that delete names, however many levels
 above it, because the recycle bin snapshots every cascade member before any member's own
 `beforeDelete` runs.
+
+The one refusal that is not a `409` is a parent loop. When the object, or an object of the
+entry's rows, has a `tree` field and the restore would leave a record below itself, it answers
+`400 VALIDATION_FAILED`, as an edit that closes a loop does. `details.fields` holds one
+`invalid_value` on that field, and the message names the record, the parent it would come back
+with and the loop, leaving out (`…`) any record the entry does not itself name. The restored
+records and the references the restore gives back are judged together. It happens when records
+were moved while one was deleted: change the parent of the record the message names, then
+restore again. When everything in the loop is in the entry, the loop was stored before the
+delete and the entry can never be restored: create the records again. A chain of more than
+1000 records above a restored one is refused the same way, because it cannot be checked.
 
 **Constraint Violations:**
 Database constraint failures are surfaced as structured errors. For example, a
