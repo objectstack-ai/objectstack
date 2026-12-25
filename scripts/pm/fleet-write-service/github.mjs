@@ -10,7 +10,7 @@
 
 import { buildAppJwt, readPrivateKey } from '../fleet-token.mjs';
 import { RELAY_REPO } from '../fleet-write/ops.mjs';
-import { ANSWER_COMMIT, checkRunNamed, checkRunsPath } from '../fleet-write/service-route.mjs';
+import { ANSWER_COMMIT, checkRunNamed, checkRunsPath, readsPublic } from '../fleet-write/service-route.mjs';
 
 export const API = 'https://api.github.com';
 /** What the ops the service takes spend. Comments and labels on a pull request need the second. */
@@ -20,6 +20,8 @@ export const ANSWER_PERMISSIONS = Object.freeze({ checks: 'write' });
 const CALL_TIMEOUT_MS = 20_000;
 /** GitHub's tokens live an hour and outlive the key that minted them. Used this long only, so that deleting the key stops the service soon. */
 export const TOKEN_KEEP_MS = 4 * 60_000;
+/** A repository that read as public is not asked about again for this long, so a short outage or back-off turns no stroke away. */
+export const PUBLIC_KEEP_MS = 10 * 60_000;
 
 /** GitHub refuses a request without a `user-agent`, and the Workers runtime sends none. */
 export function githubFetch(fetchImpl = globalThis.fetch) {
@@ -39,6 +41,7 @@ export class GitHubRefusal extends Error {
 export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAnswer }) {
   const send = githubFetch(fetchImpl);
   const tokens = new Map();
+  const publicUntil = new Map();
   let installation = null;
 
   const call = async (method, path, bearer, body) => {
@@ -76,6 +79,17 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
 
   return {
     writeToken: (repo) => tokenFor(repo, WRITE_PERMISSIONS),
+    /** Whether the target reads as public. ⛔ Whatever goes wrong on the way is a no. */
+    async isPublic(repo) {
+      if (publicUntil.get(repo) > now()) return true;
+      try {
+        if (!readsPublic(await call('GET', `/repos/${repo}`, await tokenFor(repo, WRITE_PERMISSIONS)))) return false;
+      } catch {
+        return false;
+      }
+      publicUntil.set(repo, now() + PUBLIC_KEEP_MS);
+      return true;
+    },
     /**
      * The id of the check run made, or of the one already there: a create whose answer was lost is not made twice.
      * `again` (an earlier try may have made it) looks before it makes one, and makes none when it cannot look.
