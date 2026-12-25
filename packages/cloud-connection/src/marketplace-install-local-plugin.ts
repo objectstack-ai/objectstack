@@ -7342,6 +7342,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    writeFace: 'package-pair-install',
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });

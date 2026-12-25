@@ -269,11 +269,11 @@ describe('install-local — a paired customization package is installed into the
         expect(h.ensureCustomizationPackage).toHaveBeenCalledWith({ basePackageId: BASE });
         expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r)).toEqual([
             {
-                type: 'view', name: 'showcase_task.in_progress', mode: 'publish', packageId: PAIR, actor: INSTALLER,
+                type: 'view', name: 'showcase_task.in_progress', mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install', actor: INSTALLER,
                 item: { name: 'showcase_task.in_progress', label: 'In progress (ours)', overrides: OVERRIDES },
             },
             {
-                type: 'dashboard', name: 'showcase_chart_gallery', mode: 'publish', packageId: PAIR, actor: INSTALLER,
+                type: 'dashboard', name: 'showcase_chart_gallery', mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install', actor: INSTALLER,
                 item: { name: 'showcase_chart_gallery', label: 'Gallery (ours)', overrides: OVERRIDES },
             },
         ]);
@@ -399,6 +399,8 @@ describe('[#44074] install-local — a pair is checked whole before its first it
         await h.install(exportedPair());
         const asked = judge.mock.calls.map(([, request, earlier]) => ({ request, earlier: earlier.map((e: any) => [e.type, e.name]) }));
         expect(asked.map(({ request }) => request)).toEqual(h.saveMetaItem.mock.calls.map(([request]: any[]) => request));
+        // The door's refusals name what THIS install can do: the route reads no `force`.
+        expect(asked.map(({ request }) => request.writeFace)).toEqual(['package-pair-install', 'package-pair-install']);
         expect(asked.map(({ earlier }) => earlier)).toEqual([[], [['view', 'showcase_task.in_progress']]]);
         expect(Math.max(...judge.mock.invocationCallOrder)).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
     });

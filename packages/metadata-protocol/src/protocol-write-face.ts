@@ -652,13 +652,22 @@ function homeAmountPointersOf(field: any): { field: string; rateField: string } 
  * {@link specValidationFindings}' trimming case in the same change. Its 409
  * clause is its own: the import accepts no `force`, and it writes only names
  * no environment row held when it began.
+ *
+ * `'package-pair-install'` is stated by the marketplace install of a paired
+ * customization package (`@objectstack/cloud-connection`), on the check it
+ * asks before its first write and on each write. It writes over the items the
+ * pair holds, so its file can lack a live field; that route reads no `force`,
+ * and its 409 clause names what the caller can do instead. Its 422 keeps the
+ * full-prose default, as before it had a face: the route quotes each refused
+ * item's message in its own.
  */
 export type MetadataWriteFace =
     | 'package-duplicate'
     | 'meta-envelope'
     | 'meta-dispatch'
     | 'external-import'
-    | 'package-unmanaged-import';
+    | 'package-unmanaged-import'
+    | 'package-pair-install';
 
 function destructiveChangeRemedy(
     face: MetadataWriteFace | undefined,
@@ -716,6 +725,15 @@ function destructiveChangeRemedy(
             // then prescribe.
             return `this import cannot be forced: the unmanaged install accepts no \`force\`. `
                 + `Reconcile the environment item '${name}' that appeared while the import ran, then install again.`;
+        case 'package-pair-install':
+            // The marketplace install of a paired customization package. The
+            // route accepts no `force`, and `?force=true` names a parameter of
+            // the metadata door alone. Both remedies are the caller's: a file
+            // that keeps what is live, or the change made here on purpose
+            // first, where Studio asks the person before it saves.
+            return `this install cannot be forced: the package install accepts no \`force\`. `
+                + `Keep the fields and types named above in the file, or make that change to '${name}' here first, `
+                + `in Studio, and install again.`;
         default:
             return 're-submit with ?force=true to proceed.';
     }

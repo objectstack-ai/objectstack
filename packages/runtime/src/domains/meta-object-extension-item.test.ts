@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, judgeMetaItemSave } from '@objectstack/metadata-protocol';
 import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@objectstack/platform-objects/metadata';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
 import { runAuthoringRules } from '@objectstack/lint';
@@ -414,7 +414,7 @@ describe('[#33072] the publish door judges an extension field\'s formula as `os 
         await rig.saveAndPublish(PAIR, totalBody(BONUS));
         expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['bonus__c', 'total__c']));
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: totalBody(), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: totalBody(), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored self still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -456,7 +456,7 @@ describe('[#33072] the publish door judges an extension field\'s formula as `os 
         await rig.protocol.publishMetaItem({ type: 'object', name: LEAD, packageId: PAIR });
         await rig.saveAndPublish(PAIR, totalBody(BONUS, LEAD), LEAD);
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: LEAD, item: totalBody({}, LEAD), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: LEAD, item: totalBody({}, LEAD), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: LEAD, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored row\'s fold still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -619,7 +619,7 @@ describe('[#33154] the publish door judges an extension\'s validation rule as `o
         await rig.saveAndPublish(PAIR, ruleBody(condition, BONUS));
         expect(servedRules(rig)).toContain('no_blocked__c');
 
-        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: ruleBody(condition), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: ruleBody(condition), mode: 'draft', packageId: PAIR, force: true });
         const err: any = await rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }, 'the stored self still lent bonus__c').toEqual({ code: 'INVALID_METADATA', status: 422 });
@@ -1136,6 +1136,143 @@ describe('an unchanged owner object re-saved at the public door while an extensi
         const issues = (res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`);
         expect(issues).toEqual(['field_removed:score']);
         expect(await rig.stored(), 'nothing was written').toEqual(['score', 'title']);
+    }, 60_000);
+});
+
+describe('an extension save that removes or retypes a live field asks first, as an object save does', () => {
+    // An administrator's own fields on the vendor's Account live in the pair's
+    // extension. A write that loses one answers the object save's refusal
+    // (409 DESTRUCTIVE_CHANGE, the same `issues`), is compared with the live
+    // extension alone, and `force` lifts it.
+    const REGION = { type: 'text', label: 'Region' };
+    const TIER = { type: 'text', label: 'Tier' };
+    const live = () => ({ extend: TARGET, fields: { region__c: { ...REGION }, tier__c: { ...TIER } } });
+    const withFields = (fields: Record<string, unknown>) => ({ extend: TARGET, fields });
+    const AUTHOR: any = {
+        request: {}, environmentId: 'platform',
+        executionContext: { userId: 'u_admin', systemPermissions: ['manage_metadata', 'studio.access', 'setup.access'] },
+    };
+
+    async function extended(extraObjects: readonly Record<string, unknown>[] = []) {
+        const rig = await boot(extraObjects);
+        await rig.saveAndPublish(PAIR, live());
+        /** One extension save; the refusal's envelope, or `ok`. */
+        const save = async (item: unknown, extra: Record<string, unknown> = {}) => {
+            try {
+                await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item, mode: 'publish', packageId: PAIR, ...extra });
+                return { outcome: 'ok' as const, error: undefined as any };
+            } catch (error: any) {
+                return { outcome: 'refused' as const, error };
+            }
+        };
+        const stored = async (state = 'active') => {
+            const row: any = await rig.engine.findOne('sys_metadata', { where: { type: TYPE, name: TARGET, package_id: PAIR, state }, context: { isSystem: true } });
+            const body = typeof row?.metadata === 'string' ? JSON.parse(row.metadata) : row?.metadata;
+            return body?.fields as Record<string, { type?: string; label?: string }> | undefined;
+        };
+        return { ...rig, save, stored };
+    }
+    const envelope = (error: any) => ({ code: error?.code, status: error?.status, issues: (error?.issues ?? []).map((i: any) => `${i.code}:${i.field}`) });
+
+    it('a published save that drops a live field is refused, naming that field alone, and nothing is written', async () => {
+        const rig = await extended();
+        const { error } = await rig.save(withFields({ region__c: REGION }));
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:tier__c'] });
+        expect(error.issues[0].stillShownBy, 'computed, and nothing here shows the field').toEqual([]);
+        expect(error.message).toContain('re-submit with ?force=true to proceed.');
+        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
+        expect((await rig.fieldsOn()).registry).toContain('tier__c');
+    }, 60_000);
+
+    it('a retype is refused as `field_type_change`, and the stored type stays', async () => {
+        const rig = await extended();
+        const { error } = await rig.save(withFields({ region__c: REGION, tier__c: { type: 'number', label: 'Tier' } }));
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_type_change:tier__c'] });
+        expect((await rig.stored())!.tier__c!.type).toBe('text');
+    }, 60_000);
+
+    it('a draft save is judged against the live extension too, and leaves no draft', async () => {
+        const rig = await extended();
+        const { error } = await rig.save({ extend: TARGET, fields: {} }, { mode: 'draft' });
+
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:region__c', 'field_removed:tier__c'] });
+        expect(await rig.stored('draft')).toBeUndefined();
+    }, 60_000);
+
+    it('`force` passes it, and the field leaves the object', async () => {
+        const rig = await extended();
+        expect((await rig.save(withFields({ region__c: REGION }), { force: true })).outcome).toBe('ok');
+
+        expect(Object.keys((await rig.stored())!)).toEqual(['region__c']);
+        expect((await rig.fieldsOn()).registry).not.toContain('tier__c');
+    }, 60_000);
+
+    it('the refusal names a view that still shows the field', async () => {
+        const rig = await extended();
+        await rig.protocol.saveMetaItem({
+            type: 'view', name: `${TARGET}.by_tier`, mode: 'publish', packageId: PAIR,
+            item: { name: `${TARGET}.by_tier`, object: TARGET, viewKind: 'list', label: 'By tier', config: { type: 'grid', columns: ['name', 'tier__c'] } },
+        });
+        const { error } = await rig.save(withFields({ region__c: REGION }));
+
+        expect(envelope(error).issues).toEqual(['field_removed:tier__c']);
+        expect(error.issues[0].stillShownBy).toEqual([expect.objectContaining({ type: 'view', name: `${TARGET}.by_tier`, where: ['config.columns[1]'] })]);
+    }, 60_000);
+
+    it.each([
+        ['the same body again', withFields({ region__c: REGION, tier__c: TIER })],
+        ['a new label and a new field', withFields({ region__c: { type: 'text', label: 'Sales region' }, tier__c: TIER, size__c: { type: 'number', label: 'Size' } })],
+        ['a live field made required', withFields({ region__c: REGION, tier__c: { ...TIER, required: true } })],
+    ])('a save that loses no field answers as before: %s', async (_what, item) => {
+        const rig = await extended();
+        const { outcome, error } = await rig.save(item);
+        expect(outcome, error?.message).toBe('ok');
+    }, 60_000);
+
+    it('another package\'s extension drops none of the pair\'s fields, and may take its relabel of an app field out again', async () => {
+        const rig = await extended();
+        const ACCEXT = 'com.acme.accext';
+        await rig.protocol.installPackage({
+            manifest: { id: ACCEXT, name: 'acc-ext', version: '0.1.0', type: 'app', namespace: 'accext', dependencies: { [BASE]: '^3' } },
+        });
+        const note = { accext_note: { type: 'text', label: 'Note' } };
+        // Its first extension, compared with none of its own; it also relabels the app's `name`.
+        const first = await rig.save(withFields({ ...note, name: { type: 'text', label: 'Company' } }), { packageId: ACCEXT });
+        expect(first.outcome, first.error?.message).toBe('ok');
+        expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['accext_note', 'region__c', 'tier__c']));
+
+        // The app still declares `name`, so nothing leaves the records.
+        const back = await rig.save(withFields(note), { packageId: ACCEXT });
+        expect(back.outcome, back.error?.message).toBe('ok');
+        expect((await rig.fieldsOn()).registry).toContain('name');
+        // CONTROL: its own field is a loss.
+        const { error } = await rig.save({ extend: TARGET, fields: {} }, { packageId: ACCEXT });
+        expect(envelope(error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:accext_note'] });
+    }, 60_000);
+
+    it('the public door answers 409 with the findings in `details.issues`', async () => {
+        const rig = await extended();
+        const res: any = await rig.dispatcher.handleMetadata(`/${TYPE}/${TARGET}`, AUTHOR, 'PUT', withFields({ region__c: REGION }), { package: PAIR });
+
+        expect({ status: res.response?.status, code: res.response?.body?.error?.code }).toEqual({ status: 409, code: 'DESTRUCTIVE_CHANGE' });
+        expect((res.response?.body?.error?.details?.issues ?? []).map((i: any) => `${i.code}:${i.field}`)).toEqual(['field_removed:tier__c']);
+        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
+    }, 60_000);
+
+    it('a customization file that lacks a live field: the install\'s check refuses it, naming what the installer can do', async () => {
+        const rig = await extended();
+        // The request the marketplace pair install asks before its first write.
+        const verdict: any = await judgeMetaItemSave(rig.protocol, {
+            type: TYPE, name: TARGET, item: withFields({ region__c: REGION }), mode: 'publish', packageId: PAIR, writeFace: 'package-pair-install',
+        });
+
+        expect(verdict.accepted).toBe(false);
+        expect(envelope(verdict.error)).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409, issues: ['field_removed:tier__c'] });
+        expect(verdict.error.message).toContain('this install cannot be forced');
+        expect(verdict.error.message).not.toContain('force=true');
+        expect(Object.keys((await rig.stored())!).sort()).toEqual(['region__c', 'tier__c']);
     }, 60_000);
 });
 

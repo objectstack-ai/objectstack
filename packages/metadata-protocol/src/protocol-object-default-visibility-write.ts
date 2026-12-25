@@ -161,8 +161,11 @@ export async function writeObjectDefaultVisibility(
     if (stored.draft) {
         outcome.draft = 'unchanged';
         if (stored.draft.unreadable || !holds(stored.draft.body, value, basedOn)) {
+            // `force`: the draft is carried over as its author left it. A live
+            // field it lacks was dropped, and confirmed, by the save that
+            // stored it, and this write drops none.
             const draftWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), ...pinned(stored.draft), ...noted,
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), force: true, ...pinned(stored.draft), ...noted,
             });
             await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';

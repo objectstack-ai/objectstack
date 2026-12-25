@@ -87,7 +87,7 @@ export async function checkPairItems(args: {
         let error: unknown;
         try {
             const verdict = await judgeMetaItemSave(protocol, {
-                type, name, item: item.item, mode: 'publish', packageId, ...(actor ? { actor } : {}),
+                type, name, item: item.item, mode: 'publish', packageId, writeFace: 'package-pair-install', ...(actor ? { actor } : {}),
             }, items.slice(0, at));
             if (verdict.accepted) continue;
             error = verdict.error;
