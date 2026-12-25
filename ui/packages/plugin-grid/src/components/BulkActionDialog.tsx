@@ -997,7 +997,7 @@ const ParamField: React.FC<ParamFieldProps> = ({ param, multiple, value, onChang
               `*` sits inside a `<Label htmlFor>`, so without `aria-hidden`
               accname folds it into the referenced control's name and every
               required bulk param announces as "Label asterisk". */}
-          {param.required && <span className="text-destructive ml-0.5" aria-hidden="true">*</span>}
+          {param.required && <span className="text-destructive ms-0.5" aria-hidden="true">*</span>}
         </Label>
       </div>
       <Suspense fallback={<div className="h-9 w-full animate-pulse rounded-md bg-muted" aria-hidden="true" />}>

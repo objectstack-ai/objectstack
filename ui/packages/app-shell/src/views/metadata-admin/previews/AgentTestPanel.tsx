@@ -835,7 +835,7 @@ function RefusedNotice({
         <p className="text-sm text-muted-foreground">{tr('engine.agentRun.reason.webSearchUnavailableHint', locale)}</p>
       )}
       {list && list.length > 0 && (
-        <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">
+        <ul className="list-disc space-y-0.5 ps-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">
           {list.map((item) => (
             <li key={item} className={reason === 'draft_skill_unresolved' ? 'font-mono' : undefined}>
               {item}
