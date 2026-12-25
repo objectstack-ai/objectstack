@@ -101,24 +101,34 @@ const FLOW_TRIGGER_CONTEXT_SUBJECTS: ReadonlyArray<{ value: string; label?: stri
  * A field value written to a choice field is picked from the field's options
  * (`picksOptions`). The `filter` is not: its text cell also takes an operator
  * object (`{"$in": [...]}`), which a picker has no way to write.
+ *
+ * objectstack#45137 — a `filter` offers the record's own `id` (`offersId`): an
+ * ordinary object does not declare it, so the metadata read does not serve it.
+ * A map of values to write never offers it.
  */
-const FIELD_VALUE_MAPS: ReadonlyArray<{ nodeType: string; path: readonly string[]; picksOptions?: boolean }> = [
+const FIELD_VALUE_MAPS: ReadonlyArray<{
+  nodeType: string;
+  path: readonly string[];
+  picksOptions?: boolean;
+  offersId?: boolean;
+}> = [
   { nodeType: 'create_record', path: ['config', 'fields'], picksOptions: true },
   { nodeType: 'update_record', path: ['config', 'fields'], picksOptions: true },
-  { nodeType: 'update_record', path: ['config', 'filter'] },
-  { nodeType: 'get_record', path: ['config', 'filter'] },
-  { nodeType: 'delete_record', path: ['config', 'filter'] },
+  { nodeType: 'update_record', path: ['config', 'filter'], offersId: true },
+  { nodeType: 'get_record', path: ['config', 'filter'], offersId: true },
+  { nodeType: 'delete_record', path: ['config', 'filter'], offersId: true },
 ];
 
 /**
  * The target object whose fields key the map at `path` on `node`: its
- * `config.objectName` ('' while none is chosen) and whether a value is picked
- * from its field's options, or `null` when `path` is not a field-keyed map.
+ * `config.objectName` ('' while none is chosen), whether a value is picked from
+ * its field's options and whether the record's `id` is offered, or `null` when
+ * `path` is not a field-keyed map.
  */
 function fieldValueMapObject(
   node: Record<string, unknown> | null | undefined,
   path: readonly string[],
-): { objectName: string; picksOptions: boolean } | null {
+): { objectName: string; picksOptions: boolean; offersId: boolean } | null {
   const type = node?.type;
   if (typeof type !== 'string') return null;
   const hit = FIELD_VALUE_MAPS.find(
@@ -126,24 +136,32 @@ function fieldValueMapObject(
   );
   if (!hit) return null;
   const objectName = configOf(node).objectName;
-  return { objectName: typeof objectName === 'string' ? objectName.trim() : '', picksOptions: hit.picksOptions === true };
+  return {
+    objectName: typeof objectName === 'string' ? objectName.trim() : '',
+    picksOptions: hit.picksOptions === true,
+    offersId: hit.offersId === true,
+  };
 }
 
 /** A record node's field-keyed map: the key-value editor with the object's fields to pick its keys from. */
 function FieldValueMapField({
   objectName,
   picksOptions,
+  offersId,
   locale,
   ...kv
-}: FlowKeyValueFieldProps & { objectName: string; picksOptions: boolean; locale?: string }) {
+}: FlowKeyValueFieldProps & { objectName: string; picksOptions: boolean; offersId: boolean; locale?: string }) {
   // The same field source the reference picker's `object-field` kind reads.
   const { fields } = useObjectFields(objectName || undefined);
   // The hint names the object by its label, not its machine name.
   const objectLabel = useObjectDisplayName(objectName || undefined);
-  const keyOptions = React.useMemo(
-    () => fields.map((f) => ({ value: f.name, label: f.label || f.name })),
-    [fields],
-  );
+  // `id` reads the same on every object, also on one that declares it (the
+  // platform's identity objects). With no fields to list, the key is typed.
+  const idLabel = t('engine.inspector.fieldMap.recordId', locale);
+  const keyOptions = React.useMemo(() => {
+    const listed = fields.filter((f) => f.name !== 'id').map((f) => ({ value: f.name, label: f.label || f.name }));
+    return offersId && fields.length > 0 ? [{ value: 'id', label: idLabel }, ...listed] : listed;
+  }, [fields, offersId, idLabel]);
   const choicesOf = (key: string): ValueChoices | undefined => {
     const field = fields.find((f) => f.name === key);
     const options = choiceOptionsOf(field);
@@ -860,7 +878,7 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
         // value cell is untouched.
         const fieldMap = fieldValueMapObject(context?.node, field.path);
         if (fieldMap === null) return <FlowKeyValueField {...kv} />;
-        const map = <FieldValueMapField {...kv} objectName={fieldMap.objectName} picksOptions={fieldMap.picksOptions} locale={locale} />;
+        const map = <FieldValueMapField {...kv} {...fieldMap} locale={locale} />;
         // objectstack#27834 — the update's target: the record that started the flow.
         return isTriggeringRecordSite(context?.node, field.path, fieldMap.objectName, triggerScope) ? (
           <div className="space-y-2">
