@@ -74,7 +74,7 @@ export function parseClipboardText(text: string): ClipboardTable {
   let at = 0;
   let open = true;
   while (open) {
-    let cell = '';
+    let cell: string;
     if (text[at] === '"' && closesAt(text, at) >= 0) {
       const end = closesAt(text, at);
       cell = text.slice(at + 1, end).replace(/""/g, '"');
