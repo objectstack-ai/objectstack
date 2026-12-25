@@ -1888,7 +1888,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
         onClick={() => { openRecordList(drillObject, merged); setDrillEvent(null); }}
       >
         {tt('dashboard.openInList', 'Open in list')}
-        <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+        <ArrowUpRight className="ms-1 h-3.5 w-3.5" />
       </Button>
     ) : null;
     if (target === 'dialog') {

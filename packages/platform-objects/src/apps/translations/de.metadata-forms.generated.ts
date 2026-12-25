@@ -3364,21 +3364,140 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   },
   job: {
     label: "Hintergrundjob",
-    fields: {
-      name: {
-        label: "Name"
-      },
-      label: {
-        label: "Bezeichnung"
+    sections: {
+      basics: {
+        label: "Grundlagen",
+        description: "Wie der Job heißt und ob er ausgeführt wird."
       },
       schedule: {
-        label: "Zeitplan"
+        label: "Wann er läuft",
+        description: "Der Job läuft zu diesen Zeiten von selbst."
       },
-      enabled: {
-        label: "Aktiviert"
+      pull: {
+        label: "Zu importierende Daten",
+        description: "Was der Job bei jeder Ausführung tut. Ein hier angelegter Job importiert die Daten einer Importzuordnung."
+      },
+      limits: {
+        label: "Zeitlimit und Wiederholungen",
+        description: "Wie lange ein Versuch dauern darf und was nach einer fehlgeschlagenen Ausführung geschieht."
+      },
+      code: {
+        label: "Code aus einem Paket",
+        description: "Zeigt den Code, den ein mitgelieferter Job ausführt. Ein Job mit Code wird im Paket selbst geschrieben und kann hier nicht gespeichert werden."
+      }
+    },
+    fields: {
+      label: {
+        label: "Bezeichnung",
+        helpText: "Der Name, den Benutzer sehen, zum Beispiel „Nächtlicher Auftragsimport“."
+      },
+      name: {
+        label: "Name",
+        helpText: "Eindeutiger Bezeichner in snake_case. Nach dem Anlegen des Jobs nicht mehr änderbar."
       },
       description: {
-        label: "Beschreibung"
+        label: "Beschreibung",
+        helpText: "Was der Job tut und warum, für die Person, die ihn betreut."
+      },
+      enabled: {
+        label: "Aktiviert",
+        helpText: "Ausschalten, um den Job zu behalten, ohne ihn auszuführen."
+      },
+      schedule: {
+        label: "Zeitplan",
+        helpText: "Wählen Sie, wie sich der Job wiederholt, und füllen Sie dann die angezeigten Felder aus."
+      },
+      "schedule.type": {
+        label: "Wiederholung",
+        helpText: "Nach Cron-Ausdruck, in festem Abstand oder nur einmal.",
+        options: {
+          cron: "Cron-Ausdruck",
+          interval: "Fester Abstand",
+          once: "Einmal"
+        }
+      },
+      "schedule.expression": {
+        label: "Cron-Ausdruck",
+        helpText: "Minute, Stunde, Tag des Monats, Monat und Wochentag, durch Leerzeichen getrennt. Beispiel: 0 2 * * * läuft täglich um 02:00 Uhr."
+      },
+      "schedule.timezone": {
+        label: "Zeitzone",
+        helpText: "Die Zeitzone, in der der Cron-Ausdruck gelesen wird, zum Beispiel Asia/Shanghai oder America/New_York. Leer: UTC."
+      },
+      "schedule.intervalMs": {
+        label: "Abstand (ms)",
+        helpText: "Zeit zwischen zwei Ausführungen in Millisekunden. Eine Stunde sind 3600000."
+      },
+      "schedule.at": {
+        label: "Ausführen am",
+        helpText: "Datum und Uhrzeit der Ausführung in UTC, zum Beispiel 2030-01-31T02:00:00Z."
+      },
+      pull: {
+        label: "Datenimport",
+        helpText: "Die Importzuordnung, deren Daten jede Ausführung holt."
+      },
+      "pull.mapping": {
+        label: "Importzuordnung",
+        helpText: "Name der Importzuordnung in snake_case. Sie muss aus einem Konnektor oder einer Datenquelle lesen und bestimmt, in welches Objekt die Zeilen geschrieben werden und wie."
+      },
+      organization: {
+        label: "Organisation",
+        helpText: "ID der Organisation, für die der Job ausgeführt wird. Für einen Import erforderlich, wenn die Bereitstellung mehrere Organisationen bedient; sonst leer lassen."
+      },
+      timeoutMs: {
+        label: "Zeitlimit (ms)",
+        helpText: "Wie lange ein Versuch höchstens dauern darf, in Millisekunden. Leer: Der Job setzt kein Limit."
+      },
+      retryPolicy: {
+        label: "Wiederholungen",
+        helpText: "Eine fehlgeschlagene oder abgelaufene Ausführung erneut versuchen. Alle Felder leer: einmal ausführen und nicht wiederholen."
+      },
+      "retryPolicy.maxRetries": {
+        label: "Anzahl der Wiederholungen",
+        helpText: "Wie oft erneut versucht wird, 1 bis 10. Immer ausfüllen, wenn Sie hier etwas anderes festlegen."
+      },
+      "retryPolicy.backoffMs": {
+        label: "Erste Wartezeit (ms)",
+        helpText: "Wartezeit vor der ersten Wiederholung in Millisekunden."
+      },
+      "retryPolicy.backoffMultiplier": {
+        label: "Wartezeit-Faktor",
+        helpText: "Jede weitere Wartezeit ist die vorherige mal dieser Zahl. Bei 1 bleibt sie immer gleich."
+      },
+      "retryPolicy.maxRetryDelayMs": {
+        label: "Längste Wartezeit (ms)",
+        helpText: "Keine Wartezeit zwischen zwei Wiederholungen ist länger als dieser Wert in Millisekunden."
+      },
+      "retryPolicy.jitter": {
+        label: "Wartezeit variieren",
+        helpText: "Verkürzt jede Wartezeit zufällig, damit gemeinsam fehlgeschlagene Jobs nicht alle im selben Moment wiederholt werden."
+      },
+      body: {
+        label: "Skript",
+        helpText: "Das Skript, das der Job anstelle eines Imports ausführt."
+      },
+      "body.language": {
+        label: "Sprache",
+        helpText: "Jobs führen nur JavaScript aus.",
+        options: {
+          js: "JavaScript (in der Sandbox)"
+        }
+      },
+      "body.source": {
+        label: "Quelltext",
+        helpText: "Das Skript selbst. Es kann keine anderen Dateien importieren."
+      },
+      "body.capabilities": {
+        label: "Funktionen",
+        helpText: "Was das Skript verwenden darf: api.read, api.write, api.transaction, crypto.uuid, log, email.send oder activity.append."
+      },
+      "body.memoryMb": {
+        label: "Speicherlimit (MB)",
+        helpText: "Wie viel Speicher eine Ausführung höchstens nutzen darf, in Megabyte, bis 256."
+      },
+      handler: {
+        label: "Handler-Funktion",
+        helpText: "Name der Paketfunktion, die der Job ausführt. Eine ältere Art, einem Job Code zu geben; ist auch ein Skript gesetzt, wird das Skript verwendet."
       }
     }
   },

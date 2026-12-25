@@ -131,6 +131,8 @@ one quantity identically. The pieces:
   `code`-mode field's own value), its label and its display decimal places, reading `sys_unit` and
   `sys_standard_unit_setting` through the `SchemaRendererContext` data source once per adapter. A refused
   read leaves the code bare.
+- `QuantityFace` draws a quantity in a unit the caller already knows and reads nothing. The shared-record page
+  uses it: its server names the unit, because its visitor may not read the units.
 - `formatQuantity(value, field, unit, locale)` is the one formatter. It returns `{ text, number, unit,
   hidden }`; `hidden` says the stored value has more places than are shown. The field's `scale` caps the
   unit's places.
