@@ -256,7 +256,7 @@ describe('[#26708] controls — the saves the rule does not judge are unchanged'
 const ORG = 'com.objectstack.organization-customization';
 const ORG_PACKAGE = { [ORG]: { manifest: { id: ORG, namespace: 'org_customization', name: 'Organization customization', version: '0.1.0' } } };
 
-describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions, permission sets and views only', () => {
+describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customization package takes positions, permission sets, views and object extensions only', () => {
     for (const type of Object.keys(BODIES)) {
         for (const mode of ['draft', undefined] as const) {
             it(`${type}, ${mode ?? 'active'}, named: WRITABLE_PACKAGE_REQUIRED / 422 naming the admitted types, nothing written`, async () => {
@@ -269,8 +269,8 @@ describe('[#40333, ADR-0146 D3 Q18] the type gate: the organization customizatio
                     .toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, packageId: ORG });
                 expect(thrown.message).toBe(
                     `Cannot save ${type} 'org_thing' into package '${ORG}': it is the deployment's organization `
-                    + 'customization package (ADR-0146 D3), which takes positions, permission sets and views '
-                    + 'only (types `position`, `permission`, `view`). Save it into another writable package, or create one. Nothing was written.',
+                    + 'customization package (ADR-0146 D3), which takes positions, permission sets, views and object extensions '
+                    + 'only (types `position`, `permission`, `view`, `object_extension`). Save it into another writable package, or create one. Nothing was written.',
                 );
                 expect(rowsFor(rows, type, 'org_thing')).toEqual([]);
                 expect(insert).not.toHaveBeenCalled();

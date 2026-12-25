@@ -680,9 +680,9 @@ export function NodeCard({
             e.stopPropagation();
             onToggleExpand();
           }}
-          className="absolute right-1.5 top-1.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-md border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
+          className="absolute end-1.5 top-1.5 z-20 inline-flex h-5 w-5 items-center justify-center rounded-md border bg-background/90 text-muted-foreground shadow-sm transition-colors hover:border-primary hover:text-primary"
         >
-          <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded && 'rotate-90')} />
+          <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', expanded ? 'rotate-90' : 'rtl:rotate-180')} />
         </button>
       )}
       {hasRegions && expanded && (

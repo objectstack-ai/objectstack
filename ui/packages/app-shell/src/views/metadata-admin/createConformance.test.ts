@@ -22,10 +22,14 @@ import '@object-ui/plugin-detail';
 import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
+import { lintFlowPatterns } from '@objectstack/lint';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import { registerBuiltinAnchors } from './anchors';
+import { buildCreateModeBody } from './createBody';
 import { registerDefaultMetadataSchemas } from './default-schemas';
-import { listMetadataResources, type MetadataResourceConfig } from './registry';
+import { listMetadataResources, resolveResourceConfig, type MetadataResourceConfig } from './registry';
 import { validateMetadataDraft, hasClientValidator } from './clientValidation';
 import { buildObjectSkeleton, buildFlowSkeleton, buildAppSkeleton, buildPermissionSkeleton } from '../studio-design/skeletons';
 
@@ -209,4 +213,38 @@ describe('Studio inline creators: skeletons pass spec validation', () => {
       ).toHaveLength(0);
     });
   }
+});
+
+// objectstack#44713 — the New page of a flow sent an empty node list, which the
+// publish refuses (`flow-start-node-missing`): it could create no flow at all.
+describe('the New page of a flow creates what the Flows list creates', () => {
+  it.each([
+    ['en', 'Start', 'End'],
+    ['zh-CN', '开始', '结束'],
+  ])('%s: the shared skeleton, switched off, with no refusal of the publish door', async (lang, start, end) => {
+    await loadStudioCatalogue(lang);
+    // The language the console's provider writes on the page.
+    vi.stubGlobal('document', { documentElement: { lang } });
+    try {
+      const cfg = resolveResourceConfig('flow');
+      const draft = { ...cfg.createDefaults, name: 'conf_flow', label: 'Conformance Flow' };
+      const body = {
+        ...buildCreateModeBody(cfg, draft, getMetadataCreateSeed('flow') as Record<string, unknown>),
+        ...(await cfg.createSeed!(draft, { client: null })),
+      };
+      expect(body).toEqual({ ...buildFlowSkeleton('conf_flow', 'Conformance Flow', start, end), status: 'obsolete' });
+      expect((await validateMetadataDraft('flow', body)).issues).toHaveLength(0);
+      const refused = (flow: Record<string, unknown>) =>
+        lintFlowPatterns({ flows: [flow] }).filter((f) => f.severity === 'error').map((f) => f.rule);
+      expect(refused(body)).toEqual([]);
+      // CONTROL: what the page sent before is what the door refuses.
+      expect(refused({ ...draft })).toContain('flow-start-node-missing');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('asks for no type: two of them are refused until the Start node says what starts the flow', () => {
+    expect(resolveResourceConfig('flow').createFields).not.toContain('type');
+  });
 });

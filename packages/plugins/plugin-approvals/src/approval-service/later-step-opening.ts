@@ -34,6 +34,11 @@
 // so two requests opened the same instant (two branches of one run) read in
 // one order and exactly one of them keeps its row.
 //
+// The record's activity stream reads the same rule (`approval-activity-feed.ts`):
+// a later step's opening writes no submitted entry there (`opensLaterStep`),
+// and the entries stored before that are left out of a read that names the
+// record (`laterStepRequestsOn`).
+//
 // A leaf module: it imports nothing from `../approval-service.ts`.
 
 import type { ApprovalEngine } from './options.js';
@@ -47,6 +52,9 @@ const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 /** How many requests of one approval on one record are read: its steps and their rounds. */
 const REQUESTS_OF_AN_APPROVAL = 500;
 
+/** How many requests on one record are read, newest first: every approval it went through. */
+const REQUESTS_ON_A_RECORD = 500;
+
 /** The columns of a request the rule reads. */
 interface Opened {
   readonly id?: unknown;
@@ -55,6 +63,18 @@ interface Opened {
   readonly root_run_id?: unknown;
   readonly flow_run_id?: unknown;
   readonly created_at?: unknown;
+}
+
+/** The columns a request is placed in its approval by. */
+const OPENED_COLUMNS = ['id', 'object_name', 'record_id', 'root_run_id', 'flow_run_id', 'created_at'];
+
+/**
+ * The run that names `own`'s approval, and the column its other requests carry
+ * it in: its root run, else its own run; `null` where no run opened it.
+ */
+function approvalOf(own: Opened): { column: 'root_run_id' | 'flow_run_id'; run: unknown } | null {
+  if (own.root_run_id) return { column: 'root_run_id', run: own.root_run_id };
+  return own.flow_run_id ? { column: 'flow_run_id', run: own.flow_run_id } : null;
 }
 
 /** Whether `a` opened before `b`: by `created_at`, then `id`. */
@@ -69,28 +89,51 @@ function openedBefore(a: Opened, b: Opened): boolean {
  * Whether request `requestId` opened after another request of its approval on
  * its record, so that the system, not a person, opened it. `false` for an
  * approval's first request, for a request no run opened, and for a request
- * that cannot be read; a failed read propagates to the caller.
+ * that cannot be read; a failed read propagates to the caller. `transaction`
+ * is the unit of work the request was written in, for a caller inside it.
  */
-export async function opensLaterStep(engine: Reads, requestId: string): Promise<boolean> {
+export async function opensLaterStep(engine: Reads, requestId: string, transaction?: unknown): Promise<boolean> {
+  const context = transaction != null ? { ...SYSTEM_CTX, transaction } : SYSTEM_CTX;
   const own = (await engine.find('sys_approval_request', {
     where: { id: requestId },
-    fields: ['id', 'object_name', 'record_id', 'root_run_id', 'flow_run_id', 'created_at'],
+    fields: OPENED_COLUMNS,
     limit: 1,
-    context: SYSTEM_CTX,
+    context,
   }))?.[0] as Opened | undefined;
   if (!own) return false;
-  const approval = own.root_run_id
-    ? { root_run_id: own.root_run_id }
-    : own.flow_run_id ? { flow_run_id: own.flow_run_id } : null;
+  const approval = approvalOf(own);
   if (!approval) return false;
   const rows = await engine.find('sys_approval_request', {
-    where: { object_name: own.object_name, record_id: own.record_id, ...approval },
+    where: { object_name: own.object_name, record_id: own.record_id, [approval.column]: approval.run },
     fields: ['id', 'created_at'],
     limit: REQUESTS_OF_AN_APPROVAL,
-    context: SYSTEM_CTX,
+    context,
   });
   return (Array.isArray(rows) ? rows : [])
     .some((r: Opened) => String(r?.id) !== String(own.id) && openedBefore(r, own));
+}
+
+/**
+ * The requests on one record that {@link opensLaterStep} answers `true` for,
+ * by id, from one read of the record's requests (its newest
+ * {@link REQUESTS_ON_A_RECORD}). A failed read propagates to the caller.
+ */
+export async function laterStepRequestsOn(engine: Reads, object: string, recordId: string): Promise<string[]> {
+  const rows = await engine.find('sys_approval_request', {
+    where: { object_name: object, record_id: recordId },
+    fields: OPENED_COLUMNS,
+    orderBy: [{ field: 'created_at', order: 'desc' }],
+    limit: REQUESTS_ON_A_RECORD,
+    context: SYSTEM_CTX,
+  });
+  const requests: Opened[] = Array.isArray(rows) ? rows : [];
+  return requests
+    .filter((own) => {
+      const approval = approvalOf(own);
+      return approval !== null
+        && requests.some((r) => r !== own && r[approval.column] === approval.run && openedBefore(r, own));
+    })
+    .map((own) => String(own.id));
 }
 
 /**

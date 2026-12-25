@@ -29,9 +29,9 @@ const PROVIDER_OPTIONS = [
   // plugin's buildAdapterFromValues maps these onto provider="openai"
   // + an auto-filled openai_base_url at runtime.
   { value: 'deepseek', label: 'DeepSeek (OpenAI-compatible)' },
-  { value: 'dashscope', label: '阿里通义 DashScope (OpenAI-compatible)' },
+  { value: 'dashscope', label: 'Alibaba Cloud DashScope (OpenAI-compatible)' },
   { value: 'cloudflare', label: 'Cloudflare AI Gateway (OpenAI-compatible)' },
-  { value: 'siliconflow', label: '硅基流动 SiliconFlow (OpenAI-compatible)' },
+  { value: 'siliconflow', label: 'SiliconFlow (OpenAI-compatible)' },
   { value: 'openrouter', label: 'OpenRouter (OpenAI-compatible)' },
 ];
 
@@ -197,7 +197,7 @@ const manifest = {
     modelList('deepseek'),
     testButton('deepseek'),
 
-    { type: 'group', id: 'dashscope', label: '阿里通义 DashScope', required: false,
+    { type: 'group', id: 'dashscope', label: 'Alibaba Cloud DashScope', required: false,
       visible: on('dashscope'),
       description: 'OpenAI-compatible endpoint at dashscope.aliyuncs.com/compatible-mode/v1. Base URL is auto-filled.' },
     { type: 'password', key: 'dashscope_api_key', label: 'DashScope API key',
@@ -237,7 +237,7 @@ const manifest = {
     modelList('cloudflare', listPattern(CLOUDFLARE_MODEL_ID)),
     testButton('cloudflare'),
 
-    { type: 'group', id: 'siliconflow', label: '硅基流动 SiliconFlow', required: false,
+    { type: 'group', id: 'siliconflow', label: 'SiliconFlow', required: false,
       visible: on('siliconflow'),
       description: 'OpenAI-compatible endpoint at api.siliconflow.cn/v1. Base URL is auto-filled.' },
     { type: 'password', key: 'siliconflow_api_key', label: 'SiliconFlow API key',
@@ -367,7 +367,7 @@ export const aiEmbedderSettingsSpecifiers: SettingsManifest['specifiers'] = [
     description:
       'Text → vector provider used by knowledge sources and RAG. ' +
       'Independent from the chat provider above — mix providers freely ' +
-      '(e.g. OpenAI for chat + 阿里通义 for embeddings). ' +
+      '(e.g. OpenAI for chat + DashScope for embeddings). ' +
       // [ADR-0161 K8, the dated note on item 12] What saving a provider sets off.
       'Once a provider is saved and the server restarted, the content fields each knowledge source lists are sent ' +
       'to this provider for every row the source matches, and the provider bills for them.' },
@@ -380,10 +380,10 @@ export const aiEmbedderSettingsSpecifiers: SettingsManifest['specifiers'] = [
       { value: 'none', label: 'Disabled (no embeddings)' },
       { value: 'openai', label: 'OpenAI' },
       { value: 'azure', label: 'Azure OpenAI' },
-      { value: 'dashscope', label: '阿里通义 DashScope' },
-      { value: 'zhipu', label: '智谱 BigModel' },
-      { value: 'siliconflow', label: '硅基流动 SiliconFlow' },
-      { value: 'doubao', label: '火山引擎 Doubao' },
+      { value: 'dashscope', label: 'Alibaba Cloud DashScope' },
+      { value: 'zhipu', label: 'Zhipu BigModel' },
+      { value: 'siliconflow', label: 'SiliconFlow' },
+      { value: 'doubao', label: 'Volcano Engine Doubao' },
       { value: 'minimax', label: 'MiniMax' },
       { value: 'ollama', label: 'Ollama (local)' },
       { value: 'custom', label: 'Custom (OpenAI-compatible)' },
@@ -396,8 +396,8 @@ export const aiEmbedderSettingsSpecifiers: SettingsManifest['specifiers'] = [
   { type: 'text', key: 'embedder_model', label: 'Model',
     required: false,
     description:
-      'Examples — OpenAI: text-embedding-3-small · 阿里通义: text-embedding-v3 · ' +
-      '智谱: embedding-3 · 硅基流动: BAAI/bge-m3 · Ollama: bge-m3',
+      'Examples — OpenAI: text-embedding-3-small · DashScope: text-embedding-v3 · ' +
+      'Zhipu: embedding-3 · SiliconFlow: BAAI/bge-m3 · Ollama: bge-m3',
     visible: "${data.embedder_provider && data.embedder_provider !== 'none'}" },
   { type: 'text', key: 'embedder_base_url', label: 'Base URL',
     required: false,
@@ -408,7 +408,7 @@ export const aiEmbedderSettingsSpecifiers: SettingsManifest['specifiers'] = [
   { type: 'number', key: 'embedder_dimensions', label: 'Dimensions',
     required: false, min: 1, max: 8192,
     description:
-      'Override output dimensionality (Matryoshka models only — OpenAI v3, 智谱 embedding-3, BGE-m3 dense). ' +
+      'Override output dimensionality (Matryoshka models only — OpenAI v3, Zhipu embedding-3, BGE-m3 dense). ' +
       'Leave blank to use the model default.',
     visible: "${data.embedder_provider && data.embedder_provider !== 'none'}" },
   { type: 'number', key: 'embedder_batch_size', label: 'Batch size',

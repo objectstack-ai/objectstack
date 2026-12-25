@@ -48,7 +48,7 @@
  */
 import * as React from 'react';
 import { announceActionWrite } from '@object-ui/core';
-import { SchemaRendererContext } from '@object-ui/react';
+import { SchemaRendererContext, declaredUserMessage } from '@object-ui/react';
 import type { ChatbotEnhancedMessage as ChatMessage, ToolDecisionState } from './ChatbotEnhanced';
 import type { ApproveOutcome, RejectOutcome } from './usePendingActions';
 import { hitlContinuationTag } from './hitlContinuation';
@@ -125,8 +125,10 @@ export interface UseHitlInChatOptions {
 /**
  * What {@link UseHitlInChatOptions.onDecided} is handed when the decision got
  * no decision response (a non-2xx): synthesized by the hook, never read off
- * the wire. `error` is the server's message, or `pending_action_lapsed` for an
- * item that lapsed before the decision reached it.
+ * the wire. `error` is the server's `message`, or `pending_action_lapsed` for
+ * an item that lapsed before the decision reached it. It is not the text the
+ * card draws when the server marked one for the person (`error.userMessage`);
+ * that is `decisions[toolCallId].message`.
  */
 export interface DecisionFailureOutcome {
   id: string;
@@ -389,14 +391,20 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
           }
           // An approved call whose execution failed lands here too: a non-2xx
           // carrying the execution's own message and `error.details.pendingAction`
-          // (objectstack#32603). The card draws the server's words.
-          const { message: serverMessage, reason: errorReason } = readDecisionError(payload);
+          // (objectstack#32603). The card draws the server's words: the
+          // sentence marked for the person when there is one, else `message`,
+          // which can lead with the machine code. `onDecided` keeps `message`.
+          const {
+            message: serverMessage,
+            userMessage,
+            reason: errorReason,
+          } = readDecisionError(payload);
           const message =
             serverMessage ??
             `${approved ? 'Approval' : 'Rejection'} failed: HTTP ${response.status}`;
           setDecision(toolCallId, {
             state: 'error',
-            message,
+            message: userMessage ?? message,
             decision,
             ...(errorReason ? { reason: errorReason } : {}),
           });
@@ -508,12 +516,16 @@ const EXECUTED_MESSAGE = 'Approved — action executed.';
 /**
  * What a refused decision says about itself. The decision doors answer a
  * non-2xx with the error envelope `{ success: false, error: { code, message,
- * details: { reason } } }`; an older or foreign host may answer a bare string
- * `error`. Either way the server's own words beat a bare `HTTP <status>`, and
- * `details.reason` lets the card say it in the reader's language.
+ * userMessage?, details: { reason } } }`; an older or foreign host may answer a
+ * bare string `error`. Either way the server's own words beat a bare `HTTP
+ * <status>`, `userMessage` is the sentence the server wrote for the person
+ * (read by the one rule every other refusal surface uses,
+ * {@link declaredUserMessage}), and `details.reason` lets the card say it in
+ * the reader's language.
  */
 function readDecisionError(payload: Record<string, unknown>): {
   message?: string;
+  userMessage?: string;
   reason?: string;
 } {
   const error = payload.error;
@@ -524,8 +536,10 @@ function readDecisionError(payload: Record<string, unknown>): {
     details && typeof details === 'object'
       ? (details as { reason?: unknown }).reason
       : undefined;
+  const userMessage = declaredUserMessage(error);
   return {
     ...(typeof message === 'string' && message ? { message } : {}),
+    ...(userMessage ? { userMessage } : {}),
     ...(typeof reason === 'string' && reason ? { reason } : {}),
   };
 }

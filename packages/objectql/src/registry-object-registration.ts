@@ -47,6 +47,7 @@
 
 import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
 import { withOwnerFieldProtections } from './registry-owner-field-protection.js';
+import { noteExtensionBaseQuantities } from './base-quantity-projection.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { ObjectOwnership, RelatedListsArrangement, ServiceObject } from '@objectstack/spec/data';
 import { QUEUE_FIELD_DEF, applyAuditFieldGovernance, fieldPatchTargetMisses, installedManifestsOf, isCodeArtifactBody, isTenantAuthored, pairsOf } from '@objectstack/metadata-core';
@@ -58,7 +59,7 @@ import { applyExtensionPlacements, fieldAdderOf, fieldGroupKeysOf, placementCont
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
 import { applyCustomArrangement, applyCustomSharingModel, relatedListsArrangementOf, rememberRelatedListsArrangement } from './registry-custom-arrangement.js';
 import { applyProtection } from '@objectstack/spec/shared';
-import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { isCustomerLayerPackage } from '@objectstack/spec/kernel';
 import { newFoldedRuleLedger, noteFoldedRules, packageRuleHoldersOf, rememberValidationRuleProvenance, reportHeldPairRules } from './registry-pair-validation-rules.js';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 import { recordCurrencyFollowRefusal, recordCurrencySummaryRefusal } from './record-currency-aggregate-door.js';
@@ -897,7 +898,7 @@ export class ObjectRegistrationFacet {
    * {@link foldObjectExtendersOnto} can apply it to a body that never came
    * from this registry without growing a second copy of the merge.
    */
-  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
+  static foldExtendersOntoDefinition(this: Pick<ObjectRegistrationHost, 'finishServedObject' | 'getObjectOwner' | 'getPackage' | 'isPackageDisabled' | 'objectContributors' | 'redeclaredFieldsWarned' | 'reportChangedRuleCopies' | 'reportExtensionPlacements' | 'reportFieldPatchMisses' | 'reportRedeclaredFields' | 'reportedRuleCopyChanges' | 'resolveObjectKey' | 'tenantAuthoredScalars' | 'tenantPatchedDisplayKeys' | 'tenantRuleSettings' | 'withPackagedOwnerRules' | 'withoutExtensionQueueField'>, contributors: ObjectContributor[], baseDefinition: ServiceObject, layer: ServedObjectLayer = 'served'): ServiceObject {
     // [ADR-0029 D9.2a] Computed ONCE, over the base the fold starts from — never
     // re-derived from the running `merged`, which would make an extender's own
     // scalar look "authored" to the next extender and silently invert
@@ -965,7 +966,7 @@ export class ObjectRegistrationFacet {
           : extension;
         // [ADR-0162 D1] An extension's redeclaration of a field the served
         // `closedStates` names is refused where it would break the declaration.
-        const customerLayer = isCustomizationPackage(contrib.packageId) && packaged.size > 0;
+        const customerLayer = isCustomerLayerPackage(contrib.packageId) && packaged.size > 0;
         // [ADR-0146 D10] …and what protects an owner's field stays the owner's.
         const guarded = withOwnerFieldProtections(baseDefinition, owner, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), ownFields);
         merged = mergeObjectDefinitions(merged, guarded.extension, tenantAuthored, tenantRules, tenantPatched, ownFields, customerLayer ? new Set(packaged.keys()) : undefined);
@@ -1045,6 +1046,8 @@ export class ObjectRegistrationFacet {
     // …and what the `.custom` tab list says that `relatedLists` cannot travels
     // beside the body it describes ({@link getRelatedListsArrangement}).
     rememberRelatedListsArrangement(served, arranged.relatedLists);
+    // [ADR-0158 U7 R2] …and which quantities of an extension point at a field that is the owner's to write.
+    noteExtensionBaseQuantities(served, folded, owner, this.redeclaredFieldsWarned);
     // [#39738] …and so does each served rule's package (`servedValidationRuleProvenanceOf`, `@objectstack/metadata-protocol`).
     rememberValidationRuleProvenance(served, ruleLedger, contributors.find((c) => c.ownership === 'own')?.packageId);
     return served;
@@ -1565,7 +1568,7 @@ export class ObjectRegistrationFacet {
     }
     for (const contrib of contributors) {
       if (contrib.ownership !== 'extend' || !isCodeArtifactBody(contrib.definition)) continue;
-      if (typeof contrib.packageId === 'string' && isCustomizationPackage(contrib.packageId)) continue;
+      if (typeof contrib.packageId === 'string' && isCustomerLayerPackage(contrib.packageId)) continue;
       const list = contrib.definition.validations;
       if (!Array.isArray(list) || list.length === 0) continue;
       rules = mergeValidationsByName(rules, list, undefined);

@@ -73,7 +73,7 @@ describe('packageAskOptions: the server verdict, kernel packages out, by name (o
 
 describe('packageAskOptions: a package serving admittedTypes (objectstack#40333, ruling 7867403089 Q2 A)', () => {
   const ORG = entry('com.objectstack.organization-customization', 'Organization customization', {
-    admittedTypes: ['position', 'permission', 'view'],
+    admittedTypes: ['position', 'permission', 'view', 'object_extension'],
   });
   const WITH_ORG = [...LIST, ORG];
 
