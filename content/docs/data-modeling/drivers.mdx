@@ -748,6 +748,15 @@ the two, nothing of it is stored, and the caller gets `409 LOCK_CONFLICT`: send 
 again.
 </Callout>
 
+### MySQL: the binary log must not be `STATEMENT`
+
+With `binlog_format=STATEMENT` MySQL refuses every row write at read committed.
+On such a server a save that needs a transaction is refused with
+`NOT_IMPLEMENTED` (501) before anything is written, and the server log names the
+setting. Set `binlog_format` to `ROW`, the default since MySQL 5.7, or to `MIXED`,
+and restart the platform so that its connections pick it up. A server without a
+binary log is not affected, nor is a datasource that is only read.
+
 ### Asking for a level yourself
 
 `driver.beginTransaction({ isolationLevel })` runs the transaction at the level
