@@ -1,6 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { isReadableIds } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
+import type { SecurityPlugin } from './security-plugin.js';
+import { RLS_DENY_FILTER } from './rls-compiler.js';
 
 /**
  * [#39485 · ruling 7402324742, option A of analysis 7399361545; ruling
@@ -41,6 +45,28 @@ import type { PermissionSet } from '@objectstack/spec/security';
  * with what it already composes. It never falls through to the object's
  * ordinary sharing answer, which on a `public_read` object would be every row.
  * A read that throws admits nothing (fail closed).
+ *
+ * ## [#44501] A record read through its master
+ *
+ * A `controlled_by_parent` object's rows are read through their master
+ * (ADR-0055), and plugin-sharing imposes nothing of its own on such an object,
+ * so the disjunct it ORs in for a `private` object never reached one: the
+ * vouched record stayed hidden from an approver who cannot read its master,
+ * with a grant on the object and without one. {@link controlledByParentReadFilter}
+ * is the parent-derived scope with that disjunct:
+ * `(<the parent-derived scope>) OR id IN <the vouched ids>`, whatever the
+ * caller's grants. It replaces that one layer and no other, so the tenant wall
+ * and the object's own row-level security still bound the record, and where no
+ * set grants the object the scope above still confines the read to the vouched
+ * ids. The master itself is never opened: nothing here scopes a read of it.
+ *
+ * ⛔ READ only. The master-detail write gate asks the read door about other
+ * rows than the one a write addresses by id: masters
+ * (`sharing.controlledByParent.writeRequiresMasterRead` and `ownerMayEdit`
+ * admit a write on READ of the master), and the rows a predicate write
+ * selects, which are then the rows it is narrowed to. The gate runs under
+ * {@link askedByAWrite}, where the disjunct stands down, so no write is
+ * admitted, widened or refused because a step waits on the caller.
  */
 
 /** The operations that read; the middleware dispatches no other read verb. */
@@ -68,9 +94,10 @@ export interface PendingApproverReadAdmission {
 }
 
 /**
- * The pending approver's read admission for an operation the caller's sets do
- * NOT grant, or null when it admits nothing. Asked only after the grant
- * refused; every condition is in the module header.
+ * The pending approver's read admission, or null when it admits nothing. Asked
+ * for an operation the caller's sets do NOT grant and, since #44501, by
+ * {@link controlledByParentReadFilter} whatever they grant; every condition is
+ * in the module header.
  */
 export async function pendingApproverReadAdmission(
   resolveService: ((name: string) => unknown) | null | undefined,
@@ -96,4 +123,81 @@ export async function pendingApproverReadAdmission(
   if (ids.length === 0) return null;
   const requestIds = [...new Set([...grants.values()].flat().map(String))];
   return { scope: { id: { $in: ids } }, requestIds };
+}
+
+/** Set while the master-detail write gate asks the read door which rows a write may act on or under. */
+const ASKED_BY_A_WRITE = new AsyncLocalStorage<true>();
+
+/** Ask the read door on a write's behalf: the pending approver's disjunct stands down for `question`. */
+export function askedByAWrite<T>(question: () => Promise<T>): Promise<T> {
+  return ASKED_BY_A_WRITE.run(true, question);
+}
+
+/** The `SecurityPlugin` members {@link controlledByParentReadFilter} reads; the shape `ReadFilterHost` has. */
+export interface ControlledByParentReadHost {
+  readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
+  canReadObject: SecurityPlugin['canReadObject'];
+  computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
+  getReadFilter: SecurityPlugin['getReadFilter'];
+  pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
+  resolveCbpRelation: SecurityPlugin['resolveCbpRelation'];
+}
+
+/** The body of `SecurityPlugin#controlledByParentReadFilter`; the method's docblock there is its contract. */
+export async function controlledByParentReadFilter(
+  this: ControlledByParentReadHost,
+  object: string,
+  operation: string,
+  context: any,
+  permissionSets: PermissionSet[],
+  delegatorSets: PermissionSet[] | null,
+): Promise<Record<string, unknown> | null> {
+  const derived = this.computeControlledByParentFilter(object, operation, context, permissionSets);
+  // Not derived from a master, or a derivation refused whole (no resolvable
+  // master, a cycle, a chain past the bound): the declared shape is the defect
+  // and it stays denied, the vouched record too.
+  if (derived === null || derived === RLS_DENY_FILTER || isRefusedChain(derived)) return derived;
+  if (ASKED_BY_A_WRITE.getStore() === true) return derived;
+  const admission = await this.pendingApproverReadAdmission(object, operation, context, delegatorSets);
+  if (admission === null) return derived;
+  if (await everyMasterIsOpen(this, object, context, permissionSets)) return derived;
+  return { $or: [derived, admission.scope] };
+}
+
+/** `{ fk: { $in: [] } }`, what the derivation answers for a cycle or a chain past the depth bound. */
+function isRefusedChain(derived: Record<string, unknown>): boolean {
+  return Object.values(derived).some((v) => {
+    const list = (v as { $in?: unknown } | null)?.$in;
+    return Array.isArray(list) && list.length === 0;
+  });
+}
+
+/**
+ * [#33696 · ruling record 6893666857] Does the caller read every row of the
+ * detail already: View All on it, and no restriction on its required master at
+ * any hop? The engine drops the master's leaf for that reader (so they also
+ * read a row whose master is missing), and only in an AND position: under the
+ * `$or` above it would stay, and being on a slate would cost the reader those
+ * rows. There is nothing to open for them, so the scope is left as derived.
+ * Asked only of a caller some pending step waits on. The recursion ends: the
+ * derivation already refused a cycle and a chain past the bound.
+ */
+async function everyMasterIsOpen(
+  host: ControlledByParentReadHost,
+  object: string,
+  context: any,
+  permissionSets: PermissionSet[],
+): Promise<boolean> {
+  if (!host.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets)) return false;
+  const relation = host.resolveCbpRelation(object);
+  if (!relation || relation.optional) return false;
+  if (!(await host.canReadObject(relation.master, context))) return false;
+  const scope = await host.getReadFilter(relation.master, context);
+  if (scope === undefined) return true;
+  // A master that is itself a detail answers its own leaf; it is open when
+  // that leaf is all it answers and its own masters are open.
+  const parts = Object.values(scope);
+  return parts.length === 1
+    && isReadableIds((parts[0] as { $in?: unknown } | null)?.$in)
+    && everyMasterIsOpen(host, relation.master, context, permissionSets);
 }

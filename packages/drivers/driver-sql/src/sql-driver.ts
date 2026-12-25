@@ -84,7 +84,7 @@ import { isListComparandOperator } from '@objectstack/spec/data';
 // compiles the same operator independently and calls the same two functions.
 // [#20041] And the U+0000 gate beside the dangling-escape one, for the same reason.
 import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/data';
-import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, DriverRowHold, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExternalSchemaModeViolationError } from '@objectstack/spec/shared';
@@ -166,21 +166,18 @@ import {
 // (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
 // [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
 // `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence schema sync runs at init (the SQLite
-// backfills, and the MySQL widening's column reads and ALTER runner, `runWideningAlters`).
-// [#25521 cut 17] And the data-lifecycle rotation sub-banner's shard path (`ensureRotation`, `rotationShardKey`,
-// `rotationColumnList`), the builtin-column collision warning (`warnBuiltinColumnCollisions`) and the DDL-free
-// federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews (`previewDeferredSchemaWork`, `previewDatetimeConvergence`,
-// `previewTimeConvergence`): the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`):
-// what a field's `defaultValue` becomes in the DDL of a fresh or rebuilt column.
+// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
+// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
+// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
+// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
+// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
+import { databaseMakesKey } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -260,6 +257,7 @@ import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
+import { rowHoldFor } from './sql-driver-read-statement.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -396,11 +394,9 @@ export class SqlDriver implements IDataDriver {
       // collation's, as for this datasource's `where` (the latitude the bit's
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
-      // `find()` honours `DriverOptions.lockRows` inside a transaction
-      // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
-      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass
-      // whose transport takes no transaction handle (TursoDriver's remote mode) is
-      // never sent the key: the engine sends it only inside a transaction.
+      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one
+      // atomic change: measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass whose transport
+      // takes no transaction handle (TursoDriver's remote mode) is never sent the key: the engine sends it only inside one.
       lockRows: true,
       atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
@@ -416,10 +412,10 @@ export class SqlDriver implements IDataDriver {
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
       readableIdsLeaf: true,
-      // [ADR-0155 D4] One subquery per `SharedRecordIds` leaf (`applyFilterCondition`)
+      // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
-      fixedReadLeaves: ['SharedRecordIds' as const],
+      fixedReadLeaves: ['SharedRecordIds' as const, 'UnitSharedRecordIds' as const],
     };
   }
 
@@ -3308,15 +3304,18 @@ export class SqlDriver implements IDataDriver {
   // ===================================
 
   /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it: the inserted
-   * rows, each through `formatOutput()` for read-back parity with
-   * {@link create}. The annotation used to be an explicit `Promise<any>`, which
-   * erased both the array and the row shape on the published `.d.ts`; it is the
-   * contract's type now, pinned by `sql-driver-doors-declared-types.test.ts`.
+   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
+   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
+   * `formatOutput()` for read-back parity with {@link create}.
    */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
+  }
+
+  /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
+  databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    return databaseMakesKey(bulkOperationsHost.of(this), object, options);
   }
 
   /**
@@ -3444,6 +3443,7 @@ export class SqlDriver implements IDataDriver {
     return BulkOperationsFacet.updateMany.call(bulkOperationsHost.of(this), object, query, data, options);
   }
   incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
+  rowHoldFor(object: string, hold: DriverRowHold): ReturnType<NonNullable<IDataDriver['rowHoldFor']>> { return rowHoldFor.call(sequenceSemanticsHost.of(this), this, object, hold); }
 
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).

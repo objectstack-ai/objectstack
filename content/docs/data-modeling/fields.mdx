@@ -256,11 +256,12 @@ order: Field.masterDetail('order', {
 
 A `lookupFilters` `value` can be `{ $record: 'field' }`, or one lookup hop away,
 `{ $record: 'lookup_field.field' }`: a value of the record being edited, which the picker
-of a record form sends in place of the reference.
+of a record form sends in place of the reference. In a line grid the picker of a lookup cell
+does the same, and the record being edited is the line.
 
 - **The reference** is the whole `value`. It pairs with `eq`, `ne`, `gt`, `lt`, `gte` or
-  `lte` when it names one value, and with `notIn` when it names a list. Outside a record form
-  (inline edit, an action's parameter dialog, a bulk action) the entry is left out.
+  `lte` when it names one value, and with `notIn` when it names a list. Any other picker
+  (inline edit, an action's parameter dialog, a bulk action) leaves the entry out.
 - **An empty value** drops the entry: while the referenced value is empty or cannot be read,
   the other entries alone filter.
 - **`orEmpty: true`** also matches a candidate whose column is null; it pairs with those six
@@ -351,6 +352,36 @@ in the [Field reference](/docs/references/data/field)).
 record is deleted; the integrity check above governs what may be **written**
 here in the first place. They are two halves of the same relationship contract.
 </Callout>
+
+#### A delete and a save at the same moment
+
+On PostgreSQL and SQLite the two halves hold together: a delete and a save that
+names the deleted record end as if one had come after the other. When the save is
+first, the delete finds the new record and `restrict`, `cascade` or `set_null`
+applies to it. When the delete is first, the save is refused with
+`reference_not_found`, as any link to a missing record is. The later of the two
+waits until the other is done. If the database ends that wait, the request is
+refused with `LOCK_CONFLICT` (409) and can be sent again.
+
+When two records that one multi-value link names are deleted at the same moment,
+PostgreSQL can refuse one of the two deletes with `LOCK_CONFLICT` (409). Nothing of
+that delete is stored; send it again.
+
+A link to a deleted record can still be stored in these cases:
+
+- The data is on MySQL, SQL Server, Oracle, MongoDB, in memory, or on a remote
+  libSQL server.
+- One of the two objects is not on the default datasource or is an external object,
+  or the delete cascades into an object that is not on the default datasource.
+- The PostgreSQL server runs its transactions at another level than its default,
+  `READ COMMITTED`.
+- One of the two objects is stored in [rotated tables](/docs/data-modeling/objects#data-lifecycle-retention--rotation).
+- The record with the link is restored from the recycle bin while the record it
+  names is deleted.
+- The link is changed through `updateEach`.
+- The save is a system write, or the link was filled in by a hook or a default value
+  and not sent by the caller. Neither is checked for missing records at all. A flow
+  that runs as the system is checked.
 
 A `user` field takes part only when it declares a `deleteBehavior`. Declared, it
 works as it does on a `lookup` when the user is deleted: `cascade` deletes the

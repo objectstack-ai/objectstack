@@ -75,7 +75,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DuplicateRecordError, HookConditionError } from '@objectstack/objectql';
+import { DuplicateRecordError, HookConditionError, ValidationError } from '@objectstack/objectql';
 import { ConcurrentUpdateError } from '@objectstack/metadata-protocol';
 import {
     mapDataError,
@@ -463,6 +463,26 @@ const CASES: readonly Case[] = [
                 error: 'email is required',
                 code: 'VALIDATION_FAILED',
                 fields: [{ field: 'email', code: 'required', message: 'email is required' }],
+                object: 'account',
+            },
+        },
+    },
+    {
+        covers: ['VALIDATION_FAILED'],
+        what: "[#44987] objectql's ValidationError with the author's half split off — it is one key, and no entry repeats it",
+        error: () => new ValidationError([{
+            field: '_record', code: 'rule_violation', message: 'the sentence', developerMessage: 'the diagnosis',
+            constraint: { rule: 'r', reason: 'unevaluable' },
+        }]),
+        object: 'account',
+        restored: [],
+        expect: {
+            status: 400,
+            body: {
+                error: 'the sentence',
+                code: 'VALIDATION_FAILED',
+                developerMessage: 'the diagnosis',
+                fields: [{ field: '_record', code: 'rule_violation', message: 'the sentence', constraint: { rule: 'r', reason: 'unevaluable' } }],
                 object: 'account',
             },
         },

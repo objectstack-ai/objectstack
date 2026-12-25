@@ -1201,7 +1201,7 @@ new ObjectStackAdapter(config: {
 - `opts.onMentionsWithheld(ids)` on either - Hear a `sys_comment` write's `withheldMentions`: the ids of the mentioned users the server will not notify, on the author's own write only. Called once after the write succeeded, only when at least one id is named; the call still resolves the record
 - `delete(resource, id)` - Delete a record
 - `bulk(resource, operation, data)` - Batch operations (create/update/delete)
-- `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error }` per refused record, with the server's reason
+- `bulkUpdate(resource, ids, patch)` / `bulkDelete(resource, ids)` - One `updateMany` / `deleteMany` request for many ids (`continueOnError: true`). Resolves to `{ succeeded, errors }`: the server's count plus one `{ id, error, userMessage? }` per refused record: the server's whole message, and the words it marked for the end user when it sent some. `bulkUpdate` adds `versions`, the `updated_at` each updated record ended at by id, when the server answered any
 - `onMutation(listener)` - Subscribe to create/update/delete events (returns unsubscribe function)
 - `batchMutationEvents(work)` - Run `work` with mutation events held, then deliver them coalesced (one per resource and type) when it settles, so bound views refresh once for a loop of writes
 - `batchTransaction(operations)` - Cross-object atomic batch (master-detail); atomic when the backend advertises `transactionalBatch`, else non-atomic client-side fallback

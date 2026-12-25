@@ -768,6 +768,16 @@ export const CurrencyConfigSchema = lazySchema(() => strictObject({
  */
 export { AddressSchema };
 
+/** One member of a field's `requiredParts`: a part of {@link AddressSchema} that the address form has an input for. */
+const addressRequiredPartSchema = () => AddressSchema.keyof().exclude(['countryCode', 'formatted'], {
+  error: (iss) => {
+    const offered = "Write one of `street`, `city`, `state`, `postalCode`, `country`.";
+    return iss.input === 'countryCode' || iss.input === 'formatted'
+      ? `\`${iss.input}\` cannot be a required part: the address form has no input for it, so nobody could save the form. ${offered}`
+      : `${JSON.stringify(iss.input)} is not a part of an address that can be required. ${offered}`;
+  },
+});
+
 /**
  * Field Schema - Best Practice Enterprise Pattern
  */
@@ -1514,7 +1524,7 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
 
 /**
  * [#34009] A `lookupFilters` comparand that reads the RECORD BEING EDITED —
- * the form's own record — instead of a literal:
+ * the form's own record, or the line of a line grid — instead of a literal:
  *
  * ```ts
  * // a quote's Price Book picker: only books valid on the quote's date,
@@ -1556,10 +1566,21 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   left out by the picker, as a list under a scalar comparison is, and a hop
  *   THROUGH a multi-valued lookup reads no one row under either. The
  *   reference is the whole value: never a member of an `in` / `notIn` list.
- * - **Where it resolves.** Two hosts, each holding ONE record:
+ * - **Where it resolves.** Three hosts, each holding ONE record:
  *   - a record form, whatever its layout (the auto layout, authored or
  *     field-group sections, a modal, drawer, tabbed or wizard form, a
  *     master-detail header form) — the record being edited;
+ *   - a line grid that edits child records in place (a master-detail entry
+ *     form's lines, a record page's body table in its edit state,
+ *     `record:line_items`), in the cell of a lookup field of the child object
+ *     — the record being edited is the LINE, the cells not saved yet
+ *     included. A hop reads the STORED row, so a saved line does not see a
+ *     change of its parent that is not saved yet. A line started with Add
+ *     holds its cells and, in the entry form and the record page's table, the
+ *     child object's static defaults; it does not hold its parent until it is
+ *     saved, so a path through that relationship is empty there. A copy of a
+ *     line holds what its source held, the parent included, except in a
+ *     column the user may not edit;
  *   - an action's parameter dialog opened on one record — from a record
  *     page's header or from a list row — where a param's own `lookupFilters`
  *     (`ActionParamSchema.lookupFilters`) read the row the dialog was opened
@@ -1577,9 +1598,9 @@ const LOOKUP_FILTER_RECORD_PATH_RE = /^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$/
  *   edit on a record page, a record page's related list, and a picker with no
  *   single record (a bulk action over selected rows, an action dispatched
  *   with no record). A field's own `lookupFilters` resolve in a record form
- *   only: an action param that borrows the field keeps them, and its dialog
- *   leaves their `{ $record }` entries out, since the row it holds is not a
- *   record being edited.
+ *   and in a line grid only: an action param that borrows the field keeps
+ *   them, and its dialog leaves their `{ $record }` entries out, since the row
+ *   it holds is not a record being edited.
  * - **An empty value.** When the referenced value is empty (null, unset, an
  *   empty string, an empty list, or a hop whose lookup is unset) or cannot be read (the
  *   hop's row or field does not come back, no object is named for the hop,
@@ -1731,7 +1752,8 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     + 'host\'s one record — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
     + 'with eq, ne, gt, lt, gte or lte when the path names one value, or with notIn when it names a list (the whole '
     + 'list is sent; an empty one leaves the entry out). In a record form, whatever its layout, the picker sends the referenced '
-    + 'value of the record being edited in place of the reference; in an action\'s parameter dialog opened on one '
+    + 'value of the record being edited in place of the reference, and in a line grid the value of the line being '
+    + 'edited; in an action\'s parameter dialog opened on one '
     + 'record, a param\'s own entries read the row the dialog was opened on, as served (a path may also name '
     + '`<block>.<leaf>` of the object\'s `attachedOnRead` block); every other picker host leaves the entry out. A '
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
@@ -1989,6 +2011,33 @@ export const FieldSchema = lazySchema(() => {
    * ruling date (#22093).
    */
   required: z.boolean().default(false).describe('Write-time contract (ADR-0113): an insert must provide a non-null value, and an update may not null it out. With the field\'s own `visibleWhen` it is required WHEN SHOWN: a write whose record the predicate hides does not need it, a write that reveals the field empty is refused, and a predicate the server cannot evaluate counts as shown. On a multi-value lookup (`multiple: true`) required means NON-EMPTY array — an emptied required set fails validation loudly; `[]` does not satisfy it. NOT a column constraint — the physical NOT NULL is a separate explicit opt-in (`storage.notNull`), so tightening this on a deployed object is safe: existing null rows stay readable, and editable as long as the write does not touch this field.'),
+
+  /**
+   * The parts an `address` value must have filled in (`address` fields only).
+   *
+   * Judged on the value a write carries, beside `required` and by the same
+   * error code. An address with no filled part is `required`'s question alone:
+   * an optional address may stay empty. Once any part is filled, every part
+   * listed here must be filled too, on an optional address as on a required
+   * one. One rule for create, update, import and the public form
+   * (`missingRequiredParts`, `@objectstack/core`); an update that leaves the
+   * address out is not judged, so a stored row that already lacks a part stays
+   * editable (ADR-0113).
+   *
+   * The members are `AddressSchema`'s parts, less `countryCode` and
+   * `formatted`: the address form has no input for those two, so requiring one
+   * would leave a form nobody could save. Refused on every other type, and an
+   * empty or repeating list is refused, by this schema's superRefine.
+   */
+  requiredParts: z.array(addressRequiredPartSchema()).min(1, {
+    error: '`requiredParts` lists no part, so it requires nothing: name at least one part of the address, or drop the key.',
+  }).optional().describe(
+    'Parts of the address that must be filled in (`address` fields only): any of `street`, `city`, `state`, '
+    + '`postalCode`, `country`. An address with no filled part is still allowed unless the field is `required`; once '
+    + 'any part is filled, or when the field is required, every listed part must be filled. A create, an update that '
+    + 'sends the address, an import or a public form submission that leaves one blank is refused with the field code '
+    + '`required`, naming the part. An update that leaves the address out is not judged. Refused on any other type.'
+  ),
 
   /**
    * Physical storage constraints (ADR-0113). Deliberately separate from the
@@ -2760,8 +2809,14 @@ export const FieldSchema = lazySchema(() => {
     + 'Each entry compares a column of the CANDIDATE record (`field`, on the referenced object) with `value`. A value may '
     + 'read the record being edited as { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup '
     + 'hop). In a record form, whatever its layout, the picker sends that value in its place and re-queries whenever a '
-    + 'referenced field changes; every other picker host leaves every { $record } entry out: inline edit on a record '
-    + 'page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
+    + 'referenced field changes. A line grid that edits child records in place (a master-detail entry form\'s lines, a '
+    + 'record page\'s body table in its edit state, `record:line_items`) does the same in a lookup cell: '
+    + 'the record it reads is the line being edited, unsaved cell values included. A hop reads the stored row, so a '
+    + 'saved line does not see a change of its parent that is not saved yet. A line started with Add holds its cells '
+    + 'and, in the entry form and the record page\'s table, the child object\'s static defaults; it does not hold its '
+    + 'parent until it is saved, so a path through that relationship is empty there. A copy of a line holds what its '
+    + 'source held, the parent included, except in a column the user may not edit. Every other picker host leaves every '
+    + '{ $record } entry out: inline edit on a record page, a record page\'s header or related list, an action\'s parameter dialog (which resolves only a param\'s own '
     + '`lookupFilters`, never the ones it borrows from this field), and a picker with no single record being edited (a '
     + 'bulk action over selected rows). The referenced fields '
     + 'are implied: do not list them in `dependsOn`, which also scopes the candidate query by equality '
@@ -3658,6 +3713,25 @@ export const FieldSchema = lazySchema(() => {
         'show, or drop the key.',
     });
   }
+  // `requiredParts` names parts of an address, and only an `address` value has
+  // parts. On any other type the list would parse and require nothing.
+  if (field.requiredParts !== undefined && field.type !== 'address') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts'],
+      message:
+        `\`requiredParts\` is only valid on \`type: 'address'\` (this field is \`${field.type}\`): it lists the ` +
+        'parts of an address that must be filled in. To require a value in this field use `required`, or drop the key.',
+    });
+  }
+  field.requiredParts?.forEach((part, at, parts) => {
+    if (parts.indexOf(part) === at) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['requiredParts', at],
+      message: `\`requiredParts\` lists \`${part}\` twice. List each part once.`,
+    });
+  });
   // [#22870] `mailAssociation` marks a field as holding a correspondent's
   // address, matched against the participant addresses of inbound mail — and
   // only an `email` column stores an address to match. On any other type the

@@ -47,7 +47,8 @@ export const TRANSLATION_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`actionUrl`, not its label. `picklists.LIST` a picklist\'s `name` that a package of this ' +
       'stack declares. `positions.NAME` a position\'s `name` that a package of this stack ' +
       'declares, or an audience anchor (`everyone`, `guest`); `permissions.NAME` a permission ' +
-      'set\'s `name` that a package of this stack declares. `reports.NAME` a report\'s `name` that ' +
+      'set\'s `name` that a package of this stack declares; `queues.NAME` a queue\'s `name` that ' +
+      'a package of this stack declares. `reports.NAME` a report\'s `name` that ' +
       'a package of this stack declares. `books.BOOK` a doc book\'s `name` that a package of this ' +
       'stack declares, or a package id (its implicit book), and `.groups.KEY` a group `key` that ' +
       'book declares, not its label. `mappings.MAPPING` an import mapping\'s `name` that a ' +

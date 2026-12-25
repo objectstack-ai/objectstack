@@ -110,4 +110,4 @@ Escape hatch — render any registered component by type. <Block type="object-ka
 
 ## Injected scope (closure variables, reference directly — not props)
 
-`React` · `useAdapter` · `useDataInvalidation` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.
+`React` · `useAdapter` · `useDataInvalidation` · `recordContext` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.

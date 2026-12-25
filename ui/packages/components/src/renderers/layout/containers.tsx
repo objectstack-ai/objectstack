@@ -2139,6 +2139,19 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
   const drawnActions = recordHeaderState?.drawnActions;
   const [recordRowDrawn, setRecordRowDrawn] = React.useState(false);
   let drawnEntries: readonly RecordHeaderDrawnAction[] = [];
+  // objectstack#45476 — the `⋯` is one menu to the reader, whichever element
+  // draws it: the record's row, or a state's `group` that took the row while
+  // the menu was open. So whether it is open is held here, not in the menu's
+  // element, and starts from what the host remembers of the header drawn before.
+  const hostMoreMenu = recordHeaderState?.moreMenu;
+  const [moreOpen, setMoreOpen] = React.useState(() => hostMoreMenu?.open ?? false);
+  const moreMenu = {
+    open: moreOpen,
+    onOpenChange: (open: boolean) => {
+      setMoreOpen(open);
+      hostMoreMenu?.onOpenChange(open);
+    },
+  };
   // objectstack#36151 — the phone host's top-bar slot for the `⋯`: handed, the
   // bottom bar keeps the action buttons alone. `undefined` = no such slot.
   const phoneMoreSlot = React.useContext(PageHeaderPhoneContext)?.more;
@@ -3147,7 +3160,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
     // the bar holds the buttons alone.
     const moreInTopBar = barFace && phoneMoreSlot !== undefined;
     const overflowMenu = useOverflow ? (
-          <DropdownMenu>
+          <DropdownMenu {...moreMenu}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant={moreInTopBar ? 'ghost' : 'outline'}
@@ -3236,6 +3249,7 @@ export const PageHeaderActions: React.FC<PageHeaderActionsProps> = ({
                   {stateMenuActions.map((action, idx) => renderMenuItem(action, idx, 'state', stateFirstDestructiveIdx))}
                 </>
               ) : null,
+              moreMenu,
               face,
             })
           : recordRowItems}
@@ -3467,13 +3481,49 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   // the host to stop drawing its own record crumb while this header holds the
   // bar; it is given back when the header goes.
   const hasRecord = !!(headerRecord && (ctx as any)?.objectSchema);
-  const drawsInBar = !!headerBar && !phoneFace && hasRecord && !disableRecordChromeOf(schema);
-  const claimBar = headerBar?.claim;
+  // objectstack#45476 — a bound record whose read is still out already has its
+  // header's place: the action row is drawn where the loaded record keeps it,
+  // so the same row (its `⋯` open or not, its focus) stays when the record
+  // arrives. The name follows the record, and the bar is claimed with it, so
+  // until then the host's bar names the page as before.
+  const recordPending = !headerRecord && ctx?.recordId != null && !!(ctx as any)?.objectSchema;
+  const drawsRecordHeader = (hasRecord || recordPending) && !disableRecordChrome;
+  const drawsInBar = !!headerBar && !phoneFace && drawsRecordHeader;
+  const claimBar = drawsInBar && hasRecord ? headerBar?.claim : undefined;
   React.useLayoutEffect(() => {
-    if (!drawsInBar || !claimBar) return undefined;
+    if (!claimBar) return undefined;
     claimBar(true);
     return () => claimBar(false);
-  }, [drawsInBar, claimBar]);
+  }, [claimBar]);
+
+  // The two places of a record header, one frame each for the loading and the
+  // loaded record: React keeps the action row only where it stays the same
+  // child of the same parent.
+  const recordHeaderFrame = (title: React.ReactNode): React.ReactElement => {
+    if (drawsInBar && headerBar) {
+      return (
+        <>
+          {title}
+          {headerBar.actionSlot ? createPortal(renderHeaderTail(null, true), headerBar.actionSlot) : null}
+        </>
+      );
+    }
+    return (
+      <header
+        className={cn(
+          'flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b',
+          className,
+        )}
+        {...designer}
+        {...headerAria}
+      >
+        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto" {...provisionalAttrs}>
+          {title}
+        </div>
+        {renderHeaderTail(<div data-page-actions-slot className="shrink-0" />)}
+      </header>
+    );
+  };
 
   // Decide whether to render the record chip. Conditions:
   //   1. There's a live RecordContext with data + an object schema.
@@ -3807,72 +3857,71 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
         </span>,
         headerBar.titleSlot,
       ) : null;
-      const actions = headerBar.actionSlot
-        ? createPortal(renderHeaderTail(null, true), headerBar.actionSlot)
-        : null;
-      return (
-        <>
-          {title}
-          {actions}
-        </>
-      );
+      return recordHeaderFrame(title);
     }
-    return (
-      <header
-        className={cn(
-          'flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b',
-          className,
+    return recordHeaderFrame(
+      <>
+        <RecordTitleChip
+          title={chipTitle}
+          titleNode={chipTitleNode}
+          icon={recordPicture}
+          objectLabel={objectLabel}
+          // Host-injected (objectui#13385): the note a host attaches to the
+          // object label, e.g. how a Setup record's object is managed.
+          objectLabelNote={ctx?.objectLabelNote}
+          resourceId={data?.id ? String(data.id) : undefined}
+          showCopyId={showCopyId}
+          isFavorite={ctx?.isFavorite}
+          onToggleFavorite={
+            ctx?.onToggleFavorite
+              ? () => ctx.onToggleFavorite?.()
+              : undefined
+          }
+          // objectstack#39945 — starred in another app: the star offers
+          // that app's choices instead of toggling.
+          favoriteElsewhere={ctx?.favoriteElsewhere}
+        />
+        {/* objectstack#35593 — the record state's tags (an approval's
+            status) where no host bar takes the record's header; with them
+            the stage tag (objectstack#35891), which a phone otherwise never
+            showed once the default page stopped drawing the stage bar. */}
+        {(stageTag || headerStateTags) && (
+          <div className="mt-1 flex flex-wrap items-center gap-2" data-record-header-tags="">
+            {stageTag}
+            {headerStateTags}
+          </div>
         )}
-        {...designer}
-        {...headerAria}
-      >
-        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto" {...provisionalAttrs}>
-          <RecordTitleChip
-            title={chipTitle}
-            titleNode={chipTitleNode}
-            icon={recordPicture}
-            objectLabel={objectLabel}
-            // Host-injected (objectui#13385): the note a host attaches to the
-            // object label, e.g. how a Setup record's object is managed.
-            objectLabelNote={ctx?.objectLabelNote}
-            resourceId={data?.id ? String(data.id) : undefined}
-            showCopyId={showCopyId}
-            isFavorite={ctx?.isFavorite}
-            onToggleFavorite={
-              ctx?.onToggleFavorite
-                ? () => ctx.onToggleFavorite?.()
-                : undefined
-            }
-            // objectstack#39945 — starred in another app: the star offers
-            // that app's choices instead of toggling.
-            favoriteElsewhere={ctx?.favoriteElsewhere}
-          />
-          {/* objectstack#35593 — the record state's tags (an approval's
-              status) where no host bar takes the record's header; with them
-              the stage tag (objectstack#35891), which a phone otherwise never
-              showed once the default page stopped drawing the stage bar. */}
-          {(stageTag || headerStateTags) && (
-            <div className="mt-1 flex flex-wrap items-center gap-2" data-record-header-tags="">
-              {stageTag}
-              {headerStateTags}
-            </div>
-          )}
-          {(subtitle || phoneFace?.subtitle) && (
-            <p
-              className={cn('text-sm text-muted-foreground mt-1', !subtitle && 'truncate')}
-              data-page-header-subtitle={subtitle ? undefined : 'host'}
-            >
-              {subtitle || phoneFace?.subtitle}
-            </p>
-          )}
-          {explicitTitle && pageDescription && (
-            <p className="text-sm text-muted-foreground mt-1" data-page-description="">{pageDescription}</p>
-          )}
-        </div>
-        {renderHeaderTail(<div data-page-actions-slot className="shrink-0" />)}
-      </header>
+        {(subtitle || phoneFace?.subtitle) && (
+          <p
+            className={cn('text-sm text-muted-foreground mt-1', !subtitle && 'truncate')}
+            data-page-header-subtitle={subtitle ? undefined : 'host'}
+          >
+            {subtitle || phoneFace?.subtitle}
+          </p>
+        )}
+        {explicitTitle && pageDescription && (
+          <p className="text-sm text-muted-foreground mt-1" data-page-description="">{pageDescription}</p>
+        )}
+      </>,
     );
   }
+
+  const bareTitle = (
+    <>
+      {explicitTitle && (titleDemoted ? (
+        <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
+      ) : (
+        // ADR-0167 D3 — the authored title takes the frame title's place
+        // at the same size (`.page-title`: 24px, 20px below 768px).
+        <h1 className="page-title">{explicitTitle}</h1>
+      ))}
+      {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+      {explicitTitle && pageDescription && (
+        <p className="text-sm text-muted-foreground" data-page-description="">{pageDescription}</p>
+      )}
+    </>
+  );
+  if (drawsRecordHeader) return recordHeaderFrame(drawsInBar ? null : bareTitle);
 
   // Non-record fallback: keep the original bare-title layout so non-record
   // pages (dashboards, settings) stay unaffected.
@@ -3884,17 +3933,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
     >
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
-          {explicitTitle && (titleDemoted ? (
-            <h2 className="text-2xl font-semibold tracking-tight">{explicitTitle}</h2>
-          ) : (
-            // ADR-0167 D3 — the authored title takes the frame title's place
-            // at the same size (`.page-title`: 24px, 20px below 768px).
-            <h1 className="page-title">{explicitTitle}</h1>
-          ))}
-          {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
-          {explicitTitle && pageDescription && (
-            <p className="text-sm text-muted-foreground" data-page-description="">{pageDescription}</p>
-          )}
+          {bareTitle}
         </div>
         {renderHeaderTail(<div data-page-actions-slot />)}
       </div>

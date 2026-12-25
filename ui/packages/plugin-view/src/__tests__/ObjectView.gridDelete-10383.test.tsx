@@ -59,7 +59,12 @@ import '@testing-library/jest-dom';
 // standalone `object-view` runs on — and is every case's default; only the
 // permission cases swap in the stub.
 const { permsStub, permState } = vi.hoisted(() => {
-  const permState = { permDelete: true, noProvider: true };
+  const permState = {
+    permDelete: true,
+    noProvider: true,
+    /** The server's effective object map, as the provider hands it on. */
+    objects: undefined as Record<string, Record<string, unknown>> | undefined,
+  };
   return {
     permState,
     permsStub: {
@@ -68,6 +73,9 @@ const { permsStub, permState } = vi.hoisted(() => {
       getObjectApiOperations: () => undefined,
       can: (_obj: string, action: string) =>
         action === 'delete' ? permState.permDelete : true,
+      get effectiveObjects() {
+        return permState.objects;
+      },
     },
   };
 });
@@ -105,6 +113,7 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   permState.permDelete = true;
   permState.noProvider = true;
+  permState.objects = undefined;
   installExplainDouble();
   successSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id' as never);
   errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id' as never);
@@ -403,5 +412,41 @@ describe('objectui#11695 — the row Delete names the row in zh', () => {
 
     await userEvent.click(confirm);
     await waitFor(() => expect(ds.delete).toHaveBeenCalledWith(OBJECT, 'r1', { onRecycleBinEntry: expect.any(Function) }));
+  });
+});
+
+/**
+ * objectstack#45208 — this host reads the core's one answer to "may a restore
+ * be offered" (`recycleBinRestoreOf`): the grant, and `restore` among the
+ * operations the server serves on the object.
+ */
+describe('objectstack#45208 — the delete toast offers Undo only where a restore is served', () => {
+  it.each([
+    ['not served', ['get', 'list', 'delete', 'purge'], false],
+    ['control: served', ['get', 'list', 'delete', 'restore', 'purge'], true],
+    ['control: no apiOperations on the entry', undefined, true],
+  ])('%s', async (_label, apiOperations, offered) => {
+    permState.noProvider = false;
+    permState.objects = {
+      [OBJECT]: { allowRead: true, allowDelete: true, manageRecycleBin: true, ...(apiOperations ? { apiOperations } : {}) },
+    };
+    const base = makeDataSource();
+    const ds = {
+      ...base,
+      delete: vi.fn(async (object: string, id: string, opts?: { onRecycleBinEntry?: (entryId: string) => void }) => {
+        opts?.onRecycleBinEntry?.('rb1');
+        return base.delete(object, id);
+      }),
+      restoreRecycleBinEntry: vi.fn(async () => ({})),
+    };
+    renderView(ds as unknown as ReturnType<typeof makeDataSource>);
+    await settled();
+
+    await userEvent.click((await openRowMenu('Alice'))!);
+    await userEvent.click(within(await confirmDialog()).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(successSpy).toHaveBeenCalledTimes(1));
+    const action = (successSpy.mock.calls[0][1] as { action?: { label: string } } | undefined)?.action;
+    expect(action !== undefined).toBe(offered);
   });
 });

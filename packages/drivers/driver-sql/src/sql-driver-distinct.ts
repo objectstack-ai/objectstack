@@ -31,6 +31,7 @@
 import type { DriverOptions, FilterCondition } from '@objectstack/spec/data';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
@@ -84,6 +85,8 @@ export class DistinctFacet {
 
     if (filters) {
       this.applyFilters(builder, filters, options);
+      // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
+      hintFixedReadLeafPlan(builder, filters);
     }
 
     // The column the field names on this table — its `external.columnMap`
