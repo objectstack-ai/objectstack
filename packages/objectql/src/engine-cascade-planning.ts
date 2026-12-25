@@ -747,7 +747,10 @@ export class CascadePlanningFacet {
         // on-delete behaviour, BEHAVIOUR follows the declaration; the
         // identity of this probe stays system, unconditionally. Do not make
         // this line conditional on `behavior`.
-        { where: probeWhere, context: ObjectQL.referenceCheckContext(context) },
+        //
+        // Projected to what the walk reads of a dependent, its id and this
+        // reference: the referencing rows may be a whole company's (ADR-0117).
+        { where: probeWhere, fields: ['id', fieldName], context: ObjectQL.referenceCheckContext(context) },
       );
     } catch (error) {
       // [#8895] Discriminate by error TYPE — this probe IS the referential
