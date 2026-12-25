@@ -84,7 +84,7 @@ import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
 import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
 import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js';
-import { resolveActionParams } from '@object-ui/fields';
+import { missingParamOwners, resolveActionParams, withKnownObjects } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { withPendingRecordApiRefusal } from '../utils/pendingRecordApiRefusal.js';
@@ -996,6 +996,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const requestedPageName = embedded ? undefined : params.pageName;
   const metadata = useMetadata();
   const metadataApps = metadata.apps;
+  const readMetadataItem = metadata.getItem;
   const routeApp = matchAppBySegment(metadataApps, appName);
   const assignment = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeApp?.name });
   const pageAssignmentLoading = assignment.loading;
@@ -1681,9 +1682,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       const row = action?.params && !Array.isArray(action.params)
         ? (action.params as Record<string, any>)._rowRecord
         : undefined;
+      const paramObject = actionObject || objectName || objectDef?.name || '';
+      // `objects` are the open app's. A param may borrow a field of any object
+      // (`objectOverride`), so each one missing there is asked for by name, and
+      // the param is the field's in every app (objectstack#45510). ⛔ Not the
+      // store's `objects`: reading it loads the whole registry (objectui#12811).
+      const borrowed = await Promise.all(
+        missingParamOwners(params as any, paramObject, objects)
+          .map((name) => readMetadataItem('object', name).catch(() => null)),
+      );
       const resolved = resolveActionParams(params as any, {
-        objectName: actionObject || objectName || objectDef?.name || '',
-        objects: objects || [],
+        objectName: paramObject,
+        objects: withKnownObjects(objects, borrowed),
         fieldLabel,
         fieldOptionLabel,
         row,
@@ -1766,7 +1776,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, holdDuring]);
+  }, [objectName, objectDef, objects, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language, readMetadataItem, holdDuring]);
 
   // Global undo/redo (Ctrl+Z), backed by the dataSource — the success toast's
   // "Undo" button (for `undoable` actions) restores the record's prior values.
