@@ -603,9 +603,10 @@ async function readShadow(page: Page): Promise<{ actionsWidth: number; shadowToB
     const s = document.querySelector('[data-testid="data-table-scroll-shadow-right"]')!.getBoundingClientRect();
     const a = box.querySelector('th[data-column-key="_actions"]')!.getBoundingClientRect();
     return {
-      actionsWidth: Math.round(a.width),
-      shadowToBoxEnd: Math.round(rtl ? s.left - b.left : b.right - s.right),
-      shadowToActions: Math.round(rtl ? s.left - a.right : a.left - s.right),
+      // `+ 0`: a small negative number rounds to -0, which `toBe(0)` refuses.
+      actionsWidth: Math.round(a.width) + 0,
+      shadowToBoxEnd: Math.round(rtl ? s.left - b.left : b.right - s.right) + 0,
+      shadowToActions: Math.round(rtl ? s.left - a.right : a.left - s.right) + 0,
       overflows: box.scrollWidth > box.clientWidth,
     };
   });
