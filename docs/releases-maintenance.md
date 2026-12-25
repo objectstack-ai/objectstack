@@ -417,7 +417,8 @@ git push origin "$W"
 ```
 
 A new branch is on the site after the next run. An advance is a pull request from `$W` to `$B`
-first.
+first. From a shallow clone the pre-push hook refuses the push, because it cannot see that the
+release's commits are on `main` already: put `OS_ALLOW_CARD_TRAILER_PUSH=1` in front of it.
 
 The branch starts at the tag and takes `main`'s files, not the other way round: the spec build
 compares a tree with the commit it forked from, and a tree that forked from `main` reads as one that
