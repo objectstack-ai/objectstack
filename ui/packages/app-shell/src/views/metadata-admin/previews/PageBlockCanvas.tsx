@@ -829,7 +829,7 @@ function RegionSection({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground pl-1 mb-2 flex items-center gap-2">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground ps-1 mb-2 flex items-center gap-2">
         <span>{region.name || tFormat('engine.pageBlockCanvas.regionN', locale, { n: regionIdx + 1 })}</span>
         {region.width && (
           <span className="normal-case text-[10px] text-muted-foreground/60">· {region.width}</span>

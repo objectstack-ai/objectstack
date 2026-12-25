@@ -294,7 +294,7 @@ afterEach(() => {
 const count = (root: HTMLElement) => button(root)?.querySelector('[data-comments-count]')?.textContent ?? null;
 const commentIn = (root: HTMLElement, text: string) =>
   Array.from(panel(root)!.querySelectorAll('[data-comment-item]')).find((el) =>
-    el.querySelector(':scope > .pl-7 [data-comment-body]')?.textContent?.includes(text),
+    el.querySelector(':scope > .ps-7 [data-comment-body]')?.textContent?.includes(text),
   ) as HTMLElement | undefined;
 
 /** The reader reaches into the open panel: the pointer enters it. */

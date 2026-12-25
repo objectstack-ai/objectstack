@@ -106,6 +106,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.title('<lookup field>')` | The related record's title, through a lookup / master_detail / user / tree column. Costs one `findOne` (plus the lookups that record's own title reads through). | `api.read` |
 | `ctx.text('<key>', params?)` | A sentence the hook — or the `script` action — declared under `texts`, in the **organization's** language (translated, holes filled from `params`), for a value it writes into a record. Hook and action bodies; a job body has no `texts`. See [Writing a sentence people read](/docs/automation/hooks#writing-a-sentence-people-read--texts) and [Write in the organization's language](/docs/ui/actions#write-in-the-organizations-language--texts). | none |
 | `ctx.timezone` | The time zone of the organization the body runs for, as an IANA name: the environment's `OS_LOCALIZATION_TIMEZONE`, else the organization's setting, else the deployment's, else `UTC`. Hook, action and job bodies. See [Which day it is](#which-day-it-is--ctxtimezone). | none |
+| `ctx.currency` | The default currency of the organization the body runs for, an ISO 4217 code such as `EUR`: the environment's `OS_LOCALIZATION_CURRENCY`, else the organization's setting, else the deployment's. `undefined` when none of them is set, or when the settings cannot be read. Hook, action and job bodies. See [The organization's currency](#the-organizations-currency--ctxcurrency). | none |
 | `ctx.crypto.randomUUID()` | UUID generation. | `crypto.uuid` |
 | `ctx.log.{info,warn,error}` | Structured logging. | `log` |
 | `ctx.email.send({ to, subject, text })` | Sends mail through the mail service, from the configured sender, as the calling user and under the caller's organization. An action or a job body only: a hook body cannot send mail, because a message cannot be taken back if the write that runs the hook rolls back. A hook whose body is granted `email.send` is refused when it is saved, validated, built or bound, and the Console does not offer the grant on a hook. Send mail on a record change from an action, a job or a flow. See [Email service](/docs/kernel/runtime-services/email-service#from-a-script-body). | `email.send` |
@@ -133,6 +134,19 @@ For stock, points or a balance, pass the amount and not a result the body worked
 ```js
 await ctx.api.object('stock').update({ id }, { increment: { qty: { by: -3, min: 0 } } }); // take 3 if there are 3
 ```
+
+### The organization's currency — `ctx.currency`
+
+The default currency under **Setup → Company Settings → Language & Region**, wherever it was set. Use it where a record names no currency of its own, and decide what happens when nobody set one:
+
+```js
+if (!ctx.input.currency) {
+  if (!ctx.currency) throw { code: 'CURRENCY_MISSING' }; // declared in the hook's `refusals`
+  ctx.input.currency = ctx.currency;
+}
+```
+
+It is read together with `ctx.timezone`, for the same organization: a job reads its `organization`'s. It is `undefined`, never a guess, when no currency is set, for an anonymous request, and in a hook that fires on a read of a platform table (`sys_*`) made by the system. It can also be `undefined` although a currency is set: for a short time, 30 seconds by default, after the settings could not be read. A body cannot tell the two apart, so take `undefined` as "not known now", and refuse the record, as above, rather than write a currency of your own. An action `handler` registered in code has no `ctx.currency`.
 
 ### Writes a body cannot run
 

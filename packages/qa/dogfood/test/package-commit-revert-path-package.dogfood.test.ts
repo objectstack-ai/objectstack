@@ -306,7 +306,7 @@ describe('dogfood: package commit revert and rollback act only on a commit of th
     expectRefused(rollback.json.data.failed[0].error);
     expect(await served()).toBe('Before close 2');
 
-    const removal = await call('POST', `/packages/${SHOWCASE}/commits/${created}/revert`, {});
+    const removal = await call('POST', `/packages/${SHOWCASE}/commits/${created}/revert`, { laterEdits: 'replace' });
     expect(removal.status, JSON.stringify(removal.json)).toBe(200);
     expect(removal.json?.data).toMatchObject({
       success: true, revertedCount: 1, reverted: [{ type: 'view', name: OVERLAY, action: 'removed' }],

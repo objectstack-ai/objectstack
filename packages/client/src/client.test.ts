@@ -2914,6 +2914,16 @@ describe('data.batchTransaction', () => {
         expect(res.results).toEqual([{ id: 'p1' }, { id: 't1' }]);
     });
 
+    it('[#44544] sends `idempotencyKey` as the header, on both clients, and no header without one', async () => {
+        for (const on of [(client: any) => client, (client: any) => client.environment('proj-1')]) {
+            const { client, fetchMock } = createMockClient({ results: [] });
+            await on(client).data.batchTransaction(OPS, { idempotencyKey: 'order-form-1' });
+            await on(client).data.batchTransaction(OPS);
+            const keys = fetchMock.mock.calls.map(([, init]: any) => new Headers(init.headers).get('Idempotency-Key'));
+            expect(keys).toEqual(['order-form-1', null]);
+        }
+    });
+
     it('serializes intra-batch { $ref } parent references verbatim', async () => {
         const { client, fetchMock } = createMockClient({ results: [] });
         await client.data.batchTransaction(OPS);

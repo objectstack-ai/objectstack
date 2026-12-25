@@ -44,7 +44,7 @@ function SectionHeader({ title, icon, collapsible, collapsed, onToggle, testId, 
     return (
       <button
         data-testid={testId}
-        className={cn("flex items-center justify-between pt-4 pb-1.5 first:pt-0 w-full text-left", className)}
+        className={cn("flex items-center justify-between pt-4 pb-1.5 first:pt-0 w-full text-start", className)}
         onClick={onToggle}
         type="button"
         aria-expanded={!collapsed}

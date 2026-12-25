@@ -2183,7 +2183,7 @@ function refusalText(
 function refusalContent(refusal: string | string[]): ReactNode {
   if (typeof refusal === 'string') return refusal;
   return (
-    <ul className="list-disc space-y-1 pl-4">
+    <ul className="list-disc space-y-1 ps-4">
       {refusal.map((line, i) => <li key={i}>{line}</li>)}
     </ul>
   );
@@ -3551,7 +3551,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
                   `aria-required` is the announced channel; hiding the `*`
                   keeps it out of the control's accessible name. */}
               {state.required && (
-                <span className="ml-0.5 text-destructive" aria-hidden="true">*</span>
+                <span className="ms-0.5 text-destructive" aria-hidden="true">*</span>
               )}
             </label>
             <FieldInput
@@ -3819,7 +3819,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {wizardView && (
-            <span className="mr-auto text-sm text-muted-foreground">
+            <span className="me-auto text-sm text-muted-foreground">
               {t('form.stepOf', { current: currentStep + 1, total: sections.length })}
             </span>
           )}
