@@ -296,6 +296,7 @@ async function objectAccessEntryOf(
   const allowCreate = grants('allowCreate');
   const allowEdit = grants('allowEdit');
   const allowDelete = grants('allowDelete');
+  const allowDeleteOwn = grants('allowDeleteOwn');
   const allowExport = grants('allowExport');
   const allowTransfer = grants('allowTransfer');
   if (!allowRead && !allowCreate && !allowEdit && !allowDelete && !allowExport && !allowTransfer) return undefined;
@@ -317,6 +318,7 @@ async function objectAccessEntryOf(
     allowCreate,
     allowEdit,
     allowDelete,
+    allowDeleteOwn,
     allowExport,
     allowTransfer,
     readScope: allowRead ? declaredDepth('read') : null,
@@ -606,6 +608,7 @@ function verbsOf(entry: PositionObjectAccessEntry): ObjectAccessVerbs {
     allowCreate: entry.allowCreate,
     allowEdit: entry.allowEdit,
     allowDelete: entry.allowDelete,
+    allowDeleteOwn: entry.allowDeleteOwn,
     allowExport: entry.allowExport,
     allowTransfer: entry.allowTransfer,
     readScope: entry.readScope,
