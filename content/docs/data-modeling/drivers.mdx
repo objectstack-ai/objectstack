@@ -739,9 +739,9 @@ On MySQL this costs one more round trip for each transaction. PostgreSQL gets th
 level in the statement that opens the transaction.
 
 <Callout type="info">
-**Two overlapping bulk deletes on a small MySQL table.** For a table of about a
-hundred rows MySQL reads the whole table to delete a few of them. At read
-committed two `delete` calls with `multi: true` over some of the same records, at
+**Two overlapping bulk deletes on MySQL.** When a delete covers a large part of a
+table, or the table is small, MySQL reads all of it. At read committed two
+`delete` calls with `multi: true` over some of the same records, at
 the same moment, can then block each other. It takes a larger transaction around
 the call, or an object whose child records are deleted with it. MySQL ends one of
 the two, nothing of it is stored, and the caller gets `409 LOCK_CONFLICT`: send it

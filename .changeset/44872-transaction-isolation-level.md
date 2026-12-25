@@ -18,7 +18,7 @@ On MySQL a save could miss a sharing rule, or any other record, that somebody cr
 
 - Every transaction the platform opens now runs at read committed, whatever the server's or the session's default is. A PostgreSQL server whose default was raised to repeatable read or serializable gets the same. The one exception is the transaction the platform wraps around a single `multi: true` update or delete, which takes its lock first and keeps the server's default.
 - On MySQL this costs one more round trip for each transaction. PostgreSQL, SQLite and MongoDB pay nothing.
-- On MySQL two `delete` calls with `multi: true` over some of the same records, at the same moment, on a table of about a hundred rows, can now end in `409 LOCK_CONFLICT` for one of them. It takes a larger transaction around the call, or an object whose child records are deleted with it. Nothing of it is stored; send it again. We did not see it at 1,000 rows or more.
+- On MySQL two `delete` calls with `multi: true` over some of the same records, at the same moment, can now end in `409 LOCK_CONFLICT` for one of them. It takes a small table, or a delete that covers a large part of a table, and a larger transaction around the call, or an object whose child records are deleted with it. Nothing of that call is stored; send it again.
 
 **BREAKING** for code that calls a driver's `beginTransaction` with a level:
 

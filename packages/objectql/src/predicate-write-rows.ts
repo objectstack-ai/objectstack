@@ -92,7 +92,8 @@ export async function writeMatchedRows(w: PredicateWrite): Promise<PredicateWrit
   // It asks for no isolation level, the one unit here that does not (`begin-unit.ts`).
   // Its first statement is the locked read, so it reads current rows at MySQL's
   // default too, and there two such writes over the same rows queue. At read
-  // committed MySQL can answer one of them with a deadlock on a small table.
+  // committed MySQL can answer one of them with a deadlock, when it deletes by
+  // reading the whole table.
   const transaction = await w.driver.beginTransaction();
   let outcome: PredicateWriteOutcome;
   try {
