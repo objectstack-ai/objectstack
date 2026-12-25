@@ -100,6 +100,34 @@ describe('LocaleSchema', () => {
     expect(config.error!.issues.map((i) => i.path.join('.'))).toEqual(['supportedLocales.1']);
   });
 
+  // The refusal names `os migrate meta` for the spellings the conversion edits,
+  // and leaves the rest to the author. Both halves are read from the conversion.
+  it.each([
+    ['zh_CN', 'zh-CN'],
+    [' zh_Hans_CN ', 'zh-Hans-CN'],
+    ['zh-CN ', 'zh-CN'],
+    ['Chinese', undefined],
+    ['Chinese (Simplified)', undefined],
+  ])('the refusal of %j names the upgrade command, whose edit writes %j', (locale, written) => {
+    const result = LocaleSchema.safeParse(locale);
+    expect(result.error!.issues.map((i) => i.code)).toEqual(['invalid_format']);
+    const text = result.error!.issues[0]!.message;
+    expect(text).toContain('Run `os migrate meta --from 18.1` to list the mechanical edits for the underscore and surrounding-space cases');
+    expect(text).toContain('you write the rest, such as a language name, by hand.');
+
+    const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
+    const edits: unknown[] = [];
+    const todos: string[] = [];
+    const out = conversion.apply(
+      { translations: [{ name: 'qa_locale', locale, messages: { x: 'y' } }] },
+      (n) => edits.push(n.to),
+      { reportTodo: (t) => todos.push(t.path) },
+    );
+    expect(edits).toEqual(written === undefined ? [] : [JSON.stringify(written)]);
+    expect(todos).toEqual(written === undefined ? ['translations[0].locale'] : []);
+    expect(out.translations).toEqual([{ name: 'qa_locale', locale: written ?? locale, messages: { x: 'y' } }]);
+  });
+
   it('data at rest: the conversion reports what it cannot rewrite instead of guessing', () => {
     const conversion = ALL_CONVERSIONS.find((c) => c.id === 'translation-locale-tag-canonicalized')!;
     const todos: { path: string; from: string }[] = [];
