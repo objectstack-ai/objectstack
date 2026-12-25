@@ -1513,9 +1513,11 @@ export const CEILINGS = new Map([
   // for restatement: ", never an engine bag" (the Calling convention's first line says it) and
   // "A total and a conditional count share one call" (the Calling convention example is that
   // call) are cut. Not a restatement, and kept: `searchFields` only narrows the object's
-  // searchable fields, a field outside them is skipped with no error (the engine intersects
-  // the two); § Full-Text Search says it in its first sentence, folded with "Omitted,
-  // `searchFields` is ...", which that sentence now implies.
+  // searchable fields (the engine intersects the two); § Full-Text Search says it in its
+  // first sentence, folded with "Omitted, `searchFields` is ...", which that sentence now
+  // implies. A field outside them is refused at the protocol door and when it stands alone,
+  // and dropped silently by the engine beside real fields: the bullet under that sentence
+  // says so of a dotted path and of any such field, paid by the parenthesis it replaces.
   // 8977 -> 8980 bytes, inside the 9 KB entry budget; the row does not move.
   //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 20) / 4) == ceil(8960 / 4)
   ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)

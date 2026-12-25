@@ -114,17 +114,18 @@ Each is accepted and answers, wrong or slow, with no error.
 ## Full-Text Search
 
 `search` is a bare string; `searchFields` beside it only narrows the object's
-`searchableFields` or default set (other fields are silently skipped):
+`searchableFields` or default set:
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
 Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
 `select` / `status` field matches by option *label*. `count` and `aggregate` take the
 same pair.
 
-- **`search` never traverses**: a dotted path (`project_id.name`) is refused at the protocol
-  door and when it stands alone; beside real fields the engine drops it silently. A
-  relation condition in `where` is a filter, not a search. To search by a related record's
-  title, mirror it into a **stored** field of the queried object (**objectstack-data →
-  Search Fields**) and name that: `searchFields: ['title', 'project_name']`.
+- **`search` never traverses**: a dotted path (`project_id.name`), like any field outside
+  that set, is refused at the protocol door and when it stands alone; beside real fields
+  the engine drops it silently. A relation condition in `where` is a filter, not a search.
+  To search by a related record's title, mirror it into a **stored** field of the queried
+  object (**objectstack-data → Search Fields**) and name that:
+  `searchFields: ['title', 'project_name']`.
 - **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
   `language`, `highlight` of the object form `search: { query, fields }`.
 
