@@ -4,7 +4,7 @@
 
 fix(plugin-grid): a bulk update is not offered on selected records the person may not edit
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A `bulkActionDefs` entry with `operation: 'update'` was offered on any selection as long as the person could
@@ -12,3 +12,7 @@ edit the object at all, so a person who may edit only their own records could ru
 every record refused. The selection bar and the selection's right-click menu now read the server's answer for
 each selected record, the one the row menu's Edit reads: the entry is not shown when none of the selected
 records may be edited, and when only some may, it runs on those and the dialog says how many it leaves out.
+
+For a host that draws them itself, `BulkActionBar` and `useBulkActionItems` take a new optional
+`recordVerdicts`, and `useBulkActionItems` an optional `allMatchingSelected`. Left out, a bulk update is offered
+on every selection, as before.
