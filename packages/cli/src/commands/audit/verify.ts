@@ -234,7 +234,10 @@ export default class AuditVerify extends Command {
         composeInstalledPackages: true,
         // A plugin this boot cannot compose does not end the boot: it is named,
         // a sealed ledger of it is reported as not checked, and without a
-        // registered signer no verdict is given (`signer_unknown` below).
+        // registered signer no verdict is given (`signer_unknown` below). An
+        // installed plugin that was refused mostly does not come this far:
+        // `oneShotCrypto` above has refused the run, unless it is ruled out as
+        // the crypto provider.
         leaveOutUncomposable: true,
         // Connect the declared datasources as `os serve` does, so a declared
         // archive datasource is registered under its name.

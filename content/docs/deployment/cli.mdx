@@ -786,12 +786,16 @@ starts no sealer.
 
 It checks every sealed object of the deployment: the platform's `sys_audit_log`, and any
 that a plugin of `objectstack.config.ts`, a plugin installed with `os plugin install` or an
-installed package declares. For that it composes the object set `os serve` registers. Each
-plugin of the config and each installed plugin runs its `init()`, where it declares its
-objects, and never its `start()`. A row write through the data driver is refused while the
+installed package declares, on a deployment without a project config too. For that it
+composes the object set `os serve` registers. Each plugin of the config and each installed
+plugin runs its `init()`, where it declares its objects, and not its `start()`. One plugin
+is the exception: the one that declares the crypto provider (`crypto-provider` in its
+`providesServices`) runs its `start()` too. A row write through the data driver is refused while the
 plugins load. Raw SQL that a plugin runs then, and an immediate `dropTable()`, are not held
 back. The report names both kinds (`guardNote` in `--json`). Run the command with the
-environment the config needs, a licence key and the `OS_HOME` of the deployment included.
+environment the config needs, a licence key and the `OS_HOME` of the deployment included. The
+run prints which installations file it read and how many plugins that file records
+(`installedPlugins` in `--json`).
 
 ```bash
 os audit verify                                     # every chain, the deployment chain included
@@ -869,14 +873,35 @@ own, `local` means that this run did not find it.
 
 **Plugins that this command leaves out.** It does not run the auth plugin, so it leaves out
 a plugin that lists it in `dependencies`. It also leaves out the AI plugin that `os serve`
-adds by itself, and an installed plugin that `os serve` would refuse. Each is named
-(`notComposed` in `--json`). If a signer is registered without them, the rest is checked
-under it. If none is, one of them may be the plugin that registers it. The run then answers
-`Not checked: the signer is not known` (`signer_unknown` in `--json`) and exits 2, with no
-verdict from the local key. Make the plugin loadable here, or, if none of them registers a
-signer, run the check with a config that does not list them. A plugin that needs a service
-of the running auth plugin in any other way, through `requiresServices` or a lookup in
-`init()`, is not left out: the stack does not boot and the run exits 2.
+adds by itself, and these installed plugins: one that is disabled, one that waits for its
+uninstall, one whose name another plugin holds, one whose manifest declares another
+`runtime` than `node` or none, and one that was refused after its import and declares no
+crypto provider. Each is named (`notComposed` in `--json`).
+
+An installed plugin that is refused in any other way is not left out: it ends the run,
+because it may be the one that provides the crypto. Its files are missing or changed, its
+signing key is revoked or not known, or its import failed. The run names it, checks nothing
+and exits 2 (`crypto_provider_refused` in `--json`). A plugin that the kernel refuses, for
+its version string for example, or that needs a service of the running auth plugin in any
+other way, through `requiresServices` or a lookup in `init()`, stops the stack from booting
+(`boot_failed`, exit 2).
+
+**When the signer is not known.** If a signer is registered, the check runs under it, and a
+plugin left out is only named. If none is, a plugin that did not run here as it does under
+`os serve` may be the one that registers it: a plugin left out, a plugin that declares
+`audit.checkpointSigner` in `providesServices` and did not register it in `init()`, and a
+plugin of yours whose `init()` hooks `kernel:bootstrapped` or `kernel:listening`, two phases
+that this command does not reach. When checkpoints are stored, the run then answers
+`Not checked: the signer is not known` (`signer_unknown` in `--json`, the plugins in
+`mayRegisterSigner`) and exits 2, with no verdict from the local key. To get one:
+
+- Make the plugin loadable here. For the AI plugin that `os serve` adds, list it in
+  `plugins` of the config.
+- Enable an installed plugin that is disabled. Uninstall one that is no longer used, and
+  start the server once.
+- Register a checkpoint signer in `init()`, and declare it in `providesServices`.
+- If none of the plugins registers a signer, run the check with a config that does not list
+  them. For the AI plugin, use a config that does not ask for it.
 
 Exit codes:
 
@@ -890,8 +915,8 @@ Exit codes:
   nothing that was checked failed. Also 2 when no verdict is given. The cause is one of
   these: a usage error, a stack that would not boot (a plugin whose `init()` throws
   included), a host config that does not load, a checkpoint signer that is registered and
-  cannot be resolved, a checkpoint signer that is not known because a plugin was left out, a
-  crypto provider that cannot open what is sealed, an archive datasource a sealed object
+  cannot be resolved, a checkpoint signer that is not known, an installed plugin that was
+  refused, a crypto provider that cannot open what is sealed, an archive datasource a sealed object
   declares that this run did not connect (every archived row would read `missing`), or a
   check that stopped partway.
 
@@ -900,7 +925,8 @@ without your database (format `objectstack.audit.proof-bundle.v1`, or `v2` when 
 something unchecked): the public halves of
 the keys this run trusted, every checkpoint and amendment in scope, and each judged row's
 leaf input. A leaf input holds the row's clear columns and, for its value columns, only
-the salted commitments. The bundle holds no value, no salt and no seed.
+the salted commitments. The bundle holds no value, no salt and no seed. It also says which
+signer the run judged with (`signer`: `local` or `registered`), as that run's own statement.
 
 **A bundle carries personal data.** Its clear columns (`user_id`, `actor`, `ip_address`,
 `user_agent`, `tenant_id`) identify people. It is an export of the ledger: keep it and pass

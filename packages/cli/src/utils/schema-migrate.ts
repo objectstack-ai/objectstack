@@ -1331,8 +1331,9 @@ export async function bootSchemaStack(
      * With {@link composeHostStack}, also compose the plugins `os plugin
      * install` installed, each for its declarations only, as a plugin of the
      * host config is. Reads only: nothing is installed or removed. One that is
-     * refused is listed in `composition.notComposed`, and the caller has to
-     * say so. See `buildSchemaMigrationPlugins`'s `installedPlugins`.
+     * refused, disabled or waiting for its uninstall is listed in
+     * `composition.notComposed`, and the caller has to say so. (A caller that
+     * composes `oneShotCrypto` too is stopped there by most refusals.) See `buildSchemaMigrationPlugins`'s `installedPlugins`.
      */
     composeInstalledPlugins?: boolean;
     /**
