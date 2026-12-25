@@ -96,9 +96,9 @@ const LATENCY_MS = 4;
 const MOST_ROUNDS = {
   'first draft of the kernel': 30,
   'new draft': 25,
-  'new publish': 41,
+  'new publish': 24,
   'edit draft': 20,
-  'edit publish': 41,
+  'edit publish': 24,
 } as const;
 
 type Statement = string | { sql: string; args?: unknown[] };

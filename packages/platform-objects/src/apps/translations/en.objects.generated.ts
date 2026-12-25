@@ -4075,6 +4075,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Errors"
       },
+      document_counts: {
+        label: "Documents and Lines",
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. The counts above are rows of the file"
+      },
       write_mode: {
         label: "Write Mode",
         options: {
