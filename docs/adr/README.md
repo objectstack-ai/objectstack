@@ -13,12 +13,12 @@
 
 ## Summary
 
-171 records under `docs/adr/` (166 numbers), 11 under `ui/docs/adr/` (listed separately below).
+172 records under `docs/adr/` (167 numbers), 11 under `ui/docs/adr/` (listed separately below).
 
 | Status | Records |
 |---|---|
 | Accepted | 140 |
-| Proposed | 17 |
+| Proposed | 18 |
 | Superseded | 4 |
 | Draft | 3 |
 | Deferred | 2 |
@@ -26,7 +26,7 @@
 | Amended | 1 |
 | Partially implemented | 1 |
 | Revised | 1 |
-| **Total** | **171** |
+| **Total** | **172** |
 
 ## Shared numbers
 
@@ -238,6 +238,7 @@ A bare `ADR-0006` names the decision; its current text is [0006-project-environm
 | [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) | A customer has full control over the access an installed app ships — the customer's value wins cell by cell,… | Proposed — 2026-12-17 — draft. `docs/adr/` is a Tier H governed surface: t… | 2026-12-17 | *the epic's rulings of 2026-12-14 "posit…* | — |
 | [ADR-0169](./0169-record-relative-sharing-recipient-names-a-unit-team-or-position.md) | A sharing rule's record-relative recipient may name a business unit, team or position held on the record; its… | Proposed — 2026-12-21 — draft, design note only. `docs/adr/` is a Tier H g… | 2026-12-21 | — | — |
 | [ADR-0170](./0170-a-rules-grant-to-a-business-unit-is-one-row-matched-to-the-callers-units-at-read-time.md) | A rule's grant to a business unit is one row, matched to the caller's units at read time | Proposed — 2026-12-24 — draft, design record only. `docs/adr/` is a Tier H… | 2026-12-24 | — | — |
+| [ADR-0171](./0171-a-project-package-folder-is-the-record-studio-publishes-into-its-files-under-os-dev-the-database-holds-drafts-only.md) | A package folder of the project is the record: under `os dev`, a Studio publish writes its files, and the dat… | Proposed — 2026-12-25 — draft. The maintainer's merge adopts this record (… | 2026-12-25 | — | — |
 
 ## ObjectUI registry — `ui/docs/adr/` (`ui-` prefix)
 
