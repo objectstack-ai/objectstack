@@ -238,17 +238,20 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
             expect(fields).toEqual(['email', 'new__c', 's__c']);
         });
 
-        it.each<[string, Record<string, unknown>, (fields: string[]) => boolean, string[] | undefined, unknown[]?]>([
-            ['a field it reads is taken away', {}, (fields) => !fields.includes('old__c'), ['fields.old__c']],
-            ['CONTROL: the field stays', { old__c: { type: 'text', label: 'Old' } }, (fields) => !fields.includes('old__c'), undefined],
+        it.each<[string, Record<string, unknown>, (fields: Record<string, { type: string }>) => boolean, string[] | undefined, unknown[]?]>([
+            ['a field it reads is taken away', {}, (fields) => !fields.old__c, ['fields.old__c']],
+            ['a field it reads changes its type, beside a new field and one that goes', { a__c: { type: 'text' }, old__c: { type: 'number' } },
+                (fields) => fields.old__c?.type !== 'text', ['fields.old__c']],
+            ['no single field of the save is enough', { a__c: { type: 'text' }, b__c: { type: 'text' } }, (fields) => !!fields.a__c && !!fields.b__c, ['fields']],
+            ['CONTROL: the field stays', { old__c: { type: 'text', label: 'Old' } }, (fields) => !fields.old__c, undefined],
             ['CONTROL: it cannot be computed today either', {}, () => true, undefined],
-            ['CONTROL: the request writes the other extension too, which its own save judges', {}, (fields) => !fields.includes('old__c'), undefined, [
+            ['CONTROL: the request writes the other extension too, which its own save judges', {}, (fields) => !fields.old__c, undefined, [
                 { extend: 'sys_organization', fields: { s__c: summary() } }, { extend: 'sys_user', fields: {} },
             ]],
         ])('of the package on the other object is left computable: %s', (_what, fields, breaks, paths, requestObjectExtensions) => {
             const asked: string[] = [];
             const contributed: Record<string, object> = {
-                sys_user: { old__c: { type: 'text' } },
+                sys_user: { also__c: { type: 'text' }, old__c: { type: 'text' } },
                 sys_organization: { name__c: { type: 'text' }, s__c: summary() },
             };
             const answer = objectExtensionItemRefusal('object_extension', {
@@ -261,7 +264,7 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
                     getObjectContributors: (name: string) => [{ packageId: ORG, ownership: 'extend', definition: { fields: contributed[name] } }],
                     rollUpRefusal: (ops: { parent: string }, schemaOf: (name: string) => unknown): unknown => {
                         asked.push(ops.parent);
-                        return breaks(Object.keys((schemaOf('sys_user') as { fields: object }).fields))
+                        return breaks((schemaOf('sys_user') as { fields: Record<string, { type: string }> }).fields)
                             ? { key: 'filter', object: 'sys_user', column: 'old__c', withheld: false, reason: 'R' } : undefined;
                     },
                 } as never,

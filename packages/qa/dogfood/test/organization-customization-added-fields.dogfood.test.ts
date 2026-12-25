@@ -389,11 +389,11 @@ describe('dogfood: fields an administrator adds to Users and Organizations', () 
     await store(people({ ...field('badge'), ...field('spare') }));
     await store(reading('badge'));
 
-    for (const [own, path] of [[{}, 'fields.badge__c'], [{ badge__c: { type: 'number', label: 'badge' } }, 'fields']] as const) {
+    for (const own of [{}, { badge__c: { type: 'number', label: 'badge' } }]) {
       const refused = await save(source, admin, people({ ...own, ...field('spare') }));
       expect(refused.status, JSON.stringify(refused.body)).toBe(400);
       expect(errorOf(refused)).toMatchObject({
-        code: 'VALIDATION_ERROR', paths: [path], message: expect.stringContaining("roll-up 'members_with__c' on 'sys_organization'"),
+        code: 'VALIDATION_ERROR', paths: ['fields.badge__c'], message: expect.stringContaining("roll-up 'members_with__c' on 'sys_organization'"),
       });
     }
     // CONTROL: a field no roll-up reads goes.

@@ -140,7 +140,7 @@ export interface ObjectExtensionRegistry {
     rollUpRefusal?(
         rollUp: { parent: string; object: string; function: string; field?: string; relationshipField?: string; filter?: unknown },
         schemaOf: (name: string) => unknown,
-    ): { key: 'field' | 'relationshipField' | 'filter'; object?: string; column?: string; withheld: boolean; reason: string } | undefined;
+    ): { key: 'field' | 'relationshipField' | 'filter'; column?: string; withheld: boolean; reason: string } | undefined;
 }
 
 type GateRefusal = Error & { code: 'VALIDATION_ERROR'; status: 400; issues?: MetadataIssueEntry[] };

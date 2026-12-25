@@ -49,6 +49,15 @@ function uniqueIndexOver(item: Record<string, unknown>, field: string): string |
     return at === -1 ? undefined : `indexes[${at}].unique`;
 }
 
+/** The fields `packageId` adds to `target` now. */
+function addedNow(registry: ObjectExtensionRegistry, target: string, packageId: string): Record<string, unknown> {
+    const added: Record<string, unknown> = {};
+    for (const { packageId: by, definition } of registry.getObjectContributors?.(target) ?? []) {
+        if (by === packageId && isRecord(definition) && isRecord(definition.fields)) Object.assign(added, definition.fields);
+    }
+    return added;
+}
+
 /** `target` as it would be served with `fields` in place of what `packageId` adds to it now. */
 function withFields(
     registry: ObjectExtensionRegistry,
@@ -59,10 +68,7 @@ function withFields(
     const served = registry.getObject?.(target);
     if (!isRecord(served) || !isRecord(served.fields)) return served;
     const kept = { ...served.fields };
-    for (const { packageId: by, definition } of registry.getObjectContributors?.(target) ?? []) {
-        if (by !== packageId || !isRecord(definition) || !isRecord(definition.fields)) continue;
-        for (const name of Object.keys(definition.fields)) delete kept[name];
-    }
+    for (const name of Object.keys(addedNow(registry, target, packageId))) delete kept[name];
     return { ...served, fields: { ...kept, ...fields } };
 }
 
@@ -77,6 +83,18 @@ function rollUpsOf(fields: Record<string, unknown>): DeclaredRollUp[] {
     });
 }
 
+/** The added field of `target` whose own change in `fields`, or whose going, is enough for `refuses`; `undefined` when no single one is. */
+function fieldThatBreaks(
+    now: Record<string, unknown>,
+    fields: Record<string, unknown>,
+    refuses: (fields: Record<string, unknown>) => boolean,
+): string | undefined {
+    return Object.keys({ ...now, ...fields }).find((name) => {
+        const { [name]: _before, ...others } = now;
+        return refuses(name in fields ? { ...others, [name]: fields[name] } : others);
+    });
+}
+
 /**
  * The first roll-up `packageId` has on an object of the two that the request does
  * not write (`written`), and that this save of `target` would leave uncomputable:
@@ -84,7 +102,7 @@ function rollUpsOf(fields: Record<string, unknown>): DeclaredRollUp[] {
  */
 function rollUpElsewhereRefusal(
     target: string,
-    written: ReadonlyMap<string, unknown>,
+    written: ReadonlyMap<string, Record<string, unknown>>,
     packageId: string,
     registry: ObjectExtensionRegistry,
     schemaOf: (name: string) => unknown,
@@ -96,8 +114,11 @@ function rollUpElsewhereRefusal(
             for (const { name, ops } of rollUpsOf(definition.fields)) {
                 const refused = registry.rollUpRefusal?.({ ...ops, parent: object }, schemaOf);
                 if (!refused || registry.rollUpRefusal?.({ ...ops, parent: object }, (of) => registry.getObject?.(of))) continue;
+                const at = fieldThatBreaks(addedNow(registry, target, packageId), written.get(target) ?? {}, (fields) =>
+                    registry.rollUpRefusal?.({ ...ops, parent: object }, (of) =>
+                        (of === target ? withFields(registry, target, packageId, fields) : schemaOf(of))) !== undefined);
                 return {
-                    path: refused.object === target && refused.column !== undefined ? `fields.${refused.column}` : 'fields',
+                    path: at === undefined ? 'fields' : `fields.${at}`,
                     message: `roll-up '${name}' on '${object}' reads this object, and could no longer be computed: `
                         + `${refused.reason}. Take the roll-up away or correct it first, and publish that.`,
                 };
