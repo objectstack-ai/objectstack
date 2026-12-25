@@ -16,9 +16,11 @@
  *  3. A writable row the caller can read is still written.
  *  4. By-id writes the platform issues UNDER the caller's context — the
  *     engine's cascade delete of a dependent row, and a hook's `ctx.api`
- *     write — are not addressed by the caller, so they keep the answer they
- *     had before: the record-level 403, which names nothing. A not-found there
- *     would carry an id the caller never supplied.
+ *     write — are not addressed by the caller, so they answer a 403 that
+ *     names no record, and no object of a row the caller cannot read. A
+ *     not-found there would carry an id the caller never supplied. [#45044]
+ *     A cascade's refusal says that related records are the reason, and names
+ *     their object only when the caller reads every row that is in the way.
  *  5. The ADR-0090 D12 administration gate, which refuses a write to the
  *     permission-assignment objects before any grant is read, answers the
  *     addressed by-id update and delete of a caller whose read of the object
@@ -53,6 +55,7 @@ const RECORD_SENTENCE = BUILTIN_OPERATION_MESSAGES.en.record_access_denied!;
 
 const PARENT = 'qa_nf_parent';
 const CHILD = 'qa_nf_child';
+const NODE = 'qa_nf_node';
 const ME = 'usr_nf_member';
 const OTHER = 'usr_nf_other';
 const CALLER = { userId: ME, positions: ['qa_pos'], permissions: ['qa_nf_guard'], posture: 'MEMBER' };
@@ -126,6 +129,18 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
           parent: { name: 'parent', type: 'lookup', reference: PARENT, deleteBehavior: 'cascade' },
         },
       },
+      {
+        // A hierarchy: a node's delete removes the nodes under it.
+        name: NODE,
+        label: 'Node',
+        sharingModel: 'public_read',
+        fields: {
+          id: { name: 'id', type: 'text', primaryKey: true },
+          owner: { name: 'owner', type: 'text' },
+          shared: { name: 'shared', type: 'boolean' },
+          above: { name: 'above', type: 'lookup', reference: NODE, deleteBehavior: 'cascade' },
+        },
+      },
     ],
   } as never);
   await engine.syncSchemas();
@@ -136,13 +151,25 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
     { id: 'p_plain', name: 'plain' },
     { id: 'p_cascade', name: 'has a hidden child' },
     { id: 'p_hook', name: 'hooked' },
+    { id: 'p_seen', name: 'has children the caller reads' },
+    { id: 'p_mixed', name: 'has a child the caller reads and one they do not' },
   ], SYS);
   await engine.insert(CHILD, [
     { id: 'c_own', name: 'mine', owner: ME, shared: false },
     { id: 'c_hidden', name: 'theirs, private', owner: OTHER, shared: false },
     { id: 'c_shared', name: 'theirs, shared', owner: OTHER, shared: true },
     { id: 'c_kid', name: 'theirs, under the cascade parent', owner: OTHER, shared: false, parent: 'p_cascade' },
+    { id: 'c_seen_a', name: 'mine', owner: ME, shared: false, parent: 'p_seen' },
+    { id: 'c_seen_b', name: 'theirs, shared', owner: OTHER, shared: true, parent: 'p_seen' },
+    { id: 'c_mixed_a', name: 'theirs, shared', owner: OTHER, shared: true, parent: 'p_mixed' },
+    { id: 'c_mixed_b', name: 'theirs, private', owner: OTHER, shared: false, parent: 'p_mixed' },
   ], SYS);
+  for (const [id, owner, shared, above] of [
+    ['n_seen', ME, false, null], ['n_seen_1', ME, false, 'n_seen'], ['n_seen_2', OTHER, true, 'n_seen_1'],
+    ['n_hidden', ME, false, null], ['n_hidden_1', ME, false, 'n_hidden'], ['n_hidden_2', OTHER, false, 'n_hidden_1'],
+  ] as const) {
+    await engine.insert(NODE, { id, owner, shared, above }, SYS);
+  }
 
   const set = PermissionSetSchema.parse({
     name: 'qa_nf_guard',
@@ -150,11 +177,14 @@ async function boot(opts: BootOptions = {}): Promise<Rig> {
     objects: {
       [PARENT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
       [CHILD]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
+      [NODE]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
     },
     rowLevelSecurity: opts.rls === false ? [] : [
       { name: 'child_read', object: CHILD, operation: 'select', using: 'record.owner == current_user.id || record.shared == true' },
       { name: 'child_update', object: CHILD, operation: 'update', using: 'record.owner == current_user.id' },
       { name: 'child_delete', object: CHILD, operation: 'delete', using: 'record.owner == current_user.id' },
+      { name: 'node_read', object: NODE, operation: 'select', using: 'record.owner == current_user.id || record.shared == true' },
+      { name: 'node_delete', object: NODE, operation: 'delete', using: 'record.owner == current_user.id' },
     ],
   });
   const services: Record<string, unknown> = {
@@ -295,17 +325,37 @@ describe('a caller the read door refuses gets that refusal from every by-id writ
   }
 });
 
-describe('a by-id write the platform issues under the caller\'s context keeps the answer it had', () => {
-  it('the cascade delete of a dependent row the caller cannot read refuses with the record-level 403, naming nothing', async () => {
+const CASCADE_OPAQUE = BUILTIN_OPERATION_MESSAGES.en.cascade_delete_denied_opaque!;
+const CASCADE_NAMED = (label: string) => BUILTIN_OPERATION_MESSAGES.en.cascade_delete_denied!.replace('{{dependentObject}}', label);
+
+describe('a by-id write the platform issues under the caller\'s context answers a 403, never the not-found', () => {
+  it('the cascade delete of a dependent row the caller cannot read refuses with a 403, naming nothing', async () => {
     const r = await boot();
     const got = await r.remove(PARENT, 'p_cascade');
 
-    expect(got).toMatchObject({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403, message: RECORD_SENTENCE });
+    expect(got).toMatchObject({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403, message: CASCADE_OPAQUE });
     expect(got.kind === 'refused' && got.message).not.toContain('c_kid');
     // One unit of work: neither the dependent nor the parent went.
     expect(await r.stored(CHILD, 'c_kid')).toBeTruthy();
     expect(await r.stored(PARENT, 'p_cascade')).toBeTruthy();
   });
+
+  // [#45044] Which cascade refusals name the related object.
+  const CASCADES = [
+    { name: 'every row left is one the caller reads: the object is named', object: PARENT, id: 'p_seen', message: CASCADE_NAMED('Child') },
+    { name: 'the caller reads one row and not the other: nothing is named', object: PARENT, id: 'p_mixed', message: CASCADE_OPAQUE },
+    { name: 'a hierarchy, refused two levels down on a row the caller reads: named', object: NODE, id: 'n_seen', message: CASCADE_NAMED('Node') },
+    { name: 'a hierarchy, refused two levels down on a row the caller does not read: nothing is named', object: NODE, id: 'n_hidden', message: CASCADE_OPAQUE },
+  ];
+  for (const c of CASCADES) {
+    it(`a cascade delete refused for its dependents; ${c.name}`, async () => {
+      const r = await boot();
+      const got = await r.remove(c.object, c.id);
+
+      expect(got).toMatchObject({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403, message: c.message });
+      expect(await r.stored(c.object, c.id)).toBeTruthy();
+    });
+  }
 
   it('a hook\'s by-id write to a row the caller cannot read refuses with the record-level 403, not the not-found', async () => {
     const r = await boot();

@@ -30,7 +30,7 @@
  * | Key | The user's situation | What they can do |
  * |---|---|---|
  * | `permission_denied` | their permissions do not cover this action, on this object, at all | ask an administrator |
- * | `cascade_delete_denied` / `cascade_delete_denied_opaque` | they may delete this record, but not the records of another object its delete removes with it | ask an administrator for access to that object |
+ * | `cascade_delete_denied` / `cascade_delete_denied_opaque` | they may delete this record, but not the related records its delete removes with it | ask an administrator for access to those records |
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
@@ -204,8 +204,8 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * (this record's delete removes those too), so naming the child no longer
  * misleads. It takes `{{dependentObject}}`, the LABEL of the refused object in
  * the caller's locale. `cascade_delete_denied_opaque` names nothing: for a
- * caller the read door does not let read that object, and for an object with
- * no label. Both hold whether the grant on the object or the access to one of its
+ * caller who cannot read every related record that is in the way, and for an
+ * object with no label. Both hold whether the grant on the object or the access to one of its
  * records is what is missing. Code, status and `details` are unchanged.
  *
  * The three `PERMISSION_DENIED` keys take no placeholders EITHER, and #7451

@@ -116,7 +116,6 @@ export interface DeleteCascadeHost {
   validationMessageContext: ObjectQL['validationMessageContext'];
   dependentCountIsDisclosable: ObjectQL['dependentCountIsDisclosable'];
   objectDisplayLabel: ObjectQL['objectDisplayLabel'];
-  find: ObjectQL['find'];
 }
 
 /**
@@ -739,25 +738,11 @@ export async function deleteRestrictedError(
 const ACCESS_REFUSAL_CODES: ReadonlySet<unknown> = new Set(['PERMISSION_DENIED', 'FORBIDDEN']);
 
 /**
- * May the refusal name `object` to this caller? Only when the caller may read
- * it, asked as {@link ObjectQL.dependentCountIsDisclosable} asks for the
- * `delete_restricted` pair: the public `find()` under the caller's OWN context.
- * It fails closed as that one does: any throw, a denial or a fault, answers no.
- * The refusal itself is already in hand and does not depend on this.
+ * The refusals {@link nameRefusedCascadeChild} has worded. The walk that
+ * deleted the refused record words it; a walk above it, whose child is of the
+ * same object (a hierarchy), leaves it as it is.
  */
-async function objectIsDisclosable(host: Pick<DeleteCascadeHost, 'find' | 'logger'>, object: string, context: ExecutionContext | undefined): Promise<boolean> {
-  try {
-    await host.find(object, { fields: ['id'], limit: 1, context });
-    return true;
-  } catch (error) {
-    host.logger.warn(
-      `[cascade-delete] '${object}' could not be read under the caller's own identity, so the refusal of its ` +
-      `cascaded delete does not name it (the refusal itself stands)`,
-      { object, error: error instanceof Error ? error.message : String(error) },
-    );
-    return false;
-  }
-}
+const wordedRefusals = new WeakSet<object>();
 
 /**
  * Does `messageKey` have text in the locale `messages` answers in: a
@@ -788,9 +773,11 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  * object's LABEL in the sentence, in the caller's locale, as
  * {@link deleteRestrictedError} names its dependent object.
  *
- * The child object is named only to a caller who may READ it: the walk asks the
- * read door under the caller's own context, and an object it refuses, like one
- * with no label, gets the sentence that names nothing.
+ * The child object is named only to a caller who can SEE the related records:
+ * `callerReadsThem` asks the read door for the records the walk had left to
+ * delete, the refused one among them. When it does not return them all, or
+ * refuses, or fails, the sentence names nothing, as the gate's own did, and so
+ * it does for an object with no label. The refusal does not depend on it.
  *
  * The language is the one the replaced sentence had: the first of the request's
  * locale and the workspace default that the sentence has text in, else `en`
@@ -810,17 +797,29 @@ function hasTextFor(messageKey: string, messages: ValidationMessageContext | und
  *    speaking to a developer, or is an app's own words.
  */
 export async function nameRefusedCascadeChild(
-  host: Pick<DeleteCascadeHost, '_registry' | 'find' | 'logger' | 'validationMessageContext'>,
+  host: Pick<DeleteCascadeHost, '_registry' | 'logger' | 'validationMessageContext'>,
   childName: string,
   error: unknown,
   context: ExecutionContext | undefined,
+  callerReadsThem: () => Promise<boolean>,
 ): Promise<void> {
   const refusal = error as {
     code?: unknown; message?: unknown; developerMessage?: unknown; details?: { operation?: unknown; object?: unknown };
   } | null | undefined;
   if (!refusal || !ACCESS_REFUSAL_CODES.has(refusal.code) || typeof refusal.developerMessage !== 'string') return;
   if (refusal.details?.operation !== 'delete' || refusal.details.object !== childName) return;
-  const disclosable = await objectIsDisclosable(host, childName, context);
+  if (wordedRefusals.has(refusal)) return;
+  wordedRefusals.add(refusal);
+  let disclosable = false;
+  try {
+    disclosable = await callerReadsThem();
+  } catch (readError) {
+    host.logger.warn(
+      `[cascade-delete] the '${childName}' records of a refused cascade could not be read under the caller's own ` +
+      `identity, so the refusal does not name their object (the refusal itself stands)`,
+      { object: childName, error: readError instanceof Error ? readError.message : String(readError) },
+    );
+  }
   const wordedIn = (locale: string | undefined) => {
     const messages = messagesFor(host, childName, { locale });
     const label = disclosable ? objectLabelOf(host, childName, messages) : undefined;
