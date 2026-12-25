@@ -90,17 +90,17 @@ describe('a hand-written page\'s key-field strip is a two-column grid on a phone
       expect(t.some((c) => c.startsWith('max-sm:col-span'))).toBe(false);
       expect(t).toEqual(expect.arrayContaining(['max-sm:min-w-0', 'max-sm:max-w-full']));
       // No separator inside the grid.
-      expect(t).toEqual(expect.arrayContaining(['max-sm:border-l-0', 'max-sm:px-0']));
+      expect(t).toEqual(expect.arrayContaining(['max-sm:border-s-0', 'max-sm:px-0']));
     }
   });
 
   it('CONTROL: from `sm` up the row still wraps with its separators and floors', () => {
     const { container } = mount();
     const row = rowOf(container);
-    expect(tokens(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'sm:-ml-[calc(var(--spacing)*5+1px)]']));
+    expect(tokens(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'sm:-ms-[calc(var(--spacing)*5+1px)]']));
     expect(tokens(row).some((c) => c === 'grid' || c.startsWith('grid-cols'))).toBe(false);
     for (const chip of chipsOf(container)) {
-      expect(tokens(chip)).toEqual(expect.arrayContaining(['border-l', 'px-5', 'grow', 'max-w-max']));
+      expect(tokens(chip)).toEqual(expect.arrayContaining(['border-s', 'px-5', 'grow', 'max-w-max']));
     }
   });
 

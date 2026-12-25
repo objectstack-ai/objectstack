@@ -138,7 +138,9 @@ Only a has-a-value check is accepted on one: `{ "$null": true | false }`, `{ "$e
 `{ "$empty": … }`, or equality with `null`. Any other operator in `where` or `filter` (equality
 with a value, a range, `$startsWith` / `$contains`, `$in`, a `{ "$field": … }` comparand), an
 `orderBy` entry, a group-by or a min / max over one is refused with `400 INVALID_FIELD` before
-the query runs. That holds for every caller, administrators included. A search also never scans
+the query runs. The condition is judged wherever it stands in the filter, one on a related object
+included; a query that reaches through more than 8 related objects is refused with
+`400 INVALID_QUERY`. That holds for every caller, administrators included. A search also never scans
 such a column, even one listed in `searchableFields`. Only server-side code running as the
 system context may match on the stored value.
 

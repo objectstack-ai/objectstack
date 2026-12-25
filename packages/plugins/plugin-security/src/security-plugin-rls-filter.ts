@@ -90,6 +90,7 @@ import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js
 import { modifyAllOwnerWriteTerm } from './modify-all-owner-delete-term.js';
 import { openModelEditGrantStands, withOpenModelEditGrant, writeAllowAdmitsRow } from './record-access-beside-authored-update.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { posturePermits, rowRulesSkippedForSuperuser } from './superuser-row-rule-skip.js';
 import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
 import { stageKernelQueues } from './kernel-queue-membership.js';
 import {
@@ -176,17 +177,14 @@ export async function computeLayeredRlsFilter(
   const rlsOperation = rlsOperationForVerb(operation);
   const isWrite = rlsOperation === 'insert' || rlsOperation === 'update' || rlsOperation === 'delete';
   // Posture permits a platform admin to cross the tenant wall (ADR-0066 ①):
-  // private / platform-global / better-auth-managed objects. Public tenant
-  // business objects do NOT permit it, so a platform admin stays org-scoped.
-  const posturePermits = meta.isPrivate || meta.tenancyDisabled || meta.isBetterAuthManaged;
+  // private / platform-global / better-auth-managed objects (`posturePermits`,
+  // which this asks). Public tenant business objects do NOT permit it, so a
+  // platform admin stays org-scoped.
   // The superuser bit (`viewAllRecords`/`modifyAllRecords`) governs the BUSINESS
   // RLS (Layer 1) short-circuit below — a TENANT_ADMIN legitimately sees every
   // row WITHIN its org, no ownership/depth/sharing narrowing (ADR-0095 D2).
-  const superuserBypass = posturePermits
-    ? (isWrite
-        ? this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate })
-        : this.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets, { isPrivate: meta.isPrivate }))
-    : false;
+  // [#44927] The explain engine asks this same function (`superuser-row-rule-skip.ts`).
+  const superuserBypass = rowRulesSkippedForSuperuser(this.permissionEvaluator, meta, object, operation, permissionSets);
   // [Finding 2 / #2937 / ADR-0099 D1 (P1)] The Layer 0 cross-tenant EXEMPTION
   // is stricter than the superuser bit: it requires a TRUE PLATFORM_ADMIN, so a
   // tenant `organization_admin` (which also holds the superuser bit via its `'*'`
@@ -231,7 +229,7 @@ export async function computeLayeredRlsFilter(
   // this superuser short-circuit now governs BUSINESS RLS only — it can no
   // longer skip the tenant wall (that is Layer 0's own exemption, below).
   let layer1: Record<string, unknown> | null = null;
-  if (!(posturePermits && superuserBypass)) {
+  if (!superuserBypass) {
     let collected = this.collectRLSPolicies(permissionSets, object, operation, (context?.positions ?? []) as string[], context);
     // [#8023] An object whose author DECLARED `sharingModel:
     // 'public_read_write'` does not inherit the platform's wildcard `update`
@@ -325,7 +323,7 @@ export async function computeLayeredRlsFilter(
     }
     // [ruling of record 7403479935, B] The open model's edit grant beside an authored update
     // policy: its read narrowing, or every row (`record-access-beside-authored-update.ts`).
-    const readUnbounded = () => posturePermits && this.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+    const readUnbounded = () => rowRulesSkippedForSuperuser(this.permissionEvaluator, meta, object, 'select', permissionSets);
     const readScope = () => this.collectRLSPolicies(permissionSets, object, 'select', (context?.positions ?? []) as string[], context);
     if (openModelEditGrant && collected.some((p) => policyDeclaresClause(p, 'using'))) {
       collected = withOpenModelEditGrant(collected, readUnbounded() ? [] : readScope());
@@ -690,15 +688,12 @@ export async function computeTenantLayer0Only(
   const meta = await this.getObjectSecurityMeta(object);
   const rlsOperation = rlsOperationForVerb(operation);
   const isWrite = rlsOperation === 'insert' || rlsOperation === 'update' || rlsOperation === 'delete';
-  const posturePermits = meta.isPrivate || meta.tenancyDisabled || meta.isBetterAuthManaged;
   const carriedPosture = context?.posture;
   const carried = isCarriedPosture(carriedPosture);
   let isPlatformAdmin = false;
-  if (posturePermits && (!carried || carriedPosture === 'PLATFORM_ADMIN')) {
+  if (posturePermits(meta) && (!carried || carriedPosture === 'PLATFORM_ADMIN')) {
     const permissionSets = await loadPermissionSets();
-    const superuserBypass = isWrite
-      ? this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate })
-      : this.permissionEvaluator.hasSuperuserReadBypass(object, permissionSets, { isPrivate: meta.isPrivate });
+    const superuserBypass = rowRulesSkippedForSuperuser(this.permissionEvaluator, meta, object, operation, permissionSets);
     const probePlatformAdmin = this.hasPlatformAdminPosture(permissionSets);
     const platformPosture = carried ? carriedPosture === 'PLATFORM_ADMIN' : probePlatformAdmin;
     if (carried && platformPosture !== probePlatformAdmin) {
@@ -801,7 +796,7 @@ export async function computeWriteCheckFilter(
   // check) on private/platform-global objects.
   const meta = await this.getObjectSecurityMeta(object);
   if (
-    (meta.isPrivate || meta.tenancyDisabled || meta.isBetterAuthManaged) &&
+    posturePermits(meta) &&
     this.permissionEvaluator.hasSuperuserWriteBypass(object, permissionSets, { isPrivate: meta.isPrivate })
   ) {
     return null;

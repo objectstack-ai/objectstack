@@ -813,11 +813,12 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * fields of the runtime filter may be shown by (`filterFields`).
  *
  * [#42678] The filter is the caller's own condition as compact JSON, the form
- * the object tools' source line writes: operators, values and relative-date
- * tokens exactly as sent, so the clause says the same thing in every language.
- * Only a field name is shown differently, by its label in `filterFields`. No
- * filter, or an empty one, leaves the line as it was. A filter too long for
- * the line is cut and ends in `…`; `provenance.runtimeFilter` carries it whole.
+ * the object tools' source line writes: operators, numbers and relative-date
+ * tokens exactly as sent. A field name is shown by its label in `filterFields`
+ * and, [#45042], a select value by its label in that entry's `options`, both in
+ * the caller's language. No filter, or an empty one, leaves the line as it was.
+ * A filter too long for the line is cut and ends in `…`;
+ * `provenance.runtimeFilter` carries it whole, as sent.
  *
  * [#42678] A window is written by its dimension's label and its bounds, preset
  * name or date tokens as sent, like the filter's. The row restriction is stated
@@ -843,8 +844,8 @@ export function composeDatasetSourceLine(
   const close = provenance.scope === 'visible_to_you' ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
   if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;
-  const labels = new Map((provenance.filterFields ?? []).map(({ name, label }) => [name, label]));
-  const text = JSON.stringify(withFieldLabels(filter, labels));
+  const fields = new Map((provenance.filterFields ?? []).map((field) => [field.name, field]));
+  const text = JSON.stringify(withFilterLabels(filter, fields));
   const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('') + close).length;
   return line + copy.sourceFilter(cutText(text, room)) + close;
 }
@@ -867,13 +868,61 @@ export function filterFieldNames(filter: unknown): string[] {
 }
 
 /**
- * `filter` with each condition's field written by its label. A condition's
- * value is left as sent: it is the comparison, not a name.
+ * [#45042] The operators whose comparand is a whole stored value, or a list of
+ * them: the ones an option's value can stand in. The text a `$contains` looks
+ * for and the bound of a range are no option. The in-product chat labels a
+ * value under the same four (`AnswerSource.tsx`, `@object-ui/plugin-chatbot`).
  */
-function withFieldLabels(filter: unknown, labels: ReadonlyMap<string, string>): unknown {
-  if (Array.isArray(filter)) return filter.map((item) => withFieldLabels(item, labels));
+const STORED_VALUE_OPERATORS: ReadonlySet<string> = new Set(['$eq', '$ne', '$in', '$nin']);
+
+/**
+ * [#45042] The stored values `filter` compares each field with, by the field's
+ * key, through `$and` / `$or` / `$not`. A condition nested on a related record
+ * compares fields of that record, so it gives its outer key none.
+ */
+export function filterStoredValues(filter: unknown): Map<string, Set<unknown>> {
+  const found = new Map<string, Set<unknown>>();
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    if (!isPlainRecord(node)) return;
+    for (const [key, comparand] of Object.entries(node)) {
+      if (key.startsWith('$')) {
+        walk(comparand);
+        continue;
+      }
+      const values = isPlainRecord(comparand)
+        ? Object.entries(comparand).flatMap(([op, value]) => (STORED_VALUE_OPERATORS.has(op) ? value : []))
+        : [comparand];
+      found.set(key, new Set([...(found.get(key) ?? []), ...values]));
+    }
+  };
+  walk(filter);
+  return found;
+}
+
+type FilterField = NonNullable<DatasetProvenance['filterFields']>[number];
+
+/**
+ * `filter` with each condition's field written by its label and, [#45042], each
+ * select value by its option's. Any other value is left as sent.
+ */
+function withFilterLabels(filter: unknown, fields: ReadonlyMap<string, FilterField>): unknown {
+  if (Array.isArray(filter)) return filter.map((item) => withFilterLabels(item, fields));
   if (!isPlainRecord(filter)) return filter;
-  return Object.fromEntries(Object.entries(filter).map(([key, value]) => (
-    key.startsWith('$') ? [key, withFieldLabels(value, labels)] : [labels.get(key) ?? key, value]
-  )));
+  return Object.fromEntries(Object.entries(filter).map(([key, value]) => {
+    if (key.startsWith('$')) return [key, withFilterLabels(value, fields)];
+    const field = fields.get(key);
+    return field ? [field.label, withOptionLabels(value, field)] : [key, value];
+  }));
+}
+
+/** One condition's comparand with each stored value {@link STORED_VALUE_OPERATORS} compares written by its option's label. */
+function withOptionLabels(comparand: unknown, { options }: FilterField): unknown {
+  if (options === undefined) return comparand;
+  const show = (value: unknown): unknown => options.find((o) => o.value === value)?.label ?? value;
+  if (!isPlainRecord(comparand)) return show(comparand);
+  return Object.fromEntries(Object.entries(comparand).map(([op, value]) => {
+    if (!STORED_VALUE_OPERATORS.has(op)) return [op, value];
+    return [op, Array.isArray(value) ? value.map(show) : show(value)];
+  }));
 }

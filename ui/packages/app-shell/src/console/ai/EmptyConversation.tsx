@@ -139,8 +139,8 @@ export function EmptyConversation({
                 className={cn(
                   'h-auto whitespace-normal break-words font-normal',
                   large
-                    ? 'justify-start px-3 py-2 text-left text-sm'
-                    : 'min-h-8 max-w-full rounded-full border-border/60 px-3 py-1 text-left text-xs',
+                    ? 'justify-start px-3 py-2 text-start text-sm'
+                    : 'min-h-8 max-w-full rounded-full border-border/60 px-3 py-1 text-start text-xs',
                 )}
                 onClick={() => onSuggestion(suggestion)}
                 data-testid="empty-conversation-suggestion"
@@ -196,7 +196,7 @@ export function RecentConversationList({ size, conversations, emptyText, onOpen 
                 <button
                   type="button"
                   className={cn(
-                    'flex w-full items-center gap-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
+                    'flex w-full items-center gap-3 text-start hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
                     large ? 'px-3 py-2 text-sm' : 'px-2.5 py-1.5 text-xs',
                   )}
                   onClick={() => onOpen(conversation)}

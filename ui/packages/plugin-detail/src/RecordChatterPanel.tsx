@@ -190,7 +190,7 @@ export const RecordChatterPanel: React.FC<RecordChatterPanelProps> = ({
         <div
           className={cn(
             'flex items-start pt-4',
-            position === 'right' ? 'border-l' : 'border-r',
+            position === 'right' ? 'border-s' : 'border-e',
             className,
           )}
         >
@@ -211,7 +211,7 @@ export const RecordChatterPanel: React.FC<RecordChatterPanelProps> = ({
       <div
         className={cn(
           'flex flex-col overflow-hidden',
-          position === 'right' ? 'border-l' : 'border-r',
+          position === 'right' ? 'border-s' : 'border-e',
           className,
         )}
         style={{ width, minWidth: width }}
