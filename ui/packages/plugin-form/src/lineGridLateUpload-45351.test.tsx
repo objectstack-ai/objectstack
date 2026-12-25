@@ -58,7 +58,6 @@ function heldUploads() {
   };
   return { adapter, end: (name: string) => act(async () => { ends.get(name)!(); }) };
 }
-const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
 function PageDiscard() {
   const { droppable, discard } = useDroppableRecordChanges();
@@ -99,8 +98,12 @@ async function mount(host: Host) {
   const view = render(tree('p1'));
   const cells = () => screen.queryAllByLabelText('Line') as HTMLInputElement[];
   const shown = () => cells().map((el) => el.value);
+  const saveButton = () => (host === 'the lines block'
+    ? screen.getByRole('button', { name: /^(Save|Uploading…)$/ })
+    : screen.getByTestId('md-form-submit'));
   await waitFor(() => expect(shown()).toEqual(['one', 'two']));
-  await settle();
+  // The block's Save waits for a change; the form's for its header record.
+  if (host === 'the master-detail form') await waitFor(() => expect(saveButton()).toBeEnabled());
 
   return {
     shown, end: uploads.end, reads,
@@ -113,14 +116,25 @@ async function mount(host: Host) {
     reread: async (lines: Row[]) => {
       stored.p1 = lines;
       await act(async () => { notifyDataChanged({ objectName: 'po_line' }); });
-      await settle();
+      if (reads.hold) await waitFor(() => expect(reads.held.length).toBeGreaterThan(0));
+      else await waitFor(() => expect(shown()).toEqual(lines.map((r) => r.label)));
     },
-    goTo: async (record: string) => { view.rerender(tree(record)); await settle(); },
+    /** The held read answers. */
+    answer: async () => {
+      reads.hold = false;
+      await act(async () => { reads.held.forEach((resolve) => resolve()); });
+    },
+    /** Someone else saved while another record is on screen. */
+    storeP1: (lines: Row[]) => { stored.p1 = lines; },
+    goTo: async (record: 'p1' | 'p2') => {
+      view.rerender(tree(record));
+      await waitFor(() => expect(shown()).toEqual(stored[record].map((r) => r.label)));
+    },
     /** Presses Save and answers what it sent for the lines. */
     saved: async () => {
-      const button = host === 'the lines block' ? screen.getByRole('button', { name: 'Save' }) : screen.getByTestId('md-form-submit');
-      await act(async () => { fireEvent.click(button); });
-      await settle();
+      await waitFor(() => expect(saveButton()).toBeEnabled());
+      await act(async () => { fireEvent.click(saveButton()); });
+      await waitFor(() => expect(batchTransaction).toHaveBeenCalled());
       return batchTransaction.mock.calls.flatMap(([ops]) => ops)
         .filter((op) => op.object === 'po_line')
         .map((op) => ({ action: op.action, id: op.id, ...(op.data ? { data: op.data } : {}) }));
@@ -179,9 +193,7 @@ describe.each<Host>(['the lines block', 'the master-detail form'])('a file whose
     m.reads.hold = true;
     await m.reread([line('l1', 'one'), line('l2', 'two')]);
     await m.end('r1');
-    m.reads.hold = false;
-    await act(async () => { m.reads.held.forEach((answer) => answer()); });
-    await settle();
+    await m.answer();
     expect(await m.saved()).toEqual([{ action: 'update', id: 'l1', data: { receipt: 'file_r1' } }]);
   });
 
@@ -199,7 +211,7 @@ describe.each<Host>(['the lines block', 'the master-detail form'])('a file whose
     const m = await mount(host);
     await m.pick(0, 'r1');
     await m.goTo('p2');
-    await m.reread([line('l1', 'one, by someone else')]);
+    m.storeP1([line('l1', 'one, by someone else')]);
     await m.goTo('p1');
     await m.end('r1');
     expect(m.shown()).toEqual(['one, by someone else']);
