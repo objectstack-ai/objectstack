@@ -55,7 +55,7 @@ import type {
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { flowVerdictBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
@@ -3590,7 +3590,25 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served') return { packageId: judged.packageId };
+    if (judged?.kind === 'served') {
+        // [#44110] An own `dashboard`, `report` or `email_template` of a
+        // disabled package is a holder the registry counts. Beside it the
+        // served holder may store no row of its own, and the read then serves
+        // the package-unbound row at that holder's address: the save edits
+        // that row, and never writes the holder a new one.
+        //
+        // [#44110 R1] Only beside a disabled package's OWN item
+        // ({@link disabledCandidateHoldsOwnItem}, {@link isNameHolderRow}).
+        // The cell where two packages SHIP the name, the disabled one stores
+        // its shipped item (no name holder) and a package-unbound row exists
+        // is not this guard's: there the read serves the enabled shipper and
+        // the save binds the row to that holder, as on `main`. Without the
+        // own-item check the guard also moved that write onto the unbound row.
+        const editsUnbound = address.unbound && isNameHolderType(type) && !isOwnPackageItemType(type)
+            && !address.candidates.includes(judged.packageId)
+            && await disabledCandidateHoldsOwnItem(host, type, name, address.candidates, disabled);
+        return { packageId: editsUnbound ? null : judged.packageId };
+    }
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)
@@ -3618,6 +3636,35 @@ async function servedPackagelessSaveAddress(
     const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
     const content = packagelessContentPackage({ packageId: null, candidates: [] }, shippers.map((id) => ({ _packageId: id })));
     return typeof content === 'string' ? { packageId: content } : undefined;
+}
+
+/**
+ * [#44110 R1] Beside the served holder, does a DISABLED candidate hold the
+ * name as its OWN item — a name holder row ({@link isNameHolderRow}) — rather
+ * than as its shipped item? The `editsUnbound` guard in
+ * {@link servedPackagelessSaveAddress} moves the save onto the
+ * package-unbound row only there. Where two packages ship the name and the
+ * disabled candidate's stored row is its shipped item, the row is no name
+ * holder, so the save binds the row to the served holder, as on `main`.
+ */
+async function disabledCandidateHoldsOwnItem(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, candidates: readonly string[], disabled: (id: string) => boolean,
+): Promise<boolean> {
+    if (!candidates.some(disabled)) return false;
+    let activeRows: readonly StoredOverlayRow[];
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return false;
+    }
+    const shippers = ownItemShippersOf(host.engine, type, name);
+    return activeRows.some((row) => {
+        const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
+        return packageId !== undefined && disabled(packageId) && candidates.includes(packageId)
+            && isNameHolderRow(host.engine, type, name, row, shippers);
+    });
 }
 
 /**

@@ -956,8 +956,10 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // policy below (the delegator is the caller, on read and on write, with
       // a write check, binding every holder of this grant) and its owner/admin
       // widener; read both before touching this line. Who may be NAMED as
-      // delegator is plugin-approvals' write guard (`bindDelegationWriteGuard`,
-      // unchanged): only the acting user, an omitted delegator stamped to them.
+      // delegator is plugin-approvals' write guard (`bindDelegationWriteGuard`):
+      // only the acting user, an omitted delegator stamped to them. The same
+      // guard lets anyone the widener admits to another person's row only end
+      // it early, changing nothing else.
       // The backup does not read the row; routing reads it as the system.
       //
       // ⛔ No `allowDelete`, for the anchor reason above (ADR-0090 D5): ending a
@@ -1243,8 +1245,9 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // an omitted one before the check runs). An administrator's own create
       // passes the self policy's check whatever this one says, and a write
       // naming another delegator is the guard's refusal, so this check admits
-      // exactly one thing: an administrator's edit of another person's row,
-      // as before.
+      // exactly one thing: an administrator's edit of another person's row.
+      // WHICH edit is that guard's too: an earlier end, and nothing else. The
+      // policy says which rows, not which change, so it is not narrowed here.
       // `approval-delegation-own-rows.dogfood.test.ts` (packages/qa/dogfood)
       // pins both policies per persona at the HTTP door.
       {

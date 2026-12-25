@@ -861,7 +861,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "조직 나가기",
-        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 조직에서 나가시겠습니까? 조직의 시스템과 구성원에 대한 액세스를 잃게 됩니다. 이 조직에서 사용하던 API 키, 캘린더 링크, 연결된 앱은 영구적으로 작동을 멈추며, 다시 가입하면 새로 설정해야 합니다.",
         successMessage: "조직에서 나갔습니다"
       }
     },
@@ -982,7 +982,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "구성원 제거",
-        confirmText: "이 구성원을 조직에서 제거하시겠습니까? 조직의 모든 리소스에 대한 액세스를 잃게 됩니다.",
+        confirmText: "이 구성원을 조직에서 제거하시겠습니까? 조직의 모든 리소스에 대한 액세스를 잃게 됩니다. 이 조직에서 사용하던 API 키, 캘린더 링크, 연결된 앱은 영구적으로 작동을 멈추며, 다시 추가되면 본인이 새로 설정해야 합니다.",
         successMessage: "구성원 제거됨"
       },
       transfer_ownership: {
