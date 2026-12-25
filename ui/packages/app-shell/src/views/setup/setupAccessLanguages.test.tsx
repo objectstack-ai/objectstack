@@ -310,7 +310,7 @@ const IMPACT = (() => {
   const none = { ...given, records: [] };
   const cells = ['allowRead', 'allowTransfer', 'allowRestoreOwnDeleted', 'manageRecycleBin', 'viewAllRecords', 'modifyAllRecords', 'viewAllFields'];
   const rules = (...objects: string[]) => objects.map((object) => ({ object, permissionSets: ['S1'] }));
-  const lost = { ...none, objects: [{ object: 'o1', cells }], fields: [{ field: 'o1.f1', cells: ['readable', 'editable'] }], apps: [{ app: 'A1', from: 'visible', to: null }], systemPermissions: ['c1'], recordRules: rules('*', 'sys_a', 'sys_b') };
+  const lost = { ...none, objects: [{ object: 'o1', cells }], fields: [{ field: 'o1.f1', cells: ['readable', 'editable'] }], apps: [{ app: 'A1', from: 'visible', to: null }], systemPermissions: ['c1', 'c2'], recordRules: rules('*', 'sys_a', 'sys_b') };
   const gained = { ...none, objects: [{ object: 'o2', cells: ['allowCreate', 'allowEdit', 'allowDelete', 'allowExport'] }], fields: [{ field: 'o1.f2', cells: ['readable'], overriding: ['S2'] }], records: [{ object: 'o1', from: 'private', to: 'public' }], recordRules: rules('o3') };
   const kept = (source: object) => ({ ...given, permissionSet: 'S1', source, objects: [{ object: 'o1', cells: ['allowRead'] }] });
   const sources = [{ kind: 'position', position: 'P1' }, { kind: 'direct' }, { kind: 'baseline' }, { kind: 'derived' }];
@@ -351,7 +351,7 @@ describe('the access overview in a language that is neither Chinese nor English'
     const by = { kind: 'permission_set', name: 'set_a', source: { kind: 'position', position: 'sales_rep' } };
     const explain = async ({ operation }: { operation: string }) => (operation === 'read'
       ? { allowed: true, operation, principal: { positions: ['sales_rep'] }, layers: [layer('object_crud', { contributors: [by] }), layer('depth', { scope: 'own_and_reports' }), layer('sharing', { verdict: 'widens' })] }
-      : { allowed: false, operation, principal: { positions: ['sales_rep'] }, layers: [layer('object_crud', { verdict: 'denies' })] });
+      : { allowed: false, operation, principal: { positions: ['sales_rep', 'own_one'] }, layers: [layer('object_crud', { verdict: 'denies' })] });
     const objects = [
       { object: 'o1', positions: ['sales_rep'], exceptionHolderCount: 2 },
       { object: 'o2', positions: [], exceptionHolderCount: 0 },
@@ -376,6 +376,8 @@ describe('the access overview in a language that is neither Chinese nor English'
     await user.selectOptions(screen.getByTestId('explain-access-object'), 'o1');
     await waitFor(() => expect(screen.getByTestId('explain-access-answer')).toHaveAttribute('data-allowed', 'false'));
     expect(dialog).toHaveTextContent('N1');
+    // In Arabic a list of names reads right to left, each name apart: Latin names would turn it round.
+    if (language === 'ar') expect(dialog).toHaveTextContent('(\u2067\u2068P1\u2069، \u2068P2\u2069\u2069)');
     expect(latin(dialog).filter((word) => !['Close', 'sys'].includes(word))).toEqual([]);
     await user.selectOptions(screen.getByTestId('explain-access-operation'), 'read');
     await waitFor(() => expect(screen.getByTestId('explain-access-answer')).toHaveAttribute('data-allowed', 'true'));
@@ -388,6 +390,7 @@ describe('the access overview in a language that is neither Chinese nor English'
     await user.click(screen.getAllByTestId('owd-choice')[0]!);
     const panel = await screen.findByTestId('access-impact-people');
     expect(panel).toHaveTextContent('N1');
+    if (language === 'ar') expect(panel).toHaveTextContent('\u2067«\u2068c1\u2069»، «\u2068c2\u2069»\u2069');
     expect(within(owd).getByTestId('access-impact-total')).toHaveTextContent(people);
     expect(screen.getAllByTestId('access-impact-notice')).toHaveLength(9);
     await user.click(within(owd).getByText(words.impact.systemObjectNames));

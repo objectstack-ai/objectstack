@@ -85,7 +85,7 @@ import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
 import { sentenceGap, usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { showRefusal } from '../positions/ConfirmWriteDialog.js';
-import { SetupAccessFrame } from '../positions/setupAccessWords.js';
+import { SetupAccessFrame, joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
@@ -471,7 +471,7 @@ function AccessOverview(): React.ReactElement {
                   {systemOpen ? (
                     <div className="mt-1 space-y-1" data-testid="access-overview-system-list">
                       <p className="text-xs text-muted-foreground">{c('system.hint')}</p>
-                      <p className="text-xs text-muted-foreground">{folded.map((r) => r.label).join(c('list.sep'))}</p>
+                      <p className="text-xs text-muted-foreground">{joinNames(folded.map((r) => r.label), c('list.sep'))}</p>
                     </div>
                   ) : null}
                 </td>
@@ -959,7 +959,7 @@ export function DefaultVisibilityDialog({
                   .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (
-                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('list.sep')), object: objectLabel })}</p>
+                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: joinNames(details, c('list.sep')), object: objectLabel })}</p>
               ) : null}
               {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
             </div>

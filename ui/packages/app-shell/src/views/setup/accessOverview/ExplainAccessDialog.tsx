@@ -35,6 +35,7 @@ import { membershipOrganization } from '../../metadata-admin/organization-member
 import { readCandidates, type MemberPerson } from '../positions/members/membersReads.js';
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 import { isWidening, sharingCopyKey, visibilityWidth } from './accessOverviewModel.js';
 
@@ -281,7 +282,7 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
     case 'object_crud': {
       const positions = d.principal.positions ?? [];
       return positions.length > 0
-        ? w.c('explain.why.crud', { ...values, positions: positions.map(w.positionLabel).join(w.c('list.sep')) })
+        ? w.c('explain.why.crud', { ...values, positions: joinNames(positions.map(w.positionLabel), w.c('list.sep')) })
         : w.c('explain.why.crudNoPosition', values);
     }
     case 'rls':

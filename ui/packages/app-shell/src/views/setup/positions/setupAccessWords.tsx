@@ -101,12 +101,21 @@ const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
 /**
  * Each text value inside Unicode's own isolate marks. On a right-to-left page a
  * Latin name beside another, or a date after an Arabic word, is otherwise
- * reordered into its neighbours.
+ * reordered into its neighbours. A phrase that holds such marks itself (a list
+ * of quoted names) shows no letter to tell its direction by, so it is marked
+ * right to left, as its page is.
  */
+const isolate = (value: string): string => `${value.includes('\u2068') ? '\u2067' : '\u2068'}${value}\u2069`;
+
+/** Names in a row. On a right-to-left page, which its comma tells, each stands apart, so Latin names keep the list's order. */
+export function joinNames(names: readonly string[], separator: string): string {
+  return (separator.includes('،') ? names.map(isolate) : names).join(separator);
+}
+
 function isolated(values: WordValues | undefined): WordValues | undefined {
   if (!values) return values;
   return Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? `\u2068${value}\u2069` : value]),
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? isolate(value) : value]),
   );
 }
 

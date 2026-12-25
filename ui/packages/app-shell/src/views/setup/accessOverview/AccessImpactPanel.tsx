@@ -43,6 +43,7 @@ import {
 } from '@objectstack/spec/security';
 import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { apiBase } from '../../../utils/apiBase.js';
+import { joinNames } from '../positions/setupAccessWords.js';
 import { useAccessOverviewCopy, type AccessOverviewC, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
 /** The door's path under the API base. */
@@ -160,7 +161,7 @@ function objectParts(objects: ReadonlyArray<{ object: string; cells: readonly st
     list.push(l.object(entry.object));
     groups.set(verbs, list);
   }
-  return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: list.join(c('list.sep')) }));
+  return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: joinNames(list, c('list.sep')) }));
 }
 
 /** An object a row-level rule is written for; `*` is a rule written for every object. */
@@ -205,11 +206,11 @@ function recordRuleClauses(person: AccessImpactPersonParsed, c: Copy, l: ImpactL
   const { fewer, more, both, all } = recordRuleDirections(person);
   const words = (rules: typeof all) => {
     const system = countedSystemObjects(rules, all);
-    return [
+    return joinNames([
       ...rules.filter((r) => !isEvery(r) && !system.includes(r)).map((r) => l.object(r.object)),
       ...(system.length > 0 ? [c('impact.systemObjects', { count: system.length })] : []),
       ...(rules.some(isEvery) ? [c(all.every(isEvery) ? 'impact.everyObject' : 'impact.everyOtherObject')] : []),
-    ].join(c('list.sep'));
+    ], c('list.sep'));
   };
   return ([['impact.seeFewer', fewer], ['impact.seeMore', more], ['impact.seeOther', both]] as const)
     .filter(([, rules]) => rules.length > 0)
@@ -521,7 +522,7 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
       {seenMore.length > 0 && (
         <details className="text-xs text-muted-foreground" data-testid="access-impact-system-more">
           <summary className="cursor-pointer py-1">{c('impact.systemObjectsMore')}</summary>
-          {seenMore.map(l.object).join(c('list.sep'))}
+          {joinNames(seenMore.map(l.object), c('list.sep'))}
         </details>
       )}
       {answer.counts.changedStillAllowed > 0 && (

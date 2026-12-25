@@ -23,6 +23,7 @@
  * answers those keys (`cell.*`, `value.*`, `obj.*`, `scope.*`, `apps.*`) from it.
  */
 
+import { isRTL } from '@object-ui/i18n';
 import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 import { twoLanguageTable, useSetupAccessWords, type SetupAccessKey, type WordValues } from '../positions/setupAccessWords.js';
 
@@ -43,6 +44,10 @@ export function useUpgradeNoticesCopy(): { locale: string; c: UpgradeNoticesC } 
   const words = useAccessWords();
   return {
     locale,
-    c: (key, values) => (isAccessWordKey(key) ? fillAccessWord(words[key], values) : say(key, values)),
+    c: (key, values) => {
+      if (!isAccessWordKey(key)) return say(key, values);
+      // `Invoice × القراءة`: a Latin name in front must not turn the phrase round on a right-to-left page.
+      return values && isRTL(locale) ? `\u2067${fillAccessWord(words[key], values)}\u2069` : fillAccessWord(words[key], values);
+    },
   };
 }
