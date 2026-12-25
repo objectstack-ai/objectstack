@@ -87,6 +87,11 @@ function makeStoreDriver() {
       return row?.[k] === v;
     });
   };
+  // Only the columns a read asks for come back, as from a SQL driver: a check
+  // that needs a user's ban has to ask for its columns.
+  const project = (row: Record<string, any>, fields: unknown) => (Array.isArray(fields) && fields.length > 0
+    ? Object.fromEntries(Object.entries(row).filter(([k]) => fields.includes(k)))
+    : { ...row });
   let n = 0;
   const driver: any = {
     name: 'rcb-store', version: '0.0.0', supports: {},
@@ -94,10 +99,10 @@ function makeStoreDriver() {
     async syncSchema() {},
     async find(o: string, ast: any) {
       const hits = Array.from(storeFor(o).values()).filter((r) => matches(r, ast?.where));
-      return (typeof ast?.limit === 'number' ? hits.slice(0, ast.limit) : hits).map((r) => ({ ...r }));
+      return (typeof ast?.limit === 'number' ? hits.slice(0, ast.limit) : hits).map((r) => project(r, ast?.fields));
     },
     async findOne(o: string, ast: any) {
-      for (const r of storeFor(o).values()) if (matches(r, ast?.where)) return { ...r };
+      for (const r of storeFor(o).values()) if (matches(r, ast?.where)) return project(r, ast?.fields);
       return null;
     },
     async create(o: string, data: Record<string, unknown>) {
