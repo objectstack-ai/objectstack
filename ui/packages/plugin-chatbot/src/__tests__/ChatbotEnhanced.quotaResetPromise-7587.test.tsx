@@ -35,6 +35,7 @@ import { render, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import * as React from 'react';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
+import { PLATFORM_LOCALE_READ_ALIASES, PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { parseAiQuotaError } from '../tool-display';
 
 /** The server-owned refusal prose, as the cloud guardrail sends it. */
@@ -190,7 +191,7 @@ describe('quota banner — title and action follow upgrade / topUp (cloud#4853)'
 });
 
 // objectstack#41633 — a spent AI credit balance's 429 (cloud#5834) carries its
-// sentence and button label in four languages; the banner reads them in the
+// sentence and button label in several languages; the banner reads them in the
 // console's language, and the button's verb still follows the flags.
 describe('a spent credit balance: the server copy in the console language', () => {
   const MESSAGES = {
@@ -237,14 +238,40 @@ describe('a spent credit balance: the server copy in the console language', () =
     expect(banner.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it('parses `messages` and `actionLabels` only when every language is text', () => {
-    expect(parseAiQuotaError(spent({ topUp: true, messages: MESSAGES, actionLabels: LABELS }))).toMatchObject({
-      messages: MESSAGES,
-      actionLabels: LABELS,
-    });
-    const partial = parseAiQuotaError(spent({ topUp: true, messages: { en: 'x', zh: 'x' }, actionLabels: 'Top up' }));
-    expect(partial).not.toHaveProperty('messages');
-    expect(partial).not.toHaveProperty('actionLabels');
+  // objectstack#45195 — the platform's languages, from its own table.
+  const EVERY = Object.fromEntries(PLATFORM_LOCALE_TAGS.map((tag) => [tag, `sentence ${tag}`]));
+  const EVERY_LABEL = Object.fromEntries(PLATFORM_LOCALE_TAGS.map((tag) => [tag, `button ${tag}`]));
+
+  it.each(PLATFORM_LOCALE_TAGS)('%s: the sentence and the button the server sent in that language', (tag) => {
+    const banner = renderIn(tag, spent({ upgrade: false, topUp: true, messages: EVERY, actionLabels: EVERY_LABEL }));
+    expect(banner).toHaveTextContent(`sentence ${tag}`);
+    expect(screen.getByRole('button', { name: `button ${tag}` })).toBeInTheDocument();
+  });
+
+  it.each(PLATFORM_LOCALE_TAGS)('%s: an answer in `en zh ja es` alone reads as it did before', (tag) => {
+    const base = (['zh', 'ja', 'es'] as const).find((code) => tag.startsWith(code)) ?? 'en';
+    const banner = renderIn(tag, spent({ upgrade: false, topUp: true, messages: MESSAGES, actionLabels: LABELS }));
+    expect(banner).toHaveTextContent(MESSAGES[base]);
+    expect(screen.getByRole('button', { name: LABELS[base] })).toBeInTheDocument();
+  });
+
+  it.each(Object.entries(PLATFORM_LOCALE_READ_ALIASES))('a sentence sent under %s is the %s one', (alias, tag) => {
+    const { [tag]: own, ...rest } = EVERY;
+    expect(parseAiQuotaError(spent({ messages: { ...rest, [alias]: own } }))?.messages).toEqual(EVERY);
+  });
+
+  it('a language with no words is only absent; English with none refuses the copy', () => {
+    const { ko: _ko, ...rest } = EVERY;
+    for (const none of ['', '  ', 7, undefined])
+      expect(parseAiQuotaError(spent({ messages: { ...EVERY, ko: none } }))?.messages).toEqual(rest);
+    // A blank tag does not hide the words sent under its other spelling.
+    expect(parseAiQuotaError(spent({ messages: { ...EVERY, ja: ' ', 'ja-JP': 'x' } }))?.messages).toEqual({ ...EVERY, ja: 'x' });
+    for (const messages of [{ ...EVERY, en: '' }, { ...EVERY, en: '  ' }, { ko: 'x' }, ['x'], 'x', null]) {
+      const parsed = parseAiQuotaError(spent({ messages, actionLabels: messages }));
+      expect(parsed).not.toBeNull();
+      expect(parsed).not.toHaveProperty('messages');
+      expect(parsed).not.toHaveProperty('actionLabels');
+    }
   });
 });
 
