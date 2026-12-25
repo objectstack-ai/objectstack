@@ -17,7 +17,7 @@
  *  - the row condition of a field entry, in the same editor.
  *
  * Both edit the page's one buffer, and an expression with an error in it holds
- * the save.
+ * the save, whichever tab wrote it.
  */
 
 import * as React from 'react';
@@ -28,8 +28,9 @@ import { SuggestedBindingsPanel } from '../../../components/SuggestedBindingsPan
 import { suggestedSetLabel } from '../../../components/suggestedSetLabel.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { AccessExplainPanel } from '../../metadata-admin/AccessExplainPanel.js';
+import { lintCelPredicate } from '../../metadata-admin/celAuthoring.js';
 import { CelPredicateField } from '../../metadata-admin/CelPredicateField.js';
-import { DraftVerdictBodyContext, DraftVerdictContext, type ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
+import { DraftVerdictBodyContext, DraftVerdictContext, serverHoldAt, type ServerDiagnostics } from '../../metadata-admin/draftVerdict.js';
 import { PermissionAdvancedFacets, rlsClauseFindingCount } from '../../metadata-admin/PermissionAdvancedFacets.js';
 import { PermissionSetCloneDialog } from '../../metadata-admin/PermissionSetCloneDialog.js';
 import { useWalledCatalogReadOnly } from '../../metadata-admin/catalog-scope.js';
@@ -155,8 +156,79 @@ export function AccessSuggestions({ packageId, sets }: { packageId: string; sets
   );
 }
 
+/** An expression the set holds. `path` is where the server's verdict names it. */
+interface SetExpression {
+  object: string | undefined;
+  source: string;
+  clause: 'using' | 'check';
+  path?: string;
+}
+
+/** Every expression of the set as it stands, whichever tab wrote it. Source can write any JSON, so each is read off with care. */
+function expressionsOf(definition: SetDefinition): SetExpression[] {
+  const found: SetExpression[] = [];
+  const add = (object: unknown, source: unknown, clause: 'using' | 'check', path?: string) => {
+    if (typeof source !== 'string' || source.trim() === '') return;
+    found.push({ object: typeof object === 'string' ? object : undefined, source, clause, path });
+  };
+  const rules: readonly unknown[] = Array.isArray(definition.rowLevelSecurity) ? definition.rowLevelSecurity : [];
+  rules.forEach((entry, i) => {
+    const rule = (entry ?? {}) as { object?: unknown; using?: unknown; check?: unknown };
+    add(rule.object, rule.using, 'using', `rowLevelSecurity.${i}.using`);
+    add(rule.object, rule.check, 'check', `rowLevelSecurity.${i}.check`);
+  });
+  for (const [key, entry] of Object.entries(definition.fields ?? {})) {
+    add(key.split('.')[0], (entry as { when?: unknown } | null)?.when, 'check');
+  }
+  return found;
+}
+
+const expressionKey = ({ object, source, clause }: SetExpression): string => JSON.stringify([object, clause, source]);
+
+/**
+ * Why the edited set may not be saved, and whether an expression in it is still
+ * being judged. The buffer itself is judged, not the editors on screen: Source
+ * writes the same expressions, and an editor lints only while it is mounted.
+ * `definition` is `null` while there is nothing to save.
+ */
+export function useSaveHold(
+  definition: SetDefinition | null,
+  verdict: ServerDiagnostics | undefined,
+  verdictBody: SetDefinition | null,
+): { hold: string | null; judging: boolean } {
+  const { locale } = useStudioAccessCopy();
+  // An expression reads the same wherever it stands, so an answer is kept by the text it was given for.
+  const [errorsOf, setErrorsOf] = React.useState<ReadonlyMap<string, number>>(new Map());
+  const expressions = definition ? expressionsOf(definition) : [];
+  const unjudged = JSON.stringify([...new Set(expressions.map(expressionKey))].filter((key) => !errorsOf.has(key)));
+  React.useEffect(() => {
+    const keys = JSON.parse(unjudged) as string[];
+    if (keys.length === 0) return undefined;
+    let cancelled = false;
+    void Promise.all(
+      keys.map(async (key) => {
+        const [objectName, clause, source] = JSON.parse(key) as [string | null, 'using' | 'check', string];
+        // Field names only add warnings here, and a warning holds nothing.
+        const issues = await lintCelPredicate(source, { objectName: objectName ?? undefined, clause });
+        return [key, issues.filter((issue) => issue.severity === 'error').length] as const;
+      }),
+    ).then((answers) => {
+      if (!cancelled) setErrorsOf((prev) => new Map([...prev, ...answers]));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [unjudged]);
+  if (!definition) return { hold: null, judging: false };
+  const errors = expressions.reduce(
+    (n, e) => n + (errorsOf.get(expressionKey(e)) ?? 0) + serverHoldAt(verdict, verdictBody ?? undefined, e.path, e.source).length,
+    0,
+  );
+  return { hold: ruleHoldOf(definition, errors, locale), judging: unjudged !== '[]' };
+}
+
 /** Why the set may not be saved while an expression or a record rule is unfinished, as a sentence; `null` when it may. */
-export function ruleHoldOf(definition: SetDefinition, celErrors: number, locale: string): string | null {
+function ruleHoldOf(definition: SetDefinition, celErrors: number, locale: string): string | null {
   if (celErrors > 0) return t('perm.cel.saveBlocked', locale);
   const rules = Array.isArray(definition.rowLevelSecurity) ? definition.rowLevelSecurity : [];
   const unnamed = rules.some((rule) => {
@@ -188,30 +260,17 @@ function useFieldNamesReader(): (object: string) => Promise<string[]> {
   );
 }
 
-/** The lint errors of one field's condition, and the text they were found in. */
-export type FieldConditionErrors = Readonly<Record<string, { text: string; count: number }>>;
-
-/** How many of them still stand: an error is one of the text it was found in, whatever changed that text since. */
-export function standingConditionErrors(definition: SetDefinition, errors: FieldConditionErrors): number {
-  return Object.entries(errors).reduce(
-    (n, [key, found]) => (definition.fields?.[key]?.when === found.text ? n + found.count : n),
-    0,
-  );
-}
-
 /** The editor of one field entry's row condition. */
 export function AccessFieldCondition({
   definition,
   object,
   field,
   onChange,
-  onErrors,
 }: {
   definition: SetDefinition;
   object: string;
   field: string;
   onChange?: (next: SetDefinition) => void;
-  onErrors: (key: string, found: { text: string; count: number }) => void;
 }): React.ReactElement {
   const { locale } = useStudioAccessCopy();
   const readFieldNames = useFieldNamesReader();
@@ -234,9 +293,6 @@ export function AccessFieldCondition({
         objectName={object}
         fieldNames={fieldNames}
         clause="check"
-        onLintChange={(issues) =>
-          onErrors(`${object}.${field}`, { text, count: issues.filter((issue) => issue.severity === 'error').length })
-        }
         onChange={(when) => onChange?.(withFieldCondition(definition, object, field, when))}
         t={(key) => t(key, locale)}
       />
@@ -251,14 +307,12 @@ export function AccessRuleExpressions({
   verdict,
   verdictBody,
   onChange,
-  onCelErrors,
 }: {
   definition: SetDefinition;
   /** The server's verdict on `verdictBody`, shown at the clause it names while that text stands. */
   verdict?: ServerDiagnostics;
   verdictBody: SetDefinition;
   onChange?: (next: SetDefinition) => void;
-  onCelErrors: (count: number) => void;
 }): React.ReactElement {
   const { c, locale } = useStudioAccessCopy();
   const loadObjectFields = useFieldNamesReader();
@@ -280,7 +334,6 @@ export function AccessRuleExpressions({
             writable={!!onChange}
             allSetNames={[]}
             loadObjectFields={loadObjectFields}
-            onCelErrorsChange={onCelErrors}
             t={say}
             only="rls"
             packageBound

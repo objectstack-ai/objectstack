@@ -407,9 +407,29 @@ describe('[objectstack#45242] the set page', () => {
     React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [rule] }));
     expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
     expect(screen.getByTestId('studio-access-set-save')).toBeDisabled();
-    expect(screen.getByTestId('studio-access-rule-expressions')).not.toBeVisible();
     React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [{ ...rule, using: 'owner_id == current_user.id' }] }));
     await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+  });
+
+  it('holds the save of a row condition Source wrote that does not parse', async () => {
+    const withWhen = (when: string) => ({ ...REP, fields: { 'crm_account.phone': { readable: true, editable: false, when } } });
+    open('set', '&tab=source');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.(withWhen('name == ')));
+    // Until it is judged the save waits, so there is no moment to slip through.
+    expect(screen.getByTestId('studio-access-set-save')).toBeDisabled();
+    expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
+    React.act(() => toolPanel().source?.onChange?.(withWhen('name == "a"')));
+    await waitFor(() => expect(screen.getByTestId('studio-access-set-save')).toBeEnabled());
+    expect(screen.queryByTestId('studio-access-set-save-held')).toBeNull();
+  });
+
+  it('keeps the edit when Source holds a rule of the wrong shape', async () => {
+    open('set', '&tab=source');
+    await screen.findByTestId('tool-panel');
+    React.act(() => toolPanel().source?.onChange?.({ ...REP, rowLevelSecurity: [null, { name: 'own', using: {} }] } as never));
+    expect(await screen.findByTestId('studio-access-set-save-held')).toBeInTheDocument();
+    expect(screen.getByTestId('tool-panel')).toBeInTheDocument();
   });
 });
 

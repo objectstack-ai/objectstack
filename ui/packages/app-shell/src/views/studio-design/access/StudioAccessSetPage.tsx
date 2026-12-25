@@ -124,11 +124,9 @@ import { STUDIO_OBJECT_TOOLS } from './StudioAccessObjectTools.js';
 import {
   AccessFieldCondition,
   AccessRuleExpressions,
+  useSaveHold,
   AccessSuggestions,
-  ruleHoldOf,
-  standingConditionErrors,
   useAccessSetMenu,
-  type FieldConditionErrors,
 } from './StudioAccessSetTools.js';
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import { useReadWithList, type StudioAccessItem, type StudioAccessSetsData } from './useStudioAccessSets.js';
@@ -249,8 +247,6 @@ export function StudioAccessSetPage({
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<'edit' | 'admin' | 'discard' | null>(null);
-  const [celErrors, setCelErrors] = React.useState(0);
-  const [conditionErrors, setConditionErrors] = React.useState<FieldConditionErrors>({});
   const tools = useAccessToolTabs();
   const review = useAccessDraftReview(client, { type: 'permission', name, packageId });
   const menu = useAccessSetMenu({
@@ -268,6 +264,7 @@ export function StudioAccessSetPage({
   const base = loaded.kind === 'read' ? loaded.body : null;
   const current = edit ?? base;
   const dirty = !!(edit && base && definitionsDiffer(edit, base));
+  const { hold, judging } = useSaveHold(dirty ? current : null, loaded.kind === 'read' ? loaded.verdict : undefined, base);
   const readAgain = React.useCallback(() => setReadNonce((n) => n + 1), []);
   const noteRead = useReadWithList(listedKey, dirty, readAgain);
   React.useEffect(() => {
@@ -437,10 +434,6 @@ export function StudioAccessSetPage({
   }
 
   const tabHref = (t: StudioAccessSetTab | StudioAccessToolAddress) => studioAccessSetPath(packageId, name, t);
-  const hold = dirty ? ruleHoldOf(current, celErrors + standingConditionErrors(current, conditionErrors), locale) : null;
-  // The rules' editor judges the rules only while it is mounted, and Source writes them too: it stays,
-  // hidden, for as long as there is an edit to save.
-  const onRules = tools.open === null && tab === 'rules';
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto" data-testid="studio-access-set-page" data-set={name}>
@@ -546,7 +539,6 @@ export function StudioAccessSetPage({
                     {...target}
                     definition={current}
                     onChange={onChange}
-                    onErrors={(key, found) => setConditionErrors((prev) => ({ ...prev, [key]: found }))}
                   />
                 ),
               }}
@@ -554,15 +546,14 @@ export function StudioAccessSetPage({
           </>
         )}
         {!tools.open && tab === 'system' && <SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} />}
-        {(onRules || dirty || celErrors > 0) && (
-          <div className="space-y-3" hidden={!onRules}>
+        {!tools.open && tab === 'rules' && (
+          <div className="space-y-3">
             <RecordRulesTab definition={current} onChange={onChange} handWrittenHint={c('rules.handWritten')} />
             <AccessRuleExpressions
               definition={current}
               verdict={loaded.verdict}
               verdictBody={base}
               onChange={onChange}
-              onCelErrors={setCelErrors}
             />
           </div>
         )}
@@ -598,7 +589,7 @@ export function StudioAccessSetPage({
           <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
             {c('save.discard')}
           </Button>
-          <Button size="sm" disabled={saving || reading || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
+          <Button size="sm" disabled={saving || reading || judging || hold !== null} onClick={() => void save()} data-testid="studio-access-set-save">
             {saving ? c('save.saving') : c('save.save')}
           </Button>
         </div>
