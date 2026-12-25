@@ -103,6 +103,7 @@ export default defineStack({
 | Action texts | `objects.<object>._actions.<action>.texts.<key>.message` — one per entry of the action's `texts`; `globalActions.<action>.texts.<key>.message` for an action with no `objectName`. A `script` action's `js` body asks for the sentence with `ctx.text(key, params)` when it writes it into a record, and the server answers it in the **organization's** language (the Localization setting somebody set, else the app's `i18n.defaultLocale`), never the caller's, else the declared one. A translation of an entry that declares `params` keeps its `{{ name }}` holes; the server fills them after picking the translation |
 | Position label / description | `positions.<name>.label` / `description` — keyed by the position's `name`; overlaid on every served position, which is the list the console's position picker draws |
 | Permission-set label / description | `permissions.<name>.label` / `description` — the group is spelled as the stack spells the collection (`permissions[]`), keyed by the set's `name` |
+| Queue label / description | `queues.<name>.label` / `description` — keyed by the `name` of a queue the app declares; overlaid on every served queue, which is the list the queue pickers draw, and on the "from queue" line of an approval while one package declares that name. A queue an administrator creates in Setup is a record: its name is shown as it was typed |
 | Doc book title, description and section titles | `books.<name>.label` / `description` / `groups.<key>.label` — keyed by the book's `name` and each group's `key`; overlaid on every served book and on the book tree, which is what the docs sidebar draws. A doc's own title and body localize through `doc.translations` instead |
 | Import mapping label | `mappings.<name>.label` — keyed by the mapping's `name`; overlaid on every served mapping, which is the list the import wizard offers by name. A mapping's `fieldMapping` holds column and field names, not copy: a target field's label is translated under `objects.<object>.fields.<field>.label` |
 | Package name / description | `packages.<manifest id>.name` / `description` — keyed by the package's `manifest.id` (reverse-domain, such as `com.acme.crm`; the dotted id is one key), never by its namespace or display name, which the parse refuses. Overlaid where the console lists packages: Setup's package list and Studio's package switcher, where a package that publishes an app is still named by the app's label. With no row for the reader's locale, a package shows its `manifest.name`. Each package ships the row for its own id in its own bundle |
@@ -111,9 +112,9 @@ export default defineStack({
 | A label written as an inline locale map (`label: { en: 'Members', 'zh-CN': '成员' }`) | Nowhere — it is written on the metadata and resolved at render time; see **Current boundaries** below |
 
 The metadata types resolved per request are **object, view, action, app,
-dashboard, dataset, report, page, picklist, position, permission, book and mapping** — a field's labels are translated as part of
-its object document, and so are the labels of any actions the object declares
-inline.
+dashboard, dataset, report, page, form, picklist, position, permission, queue,
+book and mapping** — a field's labels are translated as part of its object
+document, and so are the labels of any actions the object declares inline.
 Before that, an object document went out with its authored action
 labels untouched: `sys_approval_request`'s Approve / Reject rendered in English
 in a zh-CN workspace for every consumer except the Console, which happened to

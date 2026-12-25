@@ -423,6 +423,26 @@ export const OrdersPullJob = defineJob({
   - **Two mappings on one target** each mark and clear only the rows whose
     `_sync_source` and `_sync_source_package` are their own, two packages'
     mappings of one name included; a second mapping is not refused.
+  - **Two mappings that fill one object by the same `upsertKey` write the same
+    rows.** No row is doubled, and each run stamps the rows it writes as its own.
+    So stopping one of them, or purging its rows, touches rows the other also
+    writes. Saving or publishing a job or mapping that makes such a pair says so
+    in `advisories`: `sync-records-shared`, or `sync-records-overwritten` where
+    the two sources are not set up alike and each run overwrites the other's
+    values. Switching one of the jobs off, or uninstalling its package through
+    `DELETE /api/v1/packages/:id`, says `sync-records-left-shared`: a row that job
+    wrote last can keep an old value, or stay after the source deleted it. Two
+    jobs on one mapping, and two jobs that name different organizations, are no
+    such pair.
+  - **Some changes say nothing about such a pair**: deleting one job or a
+    mapping; changing a connector; a rollback; enabling, disabling or installing a
+    package; uninstalling a package that was installed from a file or the
+    marketplace; and changing a mapping's `upsertKey` or a job's organization so
+    that the pair ends.
+  - **A duplicated package** makes such a pair when its mapping fills an object
+    outside the package: the copied job arrives switched off, and the answer's
+    note names the object in `sharedObject`. To keep the copy's rows apart, give
+    its mapping another `targetObject` before switching the job on.
 
   An incremental source (a `connectorSource` with a `watermark`, a
   `datasourceSource` without `full: true`) never sees an absent row, so under
@@ -519,6 +539,10 @@ export const OrdersPullJob = defineJob({
     that will do so. To remove the rows for good, disable those jobs first. The
     list of rows still refused (`open_refused_rows`, below) is cleared with the
     position: that next pull reads them again and lists the ones it still refuses.
+  - **Another mapping's position stays.** `sharedWith` lists the enabled jobs that
+    write the same rows through another mapping. Rows they also write can be among
+    the removed ones, and an incremental pull of theirs does not bring those back.
+    To bring them back, purge the rows of that mapping too, then run its job.
   - **Old rows can stay.** `left` counts rows that carry the mapping's name with
     no package (above) and belong to no mapping. To remove them, send
     `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.

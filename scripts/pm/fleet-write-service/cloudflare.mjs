@@ -15,7 +15,7 @@
  * the answer is this checkout's. A service that is writing is first asked to finish the stroke in hand (`drainLive`):
  * the upload restarts it at once (`code_update_strategy` in `wrangler.jsonc`), and a stroke cut off there is never run
  * again. The uploaded version carries this deploy's own id, by which it knows that the pause was the one before's. `FLEET_WRITE_SERVICE_MODE` (`record`, the
- * default, `trial` or `write`) and `OS_FLEET_APP_ID` go into its configuration. The App key does not pass through here. `schema.sql` only creates what is missing: a later change to a column needs its own
+ * default, `trial`, `write` or `write-all`) and `OS_FLEET_APP_ID` go into its configuration. The App key does not pass through here. `schema.sql` only creates what is missing: a later change to a column needs its own
  * migration. `records` takes the comparison's own window and writes the rows `compare.mjs` reads for it, EDGE_MS wider on
  * both sides. They name target repositories, so the file stays on the machine: ⛔ never an artifact of a public
  * repository's run.
@@ -116,6 +116,7 @@ async function deploy({ env, wrangler, buildBundle, sleep, fetchImpl, now }) {
   if ((await buildBundle([])) !== 0) return EXIT_PREREQUISITE;
   // A directory with no wrangler configuration: by-name lookups must ask the account, not the committed placeholder.
   const scratch = mkdtempSync(join(tmpdir(), 'fleet-write-service-'));
+  const deployId = new Date(now()).toISOString();
   try {
     const find = () => JSON.parse(wrangler(['d1', 'list', '--json'], { cwd: scratch, env, capture: true })).find(({ name }) => name === DATABASE)?.uuid;
     let databaseId = find();
@@ -127,7 +128,7 @@ async function deploy({ env, wrangler, buildBundle, sleep, fetchImpl, now }) {
 
     const config = join(dirname(OUTFILE), 'wrangler.jsonc');
     mkdirSync(dirname(config), { recursive: true });
-    writeFileSync(config, configFor(readFileSync(join(HERE, 'wrangler.jsonc'), 'utf8'), { databaseId, mode, appId, deployId: new Date(now()).toISOString() }));
+    writeFileSync(config, configFor(readFileSync(join(HERE, 'wrangler.jsonc'), 'utf8'), { databaseId, mode, appId, deployId }));
     wrangler(['d1', 'execute', DATABASE, '--remote', '--yes', '--config', config, '--file', join(HERE, 'schema.sql')], { cwd: scratch, env });
 
     const secrets = join(scratch, 'secrets.json');
@@ -138,12 +139,12 @@ async function deploy({ env, wrangler, buildBundle, sleep, fetchImpl, now }) {
 
     const address = addressOf(readFileSync(output, 'utf8'));
     // A new version, and a new address the more so, takes a while to answer everywhere.
-    let live = await buildBundle(['--check-live', address]);
+    let live = await buildBundle(['--check-live', address, deployId]);
     for (let tries = 1; live !== 0 && tries < 12; tries += 1) {
       await sleep(10_000);
-      live = await buildBundle(['--check-live', address]);
+      live = await buildBundle(['--check-live', address, deployId]);
     }
-    if (live !== 0) throw new Error(`${address} does not answer with this checkout's source`);
+    if (live !== 0) throw new Error(`${address} does not answer with this deploy`);
     console.log(`fleet-write-service: deployed. The App's webhook URL is ${new URL('/webhook', address)}`);
     return 0;
   } finally {

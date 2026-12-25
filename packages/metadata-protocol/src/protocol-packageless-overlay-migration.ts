@@ -827,6 +827,7 @@ export async function packagelessCloseSubject(
     return {
         base,
         pair: fix.pair,
+        ...(fix.pendingPairScope === undefined ? {} : { pairMissing: true }),
         ...(fix.kernelScope === undefined ? {} : { kernelScope: fix.kernelScope }),
         ...(ofItem.some(isUnbound)
             ? {
