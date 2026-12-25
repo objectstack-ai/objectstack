@@ -227,6 +227,7 @@ export const zhCN: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: '用户指标',
       measures: {
         user_count: {
           label: '用户',
@@ -235,6 +236,7 @@ export const zhCN: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: '组织指标',
       measures: {
         org_count: {
           label: '组织',
@@ -243,6 +245,7 @@ export const zhCN: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: '会话指标',
       measures: {
         session_count: {
           label: '会话',
@@ -251,6 +254,7 @@ export const zhCN: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: '包安装指标',
       measures: {
         package_count: {
           label: '安装',
@@ -259,6 +263,7 @@ export const zhCN: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: '审计日志指标',
       dimensions: {
         action: {
           label: '操作',
