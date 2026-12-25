@@ -443,7 +443,7 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
   const settle = () => act(() => vi.advanceTimersByTimeAsync(50));
 
   /** The earlier answer called a tool first, as an answer that ran out of time does. */
-  const STEP = 'Query records';
+  const STEP = '1 step';
   const CALLED: Row[] = [
     { id: 's1', role: 'assistant', turnId: TURN, content: [{ type: 'tool-call', toolCallId: 'k1', toolName: 'query_records', input: {} }] },
     { id: 's2', role: 'tool', turnId: TURN, content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'query_records', output: { type: 'text', value: '{}' } }] },
@@ -509,35 +509,37 @@ describe('Retry and Regenerate of a turn that Continue carried on (objectstack#4
     await expectAsStored(EARLIER, STORED, third);
   });
 
-  it('Regenerate refused, then Regenerate again: the thread is drawn again each time, and the refusal stays said', async () => {
+  it('Regenerate refused, then Regenerate again: the thread is drawn again, and the refusal stays said', async () => {
+    const refusal = () => screen.queryByTestId('chat-send-error');
     rows = TWO;
     await open();
     await screen.findByText(STORED);
     refuses = true;
     press('Regenerate');
     await running(1);
-    await idle();
     await settle();
     expectText(EARLIER, STORED);
-    expect(retryButton()).toBeInTheDocument();
-    // Refused again while the store cannot be read: the question stays, to be asked again.
+    expect(refusal()).toBeInTheDocument();
+    // Refused again, and the store cannot be read either: the question is left until a look can.
     down = true;
     press('Regenerate');
     await running(2);
-    await idle();
     await settle();
-    expectText(String(QUESTION.content));
-    refuses = false;
+    expect(thread()).toEqual([QUESTION.content]);
     down = false;
+    await looks(1);
+    expectText(EARLIER, STORED);
+    expect(refusal()).toBeInTheDocument();
+    refuses = false;
     const answer = answersFromStore();
-    press('Retry');
+    press('Regenerate');
     await running(3);
     expect(sentThreads).toEqual([THE_QUESTION, THE_QUESTION, THE_QUESTION]);
     expect(sentTurns[2]).toEqual({ turnId: TURN });
     await answer();
     await idle();
     await settle();
-    expect(retryButton()).toBeNull();
+    expect(refusal()).toBeNull();
     await expectAsStored(EARLIER, STORED);
   });
 

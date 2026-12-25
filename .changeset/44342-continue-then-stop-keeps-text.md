@@ -15,6 +15,7 @@ After Continue, pressing Stop, or losing the connection, put the answer from bef
 - A continued answer whose stream breaks off, and whose stored answer does not arrive, shows Retry as any other answer does.
 - An answer the person stopped offers no Continue.
 - Retry and Regenerate in a conversation opened from history name the turn the question was stored under, not the id of its stored row. The server recognises the turn, as it does in a live conversation, so the question is not run and stored a second time. This holds for a turn with two stored answers too: the request ends on the question.
-- Retry and Regenerate of a turn that Continue carried on leave its earlier answer on the screen. Before, it was gone until a reload.
+- After a Retry or Regenerate of a turn that Continue carried on, the console draws the conversation as the server holds it, all its answers and tool steps included. Before, only the last answer was there until a reload. While the request waits, the earlier answers are not on screen.
+- Retry and Regenerate do nothing while a request runs.
 
-For a host of `useObjectChat`: after a Continue, the turn that `onStopped` names carries `resumedAnswerIn(messages)`, which says whether the stored conversation holds the answer that Continue gave. `onError` gets the same turn as an optional second argument. Nothing to migrate.
+For a host of `useObjectChat`: after a Continue, the turn that `onStopped` names carries `resumedAnswerIn(messages)`, which says whether the stored conversation holds the answer that Continue gave. `onError` gets the same turn as an optional second argument. The new optional `onRerunEnd` is called when a Retry or Regenerate of a carried-on turn has been answered; its turn carries `carriedOn: true`, as in `onStopped` and `onError`, and says that the conversation is to be read and drawn again. Nothing to migrate.

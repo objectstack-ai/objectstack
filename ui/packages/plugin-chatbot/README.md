@@ -752,11 +752,19 @@ export function useChatWithStop(
   own id only when it carries none. Its request ends on that question, also when
   the turn has more than one answer. The server then knows the turn, and does
   not run and store the question a second time.
-- The server answers a turn it knows with the turn's last answer alone. So on a
-  turn that Continue carried on, `reload` leaves the earlier answers on screen
-  and the answer it gets follows them, as the store draws them. When the
-  Continue stored no answer, the server gives the earlier one again, and it is
-  drawn once.
+- `reload` does nothing while a request runs.
+- The server answers a turn it knows with the turn's last answer alone, as text.
+  On a turn that Continue carried on, a `reload` therefore leaves the thread
+  short of what the store holds: the earlier answers, and every tool step and
+  turn end. When it has ended, `useObjectChat({ onRerunEnd })` names the turn,
+  with `carriedOn: true`; `onStopped` and `onError` name it the same way when
+  the request was stopped or failed. A host then reads the conversation and
+  draws it with `setMessages`, as the console's chat pane does. Until that read
+  is in, the earlier answers are not on screen. A request the server refused
+  leaves the question on screen, so it can be asked again.
+- When the Continue still runs after the time the server waits for it, or stored
+  no answer, `reload` is given the earlier answer again. The console then keeps
+  looking for the Continue's answer for as long as after a Stop.
 
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 
