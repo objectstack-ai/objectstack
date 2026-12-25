@@ -271,9 +271,8 @@ describe('the upgrade notices page in a language that is neither Chinese nor Eng
 describe('the page that holds the access pages', () => {
   it('says what opening it needs in the console\'s language', async () => {
     render(inLanguage('ja', <MemoryRouter><AccessDirectoryPage /></MemoryRouter>));
-    expect(await screen.findByTestId('access-directory-not-allowed')).toHaveTextContent(
-      builtInLocales.ja.setupAccess.directory.notAllowed.replace('{{capability}}', 'studio.access'),
-    );
+    const line = builtInLocales.ja.setupAccess.directory.notAllowed.replace('{{capability}}', 'studio.access');
+    await waitFor(() => expect(screen.getByTestId('access-directory-not-allowed')).toHaveTextContent(line));
   });
 });
 
@@ -292,7 +291,8 @@ describe('the banner speaks the language of the page it stands on', () => {
 
   it('on a page that has not moved, English beside its English', async () => {
     render(inLanguage('ja', <MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="set_a" enabled /></MemoryRouter>));
-    expect(await screen.findByTestId('upgrade-notice-banner')).toHaveTextContent('The app’s upgrade touched this set’s adjustment: 3 notices. Open upgrade notices');
+    const line = 'The app’s upgrade touched this set’s adjustment: 3 notices. Open upgrade notices';
+    await waitFor(() => expect(screen.getByTestId('upgrade-notice-banner')).toHaveTextContent(line));
   });
 });
 
