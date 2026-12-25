@@ -4305,7 +4305,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "AI model configuration (model name, temperature, etc.)"
       },
       "model.model": {
-        label: "Model name",
+        label: "Model",
         helpText: "The AI model this agent uses. Left empty, it uses the default model of this environment."
       },
       "model.temperature": {
