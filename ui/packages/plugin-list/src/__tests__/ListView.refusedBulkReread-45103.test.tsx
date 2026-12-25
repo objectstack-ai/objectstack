@@ -13,13 +13,17 @@
  * loads the rows and hands them to the grid, so the re-read has to reach the
  * list. The list, the grid, the window and the console's script dispatch are
  * real here; the server is a store that filters by status, as the page does.
+ *
+ * objectstack#44673 — the same window over a list the run empties: the list
+ * draws its empty state, its loading face or its error panel in the grid's
+ * place, and the window, which the grid draws, stays until it is closed.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as React from 'react';
-import { render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, cleanup, fireEvent, within } from '@testing-library/react';
 import { createServerActionHandler } from '@object-ui/core';
 import { registerAllFields } from '@object-ui/fields';
-import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
+import { ActionProvider, SchemaRendererProvider, notifyDataChanged } from '@object-ui/react';
 import '@object-ui/plugin-grid';
 import { ListView } from '../ListView';
 
@@ -30,18 +34,19 @@ const OBJECT = 'bill';
 const ACTION = { name: 'activate_bills', label: 'Activate', type: 'script' };
 
 /** Three drafts; `answer` runs as the action's one call and may write first. */
-async function openList(answer: (store: Record<string, any>) => unknown) {
+async function openList(answer: (store: Record<string, any>) => unknown, view: Record<string, unknown> = {}) {
   const store: Record<string, any> = {
     b1: { id: 'b1', name: 'GLUE', status: 'draft' },
     b2: { id: 'b2', name: 'OIL', status: 'draft' },
     b3: { id: 'b3', name: 'RESIN', status: 'draft' },
   };
-  const find = vi.fn(async () => {
-    const data = Object.values(store).filter((r) => r.status === 'draft').map((r) => ({ ...r }));
-    return { data, total: data.length };
-  });
+  const drafts = () => Object.values(store).filter((r) => r.status === 'draft').map((r) => ({ ...r }));
+  const find = vi.fn(async (): Promise<unknown> => ({ data: drafts(), total: drafts().length }));
+  /** The group headers of the rows the list matches; asked only by a grouped list. */
+  const queryGroupHeaders = vi.fn(async (): Promise<unknown> => (drafts().length ? [{ status: 'draft', count: drafts().length }] : []));
   const ds = {
     find,
+    queryGroupHeaders,
     findOne: async () => null,
     getObjectSchema: async () => ({
       name: OBJECT,
@@ -61,6 +66,7 @@ async function openList(answer: (store: Record<string, any>) => unknown) {
           schema={{
             type: 'list-view', objectName: OBJECT, viewType: 'grid', columns: ['name', 'status'],
             bulkActionDefs: [{ name: ACTION.name, operation: 'custom', execution: 'aggregate' }],
+            ...view,
           } as never}
           dataSource={ds as never}
         />
@@ -68,7 +74,7 @@ async function openList(answer: (store: Record<string, any>) => unknown) {
     </SchemaRendererProvider>,
   );
   await screen.findByText('GLUE', undefined, { timeout: 8000 });
-  return { find, actionsFetch };
+  return { store, find, queryGroupHeaders, actionsFetch };
 }
 
 const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
@@ -137,5 +143,97 @@ describe('a refused bulk action on an object list page (objectstack#45103)', () 
     await waitFor(() => expect(screen.queryByText('GLUE')).toBeNull());
     expect(find.mock.calls.length).toBe(before + 1);
     expect(ticked()).toEqual(['OIL']);
+  });
+});
+
+describe('a bulk action that empties an object list page (objectstack#44673)', () => {
+  /** The run changes every row, and is answered row by row. */
+  const activateAll = (store: Record<string, any>) => {
+    Object.values(store).forEach((r) => { r.status = 'active'; });
+    return { success: true, data: { succeeded: ['b1'], failed: [{ id: 'b2', message: 'OIL has no lines.' }] } };
+  };
+  /** What the console does after a run, and when anyone else writes. */
+  const changed = () => act(async () => { notifyDataChanged({ objectName: OBJECT }); });
+  const resultStays = (dialog: HTMLElement) => {
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(dialog).toHaveTextContent('OIL has no lines.');
+  };
+  const refusal = Object.assign(new Error('The server stopped.'), { status: 500 });
+  const GROUPED = { grouping: { fields: [{ field: 'status', order: 'asc', collapsed: false }] } };
+  const emptyState = () => screen.queryByTestId('empty-state');
+
+  it.each([
+    ['a flat list', {}],
+    ['a grouped list', GROUPED],
+  ])('%s: the result stays over the empty state, and through another read, until it is closed', async (_case, view) => {
+    const { find, queryGroupHeaders } = await openList(activateAll, view);
+    const done = await run();
+    const dialog = screen.getByRole('dialog');
+    await changed();
+    await waitFor(() => expect(emptyState()).toBeInTheDocument());
+    resultStays(dialog);
+    // Nothing of the grid but its window is in the page, hidden or not.
+    expect(screen.queryByRole('table', { hidden: true })).toBeNull();
+    expect(screen.queryByTestId('object-grid-empty-state')).toBeNull();
+
+    // Another read, still on its way.
+    let answer!: (value: unknown) => void;
+    const read = 'grouping' in view ? queryGroupHeaders : find;
+    read.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const before = read.mock.calls.length;
+    await changed();
+    expect(read.mock.calls.length).toBe(before + 1);
+    resultStays(dialog);
+    await act(async () => answer('grouping' in view ? [] : { data: [], total: 0 }));
+    resultStays(dialog);
+
+    fireEvent.click(done);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(emptyState()).toBeInTheDocument());
+    expect(screen.queryByTestId('bulk-actions-bar')).toBeNull();
+  });
+
+  it.each([
+    ['a flat list', {}],
+    ['a grouped list', GROUPED],
+  ])('%s: the result stays over the error panel when the read after the run fails, and over the rows when the next one answers', async (_case, view) => {
+    const { store, find, queryGroupHeaders } = await openList(activateAll, view);
+    const done = await run();
+    const dialog = screen.getByRole('dialog');
+    const read = 'grouping' in view ? queryGroupHeaders : find;
+    read.mockRejectedValueOnce(refusal);
+    await changed();
+    expect(await screen.findByTestId('list-error-state')).toHaveTextContent('The server stopped.');
+    resultStays(dialog);
+
+    store.b3.status = 'draft';
+    await changed();
+    expect(await screen.findByText('RESIN')).toBeInTheDocument();
+    expect(screen.queryByTestId('list-error-state')).toBeNull();
+    resultStays(dialog);
+
+    fireEvent.click(done);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('RESIN')).toBeInTheDocument();
+  });
+
+  it('closed over the error panel, the error panel is there', async () => {
+    const { find } = await openList(activateAll);
+    const done = await run();
+    find.mockRejectedValue(refusal);
+    await changed();
+    await screen.findByTestId('list-error-state');
+    fireEvent.click(done);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByTestId('list-error-state')).toBeInTheDocument();
+  });
+
+  it('a list with no window open draws its empty state in the grid\'s place, as before', async () => {
+    const { store } = await openList(activateAll);
+    Object.values(store).forEach((r) => { r.status = 'active'; });
+    await changed();
+    await waitFor(() => expect(emptyState()).toBeInTheDocument());
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('object-grid-empty-state')).toBeNull();
   });
 });
