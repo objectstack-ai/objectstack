@@ -214,7 +214,7 @@ function JsonBlock({ value, max = 320 }: { value: unknown; max?: number }) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   if (text == null || text === '') return <EmptyValue className="text-xs" />;
   return (
-    <pre
+    <pre dir="ltr"
       className="bg-muted/40 rounded text-xs p-2 overflow-auto whitespace-pre-wrap break-all"
       style={{ maxHeight: max }}
     >{text}</pre>

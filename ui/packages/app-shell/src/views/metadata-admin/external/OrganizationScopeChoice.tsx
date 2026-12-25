@@ -27,8 +27,9 @@ import {
 } from '@object-ui/components';
 import type { ImportObjectOpts, RemoteTable } from '@objectstack/spec/contracts';
 import { postureHasOrgWall, useTenancyPosture } from '../../../hooks/useTenancyPosture.js';
-import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
+import { useMetadataLocale } from '../i18n.js';
 import { ChoicePrompt } from '../ChoicePrompt.js';
+import { joinNames, useSetupAccessWords } from '../../setup/positions/setupAccessWords.js';
 
 /** The answer, as the import door takes it. `{ column: '' }` is an answer still missing its column. */
 export type OrganizationScope = NonNullable<ImportObjectOpts['organizationScope']>;
@@ -64,40 +65,43 @@ export interface OrganizationScopeChoiceProps {
 }
 
 export function OrganizationScopeChoice({ state, columns, tables, disabled }: OrganizationScopeChoiceProps) {
+  /** The Datasources page's language on that page, Studio's own two elsewhere. */
+  const { say } = useSetupAccessWords('datasources');
   const locale = useMetadataLocale();
   const id = React.useId();
   const { asked, value, setValue } = state;
   if (!asked) return null;
   const byColumn = typeof value === 'object';
   const withOwnColumn = value === 'shared' ? tables.filter((table) => table.organizationColumn) : [];
-  const columnLabel = tr('engine.externalDatasource.scope.columnLabel', locale);
+  const columnLabel = say('scope.columnLabel');
 
   return (
     <fieldset className="min-w-0 space-y-2 rounded border p-2.5" disabled={disabled} data-testid="organization-scope-choice">
-      <legend className="px-1 text-xs font-medium">{tr('engine.externalDatasource.scope.title', locale)}</legend>
-      <p className="text-xs text-muted-foreground">{tr('engine.externalDatasource.scope.intro', locale)}</p>
+      <legend className="px-1 text-xs font-medium">{say('scope.title')}</legend>
+      <p className="text-xs text-muted-foreground">{say('scope.intro')}</p>
       <RadioGroup
         value={value === undefined ? '' : byColumn ? 'column' : 'shared'}
         onValueChange={(picked: string) => setValue(picked === 'shared' ? 'shared' : { column: '' })}
         disabled={disabled}
-        aria-label={tr('engine.externalDatasource.scope.title', locale)}
+        aria-label={say('scope.title')}
         className="gap-1.5"
       >
         <label className="flex cursor-pointer items-center gap-2 text-xs">
           <RadioGroupItem value="shared" />
-          {tr('engine.externalDatasource.scope.shared', locale)}
+          {say('scope.shared')}
         </label>
         <label className="flex cursor-pointer items-center gap-2 text-xs">
           <RadioGroupItem value="column" />
-          {tr('engine.externalDatasource.scope.byColumn', locale)}
+          {say('scope.byColumn')}
         </label>
       </RadioGroup>
       {withOwnColumn.length > 0 && (
         <p role="status" className="break-words text-xs text-warning-subtle-foreground">
-          {tFormat('engine.externalDatasource.scope.sharedOwnColumn', locale, {
-            tables: withOwnColumn
-              .map((table) => `${[table.schema, table.name].filter(Boolean).join('.')} (${table.organizationColumn})`)
-              .join(', '),
+          {say('scope.sharedOwnColumn', {
+            tables: joinNames(
+              withOwnColumn.map((table) => `${[table.schema, table.name].filter(Boolean).join('.')} (${table.organizationColumn})`),
+              say('boundObjectSeparator'),
+            ),
           })}
         </p>
       )}
@@ -129,7 +133,7 @@ export function OrganizationScopeChoice({ state, columns, tables, disabled }: Or
                 autoComplete="off"
               />
               <p className="text-2xs text-muted-foreground">
-                {tr('engine.externalDatasource.scope.columnEveryTable', locale)}
+                {say('scope.columnEveryTable')}
               </p>
             </>
           )}

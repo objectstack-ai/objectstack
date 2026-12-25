@@ -21,7 +21,7 @@ import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { toast } from 'sonner';
-import { t, tFormat } from '../i18n.js';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
 
 const state = vi.hoisted(() => ({
   fetch: (async () => undefined) as unknown as (url: string, init?: RequestInit) => Promise<unknown>,
@@ -46,6 +46,10 @@ import { DatasourceResourcePage } from './DatasourceResourcePage';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 
 const EN = 'en-US';
 /** What the server answers for a table whose object name another table's object holds (objectstack#44000). */
@@ -121,7 +125,7 @@ describe('DatasourceResourcePage — Sync picks a remote table by its schema and
     expect(box(dialog, 'Sales.Customers').checked).toBe(true);
     expect(box(dialog, 'dbo.Customers').checked).toBe(false);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.datasource.createObjectsOne', EN) }));
+    fireEvent.click(within(dialog).getByRole('button', { name: word('createObjects', EN, { count: 1 }) }));
     await waitFor(() => expect(state.imports).toEqual([{ table: 'Customers', body: { remoteSchema: 'Sales' } }]));
   });
 
@@ -130,21 +134,21 @@ describe('DatasourceResourcePage — Sync picks a remote table by its schema and
     fireEvent.click(box(dialog, 'dbo.Customers'));
     fireEvent.click(box(dialog, 'Sales.Customers'));
 
-    fireEvent.click(within(dialog).getByRole('button', { name: tFormat('engine.datasource.createObjects', EN, { count: 2 }) }));
+    fireEvent.click(within(dialog).getByRole('button', { name: word('createObjects', EN, { count: 2 }) }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(state.imports).toEqual([
       { table: 'Customers', body: { remoteSchema: 'dbo' } },
       { table: 'Customers', body: { remoteSchema: 'Sales' } },
     ]);
     expect(vi.mocked(toast.error).mock.calls[0]![0]).toBe(
-      tFormat('engine.datasource.syncFailed', EN, { failures: `Sales.Customers: ${TAKEN}` }),
+      word('syncFailed', EN, { failures: `Sales.Customers: ${TAKEN}` }),
     );
   });
 
   it('(c) states no schema for a table listed without one', async () => {
     const dialog = await openSync();
     fireEvent.click(box(dialog, 'orders'));
-    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.datasource.createObjectsOne', EN) }));
+    fireEvent.click(within(dialog).getByRole('button', { name: word('createObjects', EN, { count: 1 }) }));
     await waitFor(() => expect(state.imports).toEqual([{ table: 'orders', body: {} }]));
   });
 });

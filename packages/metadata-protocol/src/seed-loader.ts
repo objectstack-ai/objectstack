@@ -68,6 +68,7 @@ import {
 } from './seed-repeated-key.js';
 // [#44126] The person the rows a load creates belong to.
 import { SeedLoadOwner, type SeedRowsWithoutOwner } from './seed-load-owner.js';
+import { SeedTimezones } from './seed-timezone.js';
 import { StoredRows } from './stored-rows.js';
 import { SeedBatchIds } from './seed-batch-ids.js';
 
@@ -1150,6 +1151,8 @@ export class SeedLoaderService implements ISeedLoaderService {
   private readonly ownerUserId?: string;
   /** [#44126] The CURRENT load's owner and the created rows still without one; `undefined` when it names none. Reset per `load`. */
   private loadOwner?: SeedLoadOwner;
+  /** [#45345] The zones the CURRENT load's seed values are evaluated in; reset per `load`. */
+  private timezones?: SeedTimezones;
   /** [#44337] The records whose row the engine says is stored: never inserted again, whatever their insert answered. */
   private readonly storedRows = new StoredRows();
   /** [#31021] {@link SeedLoaderServiceOptions.landedKeys}, as constructed. */
@@ -1508,6 +1511,7 @@ export class SeedLoaderService implements ISeedLoaderService {
     this.seedOptions = this.ownedOptions(writeOrganization
       ? { context: { ...SEED_WRITE_EXECUTION_CONTEXT, tenantId: writeOrganization } }
       : SeedLoaderService.SEED_OPTIONS);
+    this.timezones = new SeedTimezones(this.engine);
 
     // 1. Filter datasets by the scope axes (environment AND locale). An object
     // whose env-scoped datasets mark two DISTINCT fallback sets has no single
@@ -2524,14 +2528,23 @@ export class SeedLoaderService implements ISeedLoaderService {
       env: config.env,
     };
 
+    const organizationIsReference = objectRefs.some((ref) => ref.field === organizationColumn);
+
     for (let i = 0; i < dataset.records.length; i++) {
       // Resolve any embedded Expression envelopes (e.g. `cel\`daysFromNow(30)\``,
       // `cel\`os.user.id\``) BEFORE reference resolution so downstream lookups
       // see resolved values.
-      const seedResult = resolveSeedRecord(
-        dataset.records[i] as Record<string, never>,
-        baseEvalCtx,
-      );
+      // [#45345] A day it names is the day of the organization the row is
+      // written for, as in a field default of the same row. An organization
+      // named by its natural key is the load's own: a scoped load resolves no
+      // other (`resolveFromDatabase`), only an internal id is kept verbatim.
+      const authored = dataset.records[i] as Record<string, never>;
+      const named = resolveSeedRecord({ id: authored[organizationColumn] }, baseEvalCtx);
+      const namedId = named.ok ? named.value.id : undefined;
+      const ownOrganization = typeof namedId === 'string' && (!organizationIsReference || this.looksLikeInternalId(namedId))
+        ? namedId : undefined;
+      const timezone = await this.timezones?.of(this.writeOptionsFor(ownOrganization).context, authored);
+      const seedResult = resolveSeedRecord(authored, { ...baseEvalCtx, timezone });
       if (!seedResult.ok) {
         // LOUD FAILURE: a record whose dynamic values cannot be resolved is
         // dropped — but never silently. Record an actionable error (so it
