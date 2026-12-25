@@ -6589,3 +6589,114 @@ describe('RecordDetailView.unsavedFourCases-45197', () => {
     });
   });
 });
+
+// ── RecordDetailView.borrowedFieldParam-45510 ───────────────────────────────
+
+/**
+ * objectstack#45510 — an action's param may borrow a field of an object the
+ * page does not hold (`objectOverride`): the page's `objects` are the open
+ * app's. The page asks the metadata store for that one object by name before
+ * the dialog opens, so the param is the field's in every app. The store's whole
+ * object list is never read for it.
+ */
+describe('RecordDetailView.borrowedFieldParam-45510', () => {
+  restoreAfterBlock();
+
+  const PLAN = 'plan_45510';
+  const LINE = {
+    name: 'line_45510',
+    label: 'Line',
+    fields: { tax_rate: { type: 'percent', label: 'Tax rate', min: 0, max: 100, scale: 2 } },
+  };
+  const REQUEST = {
+    name: 'request_45510', label: 'Request', type: 'api', target: '/api/v1/request', locations: ['record_page'],
+    params: [{ field: 'tax_rate', objectOverride: LINE.name }],
+  };
+  const PLAN_OBJECT = {
+    name: PLAN, label: 'Plan',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+    actions: [REQUEST],
+  };
+
+  const askedByName = vi.fn();
+  const readWholeList = vi.fn();
+
+  async function openDialog({ held = [PLAN_OBJECT] as unknown[], stored }: { held?: unknown[]; stored: unknown }) {
+    const metadata = {
+      get objects() { readWholeList(); return []; },
+      pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, getItemsByType: () => [],
+      ensureType: async (type: string) => { if (type === 'object') readWholeList(); return []; },
+      getItem: async (type: string, name: string) => {
+        if (type !== 'object') return null;
+        askedByName(name);
+        return name === LINE.name ? stored : null;
+      },
+    } as never;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/a/${PLAN}/record/P-1`]}>
+          <MetadataCtx.Provider value={metadata}>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId"
+                element={
+                  <RecordDetailView
+                    dataSource={{
+                      find: vi.fn(async () => ({ data: [], total: 0 })),
+                      findOne: vi.fn(async () => ({ id: 'P-1', name: 'Plan one' })),
+                    } as never}
+                    objects={held as never}
+                    onEdit={() => {}}
+                  />
+                }
+              />
+            </Routes>
+          </MetadataCtx.Provider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getAllByText('Plan one').length).toBeGreaterThan(0));
+    askedByName.mockClear();
+    readWholeList.mockClear();
+    const button = await screen.findByRole('button', { name: 'Request' });
+    await act(async () => { fireEvent.click(button); });
+    await waitFor(() => expect(paramDialog.state?.open).toBe(true));
+    return paramDialog.state.params[0];
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+  beforeEach(() => {
+    paramDialog.state = null;
+    RelatedCountStore._reset();
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'content-type': 'application/json' } })));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('a field of an object the app does not list: the param is the field, its limits included', async () => {
+    const param = await openDialog({ stored: LINE });
+    expect(param).toMatchObject({ name: 'tax_rate', label: 'Tax rate', type: 'percent', min: 0, max: 100, scale: 2 });
+    expect(param.unresolvedField).toBeUndefined();
+    expect(askedByName.mock.calls).toEqual([[LINE.name]]);
+    expect(readWholeList).not.toHaveBeenCalled();
+  });
+
+  it('an object the page holds is not asked for again', async () => {
+    const param = await openDialog({ held: [PLAN_OBJECT, LINE], stored: null });
+    expect(param).toMatchObject({ type: 'percent', max: 100 });
+    expect(askedByName).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an object the server does not serve is still refused by name', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const param = await openDialog({ stored: null });
+    expect(param.unresolvedField).toBe(`${LINE.name}.tax_rate`);
+  });
+});

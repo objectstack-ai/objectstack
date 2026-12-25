@@ -31,7 +31,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { ActionParamDef } from '@object-ui/core';
 import { validateActionParams } from '@objectstack/spec/ui';
 import { SchemaRendererProvider } from '@object-ui/react';
-import { getLazyFieldWidget } from '@object-ui/fields';
+import { getLazyFieldWidget, resolveActionParams, type ResolveActionParamsContext } from '@object-ui/fields';
 import { ActionParamDialog, filterVisibleParams, serializeParamValues } from './ActionParamDialog';
 import { expectedParamShape, classifyValueShape } from '../utils/paramValueShape';
 import { paramToField } from '../utils/paramToField';
@@ -45,7 +45,8 @@ import { paramToField } from '../utils/paramToField';
 // what the dialog mounts.
 const LOADED_WIDGETS = new Set(
   [
-    'text', 'textarea', 'number', 'boolean', 'select', 'color', 'file',
+    'text', 'textarea', 'number', 'percent', 'currency', 'slider', 'code',
+    'boolean', 'select', 'color', 'file',
     'date', 'datetime', 'time', 'lookup', 'master_detail', 'permission-ref',
   ].map((key) => getLazyFieldWidget(key)),
 );
@@ -996,5 +997,100 @@ describe('ActionParamDialog — a danger action\'s submit is destructive', () =>
     await submitButton(true);
     const cancel = screen.getByRole('button', { name: 'actionDialog.cancel' });
     expect(cancel.className).not.toContain('bg-destructive');
+  });
+});
+
+/**
+ * A param borrowed from a field (`{ field, objectOverride }`) draws the field's
+ * control as the record form draws it, so it takes the settings that decide
+ * what the control stores and shows. The one that stored wrong numbers: a
+ * percent field's `max` above 1 says it stores whole percents, and without it
+ * the control stores a fraction, 0.13 for a typed 13.
+ */
+describe('ActionParamDialog — a borrowed field keeps its limits (objectstack#45510)', () => {
+  const LINE = {
+    name: 'request_line',
+    fields: {
+      tax_rate: { type: 'percent', label: 'Tax rate', min: 0, max: 100, scale: 2 },
+      share: { type: 'percent', label: 'Share' },
+      quantity: { type: 'number', label: 'Quantity', min: 1, max: 10, scale: 1 },
+      amount: { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'EUR' } },
+      level: { type: 'slider', label: 'Level', min: 10, max: 50, step: 5 },
+      code: { type: 'text', label: 'Code', minLength: 2, maxLength: 4 },
+      note: { type: 'textarea', label: 'Note', rows: 9, maxLength: 20 },
+      currency: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+    },
+  };
+  const borrow = (...fields: string[]) =>
+    resolveActionParams(
+      fields.map((field) => ({ field, objectOverride: 'request_line' })),
+      {
+        objectName: 'plan',
+        objects: [LINE] as unknown as ResolveActionParamsContext['objects'],
+        fieldLabel: (_object, _field, fallback) => fallback,
+      },
+    );
+  const type = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } });
+
+  it('a percent field with max 100: a typed 13 is sent as 13', async () => {
+    const resolve = openDialog(borrow('tax_rate'));
+    const input = await screen.findByLabelText('Tax rate');
+    type(input, '13');
+    expect(input).toHaveValue(13);
+    expect(input).toHaveAttribute('step', '0.01');
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ tax_rate: 13 }));
+  });
+
+  it('CONTROL: a percent field with no max stores a fraction, as its record form does', async () => {
+    const resolve = openDialog(borrow('share'));
+    type(await screen.findByLabelText('Share'), '13');
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ share: 0.13 }));
+  });
+
+  it("draws the field's range, step, currency, height and length", async () => {
+    openDialog(borrow('quantity', 'amount', 'level', 'note'));
+    const quantity = await screen.findByLabelText('Quantity');
+    expect(quantity).toHaveAttribute('min', '1');
+    expect(quantity).toHaveAttribute('max', '10');
+    expect(quantity).toHaveAttribute('step', '0.1');
+    expect(await screen.findByText('€')).toBeInTheDocument();
+    const slider = await screen.findByRole('slider');
+    expect(slider).toHaveAttribute('aria-valuemin', '10');
+    expect(slider).toHaveAttribute('aria-valuemax', '50');
+    const note = screen.getByLabelText('Note');
+    expect(note).toHaveAttribute('rows', '9');
+    expect(note).toHaveAttribute('maxlength', '20');
+  });
+
+  it('a currency code field is picked from the list, not typed', async () => {
+    openDialog(borrow('currency'));
+    expect(await screen.findByRole('combobox')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it.each([
+    ['quantity', 'Quantity', '11', 'validation.max', '10', 10],
+    ['quantity', 'Quantity', '0', 'validation.min', '1', 1],
+    ['tax_rate', 'Tax rate', '130', 'validation.max', '13', 13],
+    ['code', 'Code', 'A', 'validation.minLength', 'AB', 'AB'],
+  ])('%s: a value outside the limit is marked and not sent', async (field, label, bad, message, good, sent) => {
+    const resolve = openDialog(borrow(field));
+    const input = await screen.findByLabelText(label);
+    type(input, bad);
+    confirm();
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(resolve).not.toHaveBeenCalled();
+    type(input, good);
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({ [field]: sent }));
+  });
+
+  it('an empty optional param is not judged by its limits', async () => {
+    const resolve = openDialog(borrow('quantity', 'code'));
+    await screen.findByLabelText('Quantity');
+    confirm();
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith({}));
   });
 });

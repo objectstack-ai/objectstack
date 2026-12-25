@@ -191,6 +191,14 @@ describe('resolvePromotedBulkParams — the shared resolver on the bulk path (ob
     expect(settings(field)).toEqual(settings(single));
   });
 
+  it("carries the field's limits, so a typed percent is stored as the field stores it (objectstack#45510)", () => {
+    const limits = { min: 0, max: 100, scale: 2 };
+    const line = { name: 'crm_line', fields: { tax_rate: { type: 'percent', label: 'Tax rate', ...limits } } };
+    const action = { name: 'set_rate', params: [{ field: 'tax_rate', objectOverride: 'crm_line' }] };
+    const [bulk] = resolvePromotedBulkParams(promote(action), ctx([line])).params ?? [];
+    expect(bulkParamToField(bulk, false)).toMatchObject({ type: 'percent', ...limits });
+  });
+
   it('CONTROL: a literal-typed param is unchanged', () => {
     const action = {
       name: 'log_note',
