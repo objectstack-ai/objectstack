@@ -17,7 +17,7 @@ import { serviceReadOf, syncJobsOf, syncReasonText, type SyncJobAddress } from '
 interface Run {
   id: string; status: 'running' | 'completed' | 'degraded' | 'failed'; started_at: string; ended_at: string | null;
   source: string | null; datasource: string | null; read_count: number; created_count: number; updated_count: number;
-  refused_count: number; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
+  refused_count: number; open_refused_count?: number | null; marked_deleted_count: number; skipped_null_watermark: number | null; deletes?: string | null; failure: string | null; failure_reason: string | null;
 }
 
 /** How often the list is read again while a sync runs. */
@@ -29,8 +29,12 @@ const MARK = {
   failed: [CircleX, 'text-destructive', 'engine.studio.sync.failed'],
   running: [Loader2, 'text-primary', 'engine.studio.sync.running'],
 } as const;
-/** `deletes` of a run whose source did not say whether there is a next page. */
-const MORE_UNKNOWN = 'unjudged, next page marker not found';
+/**
+ * A run whose service did not say whether there is a next page. `deletes` says so only where the sync marks deleted
+ * records; otherwise it is what is left when a run of a service is degraded and no record was refused.
+ */
+const moreUnknown = (r: Run) => r.deletes === 'unjudged, next page marker not found'
+  || (r.status === 'degraded' && !r.datasource && !r.refused_count && !r.open_refused_count);
 const COUNTS = [
   ['engine.studio.sync.read', 'read_count'],
   ['engine.studio.sync.added', 'created_count'],
@@ -125,7 +129,7 @@ export function SyncRunsPanel({ objectName, locale }: { objectName: string; loca
   const failure = (r: Run) => syncReasonText(r.failure_reason, r.failure, locale);
   const skipped = (r: Run) => (r.skipped_null_watermark ? tFormat('engine.studio.sync.skippedWhy', locale, { n: r.skipped_null_watermark }) : null);
   /** A run that marks deletes by absence judges none where it did not see every row. */
-  const unmarked = (r: Run) => (r.deletes === MORE_UNKNOWN ? t('engine.studio.sync.moreUnknown', locale) : r.deletes?.startsWith('unjudged') ? t('engine.studio.sync.deletesUnjudged', locale) : null);
+  const unmarked = (r: Run) => (moreUnknown(r) ? t('engine.studio.sync.moreUnknown', locale) : r.deletes?.startsWith('unjudged') ? t('engine.studio.sync.deletesUnjudged', locale) : null);
   const notes = (r: Run) => [skipped(r), unmarked(r)].filter(Boolean).join(' ');
   const last = runs?.[0];
   const runNow = jobs.length > 0 && schedule && (schedule.hostOff ? <span className="ms-auto text-xs text-muted-foreground">{schedule.hostOff}</span> : canStart ? (

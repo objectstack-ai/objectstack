@@ -113,7 +113,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const [query, setQuery] = React.useState('');
   const [table, setTable] = React.useState('');
   const [external, setExternal] = React.useState<RemoteBinding | null>(null);
-  const [proposal, setProposal] = React.useState<SourceProposal | ServiceProposal | null>(null);
+  const [proposed, setProposal] = React.useState<SourceProposal | ServiceProposal | null>(null);
   const [label, setLabel] = React.useState('');
   const [name, setName] = React.useState('');
   const [otherDrafts, setOtherDrafts] = React.useState(0);
@@ -146,8 +146,10 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
     },
   });
   const { service } = test;
-  /** What is proposed, where it comes from a web service. */
-  const web = service && proposal && 'examples' in proposal ? proposal : null;
+  // Which records a service is asked for is the test's to say: another test may have taken the choice back.
+  const web: ServiceProposal | null = service && proposed && 'examples' in proposed
+    ? { ...proposed, full: !test.changed, changeColumn: test.changed?.column ?? null } : null;
+  const proposal = web ?? proposed;
 
   React.useEffect(() => {
     if (!open) return;
@@ -207,9 +209,11 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
   const watermark = proposal && (service ? proposal.changeColumn : watermarkColumnOf(proposal));
   const paging = test.report?.outcome === 'records' && !test.stale ? provenPaging(test.report.paging) : null;
   const possible = !!proposal && (service ? !!paging && !!proposal.keyColumn : canSync(proposal));
-  const ready = [
+  // What a service's test says is not known until it is over, and nothing is saved from one that shows no way to every page.
+  const tested = !service || (!test.testing && !!paging);
+  const ready = tested && [
     possible && supported && otherDrafts === 0,
-    !!proposal?.keyColumn && (service ? !test.testing && (!test.changed || test.changed.state === 'kept') : !!watermark),
+    !!proposal?.keyColumn && (service ? (!test.changed || test.changed.state === 'kept') : !!watermark),
     !!label.trim() && IDENTIFIER.test(name),
   ][step];
   const columnsThat = (fits: (c: SourceProposal['fields'][number]) => boolean) =>
@@ -384,6 +388,7 @@ export function SyncWizard({ open, onOpenChange, onBack, onConnect, packageId, t
                       <Checkbox disabled checked={false} aria-label={f.name} /><span className="truncate font-mono">{f.name}</span><span className="sm:col-span-3">{problemText(f.problem, locale)}</span>
                     </div>
                   ))}
+                  {!!test.report?.fieldsLeftOut && web && <p className="px-3 py-2 text-xs text-muted-foreground">{tFormat('engine.studio.sync.fieldsMore', locale, { n: test.report.fieldsLeftOut })}</p>}
                 </div>
               </div>
             </>

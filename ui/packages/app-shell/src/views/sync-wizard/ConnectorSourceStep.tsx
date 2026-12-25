@@ -147,8 +147,8 @@ export function useServiceTest({ api, askedFor, locale, onAsk, onRead, onRefused
       if (!service || !read) return;
       const next = { ...read, ...over };
       const body = trialRequest(askedFor, service, next);
-      setRead(next); setChanged(null);
-      await ask(0, body, (report) => { setTest({ asked: JSON.stringify(body), report }); if (report.outcome === 'records') onRead(report, service, next); });
+      setRead(next);
+      await ask(0, body, (report) => { setChanged(null); setTest({ asked: JSON.stringify(body), report }); if (report.outcome === 'records') onRead(report, service, next); });
     },
     runChanged: async (proposal: ServiceProposal) => {
       const by = changed && proposal.changes.find((c) => c.field === changed.column);
@@ -329,10 +329,8 @@ export function ServiceChoices({ test, proposal, onProposal, locale }: { test: S
   if (!report || !service || !read) return null;
   const n = report.records;
   const label = (column: string) => proposal.fields.find((f) => f.column === column)?.label ?? column;
-  const choose = (column: string | null) => {
+  const choose = (column: string | null) =>
     setChanged(column === null ? null : { column, param: changed?.param ?? changeParamOf(readActions(service).find((a) => a.key === read.action)) });
-    onProposal({ ...proposal, full: column === null, changeColumn: column });
-  };
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">

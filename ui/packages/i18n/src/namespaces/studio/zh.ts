@@ -5708,6 +5708,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.sync.since.kept': '已测试：对方只给出了这个时间之后修改过的记录。',
   'engine.studio.sync.since.ignored': '对方没有理会这个参数，把更早的记录也给了出来。请换一个参数名，或改为每次读取全部记录。',
   'engine.studio.sync.since.unproven': '没有读到更晚修改的记录，无法判断这个参数是否有效。请换一个参数名，或改为每次读取全部记录。',
+  'engine.studio.sync.fieldsMore': '对方还有 {n} 个字段，这里列不下。',
   'engine.studio.sync.ofSource': '{label}（来源）',
   'engine.studio.sync.example': '示例',
   'engine.studio.sync.noValue': '试读的记录里都是空的',

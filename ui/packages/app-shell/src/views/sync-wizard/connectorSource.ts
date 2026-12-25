@@ -17,7 +17,7 @@ import type { ConnectorSourceTrialReport, ConnectorSourceTrialRequest } from '@o
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
 
 import { humanizeKey } from '../metadata-admin/inspectors/json-schema-to-fields.js';
-import { jobItem, proposeSource, syncNames, syncedObject, type FieldChoice, type SourceColumn, type SourceProposal, type SyncItem, type SyncTarget } from './syncWizardModel.js';
+import { EXACT_DIGITS, jobItem, proposeSource, syncNames, syncedObject, type FieldChoice, type SourceColumn, type SourceProposal, type SyncItem, type SyncTarget } from './syncWizardModel.js';
 
 /** The capability `POST /automation/_source-trial` asks for beside the one that starts a sync. */
 export const SOURCE_TEST_CAPABILITY = 'manage_metadata';
@@ -159,6 +159,10 @@ function fieldName(source: string, taken: Set<string>): string {
   return name;
 }
 
+/** The fields a report found filled in every record and different in each, less a number too long for a sync to copy as a key. */
+const keysOf = ({ keys, sample }: ConnectorSourceTrialReport): string[] =>
+  keys.filter((name) => !sample.some((r) => typeof r[name] === 'number' && Math.abs(r[name]) >= 10 ** EXACT_DIGITS));
+
 /** What the wizard proposes from a report that read records. */
 export function proposeService(report: ConnectorSourceTrialReport): ServiceProposal {
   // A field inside an object shows as that object: a sync copies neither.
@@ -167,15 +171,15 @@ export function proposeService(report: ConnectorSourceTrialReport): ServicePropo
   const columns: SourceColumn[] = top.filter((f) => !f.problem && f.type in TYPES).map((f) => ({
     column: fieldName(f.name, taken), remote: f.name, type: TYPES[f.type as keyof typeof TYPES], label: humanizeKey(f.name),
     ...(f.type === 'integer' ? { scale: 0 } : {}),
+    ...(f.filled === 0 ? { empty: true } : {}),
   }));
   const columnOf = new Map(columns.map((c) => [c.remote, c.column]));
-  const empty = new Set(top.filter((f) => f.filled === 0).map((f) => f.name));
-  const key = report.keys.map((name) => columnOf.get(name)).find((c) => c !== undefined);
+  const key = keysOf(report).map((name) => columnOf.get(name)).find((c) => c !== undefined);
   const proposal = proposeSource(columns, key === undefined ? [] : [key]);
   return {
     ...proposal,
     // A field with no value in the page has no type to go by.
-    fields: proposal.fields.map((f) => (empty.has(f.remote) ? { ...f, include: false } : f)),
+    fields: proposal.fields.map((f) => (f.empty ? { ...f, include: false } : f)),
     full: true,
     changeColumn: null,
     leftOut: top.flatMap((f) => (f.problem ? [{ name: f.name, problem: f.problem }] : [])),
@@ -184,9 +188,9 @@ export function proposeService(report: ConnectorSourceTrialReport): ServicePropo
   };
 }
 
-/** The fields a report found filled in every record and different in each. */
+/** The fields that can be the key. */
 export const keyChoices = (p: ServiceProposal, report: ConnectorSourceTrialReport): FieldChoice[] =>
-  report.keys.flatMap((name) => p.fields.filter((f) => f.remote === name));
+  keysOf(report).flatMap((name) => p.fields.filter((f) => f.remote === name));
 
 /** The query parameter an operation declares for "changed since", where its name says so. */
 export const changeParamOf = (action: ServiceAction | undefined): string =>
@@ -222,8 +226,9 @@ export function connectorItems(c: ConnectorChoices): SyncItem[] {
   const used = c.fields.filter((f) => f.include || needed(f));
   const { mapping } = syncNames(c.name);
   const byColumn = new Map(c.fields.map((f) => [f.column, f]));
-  // A full read sees a deleted record by its absence, a read of the changes only by a flag.
-  const flag = c.deleted === 'mark' && c.changed && c.deletedColumn ? byColumn.get(c.deletedColumn)!.remote : undefined;
+  // A service that flags a deleted record may keep sending it, so its flag is read on a full read too. Without one, only a
+  // full read sees a delete, by the record's absence.
+  const flag = c.deleted === 'mark' && c.deletedColumn ? byColumn.get(c.deletedColumn)!.remote : undefined;
   return [
     // A whole number in the page tested can be a fraction in the next one, so only the key is declared whole.
     syncedObject(c, used.map((f) => (f.column === c.keyColumn ? f : { ...f, scale: undefined })), c.keyColumn),

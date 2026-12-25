@@ -23,6 +23,8 @@ export interface SourceColumn {
   scale?: number;
   /** The lowest number the column can hold, where that is short of the digits a sync can copy. */
   lowest?: number;
+  /** No record read holds a value in it, so its type is not known. */
+  empty?: boolean;
 }
 
 /** One row of the field step: a source column and the field it fills. */
@@ -65,13 +67,16 @@ export interface RemoteBinding {
 
 const isWhole = (c: SourceColumn) => c.type === 'number' && c.scale === 0;
 /** The longest whole number a sync copies exactly (`SYNC_EXACT_INTEGER_PRECISION` of the spec's build rule). */
-const EXACT_DIGITS = 15;
+export const EXACT_DIGITS = 15;
 /** A whole number a sync can compare by; one that declares more digits is refused at its first run. */
 const isExact = (c: SourceColumn) => isWhole(c) && (c.precision ?? EXACT_DIGITS) <= EXACT_DIGITS;
 export const canBeKey = (c: SourceColumn) => c.type === 'text' || isExact(c);
 export const canBeChange = (c: SourceColumn) => c.type === 'datetime' || c.type === 'date';
-/** A value in the flag means deleted, and a text `'0'` is a value: only a type with an empty or false state can tell. */
-const canBeDeleted = (c: SourceColumn) => c.type === 'boolean' || c.type === 'number' || canBeChange(c);
+/**
+ * A value in the flag means deleted, and a text `'0'` is a value: only a type with an empty or false state can tell. A
+ * flag empty in every record read is one that no live record fills.
+ */
+const canBeDeleted = (c: SourceColumn) => c.empty || c.type === 'boolean' || c.type === 'number' || canBeChange(c);
 export const canBeSteady = (c: SourceColumn) => isExact(c) || canBeChange(c);
 
 /** The columns of an object draft (`POST /datasources/:name/object-draft`), with what it says of them beside its fields. */

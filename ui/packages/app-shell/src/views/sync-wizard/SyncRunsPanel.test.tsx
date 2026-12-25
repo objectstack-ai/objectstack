@@ -82,11 +82,23 @@ it('names the web service a run reads from, and what it was asked for', async ()
   } finally { LISTS.mapping = databases; }
 });
 
-it('says when the service did not tell whether it has more records', async () => {
-  state.runs = [run({ status: 'degraded', deletes: 'unjudged, next page marker not found' })];
+it.each([
+  { deletes: 'unjudged, next page marker not found' },
+  // Where deleted records are kept, only the status is left to say it.
+  { deletes: 'ignored', open_refused_count: 0 },
+])('says when the service did not tell whether it has more records: %o', async (over) => {
+  state.runs = [run({ status: 'degraded', source: 'orders_api', datasource: null, refused_count: 0, ...over })];
   render(<SyncRunsPanel objectName="orders" locale={L} />);
   expect(await screen.findByText(t('engine.studio.sync.moreUnknown', L))).toBeInTheDocument();
   expect(screen.queryByText(t('engine.studio.sync.deletesUnjudged', L))).toBeNull();
+});
+
+it('says nothing of further records where some were refused, now or in an earlier run', async () => {
+  const kept = { status: 'degraded', source: 'orders_api', datasource: null, deletes: 'ignored' };
+  state.runs = [run({ id: 'a', ...kept, refused_count: 2 }), run({ id: 'b', ...kept, refused_count: 0, open_refused_count: 1 })];
+  render(<SyncRunsPanel objectName="orders" locale={L} />);
+  await screen.findByTestId('sync-runs');
+  expect(screen.queryByText(t('engine.studio.sync.moreUnknown', L))).toBeNull();
 });
 
 it('counts the records it skipped for an empty change time, and only then', async () => {

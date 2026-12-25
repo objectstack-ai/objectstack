@@ -144,6 +144,10 @@ describe('what is proposed from a report', () => {
     expect(p).toMatchObject({ keyColumn: 'id', full: true, changeColumn: null, changes: [{ field: 'updated_at', testFrom: '2026-12-01T00:00:00.000Z' }] });
     expect(keyChoices(p, report()).map((f) => f.column)).toEqual(['id', 'order_number']);
     expect(proposeService(report({ keys: [] })).keyColumn).toBeNull();
+    // A key of more digits than a sync copies exactly is refused at the first run.
+    const long = report({ keys: ['amount', 'id'], sample: [{ id: 1, amount: 1234567890123456 }] });
+    expect(keyChoices(proposeService(long), long).map((f) => f.column)).toEqual(['id']);
+    expect(proposeService(long).keyColumn).toBe('id');
     // No time to test from, no choice to read by it.
     expect(proposeService(report({ changeTimes: [{ field: 'updated_at' }] })).changes).toEqual([]);
   });
@@ -198,7 +202,7 @@ describe('the items', () => {
     expect(JSON.stringify(mapping.item)).not.toContain('method');
   });
 
-  it('a full read marks the deleted by their absence; a read of the changes only by a flag', () => {
+  it('deleted records are marked by the service\'s own flag, and on a full read by their absence too', () => {
     const source = (over: Partial<ConnectorChoices>) => {
       const { item } = connectorItems(choices(over))[1];
       expect(MappingSchema.safeParse(item).error).toBeUndefined();
@@ -210,6 +214,19 @@ describe('the items', () => {
     expect(source({ deleted: 'mark', changed })).toMatchObject({ deletePolicy: 'ignore', watermark: { field: 'updated_at', param: 'since' } });
     const fields = proposeService(report({ fields: [...report().fields, { name: 'isDeleted', type: 'boolean', filled: 2 }] })).fields;
     expect(source({ deleted: 'mark', changed, fields, deletedColumn: 'is_deleted' })).toMatchObject({ deletePolicy: 'mark', deletedField: 'isDeleted' });
+    // A service that flags a deleted record keeps sending it, so it is never absent.
+    expect(source({ deleted: 'mark', fields, deletedColumn: 'is_deleted' })).toMatchObject({ deletePolicy: 'mark', deletedField: 'isDeleted' });
+    expect(source({ deleted: 'keep', fields, deletedColumn: 'is_deleted' }).deletedField).toBeUndefined();
+  });
+
+  it('a deletion time no live record fills is the flag, though its type is not known', () => {
+    const withTime = proposeService(report({ fields: [...report().fields, { name: 'deleted_at', type: 'unknown', filled: 0 }] }));
+    expect(withTime.deletedColumn).toBe('deleted_at');
+    const [object, mapping] = connectorItems(choices({ deleted: 'mark', fields: withTime.fields, deletedColumn: withTime.deletedColumn }));
+    expect(mapping.item.connectorSource).toMatchObject({ deletePolicy: 'mark', deletedField: 'deleted_at' });
+    expect(Object.keys(object.item.fields as object)).not.toContain('deleted_at');
+    // A text that is filled may say '0' or 'N' of a live record.
+    expect(proposeService(report({ fields: [...report().fields, { name: 'deleted_at', type: 'text', filled: 1 }] })).deletedColumn).toBeNull();
   });
 
   it('a change field the person left out is kept, because the sync goes by it', () => {

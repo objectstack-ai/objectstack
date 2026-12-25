@@ -21,7 +21,7 @@ const doors = vi.hoisted(() => ({
   capabilities: true,
   connectors: [] as unknown[],
   packages: undefined as unknown,
-  trials: [] as Array<{ status?: number; body: unknown }>,
+  trials: [] as Array<{ status?: number; body: unknown; after?: Promise<void> }>,
 }));
 const DRAFTS: Record<string, unknown> = {
   orders: {
@@ -61,7 +61,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
     if (path.endsWith('/object-draft')) return json({ data: { draft: DRAFTS[[body.remoteSchema, body.table].filter(Boolean).join('.')] } });
     if (path === '/automation/connectors') return json({ data: { connectors: doors.connectors } });
     if (path === '/packages') return doors.packages ? json({ data: { packages: doors.packages } }) : json({}, 404);
-    if (path === '/automation/_source-trial') { const next = doors.trials.shift()!; return json(next.status ? next.body : { data: next.body }, next.status ?? 200); }
+    if (path === '/automation/_source-trial') { const next = doors.trials.shift()!; await next.after; return json(next.status ? next.body : { data: next.body }, next.status ?? 200); }
     if (path === '/automation/_status') return json({ data: doors.scheduled === undefined ? {} : { scheduledWork: { enabled: doors.scheduled, ...(doors.hostOff ? { reason: doors.hostOff, hostDisabled: true } : {}) } } });
     if (path === '/automation/_sync-run') return json(doors.start.body, doors.start.status);
     return json({}, 404);
@@ -490,6 +490,69 @@ describe('the sync wizard on a web service', () => {
     click('create');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at', param: 'updated_since' }, deletePolicy: 'ignore' });
+  });
+
+  /** To step 3 with "only changed ones", and the time's parameter tested as kept. */
+  async function toChanged() {
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    fireEvent.click(screen.getByLabelText(s('which')));
+    fireEvent.click(await screen.findByRole('option', { name: tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }) }));
+    fireEvent.change(screen.getByLabelText(s('since')), { target: { value: 'since' } });
+    click('sinceTest');
+    await waitFor(() => expect(next()).toBeEnabled());
+  }
+  const KEPT = { body: { ...REPORT, watermark: { state: 'kept' } } };
+
+  it('a repeated test that is not sent leaves the choice of changed records as it was, down to what is saved', async () => {
+    const onCreated = await openService({ body: REPORT }, KEPT, { status: 409, body: { error: { code: 'RESOURCE_CONFLICT', message: 'raw', details: { reason: 'trial_running' } } } });
+    await toChanged();
+    click('back'); click('testAgain');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(s('reason.testRunning')));
+    click('next');
+    expect(screen.getByLabelText(s('which'))).toHaveTextContent(tFormat('engine.studio.sync.whichChanged', L, { field: 'Updated At' }));
+    click('next');
+    expect(screen.getByText(/changed records are read from/)).toBeInTheDocument();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).toMatchObject({ watermark: { field: 'updated_at', param: 'since' }, deletePolicy: 'ignore' });
+  });
+
+  it('a repeated test that is answered takes the choice back, and every step says so', async () => {
+    const onCreated = await openService({ body: REPORT }, KEPT, { body: REPORT });
+    await toChanged();
+    click('back'); click('testAgain');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    expect(screen.getByLabelText(s('which'))).toHaveTextContent(s('whichAll'));
+    click('next');
+    expect(screen.getByText(/all records are read from/)).toBeInTheDocument();
+    expect(screen.queryByText(s('blindHint'))).toBeNull();
+    click('create');
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(saved()[1].item.connectorSource).not.toHaveProperty('watermark');
+  });
+
+  it('goes no further while a test runs, nor when it then reads nothing', async () => {
+    let answer = () => {};
+    const after = new Promise<void>((done) => { answer = done; });
+    await openService({ body: REPORT }, { body: { ...REPORT, outcome: 'timed_out', records: 0, paging: { state: 'not_tried' } }, after });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('testAgain');
+    expect(next()).toBeDisabled();
+    answer();
+    expect(await screen.findByText(tFormat('engine.studio.sync.outcome.timed_out', L, { status: '' }))).toBeInTheDocument();
+    expect(next()).toBeDisabled();
+  });
+
+  it('says how many fields it cannot list', async () => {
+    await openService({ body: { ...REPORT, fieldsLeftOut: 12 } });
+    click('test');
+    await waitFor(() => expect(next()).toBeEnabled());
+    click('next');
+    expect(screen.getByText(tFormat('engine.studio.sync.fieldsMore', L, { n: 12 }))).toBeInTheDocument();
   });
 
   it('a described service offers its read operations, and names the start-time parameter it declares', async () => {

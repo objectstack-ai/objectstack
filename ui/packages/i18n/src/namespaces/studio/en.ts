@@ -6245,6 +6245,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.sync.since.kept': 'Tested: the service sent only records changed after that time.',
   'engine.studio.sync.since.ignored': 'The service ignored this parameter and sent older records too. Try another name, or read all records each time.',
   'engine.studio.sync.since.unproven': 'No later record came back, so the test cannot tell whether this works. Try another name, or read all records each time.',
+  'engine.studio.sync.fieldsMore': 'The service sends {n} more fields, which cannot be listed here.',
   'engine.studio.sync.ofSource': '{label} (source)',
   'engine.studio.sync.example': 'Example',
   'engine.studio.sync.noValue': 'Empty in the records tested',
