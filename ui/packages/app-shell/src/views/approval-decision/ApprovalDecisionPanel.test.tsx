@@ -137,7 +137,7 @@ describe('the approval decision panel (objectui#12045)', () => {
     expect(screen.getByTestId('declared-actions-probe')).toBeTruthy();
   });
 
-  it('after a decision, the request record and the timeline are invalidated, not remounted', () => {
+  it('after a decision, the request, the timeline and the business record are invalidated, not remounted', () => {
     mountOn('sys_approval_request', REQUEST);
     const changes: DataChange[] = [];
     const unsubscribe = subscribeDataChanges((change) => changes.push(change));
@@ -149,6 +149,7 @@ describe('the approval decision panel (objectui#12045)', () => {
     expect(changes).toEqual([
       { objectName: 'sys_approval_request', recordId: 'req_12045' },
       { objectName: 'sys_approval_action' },
+      { objectName: 'invoice', recordId: 'inv_1' },
     ]);
   });
 
