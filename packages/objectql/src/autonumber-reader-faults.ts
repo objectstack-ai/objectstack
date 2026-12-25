@@ -6,16 +6,17 @@
  *
  * An insert computes its stored expressions three times: before the
  * `beforeInsert` hooks, over the final row, and once more over each row whose
- * number was issued ({@link storedExpressionsReading}, #25073). In the first
- * two the number does not exist yet, so an expression that reads it faults,
- * and that fault says nothing about the value the row stores. Reported, it
- * said the field reads null beside a row that holds the right value, and it
- * used up the one report the field gets per engine instance, so a later real
- * fault on it was never said.
+ * number was issued ({@link storedExpressionsReading}, #25073). The first
+ * reports nothing (a hook may still fill an input, #45533). In the second the
+ * number does not exist yet, so an expression that reads it faults, and that
+ * fault says nothing about the value the row stores. Reported, it said the
+ * field reads null beside a row that holds the right value, and it used up
+ * the one report the field gets per engine instance, so a later real fault on
+ * it was never said.
  *
  * Judged per ROW, by whether the row still waits for a number. A row that
  * arrives with its number (a system writer's, an import's) is never computed
- * a third time, so its fault in the earlier passes is the final one and is
+ * a third time, so its fault over the final row is the last one and is
  * reported there. Once a number is on the row the same sink reports, so no
  * pass has to say which one it is.
  *

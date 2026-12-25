@@ -610,7 +610,8 @@ export class InsertFacet {
       if (storedExpressionPlan.length > 0) {
         const defaultedRows = (isBatch ? defaultedData : [defaultedData]) as Array<Record<string, unknown>>;
         const live = defaultedRows.filter((row, i) => undeclaredPerRow[i] === undefined && row != null && typeof row === 'object');
-        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, storedExpressionServing);
+        // [#45533] Silent: a hook may still fill an input, and the pass after the hooks computes and reports every row again.
+        const computed = await computeStoredExpressions(storedExpressionPlan, live, opCtx.context, { ...storedExpressionServing, onFault: undefined });
         live.forEach((row, k) => Object.assign(row, computed[k]));
       }
       // [#22306] What each withheld key was SHOWN holding — its default, or

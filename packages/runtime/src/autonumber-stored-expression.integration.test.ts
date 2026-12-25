@@ -64,6 +64,16 @@ const NOTE = {
   },
 } as any;
 
+/** [#45533] A `beforeInsert` hook fills `region`. */
+const REGION = {
+  name: 'nregion',
+  fields: {
+    subject: { type: 'text' },
+    region: { type: 'text' },
+    by_region: { type: 'text', expression: '"R:" + record.region' },
+  },
+} as any;
+
 const SYSTEM = { context: { isSystem: true } } as any;
 
 const open: SqlDriver[] = [];
@@ -77,8 +87,8 @@ async function boot() {
   const engine = new ObjectQL();
   engine.registerDriver(driver as any, true);
   await engine.init();
-  for (const schema of [CASE, PRODUCT, NOTE]) engine.registry.registerObject(schema, 'probe');
-  await driver.initObjects([CASE, PRODUCT, NOTE]);
+  for (const schema of [CASE, PRODUCT, NOTE, REGION]) engine.registry.registerObject(schema, 'probe');
+  await driver.initObjects([CASE, PRODUCT, NOTE, REGION]);
   const knex = (driver as any).knex;
   const rows = async (table: string) => (await knex(table).select('*').orderBy('case_number')) as any[];
   const lastValue = async (object: string) =>
@@ -188,6 +198,22 @@ describe('[#25073] SQLite: a stored expression reading the record number', () =>
     const { engine, rows } = await boot();
     await engine.transaction(async (ctx: any) => engine.insert('ncase', { subject: 'unit', must: 'x' }, { context: ctx } as any));
     expect(await rows('ncase')).toMatchObject([{ case_number: 'CASE-00001', display_title: 'CASE-00001 - unit' }]);
+  });
+
+  it('[#45533] an input a beforeInsert hook fills logs no fault, and one still missing after the hooks does, once', async () => {
+    const { engine, knex } = await boot();
+    engine.registerHook('beforeInsert', async (ctx: any) => {
+      if (ctx.input.data.subject !== 'bare') ctx.input.data.region = 'eu';
+    }, { object: 'nregion' });
+    const warn = vi.spyOn((engine as any).logger, 'warn');
+    const faults = () => warn.mock.calls.filter((call) => String(call[0]).includes('could not be evaluated, so it reads null'));
+    await engine.insert('nregion', { subject: 'one' }, SYSTEM);
+    await engine.insert('nregion', [{ subject: 'b1' }, { subject: 'b2' }], SYSTEM);
+    expect(((await knex('nregion').select('by_region')) as any[]).map((r) => r.by_region)).toEqual(['R:eu', 'R:eu', 'R:eu']);
+    expect(faults()).toEqual([]);
+    await engine.insert('nregion', { subject: 'bare' }, SYSTEM);
+    await engine.insert('nregion', { subject: 'bare' }, SYSTEM);
+    expect(faults()).toHaveLength(1);
   });
 
   describe('controls', () => {
