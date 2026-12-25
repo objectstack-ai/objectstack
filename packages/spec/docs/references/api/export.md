@@ -179,6 +179,8 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children` |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. Only on an import whose mapping declares `children` |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
@@ -188,6 +190,23 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **startedAt** | `string` | optional | Processing start timestamp (ISO 8601) |
 | **completedAt** | `string` | optional | Completion timestamp (ISO 8601) |
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
+
+### Nested Shape: `ImportJobProgress.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportJobProgress.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
 
 ### Nested Shape: `ImportJobProgress.undo`
 
@@ -223,6 +242,8 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped |
 | **errors** | `integer` | ✅ | Rows that failed |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children` |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. Only on an import whose mapping declares `children` |
 | **percentComplete** | `number` | ✅ | processed / total as a percentage |
 | **undoable** | `boolean` | ✅ | Whether this job can still be logically rolled back: undo log captured, terminal state, no undo running, and rows left that an undo can revert. A `cancelled` job counts as terminal once `completedAt` is set, because its worker may write until then. |
 | **revertedAt** | `string` | optional | When the job was undone / rolled back (ISO 8601): set only once every row is reverted. An undo that a row refused sets nothing, and the job stays undoable for those rows. One that could not vouch for every row (`unrecorded` in its answer) sets nothing either, and with nothing left to revert the job is not undoable any more. |
@@ -234,6 +255,23 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **createdAt** | `string` | ✅ | Job creation timestamp (ISO 8601) |
 | **results** | `{ row: integer; ok: boolean; action: Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>; id?: string; … }[]` | ✅ | Capped sample of per-row outcomes, failures first. An ok row, and any `droppedFields` or `warnings` it carries, reaches this reader only if it falls inside the sample; `resultsTruncated` says whether the sample is partial, and the job counters count every row. |
 | **resultsTruncated** | `boolean` | ✅ | Whether `results` is a capped sample of a larger set |
+
+### Nested Shape: `ImportJobResults.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportJobResults.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
 
 ### Nested Shape: `ImportJobResults.undo`
 
@@ -256,7 +294,7 @@ const result = CreateImportJobRequestSchema.parse(data);
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |
@@ -390,7 +428,26 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **created** | `integer` | ✅ | Rows that created a new record |
 | **updated** | `integer` | ✅ | Rows that updated an existing record |
 | **skipped** | `integer` | ✅ | Rows skipped (no match in update mode, etc.) |
+| **documents** | `{ total: integer; created: integer; updated: integer; skipped: integer; … }` | optional | What became of the documents. Only on an import whose mapping declares `children` |
+| **lines** | `{ created: integer; deleted: integer }` | optional | What became of their lines. Only on an import whose mapping declares `children` |
 | **results** | `{ row: integer; ok: boolean; action: Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>; id?: string; … }[]` | ✅ | Per-row outcomes |
+
+### Nested Shape: `ImportResponse.documents`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **total** | `integer` | ✅ | Documents the rows were read as |
+| **created** | `integer` | ✅ | Documents created, each with its lines |
+| **updated** | `integer` | ✅ | Stored documents changed |
+| **skipped** | `integer` | ✅ | Documents skipped whole: in `update` mode, one that is not stored |
+| **failed** | `integer` | ✅ | Documents refused whole: neither the document nor any line of it was written |
+
+### Nested Shape: `ImportResponse.lines`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **created** | `integer` | ✅ | Lines created |
+| **deleted** | `integer` | ✅ | Stored lines removed, because the lines of the file take their place (`absentLines`) |
 
 ### Nested Shape: `ImportResponse.results[number]`
 
@@ -399,7 +456,7 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |
@@ -419,7 +476,7 @@ Type: `{ sourceField: string; targetField: string; targetLabel?: string; transfo
 | **row** | `integer` | ✅ | 1-based row number in the source data |
 | **ok** | `boolean` | ✅ | Whether the row succeeded |
 | **action** | `Enum<'created' \| 'updated' \| 'skipped' \| 'failed'>` | ✅ | What happened to the row |
-| **id** | `string` | optional | Record id (created/updated rows) |
+| **id** | `string` | optional | Record id (created/updated rows). With a mapping that declares `children`, the id of the document the row belongs to |
 | **field** | `string` | optional | Field that caused a coercion/validation error (element 0 of `errors` when present) |
 | **code** | `string` | optional | Error code (failed rows; element 0 of `errors` when present) |
 | **error** | `string` | optional | Human-readable error message (failed rows; element 0 of `errors` when present) |

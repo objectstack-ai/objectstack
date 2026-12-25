@@ -397,7 +397,7 @@ const ORACLE_ANSWER_MISSING = /\b(?:NJS-5\d\d|ORA-0?31(?:13|14|35))\b/;
  * what happened to it. The cut is at the last ` - `, so of a diagnostic that
  * holds one itself only the end is read.
  */
-function isAnswerMissing(err: unknown, objectName: string): boolean {
+export function isAnswerMissing(err: unknown, objectName: string): boolean {
   // The engine reads a duplicate, or a required field left empty, off the whole
   // message, the row's words included. Its envelope keeps the driver's error as `cause`.
   const envelope = err as { code?: unknown; cause?: unknown } | null | undefined;
@@ -413,7 +413,7 @@ function isAnswerMissing(err: unknown, objectName: string): boolean {
 }
 
 /** Extracts a created/updated record's id regardless of which response shape the protocol returned. */
-function extractRecordId(rec: any): string | undefined {
+export function extractRecordId(rec: any): string | undefined {
   const id = rec?.id ?? rec?.record?.id;
   return id != null ? String(id) : undefined;
 }
@@ -666,7 +666,7 @@ export function sanitizeRowError(raw: unknown): string {
  * carry it on a 5xx too, since its producer wrote it for exactly this reader.
  * The row's `code` and `field` are unchanged.
  */
-function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
+export function toFailedResult(rowNo: number, err: unknown, objectName: string): ImportRowResult {
   const e = err as { code?: unknown; message?: unknown; fields?: unknown; field?: unknown } | null | undefined;
   const first = firstFinding(e?.fields);
   const door = mapDataError(err, objectName);
@@ -769,7 +769,7 @@ function adoptDoorVerdict(rowNo: number, door: Record<string, unknown>): ImportR
  * read, mapped or filtered here, so the row speaks the engine's vocabulary,
  * whatever arms it has.
  */
-function rowDrops(events: readonly DroppedFieldsEvent[] | undefined): { droppedFields?: DroppedFieldsEvent[] } {
+export function rowDrops(events: readonly DroppedFieldsEvent[] | undefined): { droppedFields?: DroppedFieldsEvent[] } {
   return Array.isArray(events) && events.length > 0 ? { droppedFields: [...events] } : {};
 }
 
@@ -779,7 +779,7 @@ function rowDrops(events: readonly DroppedFieldsEvent[] | undefined): { droppedF
  * the one `CreateDataResponseSchema` / `UpdateDataResponseSchema` declare, and
  * the response is one row's, so the report is that row's.
  */
-function responseDrops(res: unknown): readonly DroppedFieldsEvent[] | undefined {
+export function responseDrops(res: unknown): readonly DroppedFieldsEvent[] | undefined {
   return (res as { droppedFields?: DroppedFieldsEvent[] } | null | undefined)?.droppedFields;
 }
 
@@ -857,7 +857,7 @@ function mastersOf(fields: ServedReferenceTarget['fields']): ReferenceMaster[] {
  * organization in the context, no `getMetaItem`, or a read that fails, and
  * the lookup is the key alone, as before.
  */
-async function loadMatchScope(
+export async function loadMatchScope(
   p: ImportProtocolLike,
   objectName: string,
   context: { tenantId?: unknown } | undefined,
@@ -938,7 +938,7 @@ const ORGANIZATION_UNIT_OBJECT = 'sys_unit';
 const ORGANIZATION_UNIT_PAGE = 500;
 
 /** The rows of a `findData` answer, whichever envelope it came in. */
-const findRows = (r: any): any[] =>
+export const findRows = (r: any): any[] =>
   Array.isArray(r?.records) ? r.records
     : Array.isArray(r?.data) ? r.data
       : Array.isArray(r?.rows) ? r.rows
@@ -1025,7 +1025,7 @@ async function isImportOrganizationUnitCode(
  * and progress requests sit unserviced, and the cooperative `shouldCancel`
  * flag has nobody able to set it (framework#2824).
  */
-const yieldToEventLoop = (): Promise<void> =>
+export const yieldToEventLoop = (): Promise<void> =>
   new Promise<void>((resolve) => {
     if (typeof setImmediate === 'function') setImmediate(resolve);
     else setTimeout(resolve, 0);
@@ -1059,67 +1059,58 @@ function isScopeFilterRefusal(e: unknown, scope: Readonly<Record<string, unknown
   return (fields as unknown[]).some((f) => typeof f === 'string' && Object.prototype.hasOwnProperty.call(scope, f));
 }
 
-export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
-  const {
-    p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
-    writeMode, matchFields, dryRun, runAutomations, treatAsHistorical,
-    trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
-    onProgress, shouldCancel, captureUndo, onBeforeCreate, shouldStop, createOnlyFields,
-  } = opts;
-  // One key set is the one-element case of ordered key sets, except for a row
-  // blank on it: only the ordered form reports that row as an error.
-  const blankKeyIsRowError = isMatchKeySets(matchFields);
-  const keySets: string[][] = matchKeySetsOf(matchFields);
-  const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
-  const createOnly = new Set(createOnlyFields ?? []);
-  // The patch an update writes: the row minus its create-only columns. The
-  // key set the row was matched by stays, as the value it was found by.
-  const updatePatch = (data: Record<string, any>, keySet: readonly string[]): Record<string, any> => {
-    if (createOnly.size === 0) return data;
-    const patch: Record<string, any> = {};
-    for (const [k, v] of Object.entries(data)) {
-      if (!createOnly.has(k) || keySet.includes(k)) defineOwnColumn(patch, k, v);
-    }
-    return patch;
-  };
-  const collectUndo = !!captureUndo && !dryRun;
-  const undoLog: ImportUndoLog = opts.undoLog ?? { created: [], updated: [] };
-  // Snapshot only the fields the import touched, so undo restores exactly what
-  // changed. A field absent before the import is recorded as null → undo clears
-  // it. Never captured on dry runs (nothing was written).
-  const captureBefore = (before: Record<string, any>, written: Record<string, any>): Record<string, any> => {
-    const snap: Record<string, any> = {};
-    for (const k of Object.keys(written)) snap[k] = before[k] ?? null;
-    return snap;
-  };
-  const progressEvery = Math.max(1, opts.progressEvery ?? 200);
+/**
+ * The server-scoped envelope for an import's own `findData` calls.
+ *
+ * [#16638] The server-scoped envelope for this file's `findData` calls, and
+ * the reason its parameter is TYPED. It used to be `query: any`, so the three
+ * call sites below were type-checked by nothing at all and their undeclared
+ * `$filter` / `$top` wire spellings cost no diagnostic — the same erasure
+ * #16337 found on `loadImportJob`'s `p: any` handle in `rest-server.ts`,
+ * whose signpost prescribes exactly this rewrite. Compiled against
+ * `FindDataRequest` every member is now held to the contract
+ * `FindDataRequestSchema` declares (`QuerySchema`: `where` / `limit` /
+ * `offset` / `fields` / `orderBy` / `expand`), so a wire alias is a compile
+ * error at the call site instead of a payload no schema has seen. It also
+ * retires the `object: ''` placeholder every caller had to override.
+ *
+ * ⚠️ The rewrite is a SPELLING change only: `@objectstack/metadata-protocol`
+ * folds `$filter`→`where` and `$top`→`limit` by the spec's own
+ * `RPC_QUERY_ALIAS_SLOTS` with the value moved verbatim, so all three calls
+ * reach `engine.find` with the same option bag as before —
+ * `rest-server-canonical-query-ast.test.ts` §3 measures that pair by pair.
+ *
+ * ⛔ Server-built means server-built: the wire aliases stay accepted at the
+ * HTTP door for CALLERS. Declaring them there is #16066's spec half and is
+ * not this file's business.
+ */
+export const importReadRequest = (
+  request: FindDataRequest,
+  { environmentId, context }: Pick<RunImportOptions, 'environmentId' | 'context'>,
+) => ({
+  ...request,
+  ...(environmentId ? { environmentId } : {}),
+  ...(context ? { context } : {}),
+});
 
-  // [#16638] The server-scoped envelope for this file's `findData` calls, and
-  // the reason its parameter is TYPED. It used to be `query: any`, so the three
-  // call sites below were type-checked by nothing at all and their undeclared
-  // `$filter` / `$top` wire spellings cost no diagnostic — the same erasure
-  // #16337 found on `loadImportJob`'s `p: any` handle in `rest-server.ts`,
-  // whose signpost prescribes exactly this rewrite. Compiled against
-  // `FindDataRequest` every member is now held to the contract
-  // `FindDataRequestSchema` declares (`QuerySchema`: `where` / `limit` /
-  // `offset` / `fields` / `orderBy` / `expand`), so a wire alias is a compile
-  // error at the call site instead of a payload no schema has seen. It also
-  // retires the `object: ''` placeholder every caller had to override.
-  //
-  // ⚠️ The rewrite is a SPELLING change only: `@objectstack/metadata-protocol`
-  // folds `$filter`→`where` and `$top`→`limit` by the spec's own
-  // `RPC_QUERY_ALIAS_SLOTS` with the value moved verbatim, so all three calls
-  // reach `engine.find` with the same option bag as before —
-  // `rest-server-canonical-query-ast.test.ts` §3 measures that pair by pair.
-  //
-  // ⛔ Server-built means server-built: the wire aliases stay accepted at the
-  // HTTP door for CALLERS. Declaring them there is #16066's spec half and is
-  // not this file's business.
-  const findArgsBase = (request: FindDataRequest) => ({
-    ...request,
-    ...(environmentId ? { environmentId } : {}),
-    ...(context ? { context } : {}),
-  });
+/** What {@link createImportCoercion} reads and reports with: the same members of {@link RunImportOptions}. */
+export interface ImportCoercionOptions
+  extends Pick<RunImportOptions, 'p' | 'environmentId' | 'context' | 'trimWhitespace' | 'nullValues' | 'createMissingOptions' | 'translate'> {
+  /**
+   * Asked when a reference matched nothing: writes what the import still holds
+   * back of that object, and answers whether it did, so the lookup is made again.
+   */
+  onMiss?: (referenceObject: string) => Promise<boolean>;
+}
+
+/**
+ * How one import reads its cells: as the caller, with each lookup value asked
+ * once. One context for every `coerceRow` call of an import, so the key a row
+ * is grouped by is the value its own coercion produces.
+ */
+export function createImportCoercion(opts: ImportCoercionOptions): CoerceContext {
+  const { p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate, onMiss } = opts;
+  const findArgsBase = (request: FindDataRequest) => importReadRequest(request, { environmentId, context });
 
   // Reference resolver: name/email/id → referenced record id. Cached per
   // (object, display) so a name repeated across rows costs one query. The
@@ -1214,17 +1205,92 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     // lookup once: the buffered rows are all EARLIER than this one (resolveRef
     // runs mid row-loop), so the flush is safe and, once drained, a no-op.
     // Only a reference to THIS object can be satisfied from the buffer, so we
-    // don't flush for a miss on some other object (framework#3148).
-    if (!match.id && !match.ambiguous && referenceObject === objectName && pendingCreates.length > 0) {
-      await flushPendingCreates();
-      match = await lookup();
-    }
+    // don't flush for a miss on some other object (framework#3148): the
+    // caller's `onMiss` says whether it wrote anything.
+    if (!match.id && !match.ambiguous && await onMiss?.(referenceObject)) match = await lookup();
     // Cache only a definitive verdict. A bare miss ({}) is deliberately NOT
     // cached: the referenced row may be created by a later flush, and a
     // negative-cache entry would pin the miss forever (the pre-fix regression).
     if (match.id != null || match.ambiguous) refCache.set(cacheKey, match);
     return match;
   };
+
+  return {
+    trimWhitespace, nullValues, createMissingOptions, resolveRef,
+    // [#33523] A target the caller may not read answers no masters, as it
+    // answers no records.
+    referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
+    resolveUnit: createUnitResolver({
+      locale: context?.locale,
+      translate,
+      readOrganizationUnits: () => readImportOrganizationUnits(p, { context, environmentId }),
+      isOrganizationCode: (cell) => isImportOrganizationUnitCode(p, { context, environmentId }, cell),
+    }),
+    // Cell-coercion failures land in the same row report as the engine's
+    // validation errors, so they speak the same language (#3957).
+    locale: context?.locale, translate,
+    // [#8485] The clock an offset-free datetime cell is read in. Already
+    // on the resolved context beside `locale` (the localization cascade's
+    // `ExecutionContext.timezone`) — the SAME value the export renders
+    // cells in (#8373), which is what makes the round trip an inverse
+    // instead of a host-`TZ` lottery. Absent ⇒ UTC, as the export writes.
+    timezone: typeof context?.timezone === 'string' && context.timezone
+      ? String(context.timezone) : undefined,
+  };
+}
+
+/** The context an import writes under: the caller's, and what the import's two control flags take off it. */
+export const importWriteContext = (
+  { context, runAutomations, treatAsHistorical }: Pick<RunImportOptions, 'context' | 'runAutomations' | 'treatAsHistorical'>,
+) => ({
+  ...(context ?? {}),
+  skipAutomations: !runAutomations,
+  // #3479 / #3493 — a "historical" import carries curated established facts:
+  //   - skipStateMachine: the engine skips the state_machine rule (initialStates
+  //     on insert, transitions on update) so mid-lifecycle rows aren't rejected;
+  //   - preserveAudit: the ORIGINAL timeline is kept — a supplied
+  //     updated_at/updated_by survives (not stamped now), and the audit/business
+  //     readonly fields survive the upsert-update readonly strip.
+  // Default off: a normal import walks the FSM and auto-stamps as usual.
+  ...(treatAsHistorical ? { skipStateMachine: true, preserveAudit: true } : {}),
+});
+
+export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
+  const {
+    p, objectName, environmentId, context, rows, metaMap, translate: messageTranslator,
+    writeMode, matchFields, dryRun, runAutomations, treatAsHistorical,
+    trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
+    onProgress, shouldCancel, captureUndo, onBeforeCreate, shouldStop, createOnlyFields,
+  } = opts;
+  // One key set is the one-element case of ordered key sets, except for a row
+  // blank on it: only the ordered form reports that row as an error.
+  const blankKeyIsRowError = isMatchKeySets(matchFields);
+  const keySets: string[][] = matchKeySetsOf(matchFields);
+  const blankKeyFields: readonly string[] = blankKeyIsRowError ? [] : opts.blankKeyFields ?? [];
+  const createOnly = new Set(createOnlyFields ?? []);
+  // The patch an update writes: the row minus its create-only columns. The
+  // key set the row was matched by stays, as the value it was found by.
+  const updatePatch = (data: Record<string, any>, keySet: readonly string[]): Record<string, any> => {
+    if (createOnly.size === 0) return data;
+    const patch: Record<string, any> = {};
+    for (const [k, v] of Object.entries(data)) {
+      if (!createOnly.has(k) || keySet.includes(k)) defineOwnColumn(patch, k, v);
+    }
+    return patch;
+  };
+  const collectUndo = !!captureUndo && !dryRun;
+  const undoLog: ImportUndoLog = opts.undoLog ?? { created: [], updated: [] };
+  // Snapshot only the fields the import touched, so undo restores exactly what
+  // changed. A field absent before the import is recorded as null → undo clears
+  // it. Never captured on dry runs (nothing was written).
+  const captureBefore = (before: Record<string, any>, written: Record<string, any>): Record<string, any> => {
+    const snap: Record<string, any> = {};
+    for (const k of Object.keys(written)) snap[k] = before[k] ?? null;
+    return snap;
+  };
+  const progressEvery = Math.max(1, opts.progressEvery ?? 200);
+
+  const findArgsBase = (request: FindDataRequest) => importReadRequest(request, { environmentId, context });
 
   // Locate an existing record for update/upsert by matchFields: the shared
   // rule (`match-key.ts`), read through this import's own `findData`, as the
@@ -1251,29 +1317,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     });
 
   // One coercion context for every `coerceRow` call, so the key a row is
-  // grouped by below is the value its own coercion produces.
-  const coerceCtx: CoerceContext = {
-    trimWhitespace, nullValues, createMissingOptions, resolveRef,
-    // [#33523] A target the caller may not read answers no masters, as it
-    // answers no records.
-    referenceMasters: async (referenceObject) => (await servedTarget(referenceObject))?.masters ?? [],
-    resolveUnit: createUnitResolver({
-      locale: context?.locale,
-      translate: messageTranslator,
-      readOrganizationUnits: () => readImportOrganizationUnits(p, { context, environmentId }),
-      isOrganizationCode: (cell) => isImportOrganizationUnitCode(p, { context, environmentId }, cell),
-    }),
-    // Cell-coercion failures land in the same row report as the engine's
-    // validation errors, so they speak the same language (#3957).
-    locale: context?.locale, translate: messageTranslator,
-    // [#8485] The clock an offset-free datetime cell is read in. Already
-    // on the resolved context beside `locale` (the localization cascade's
-    // `ExecutionContext.timezone`) — the SAME value the export renders
-    // cells in (#8373), which is what makes the round trip an inverse
-    // instead of a host-`TZ` lottery. Absent ⇒ UTC, as the export writes.
-    timezone: typeof context?.timezone === 'string' && context.timezone
-      ? String(context.timezone) : undefined,
-  };
+  // grouped by below is the value its own coercion produces. A miss on this
+  // object may name a record that is still buffered as a pending create.
+  const coerceCtx: CoerceContext = createImportCoercion({
+    p, environmentId, context, trimWhitespace, nullValues, createMissingOptions, translate: messageTranslator,
+    onMiss: async (referenceObject) => {
+      if (referenceObject !== objectName || pendingCreates.length === 0) return false;
+      await flushPendingCreates();
+      return true;
+    },
+  });
 
   /** A field's LABEL, or its API name where the field has none. */
   const fieldLabel = (f: string): string => metaMap.get(f)?.label?.trim() || f;
@@ -1401,18 +1454,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
     return rowsSharingKeyOf(keyed, keySets, inexact, blankKeyFields);
   };
 
-  const writeCtx = {
-    ...(context ?? {}),
-    skipAutomations: !runAutomations,
-    // #3479 / #3493 — a "historical" import carries curated established facts:
-    //   - skipStateMachine: the engine skips the state_machine rule (initialStates
-    //     on insert, transitions on update) so mid-lifecycle rows aren't rejected;
-    //   - preserveAudit: the ORIGINAL timeline is kept — a supplied
-    //     updated_at/updated_by survives (not stamped now), and the audit/business
-    //     readonly fields survive the upsert-update readonly strip.
-    // Default off: a normal import walks the FSM and auto-stamps as usual.
-    ...(treatAsHistorical ? { skipStateMachine: true, preserveAudit: true } : {}),
-  };
+  const writeCtx = importWriteContext({ context, runAutomations, treatAsHistorical });
 
   /**
    * [#22183] The write context for rows whose coercion KEPT option values

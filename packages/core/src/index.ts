@@ -146,6 +146,7 @@ export * from './utils/import-coerce.js';
 export { importUnitName } from './utils/import-unit-names.js';
 export * from './utils/import-mapping.js';
 export * from './utils/import-runner.js';
+export * from './utils/import-documents.js';
 export * from './utils/match-key.js';
 
 // Export the shared write-response `internal: true` strip (#7823, #8497) — the
