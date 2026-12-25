@@ -39,9 +39,24 @@ describe('saveOutcomeMessage (objectstack#44545)', () => {
     expect(saveOutcomeMessage(err, t, { inForm: true })).toBe(`form.saveOutcome.${sentence}`);
   });
 
+  // objectstack#42846 — a record saved on its own is not repeated by the
+  // adapter, so the browser's own error for a request without an answer arrives.
+  it.each([
+    'Failed to fetch',
+    'Failed to fetch (demo.example.com)',
+    'NetworkError when attempting to fetch resource.',
+    'Load failed',
+    'The network connection was lost.',
+    'The Internet connection appears to be offline.',
+  ])('a request nobody answered is not known to be stored: %s', (message) => {
+    expect(saveOutcomeMessage(new TypeError(message), t, { inForm: true })).toBe('form.saveOutcome.unconfirmedList');
+  });
+
   it('leaves every other failure to its own words', () => {
     expect(saveOutcomeMessage(refused('CONCURRENT_UPDATE'), t)).toBeNull();
-    expect(saveOutcomeMessage(new TypeError('Failed to fetch'), t)).toBeNull();
+    // A fault in the code, and a server's own sentence, are no lost connection.
+    expect(saveOutcomeMessage(new TypeError("Cannot read properties of undefined (reading 'id')"), t)).toBeNull();
+    expect(saveOutcomeMessage(Object.assign(new Error('Failed to fetch'), { httpStatus: 502 }), t)).toBeNull();
     expect(saveOutcomeMessage(null, t)).toBeNull();
   });
 });

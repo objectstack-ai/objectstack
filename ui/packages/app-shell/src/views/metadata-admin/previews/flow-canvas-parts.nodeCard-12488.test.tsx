@@ -65,10 +65,10 @@ describe('the node card (objectui#12488)', () => {
     expect(nodeTone('end').icon).toBe('text-muted-foreground');
   });
 
-  it('names the kind by its display name, with the raw type on the tooltip', () => {
+  it('names the kind by its display name, the raw type nowhere', () => {
     const { kind } = card('get_record');
     expect(kind).toHaveTextContent('Get record');
-    expect(kind).toHaveAttribute('title', 'get_record');
+    expect(kind).not.toHaveAttribute('title');
     expect(kind).toHaveClass('uppercase', 'text-[10px]');
   });
 
@@ -103,10 +103,10 @@ describe('a nested node names its kind as the top-level card does', () => {
     return container.querySelector('[data-testid="flow-region-node-kind"]') as HTMLElement;
   }
 
-  it('zh-CN: the kind reads 脚本, with the raw type on the tooltip', () => {
+  it('zh-CN: the kind reads 脚本, the raw type nowhere', () => {
     const kind = nestedKind('zh-CN');
     expect(kind).toHaveTextContent('脚本');
-    expect(kind).toHaveAttribute('title', 'script');
+    expect(kind).not.toHaveAttribute('title');
   });
 
   it('en: the kind reads the palette name, not the type id', () => {

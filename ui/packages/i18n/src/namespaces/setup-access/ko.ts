@@ -1010,6 +1010,7 @@ const ko = {
       refresh: "새로 고침", new: "새 데이터 소스", loading: "로딩 중…",
       empty: "아직 데이터 소스가 없습니다. {{action}} 버튼을 클릭하여 연결하세요.", test: "테스트", sync: "개체 동기화", edit: "편집",
       statusOk: "연결됨", statusError: "연결 실패", statusBlocked: "정책에 의해 차단됨", statusUnvalidated: "연결되지 않음",
+      defaultLabel: "기본 데이터베이스", originCode: "코드에서 정의됨", originRuntime: "여기에서 추가됨",
       editTitle: "‘{{name}}’ 편집", editDescription: "연결을 업데이트합니다. 현재 자격 증명을 유지하려면 비워 두세요.",
       newDescription: "외부 데이터베이스를 연결합니다. 자격 증명은 암호화되며 메타데이터에 저장되지 않습니다.", name: "이름",
       nameInvalid: "영문 소문자, 숫자, 밑줄만 사용할 수 있으며 숫자로 시작할 수 없습니다.", label: "레이블",

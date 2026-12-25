@@ -41,7 +41,7 @@ import {
   STRUCTURED_JSON_TYPES,
   isMultiValueField,
 } from '@objectstack/spec/browser-safe';
-import { fromDisplayWallClock, toDisplayWallClock } from '@object-ui/core';
+import { fromDisplayWallClock, percentDisplayValue, toDisplayWallClock } from '@object-ui/core';
 import { percentCellScale, referenceCellText, storedFraction, type FieldReadPolicy } from '@object-ui/fields';
 import {
   BOOLEAN_FALSE_IMPORT_TOKENS,
@@ -288,12 +288,6 @@ function choiceText(field: CellTextField | null | undefined, options: readonly u
   return (written ?? labels).join(', ');
 }
 
-/** A fraction in percentage points, at the fewest digits that are read back as it: `0.07 * 100` is 7.000000000000001. */
-const pointsOf = (fraction: number): number => {
-  const points = [15, 16, 17].map((digits) => Number((fraction * 100).toPrecision(digits)));
-  return points.find((p) => storedFraction(p) === fraction) ?? points[0];
-};
-
 /**
  * What copying a cell of this field puts on the clipboard, as a spreadsheet
  * reads it: an option by its label, a percent with its sign, a date and time
@@ -317,11 +311,11 @@ export function cellTextWriter(
       ? '' : choiceText(field, options, value));
   }
   if (type === 'percent') {
-    const whole = percentCellScale(field as { type?: string; max?: unknown }) === 'whole';
+    const scale = percentCellScale(field as { type?: string; max?: unknown });
     return eachOf((item) => {
       // A server may send a decimal as text; its cell draws the same figure.
       const stored = typeof item === 'string' ? parseImportNumber(item) : item;
-      return typeof stored !== 'number' ? String(item) : `${whole ? stored : pointsOf(stored)}%`;
+      return typeof stored !== 'number' ? String(item) : `${percentDisplayValue(stored, scale)}%`;
     });
   }
   if (STRUCTURED_JSON_TYPES.has(type)) return eachOf((item) => (typeof item === 'object' ? JSON.stringify(item) : String(item)));

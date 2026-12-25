@@ -155,6 +155,7 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.rowsCorrected_one': '{{count}} row corrected',
   'grid.import.rowsCorrected_other': '{{count}} rows corrected',
   'grid.import.clickToFix': '— click a highlighted cell to fix it inline.',
+  'grid.import.cellForRow': '{{field}} for row {{row}}',
   'grid.import.showingRows': 'Showing {{shown}} of {{total}} rows',
   'grid.import.importing': 'Importing… {{progress}}%',
   // Async (large-file) import — job queued + processed server-side.
@@ -2254,7 +2255,7 @@ const StepPreview: React.FC<{
                         )}
                         data-testid={`import-preview-cell-${rIdx}-${col.csvIdx}`}
                         aria-invalid={cellErr ? 'true' : 'false'}
-                        aria-label={`${col.field.label} for row ${rIdx + 1}`}
+                        aria-label={t('grid.import.cellForRow', { field: col.field.label, row: rIdx + 1 })}
                       />
                     </TableCell>
                   );

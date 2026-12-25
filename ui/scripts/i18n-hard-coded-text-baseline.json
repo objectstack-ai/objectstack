@@ -2,30 +2,15 @@
  "apps/console/src/components/MetadataHmrReloader.tsx": {
   "Metadata changed (${}) — reloading…": 1
  },
- "apps/console/src/pages/SharedRecordPage.tsx": {
-  "Powered by ObjectStack": 1,
-  "Read-only · Shared via ObjectStack": 1
- },
  "apps/console/src/pages/developer/IntegrationsPage.tsx": {
   "failed to load objects": 1
  },
  "apps/console/src/pages/developer/hooks/useApiDiscovery.ts": {
   "Failed to discover APIs": 1
  },
- "apps/console/src/pages/system/ProfilePage.tsx": {
-  "User": 2
- },
- "apps/console/src/registerDeveloperComponents.tsx": {
-  "API console": 1,
-  "Loading": 1,
-  "flow runs": 1
- },
  "packages/app-shell/src/chrome/toast-helpers.ts": {
   "Action undone": 1,
   "Could not undo": 1
- },
- "packages/app-shell/src/console/ai/AiChatPage.tsx": {
-  "this conversation": 1
  },
  "packages/app-shell/src/console/ai/AppAskPage.tsx": {
   "Model": 1
@@ -34,28 +19,8 @@
   "avatar-stack: items resolved to ${}, not a list of avatars.": 1,
   "tile-grid: items resolved to ${}, not a list of tiles.": 1
  },
- "packages/app-shell/src/layout/AccountMenu.tsx": {
-  "User": 4
- },
- "packages/app-shell/src/layout/ChatDockConversation.tsx": {
-  "this conversation": 1
- },
  "packages/app-shell/src/layout/ContextSelectors.tsx": {
   "Select ${}…": 1
- },
- "packages/app-shell/src/services/builtinComponents.tsx": {
-  "metadata resource": 1,
-  "metadata types": 1
- },
- "packages/app-shell/src/services/lazyPage.tsx": {
-  "Loading": 1
- },
- "packages/app-shell/src/views/DashboardInPageEditor.tsx": {
-  "New ${}": 1,
-  "New widget": 1
- },
- "packages/app-shell/src/views/InterfaceListPage.tsx": {
-  "Record": 1
  },
  "packages/app-shell/src/views/RecordDetailView.tsx": {
   "Delete failed": 1
@@ -63,37 +28,7 @@
  "packages/app-shell/src/views/ReportView.tsx": {
   "Report Viewer": 1
  },
- "packages/app-shell/src/views/ScreenView.tsx": {
-  "This step renders an object form but no data source is available.": 1
- },
- "packages/app-shell/src/views/item-tools/LayeredDiff.tsx": {
-  "No effective value resolved.": 1
- },
- "packages/app-shell/src/views/item-tools/ResourceHistoryPage.tsx": {
-  "Back to item": 1,
-  "Loading history…": 1,
-  "Rollback to this version": 2
- },
- "packages/app-shell/src/views/metadata-admin/DirectoryPage.tsx": {
-  "${} locked item${} — see ADR-0010": 1,
-  "${} locked items": 1
- },
- "packages/app-shell/src/views/metadata-admin/MetadataDetailDrawer.tsx": {
-  "Embedded in": 1,
-  "Open full page": 1,
-  "Open in full page": 1,
-  "Related to": 1
- },
- "packages/app-shell/src/views/metadata-admin/MetadataTypeActions.tsx": {
-  "Action “${}” has no target.": 1,
-  "Action “${}”: type \"${}\" is not supported here yet.": 1
- },
- "packages/app-shell/src/views/metadata-admin/PageShell.tsx": {
-  "Writable per ADR-0005 overlay opt-in": 1,
-  "Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships": 1
- },
  "packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx": {
-  "Loading": 1,
   "View docs": 1
  },
  "packages/app-shell/src/views/metadata-admin/ResourceRouter.tsx": {
@@ -105,29 +40,14 @@
   "isn't recognized. Valid forms are": 1,
   "query param (e.g.": 1
  },
- "packages/app-shell/src/views/metadata-admin/inspectors/DashboardDefaultInspector.tsx": {
-  "New ${}": 1,
-  "New widget": 1
- },
  "packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.tsx": {
   "Add widget": 1
- },
- "packages/app-shell/src/views/metadata-admin/previews/DashboardPreview.tsx": {
-  "New ${}": 1,
-  "New widget": 1
  },
  "packages/app-shell/src/views/metadata-admin/previews/JobPreview.tsx": {
   "Cron": 1
  },
  "packages/app-shell/src/views/metadata-admin/previews/OutlineStrip.tsx": {
   "Add": 3
- },
- "packages/app-shell/src/views/metadata-admin/previews/ViewColumnPanes.tsx": {
-  "Remove ${}": 1
- },
- "packages/app-shell/src/views/metadata-admin/widgets.tsx": {
-  "Add tab": 1,
-  "Show “All records” tab": 1
  },
  "packages/app-shell/src/views/studio-design/StudioGridAddField.tsx": {
   "Add field": 1
@@ -138,7 +58,6 @@
  },
  "packages/auth/src/LoginForm.tsx": {
   "Enter your email and password to continue": 1,
-  "No SSO provider is configured for this email domain.": 1,
   "Sign in to your account": 1
  },
  "packages/auth/src/PreviewBanner.tsx": {
@@ -164,18 +83,6 @@
   "Loading…": 1,
   "No data": 1,
   "Something went wrong": 1
- },
- "packages/components/src/notifications/NotificationBanners.tsx": {
-  "Dismiss ${}": 1
- },
- "packages/components/src/notifications/NotificationInline.tsx": {
-  "Dismiss ${}": 1
- },
- "packages/components/src/notifications/NotificationSnackbar.tsx": {
-  "Dismiss ${}": 1
- },
- "packages/components/src/renderers/action/action-group.tsx": {
-  "Actions": 1
  },
  "packages/components/src/renderers/basic/icon.tsx": {
   "Unresolved icon": 1,
@@ -239,51 +146,13 @@
  "packages/components/src/ui/sidebar.tsx": {
   "Toggle Sidebar": 2
  },
- "packages/fields/src/index.tsx": {
-  "[Grid]": 1,
-  "[Vector]": 1
- },
  "packages/fields/src/widgets/BooleanField.tsx": {
   "Checkbox": 1
- },
- "packages/fields/src/widgets/CapabilityMultiSelectField.tsx": {
-  "Loading capabilities…": 1
- },
- "packages/fields/src/widgets/GeolocationField.tsx": {
-  "Accuracy: ±": 1,
-  "Getting location...": 1,
-  "Latitude": 1,
-  "Longitude": 1,
-  "Use Current Location": 1,
-  "View on map": 2
  },
  "packages/fields/src/widgets/MasterDetailField.tsx": {
   "Add": 1,
   "No related records": 2,
   "Record": 1
- },
- "packages/fields/src/widgets/QRCodeField.tsx": {
-  "Enter text for QR code": 1,
-  "Hide": 1,
-  "QR code contains:": 1,
-  "Show": 1
- },
- "packages/fields/src/widgets/RecordPickerDialog.tsx": {
-  "Select Record": 1
- },
- "packages/fields/src/widgets/SelectionTray.tsx": {
-  "Clear all": 1,
-  "Remove ${}": 1
- },
- "packages/fields/src/widgets/SignatureField.tsx": {
-  "Clear": 1,
-  "No signature": 1,
-  "Sign above": 1,
-  "Signature": 1,
-  "Signature captured": 1
- },
- "packages/fields/src/widgets/TagsField.tsx": {
-  "Remove ${}": 1
  },
  "packages/layout/src/AppSchemaRenderer.tsx": {
   "App": 1,
@@ -309,19 +178,6 @@
   "Chat": 1,
   "Exit fullscreen": 1,
   "Fullscreen": 1
- },
- "packages/plugin-chatbot/src/chat/liveness.tsx": {
-  "${} (${}s with no response) · ${} elapsed": 1,
-  "Assistant is responding": 1,
-  "Receiving from server · ${} elapsed": 1
- },
- "packages/plugin-chatbot/src/chat/toolDetail.tsx": {
-  "Action approved and executed.": 1,
-  "Decision failed.": 1,
-  "Submitting decision...": 1
- },
- "packages/plugin-chatbot/src/chat/toolSummary.tsx": {
-  "Result": 1
  },
  "packages/plugin-chatbot/src/elements/conversation.tsx": {
   "No messages yet": 1,
@@ -369,10 +225,8 @@
   "Settings": 1
  },
  "packages/plugin-designer/src/AppCreationWizard.tsx": {
-  "App logo": 1,
   "Favicon": 2,
-  "Logo": 1,
-  "My Application": 1
+  "Logo": 1
  },
  "packages/plugin-designer/src/BrandingEditor.tsx": {
   "Favicon": 2,
@@ -470,11 +324,6 @@
   "Select an element to edit its properties": 1,
   "Yes": 1
  },
- "packages/plugin-designer/src/pages/CreateAppPage.tsx": {
-  "Application \"${}\" created successfully": 1,
-  "Draft saved": 1,
-  "Failed to create application": 1
- },
  "packages/plugin-designer/src/pages/DashboardDesignPage.tsx": {
   "&quot; not found": 1,
   "Dashboard &quot;": 1,
@@ -483,25 +332,8 @@
   "Dashboard schema imported": 1,
   "Edit Dashboard:": 1
  },
- "packages/plugin-designer/src/pages/EditAppPage.tsx": {
-  "&quot; could not be read for editing": 1,
-  "&quot; not found.": 1,
-  "Application \"${}\" updated successfully": 1,
-  "Application &quot;": 2,
-  "Draft saved": 1,
-  "Failed to update application": 1
- },
- "packages/plugin-detail/src/HistoryTimeline.tsx": {
-  "${} fields populated": 1,
-  "1 field populated": 1,
-  "No history yet": 1
- },
  "packages/plugin-detail/src/renderers/record-details.tsx": {
-  "Insufficient permissions to view details.": 1,
   "record:details — bind a record to preview": 1
- },
- "packages/plugin-detail/src/renderers/record-highlights.tsx": {
-  "Insufficient permissions to view highlights.": 1
  },
  "packages/plugin-detail/src/renderers/record-path.tsx": {
   "record:path — no stages configured": 1,
@@ -509,32 +341,17 @@
  },
  "packages/plugin-detail/src/renderers/record-quick-actions.tsx": {
   "Action ${}": 1,
-  "Insufficient permissions to view quick actions.": 1,
   "record:quick_actions — ${} refused at index ${} (see console)": 1,
   "record:quick_actions — no actions configured": 1
  },
  "packages/plugin-detail/src/renderers/record-related-list.tsx": {
-  "Insufficient permissions to view related list.": 1,
   "No host on this page offers an executor for them.": 1,
-  "Related": 1,
   "This list has no parent record in scope, so nothing can run its actions: bind the parent with `parentDataSource`, or place the list on a record page.": 1,
   "record:related_list — actions not drawn: ${}.": 1,
   "record:related_list — missing objectName": 1
  },
  "packages/plugin-form/src/EmbeddableForm.tsx": {
-  "* Required field": 1,
-  "Do not fill this field": 1,
-  "Failed to submit form. Please try again.": 1,
-  "I agree to the privacy policy.": 1,
-  "Please accept the privacy policy to continue.": 1,
-  "Please take a moment to review your answers before submitting.": 1,
-  "Powered by ObjectStack": 1,
-  "Privacy policy": 2,
-  "Submit Another Response": 1,
-  "Submitting…": 1,
-  "Thank You!": 1,
-  "Your information is transmitted securely and only used to respond to your request.": 1,
-  "Your submission has been received successfully.": 1
+  "Do not fill this field": 1
  },
  "packages/plugin-form/src/FormAnalytics.tsx": {
   "Avg. Completion Time": 1,
@@ -550,16 +367,10 @@
   "Gantt configuration required. Please specify startDateField, endDateField, and titleField in the view's gantt block.": 1,
   "Invalid gantt configuration — the `gantt` block does not match the spec, so the chart is not drawn. Fix:": 1
  },
- "packages/plugin-grid/src/ImportWizard.tsx": {
-  "${} for row ${}": 1
- },
  "packages/plugin-grid/src/InlineEditing.tsx": {
   "Click to edit": 1,
   "Edit value: ${}": 1,
   "Save failed": 1
- },
- "packages/plugin-grid/src/ObjectGrid.tsx": {
-  "Row height: ${}": 1
  },
  "packages/plugin-grid/src/VirtualGrid.tsx": {
   "Showing": 1,
@@ -574,25 +385,6 @@
   "Cancel": 1,
   "Enter ${}...": 2,
   "Save": 1
- },
- "packages/plugin-list/src/ListView.tsx": {
-  "Clear": 1
- },
- "packages/plugin-list/src/ListViewBlock.tsx": {
-  "Insufficient permissions to view list.": 1
- },
- "packages/plugin-list/src/ObjectGallery.tsx": {
-  "Gallery Item": 1,
-  "Loading Gallery...": 1
- },
- "packages/plugin-list/src/UserFilters.tsx": {
-  "Add filter tab": 1,
-  "Add tab": 1,
-  "Name this tab. It keeps the filters applied right now, and lives in this session only.": 1,
-  "No filter fields": 1,
-  "Remove tab": 1,
-  "Remove tab ${}": 1,
-  "Tab name": 1
  },
  "packages/plugin-map/src/ObjectMap.tsx": {
   "Map configuration required — declare": 1
@@ -625,27 +417,12 @@
   "Descending": 1,
   "Select field": 1
  },
- "packages/plugin-view/src/ViewSwitcher.tsx": {
-  "Select view": 1
- },
  "packages/plugin-view/src/ViewTabBar.tsx": {
   "Reset": 1,
   "Save as View": 1,
   "Unsaved changes": 1
  },
- "packages/react/src/SchemaRenderer.tsx": {
-  "Component": 1,
-  "Error code:": 1,
-  "Loading": 1,
-  "Refresh": 1,
-  "Retry": 1,
-  "failed to render": 1
- },
- "packages/react/src/context/ActionContext.tsx": {
-  "Action failed": 1,
-  "Chain failed": 1
- },
- "packages/react/src/hooks/useActionRunner.ts": {
-  "Action failed": 1
+ "packages/react/src/schemaRendererNotices.tsx": {
+  "Error code:": 1
  }
 }

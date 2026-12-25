@@ -63,6 +63,12 @@ import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 type Placement = 'center' | 'side' | 'bottom' | 'fullscreen';
 type ModalSize = 'sm' | 'default' | 'lg' | 'xl' | 'full';
 
+/**
+ * A sheet's `left` and `right` turn with the page. A side the action names is
+ * the side its author asked for, in every language, so it is turned back.
+ */
+const OTHER_SIDE = { left: 'right', right: 'left' } as const;
+
 export interface ModalDescriptor {
   placement?: Placement;
   side?: 'left' | 'right';
@@ -186,7 +192,7 @@ export function useActionModal(dataSource?: any) {
   const metadata = useMetadata();
   const { getItem, ensureType } = metadata;
   // The object form's title when the descriptor names none (below).
-  const { t } = useObjectTranslation();
+  const { t, direction } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
 
   // What had the focus when the bottom drawer opened (below).
@@ -374,7 +380,7 @@ export function useActionModal(dataSource?: any) {
             <SheetContent
               ref={returnFocus.contentRef}
               onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-              side={d.side || 'right'}
+              side={direction === 'rtl' && d.side ? OTHER_SIDE[d.side] : d.side || 'right'}
               className={cn('w-full overflow-y-auto', SIDE_SIZE_CLASS[d.size || 'default'])}
             >
               {d.title && (

@@ -90,6 +90,7 @@ import {
   SIDEBAR_RESIZING_FRAME,
   useConsoleSidebarRail,
   useConsoleSidebarRailPanel,
+  isRightToLeft,
 } from './consoleSidebarRail.js';
 import { SidebarWidthHandle } from './SidebarWidthHandle.js';
 import { useWorkspacePreference } from '../utils/workspacePreference.js';
@@ -296,7 +297,8 @@ export function UnifiedSidebar({
   const paletteMounted = useCommandPaletteProviderMounted();
   const hasCommandPalette = paletteMounted && (!docsPortal || docsPortalSearch);
 
-  // Swipe-from-left-edge gesture to open sidebar on mobile
+  // A swipe from the edge the menu stands at opens it on a phone: the left edge,
+  // or the right one in a right-to-left page.
   React.useEffect(() => {
     const EDGE_THRESHOLD = 30;
     const SWIPE_DISTANCE = 50;
@@ -305,8 +307,10 @@ export function UnifiedSidebar({
       touchStartX = e.touches[0].clientX;
     };
     const handleTouchEnd = (e: TouchEvent) => {
-      const deltaX = e.changedTouches[0].clientX - touchStartX;
-      if (touchStartX < EDGE_THRESHOLD && deltaX > SWIPE_DISTANCE && isMobile) {
+      const rtl = isRightToLeft(document.body);
+      const fromEdge = rtl ? window.innerWidth - touchStartX : touchStartX;
+      const inward = (e.changedTouches[0].clientX - touchStartX) * (rtl ? -1 : 1);
+      if (fromEdge < EDGE_THRESHOLD && inward > SWIPE_DISTANCE && isMobile) {
         // Idempotent direct open (ADR-0054 C1) — no synthetic click dispatch.
         setOpenMobile(true);
       }

@@ -137,12 +137,12 @@ describe('AuditLogPage — the actor is named (objectui#11701)', () => {
     expect(requests.every((q) => q.get('$expand') === 'user_id')).toBe(true);
   });
 
-  it("shows the seeded admin's name in the actor column, with the id on hover", async () => {
+  it("shows the seeded admin's name in the actor column, the id not on hover", async () => {
     render(<MemoryRouter><AuditLogPage /></MemoryRouter>);
     const cell = actorCell(await rowOf('account'));
     expect(cell).toHaveTextContent('Admin User');
     expect(cell).not.toHaveTextContent(ADMIN.id);
-    expect(within(cell).getByText('Admin User')).toHaveAttribute('title', ADMIN.id);
+    expect(within(cell).getByText('Admin User')).not.toHaveAttribute('title');
   });
 
   it('shows the id of a user the engine could not resolve, never a blank', async () => {

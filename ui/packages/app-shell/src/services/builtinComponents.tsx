@@ -26,6 +26,7 @@ import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/se
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
 import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF, UPGRADE_NOTICES_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
+import { objectCell } from '../views/metadata-admin/objectCell.js';
 import {
   isAggregatedViewContainer,
   viewDisplayType,
@@ -190,7 +191,7 @@ registerAppComponent({
   label: 'All Metadata Types',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata types" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataDirectoryPage {...props} />
     </Suspense>
   ),
@@ -201,7 +202,7 @@ registerAppComponent({
   label: 'Metadata Resource',
   source: '@object-ui/app-shell',
   component: (props: any) => (
-    <Suspense fallback={<MetadataAdminFallback label="metadata resource" />}>
+    <Suspense fallback={<MetadataAdminFallback />}>
       <MetadataResourceRouter {...props} />
     </Suspense>
   ),
@@ -520,6 +521,7 @@ registerMetadataResource({
   domain: 'ui',
   // objectstack#36860 — the columns are the spec's.
   listCells: {
+    object: { render: objectCell },
     type: {
       width: '15%',
       // Expanded ViewItems keep their display type under `config.type`

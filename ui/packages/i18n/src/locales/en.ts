@@ -127,6 +127,7 @@ const en = {
     reset: 'Reset',
     confirm: 'Confirm',
     close: 'Close',
+    dismissNamed: 'Dismiss {{title}}',
     back: 'Back',
     next: 'Next',
     previous: 'Previous',
@@ -516,6 +517,23 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    capabilitiesLoading: 'Loading capabilities…',
+    storedValue: { vector: '[Vector]', grid: '[Grid]' },
+    geolocation: {
+      locating: 'Getting location…',
+      useCurrent: 'Use Current Location',
+      viewOnMap: 'View on map',
+      latitude: 'Latitude',
+      longitude: 'Longitude',
+      accuracy: 'Accuracy: ±{{meters}}m',
+    },
+    signature: {
+      clear: 'Clear',
+      none: 'No signature',
+      hint: 'Sign above',
+      alt: 'Signature',
+      captured: 'Signature captured',
+    },
     // objectstack#40331 — the working calendar create form's button under
     // Monday (`WorkCalendarWeekField`), and the hours it fills.
     workCalendarWeek: {
@@ -558,6 +576,10 @@ const en = {
       alt: 'QR code',
       tooLong: 'This value is too long for a QR code.',
       failed: 'The QR code could not be drawn. Hide it and show it again to retry.',
+      placeholder: 'Enter text for QR code',
+      length: 'QR code contains: {{count}} characters',
+      length_one: 'QR code contains: {{count}} character',
+      length_other: 'QR code contains: {{count}} characters',
     },
     relativeDate: {
       overdue: 'Overdue {{count}}d',
@@ -1090,6 +1112,14 @@ const en = {
     yes: 'Yes',
     no: 'No',
     systemFields: 'System',
+    rowHeight: {
+      current: 'Row height: {{mode}}',
+      compact: 'Compact',
+      short: 'Short',
+      medium: 'Medium',
+      tall: 'Tall',
+      extraTall: 'Extra tall',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: 'No access',
@@ -1243,6 +1273,7 @@ const en = {
   },
   list: {
     loading: 'Loading records…',
+    notPermitted: 'Insufficient permissions to view list.',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -1265,6 +1296,14 @@ const en = {
     // objectui#13405 — the synthetic trailing tab a `showAllRecords` user-filter bar adds.
     userFilters: {
       allRecords: 'All records',
+      // objectstack#44828 — The tab bar's own words: the empty note, and adding or removing a tab.
+      noFields: 'No filter fields',
+      removeTab: 'Remove tab',
+      removeNamedTab: 'Remove tab {{label}}',
+      addFilterTab: 'Add filter tab',
+      addTabHint: 'Name this tab. It keeps the filters applied right now, and lives in this session only.',
+      tabName: 'Tab name',
+      addTab: 'Add tab',
     },
     search: 'Search',
     filter: 'Filter',
@@ -1669,6 +1708,7 @@ const en = {
   },
   view: {
     editViewConfig: 'Edit view config',
+    selectView: 'Select view',
     showViewConfig: 'View config',
     rename: 'Rename',
     duplicateView: 'Duplicate View',
@@ -2019,6 +2059,15 @@ const en = {
     panelToggles: 'Panels',
     history: 'History',
     historyEmpty: 'No history yet',
+    historyPopulated: '{{count}} fields populated',
+    historyPopulated_one: '{{count}} field populated',
+    historyPopulated_other: '{{count}} fields populated',
+    notPermitted: {
+      details: 'Insufficient permissions to view details.',
+      highlights: 'Insufficient permissions to view highlights.',
+      quickActions: 'Insufficient permissions to view quick actions.',
+      relatedList: 'Insufficient permissions to view related list.',
+    },
     editRow: 'Edit',
     deleteRow: 'Delete',
     deleteRowConfirmation: 'Are you sure you want to delete "{{name}}"?',
@@ -2161,6 +2210,7 @@ const en = {
     preview: 'Preview',
     submitComment: 'Submit (Ctrl+Enter)',
     sendComment: 'Send',
+    sendReply: 'Send reply',
     writeComment: 'Write a comment…',
     // Subscription
     subscribedTooltip: 'Subscribed — click to unsubscribe',
@@ -4017,6 +4067,7 @@ const en = {
       // `LoginForm`'s own default for that label, so an English session reads
       // the same with or without the pack.
       ssoButton: 'Sign in with SSO',
+      ssoNoProviderText: 'No SSO provider is configured for this email domain.',
       // Shown before any request when "Sign in with SSO" is pressed with no
       // email: single sign-on routes by the email's domain (objectstack#32087).
       ssoEmailRequiredText: "Enter your work email to sign in with SSO.",
@@ -4581,6 +4632,9 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // objectstack#44828 — What a block that threw while drawing leaves in its place.
+    blockFailed: 'Component failed to render',
+    namedBlockFailed: 'Component "{{type}}" failed to render',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -5549,7 +5603,7 @@ const en = {
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
-    carryOverHint: 'Carried over unchanged (read-only)',
+    carryOverHint: 'Read-only',
     // The declared preflight read (objectstack#31808): its panel above the
     // params, and the hint on a param it fills.
     preflight: {
@@ -5677,6 +5731,7 @@ const en = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'Account menu',
+    unnamed: 'User',
     profile: 'Profile',
     connectAiAssistant: 'Connect an AI Assistant',
     setup: 'Setup',
@@ -5834,6 +5889,7 @@ const en = {
   shareDialog: {
     title: 'Share {{label}}',
     thisRecord: 'this record',
+    thisConversation: 'this conversation',
     description: 'Generate a link anyone (or selected people) can use to open this record. Links can be revoked at any time.',
     whoCanAccess: 'Who can access',
     audienceLinkOnly: 'Anyone with the link',
@@ -5885,6 +5941,7 @@ const en = {
     noMessages: 'This conversation has no messages yet.',
     sharedObject: 'Shared {{object}}',
     redactedFields: 'Some fields are hidden by the owner: {{fields}}',
+    readOnlyShared: 'Read-only · Shared via ObjectStack',
     linkedRecord: 'Linked record',
     linkedUser: 'Linked user',
   },
@@ -6719,6 +6776,7 @@ const en = {
   filterBuilder: {
     currency: 'Currency',
     currencyNeedsAnd: 'A currency amount is compared within the chosen currency only when every condition must match (AND).',
+    compareWithValue: 'Compare with a value',
     and: 'AND',
     or: 'OR',
     clearAll: 'Clear all',
@@ -7006,6 +7064,7 @@ const en = {
     // Fallback dialog title, used only when the `screen` node declares none.
     title: 'Input',
     submitting: 'Submitting…',
+    noDataSource: 'This step renders an object form but no data source is available.',
     // The submit label of an `object-form` step: it saves a record AND advances
     // the run, so it is not the plain `common.submit`.
     saveAndContinue: 'Save & Continue',

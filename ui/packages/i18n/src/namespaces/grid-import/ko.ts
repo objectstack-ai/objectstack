@@ -189,6 +189,7 @@ const ko = {
       rowsCorrected_one: "{{count}}개 행 수정됨",
       rowsCorrected_other: "{{count}}개 행 수정됨",
       clickToFix: "— 강조 표시된 셀을 클릭하여 인라인 편집.",
+      cellForRow: '{{row}}행의 {{field}}',
       showingRows: "{{total}}개 중 {{shown}}개 행 표시",
       importing: "가져오는 중… {{progress}}%",
       importComplete: "가져오기 완료",

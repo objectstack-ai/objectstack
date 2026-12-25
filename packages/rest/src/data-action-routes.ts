@@ -56,7 +56,7 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // TSDoc is its public statement (commit a92b1793c). rest is the only enforcer, so it reads
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
 import { IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
-import { runImport } from '@objectstack/core';
+import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
     referenceFieldNames,
@@ -69,7 +69,8 @@ import {
     type ExportCellMeta,
 } from './export-format.js';
 import { readExportRequestBody, type ExportRequestRead } from './export-request-body.js';
-import { importControlOptOutRefusal, prepareImportRequest } from './import-prepare.js';
+import { importControlOptOutRefusal, prepareImportRequest, type PreparedImport } from './import-prepare.js';
+import { admitDocumentImport, type PreparedImportDocuments } from './import-documents.js';
 import {
     ImportJobWatch, ImportJobWriter, keepingCancel, IMPORT_JOB_INTERRUPTED, IMPORT_JOB_PROGRESS_EVERY,
     interruptedEnding, isUndoRunning, isUndoStarted, settleImportJob, versionOf,
@@ -260,6 +261,8 @@ export interface DataActionRouteHost {
     readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly cancelledImportJobs: RestServer['cancelledImportJobs'];
+    readonly objectQLProvider: RestServer['objectQLProvider'];
+    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveProtocol: RestServer['resolveProtocol'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
@@ -366,6 +369,22 @@ async function assertImportObjectExists(p: any, objectName: string, environmentI
     if (item !== null && typeof item === 'object') return;
     throw objectNotFoundError(objectName);
 }
+
+/** Run one import: what the two routes hand in beside the parsed request. */
+type ImportRun = (options: Omit<RunImportOptions, keyof PreparedImport>) => Promise<ImportRunSummary | ImportDocumentSummary>;
+
+/** How this request is run, row by row or document by document (#44963); `undefined` once a refusal was sent. */
+async function importRunOf(
+    host: DataActionRouteHost, request: Parameters<typeof admitDocumentImport>[0], prepared: PreparedImport & { documents?: PreparedImportDocuments },
+): Promise<ImportRun | undefined> {
+    const { documents, ...rows } = prepared;
+    if (!documents) return (options) => runImport({ ...rows, ...options });
+    return admitDocumentImport.call(host, request, { ...rows, documents }) as Promise<ImportRun | undefined>;
+}
+
+/** The counts of documents and lines, present only where the mapping brings both. */
+const documentCounts = (summary: ImportRunSummary | ImportDocumentSummary): Partial<Pick<ImportDocumentSummary, 'documents' | 'lines'>> =>
+    ('documents' in summary ? { documents: summary.documents, lines: summary.lines } : {});
 
 /**
  * [#30955] The export door's half of the ledger's `export` row: the event this
@@ -697,8 +716,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Delegate the per-row coercion + upsert loop to the shared
                 // runner (also used by the async import-job worker).
-                const summary = await runImport({
-                    p, objectName, environmentId, context, ...prep.prepared,
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prep.prepared);
+                if (!run) return;
+                const summary = await run({
+                    p, objectName, environmentId, context,
                     // #3957 — lets the row report resolve a deployment's
                     // `validation.field.*` message overrides.
                     translate: await this.resolveMessageTranslator(environmentId, req),
@@ -719,6 +740,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     created: summary.created,
                     updated: summary.updated,
                     skipped: summary.skipped,
+                    ...documentCounts(summary),
                     results: summary.results,
                 });
             } catch (error: any) {
@@ -839,6 +861,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // (insert→create, update→update, upsert→create∧update).
                 if (await this.enforceApiAccess(req, res, p, environmentId, 'import', context, { writeMode: prepared.writeMode })) return;
 
+                const run = await importRunOf(this, { req, res, p, environmentId, context }, prepared);
+                if (!run) return;
+
                 const jobId = newImportJobId();
                 const createdAt = new Date().toISOString();
                 const createdBy = String((context as any)?.userId ?? (context as any)?.user?.id ?? '') || undefined;
@@ -884,13 +909,20 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
 
                 // Background worker. Fire-and-forget: it owns its own error
                 // handling and persists terminal state to the job row.
+                // It reads its own row as the system: the caller may lack the right to read the job.
+                const ownJob = () => loadImportJob(p, jobId, environmentId, { ...(context as any), isSystem: true });
+                let cancelledBeforeStart = false;
                 const writeJob = async (data: Record<string, any>, again: boolean): Promise<boolean> => {
                     try {
-                        // A status that is written again meets the row as it is now: a cancel
-                        // another server stored since the first try stands.
-                        if (again && data.status !== undefined) {
-                            const row = await loadImportJob(p, jobId, environmentId, context);
-                            if (!row) return false;
+                        // The first `running`, and a status that is written again, meet the row
+                        // as it is now: a cancel another server stored in the meantime stands.
+                        const row = data.status === 'running' || (again && data.status !== undefined) ? await ownJob() : undefined;
+                        if (again && data.status !== undefined && !row) return false;
+                        if (data.status === 'running' && row?.status === 'cancelled') {
+                            cancelledBeforeStart = true;
+                            return true;
+                        }
+                        if (row) {
                             // The first try was stored after all, and an undo has run since: the row is its own.
                             if (isUndoStarted(row)) return true;
                             await updateJobAt(p, jobId, keepingCancel(row, data), versionOf(row), environmentId, context);
@@ -919,7 +951,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 const finish = async (data: Record<string, any>): Promise<void> => {
                     if (await patch(data)) return;
                     try {
-                        const row = await loadImportJob(p, jobId, environmentId, context);
+                        const row = await ownJob();
                         if (!row || isUndoStarted(row)) return;
                         await updateJobAt(p, jobId, { ...keepingCancel(row, data), ...job.storedUndoLog() }, versionOf(row), environmentId, context);
                     } catch (err) {
@@ -928,17 +960,17 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 };
                 void (async () => {
                     // Cancelled while still pending? Don't start (and don't let
-                    // the 'running' patch below overwrite the durable 'cancelled').
-                    if (this.cancelledImportJobs.has(jobId)) {
+                    // the 'running' patch overwrite the durable 'cancelled').
+                    if (!this.cancelledImportJobs.has(jobId)) await patch({ status: 'running', started_at: new Date().toISOString() });
+                    if (cancelledBeforeStart || this.cancelledImportJobs.has(jobId)) {
                         this.cancelledImportJobs.delete(jobId);
                         await patch({ status: 'cancelled', completed_at: new Date().toISOString() });
                         return;
                     }
-                    await patch({ status: 'running', started_at: new Date().toISOString() });
                     job.start();
                     try {
-                        const summary = await runImport({
-                            p, objectName, environmentId, context, ...prepared,
+                        const summary = await run({
+                            p, objectName, environmentId, context,
                             translate: messageTranslator,
                             captureUndo,
                             undoLog: job.undoLog,
@@ -964,7 +996,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 // [#44861] So does any other ending: a reader that
                                 // saw this row stand still too long ended the job.
                                 try {
-                                    const row = await loadImportJob(p, jobId, environmentId, context);
+                                    const row = await ownJob();
                                     return !!row && !['pending', 'running'].includes(String(row.status ?? ''));
                                 } catch { return false; }
                             },
@@ -983,7 +1015,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         let interrupted = job.lost;
                         if (!cancelledByCaller) {
                             try {
-                                const row = await loadImportJob(p, jobId, environmentId, context);
+                                const row = await ownJob();
                                 cancelledByCaller = String(row?.status ?? '') === 'cancelled';
                                 interrupted ||= row?.error_code === IMPORT_JOB_INTERRUPTED;
                             } catch { /* keep what the run itself knows */ }
@@ -1012,6 +1044,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                             updated_count: summary.updated,
                             skipped_count: summary.skipped,
                             error_count: summary.errors,
+                            ...(prepared.documents ? { document_counts: documentCounts(summary) } : {}),
                             results: capImportResults(summary.results),
                             completed_at: new Date().toISOString(),
                         });
@@ -1447,7 +1480,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     return;
                 }
                 if (refuseRepeatedQueryParams(req, res,
-                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template'])) return;
+                    ['format', 'header', 'limit', 'page', 'filter', 'search', 'orderby', 'template', 'mappingName'])) return;
                 const q = req.query ?? {};
                 // [#18386] `?template=true` answers the import template and
                 // returns before a single export header is set, so without it

@@ -113,7 +113,7 @@
  *   technical reason (objectstack#44049).
  */
 
-import { Suspense, useState, useEffect, useMemo, useContext, useRef } from 'react';
+import { Suspense, useState, useEffect, useId, useMemo, useContext, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -148,6 +148,7 @@ import {
   // See `paramNeedsDependentValues` below; ⛔ never copied into a local literal
   // and never merged into the set above.
   EXPANDABLE_FIELD_TYPES,
+  withObjectUnitCode,
 } from '@object-ui/core';
 import {
   usePredicateScope,
@@ -160,7 +161,16 @@ import {
   declaredUserMessage,
   type ApiFetch,
 } from '@object-ui/react';
-import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetType } from '@object-ui/fields';
+import {
+  getCellRenderer,
+  getLazyFieldWidget,
+  fileIdOf,
+  buildValidationRules,
+  isMaskedFieldType,
+  resolveCellRendererType,
+  resolveParamWidgetType,
+} from '@object-ui/fields';
+import type { FieldMetadata } from '@object-ui/types';
 import { normalizeUrlFieldValue } from '@objectstack/spec/browser-safe';
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
@@ -606,78 +616,150 @@ function WidgetFallback() {
   return <div className="h-9 w-full animate-pulse rounded-md bg-muted" aria-hidden="true" />;
 }
 
+/** The longest text a locked row shows whole; a longer one is folded. */
+const LOCKED_ROW_TEXT_MAX = 120;
+
 /**
- * The text an expanded carry-over summary shows. DISPLAY ONLY: what is
- * submitted is the dialog's `values` entry, which nothing here writes to.
- *
- * A string is shown exactly as it will be sent — no re-indentation of a JSON
- * column — so what the user reads is what the action submits. Anything else is
- * printed as JSON for reading. `null` = there is no value to show.
+ * The types whose own read face draws an object or a list value short: a file's
+ * name, an address, the picked options. Any other object value is JSON.
  */
-function carryOverDisplayText(value: unknown): string | null {
-  if (value === undefined || value === null || value === '') return null;
-  if (typeof value === 'string') return value;
+const LOCKED_ROW_OBJECT_TYPES: ReadonlySet<string> = new Set([
+  'file', 'image', 'avatar', 'video', 'audio', 'signature', 'location', 'geolocation', 'address',
+  'select', 'multiselect', 'radio', 'checkboxes', 'tags',
+]);
+
+/** Whether a string holds a JSON object or array, as a JSON column stores one. */
+function isJsonContainerText(text: string): boolean {
+  if (!/^\s*[[{]/.test(text)) return false;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The text of a locked value that is folded away, or `null` for a value its row
+ * shows itself. JSON and long text are folded: the permission-set Clone
+ * action's row-level security facet is a JSON array of many policy objects. A
+ * masked type is never folded, so its value is never printed.
+ *
+ * A string is given exactly as it will be sent, with no re-indentation of a
+ * JSON column, so what the user reads is what the action submits.
+ */
+function foldedText(type: string, value: unknown): string | null {
+  if (EXPANDABLE_FIELD_TYPES.has(type) || isMaskedFieldType(type)) return null;
+  if (typeof value === 'string') {
+    if (LOCKED_ROW_OBJECT_TYPES.has(type)) return null;
+    const long = value.length > LOCKED_ROW_TEXT_MAX || value.trim().includes('\n');
+    return long || isJsonContainerText(value) ? value : null;
+  }
+  if (typeof value !== 'object' || value === null || LOCKED_ROW_OBJECT_TYPES.has(type)) return null;
   return JSON.stringify(value, null, 2) ?? String(value);
 }
 
 /**
- * A param that declares `carryOver` (`@objectstack/spec`'s `ActionParamSchema`,
- * the 2026-08-25 ruling whose spec half is objectstack `0e4e51b0a`, objectui#6246): a
- * collapsed READ-ONLY summary.
+ * A param the user reads and cannot change: a declared `carryOver`
+ * (`@objectstack/spec`'s `ActionParamSchema`, objectui#6246), or one the
+ * preflight answer fills. It reads as a read-only field of the Console does:
+ * the label, the value, a lock.
  *
- * ⛔ No field widget is built for it at all — not a disabled one, not a
- * read-only one. The ruling's point is that the renderer leaves NO editing
- * affordance, and a disabled input is still an input some host, extension or
- * devtools session can re-enable. The value lives only in the dialog's
- * `values`, seeded from the row, and is submitted from there verbatim.
+ * ⛔ No editing affordance is built for it, not even a disabled one: a disabled
+ * input is still an input some host, extension or devtools session can
+ * re-enable. The value lives only in the dialog's `values` and is submitted
+ * from there verbatim; nothing here writes to it.
  *
- * Collapsed by default because the values this serves are large: the
- * permission-set Clone action's row-level security facet is a JSON array of
- * many policy objects. The trigger toggles the disclosure and nothing else.
+ * A reference is drawn by its field widget's `readonly` face, which is text
+ * alone: the record's name, "loading" while it is read, and for a record this
+ * person may not read, or whose read failed, a sentence that never carries the
+ * id. The list cell prints the id in the last case. Every other value is drawn
+ * by its type's cell.
  */
-function CarryOverParam({
-  name,
-  label,
-  required,
-  helpText,
+function LockedParam({
+  param,
   value,
+  record,
+  params,
   hint,
   error,
 }: {
-  name: string;
-  label: string;
-  required?: boolean;
-  helpText?: string;
+  param: ActionParamDef;
   value: unknown;
-  hint: string;
+  /** The dialog's values, which an amount reads its currency off and a quantity its unit. */
+  record: Record<string, any>;
+  /** The dialog's params: a quantity among them makes the param it points at a unit code. */
+  params: ActionParamDef[];
+  /** A sentence beside the lock. Absent, the lock says "Read-only" to assistive technology. */
+  hint?: string;
   error?: string;
 }) {
-  const text = carryOverDisplayText(value);
+  const { t } = useObjectTranslation();
+  const labelId = useId();
+  const field = withObjectUnitCode(paramToField(param), param.name, params);
+  const folded = foldedText(field.type, value);
+  const label = (
+    <>
+      {param.label}
+      {param.required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
+    </>
+  );
+  const lock = (
+    <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+      <Lock className="size-3" aria-hidden="true" />
+      {hint ?? <span className="sr-only">{t('actionDialog.carryOverHint')}</span>}
+    </span>
+  );
+  const Reference = EXPANDABLE_FIELD_TYPES.has(field.type) ? getLazyFieldWidget(field.type) : undefined;
+  // Both are registry lookups that answer one cached component per type; neither
+  // creates one during render, which the rule cannot see through the call.
+  const Cell = getCellRenderer(resolveCellRendererType(field));
   return (
-    <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${name}`}>
-      <Collapsible className="rounded-md border bg-muted/40">
-        <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm font-medium">
-          <span className="min-w-0">
-            {label}
-            {required && <span className="text-destructive ms-1" aria-hidden="true">*</span>}
-          </span>
-          <span className="flex items-center gap-1 text-xs font-normal text-muted-foreground">
-            <Lock className="size-3" aria-hidden="true" />
-            {hint}
-            <ChevronDown
-              className="size-4 transition-transform group-data-[state=open]:rotate-180"
-              aria-hidden="true"
-            />
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
-            {text ?? '—'}
-          </pre>
-        </CollapsibleContent>
-      </Collapsible>
+    <div className="grid grid-cols-1 gap-2" data-testid={`param-carry-over-${param.name}`}>
+      {folded === null ? (
+        <>
+          <span id={labelId} className="text-sm font-medium leading-none">{label}</span>
+          <div
+            role="group"
+            aria-labelledby={labelId}
+            className="flex min-h-9 items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+          >
+            {/* A cell cuts its text to one line; this is the one place the value is read, so it wraps. */}
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere] [&_.truncate]:overflow-visible [&_.truncate]:whitespace-normal">
+              {Reference ? (
+                <Suspense fallback={<WidgetFallback />}>
+                  {/* eslint-disable-next-line react-hooks/static-components */}
+                  <Reference value={value ?? null} onChange={() => {}} field={field} readonly />
+                </Suspense>
+              ) : (
+                // eslint-disable-next-line react-hooks/static-components
+                <Cell value={value} field={field as FieldMetadata} dependentValues={record} absoluteDate />
+              )}
+            </div>
+            {lock}
+          </div>
+        </>
+      ) : (
+        <Collapsible className="rounded-md border bg-muted/40">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm font-medium">
+            <span className="min-w-0">{label}</span>
+            <span className="flex items-center gap-1">
+              {lock}
+              <ChevronDown
+                className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+                aria-hidden="true"
+              />
+            </span>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre dir="auto" className="max-h-48 overflow-auto whitespace-pre-wrap break-all border-t px-3 py-2 font-mono text-xs">
+              {folded}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {helpText && <p className="whitespace-pre-line text-xs text-muted-foreground">{helpText}</p>}
+      {param.helpText && <p className="whitespace-pre-line text-xs text-muted-foreground">{param.helpText}</p>}
     </div>
   );
 }
@@ -1187,13 +1269,12 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               // on it still draws it, so the mark has a place.
               if (!param.required && isMissingValue(formValues[param.name]) && !errors[param.name]) return null;
               return (
-                <CarryOverParam
+                <LockedParam
                   key={param.name}
-                  name={param.name}
-                  label={param.label}
-                  required={param.required}
-                  helpText={param.helpText}
+                  param={param}
                   value={formValues[param.name]}
+                  record={formValues}
+                  params={dialogParams}
                   hint={t('actionDialog.preflight.seededHint')}
                   // A mark from a Confirm made before the answer came is
                   // stale once the answer fills the value.
@@ -1202,18 +1283,16 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
               );
             }
             // A declared carry-over is shown, never collected (objectui#6246):
-            // it returns BEFORE `paramToField()`, so no widget exists for it and
-            // nothing but the row seed ever writes its `values` entry.
+            // it returns before any editing control is built, so nothing but the
+            // row seed ever writes its `values` entry.
             if (rawParam.carryOver) {
               return (
-                <CarryOverParam
+                <LockedParam
                   key={param.name}
-                  name={param.name}
-                  label={param.label}
-                  required={param.required}
-                  helpText={param.helpText}
+                  param={param}
                   value={values[param.name]}
-                  hint={t('actionDialog.carryOverHint')}
+                  record={values}
+                  params={dialogParams}
                   error={errorText(param)}
                 />
               );

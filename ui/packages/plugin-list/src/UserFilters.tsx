@@ -1101,7 +1101,7 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCoun
     <div className={cn('flex items-center gap-0.5 overflow-x-auto', className)} data-testid="user-filters-dropdown">
       {resolvedFields.length === 0 ? (
         <span className="text-xs text-muted-foreground" data-testid="user-filters-empty">
-          No filter fields
+          {tt('list.userFilters.noFields', 'No filter fields')}
         </span>
       ) : (
         <>
@@ -1164,6 +1164,7 @@ interface SessionTab {
 
 function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, className, initialTab, onSelectionsChange }: TabFiltersProps) {
   const tt = useSafeTranslate();
+  const { t } = useObjectTranslation();
   // The synthetic trailing tab's label (objectui#13405). Read into a string
   // here so the memo below keys on the translated value, never on the
   // identity of the per-render `tt` function (AGENTS.md #10).
@@ -1347,8 +1348,8 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               data-testid={`filter-tab-remove-${tab.id}`}
               onClick={() => handleRemoveTab(tab.id)}
-              title="Remove tab"
-              aria-label={`Remove tab ${tab.label}`}
+              title={tt('list.userFilters.removeTab', 'Remove tab')}
+              aria-label={t('list.userFilters.removeNamedTab', { label: tab.label, defaultValue: 'Remove tab {{label}}' })}
               className="inline-flex items-center h-7 ps-0.5 pe-2 rounded-e-md opacity-60 hover:opacity-100"
             >
               <X className="h-3 w-3" />
@@ -1373,14 +1374,17 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
               type="button"
               className="inline-flex items-center justify-center h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
               data-testid="filter-tab-add"
-              title="Add filter tab"
+              title={tt('list.userFilters.addFilterTab', 'Add filter tab')}
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-2 space-y-2" data-testid="filter-tab-add-content">
             <p className="text-xs text-muted-foreground">
-              Name this tab. It keeps the filters applied right now, and lives in this session only.
+              {tt(
+                'list.userFilters.addTabHint',
+                'Name this tab. It keeps the filters applied right now, and lives in this session only.',
+              )}
             </p>
             <Input
               autoFocus
@@ -1392,7 +1396,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
                   handleAddTab();
                 }
               }}
-              placeholder="Tab name"
+              placeholder={tt('list.userFilters.tabName', 'Tab name')}
               className="h-7 text-xs"
               data-testid="filter-tab-add-input"
             />
@@ -1404,7 +1408,7 @@ function TabFilters({ tabs, showAllRecords, allowAddTab, onFilterChange, classNa
                 data-testid="filter-tab-add-confirm"
                 onClick={handleAddTab}
               >
-                Add tab
+                {tt('list.userFilters.addTab', 'Add tab')}
               </Button>
             </div>
           </PopoverContent>

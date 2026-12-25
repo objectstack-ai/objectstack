@@ -1011,6 +1011,7 @@ const ja = {
       refresh: "更新", new: "新しいデータソース", loading: "読み込み中…",
       empty: "データソースはまだありません。{{action}}をクリックして接続してください。", test: "テスト", sync: "オブジェクトを同期", edit: "編集",
       statusOk: "接続済み", statusError: "接続に失敗", statusBlocked: "ポリシーによりブロック", statusUnvalidated: "未接続",
+      defaultLabel: "既定のデータベース", originCode: "コードで定義", originRuntime: "ここで追加",
       editTitle: "「{{name}}」を編集", editDescription: "接続を更新します。現在の認証情報を保持するには、空欄のままにしてください。",
       newDescription: "外部データベースに接続します。認証情報は暗号化され、メタデータに保存されることはありません。", name: "名前",
       nameInvalid: "英小文字、数字、アンダースコアが使えます。先頭に数字は使えません。", label: "ラベル", labelPlaceholder: "わかりやすい名前",

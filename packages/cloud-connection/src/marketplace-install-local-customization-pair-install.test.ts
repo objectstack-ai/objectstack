@@ -35,11 +35,12 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 // top, never inside a clocked `it` (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
 import { ObjectKernel, bindSecurityCatalogReader, securityCatalogReaderOf } from '@objectstack/core';
-import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { ObjectQLPlugin, SchemaRegistry, type ObjectQL } from '@objectstack/objectql';
 import { ObjectStackProtocolImplementation, type MetaItemSavesUndo } from '@objectstack/metadata-protocol';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
+import { heldExtensionFieldsOf, planCustomizationPairInstall, replacedExtensionFields } from './marketplace-install-local-customization-pair.js';
 
 /**
  * [#42515] The save door's judge, per case: the harness below stands fake
@@ -108,7 +109,7 @@ interface MountOptions {
     noDoors?: boolean;
     /** A ledger entry written before boot, so `kernel:ready` rehydrates it. */
     ledgered?: Record<string, unknown>;
-    /** [ADR-0168 D2] The object extensions the pair already holds here. */
+    /** [ADR-0168 D2] The object extensions the pair, or the organization customization package, already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
     /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
     judge?: (request: any, earlier: any[]) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
@@ -185,7 +186,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
                 getAllPackages: () => [],
                 getNamespaceOwners: () => [],
                 getPackage: (id: string) => packages[id],
-                getObjectExtensionsOf: (id: string) => (id === PAIR ? opts.heldExtensions ?? [] : []),
+                getObjectExtensionsOf: (id: string) => (id === PAIR || id === ORG ? opts.heldExtensions ?? [] : []),
                 getArtifactItem: (type: string, name: string) =>
                     (type === 'permission' ? platformSets.find((set) => set.name === name) : undefined),
             },
@@ -366,6 +367,137 @@ describe('[ADR-0168 D2] install-local — a pair install names each access adjus
         expect(same.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('access adjustment(s)'))).toBe(false);
         const other = await mount(dir, { heldExtensions: [{ extend: 'showcase_project', sharingModel: 'private' }] });
         expect((await other.install(withExtension('public_read'))).payload.data).not.toHaveProperty('replacedAdjustments');
+    });
+});
+
+/**
+ * [#45537] The file's object extension is saved whole over the held one, so a
+ * field it does not carry goes and one it carries with another type changes.
+ *
+ * A LIVE field here is one the package's own extension declares and no other
+ * layer serves in its place. What the object serves once that extension is
+ * left out is not lost by the install.
+ */
+describe('install-local — an install names each field its object extensions remove or retype', () => {
+    const text = (label = 'Field') => ({ type: 'text', label });
+    const number = { type: 'number', label: 'Field' };
+    const TASK = 'showcase_task';
+
+    describe('which fields are named, over the real registry', () => {
+        const OTHER = 'com.example.other';
+
+        /** The fields named when the pair holds `held` and the file carries `incoming` (nothing at all when absent). */
+        function named(held: Record<string, unknown>, incoming: Record<string, unknown> | undefined, others: (r: SchemaRegistry) => void = () => {}) {
+            const registry = new SchemaRegistry();
+            registry.logLevel = 'silent';
+            registry.registerObject({ name: TASK, label: 'Task', fields: { title: text(), stage: text() } } as never, BASE);
+            registry.registerObjectExtension({ extend: TASK, fields: held }, PAIR);
+            others(registry);
+            const plan = planCustomizationPairInstall({ objectExtensions: incoming === undefined ? [] : [{ extend: TASK, fields: incoming }] });
+            if (!plan.ok) throw new Error(plan.problems.join('; '));
+            return replacedExtensionFields(plan.items, heldExtensionFieldsOf(registry as never, PAIR));
+        }
+        const changes = (...args: Parameters<typeof named>) => named(...args).flatMap((r) => r.changes);
+
+        it('a removed field with its type, and a retyped one with both; a kept or a new field is not named', () => {
+            expect(named({ badge__c: text(), level__c: text(), kept__c: text('Old') }, { level__c: number, kept__c: text('New'), new__c: text() })).toEqual([{
+                type: 'object_extension', name: TASK,
+                changes: [
+                    { field: 'badge__c', change: 'removed', held: 'text' },
+                    { field: 'level__c', change: 'retyped', held: 'text', incoming: 'number' },
+                ],
+            }]);
+        });
+
+        it('CONTROL: an extension the file does not carry is left as it is, so nothing is named', () => {
+            expect(named({ badge__c: text() }, undefined)).toEqual([]);
+        });
+
+        it('a field the object itself declares is still served from there: no loss with the same type, a retype with another', () => {
+            expect(changes({ stage: text('Ours') }, {})).toEqual([]);
+            expect(changes({ stage: number }, {})).toEqual([{ field: 'stage', change: 'retyped', held: 'number', incoming: 'text' }]);
+        });
+
+        it('so is a field another package adds; from a disabled one it is served by nobody, and is named', () => {
+            const other = (r: SchemaRegistry) => {
+                r.installPackage({ id: OTHER, name: 'Other', version: '1.0.0', type: 'module' } as never, 'code');
+                r.registerObjectExtension({ extend: TASK, fields: { badge__c: text() } }, OTHER);
+            };
+            expect(changes({ badge__c: text() }, {}, other)).toEqual([]);
+            expect(changes({ badge__c: text() }, {}, (r) => { other(r); r.disablePackage(OTHER); }))
+                .toEqual([{ field: 'badge__c', change: 'removed', held: 'text' }]);
+        });
+
+        it('a field another package already serves over the held one does not change, and is not named', () => {
+            const over = (r: SchemaRegistry) => { r.registerObjectExtension({ extend: TASK, priority: 900, fields: { badge__c: number } }, OTHER); };
+            expect(changes({ badge__c: text() }, {}, over)).toEqual([]);
+        });
+    });
+
+    const NOTE = "The install removes or retypes 2 field(s) 'PACKAGE' added here: object 'OBJECT' (badge__c removed, level__c text → number). "
+        + "The package's row is saved whole over the one held here. The values already stored stay in the table, "
+        + 'and a value of a retyped field may not fit the new type.';
+    const noteOf = (id: string, object: string) => NOTE.replace('PACKAGE', id).replace('OBJECT', object);
+    const held = (object: string) => [{ extend: object, fields: { badge__c: text(), level__c: text() } }];
+    const incoming = (object: string) => ({ objectExtensions: [{ extend: object, fields: { level__c: number } }] });
+    const orgBody = (extra: Record<string, unknown>) => ({
+        permissions: [{ name: 'sales_read', label: 'Sales read', objects: {} }],
+        id: ORG, name: 'Organization customization', version: '0.1.0', namespace: ORG_NS, ...extra,
+    });
+    const fieldLines = (h: Awaited<ReturnType<typeof mount>>) =>
+        h.logger.warn.mock.calls.map(([m]: any[]) => String(m)).filter((m: string) => m.includes('removes or retypes'));
+
+    it.each([
+        ['a pair', PAIR, TASK, exportedPair],
+        ['the organization customization package', ORG, 'sys_user', orgBody],
+    ] as const)('%s: the install goes ahead, and the answer and one log line name them', async (_what, id, object, bodyWith) => {
+        const h = await mount(dir, { heldExtensions: held(object) });
+        const res = await h.install(bodyWith(incoming(object)));
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.replacedFields).toEqual([{
+            type: 'object_extension', name: object,
+            changes: [
+                { field: 'badge__c', change: 'removed', held: 'text' },
+                { field: 'level__c', change: 'retyped', held: 'text', incoming: 'number' },
+            ],
+        }]);
+        expect(res.payload.data.replacedFieldsNote).toBe(noteOf(id, object));
+        expect(fieldLines(h)).toEqual([expect.stringContaining(noteOf(id, object))]);
+        expect(res.payload.data).not.toHaveProperty('replacedAdjustments');
+    });
+
+    it.each([
+        ['a pair', TASK, exportedPair],
+        ['the organization customization package', 'sys_user', orgBody],
+    ] as const)('CONTROL: %s that keeps every field adds no key and logs no line', async (_what, object, bodyWith) => {
+        const h = await mount(dir, { heldExtensions: held(object) });
+        const res = await h.install(bodyWith({ objectExtensions: held(object) }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('replacedFields');
+        expect(res.payload.data).not.toHaveProperty('replacedFieldsNote');
+        expect(fieldLines(h)).toEqual([]);
+    });
+
+    it('a pair whose write fails is put back, so no field is named as gone', async () => {
+        const h = await mount(dir, { heldExtensions: held(TASK), save: async () => { throw new RefusedItem('No.'); } });
+        const res = await h.install(exportedPair(incoming(TASK)));
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(res.payload)).not.toContain('replacedFields');
+        expect(fieldLines(h)).toEqual([]);
+    });
+
+    it('the organization customization package keeps what was written before a failure, so the failure names the fields that took', async () => {
+        const failAt = (type: string) => async (request: any) => {
+            if (request.type === type) throw new RefusedItem('No.');
+            return { success: true };
+        };
+        const after = await mount(dir, { heldExtensions: held('sys_user'), save: failAt('permission') });
+        const { details } = (await after.install(orgBody(incoming('sys_user')))).payload.error;
+        expect(details.replacedFields).toMatchObject([{ name: 'sys_user' }]);
+        expect(details.replacedFieldsNote).toBe(noteOf(ORG, 'sys_user'));
+        expect(after.logger.error.mock.calls.some(([m]: any[]) => String(m).includes(noteOf(ORG, 'sys_user')))).toBe(true);
+        const before = await mount(dir, { heldExtensions: held('sys_user'), save: failAt('object_extension') });
+        expect((await before.install(orgBody(incoming('sys_user')))).payload.error.details).not.toHaveProperty('replacedFields');
     });
 });
 

@@ -20,7 +20,7 @@
  * Measured through the REAL `MasterDetailForm` and `GridField`.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 
 import { registerAllFields } from '@object-ui/fields';
@@ -39,8 +39,13 @@ const PARENT_SCHEMA = {
   fields: { ref: { type: 'text', label: 'Ref' }, status: { type: 'text', label: 'Status' } },
 };
 
+/** The child's `userActions`, set by the cases on its create condition. */
+let childUserActions: Record<string, unknown> | undefined;
+afterEach(() => { childUserActions = undefined; });
+
 const childSchema = (note: Record<string, unknown>) => ({
   name: CHILD,
+  ...(childUserActions ? { userActions: childUserActions } : {}),
   fields: {
     order: { type: 'master_detail', reference: PARENT, label: 'Order' },
     qty: { type: 'number', label: 'Qty' },
@@ -67,14 +72,14 @@ const DERIVED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ n
 /** A fully configured entry: typed columns and the FK, so no child schema is read. */
 const CONFIGURED = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }] }];
 
-function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit') {
+function mount(ds: ReturnType<typeof makeDS>, details = DERIVED, mode: 'edit' | 'create' = 'edit', fields = ['ref', 'status']) {
   return render(
     <MasterDetailForm
       schema={{
         objectName: PARENT,
         mode,
         ...(mode === 'edit' ? { recordId: 'SO1' } : {}),
-        fields: ['ref', 'status'],
+        fields,
         details,
       } as any}
       dataSource={ds as any}
@@ -147,5 +152,149 @@ describe('MasterDetailForm: the parent object\'s uiReadonlyWhen hand-locks its i
     const ds = makeDS('confirmed');
     mount(ds, DERIVED, 'create');
     await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
+  });
+});
+
+/**
+ * objectstack#45599 — a new line is a child created under the parent, so the
+ * child's `userActions.create.visibleWhen` is read against it, as New reads it.
+ */
+describe("MasterDetailForm: a new line reads the child's create.visibleWhen (objectstack#45599)", () => {
+  const NOT_CONFIRMED = { create: { visibleWhen: "record.status != 'confirmed'" } };
+  const plainDS = (status: string) => {
+    const ds = makeDS(status);
+    ds.getObjectSchema.mockImplementation(async (obj: string) =>
+      (obj === PARENT ? { name: PARENT, fields: PARENT_SCHEMA.fields } : obj === CHILD ? childSchema({}) : null) as any);
+    return ds;
+  };
+
+  it.each([
+    ['derived columns', DERIVED],
+    ['a fully configured entry', CONFIGURED],
+  ] as const)('false for the parent, %s: no Add line and no Duplicate; the lines stay editable and removable', async (_label, details) => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('confirmed');
+    mount(ds, details as typeof DERIVED);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual({ add: false, duplicate: false, remove: true, reorder: true }));
+    expect(qtyCell().disabled).toBe(false);
+  });
+
+  it('true for the parent: as before', async () => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true }));
+  });
+
+  it('the parent is read as it stands in the form', async () => {
+    childUserActions = NOT_CONFIRMED;
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(true));
+    fireEvent.change(screen.getByDisplayValue('draft'), { target: { value: 'confirmed' } });
+    await waitFor(() => expect(offered().add).toBe(false));
+    fireEvent.change(screen.getByDisplayValue('confirmed'), { target: { value: 'draft' } });
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it.each([
+    ['an empty date the form reads as empty text is still null, as it is stored', { approved_on: null }, true],
+    ['a date the person just cleared is null too', { approved_on: '2026-12-01' }, false],
+  ] as const)('%s', async (_label, stored, shownFirst) => {
+    childUserActions = { create: { visibleWhen: 'record.approved_on == null' } };
+    const ds = plainDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', ...stored });
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, approved_on: { type: 'date', label: 'Approved' } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, DERIVED, 'edit', ['ref', 'status', 'approved_on']);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(shownFirst));
+    if (!shownFirst) fireEvent.change(container.querySelector('[name="approved_on"]')!, { target: { value: '' } });
+    fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
+    await waitFor(() => expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy());
+    // The header's edit reaches the lines in a transition, so give it one commit to land.
+    await act(async () => {});
+    await waitFor(() => expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true }));
+  });
+
+  /** The edit form over a stored `extra` field, offering Add line by `visibleWhen`. */
+  const mountWith = async (extra: Record<string, unknown>, stored: unknown, visibleWhen: string) => {
+    childUserActions = { create: { visibleWhen } };
+    const ds = plainDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', extra: stored } as any);
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, extra: { label: 'Extra', ...extra } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, DERIVED, 'edit', ['ref', 'status', 'extra']);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered().add).toBe(true));
+    const typeRef = async () => {
+      fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
+      await act(async () => {});
+      expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy();
+    };
+    return { typeRef, control: () => container.querySelector('[name="extra"]') as HTMLInputElement };
+  };
+
+  it.each([
+    ['a percent, drawn times 100', { type: 'percent' }, 0.1, 'record.extra <= 0.2'],
+    ['a yes/no never set, drawn as unticked', { type: 'boolean' }, null, 'record.extra == null'],
+    ['a date and time, drawn as local time', { type: 'datetime' }, '2026-12-01T08:00:30.000Z', "string(record.extra) == '2026-12-01T08:00:30.000Z'"],
+  ] as const)('a field the person has not changed reads as it is stored: %s', async (_label, extra, stored, visibleWhen) => {
+    const { typeRef } = await mountWith(extra, stored, visibleWhen);
+    await typeRef();
+    expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+
+  it('a yes/no ticked as the first change counts, and still does while another field is typed in', async () => {
+    const { typeRef } = await mountWith({ type: 'boolean' }, false, 'record.extra != true');
+    const tick = () => fireEvent.click(document.querySelector('[data-field="extra"]')!.querySelector('[role="switch"], [role="checkbox"]')!);
+    tick();
+    await waitFor(() => expect(offered().add).toBe(false));
+    await typeRef();
+    expect(offered().add).toBe(false);
+    tick();
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it('a changed percent reads as a save stores it', async () => {
+    const { typeRef, control } = await mountWith({ type: 'percent' }, 0.1, 'record.extra <= 0.2');
+    await typeRef();
+    fireEvent.change(control(), { target: { value: '30' } });
+    await waitFor(() => expect(offered().add).toBe(false));
+    fireEvent.change(control(), { target: { value: '15' } });
+    await waitFor(() => expect(offered().add).toBe(true));
+  });
+
+  it('the first field changed stays changed while another one is typed in', async () => {
+    const { typeRef, control } = await mountWith({ type: 'percent' }, 0.1, 'record.extra <= 0.2');
+    fireEvent.change(control(), { target: { value: '30' } });
+    await typeRef();
+    expect(offered().add).toBe(false);
+  });
+
+  it('a changed date and time reads as a save stores it', async () => {
+    const { control } = await mountWith({ type: 'datetime' }, null, "record.extra == null || string(record.extra).endsWith('.000Z')");
+    fireEvent.change(control(), { target: { value: '2026-12-02T09:15' } });
+    await act(async () => {});
+    expect(offered().add).toBe(true);
+  });
+
+  it('CONTROL: a create form has no parent record, so the condition is not judged', async () => {
+    childUserActions = NOT_CONFIRMED;
+    mount(plainDS('draft'), DERIVED, 'create');
+    await waitFor(() => expect(screen.getByTestId('line-items-add')).toBeTruthy());
+  });
+
+  it('CONTROL: an object that closes create itself keeps its lines addable here, as before', async () => {
+    childUserActions = { create: false };
+    const ds = plainDS('draft');
+    mount(ds);
+    await lineLoaded(ds);
+    expect(offered().add).toBe(true);
   });
 });

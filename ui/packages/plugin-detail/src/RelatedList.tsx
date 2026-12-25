@@ -51,8 +51,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
+import type { LookupFilterEntry } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -74,6 +75,7 @@ import {
   optionRanksOf,
   parentRelationshipFieldDef,
   parseRelatedColumn,
+  relatedCreateVisible,
   type FieldContainerLike,
   PLATFORM_RECORD_COLUMNS,
   shownQuantityUnitReads,
@@ -1089,6 +1091,16 @@ export function bodyTableColumnsThatFit(
 /** The add config of {@link RelatedListProps.add}, as `derivedAddOf` derives one. */
 type RelatedListAdd = NonNullable<RelatedListProps['add']>;
 
+/**
+ * A derived add also carries the catalog lookup's own `lookupFilters`
+ * (objectstack#45600): the records the form's picker of that field leaves out,
+ * the list's picker leaves out too. A field declaration, so it is lowered as
+ * the form's picker lowers it, not as an authored `filter` rule list.
+ */
+interface DerivedRelatedListAdd extends RelatedListAdd {
+  picker: RelatedListAdd['picker'] & { limit?: readonly LookupFilterEntry[] };
+}
+
 interface RelationFieldDef {
   name?: unknown;
   type?: unknown;
@@ -1136,7 +1148,8 @@ function relationFieldEntries(fields: unknown): Array<[string, RelationFieldDef]
  *  - `master_detail` with a source catalog: the picker lists the catalog and
  *    a pick creates a row of this list naming it (`linkField`). The catalog
  *    is the child's one other REQUIRED single-valued `lookup` (a line's
- *    product): the field every row must name, so a pick is a whole row;
+ *    product): the field every row must name, so a pick is a whole row. The
+ *    lookup's own `lookupFilters` limit the picker as they limit the form's;
  *  - `master_detail` with no catalog (none, or more than one required
  *    lookup): `undefined`, and 「+ 添加」 creates a new row directly.
  *
@@ -1164,7 +1177,7 @@ export function derivedAddOf(
   referenceField: string | undefined,
   childObject: string | undefined,
   parentRecord?: Record<string, unknown>,
-): RelatedListAdd | undefined {
+): DerivedRelatedListAdd | undefined {
   if (!referenceField || !childObject) return undefined;
   const entries = relationFieldEntries(childFields);
   const rel = entries.find(([name]) => name === referenceField)?.[1];
@@ -1196,7 +1209,15 @@ export function derivedAddOf(
     && !fieldStaticallyReadOnlyByHand(def)
     && !isComputedFieldType(undefined, def.type));
   if (leftToWrite) return undefined;
-  return { picker: { object: catalogDef.reference as string }, linkField: catalogField };
+  return {
+    picker: {
+      object: catalogDef.reference as string,
+      ...(Array.isArray(catalogDef.lookupFilters) && catalogDef.lookupFilters.length > 0
+        ? { limit: catalogDef.lookupFilters as readonly LookupFilterEntry[] }
+        : {}),
+    },
+    linkField: catalogField,
+  };
 }
 
 /**
@@ -1532,7 +1553,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The record this list hangs under (ADR-0144 D2 as amended): a child amount
   // that follows its parent's currency reads the code off it, since this list
   // never expands its own foreign key (`filterFK`).
-  const parentRecord = useRecordContext()?.data as Record<string, unknown> | undefined;
+  const recordContext = useRecordContext();
+  const parentRecord = recordContext?.data as Record<string, unknown> | undefined;
+  const parentFields = (recordContext?.objectSchema as { fields?: unknown } | undefined)?.fields;
   // The compact card's date chip formats in the reader's display locale.
   const displayLocale = useDisplayLocale();
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed);
@@ -1644,6 +1667,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     [enlargedFace, authoredAdd, schema, objectSchema, referenceField, api, parentRecord],
   );
   const add = authoredAdd ?? derivedAdd;
+  const catalogLimit = authoredAdd ? undefined : derivedAdd?.picker.limit;
+  const catalogFilter = React.useMemo(() => (catalogLimit ? lookupFiltersToRecord(catalogLimit) : undefined), [catalogLimit]);
   // objectstack#27056 — the card's count, asked up front with the column's
   // other cards (`RelatedCardStack`); `null` when nothing counted it.
   const cardCount = React.useContext(RelatedCardCountContext);
@@ -2978,11 +3003,26 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * The button and its dialog are withheld when the row is closed: the server
    * refuses that write for this caller. With no permission provider every
    * grant reads open, as before.
+   *
+   * A link row is a child created under the page's record, so the child's
+   * `create.visibleWhen` is judged against that record too, by New's own
+   * function (objectstack#45599). With no record in context it is not judged.
    */
+  const addLinkField = add?.linkField;
+  const parentInContext = recordContext?.recordId != null;
+  const addCreateAllowed = React.useMemo(() => {
+    if (!addLinkField) return false;
+    const verdict = resolveAffordance('relatedNew', { objectSchema, objectName: api, perms });
+    return verdict.allowed && (!parentInContext || relatedCreateVisible(verdict.predicates, {
+      record: parentRecord,
+      fields: parentFields,
+      scope: predicateScope,
+    }));
+  }, [addLinkField, objectSchema, api, perms, parentInContext, parentRecord, parentFields, predicateScope]);
   const addGranted = !add
     ? false
     : add.linkField
-      ? resolveAffordance('relatedNew', { objectSchema, objectName: api, perms }).allowed
+      ? addCreateAllowed
       : resolveAffordance('relatedRowEdit', {
           objectSchema: add.picker?.object === api ? objectSchema : null,
           objectName: add.picker?.object,
@@ -4623,7 +4663,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             // filter-bar rows the user can edit, i.e. demotes the restriction to a
             // suggestion. The picker lowers the rule array through the repo's
             // single filter sink, so no conversion belongs on this side.
-            baseFilter={add.picker.filter}
+            // A derived catalog's own `lookupFilters` take the same place, so no
+            // search brings back a record they leave out.
+            baseFilter={add.picker.filter ?? catalogFilter}
             onSelect={() => {}}
             onSelectRecords={(records: any[]) => { void handleAddRecords(records); }}
             // objectstack#35601 — on the related tab the picker's first row is

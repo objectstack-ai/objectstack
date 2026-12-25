@@ -50,6 +50,7 @@ import * as React from 'react';
 import { announceActionWrite } from '@object-ui/core';
 import { SchemaRendererContext, declaredUserMessage } from '@object-ui/react';
 import type { ChatbotEnhancedMessage as ChatMessage, ToolDecisionState } from './ChatbotEnhanced';
+import type { ToolDecisionSentence } from './chat/types';
 import type { ApproveOutcome, RejectOutcome } from './usePendingActions';
 import { hitlContinuationTag } from './hitlContinuation';
 import {
@@ -348,6 +349,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
           state: 'error',
           message:
             'No pending-action id found for this tool call. The tool result may not be a HITL proposal.',
+          sentence: { say: 'noPendingAction' },
         });
         return;
       }
@@ -359,6 +361,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
         state: 'pending',
         message: approved ? APPROVING_MESSAGE : 'Rejecting…',
         decision,
+        sentence: { say: approved ? 'approving' : 'rejecting' },
       });
       inflightRef.current += 1;
       setIsDeciding(true);
@@ -407,6 +410,14 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             message: userMessage ?? message,
             decision,
             ...(errorReason ? { reason: errorReason } : {}),
+            ...(userMessage ?? serverMessage
+              ? {}
+              : {
+                  sentence: {
+                    say: approved ? 'approvalFailed' : 'rejectionFailed',
+                    status: String(response.status),
+                  },
+                }),
           });
           // Not a wire response: on a non-2xx there IS no decision response, so
           // this envelope is synthesized locally to notify `onDecided`. The
@@ -431,6 +442,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             message: EXECUTED_MESSAGE,
             decision,
             result: payload.result,
+            sentence: { say: 'executed' },
           });
           succeeded = true;
         } else if (status === 'rejected') {
@@ -438,6 +450,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             state: 'success',
             message: rejectedMessage(reason),
             decision,
+            sentence: rejectedSentence(reason),
           });
           succeeded = true;
         } else if (status === 'held') {
@@ -459,6 +472,7 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
             state: 'error',
             message: serverError ?? unexpectedStatusMessage(status),
             decision,
+            ...(serverError ? {} : { sentence: { say: 'unexpectedStatus', status } }),
           });
         }
         onDecided?.(toolCallId, payload as ApproveOutcome | RejectOutcome);
@@ -510,7 +524,8 @@ export function useHitlInChat(options: UseHitlInChatOptions): UseHitlInChatRetur
 /**
  * The wording a decision draws, shared by the press path above and by a
  * restored card, so a card that settled elsewhere reads exactly as it would
- * after its own press.
+ * after its own press. The card draws the `sentence` named beside each, in the
+ * reader's language; these are its English, for a host that reads `message`.
  */
 const EXECUTED_MESSAGE = 'Approved — action executed.';
 /**
@@ -551,6 +566,9 @@ function unexpectedStatusMessage(status: string): string {
 const APPROVING_MESSAGE = 'Approving…';
 function rejectedMessage(reason: string | undefined): string {
   return reason ? `Rejected: ${reason}` : 'Rejected.';
+}
+function rejectedSentence(reason: string | undefined): ToolDecisionSentence {
+  return reason ? { say: 'rejected', reason } : { say: 'rejected' };
 }
 
 /** The fields of a pending-action row a restored card reads. */
@@ -639,20 +657,36 @@ function settledDecisionOf(row: RestoredRow): ToolDecisionState | undefined {
   if (isLapsedPendingAction(row)) return { state: 'expired' };
   switch (row.status) {
     case 'rejected':
-      return { state: 'success', message: rejectedMessage(row.rejection_reason), decision: 'rejected' };
+      return {
+        state: 'success',
+        message: rejectedMessage(row.rejection_reason),
+        decision: 'rejected',
+        sentence: rejectedSentence(row.rejection_reason),
+      };
     case 'executed':
       return {
         state: 'success',
         message: EXECUTED_MESSAGE,
         decision: 'approved',
         result: storedResultOf(row.result),
+        sentence: { say: 'executed' },
       };
     case 'held':
       return { state: 'held', decision: 'approved', result: storedResultOf(row.result) };
     case 'failed':
-      return { state: 'error', message: row.error ?? EXECUTION_FAILED_MESSAGE, decision: 'approved' };
+      return {
+        state: 'error',
+        message: row.error ?? EXECUTION_FAILED_MESSAGE,
+        decision: 'approved',
+        ...(row.error == null ? { sentence: { say: 'executionFailed' } } : {}),
+      };
     case 'approved':
-      return { state: 'pending', message: APPROVING_MESSAGE, decision: 'approved' };
+      return {
+        state: 'pending',
+        message: APPROVING_MESSAGE,
+        decision: 'approved',
+        sentence: { say: 'approving' },
+      };
     default:
       return undefined;
   }
