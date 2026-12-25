@@ -149,10 +149,10 @@ describe('writing one document', () => {
     store.calls = [];
     await load([['A', '', 'done', 'p3', 1]], { closedStates: { note: ['done'] } });
     expect(store.calls).toEqual(['delete line', 'delete line', 'update order', 'create 1 line', 'update order']);
-    // A new one that is closed from the start is made open; the lock does not bind the system.
-    for (const [no, context, calls] of [['B', {}, ['create order', 'create 1 line', 'update order']], ['C', { isSystem: true }, ['create order', 'create 1 line']]] as const) {
+    // A new one that is closed from the start is made open; a historical import writes it once, as its dates were given.
+    for (const [no, treatAsHistorical, calls] of [['B', false, ['create order', 'create 1 line', 'update order']], ['C', true, ['create order', 'create 1 line']]] as const) {
       store.calls = [];
-      await load([[no, '', 'done', 'p3', 1]], { closedStates: { note: ['done'] }, context });
+      await load([[no, '', 'done', 'p3', 1]], { closedStates: { note: ['done'] }, treatAsHistorical });
       expect(store.calls).toEqual(calls);
       expect(store.orders.at(-1)).toMatchObject({ no, note: 'done' });
     }

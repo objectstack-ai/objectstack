@@ -414,9 +414,9 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     return kept;
   };
 
-  /** The document's own values, and those that wait for its lines. The closed-state lock does not bind the system. */
+  /** The document's own values, and those that wait for its lines. A historical import is the system's, whom the lock does not bind. */
   const headParts = ({ head, lines: newLines }: PreparedDocument) =>
-    (newLines.length > 0 && !context?.isSystem ? partClosing(head.data, closedStates) : { open: { ...head.data }, closing: {} });
+    (newLines.length > 0 && !opts.treatAsHistorical ? partClosing(head.data, closedStates) : { open: { ...head.data }, closing: {} });
 
   /**
    * Write one document in the transaction `ctx` belongs to; its faults are thrown, so that all of it
