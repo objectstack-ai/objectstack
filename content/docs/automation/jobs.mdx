@@ -245,8 +245,8 @@ so each attempt finishes well inside its limit and a retry repeats one page
 rather than the whole sweep. Omit `timeoutMs` and a body run is still bounded by
 the sandbox's own default invocation limits, which are far shorter than a long
 sweep needs. A body also runs under the sandbox's per-run memory cap
-(`body.memoryMb`, at most 256), which is one more reason to page rather than load
-everything at once.
+(`body.memoryMb`, or `memoryMb` beside a `handler` function; 32 MB when absent, at
+most 256), which is one more reason to page rather than load everything at once.
 
 ## Pulling a mapping
 
