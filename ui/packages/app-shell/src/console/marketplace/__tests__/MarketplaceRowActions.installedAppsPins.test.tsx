@@ -312,6 +312,22 @@ describe('Packages — a cloud-connected environment keeps its local installs\' 
     expect(await row(PSA)).toBeInTheDocument();
   });
 
+  it.each([
+    ['the app only the local ledger holds', LOADED.manifestId, true],
+    ['the app the control plane lists', PSA, false],
+  ])('the detail points at Uninstall in the list only where the list offers it: %s', async (_name, id, named) => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(PSA, '2.0.0')), served: [PSA_ROW] });
+    renderPackages(EN);
+
+    expect(actionsOf(await row(id)).uninstall).toBe(named);
+    fireEvent.click(await row(id));
+    await waitFor(() => {
+      const reason = screen.getByTestId('pkg-detail-readonly-reason').textContent ?? '';
+      expect(reason).toContain(t('engine.packages.detail.marketplaceReadOnly', 'en'));
+      expect(reason.includes(t('engine.packages.detail.marketplaceUninstall', 'en'))).toBe(named);
+    });
+  });
+
   it('an app on both lists that the runtime loaded is one row, at the running version and managed by the control plane', async () => {
     await serve([LOADED], undefined, { cloud: connected(cloudRow(LOADED.manifestId, '1.1.0')) });
     renderPackages(EN);

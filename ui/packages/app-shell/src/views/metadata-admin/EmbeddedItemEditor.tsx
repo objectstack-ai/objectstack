@@ -45,7 +45,8 @@ import { validationSummary } from './validationSummary.js';
 import { useRegisteredMetadataPreview } from './preview-registry.js';
 import { useMetadataClient, useMetadataTypes } from './useMetadata.js';
 import type { FormViewSpec } from './form-spec.js';
-import { useMetadataLocale, t, tFormat, translateValidationMessage } from './i18n.js';
+import { useMetadataLocale, t, tFormat, translateSchemaIssue } from './i18n.js';
+import { missingValueDetail } from './missingValueDetail.js';
 import { errorCodeIsAnyOf } from '@object-ui/types';
 // objectui#11692 - the served -> authored conversion of a picklist-bound field.
 // objectui#12027 - the parent's pending draft, unwrapped and stripped.
@@ -258,7 +259,11 @@ export function EmbeddedItemEditor({
           const trimmed = fullPath.startsWith(prefix)
             ? fullPath.slice(prefix.length)
             : fullPath;
-          return { path: trimmed, message: translateValidationMessage(String(x.message ?? 'Invalid'), locale) };
+          const message = String(x.message ?? 'Invalid');
+          const detail = fullPath.startsWith(prefix)
+            ? missingValueDetail({ code: x.code, message }, draft, trimmed.split('.'))
+            : undefined;
+          return { path: trimmed, message: translateSchemaIssue({ message, detail }, locale) };
         });
         setIssues(mapped);
         setError(

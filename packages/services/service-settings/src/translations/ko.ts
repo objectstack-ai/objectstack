@@ -517,7 +517,21 @@ export const ko: PlatformTranslationData = {
         cloudflare_models: { label: '추가 모델', help: '이 공급자의 추가 모델 ID를 한 줄에 하나씩 입력합니다. 위의 모델이 맨 앞에 옵니다.' },
         siliconflow_models: { label: '추가 모델', help: '이 공급자의 추가 모델 ID를 한 줄에 하나씩 입력합니다. 위의 모델이 맨 앞에 옵니다.' },
         openrouter_models: { label: '추가 모델', help: '이 공급자의 추가 모델 ID를 한 줄에 하나씩 입력합니다. 위의 모델이 맨 앞에 옵니다.' },
-        structured_output_provider: { label: '공급자', help: '켜져 있는 공급자입니다. 비워 두면 기본 공급자를 사용합니다.' },
+        structured_output_provider: {
+          label: '공급자',
+          help: '켜져 있는 공급자입니다. 비워 두면 기본 공급자를 사용합니다.',
+          options: {
+            gateway: 'Vercel AI Gateway',
+            openai: 'OpenAI',
+            anthropic: 'Anthropic',
+            google: 'Google Generative AI',
+            deepseek: 'DeepSeek(OpenAI 호환)',
+            dashscope: 'Alibaba Cloud DashScope(OpenAI 호환)',
+            cloudflare: 'Cloudflare AI Gateway(OpenAI 호환)',
+            siliconflow: 'SiliconFlow(OpenAI 호환)',
+            openrouter: 'OpenRouter(OpenAI 호환)',
+          },
+        },
         structured_output_model: { label: '모델', help: '해당 공급자의 모델 중 하나입니다. 비워 두면 첫 번째 모델을 사용합니다.' },
         embedder_provider: {
           label: '공급자',

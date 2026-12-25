@@ -102,12 +102,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "触发审批的那次更新之前，审批所涉字段的取值、此请求打开时的记录，以及退回时的记录"
       },
       flow_run_id: {
-        label: "Flow Run",
-        help: "Suspended automation run id this request gates. The decision resumes it."
+        label: "流程运行",
+        help: "此请求所把关的已挂起自动化运行的 ID。作出决定后该运行继续执行。"
       },
       flow_node_id: {
-        label: "Flow Node",
-        help: "Approval node id within the flow that opened this request."
+        label: "流程节点",
+        help: "发起此请求的流程中审批节点的 ID。"
       },
       root_run_id: {
         label: "根运行",
@@ -130,8 +130,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "此请求被决定的时间；在此决定之后的流程尚未判定时记录。"
       },
       node_config_json: {
-        label: "Node Config",
-        help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."
+        label: "节点配置",
+        help: "节点驱动的请求所用审批节点配置（审批人/行为）的快照。"
       },
       completed_at: {
         label: "完成时间"
@@ -382,7 +382,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "委派 ID"
       },
       display_title: {
-        label: "Title",
+        label: "标题",
         help: "记录标题：委派人和代理人的姓名（读取时计算）"
       },
       delegator_id: {
