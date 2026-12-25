@@ -33,10 +33,14 @@
  *
  * - A driver that does not promise the hold (`IDataDriver.rowHoldFor`): MySQL,
  *   SQL Server, Oracle, memory, MongoDB, remote libSQL.
+ * - A rotated object, whose name is a view over its parts.
  * - A link to an object on another datasource, and a federated object: its
  *   remote role may hold no privilege to lock.
- * - A delete whose cascade reaches another datasource. It runs in no
- *   transaction (`planCascadeAtomicity`), so there is nothing to hold a lock to.
+ * - A delete of a record that is not on the default datasource, or whose
+ *   cascade reaches an object that is not. It runs in no transaction
+ *   (`planCascadeAtomicity`), so there is nothing to hold a lock to.
+ * - A restore from the recycle bin. It looks for the parents and then writes
+ *   through the driver, past this module.
  * - A save whose links the reference check does not judge
  *   (`assertReferencesResolve`): a system write other than a flow run's, and a
  *   link the caller did not name. Such a save may store a link to a missing
@@ -48,6 +52,7 @@ import type { DriverOptions, QueryAST } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IDataDriver } from '@objectstack/core';
 import { keepsFlowWriteReferenceCheck } from '@objectstack/core';
+import { storedReferencesCallerReads } from './engine-referential-integrity.js';
 import { deleteWalkTargetOf, statesDeleteSemantics } from './engine-top-level.js';
 import { isFederatedObject } from './federated-object.js';
 import { ValidationError, buildFieldError } from './validation/record-validator.js';
@@ -154,6 +159,18 @@ export async function writeHoldingReferences<T>(
   }
 }
 
+/**
+ * Hold the same records before an update locks its OWN row, in the transaction
+ * that is open: a count-up, or a write that calculates a stored field from its
+ * fresh row. A delete takes the named record first and the row after it, and
+ * an update that took them the other way round could wait for the delete while
+ * the delete waits for it. A record that is gone is refused where the write
+ * is judged, not here.
+ */
+export async function holdReferencesFirst(w: ReferencingWrite): Promise<void> {
+  if (isOpen(w.driverOptions)) await holdAll(namedReferences(w), w.driverOptions);
+}
+
 /** `driver`'s creating members, holding what the rows' links name; `driver` itself when there is nothing to hold. */
 export function creatingWithReferencesHeld(w: ReferencingWrite): IDataDriver {
   if (namedReferences(w).length === 0) return w.driver;
@@ -256,12 +273,17 @@ async function holdAll(named: readonly Named[], options: DriverOptions & { trans
   return gone;
 }
 
-/** Those of `gone` that some row of the write does not hold right now; a row that is gone itself stores nothing. */
+/**
+ * Those of `gone` that some row of the write does not hold right now; a row
+ * that is gone itself stores nothing. The stored link is read as the caller
+ * reads it, as the reference check does ({@link storedReferencesCallerReads}).
+ */
 async function notStoredYet(w: ReferencingWrite, gone: readonly NamedReference[]): Promise<NamedReference[]> {
   if (!w.target) return [...gone];
   const fields = [...new Set(gone.map((r) => r.field))];
   const rows = (await w.driver.find(w.target.object, { object: w.target.object, where: w.target.where, fields: ['id', ...fields] } as QueryAST, w.driverOptions)) ?? [];
-  return gone.filter(({ field, value }) => !rows.every((row) => valuesOf((row as Row)[field]).some((one) => String(one) === String(value))));
+  const read = await storedReferencesCallerReads.call(w.engine as never, w.target.object, rows as Row[], fields, w.context);
+  return gone.filter(({ field, value }) => !read.every((row) => valuesOf((row as Row)[field]).some((one) => String(one) === String(value))));
 }
 
 /** The refusal of `assertReferencesResolve`, for the first row that has one. */

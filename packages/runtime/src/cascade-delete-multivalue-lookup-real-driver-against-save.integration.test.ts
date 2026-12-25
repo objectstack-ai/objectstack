@@ -124,6 +124,7 @@ const OBJECTS = [
             name, counted: Field.number({ label: 'Counted' }), system: Field.number({ label: 'System' }),
             difference: Field.number({ label: 'Difference', expression: { dialect: 'cel', source: 'record.counted - record.system' } }),
             order: Field.lookup('zs_order', { label: 'Order', deleteBehavior: 'restrict' }),
+            source: Field.lookup('zs_order', { label: 'Source', deleteBehavior: 'set_null' }),
         },
     }),
     // A header that sums its lines and carries a number that a hook counts up.
@@ -417,6 +418,37 @@ function declareCell(cell: DialectCell): void {
             () => ql.delete('zs_header', { where: { id: header }, ...USER } as any));
         expect([refusalOf(edit), refusalOf(removal)]).toEqual([null, null]);
         expect(await stored('zs_item', {})).toHaveLength(0);
+    });
+
+    describe('an update that locks its own row, while the delete is about to write that row: neither waits for the other', () => {
+        it.each([
+            ['reads its row again for a stored expression', { counted: 7 }, {}],
+            ['counts a number up', {}, { increment: { counted: { by: 2 } } }],
+        ] as const)('it sends its link back and %s', async (_label, payload, options) => {
+            const ql = await rig();
+            const source = await add(ql, 'zs_order', { name: 'o' });
+            const id = await add(ql, 'zs_count', { name: 'c', counted: 5, system: 1, source });
+            // Stopped with the order held and the link not yet cleared.
+            const [removal, saved] = await meet({ method: 'update', object: 'zs_count' }, removeOrder(ql, source),
+                () => ql.update('zs_count', { id, source, ...payload }, { ...options, ...USER } as any));
+            expect(refusalOf(removal)).toBeNull();
+            expect(refusalOf(saved)).toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'source', code: 'reference_not_found' }] });
+            expect(await stored('zs_order', { id: source })).toHaveLength(0);
+            expect((await stored('zs_count', { id })).map((r) => [Number(r.counted), r.source])).toEqual([[5, null]]);
+        });
+
+        it('it counts up a number that the header sums', async () => {
+            const ql = await rig();
+            const header = await add(ql, 'zs_header', { name: 'h' });
+            const id = await add(ql, 'zs_item', { name: 'l', qty: 1, header });
+            // Stopped with the header held and its line not yet deleted.
+            const [removal, saved] = await meet({ method: 'deleteMany', object: 'zs_item' },
+                () => ql.delete('zs_header', { where: { id: header }, ...USER } as any),
+                () => ql.update('zs_item', { id }, { increment: { qty: { by: 2 } }, ...USER } as any));
+            expect(refusalOf(removal)).toBeNull();
+            expect(refusalOf(saved)).toMatchObject({ code: 'RECORD_NOT_FOUND' });
+            expect([await stored('zs_header', {}), await stored('zs_item', {})]).toEqual([[], []]);
+        });
     });
 
     it('two records that one link names, deleted at once: the link keeps neither of the deleted ones', async () => {

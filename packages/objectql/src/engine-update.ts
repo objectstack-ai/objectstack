@@ -83,7 +83,7 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { refuseNullWhereMultiWrite } from './null-where-multi-write.js';
 import { writeMatchedRows } from './predicate-write-rows.js';
-import { writeHoldingReferences } from './reference-row-lock.js';
+import { holdReferencesFirst, writeHoldingReferences } from './reference-row-lock.js';
 import { copyPayload, storedAnswer, storedMatchedRow, storedPreImage } from './hook-stored-row.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
@@ -319,9 +319,11 @@ export class UpdateFacet {
      );
      const place = guard?.inLine ? incrementPlace(driver, object, id) : undefined;
      const inPlace = <T>(body: () => Promise<T>): (() => Promise<T>) => (place ? () => place.around(body) : body);
+     let unlockedRow: Record<string, unknown> | null = null;
      if (increment) {
        ownUnit = guard!.by === 'unit' || ownUnit;
-       data = { ...data, ...provisionalAmounts(increment, await this.readUpdatePriorRow(object, id, options?.context, { transaction })) };
+       unlockedRow = await this.readUpdatePriorRow(object, id, options?.context, { transaction });
+       data = { ...data, ...provisionalAmounts(increment, unlockedRow) };
      }
 
      const opCtx: OperationContext = {
@@ -640,6 +642,15 @@ export class UpdateFacet {
        // schema, and ONE lookup answering both is one fact rather than two that
        // can drift.
        const updateSchema = this._registry.getObject(object);
+       const summaryKeysOf = (payload: unknown): string[] => summaryKeysMoved(
+         summariesAndExpansionHost.of(this.facade).getSummaryDescriptors(object), payload as Record<string, unknown>, updateSchema as any,
+       );
+       // [#44795] What the write's links name, held before the row itself is locked.
+       const holdFirst = (payload: unknown, row: Record<string, unknown> | null) => holdReferencesFirst({
+         engine: this.facade, driver, schema: updateSchema, context: opCtx.context,
+         driverOptions: this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck }), rows: [{ data: payload, supplied: opCtx.data }],
+         rollsUpInto: row ? summaryKeyRows([row], summaryKeysOf(payload))[0] : undefined,
+       });
        // [#44246] The row, locked until this write's unit ends (or compared by
        // the statement, where no lock can be held), and the numbers
        // settled on it. They replace the provisional ones in the payload and in
@@ -650,6 +661,7 @@ export class UpdateFacet {
        if (increment) {
          await place?.enter();
          lockedIn = this.buildDriverOptions(object, opCtx.context, opCtx.options, { tenantScopeCheck: opCtx.driverTenantScopeCheck })?.transaction;
+         if (guard!.by !== 'compare') await holdFirst(opCtx.data, unlockedRow);
          lockedRow = await this.readUpdatePriorRow(object, id, opCtx.context, guard!.by === 'compare' ? opCtx.options : { ...opCtx.options, lockRows: true }, opCtx.driverTenantScopeCheck);
          if (!lockedRow) throw recordNotFoundError(object, id, opCtx.context);
          settledIncrement = settleIncrement(object, id, increment, lockedRow, updateSchema, this.validationMessageContext(object, opCtx.context));
@@ -1371,9 +1383,6 @@ export class UpdateFacet {
            // [#44309] The foreign keys of the roll-ups this write can move, judged
            // by each branch on its final payload. None: no parent is recomputed.
            let summaryKeys: string[] = [];
-           const summaryKeysOf = (payload: unknown): string[] => summaryKeysMoved(
-             summariesAndExpansionHost.of(this.facade).getSummaryDescriptors(object), payload as Record<string, unknown>, updateSchema as any,
-           );
            // [#34746] Set by each branch right after its read-only strips
            // (`everyCallerKeyDropped`); true skips the driver write, the
            // `afterUpdate` dispatch, the roll-up recompute and the change event.
@@ -2024,6 +2033,7 @@ export class UpdateFacet {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
+                       if (locked) await holdFirst(hookContext.input.data, priorRecord);
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
                        if (!row) throw recordNotFoundError(object, id, opCtx.context);
                        return row;

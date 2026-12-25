@@ -100,6 +100,7 @@ export interface DriverIncrement {
  *
  * - `keep`: the row stays. Any number of transactions hold it so at the same
  *   time, and an update of the row goes on beside them; a delete of it waits.
+ *   An update that changes a value under a unique index may wait like a delete.
  * - `change`: this transaction updates the row later. Another update, `change`
  *   and `remove` wait; `keep` does not.
  * - `remove`: this transaction is about to delete the row. Everything waits,
@@ -411,6 +412,17 @@ export interface IDataDriver {
    * - **Waits, then answers what is there.** A read that meets a hold it cannot
    *   stand beside waits for that transaction to end. A row that was deleted by
    *   then is not in the answer.
+   * - **A wait that fails throws**, and never answers without the rows: the
+   *   engine reads a missing row as a deleted record. A deadlock, or a lock that
+   *   is not free in time, is `LOCK_CONFLICT` (409); any other end of the wait,
+   *   such as a statement timeout, is the read's own fault. The engine ends the
+   *   transaction and does not try again; the caller sends the operation again.
+   * - **Assumes `READ COMMITTED`**: a later statement of the same transaction
+   *   sees what the transaction it waited for has committed. The delete relies
+   *   on it, because it looks for referring records after the wait. In a
+   *   transaction at `REPEATABLE READ` or `SERIALIZABLE` the hold is taken all
+   *   the same, but the look reads the older state and can miss the record that
+   *   a save has just committed.
    * - **Answers `undefined`** when it cannot promise the hold for this object:
    *   a database without such a lock, a table that is a view over parts. The
    *   member itself is optional for the same reason. The engine then goes on

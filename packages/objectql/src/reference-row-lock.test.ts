@@ -31,6 +31,14 @@ const OBJECTS: Row[] = [
       stamped: { type: 'lookup', reference: 'agent', readonly: true },
     },
   },
+  {
+    name: 'offer', label: 'Offer', ...plain,
+    fields: {
+      count: { type: 'number' }, price: { type: 'number' },
+      double: { type: 'number', expression: { dialect: 'cel', source: 'record.price * 2' } },
+      customer: { type: 'lookup', reference: 'customer', label: 'Customer' },
+    },
+  },
   { name: 'note', label: 'Note', ...plain, fields: { name: text } },
 ];
 
@@ -49,7 +57,7 @@ function store(name: string, holds: boolean) {
       const page = typeof query?.limit === 'number' ? found.slice(0, query.limit) : found;
       return page.map((row) => ({ ...row }));
     },
-    async findOne(object: string, query: Row) { return (await driver.find(object, query))[0] ?? null; },
+    async findOne(object: string, query: Row, options?: Row) { return (await driver.find(object, query, options))[0] ?? null; },
     async count(object: string, query: Row) { return (await driver.find(object, query)).length; },
     async create(object: string, data: Row, options?: Row) {
       const row = { ...data, id: data.id ?? `n${++next}` };
@@ -66,6 +74,12 @@ function store(name: string, holds: boolean) {
       const row = { ...of(object).get(id), ...data };
       of(object).set(id, row);
       return row;
+    },
+    async updateMany(object: string, query: Row, data: Row, options?: Row) {
+      calls.push(`updateMany ${object} ${within(options)}`);
+      const hit = (await driver.find(object, query)) as Row[];
+      hit.forEach((row) => of(object).set(row.id, { ...row, ...data }));
+      return hit.length;
     },
     async delete(object: string, id: string, options?: Row) { calls.push(`delete ${object} ${within(options)}`); return of(object).delete(id); },
     async deleteMany(object: string, query: Row, options?: Row) {
@@ -133,8 +147,50 @@ describe('[#44795] a save holds the records its links name', () => {
     const { engine, driver, far } = await rig();
     await engine.insert('order', { name: 'a', customer: 'c1', stamped: 'a1' }, SYSTEM);
     await engine.insert('order', { name: 'b', far: 'f1' }, USER);
-    expect(driver.calls).toEqual(['create order outside', 'create order outside']);
+    await engine.insert('order', { name: 'c', stamped: 'a1' }, USER);
+    expect(driver.calls).toEqual(['create order outside', 'create order outside', 'create order outside']);
     expect(far.calls).toEqual([]);
+  });
+
+  it('an update that locks its own row holds the links first', async () => {
+    const { engine, driver } = await rig();
+    driver.supports.atomicIncrement = true;
+    driver.incrementById = async (object: string, id: string) => { driver.calls.push(`increment ${object}`); return { ...driver.of(object).get(id) }; };
+    driver.of('offer').set('o1', { id: 'o1', customer: 'c1', count: 1, price: 1, double: 2 });
+    const find = driver.find;
+    driver.find = async (object: string, query: Row, options?: Row) => { if (options?.lockRows) driver.calls.push(`lock ${object}`); return find(object, query); };
+    await engine.update('offer', { id: 'o1', customer: 'c1' }, { increment: { count: { by: 1 } }, ...USER } as any);
+    expect(driver.calls.splice(0).slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
+    await engine.update('offer', { id: 'o1', customer: 'c1', price: 3 }, USER);
+    expect(driver.calls.slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
+  });
+
+  it('the stored link is read as the caller reads it, as the reference check does', async () => {
+    const { engine, driver } = await rig();
+    // `u2` edits the column and does not read it.
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      await next();
+      if (ctx.object === 'order' && ctx.operation === 'find' && ctx.context?.userId === 'u2') for (const row of ctx.result ?? []) delete row.customer;
+    });
+    const save = async (userId: string, how: 'by id' | 'by a condition') => {
+      driver.of('order').set('o1', { id: 'o1', name: 'o', customer: 'c1' });
+      const [settled] = await Promise.allSettled([how === 'by id'
+        ? engine.update('order', { id: 'o1', customer: 'c1' }, { context: { userId } } as any)
+        : engine.update('order', { customer: 'c1' }, { where: { id: { $in: ['o1'] } }, multi: true, context: { userId } } as any)]);
+      return settled!.status === 'fulfilled' ? null : (settled!.reason as Row).fields ?? settled!.reason;
+    };
+    const answers = async () => [await save('u1', 'by id'), await save('u1', 'by a condition'), await save('u2', 'by id'), await save('u2', 'by a condition')];
+    // Gone between the check and the held read.
+    const hold = driver.rowHoldFor;
+    driver.rowHoldFor = (object: string, how: string) => (object === 'customer' ? async () => [] : hold(object, how));
+    const goneMeanwhile = await answers();
+    // Gone before the check.
+    driver.rowHoldFor = hold;
+    driver.of('customer').delete('c1');
+    const goneBefore = await answers();
+    expect(goneMeanwhile).toEqual(goneBefore);
+    expect(goneMeanwhile.slice(0, 2)).toEqual([null, null]);
+    for (const refused of goneMeanwhile.slice(2)) expect(refused).toMatchObject([{ field: 'customer', code: 'reference_not_found' }]);
   });
 
   it('a driver that promises no hold gets the statements it always got', async () => {

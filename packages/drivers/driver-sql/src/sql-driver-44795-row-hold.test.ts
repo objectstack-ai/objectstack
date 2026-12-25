@@ -45,6 +45,13 @@ function sqliteSuite(cell: DialectCell) {
   });
   afterEach(async () => { await driver.disconnect(); });
 
+  it('a rotated object gets none: its name is a view over its parts', async () => {
+    const rotated = `${TABLE}_rotated`;
+    await driver.initObjects([{ ...SHAPE, name: rotated, lifecycle: { class: 'telemetry', storage: { strategy: 'rotation', shards: 2, unit: 'day' } } }] as any);
+    expect(driver.rowHoldFor(rotated, 'keep')).toBeUndefined();
+    expect(driver.rowHoldFor(TABLE, 'keep')).toBeTypeOf('function');
+  });
+
   it.each(['keep', 'remove', 'change'] as const)('%s answers the rows, inside a transaction only', async (hold) => {
     const read = driver.rowHoldFor(TABLE, hold)!;
     await expect(read(row, {})).rejects.toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428 });
