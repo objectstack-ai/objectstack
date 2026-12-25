@@ -1357,6 +1357,10 @@ export class UpdateFacet {
        // Every driver call below is handed `driverOptions` — the declared driver
        // options and nothing else; `input.options` is the hooks' additive view.
        const driverOptions = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+       // [#44795] Whether the roll-up of this write runs in the transaction that
+       // holds its row. In one the write opens for itself it runs after the
+       // commit, and the parent is not held for it.
+       const rollsUpInUnit = driverOptions?.transaction != null;
        hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
        // [#27495] The credential rows this write seals, the ones it has written
        // to `sys_secret`, and the handles its committed statement moved the
@@ -2009,7 +2013,7 @@ export class UpdateFacet {
                    result = noOpUpdate ? { ...priorRecord } : await writeHoldingReferences({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                      rows: [{ data: columns, supplied: opCtx.data }], target: { object, where: { id: hookContext.input.id } } as QueryAST,
-                     rollsUpInto: priorRecord ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
+                     rollsUpInto: priorRecord && rollsUpInUnit ? summaryKeyRows([priorRecord], summaryKeysOf(columns))?.[0] : undefined,
                    }, async (driverOptions) => increment
                      ? await (guard!.by === 'compare'
                        ? writeIncrement(driver, object, hookContext.input.id as string, increment, columns, expectingInputsAsRead(precondition, storedExpressionPlan, columns, lockedRow!, updateSchema), driverOptions, lockedRow!)
@@ -2033,7 +2037,7 @@ export class UpdateFacet {
                    await onFreshRow({
                      engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions,
                      read: async (locked) => {
-                       if (locked) await holdFirst(hookContext.input.data, priorRecord);
+                       if (locked) await holdFirst(hookContext.input.data, rollsUpInUnit ? priorRecord : null);
                        const row = await this.readUpdatePriorRow(object, id, opCtx.context, { ...(hookContext.input.options as object | undefined), ...(locked ? { lockRows: true } : {}) }, opCtx.driverTenantScopeCheck);
                        if (!row) throw recordNotFoundError(object, id, opCtx.context);
                        return row;

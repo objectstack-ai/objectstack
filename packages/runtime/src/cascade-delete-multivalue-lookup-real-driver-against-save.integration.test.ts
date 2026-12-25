@@ -485,7 +485,8 @@ function declareCell(cell: DialectCell): void {
             });
         });
 
-        it('in batches of 50 in opposite order', async () => {
+        // 300 rows with three links each: on a slow runner more than the default limit.
+        it('in batches of 50 in opposite order', { timeout: LIVE_CELL_TIMEOUT_MS }, async () => {
             const ql = await rig();
             const header = await add(ql, 'zs_header', { name: 'h' });
             const orders: string[] = [];

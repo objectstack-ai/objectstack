@@ -32,8 +32,13 @@ const OBJECTS: Row[] = [
     },
   },
   {
+    name: 'basket', label: 'Basket', ...plain,
+    fields: { total: { type: 'summary', summaryOperations: { object: 'offer', field: 'price', function: 'sum' } } },
+  },
+  {
     name: 'offer', label: 'Offer', ...plain,
     fields: {
+      basket: { type: 'master_detail', reference: 'basket' },
       count: { type: 'number' }, price: { type: 'number' },
       double: { type: 'number', expression: { dialect: 'cel', source: 'record.price * 2' } },
       customer: { type: 'lookup', reference: 'customer', label: 'Customer' },
@@ -143,12 +148,11 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(driver.calls).toEqual(['update order outside', 'create note outside']);
   });
 
-  it('holds nothing for a system write, a readonly link, or a link to another datasource', async () => {
+  it('holds nothing for a system write, or for a link to another datasource', async () => {
     const { engine, driver, far } = await rig();
-    await engine.insert('order', { name: 'a', customer: 'c1', stamped: 'a1' }, SYSTEM);
+    await engine.insert('order', { name: 'a', customer: 'c1' }, SYSTEM);
     await engine.insert('order', { name: 'b', far: 'f1' }, USER);
-    await engine.insert('order', { name: 'c', stamped: 'a1' }, USER);
-    expect(driver.calls).toEqual(['create order outside', 'create order outside', 'create order outside']);
+    expect(driver.calls).toEqual(['create order outside', 'create order outside']);
     expect(far.calls).toEqual([]);
   });
 
@@ -163,6 +167,25 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(driver.calls.splice(0).slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
     await engine.update('offer', { id: 'o1', customer: 'c1', price: 3 }, USER);
     expect(driver.calls.slice(0, 3)).toEqual(['begin', 'keep customer ["c1"] in', 'lock offer']);
+  });
+
+  it('the parent whose total moves is held first where the roll-up runs in the same transaction, and only there', async () => {
+    const { engine, driver } = await rig();
+    driver.of('basket').set('b1', { id: 'b1', total: 1 });
+    driver.of('offer').set('o1', { id: 'o1', basket: 'b1', price: 1, double: 2 });
+    const upToTheWrite = () => { const calls: string[] = driver.calls.splice(0); return calls.slice(0, calls.indexOf('update offer in') + 1); };
+    await engine.update('offer', { id: 'o1', price: 3 }, USER);
+    expect(upToTheWrite()).toEqual(['begin', 'update offer in']);
+    await engine.transaction((context: any) => engine.update('offer', { id: 'o1', price: 4 }, { context: { ...context, userId: 'u1' } } as any));
+    expect(upToTheWrite().slice(0, 2)).toEqual(['begin', 'change basket ["b1"] in']);
+  });
+
+  it('a readonly link that a hook sets is not held, also where the caller sent a value for it', async () => {
+    const { engine, driver } = await rig();
+    engine.registerHook('beforeInsert', async (ctx: any) => { ctx.input.data.stamped = 'a2'; }, { object: 'order' } as any);
+    await engine.insert('order', { name: 'a', stamped: 'a1' }, USER);
+    expect([...driver.of('order').values()]).toMatchObject([{ stamped: 'a2' }]);
+    expect(driver.calls).toEqual(['create order outside']);
   });
 
   it('the stored link is read as the caller reads it, as the reference check does', async () => {

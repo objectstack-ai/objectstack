@@ -23,7 +23,8 @@
  *
  * ## What it costs, and what it does not stop
  *
- * One short statement per kind of record the links name, and a transaction
+ * One short statement per kind of record the links name (two for an update that
+ * locks its own row, {@link holdReferencesFirst}), and a transaction
  * around it and the write where none is open: the hooks and the roll-up of a
  * parent run outside it, as before. The lock of a save (`keep`) asks only that
  * the record stays. Any number of saves hold it on one record, and an update of
@@ -106,7 +107,7 @@ export interface ReferencingWrite {
   target?: QueryAST;
   /**
    * The links the updated row stores already, to records whose roll-up this
-   * write moves. Inside an open transaction the roll-up locks the parent while
+   * write moves in the same transaction. Inside an open transaction the roll-up locks the parent while
    * the row is locked too, and a delete takes the two the other way round, so
    * the parent is held first here. Outside one the roll-up runs after the
    * commit, and nothing is held for it.
@@ -160,12 +161,17 @@ export async function writeHoldingReferences<T>(
 }
 
 /**
- * Hold the same records before an update locks its OWN row, in the transaction
+ * Hold what the links name before an update locks its OWN row, in the transaction
  * that is open: a count-up, or a write that calculates a stored field from its
  * fresh row. A delete takes the named record first and the row after it, and
  * an update that took them the other way round could wait for the delete while
  * the delete waits for it. A record that is gone is refused where the write
  * is judged, not here.
+ *
+ * It holds what the payload names at that moment, and the write holds its links
+ * again. For a count-up the moment is before the hooks: a link that a hook sets
+ * is held only after the row, and one that is taken out of the payload stays
+ * held until the transaction ends.
  */
 export async function holdReferencesFirst(w: ReferencingWrite): Promise<void> {
   if (isOpen(w.driverOptions)) await holdAll(namedReferences(w), w.driverOptions);
