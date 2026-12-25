@@ -20,7 +20,7 @@
  * test means the grid refetches after the action and a failing one pinpoints
  * the missing refresh.
  */
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -28,6 +28,8 @@ import React from 'react';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
+import { __clearRecordCrudVerdictCache } from '../hooks/useRecordCrudVerdicts';
+import { installExplainDouble } from './explainDouble';
 
 registerAllFields();
 
@@ -35,6 +37,16 @@ beforeAll(() => {
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = vi.fn() as any;
   }
+});
+
+// A selection with a field update to offer asks for each record's edit answer
+// (objectstack#45546); every record here may be edited.
+beforeEach(() => {
+  __clearRecordCrudVerdictCache();
+  installExplainDouble();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const OBJECT = 'os_prod_plan';
