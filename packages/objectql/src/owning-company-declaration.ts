@@ -111,6 +111,18 @@ export function withoutExtensionOwningCompanyColumn(
   return { extension: kept, notes: [{ key: `${String(base.name)}|${packageId ?? ''}|${COLUMN}`, packageId, message }] };
 }
 
+/** The entries of an object's own list that the insert does not follow, each named: a body registered unparsed can carry them. */
+function unfollowedSources(object: ServiceObject): ExtensionPlacementNote[] {
+  const list = (object as { owningBusinessUnit?: { inheritFrom?: unknown } }).owningBusinessUnit?.inheritFrom;
+  if (!Array.isArray(list)) return [];
+  const fields = (object.fields ?? {}) as AnyRecord;
+  return list.filter((name) => typeof name !== 'string' || !isCompanySource(fields[name])).map((name) => {
+    const message = `[Registry] Object "${String(object.name ?? '')}" lists \`${String(name)}\` in \`owningBusinessUnit.inheritFrom\`, `
+      + 'which is not a single-value `lookup` field of it, so it is not asked for the company of a new record.';
+    return { key: message, packageId: undefined, message };
+  });
+}
+
 /**
  * Put every extension's `owningBusinessUnit.inheritFrom` entries into the served
  * object's list, in placement order (ascending priority, then package id) and by
@@ -118,8 +130,9 @@ export function withoutExtensionOwningCompanyColumn(
  * keeps its place, so a body that carries the entries folds to itself. An entry
  * naming anything but a single-value lookup its extension adds is skipped, one
  * whose anchor nobody lists goes last, and on an object the platform writes no
- * company for nothing is added; each is named. The object by reference when
- * nothing applies.
+ * company for nothing is added; each is named, and so is an entry of the
+ * object's own list that the insert does not follow. The object by reference
+ * when nothing applies.
  */
 export function foldInheritFrom(
   object: ServiceObject,
@@ -133,7 +146,7 @@ export function foldInheritFrom(
       ? [{ packageId: contributor.packageId, priority: contributor.priority, fields: contributor.definition.fields as AnyRecord | undefined, declared }]
       : [];
   });
-  const notes: ExtensionPlacementNote[] = [];
+  const notes = unfollowedSources(object);
   if (adding.length === 0) return { object, notes };
   const objectName = String(object.name ?? '');
   const own = (object as { owningBusinessUnit?: { inheritFrom?: unknown } }).owningBusinessUnit;

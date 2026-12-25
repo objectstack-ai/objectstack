@@ -84,6 +84,7 @@ describe('[ADR-0117] a field of the author\'s own named owning_business_unit_id'
   it('is refused on an extension', () => {
     const issues = issuesOf(ObjectExtensionSchema, extension({ fields: { owning_business_unit_id: lookup('sys_business_unit') } }));
     expect(issues.map(([at]) => at)).toEqual(['fields.owning_business_unit_id']);
+    expect(issues[0][1]).toContain('an extension does not say which ownership the object it extends has');
   });
 });
 

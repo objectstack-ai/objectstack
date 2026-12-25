@@ -160,7 +160,15 @@ export function refuseDishonestExtensionInheritFrom(
   const target = `\`${String(extension.extend ?? '<unnamed>')}\``;
   const fields = fieldMapOf(extension.fields);
   if (Object.prototype.hasOwnProperty.call(fields, COLUMN) && !isPlatformOwningCompanyColumn(fields[COLUMN])) {
-    ctx.addIssue({ code: 'custom', path: ['fields', COLUMN], message: owningCompanyColumnReserved(`The extension of object ${target}`) });
+    ctx.addIssue({
+      code: 'custom',
+      path: ['fields', COLUMN],
+      message:
+        `The extension of object ${target} declares a field named \`${COLUMN}\`. On an object whose records have a user `
+        + 'owner, the platform writes the company of each record in the column of that name, and an extension does not say '
+        + 'which ownership the object it extends has, so no extension can declare it. Rename the field (for example '
+        + '`responsible_unit`) and copy its data.',
+    });
   }
   const declared = extension.owningBusinessUnit;
   if (!isRecord(declared) || !Array.isArray(declared.inheritFrom)) return;

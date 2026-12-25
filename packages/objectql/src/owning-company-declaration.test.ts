@@ -98,6 +98,12 @@ describe('[ADR-0117] the registry and the owning company', () => {
     expect(said()).toHaveLength(3);
   });
 
+  it('names an entry of the object\'s own list that the insert does not follow, once', () => {
+    own({ ...ORDER, owningBusinessUnit: { inheritFrom: ['contract', 'note', 'gone'] }, fields: { ...ORDER.fields, note: { type: 'text', label: 'Note' } } });
+    served(); served();
+    expect(said().map((m: string) => /lists `(\w+)`/.exec(m)?.[1])).toEqual(['note', 'gone']);
+  });
+
   it('serves the platform\'s current column in the place of an earlier one a stored body carries', () => {
     const { deleteBehavior: _none, ...earlier } = OWNING_BUSINESS_UNIT_FIELD_DEF;
     own({ ...ORDER, fields: { ...ORDER.fields, [COLUMN]: { ...earlier, description: 'earlier' } } });

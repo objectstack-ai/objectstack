@@ -48,7 +48,8 @@
  * ⛔ A unit is looked up inside the write's organization only, by a system write
  * too ({@link organizationOf}): the organization the context names, and where it
  * names none, the record's. Where neither names one (an object without the
- * organization column, written by the system), only a unit that has no
+ * organization column, written by the system or in a session with no active
+ * organization), only a unit that has no
  * organization either. A unit of another organization is never read, so it
  * answers exactly as a unit that does not exist.
  *
@@ -107,8 +108,9 @@ export interface OwningCompanyHost {
 }
 
 /**
- * The handle of the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
- * wants it. None inside a savepoint (`runInSavepoint`): a rollback to it takes
+ * What stands for the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
+ * wants it: the engine's own record of the unit, which is new for every unit even
+ * where a driver hands one handle out twice, else the handle. None inside a savepoint (`runInSavepoint`): a rollback to it takes
  * back rows that a read in it has seen, so nothing read there is kept.
  */
 export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
@@ -116,7 +118,7 @@ export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | 
   if (ambient?.savepoint) return undefined;
   const named: unknown = context?.transaction;
   const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
-  return typeof handle === 'object' && handle !== null ? handle : undefined;
+  return typeof handle === 'object' && handle !== null ? engine['openedUnits'].get(handle) ?? handle : undefined;
 }
 
 /** One new row, with the organization it lands in, as far as the insert knows it. */
@@ -199,8 +201,8 @@ interface ReadRows {
  * a remote database every read is a round trip the person waits for (#44245),
  * so what one insert read answers the next one of the same transaction.
  *
- * Kept by the transaction's handle, so it ends with the transaction, and a write
- * outside any transaction keeps nothing. What was read of an object is dropped
+ * Kept by the transaction ({@link openTransactionOf}), so it ends with it, and a
+ * write outside any transaction keeps nothing. What was read of an object is dropped
  * once the engine has written that object, whoever wrote, and all of it once a
  * raw command has run, because nobody can tell what that wrote
  * ({@link droppingOwningCompanyReads}). While such a write runs, nothing is kept
@@ -208,7 +210,11 @@ interface ReadRows {
  * change another process commits meanwhile is seen by the next transaction.
  */
 const readsOfTransaction = new WeakMap<object, Map<string, { version: number; rows: ReadRows }>>();
-/** Per object, by its stored name, or `''` for a write of nobody knows what: how many writes have ended, and how many are running. */
+/**
+ * Per object, by its stored name, or `''` for a write of nobody knows what: how
+ * many writes have ended, and how many are running. Only a name the registry
+ * resolves gets an entry, so there are no more of them than objects.
+ */
 const writesOf = new Map<string, { ended: number; running: number }>();
 
 /** Which state of `object` a read sees, or `undefined` while a write of it runs. */
@@ -218,7 +224,11 @@ function versionOf(object: string): number | undefined {
   return own?.running || raw?.running ? undefined : (own?.ended ?? 0) + (raw?.ended ?? 0);
 }
 
-/** Run a write of `object`, or with none a write that may touch any (a raw command, a restore), and drop what the open transactions have read of it. */
+/**
+ * Run a write of `object`, a name the registry resolves, or with none a write
+ * that may touch any (a raw command, a restore, an unknown name), and drop what
+ * the open transactions have read of it.
+ */
 export async function droppingOwningCompanyReads<T>(object: string | undefined, write: () => Promise<T>): Promise<T> {
   const key = object ?? '';
   let writes = writesOf.get(key);

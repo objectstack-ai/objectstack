@@ -305,6 +305,27 @@ describe('[ADR-0117] the company of a new record', () => {
       });
     });
 
+    it('a write under a name the registry does not know gets no count of its own: it drops all', async () => {
+      await inOne(async (context) => {
+        const mark = () => marked('order', { name: 'o' }, context);
+        const through = (object: string) => (engine as any).executeWithMiddleware({ object, operation: 'update', context }, async () => null);
+        expect(await mark()).toBe('east');
+        d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+        await through('order');
+        expect(await mark()).toBe('east');
+        await through('no_such_object');
+        expect(await mark()).toBe('south');
+      });
+    });
+
+    it('two transactions that a driver gives one handle share nothing', async () => {
+      const handle = {};
+      d.driver.beginTransaction = async () => handle;
+      expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('east');
+      d.storeFor('sys_user').get('zhang')!.primary_business_unit_id = 'south_sales';
+      expect(await inOne((context) => marked('order', { name: 'o' }, context))).toBe('south');
+    });
+
     it('a hook of the write that moves a person reads before and after it', async () => {
       const marks: Array<string | null> = [];
       const note = async () => { marks.push(await marked('order', { name: 'hook', owner_id: 'zhang' }, as('zhang'))); };
