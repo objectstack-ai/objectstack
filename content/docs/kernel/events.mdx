@@ -119,6 +119,22 @@ Hooks declared as **`Hook` metadata** additionally honour an **`onError`** polic
 - `onError: 'abort'` (default) — the error propagates, rolling back the transaction (when the hook is blocking) and cancelling the operation. For an `after*` hook the write door opens that transaction itself when none is open, but only for an object on the default datasource whose driver declares transactions; elsewhere the operation is refused while its row stays stored.
 - `onError: 'log'` — the error is logged and swallowed; the operation is **not** cancelled. One error passes it: a sandboxed body's change to `ctx.result` that [cannot be carried back](/docs/automation/hook-bodies#changing-ctxresult) fails the operation under either policy.
 
+### Running in the transaction of the write
+
+A hook registered in code can ask to run in one transaction with the write it reacts to:
+
+```typescript
+if (engine.canRequireTransaction?.('order')) {
+  engine.registerHook('afterInsert', async (ctx) => {
+    await ctx.api.object('order_total').insert({ order: ctx.result.id });
+  }, { object: 'order', requireTransaction: true });
+}
+```
+
+The record and what the hook writes through `ctx.api` are stored together, no other connection sees one without the other, and a throw stores neither. The option is accepted on the six insert, update and delete events and refused on any other. A write inside a transaction that is already open joins it.
+
+The transaction covers the default datasource alone. Where none can cover the write, the write is refused with `ERR_TRANSACTION_UNSUPPORTED`, so ask `canRequireTransaction` first. Every hook of such a write runs in a savepoint, which costs two statements per hook and record on a SQL database.
+
 ### Ordering
 
 Data hooks accept a `priority` option (**default `100`**). They are sorted so that **lower priority values run first**:
