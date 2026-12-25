@@ -76,8 +76,8 @@ export interface ApprovalsPluginOptions {
    */
   escalationScanIntervalMs?: number;
   /**
-   * Absolute origin for links in outbound notifications — the approval
-   * e-mail's link to the request, and ADR-0043's action link — e.g.
+   * Absolute origin for the approval e-mail's link to the request, and for
+   * the inbox link on ADR-0043's action pages — e.g.
    * `https://app.example.com`.
    *
    * It is registered as the DEPLOYMENT's public origin (`publicOriginService`,
