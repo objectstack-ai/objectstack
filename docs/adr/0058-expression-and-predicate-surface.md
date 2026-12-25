@@ -262,7 +262,7 @@
 > - **One read, reused (D7).** The row set is read once, with the composed AST
 >   the write binds, and serves validation (#3106), the `readonlyWhen` strip
 >   (#3042) and both per-row dispatches. The ruling forbids a second fetch in as
->   many words.
+>   many words. **→ Amended in Amendment II.4 below.**
 >
 > **Why per-row payload COPIES plus a reconciliation rule was rejected.** It is
 > the obvious alternative and it is defeated by a measured fact, so the evidence
@@ -518,6 +518,108 @@
 > amended in PR #17249. The refusal's own class, and the value-comparison
 > variants that were rejected with it, are
 > `packages/objectql/src/multi-update-hook-key-divergence.ts`.
+
+---
+
+> **Amendment II.4 (2026-12, #44793, maintainer ruling `8050479091`): a
+> predicate write that stores an expression reads its matched rows a second
+> time, under a row lock, and finishes on that read.**
+> _Amends D7 in Addendum II above by ADDITION: the 2026-08 text is left
+> standing as the dated record of what was decided then, carrying a forward
+> pointer to here. This block RECORDS a decision already taken; it takes
+> none._
+>
+> **The ruling.** Record `8050479091` on card #44793. Design A of that card
+> is adopted: the predicate path mirrors the by-id fix of #44638.
+>
+> **What D7 said, and why.** One read of the matched rows serves validation,
+> the `readonlyWhen` strip and both per-row dispatches, and a second fetch is
+> refused. The reason on record is cost. #5038 calls it a performance
+> guardrail: one more query for the batch, not one for each row. #5574 lists
+> it under the budget guardrail: the engine already reads the rows for
+> validation, so the hooks reuse them. No card gives another reason.
+>
+> **What was measured since.** The one read is taken before the hooks and
+> holds no lock. Another writer can change a matched row before the
+> statement runs. #44389 measured the first result: `after*` hooks ran for
+> rows the write did not change. #44793 measured the second: a stored
+> expression was worked out from an input the row no longer held. With one
+> matched row on PostgreSQL 16 that happened in 58 of 60 runs, and nothing
+> corrected the row until an input changed again.
+>
+> **The rule now.** D7's read is still the hooks' read. It is taken once,
+> before the first dispatch, with the composed AST the write binds. Beside
+> it, a predicate write may read its matched rows once more, just before its
+> statement, under a row lock and in a short transaction. This second read
+> has two uses and no other.
+>
+> - **It says which rows the statement writes** (#44389). With `after*`
+>   hooks and several matched rows, the ids that still match are read again
+>   under the lock, and `after*` hooks run for those rows only. In this use
+>   the read carries ids. It feeds no hook, no rule and no stored value.
+> - **It becomes the image of the write when the payload stores an
+>   expression** (#44793). The gate is the final payload, after the hooks
+>   and both read-only strips: it names an input of a stored expression, or
+>   a stored expression field itself (`storesAnExpression`, the gate of the
+>   by-id path). Then the second read carries whole rows, and the rest of
+>   the write uses them: the stored expressions, with their refusal when
+>   rows compute different values, the home amounts, the row check, the
+>   validation rules, the roll-up keys, the statement, and `previous` and
+>   `result` of the per-row `after*` dispatch. A rule that compares an
+>   expression with its inputs reads both from one row.
+>
+> **Which rows.** The second read binds the same composed AST and the same
+> tenant scope as the first. Up to 500 ids, the most one statement binds, the
+> rows it keeps are among those the first read returned, and the statement
+> writes exactly those. It can drop a row and can never add one. A row that
+> stopped matching is not written and gets no `after*` hook, as #44389
+> already rules. Above 500 ids, and on a federated object, the condition runs
+> alone, as in #44389. A row that came to match since the first read is then
+> stored as well, so it is settled and judged with the others, and it gets no
+> hook. A first read that matched nothing is not repeated.
+>
+> **What stays on the first read.** `previous` in `before*`, the
+> `readonlyWhen` strip, the closed-state lock, and the key-divergence
+> refusal of Amendment II.3. No `before*` or `after*` hook runs while the
+> rows are held: the `before*` hooks run before the transaction opens, and
+> the `after*` hooks, the roll-up and the event run after it commits. The
+> per-row `after*` `result` is still composed from the row and the payload.
+> It is never read back after the write.
+>
+> **What it costs.** A payload that stores no expression pays nothing: its
+> number of reads does not grow. With the gate open the write pays one more
+> read for the batch, never one for each row. Where #44389 already reads the
+> ids under the lock, that same read carries the rows, and no statement is
+> added. D6's ceiling bounds the read at 10 000 rows wherever per-row hooks
+> run.
+>
+> **Where no lock can be held.** The memory, MongoDB and OData drivers,
+> remote libSQL, a federated object, and an object whose write runs outside
+> a transaction that is open on another datasource. The whole-row read of
+> #44793 is still taken there, without a lock. That closes the time the
+> hooks take. It leaves the moment between that read and the statement. The
+> id read of #44389 is not taken there, and `after*` hooks run for every row
+> read when the count cannot say which were written, as before.
+>
+> **Why the two designs that keep D7's words were not adopted.** The first
+> keeps the second read for the statement alone, compares the inputs with
+> the first read, and refuses the write with `409 CONCURRENT_UPDATE` when
+> one moved. It refuses a whole batch for one moved row. The by-id update of
+> the same row succeeds (#44638), so D5's list of four declared differences
+> would gain a fifth. And where the rows no longer agree, the caller who
+> retries meets the refusal that tells them to update by id anyway. The
+> second design settles the moved rows again from the locked read and leaves
+> the rules and the hooks on the first read. It stores the right value, and
+> it shows every rule and every `after*` hook a result beside inputs the row
+> no longer holds.
+>
+> **Where the contract text lives now.** D7 in
+> `packages/spec/src/data/bulk-write-hook-conformance.ts`, which carries the
+> same amendment. The two uses of the second read are
+> `packages/objectql/src/predicate-write-rows.ts` (#44389) and the predicate
+> branch of `packages/objectql/src/engine-update.ts` with
+> `packages/objectql/src/stored-expression-fresh-row.ts` (#44793). No other
+> second read of the matched rows is admitted without a further amendment.
 
 ---
 
