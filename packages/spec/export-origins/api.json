@@ -509,6 +509,7 @@
     "ETag": "src/api/http-cache.zod.ts#ETag (type)",
     "ETagParsed": "src/api/http-cache.zod.ts#ETagParsed (type)",
     "ETagSchema": "src/api/http-cache.zod.ts#ETagSchema (const)",
+    "EXPORT_MAX_ROWS": "src/api/export-limit.ts#EXPORT_MAX_ROWS (const)",
     "EditMessage": "src/api/websocket.zod.ts#EditMessage (type)",
     "EditMessageSchema": "src/api/websocket.zod.ts#EditMessageSchema (const)",
     "EditOperation": "src/api/websocket.zod.ts#EditOperation (type)",

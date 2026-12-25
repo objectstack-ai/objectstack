@@ -1453,6 +1453,7 @@ const zhHant = {
     exportColumnsNotServed: '匯出的檔案不含這些列：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。隱藏或移除這些列後，不會再出現此提示。',
     exportColumnsNothingToWrite: '這些列沒有可以匯出的內容：{{columns}}。關聯的記錄裡已經沒有這項內容，或者這類內容不能匯出。請隱藏或移除這些列，保留至少一個其他列，再重新匯出。',
     exportNoFile: '沒有匯出檔案。{{reasons}}',
+    exportFewerRecords: '匯出的檔案只有 {{total}} 條記錄中的 {{held}} 條。要匯出其餘的記錄，請篩選列表後再匯出。',
     noObject: '未指定物件：請設定 {{property}} 或 dataSource.object。',
   },
   designer: {

@@ -277,6 +277,7 @@
     "src/kernel/install-modes.ts",
     "src/ui/action-locations.ts",
     "src/api/dataset-query-batch-limit.ts",
+    "src/api/export-limit.ts",
     "src/api/record-timeline-undrawn-activity-types.ts",
     "src/api/sortability-reasons.ts",
     "src/api/well-known-capability-keys.ts",

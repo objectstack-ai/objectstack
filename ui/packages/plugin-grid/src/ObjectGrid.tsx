@@ -76,7 +76,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, columnExportFields, columnsLeftOutText, relatedColumnRefused, EXPORT_NOTICE_MS, exportedFewerText, exportRowLimit, parseRelatedColumn, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, statedActionRecord, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -2432,6 +2432,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         || resolveInlineI18nLabel(schema.title, displayLocale),
     });
 
+    // objectstack#45725 — said once the file is there, on a toast as the
+    // columns left out are: the menu that ran the export has closed by now.
+    // `known` is the total that came with the rows of the file.
+    const sayFewerRecords = async (held: number, query: Record<string, unknown>, known?: number | null) => {
+      const count = async () => (known != null ? { total: known } : dataSource!.find(objectName!, { ...query, $top: 1 }));
+      const text = await exportedFewerText(held, count, t, displayLocale);
+      if (text) toast.warning(text, { duration: EXPORT_NOTICE_MS });
+    };
+
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
     // XLSX is server-only; type-aware value formatting, field resolution and
     // permission enforcement all happen server-side. Mirrors the grid's
@@ -2498,6 +2507,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           // On a toast: the menu that ran the export has closed by now.
           const notice = columnsLeftOutText(leftOut, true, t, labelsOf);
           if (notice) toast.warning(notice, { duration: EXPORT_NOTICE_MS });
+          void sayFewerRecords(exportRowLimit(maxRecords), filter ? { $filter: filter } : {});
         } catch (err) {
           // Surface the failure instead of swallowing it (e.g. permission denied
           // or a server error) — the toolbar shows the message.
@@ -2565,7 +2575,17 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       downloadFile(new Blob([JSON.stringify(unmasked, null, 2)], { type: 'application/json' }), fileNameFor('json'));
     }
     setShowExport(false);
-  }, [data, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, perms, relatedColumn]);
+    // Only the rows the grid has loaded are in this file.
+    const loadedBy = lastFindParamsRef.current;
+    if (dataSource && objectName && !hasInlineData && loadedBy) {
+      const { $filter, $search, $searchFields } = loadedBy;
+      void sayFewerRecords(exportData.length, {
+        ...($filter !== undefined ? { $filter } : {}),
+        ...($search !== undefined ? { $search } : {}),
+        ...($searchFields !== undefined ? { $searchFields } : {}),
+      }, totalMatching);
+    }
+  }, [data, totalMatching, exportOptions, schema.operations?.export, objectExportOffered, schema.objectName, objectName, objectSchema, objectFields, objectTypesPending, generateColumns, dataSource, hasInlineData, schemaFilter, schemaSort, t, displayLocale, perms, relatedColumn]);
 
   // objectstack#40303 — the selection holds only rows the grid holds
   // (`./objectGridSelection`): a selected record deleted through the row

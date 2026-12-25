@@ -239,7 +239,7 @@ describe('export route — real engine + protocol integration', () => {
     const { res, getBuffer, headers } = makeBinRes();
     await route.handler({ params: { object: 'task' }, query: { format: 'xlsx' } } as any, res);
 
-    // Default limit (10000) is within the style cap, so colours are applied.
+    // Without a limit the rows that match decide: these few are within the style cap.
     expect(headers['X-Export-Styles']).toBe('applied');
 
     const wb = await loadXlsxWorkbook(getBuffer());
@@ -797,8 +797,8 @@ describe('[#30955] export route — the ledger hears of every export it streams'
       objectName: 'task',
       format,
       rowCount: 2,
-      limit: 10_000,
-      requestedLimit: 10_000,
+      limit: 50_000,
+      requestedLimit: 50_000,
       limitCap: 50_000,
       truncated: false,
       outcome: 'succeeded',

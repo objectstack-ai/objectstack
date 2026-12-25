@@ -239,6 +239,17 @@ through. An analytics answer carries no `hasMore`, so one that names no `limit`
 and would answer more rows than the default page runs one row past the default
 and is refused with `MAX_RECORDS_EXCEEDED` rather than cut.
 
+#### How many rows an export holds
+
+`GET /data/:object/export` and `POST /data/:object/export` write every matching
+row into one file, up to 50,000. `limit` asks for fewer, and a larger `limit`
+is read as 50,000. The `X-Export-Limit` header says which number held. An answer
+of exactly that many rows may have left some out: ask the list for its `total`
+with the same `filter` and `search`, or export by a filter that matches fewer.
+
+A read that fails while the file is written answers its error, never a file
+with the rows so far.
+
 #### An export may carry a field of the related record
 
 `GET /data/:object/export` and `POST /data/:object/export` write the records of a

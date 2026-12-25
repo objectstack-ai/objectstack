@@ -55,7 +55,8 @@ import { ListImportJobsRequestSchema } from '@objectstack/spec/api';
 // The async-import row ceiling has exactly one definition, in the spec, whose
 // TSDoc is its public statement (commit a92b1793c). rest is the only enforcer, so it reads
 // that export rather than re-declaring the literal beside a "mirrors spec" comment.
-import { IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
+// The export door's ceiling is read the same way; the lists of the Console read it too.
+import { EXPORT_MAX_ROWS, IMPORT_JOB_MAX_ROWS } from '@objectstack/spec/api';
 import { runImport, type ImportDocumentSummary, type ImportRunSummary, type RunImportOptions } from '@objectstack/core';
 import {
     buildFieldMetaMap,
@@ -1345,7 +1346,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //   searchFields=a,b    (optional ADR-0061 override for which fields `search` scans)
     //   orderby=field:desc  (optional ordering, mirrors $orderby semantics)
     //   header=false        (omit the header row for csv / xlsx; default true)
-    //   limit=<n>           (default 10000, hard cap 50000)
+    //   limit=<n>           (at most `EXPORT_MAX_ROWS`; absent: every matching row up
+    //                        to that many)
     //   page=<n>            (driver chunk size, default 500, max 5000)
     //   template=true       (an xlsx IMPORT template instead of the data — see
     //                        `answerImportTemplate`; `false` or absent is the export)
@@ -1391,7 +1393,8 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
     //
     // xlsx only: select / radio cells are coloured with their option's
     // `color` as the font colour (white cell background) when the effective
-    // limit is <= 10000. Larger exports drop styling for performance and set
+    // limit is <= 10000, or, without `limit=`, when that few rows match. Larger
+    // exports drop styling for performance and set
     // `X-Export-Styles: dropped` (else `applied`); csv / json are unaffected.
     const registerExport = (
         verb: 'GET' | 'POST',
@@ -1409,6 +1412,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
             let exportRun: Omit<DataExportAuditEvent, 'outcome' | 'truncated'> | undefined;
             // What the export's last read said about the rows past its page.
             let exportLastPage: ExportPageMarkers | undefined;
+            // [#45725] Rows may have been written, and the export has failed.
+            let bodyBegun = false;
+            let failed = false;
             const environmentId = isScoped ? req.params?.environmentId : undefined;
             try {
                 const p = await this.resolveProtocol(environmentId, req);
@@ -1506,10 +1512,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 }
                 // Header row toggle (csv / xlsx). Default on; `header=false` omits it.
                 const includeHeader = String(q.header ?? 'true').toLowerCase() !== 'false';
-                const HARD_CAP = 50_000;
                 const MAX_CHUNK = 5_000;
                 // Styled xlsx (per-cell font colour from select options) is far
-                // heavier than a bare value dump, so cap it well below HARD_CAP;
+                // heavier than a bare value dump, so cap it well below EXPORT_MAX_ROWS;
                 // above this the export still succeeds, just without colours.
                 const STYLE_ROW_CAP = 10_000;
                 // [#20062] Read, not coerced: `?limit=abc` (and `?limit=`) used to
@@ -1519,8 +1524,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // are this door's own and are unchanged.
                 const limitParam = readDeclaredQueryNumber(q, 'limit',
                     UNDECLARED_WHOLE_NUMBER_PARAM, { emptyIsAbsent: false });
-                const requestedLimit = limitParam !== undefined ? Math.max(1, limitParam) : 10_000;
-                const limit = Math.min(requestedLimit, HARD_CAP);
+                // [#45725] No limit is no wish for fewer rows: such a file used to
+                // end at 10,000 rows, with nothing in the answer that said so.
+                const requestedLimit = limitParam !== undefined ? Math.max(1, limitParam) : EXPORT_MAX_ROWS;
+                const limit = Math.min(requestedLimit, EXPORT_MAX_ROWS);
                 // [#20139] Deliberately NOT read through `readDeclaredQueryNumber`
                 // — the one ledgered exemption of the family's census
                 // (`rest-server-query-number-census.test.ts`, which also pins
@@ -1536,10 +1543,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // 100.5, answered 400 naming `limit`, a parameter the caller
                 // never wrote).
                 const chunkSize = Math.min(MAX_CHUNK, Math.max(50, q.page != null ? Math.trunc(Number(q.page)) || 500 : 500));
-                // Colour cells only for xlsx within the style cap; decided up
-                // front (before streaming) since we can't know the true row
-                // count until the stream drains.
-                const styled = format === 'xlsx' && limit <= STYLE_ROW_CAP;
+                // Colour cells only for xlsx within the style cap; decided
+                // before the first byte. A caller's own limit decides it here,
+                // and a file without one by what the first read says matches.
+                let styled = format === 'xlsx' && limit <= STYLE_ROW_CAP;
 
                 let filter: any = undefined;
                 // [#44286] The caller's own text, when it is JSON but holds no
@@ -1784,10 +1791,6 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 res.header('Content-Disposition', exportContentDisposition(objectName, objectLabel, format, timezone));
                 res.header('X-Export-Format', format);
                 res.header('X-Export-Limit', String(limit));
-                // Signal whether select-option colours were applied. Only
-                // meaningful for xlsx; 'dropped' means the limit exceeded the
-                // style cap so the workbook is colourless but complete.
-                if (format === 'xlsx') res.header('X-Export-Styles', styled ? 'applied' : 'dropped');
                 res.header('Cache-Control', 'no-store');
 
                 let exported = 0;
@@ -1804,7 +1807,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     rowCount: 0,
                     limit,
                     requestedLimit,
-                    limitCap: HARD_CAP,
+                    limitCap: EXPORT_MAX_ROWS,
                     readQuery: {
                         ...(filter !== undefined ? { filter } : {}),
                         ...(search ? { search } : {}),
@@ -1862,6 +1865,16 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                                 : Array.isArray(result) ? result : [];
                     const rows = related ? read.map((row) => related.row(row)) : read;
 
+                    if (format === 'xlsx' && firstChunk) {
+                        // A read that gives no total leaves the colours on.
+                        if (limitParam === undefined) styled = !(Number(result?.total) > STYLE_ROW_CAP);
+                        // Signal whether select-option colours were applied.
+                        // 'dropped' means the file may exceed the style cap, so
+                        // the workbook is colourless but complete.
+                        res.header('X-Export-Styles', styled ? 'applied' : 'dropped');
+                    }
+                    bodyBegun = true;
+
                     // [#27682] json's opening bracket follows the FIRST read, as
                     // csv's first byte does: the first `res.write` commits the
                     // response to a streaming 200, so writing it before
@@ -1875,7 +1888,14 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     // too, so a refused query answered 200 instead of the 400
                     // envelope. Opened before the zero-row break, so an empty
                     // export is still a readable workbook.
-                    if (format === 'xlsx' && firstChunk) xlsx = await createXlsxStream(res, styled);
+                    // What the writer still holds when a later read fails is not
+                    // written behind the error that answers then.
+                    if (format === 'xlsx' && firstChunk) {
+                        xlsx = await createXlsxStream({
+                            write: (chunk: Buffer) => { if (!failed) res.write(chunk); },
+                            end: () => { if (!failed) res.end(); },
+                        }, styled);
+                    }
 
                     if (rows.length === 0) break;
 
@@ -1993,8 +2013,9 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                     res.end();
                 }
             } catch (error: any) {
-                // Best-effort error envelope; if headers already sent the
-                // client receives a truncated stream which signals failure.
+                failed = true;
+                // Best-effort error envelope; after the first written row only
+                // the throw below makes it the answer.
                 try { handleRouteError(res, error, String(req.params?.object || '')); }
                 catch { try { res.end(); } catch { /* swallow */ } }
                 // [#30955] An export that failed after it began reading is
@@ -2008,7 +2029,7 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                 // the name is only the caller's path text, unverified.
                 if (exportRun) {
                     const { status, code } = resolveThrownHttpError(error, 500);
-                    if (code === 'OBJECT_NOT_FOUND') return;
+                    if (code === 'OBJECT_NOT_FOUND' && !bodyBegun) return;
                     await recordDataExport(this, environmentId, req, {
                         ...exportRun,
                         truncated: exportTruncatedAtLimit(exportRun.rowCount, exportRun.limit, exportLastPage),
@@ -2017,6 +2038,10 @@ export function registerDataActionEndpoints(this: DataActionRouteHost, basePath:
                         ...(typeof code === 'string' && code.length > 0 ? { errorCode: code } : {}),
                     });
                 }
+                // [#45725] A handler that returns after a write has answered: the
+                // caller got a 200 with the rows so far, on a stream that nothing
+                // ends. Thrown on, the server sends the envelope above instead.
+                if (bodyBegun) throw error;
                 return;
             }
             // [#30955] The file is complete and the response has ended: the

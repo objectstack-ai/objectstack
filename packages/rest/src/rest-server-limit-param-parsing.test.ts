@@ -233,10 +233,10 @@ describe('#20062 — GET /data/:object/export refuses a `limit` it cannot read',
         expect(protocol.findData).toHaveBeenCalled();
     });
 
-    it('an absent limit keeps the 10000 default', async () => {
+    it('an absent limit is the ceiling of the door (#45725)', async () => {
         const { answer } = await exportRows({});
         expect(answer.status).toBe(200);
-        expect(answer.headers['X-Export-Limit']).toBe('10000');
+        expect(answer.headers['X-Export-Limit']).toBe('50000');
     });
 });
 

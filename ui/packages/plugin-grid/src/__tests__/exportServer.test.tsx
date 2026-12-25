@@ -12,6 +12,7 @@ import '@testing-library/jest-dom';
 import React from 'react';
 
 import { ObjectGrid } from '../ObjectGrid';
+import { toast } from '@object-ui/components';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
 
@@ -107,5 +108,30 @@ describe('ObjectGrid — server-streamed export', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('You don\u2019t have permission to export these records. Contact your administrator if you think you should be able to.');
     expect(alert.textContent).not.toContain('Export is not permitted');
+  });
+
+  // objectstack#45725 — the file holds fewer records than the grid shows.
+  it.each([
+    ['the most one file holds', {}, 120_000, '50,000 of 120,000'],
+    ['the view\u2019s own maxRecords', { maxRecords: 100 }, 12_000, '100 of 12,000'],
+    ['only the rows the grid has loaded', { streaming: false }, 12_000, '1 of 12,000'],
+  ])('says both numbers: %s', async (_why, options, total, numbers) => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const warning = vi.spyOn(toast, 'warning');
+    const ds = makeDataSource(vi.fn().mockResolvedValue(new Blob(['x'])));
+    ds.find.mockResolvedValue({ data: [{ id: '1', name: 'Acme' }], total, hasMore: true, pageSize: 50 });
+    renderGrid(ds, { filter: [['status', '=', 'open']], exportOptions: { formats: ['csv', 'json'], ...options } });
+    await screen.findByText('Acme');
+
+    fireEvent.click(await screen.findByRole('button', { name: /export/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /export as csv/i }));
+
+    await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
+    expect(warning.mock.calls[0][0]).toContain(`holds ${numbers} records`);
+    // Asked for after the download, but where the total came with the rows of the file.
+    if (!('streaming' in options)) {
+      expect(ds.find).toHaveBeenLastCalledWith('task', { $filter: [['status', '=', 'open']], $top: 1 });
+    }
   });
 });
