@@ -58,11 +58,14 @@
  * - the document date of the named amount;
  * - its currency: the code field, or the `master_detail` whose code it follows;
  * - the record it takes its own rate from, filling that lookup included;
- * - its rate by writing the amount: an update that carries the amount converts
- *   it again, at the rate the table holds now.
+ * - its rate, by any write that converts the amount again. An update that
+ *   carries the amount, one of the fields above at its stored value, or (a
+ *   system write) the home or the rate field converts it at the rate the table
+ *   holds now, so it is refused where that is not the stored one.
  *
- * The explicit recompute is not held: it writes the home field alone, and
- * brings the following rows along. A `validate()` preview hands no converted
+ * The explicit recompute is not held to the last one, and says so itself: its
+ * write names the record it recomputes ({@link recomputeWriteContext}), because
+ * it brings the following rows along. A `validate()` preview hands no converted
  * rate, so it does not name the last case; the write does.
  */
 
@@ -220,6 +223,25 @@ export interface ParentCurrencyLockReads {
   findRows(object: string, where: Record<string, unknown>, fields: readonly string[], limit: number): Promise<Array<Record<string, unknown>>>;
   /** The recycle-bin entries whose `object_name` is one of `roots` (an empty list when the bin is not registered). */
   binEntries(roots: readonly string[]): Promise<Array<Record<string, unknown>>>;
+  /** The record the explicit recompute is writing, when this is its write. */
+  readonly recomputed?: RecomputedRecord;
+}
+
+/** One record the explicit recompute writes. */
+interface RecomputedRecord {
+  readonly object: string;
+  readonly id: string;
+}
+
+/** Module-private, so only {@link recomputeWriteContext} can set it: no request and no app code spells it. */
+const RECOMPUTED = Symbol('home-amount-recompute');
+
+/**
+ * The context of the explicit recompute's write of one record. It names the
+ * record, so a write a hook makes under a context derived from it is still held.
+ */
+export function recomputeWriteContext<T extends object>(context: T, object: string, id: unknown): T {
+  return { ...context, [RECOMPUTED]: { object, id: String(id) } satisfies RecomputedRecord };
 }
 
 /** What {@link parentCurrencyLockReads} reads through: the engine, or a host facet of it. */
@@ -240,6 +262,7 @@ export interface ParentCurrencyLockHost {
  */
 export function parentCurrencyLockReads(host: ParentCurrencyLockHost, elevated: ExecutionContext): ParentCurrencyLockReads {
   return {
+    recomputed: (elevated as { [RECOMPUTED]?: RecomputedRecord })[RECOMPUTED],
     findRows: async (object, where, fields, limit) => {
       const rows = await host.find(object, { where, fields: [...fields], limit, context: elevated });
       return (Array.isArray(rows) ? rows : []) as Array<Record<string, unknown>>;
@@ -288,27 +311,44 @@ function followedAmountsOf(registry: RegistryLike, object: string): Array<{ entr
   });
 }
 
-/** The payload keys that can move the rate `entry` stores. */
+/**
+ * The payload keys that can move the rate `entry` stores, in the order a
+ * refusal names them. The home field stands for a write of the rate field too:
+ * the projection has put both in the payload by the time the lock reads it.
+ */
 function rateInputsOf(entry: HomeAmountPlanEntry): string[] {
-  return [entry.rateDateField, recordCurrencyInputOf(entry), ...(entry.rateFrom ? [entry.rateFrom.via] : []), entry.amountField];
+  return [entry.amountField, entry.rateDateField, recordCurrencyInputOf(entry), ...(entry.rateFrom ? [entry.rateFrom.via] : []), entry.homeField];
 }
 
-/** Which rate input of `entry` the payload changes on `row`, or `undefined`. */
-function movedRateInput(entry: HomeAmountPlanEntry, payload: Record<string, unknown>, row: Record<string, unknown>): string | undefined {
+/** The field through which a payload moves a stored rate; `converts` when its value may be the stored one, and the rate is not. */
+interface MovedRate {
+  readonly field: string;
+  readonly converts: boolean;
+}
+
+/** How the payload moves the rate `entry` stores on `row`, or `undefined`. */
+function movedRateInput(
+  entry: HomeAmountPlanEntry,
+  payload: Record<string, unknown>,
+  row: Record<string, unknown>,
+  recomputed: boolean,
+): MovedRate | undefined {
   const carries = (key: string) => Object.prototype.hasOwnProperty.call(payload, key);
   const moved = (key: string, read: (value: unknown) => unknown = codeOf) => carries(key) && !Object.is(read(row[key]), read(payload[key]));
   const dateOf = (value: unknown) => (isRecordCurrencyBlank(value) ? undefined
     : entry.rateDateIsInstant ? new Date(value as string).getTime() : documentDateOf(value, undefined) ?? value);
-  if (dateOf(row[entry.rateDateField]) !== undefined && moved(entry.rateDateField, dateOf)) return entry.rateDateField;
+  if (dateOf(row[entry.rateDateField]) !== undefined && moved(entry.rateDateField, dateOf)) return { field: entry.rateDateField, converts: false };
   const code = recordCurrencyInputOf(entry);
-  if (codeOf(row[code]) !== undefined && moved(code)) return code;
-  if (entry.rateFrom && moved(entry.rateFrom.via)) return entry.rateFrom.via;
+  if (codeOf(row[code]) !== undefined && moved(code)) return { field: code, converts: false };
+  if (entry.rateFrom && moved(entry.rateFrom.via)) return { field: entry.rateFrom.via, converts: false };
   const rateOf = (value: unknown) => {
     const rate = toScaledDecimal(value);
     return rate && Number(rate.digits) / 10 ** rate.scale;
   };
-  if (carries(entry.amountField) && rateOf(row[entry.rateField]) !== undefined && moved(entry.rateField, rateOf)) return entry.amountField;
-  return undefined;
+  // The payload is final here: the rate in it is the one this write converted at.
+  if (recomputed || rateOf(row[entry.rateField]) === undefined || !moved(entry.rateField, rateOf)) return undefined;
+  const field = rateInputsOf(entry).find(carries);
+  return field === undefined ? undefined : { field, converts: true };
 }
 
 /** {@link assertFollowedCurrencyCodesUnchanged}, for a record whose exchange rate other rows took over. */
@@ -320,22 +360,24 @@ async function assertTakenRatesUnchanged(
   priorRows: ReadonlyArray<Record<string, unknown> | null | undefined>,
 ): Promise<void> {
   for (const { entry, followers } of followedAmountsOf(registry, object)) {
-    const moved = new Map<string, string>();
+    const moved = new Map<string, MovedRate>();
     for (const row of priorRows) {
-      const input = row && !isRecordCurrencyBlank(row.id) ? movedRateInput(entry, payload, row) : undefined;
-      if (input !== undefined) moved.set(String(row!.id), input);
+      if (!row || isRecordCurrencyBlank(row.id)) continue;
+      const id = String(row.id);
+      const input = movedRateInput(entry, payload, row, reads.recomputed?.object === object && reads.recomputed.id === id);
+      if (input !== undefined) moved.set(id, input);
     }
     for (const follower of followers) {
       const hit = await followingRowOf(registry, reads, follower, moved);
       if (!hit) continue;
-      const field = moved.get(hit.parentId)!;
+      const { field, converts } = moved.get(hit.parentId)!;
       throw new ValidationError([{
         field,
         code: 'invalid_value',
-        message: `'${field}' on '${object}' (record ${hit.parentId}) cannot change: a '${follower.childObject}' record names this one in `
+        message: `'${field}' on '${object}' (record ${hit.parentId}) cannot ${converts ? 'be written' : 'change'}: a '${follower.childObject}' record names this one in `
           + `'${follower.via}'${hit.binned ? ' (it is in the recycle bin)' : ''} and took over the exchange rate of '${entry.amountField}', `
-          + (field === entry.amountField
-            ? `and this update converts '${field}' at the rate in force now, which is another one. The update was not written. `
+          + (converts
+            ? `and this update converts '${entry.amountField}' at the rate in force now, which is another one. The update was not written. `
               + `Recompute the home amounts of '${object}' first (os migrate recompute-home-amounts), which moves both, then write again`
             : 'so the two would no longer cancel. The update was not written. Reverse this record with a new one instead, or clear '
               + `'${follower.via}' there first`),

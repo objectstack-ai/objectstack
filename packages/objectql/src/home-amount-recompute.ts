@@ -165,7 +165,7 @@ import {
   recordCurrencyPathOf,
 } from './validation/record-currency-code.js';
 import { isFederatedUnprovisionedInjectedColumn } from './federated-object.js';
-import { rateFollowersIn } from './record-currency-parent-lock.js';
+import { rateFollowersIn, recomputeWriteContext } from './record-currency-parent-lock.js';
 import { VALIDATION_FAILED_CODE } from './validation/record-validator.js';
 
 /** Why a stored amount was listed and not written. */
@@ -644,7 +644,7 @@ export async function recomputeHomeAmounts(
             ...patch,
             ...(row.updated_at !== undefined && row.updated_at !== null ? { updated_at: row.updated_at } : {}),
           },
-          { context: { ...scopedPreservingCtx } },
+          { context: recomputeWriteContext(scopedPreservingCtx, object, id) },
         ),
         options.retry ?? {},
       );

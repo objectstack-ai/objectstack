@@ -482,8 +482,9 @@ A `master_detail` is refused here.
   again.
 - **The original keeps what decides its rate.** While a record names it, a record in the
   recycle bin included, an update that changes its document date, its currency or the record
-  it takes its own rate from is refused with `VALIDATION_FAILED`. So is an update of its
-  amount that would convert it at another rate; recompute first, then change the amount.
+  it takes its own rate from is refused with `VALIDATION_FAILED`. After its rate was corrected,
+  so is any update that would convert it again, one that writes the amount or repeats the same
+  date for example; [recompute](#recomputing-stored-home-amounts) first, then write again.
 - **A [recompute](#recomputing-stored-home-amounts) moves both.** Each reversal is recomputed
   after the record it names. When reversals are an object of their own, run the command for
   that object too: the first run names it and exits 1 until you do.
@@ -505,7 +506,7 @@ Each refusal is answered before anything is written, and the row is not stored:
 | **`ERR_HOME_CURRENCY_UNSET` / 400** | The organization has no home currency: `localization.currency` is not set. | Set **Setup → Company Settings → Language & Region → Default currency**, then write again. The platform never assumes a home currency. |
 | `VALIDATION_FAILED` / 400, `required` on the date field | A foreign-currency amount has a blank document date. | Write the document date in the same write. |
 | `VALIDATION_FAILED` / 400 on the lookup of a `rateFrom` | `reference_not_found`: the record it names does not exist, or the writer cannot read it. `invalid_value`: that record is in another currency or another organization, stores no rate, or is the record itself. | Name a record in the same currency that has an amount, or clear the lookup to convert at the rate of the document date. The engine never falls back to that rate by itself. |
-| `VALIDATION_FAILED` / 400, `invalid_value` on a field of a reversed record | The update would change the rate that [a reversal took over](#reversals-and-corrections). | Reverse the record with a new one instead. |
+| `VALIDATION_FAILED` / 400, `invalid_value` on a field of a reversed record | The update would change the rate that [a reversal took over](#reversals-and-corrections). | Reverse the record with a new one instead. Where the message says the update converts the amount at the rate in force now, recompute first. |
 | `VALIDATION_FAILED` / 400, `invalid_value` on `currency` | An exchange rate is created for the organization's home currency, or an update writes the currency, the rate or the effective date of one. | Choose a foreign currency. A rate row for the home currency that was stored earlier is never read: give it a foreign currency, or delete it. |
 
 The `validate()` preview, and an import's dry run, answer the same refusals for the same

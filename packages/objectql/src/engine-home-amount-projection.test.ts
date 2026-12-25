@@ -1181,12 +1181,51 @@ describe('a record that names another takes over the rate that one stored (`home
       expect(err?.fields?.map((f) => f.field)).toEqual(['bill_date']);
     });
 
-    it('takes the same values again, another field, and every change once no record names it', async () => {
-      await t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-15', currency_code: 'EUR', reverses: null, title: 'x' });
-      expect(money('r1')).toEqual([-166.66, 0.8]);
+    it('takes another field, the same values again at the same rate, and every change once no record names it', async () => {
+      await t.engine.update('fx_bill', { id: 'b1', title: 'x' });
+      t.rate('EUR', '2026-01-01', 0.8);
+      await t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-15', currency_code: 'EUR', reverses: null });
+      expect([money('b1'), money('r1')]).toEqual([[166.66, 0.8], [-166.66, 0.8]]);
+      t.rate('EUR', '2026-01-01', 0.9);
       await t.engine.update('fx_bill', { id: 'r1', reverses: null });
       await t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-16' });
       expect(money('b1')).toEqual([148.14, 0.9]);
+    });
+
+    it('refuses the same document date again where that would convert the bill at the corrected rate, by id and by predicate', async () => {
+      for (const write of [
+        () => t.engine.update('fx_bill', { id: 'b1', bill_date: '2026-03-15' }),
+        () => t.engine.update('fx_bill', { bill_date: '2026-03-15' }, { where: { title: 'b1' }, multi: true }),
+      ]) {
+        const err = await refusalOf(write());
+        expect(err?.fields).toEqual([expect.objectContaining({ field: 'bill_date', message: expect.stringContaining("converts 'amount' at the rate in force now") })]);
+        expect(money('b1')).toEqual([166.66, 0.8]);
+      }
+    });
+
+    it.each([['home', { amount_home: 1 }, 'amount_home'], ['rate', { amount_rate: 0.5 }, 'amount_home']])(
+      'refuses a system write of the %s field alone, which would convert the bill at the corrected rate',
+      async (_what, patch, field) => {
+        const err = await refusalOf(t.engine.update('fx_bill', { id: 'b1', ...patch }, { context: { isSystem: true } }));
+        expect(err?.fields).toEqual([expect.objectContaining({ field, code: 'invalid_value', message: expect.stringContaining("converts 'amount' at") })]);
+        expect(money('b1')).toEqual([166.66, 0.8]);
+      },
+    );
+
+    it('a recompute is let past for the record it writes, and a write its hook makes is not', async () => {
+      await bill('b2', { bill_date: '2026-03-15' });
+      t.rate('EUR', '2026-01-01', 0.8);
+      await reversal('r2', 'b2');
+      const refusals: unknown[] = [];
+      t.engine.registerHook('afterUpdate', async (ctx: any) => {
+        if (ctx.input.id !== 'b1') return;
+        refusals.push(await refusalOf(t.engine.update('fx_bill', { id: 'b2', amount_home: 1 }, { context: ctx.context ?? ctx.session })));
+      }, { object: 'fx_bill' });
+      t.rate('EUR', '2026-01-01', 0.5);
+      const report = await run({ apply: true });
+      expect(report.failures).toEqual([]);
+      expect(refusals).toHaveLength(1);
+      expect(['b1', 'r1', 'b2', 'r2'].map((id) => money(id))).toEqual([[266.66, 0.5], [-266.66, 0.5], [266.66, 0.5], [-266.66, 0.5]]);
     });
 
     it('an amount changed at the same rate is no change of the rate', async () => {
