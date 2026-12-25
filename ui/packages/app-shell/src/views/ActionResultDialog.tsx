@@ -171,7 +171,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
             description && '-mt-3.5',
           )}
           role="region"
-          aria-label={title || t('actions.resultDialog.defaultTitle')}
+          aria-label={title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' })}
           tabIndex={0}
           data-testid="action-result-body"
         >
