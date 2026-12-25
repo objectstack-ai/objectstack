@@ -108,6 +108,12 @@ const EN = {
   'draft.discarded': 'Discarded the draft of “{label}”.',
   'draft.discardFailed': 'The draft was not discarded: {reason}',
 
+  'draft.aiLine': 'The AI assistant left unpublished changes here. They take effect when the package is published.',
+
+  'tools.rollbackConfirm': 'This takes effect now, without publishing: version {version} replaces the published version.',
+  'rules.expressions': 'Rules as expressions',
+  'rules.handWritten': 'Written by hand. Change it under “Rules as expressions” below.',
+
   'new.title': 'New permission set',
   'new.name': 'Name',
   'new.namePlaceholder': 'e.g. Warehouse',
@@ -176,6 +182,9 @@ const EN = {
   'pos.namePlaceholder': 'e.g. Storekeeper',
   'pos.created': 'Created position “{label}” as a draft.',
   'pos.conflict': 'This position was just changed by someone else and has been read again. Please make your change again.',
+  'pos.deleteBody': 'This takes effect now, without publishing: people who hold this position lose what it gives them. It cannot be undone.',
+  'pos.deleted': 'Deleted position “{label}”.',
+  'pos.deleteFailed': 'The position was not deleted: {reason}',
   'pos.draftLine': 'This position has unpublished changes. They take effect when the package is published.',
   'what.preview': 'Preview: computed from this package’s default permission sets plus the platform’s baseline; it leaves out what a company adjusts after install.',
   'what.previewPublished': 'The preview reads the published position: its unpublished changes show here once the package is published.',
@@ -273,6 +282,11 @@ const ZH: Record<StudioAccessCopyKey, string> = {
   'draft.discardConfirmNew': '放弃「{label}」？它还没有发布过，放弃后不会留下任何内容。',
   'draft.discarded': '已放弃「{label}」的草稿。',
   'draft.discardFailed': '没有放弃草稿：{reason}',
+  'draft.aiLine': 'AI 助手在这里留下了未发布的改动，发布软件包后生效。',
+
+  'tools.rollbackConfirm': '恢复后立即生效，不等发布：版本 {version} 会替换已发布的版本。',
+  'rules.expressions': '用表达式编写规则',
+  'rules.handWritten': '手写的规则。请在下方「用表达式编写规则」中修改。',
 
   'new.title': '新建权限集',
   'new.name': '名称',
@@ -342,6 +356,9 @@ const ZH: Record<StudioAccessCopyKey, string> = {
   'pos.namePlaceholder': '例如：仓管员',
   'pos.created': '已新建岗位「{label}」（草稿）',
   'pos.conflict': '这个岗位刚被别人改过，已重新读取。请再修改一次。',
+  'pos.deleteBody': '删除后立即生效，不等发布：担任这个岗位的人会失去它给的权限。此操作不可撤销。',
+  'pos.deleted': '已删除岗位「{label}」。',
+  'pos.deleteFailed': '没有删除岗位：{reason}',
   'pos.draftLine': '这个岗位有未发布的改动，发布软件包后生效。',
   'what.preview': '预览：只按本包的默认权限集计算，加上平台的基础权限；不含安装后公司的调整。',
   'what.previewPublished': '预览按已发布的岗位计算：未发布的改动在发布软件包后才会显示在这里。',
