@@ -235,7 +235,7 @@ export class FleetWriter {
     let checkId;
     let token;
     try {
-      token = await this.github.writeToken(payload.repo);
+      token = await this.github.writeToken(payload);
     } catch (error) {
       if (error.final) return this.finish(id, outcome('failure', `GitHub gives the service no token for the target (HTTP ${error.status}): zero writes`));
       return void this.sql('UPDATE requests SET due_at = ? WHERE request_id = ?', this.retryAt(), id);

@@ -4,8 +4,9 @@
  * fleet-write-service/github — the service's own calls to GitHub: a token narrowed to one repository, and the check runs
  * it answers with. The writes a seat asked for are not here: they are `executeFleetWrite`'s.
  *
- * The App key can mint every permission the App holds. This file asks for two sets only: `WRITE_PERMISSIONS` on the
- * stroke's one repository, and `checks` on the board. ⛔ Nothing here logs, and no error carries an answer's text.
+ * The App key can mint every permission the App holds. This file asks for `checks` on the board, and on the stroke's one
+ * repository for `WRITE_PERMISSIONS` and what `FURTHER_PERMISSIONS` adds for its ops. A token with more is made for its
+ * one stroke and not kept. ⛔ Nothing here logs, and no error carries an answer's text.
  */
 
 import { buildAppJwt, readPrivateKey } from '../fleet-token.mjs';
@@ -13,8 +14,19 @@ import { RELAY_REPO } from '../fleet-write/ops.mjs';
 import { ANSWER_COMMIT, checkRunNamed, checkRunsPath, readsPublic } from '../fleet-write/service-route.mjs';
 
 export const API = 'https://api.github.com';
-/** What the ops the service takes spend. Comments and labels on a pull request need the second. */
+/** What every stroke gets. Comments and labels on a pull request need the second. */
 export const WRITE_PERMISSIONS = Object.freeze({ issues: 'write', pull_requests: 'write', metadata: 'read' });
+/**
+ * What these ops spend beside that, as the op table has it for the last two. It lists `pull-requests` alone for the
+ * first two; the relay's token has always held `contents` as well, so less was never measured. ⛔ Nothing in the op
+ * table writes a file with either right.
+ */
+export const FURTHER_PERMISSIONS = Object.freeze({
+  pr_ready: Object.freeze({ contents: 'write' }),
+  pr_draft: Object.freeze({ contents: 'write' }),
+  automerge_enable: Object.freeze({ contents: 'write', workflows: 'write' }),
+  automerge_disable: Object.freeze({ contents: 'write' }),
+});
 export const ANSWER_PERMISSIONS = Object.freeze({ checks: 'write' });
 /** Longer than any answer GitHub gives, short enough that one lost connection does not hold every seat's writes. */
 const CALL_TIMEOUT_MS = 20_000;
@@ -59,7 +71,7 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
     return { status: response.status, json, limited: noteAnswer({ status: response.status, headers: response.headers, body: json }) };
   };
 
-  async function tokenFor(repo, permissions) {
+  async function tokenFor(repo, permissions, { keep = true } = {}) {
     const slot = `${repo} ${Object.keys(permissions).join()}`;
     const held = tokens.get(slot);
     if (held && held.until > now()) return held.token;
@@ -71,14 +83,17 @@ export function createGitHub({ appId, privateKey, fetch: fetchImpl, now, noteAns
     }
     const minted = await call('POST', `/app/installations/${installation}/access_tokens`, jwt, { repositories: [repo.split('/')[1]], permissions });
     if (minted.status !== 201 || typeof minted.json?.token !== 'string') throw new GitHubRefusal('the token mint', minted);
-    tokens.set(slot, { token: minted.json.token, until: now() + TOKEN_KEEP_MS });
+    if (keep) tokens.set(slot, { token: minted.json.token, until: now() + TOKEN_KEEP_MS });
     return minted.json.token;
   }
 
   const board = async (method, path, body) => call(method, path, await tokenFor(RELAY_REPO, ANSWER_PERMISSIONS), body);
 
   return {
-    writeToken: (repo) => tokenFor(repo, WRITE_PERMISSIONS),
+    writeToken({ repo, actions }) {
+      const further = Object.assign({}, ...actions.map(({ op }) => FURTHER_PERMISSIONS[op]));
+      return tokenFor(repo, { ...WRITE_PERMISSIONS, ...further }, { keep: Object.keys(further).length === 0 });
+    },
     /** Whether the target reads as public. ⛔ Whatever goes wrong on the way is a no. */
     async isPublic(repo) {
       if (publicUntil.get(repo) > now()) return true;

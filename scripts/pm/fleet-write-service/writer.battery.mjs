@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { exitForResult, packRequest, relayAnnotationMessage, sendFleetWrite, serviceAnnotations, unconfirmedText } from '../fleet-write/dispatch.mjs';
 import { OPS, RELAY_EVENT_TYPE, RELAY_REPO } from '../fleet-write/ops.mjs';
 import { ALL_SERVICE_OPS, ANSWER_APP, ANSWER_COMMIT, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, SERVICE_OPS, STATUS_EVERY_MS, STATUS_FRESH_MS, STATUS_NAME, TEXTLESS_OPS, answerName, statusId } from '../fleet-write/service-route.mjs';
-import { PUBLIC_KEEP_MS } from './github.mjs';
+import { FURTHER_PERMISSIONS, PUBLIC_KEEP_MS, WRITE_PERMISSIONS } from './github.mjs';
 import { MINUTE_MAX } from './pace.mjs';
 import { handle } from './receive.mjs';
 import { DELIVERY_FRESH_MS, FleetWriter, START_BY_MS } from './writer.mjs';
@@ -139,7 +139,7 @@ const label = { op: 'labels_add', issue: 1, labels: ['a'] };
 const COMMENT = 'POST /issues/1/comments';
 /** The target itself, read for its `private` flag: the path without the board's own prefix is empty. */
 const REPOSITORY = 'GET ';
-const READY = { op: 'pr_ready', pull: 5 };
+const STAYS = { op: 'pr_update_branch', pull: 5, expected_head_sha: 'a'.repeat(40) };
 const SIGNED = '\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_01ABCDEFGHJKMNPQRSTVWXYZ -->';
 /** One action of each op `write-all` adds. */
 const ADDED = Object.freeze({
@@ -149,6 +149,10 @@ const ADDED = Object.freeze({
   issue_create: { op: 'issue_create', title: 'A card', body: `What it is about.${SIGNED}` },
   pr_create: { op: 'pr_create', title: 'fix(x): y', head: 'claude/x', base: 'main', body: `What it changes.${SIGNED}`, assignees: ['somebody'], labels: ['a'] },
   pr_request_reviewers: { op: 'pr_request_reviewers', pull: 5, reviewers: ['somebody'] },
+  pr_ready: { op: 'pr_ready', pull: 5 },
+  pr_draft: { op: 'pr_draft', pull: 5 },
+  automerge_enable: { op: 'automerge_enable', pull: 5 },
+  automerge_disable: { op: 'automerge_disable', pull: 5 },
 });
 
 export const WRITER_BATTERIES = Object.freeze({
@@ -159,7 +163,7 @@ export const WRITER_BATTERIES = Object.freeze({
   'the pace: one for the whole App': 15,
   'the status: said while it writes, and silent by itself': 6,
   'the drain, and a service that only records': 9,
-  'the mode write-all: more ops, and the seat reads which': 13,
+  'the mode write-all: more ops, and the seat reads which': 15,
   'a private target: the relay, whatever the mode': 10,
 });
 
@@ -190,7 +194,7 @@ export function writerBatteries(paceFile) {
     t('…unless the seat says relay', (await sentType(await live(), [comment('x')], { [ROUTE_ENV]: 'relay' })).types, [RELAY_EVENT_TYPE]);
     t('one op outside the list takes the whole stroke to the relay, and the status is not even read', await (async () => {
       const it = await live();
-      const { types } = await sentType(it, [comment('x'), READY]);
+      const { types } = await sentType(it, [comment('x'), STAYS]);
       return [types, it.github.count(`GET /commits/${ANSWER_COMMIT}/check-runs`)];
     })(), [[RELAY_EVENT_TYPE], 0]);
     t('a stroke paced as a batch stays on the relay', (await sentType(await live(), Array.from({ length: 5 }, (_, i) => comment(i)))).types, [RELAY_EVENT_TYPE]);
@@ -213,7 +217,7 @@ export function writerBatteries(paceFile) {
     t('/version names the mode it runs in', [during, await versionSays()], ['trial', 'write']);
     await trial.pass(STATUS_EVERY_MS + 1000);
     t('…and when the trial ends in the mode write, every seat takes the service', (await sentType(trial, [comment('x')])).types, [SERVICE_EVENT_TYPE]);
-    t('⛔ asking for the service forces nothing: one that never spoke, and an op it does not take, stay on the relay', [(await sentType(open(), [comment('x')], own)).types, (await sentType(await live(), [READY], own)).types], [[RELAY_EVENT_TYPE], [RELAY_EVENT_TYPE]]);
+    t('⛔ asking for the service forces nothing: one that never spoke, and an op it does not take, stay on the relay', [(await sentType(open(), [comment('x')], own)).types, (await sentType(await live(), [STAYS], own)).types], [[RELAY_EVENT_TYPE], [RELAY_EVENT_TYPE]]);
     const quiet = await live();
     quiet.clock.ms += STATUS_FRESH_MS + 1000;
     t('a status gone old: the relay', (await sentType(quiet, [comment('x')])).types, [RELAY_EVENT_TYPE]);
@@ -597,12 +601,17 @@ export function writerBatteries(paceFile) {
     const first = more(call, body, state);
     if (first) return first;
     const [, verb, kind, number] = /^(\w+) \/(issues|pulls)(?:\/(\d+))?(?:\/(?:assignees|requested_reviewers))?$/.exec(call) ?? [];
+    if (call === 'POST /graphql') {
+      const [, mutation] = /\{ (\w+)\(/.exec(body.query);
+      const pullRequest = { number: 5, isDraft: mutation.startsWith('convert'), autoMergeRequest: mutation.startsWith('enable') ? { enabledAt: 'now', mergeMethod: 'SQUASH' } : null, isInMergeQueue: false, isMergeQueueEnabled: true };
+      return answerWith(200, { data: { [mutation]: { pullRequest } } });
+    }
     if (call === 'POST /issues/41/labels') return answerWith(200, body.labels.map((name) => ({ name })));
     if (call === 'GET /pulls') return answerWith(200, [state.card]);
     if (!verb || (verb === 'GET' && !number)) return undefined;
     if (verb === 'POST' && !number) state.card = { ...body, number: 41, html_url: `https://github.com/${RELAY_REPO}/${kind}/41`, created_at: new Date(START).toISOString() };
     const people = verb === 'DELETE' ? [] : [{ login: 'somebody' }];
-    return answerWith(verb === 'POST' ? 201 : 200, { title: 'A card', body: '', labels: [], ...state.card, ...(verb === 'PATCH' ? body : {}), number: Number(number ?? 41), assignees: people, requested_reviewers: people, requested_teams: [] });
+    return answerWith(verb === 'POST' ? 201 : 200, { node_id: 'PR_5', title: 'A card', body: '', labels: [], ...state.card, ...(verb === 'PATCH' ? body : {}), number: Number(number ?? 41), assignees: people, requested_reviewers: people, requested_teams: [] });
   };
   const all = (more) => live({ mode: 'write-all', on: board(more) });
 
@@ -615,15 +624,27 @@ export function writerBatteries(paceFile) {
       rounds[op] = { types, result, mints: it.github.mints, calls: it.github.calls.map(({ call }) => call) };
     }
     const each = (read) => Object.values(rounds).map(read);
-    t('the six are every op the mode adds', Object.keys(ADDED).sort(), ALL_SERVICE_OPS.filter((op) => !SERVICE_OPS.includes(op)).sort());
+    t('these are every op the mode adds', Object.keys(ADDED).sort(), ALL_SERVICE_OPS.filter((op) => !SERVICE_OPS.includes(op)).sort());
     t('each goes to the service and is written', each(({ types, result }) => [...types, result.state]), each(() => [SERVICE_EVENT_TYPE, 'success']));
-    t('…with the token of today', each(({ mints }) => mints.map(({ permissions }) => Object.keys(permissions).join())), each(() => ['checks', 'issues,pull_requests,metadata']));
+    const SMALL = 'issues,pull_requests,metadata';
+    const minted = ({ mints }) => mints.slice(1).map(({ permissions }) => Object.keys(permissions).join());
+    const more = { pr_ready: ',contents', pr_draft: ',contents', automerge_enable: ',contents,workflows', automerge_disable: ',contents' };
+    t('…with the token of the first four ops, and more only for the ops that spend it', Object.entries(rounds).map(([op, round]) => [op, ...minted(round)]), Object.keys(ADDED).map((op) => [op, `${SMALL}${more[op] ?? ''}`]));
+    const spent = (op) => [OPS[op].permission, ...(OPS[op].alsoSpends ?? [])].map((name) => name.replace('-', '_'));
+    t('…which is never less than the op table says', ALL_SERVICE_OPS.filter((op) => spent(op).some((name) => !{ ...WRITE_PERMISSIONS, ...FURTHER_PERMISSIONS[op] }[name])), []);
+    const both = await all();
+    await both.write('fw-both-states', [ADDED.pr_ready, ADDED.automerge_enable]);
+    await both.write('fw-after-them', [comment('x')]);
+    await both.write('fw-again', [ADDED.pr_ready]);
+    await both.write('fw-and-again', [ADDED.pr_ready, comment('y')]);
+    await both.pass(20_000);
+    t('⛔ a token that can do more serves its one stroke: the small one is kept for the others, and the next ready gets a new one', [both.rows().map(({ conclusion }) => conclusion), minted(both.github)], [Array(4).fill('success'), [SMALL, `${SMALL},contents,workflows`, `${SMALL},contents`, `${SMALL},contents`]]);
     t('the seat reads the number of a new card off the answer, and lists nothing to find it', [rounds.issue_create.result.annotations.rows.map(({ number }) => number), rounds.issue_create.result.readBack.state, rounds.issue_create.calls.includes('GET /issues')], [[41], 'landed', false]);
     t('⛔ the number counts on the first lines alone: a summary that quotes such a line names no card', [serviceAnnotations(`${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}\n\nx`).length, serviceAnnotations(`### x\n${relayAnnotationMessage(rounds.issue_create.result.annotations.rows[0])}`)], [1, []]);
 
-    const stay = [[READY], [{ op: 'sub_issue_add', issue: 1, sub_issue: 2 }], [ADDED.assign, READY]];
+    const stay = [[STAYS], [{ op: 'sub_issue_add', issue: 1, sub_issue: 2 }], [ADDED.assign, STAYS]];
     t('ops outside the list stay on the relay, alone or beside one of these', await Promise.all(stay.map(async (actions) => (await sentType(await all(), actions)).types)), stay.map(() => [RELAY_EVENT_TYPE]));
-    t('in the mode "write" none of the six moves', await Promise.all(Object.values(ADDED).map(async (action) => (await sentType(await live({ on: board() }), [action])).types)), each(() => [RELAY_EVENT_TYPE]));
+    t('in the mode "write" none of them moves', await Promise.all(Object.values(ADDED).map(async (action) => (await sentType(await live({ on: board() }), [action])).types)), each(() => [RELAY_EVENT_TYPE]));
     const usual = await live({ on: board() });
     const calls = usual.github.calls.length;
     await usual.write('fw-early-bird', [ADDED.issue_create]);
@@ -633,10 +654,10 @@ export function writerBatteries(paceFile) {
     const listed = async (text) => {
       const it = await all();
       statusOf(it).output.text = text;
-      return [(await sentType(it, [comment('x')])).types[0], (await sentType(it, [ADDED.assign])).types[0], (await sentType(it, [READY])).types[0]];
+      return [(await sentType(it, [comment('x')])).types[0], (await sentType(it, [ADDED.assign])).types[0], (await sentType(it, [STAYS])).types[0]];
     };
     t('a status without the list, from a service of before: the four ops', await listed(undefined), [SERVICE_EVENT_TYPE, RELAY_EVENT_TYPE, RELAY_EVENT_TYPE]);
-    t('⛔ whatever a status lists, a seat sends no op its own checkout does not know the service for', await listed('takes: comment, assign, pr_ready'), [SERVICE_EVENT_TYPE, SERVICE_EVENT_TYPE, RELAY_EVENT_TYPE]);
+    t('⛔ whatever a status lists, a seat sends no op its own checkout does not know the service for', await listed('takes: comment, assign, pr_update_branch'), [SERVICE_EVENT_TYPE, SERVICE_EVENT_TYPE, RELAY_EVENT_TYPE]);
 
     const back = await all();
     const before = statusOf(back).output.text;

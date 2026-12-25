@@ -53,7 +53,7 @@ export const SERVICE_OPS = Object.freeze(['comment', 'comment_edit', 'labels_add
  * Those, and the ones the mode `write-all` adds. ⛔ Never an op whose payload or answer is not public text, and ⛔ never
  * one that waits inside the executor for GitHub to catch up: the one queue would hold every other seat's writes.
  */
-export const ALL_SERVICE_OPS = Object.freeze([...SERVICE_OPS, 'assign', 'unassign', 'issue_patch', 'issue_create', 'pr_create', 'pr_request_reviewers']);
+export const ALL_SERVICE_OPS = Object.freeze([...SERVICE_OPS, 'assign', 'unassign', 'issue_patch', 'issue_create', 'pr_create', 'pr_request_reviewers', 'pr_ready', 'pr_draft', 'automerge_enable', 'automerge_disable']);
 /** The age limit of a stroke sent to the service: nothing queues for a runner, so the shortest one the relay knows. */
 export const SERVICE_LIMIT_MS = DEAD_LETTER_MS;
 export const SERVICE_POLL_MS = 2_000;
@@ -84,7 +84,7 @@ export function opsTaken(run) {
 /** ⛔ In every mode, for every op outside `TEXTLESS_OPS`. The seat asks before it sends and the service asks again, for a checkout that does not. */
 export const PRIVATE_STAYS = 'strokes for a private repository stay on the relay';
 /** The ops that carry no text of a card, a comment or a pull request. ⛔ An op belongs here only when none of its keys can. */
-export const TEXTLESS_OPS = Object.freeze(['labels_add', 'labels_remove', 'assign', 'unassign', 'pr_request_reviewers']);
+export const TEXTLESS_OPS = Object.freeze(['labels_add', 'labels_remove', 'assign', 'unassign', 'pr_request_reviewers', 'pr_ready', 'pr_draft', 'automerge_enable', 'automerge_disable']);
 export const needsPublic = ({ actions }) => !actions.every(({ op }) => TEXTLESS_OPS.includes(op));
 /** Whether the answer to `GET /repos/{repo}` says public. Anything else counts as private. */
 export const readsPublic = ({ status, json }) => status === 200 && json?.private === false;
