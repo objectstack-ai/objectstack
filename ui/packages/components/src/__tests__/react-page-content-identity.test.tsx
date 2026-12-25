@@ -29,6 +29,8 @@ import { ActionRecordProvider, SchemaRenderer, AdapterCtx } from '@object-ui/rea
 // Registers PageRenderer for `type:'home'`, which dispatches kind:'react'. At
 // module scope, not in a hook (object-ui/no-dynamic-import-in-test-hook).
 import '../renderers';
+// Its lazy load is paid here, during collection, and not inside a case's clock.
+import '@object-ui/react-runtime';
 import { CAP_REACT_PAGES, enableCapability } from '@object-ui/core';
 
 // `kind:'react'` pages run only where the host turns the react-pages capability on

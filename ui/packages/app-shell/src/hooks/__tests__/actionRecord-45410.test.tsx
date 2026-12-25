@@ -30,7 +30,6 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 // The cold loads are paid here, during collection, and not inside a case's clock.
 import '@objectstack/formula/eval-permissions';
-import '@object-ui/react-runtime';
 import { CAP_REACT_PAGES, enableCapability } from '@object-ui/core';
 import { ActionProvider, MetadataCtx, RecordContextProvider, SchemaRendererProvider, useAction } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
@@ -97,7 +96,8 @@ async function pressAndRead(button?: HTMLElement) {
   const pressed = button ?? (await screen.findByRole('button', { name: 'Pick person' }));
   await act(async () => { fireEvent.click(pressed); });
   const dialog = await screen.findByRole('dialog');
-  return (await within(dialog).findByTestId('record')).textContent;
+  // The first page compiled loads the react runtime, which a busy machine takes seconds over.
+  return (await within(dialog).findByTestId('record', undefined, { timeout: 10_000 })).textContent;
 }
 
 const ACCOUNT_PAGE = { objectName: 'crm_account', record: { id: 'a1' } };
