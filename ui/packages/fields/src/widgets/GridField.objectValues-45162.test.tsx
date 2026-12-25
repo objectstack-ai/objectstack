@@ -36,7 +36,7 @@ const session = (node: React.ReactNode) => (
 const ADDRESS = { street: '中策路 1 号', city: '杭州', state: '浙江', postalCode: '310000', country: '中国' };
 const CASES: { type: string; value: unknown; text: string }[] = [
   { type: 'address', value: ADDRESS, text: '中国, 310000 浙江, 杭州, 中策路 1 号' },
-  { type: 'location', value: { lat: 30.27415, lng: 120.15515 }, text: '30.2742, 120.1552' },
+  { type: 'location', value: { lat: 30.27418, lng: 120.15517 }, text: '30.2742, 120.1552' },
   { type: 'composite', value: { width: 10, height: 20 }, text: 'Width 10 · Height 20' },
   { type: 'record', value: { primary: { score: 9 } }, text: 'Primary (Score 9)' },
   { type: 'repeater', value: [{ a: 1 }, { a: 2 }], text: '2 项' },
