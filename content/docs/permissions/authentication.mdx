@@ -1690,9 +1690,9 @@ every row through better-auth so the accounts are login-capable:
   with `cause: 'business_unit_switched_off'`. A person who already belongs to
   the unit is `already_assigned`, also when the unit was switched off since, or
   when the membership only begins later. One whose membership of it has ended is
-  `refused` with `cause: 'business_unit_membership_ended'` and no `code`: clear
-  the membership's **Effective To**, or move it to a later day, to place them
-  again. The import itself never changes a membership's dates. A new membership
+  `refused` with `cause: 'business_unit_membership_ended'` and no `code`, also
+  when the unit is switched off: clear the membership's **Effective To**, or
+  move it to a later day, to place them again. The import itself never changes a membership's dates. A new membership
   becomes the person's primary one when they have none in the organization, as
   in Setup; one that has ended gives that up to it. If an installed package
   adds a field named `business_unit` to `sys_user`, the column is that field's

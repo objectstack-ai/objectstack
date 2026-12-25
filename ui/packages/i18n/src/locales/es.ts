@@ -2368,7 +2368,7 @@ const es = {
         notFound: "no encontrado",
         ambiguous: "coinciden varias unidades de negocio",
         switchedOff: "la unidad de negocio está desactivada",
-        membershipEnded: "el usuario estuvo antes en ella y esa pertenencia ha terminado; cambie su fecha de fin para volver a asignarlo",
+        membershipEnded: "el usuario estuvo antes en ella y esa pertenencia ha terminado; cambie su «Vigente hasta» para volver a asignarlo",
         unitNotAssigned: "la unidad de negocio no se asignó",
         heldElsewhere: "ya se ocupa en otra unidad de negocio",
         heldWithoutUnit: "ya se ocupa, sin unidad de negocio",

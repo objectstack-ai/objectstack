@@ -293,7 +293,8 @@ export function businessUnitPass(
       return [
         { businessUnit: value, outcome: 'refused', cause: 'business_unit_membership_ended' },
         'This user was in this business unit before, and that membership has ended. '
-          + 'To place them again, clear its Effective To date or move it to a later day.',
+          + 'To place them again, clear its Effective To date or move it to a later day.'
+          + (found.switchedOff ? ' The business unit is also switched off now.' : ''),
       ];
     }
     if (existing) return [{ businessUnit: value, outcome: 'already_assigned' }, ''];

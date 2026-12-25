@@ -3023,7 +3023,7 @@ const zh = {
         notFound: '不存在',
         ambiguous: '有多个业务单元匹配',
         switchedOff: '该业务单元已停用',
-        membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改到期日期',
+        membershipEnded: '该用户以前在这个业务单元，任职已到期；要重新加入，请修改「失效时间」',
         unitNotAssigned: '业务单元没有分配',
         heldElsewhere: '已在另一个业务单元任职',
         heldWithoutUnit: '已任职，但没有指定业务单元',

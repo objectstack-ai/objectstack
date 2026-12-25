@@ -255,6 +255,20 @@ describe('import-users: the business unit column', () => {
       }
     });
 
+    it('is named beside a membership of it that has ended, which is the cause', async () => {
+      const m = makeDeps({
+        units: [OFF],
+        users: [{ id: 'old', email: 'old@x.co' }],
+        members: [{ id: 'm-old', user_id: 'old', business_unit_id: 'bu-off', effective_to: '2020-01-01T00:00:00Z' }],
+      });
+      const data = await m.run({ mode: 'upsert', rows: [{ email: 'old@x.co', business_unit: 'OLD' }] });
+      expect(data.rows[0]).toMatchObject({
+        businessUnit: { outcome: 'refused', cause: 'business_unit_membership_ended' },
+        error: expect.stringContaining('The business unit is also switched off now.'),
+      });
+      expect(m.placements()).toEqual([]);
+    });
+
     it('gives way to an active unit that has the value, as its code or as its name', async () => {
       const m = makeDeps({ units: [OFF, { ...EAST, code: null, name: 'OLD' }] });
       const data = await m.run({ rows: [{ email: 'a@x.co', business_unit: 'OLD' }] });

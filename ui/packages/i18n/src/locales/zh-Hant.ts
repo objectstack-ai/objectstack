@@ -3023,7 +3023,7 @@ const zhHant = {
         notFound: '不存在',
         ambiguous: '有多個業務單元匹配',
         switchedOff: '該業務單元已停用',
-        membershipEnded: '該使用者以前在這個業務單元，任職已到期；要重新加入，請修改到期日期',
+        membershipEnded: '該使用者以前在這個業務單元，任職已到期；要重新加入，請修改「失效時間」',
         unitNotAssigned: '業務單元沒有分配',
         heldElsewhere: '已在另一個業務單元任職',
         heldWithoutUnit: '已任職，但沒有指定業務單元',
