@@ -709,6 +709,7 @@ import {
 import { EVENT_PATH_ENV, main as validateMain, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
 import { DEAD_LETTER_MS_KEY, DEAD_LETTER_SEAT_BATTERY, DECLARED_DEAD_LETTER_MS, DECLARED_NEVER_STARTED_AFTER_MS, DISPATCHED_AT_KEY, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedAfterMs, neverStartedText, relayLimitMs } from './dead-letter.mjs';
+import { ciHold, heldText, markers } from './ci-hold.mjs';
 import { ANSWER_APP, ROUTE_ENV, SAYS, SERVICE_EVENT_TYPE, SERVICE_LIMIT_MS, SERVICE_POLL_MS, STATUS_NAME, answerName, checkRunNamed, checkRunsPath, chooseRoute, statusId } from './service-route.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
@@ -727,6 +728,8 @@ export const EXIT_NOT_STORED = 4;
 export const EXIT_PLATFORM_REFUSAL = 5;
 /** The one exit that means "dispatched, outcome not confirmed" — shared by every tool that takes the relay. */
 export const EXIT_UNCONFIRMED = 6;
+/** Runners are scarce and the stroke would start a full test run: zero writes, the same command again later (`ci-hold.mjs`). */
+export const EXIT_CI_HELD = 12;
 
 /** The cloud-seat discriminator `auto` reads. */
 export const CLOUD_DISCRIMINATOR = 'CCR_AGENT_PROXY_ENABLED';
@@ -2707,6 +2710,7 @@ export function runReadBackLine(row) {
  * Send one packed payload and wait for its run.
  *
  * Returns `{ state, ok, status, verdict, run, requestId, dispatchedAt, startMs, ceilingMs, detail, readBack }` where `state` is one of
+ * `held` (nothing was sent: runners are scarce, `hold` is `ciHold`'s answer, `dispatchedAt` null) ·
  * `success` (the run succeeded and every body reads back as sent) · `failure` (the run completed otherwise, or — `notStored:
  * true` — it succeeded and the read-back measured a body the board does not hold as sent) · `unverified` (it succeeded and a
  * body could not be read back) · `no-run` · `timeout` · `refused` (a 4xx on the dispatch itself). A dispatch GitHub never
@@ -2733,6 +2737,13 @@ export async function sendFleetWrite(payload, deps = {}) {
   const ceilingMs = ceilings.ceilingMs + pacing.pacingMs;
   const t = { fetch: deps.fetch, token: deps.token, pace: deps.pace };
   const requestId = payload.request_id;
+  // While runners are scarce a stroke that starts a full test run waits at the seat, whole (`ci-hold.mjs`).
+  const hold = await ciHold(payload, { get: (path) => rest(api, path, {}, t), now, env: deps.env ?? process.env });
+  for (const line of hold.lines) log(`fleet-write: ${line}`);
+  if (hold.held.length > 0) {
+    await markHold(hold, payload, { api, t, now, log, env: deps.env ?? process.env });
+    return { requestId, state: 'held', ok: false, status: null, verdict: 'held', run: null, dispatchedAt: null, hold, detail: hold.why };
+  }
   // The always-on service or the relay's workflow, decided here and never after the dispatch (`service-route.mjs`).
   const route = await chooseRoute(payload, { batched: pacing.batched, get: (path) => rest(api, path, {}, t), now, env: deps.env ?? process.env });
   if (route.service) log(`fleet-write: this stroke goes to the service — ${route.why}.`);
@@ -2872,7 +2883,23 @@ export async function sendFleetWrite(payload, deps = {}) {
     const first = [...readBack.rows, ...runs.rows].find((r) => r.verdict === 'unverified');
     return { ...done, state: 'unverified', ok: false, readBack, runs, annotations, reads, notes: noted, detail: `conclusion success, but UNVERIFIED — action ${first.action} (${first.op}): ${first.why ?? first.cls}` };
   }
+  await markHold(hold, payload, { api, t, now, log, env: deps.env ?? process.env });
   return { ...done, state: 'success', ok: true, readBack, runs, annotations, reads, notes: noted, detail: `conclusion ${run.conclusion}` };
+}
+
+/**
+ * Keep the held mark on its pulls (`ci-hold.mjs`, "The trace"): one dispatch, not waited for, and only on a route that
+ * needs no runner. Whatever goes wrong is one line; the stroke's own answer never depends on it.
+ */
+async function markHold(hold, { repo, session }, { api, t, now, log, env }) {
+  const actions = markers(hold);
+  if (actions.length === 0) return;
+  const { payload } = packRequest({ repo, session, actions, now });
+  const route = payload ? await chooseRoute(payload, { batched: false, get: (path) => rest(api, path, {}, t), now, env }) : { service: false, why: 'the mark did not pack' };
+  if (!route.service) return void log(`fleet-write: the held mark was not updated — ${route.why}.`);
+  const body = () => ({ event_type: SERVICE_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(now()), [DEAD_LETTER_MS_KEY]: SERVICE_LIMIT_MS } });
+  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body }, t);
+  if (sent.status !== 204) log(`fleet-write: the held mark was not updated — HTTP ${sent.status}.`);
 }
 
 /**
@@ -2886,6 +2913,7 @@ export function waitProgressText({ elapsedMs, run, neverStartedAtMs, startMs, ce
 
 /** The exit a tool takes from a result that is not `success`. */
 export function exitForResult(result) {
+  if (result.state === 'held') return EXIT_CI_HELD;
   if (result.state === 'refused') return result.verdict === 'prerequisite' || result.verdict === 'ratelimit' ? EXIT_PREREQUISITE : EXIT_PLATFORM_REFUSAL;
   if (result.state === 'failure') return result.notStored ? EXIT_NOT_STORED : EXIT_PLATFORM_REFUSAL;
   if (result.state === 'no-run' || result.state === 'timeout' || result.state === 'unverified') return EXIT_UNCONFIRMED;
@@ -2942,6 +2970,7 @@ export async function resolveRoute(env = process.env, deps = {}) {
 const STATELESS_DOOR_BATTERY = "the stateless write at the relay's door: an actions file that takes a card's last pm state off, or parks it with a holder (an assign onto a parked card included), is refused before the dry-run exit with label-write's own sentence; the card read ONCE, shared with the kind rule; an unread card never a pass; a stroke closing its card reads nothing";
 const RECORD_TIER_BATTERY = "a raw comment carrying a record's tier: a comment or comment_edit whose body is a record naming the tier is refused before anything is packed unless its tier_evidence passes post-stamped's own reader, the key taken off so no path leaves; an off-tier, missing or unreadable transcript and a reader that does not load fail closed; a body that is no record, or names another tier, passes unchanged";
 const LOST_ANSWER_BATTERY = "the lost answer, on the relay's route and the service's alike: a dispatch with no HTTP answer, or a 5xx, is no refusal — its run is looked for by request id in the start window; found is what it is after a 204, none is UNCONFIRMED (6), never NEVER STARTED, after ONE dispatch; a 4xx stays refused with no run list read";
+const CI_HOLD_BATTERY = "held back while runners are scarce: a stroke that would start a full test run waits whole, with zero writes and exit 12; held at the upper number, let go after two readings under the lower one, in groups, and at once without a reading; every exempt pull passes; the held mark never decides an answer";
 const SELF_TEST_BATTERIES = Object.freeze({
   [RECORD_TIER_BATTERY]: 23,
   [STATELESS_DOOR_BATTERY]: 10,
@@ -2980,6 +3009,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "advisory_note at the seat: the note read from the file note_file names, composed under the seat's signature line and this door's own stamp, judged, then sealed HERE with a one-time digest key to the relay's committed half under the stroke's request id — the payload carrying the seal alone; a seal from the file, a file inside any git repository, and a missing, unreadable or unjudged one refused and a null committed half a prerequisite, all before anything is sent; the run's ONE notice confirmed against the byte count and keyed digest only this process holds, anything else UNVERIFIED, exit 6 — and no byte of the note on any line the seat prints": 23,
   "advisory_rewrite at the seat: the summary and/or description read from the files summary_file and description_file name, each placed outside every git repository by the note's own check, spelled as one JSON object with no signature or stamp and judged — an empty description refused — then sealed HERE through the note's path with a one-time digest key under the rewrite's own associated data, the payload carrying the seal alone; the real executor's ONE notice confirmed against that digest, a mismatch UNVERIFIED, exit 6 — and no byte of either text on any line the seat prints": 12,
   [VERSION_PR_RUNS_SEAT_BATTERY.name]: VERSION_PR_RUNS_SEAT_BATTERY.cases,
+  [CI_HOLD_BATTERY]: 23,
   [DEAD_LETTER_SEAT_BATTERY.name]: DEAD_LETTER_SEAT_BATTERY.cases,
 });
 // Raised 21 → 22 with the run_rerun_failed seat battery, 22 → 23 with the signature battery, 23 → 24 with the
@@ -3865,6 +3895,8 @@ export async function selfTest() {
     await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, RUN_LIST_PAGE, EXIT_UNCONFIRMED, EXIT_OK, validateMain, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS, paceWrite, TOKEN, freshPaceFile: () => join(dir, `pace-dl-${paceCase++}.jsonl`) });
 
     // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
+    battery(CI_HOLD_BATTERY);
+    await (await import('./ci-hold.battery.mjs')).ciHoldBattery({ t, main, packRequest, send: sendFleetWrite, exitForResult, EXIT_CI_HELD, EXIT_OK, SESSION, SESSION_ENV, TOKEN, paceFor: () => paceFor(join(dir, `pace-hold-${paceCase++}.jsonl`)), writeActions: (actions) => { const file = join(dir, 'ci-hold-actions.json'); writeFileSync(file, JSON.stringify(actions)); return file; } });
     await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });
 
     // ── the advisory rows at the seat ───────────────────────────────────────
@@ -5450,7 +5482,8 @@ const USAGE = [
   '  description, a file inside a repository or a seal in the actions file is refused (2). The run\'s notice confirms it.',
   `  Exits: ${EXIT_OK} run succeeded, every body reads back as sent and every started run is listed · ${EXIT_USAGE} usage / payload refused · ${EXIT_PREREQUISITE} prerequisite ·`,
   `         ${EXIT_NOT_STORED} NOT STORED (the run succeeded, a body reads back otherwise — go READ, never retry) · ${EXIT_PLATFORM_REFUSAL} dispatch refused or run failed ·`,
-  `         ${EXIT_UNCONFIRMED} UNCONFIRMED (no run, no completion within the ceiling, a body not read back, or a started run not listed) · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
+  `         ${EXIT_UNCONFIRMED} UNCONFIRMED (no run, no completion within the ceiling, a body not read back, or a started run not listed) · ${EXIT_WRITE_PACE_REFUSED} throttle refused ·`,
+  `         ${EXIT_CI_HELD} HELD BACK (runners are scarce: zero writes, send the same command again at the time named)`,
 ].join('\n');
 
 function rearmThroughProxy(args) {
@@ -5695,6 +5728,7 @@ export async function main(argv, deps = {}) {
   // A listing's opened text is padded to the channel's size: its display alone trims the pad (`advisoryListDisplay`).
   if (opts.reveal) for (const r of result.reads ?? []) if (r.state === 'opened' && typeof r.plaintext === 'string') console.log(r.op === 'advisory_list' || r.op === 'dependabot_list' ? advisoryListDisplay(r.plaintext) : r.plaintext);
   if (!result.ok && (result.state === 'no-run' || result.state === 'timeout')) console.error(unconfirmedText(result, tool));
+  if (result.state === 'held') console.error(heldText(result.hold, tool, EXIT_CI_HELD));
   if (result.notStored) console.error(notStoredText(result, tool));
   if (result.state === 'unverified') console.error(unverifiedText(result, tool));
   if (opts.json) {
@@ -5705,7 +5739,8 @@ export async function main(argv, deps = {}) {
         ok: result.ok,
         not_stored: result.notStored === true,
         run: result.run,
-        dispatched_at: new Date(result.dispatchedAt).toISOString(),
+        dispatched_at: result.dispatchedAt === null ? null : new Date(result.dispatchedAt).toISOString(),
+        held: (result.hold?.held ?? []).map(({ op, pull, until }) => ({ op, pull, until: new Date(until).toISOString() })),
         read_back: (result.readBack?.rows ?? []).map((r) => ({ action: r.action, op: r.op, where: r.where, verdict: r.verdict, class: r.cls, first_difference_byte: r.offset ?? null, sent_bytes: r.sentBytes ?? null, stored_bytes: r.storedBytes ?? null, found_by: r.foundBy ?? null, assignees: r.assignees ?? null, assignees_missing: r.assigneesMissing ?? null, labels: r.labels ?? null, labels_sent: r.labelsSent ?? null, labels_missing: r.labelsMissing ?? null })),
         annotations: (result.annotations?.rows ?? []).map((a) => ({ action: a.action, op: a.op, number: a.number, url: a.url })),
         advisories: (result.annotations?.advisories ?? []).map((a) => ({ action: a.action, op: a.op, ghsa_id: a.ghsaId })),

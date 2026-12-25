@@ -424,6 +424,9 @@
  *   7  `--handoff --dry-run` only: a `now` row reads ✗ on a pull the gate admits — the hand-off is OWED. Nothing
  *      was written. A refusal stays 2 whatever the rows read (a due draft: `now H43 ✗`, the draft clause).
  *
+ *  12  `--land` only: HELD BACK — runners are scarce and the pull is a draft that is not exempt
+ *      (`fleet-write/ci-hold.mjs`). ⛔ ZERO writes, the comment included: send the same command again at the time named.
+ *
  *   Under `--land`, 2 is also the dogfood battery gate's and the Tier H approval gate's judged refusal and 3 a gate
  *   read the platform or the tier tool did not answer (header: those gates), ⛔ ZERO writes on both.
  *
@@ -566,7 +569,8 @@ import { CONTRACT_REVIEW_TIER } from './dispatch-gates.mjs';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
+import { heldText } from './fleet-write/ci-hold.mjs';
+import { EXIT_CI_HELD, EXIT_UNCONFIRMED, exitForResult, packRequest, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { isProxyRefusal, isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
 import {
@@ -2656,6 +2660,11 @@ async function foldStroke(c) {
     record(unconfirmedText(sent, 'label-write --comment-file'));
     return done(EXIT_UNCONFIRMED, { stoppedAt: 3, relay: sent });
   }
+  if (sent.state === 'held') {
+    record(heldText(sent.hold, 'label-write --comment-file', EXIT_CI_HELD));
+    nothing();
+    return done(EXIT_CI_HELD, { stoppedAt: 3, relay: sent });
+  }
   if (!sent.ok) {
     record(
       `[${stamp()}] ③ relay ${sent.state === 'refused' ? 'REFUSED the dispatch' : 'run FAILED'} — ${sent.detail}${sent.run?.url ? ` ${sent.run.url}` : ''}. ` +
@@ -3527,7 +3536,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the CLI: what a typo must never be allowed to mean': 8,
   'the relay transport: ONE dispatch carrying the whole stroke, the same read-back, and an accepted dispatch with no run UNCONFIRMED under auto too — never a direct write': 14,
   'the release: a silent claim reclaimed in ONE relay stroke — Release: comment → pm:queue on → pm:dispatched off → unassign — on the knock\'s SERVER-clock age, RELAY-ONLY, never a direct write': 34,
-  [FOLD_BATTERY]: 28,
+  [FOLD_BATTERY]: 29,
   [REAL_TRANSPORT_BATTERY]: 5,
   [FIRST_TOUCH_BATTERY]: 38,
   // Raised 23 → 38 with the parent-label exemption (#40896): the floor had lagged at 23 under 32 cases; six added, now exact.
@@ -4077,6 +4086,9 @@ export async function selfTest() {
     t('…a comment stored with a byte the sanitizer ate is not found by its bytes: `④ comment ✗`, exit 4', [mangled.exit, mangled.text.includes('④ comment ✗'), mangled.text.includes('NOT FOUND')], [EXIT_READ_BACK_MISMATCH, true, true]);
     const notReady = await fold(verdictArgv, pull, 'lie-pr_ready');
     t('…a pull still draft after a success run: `④ pull ✗`, exit 4, never a second pr_ready', [notReady.exit, notReady.text.includes('④ pull ✗'), notReady.sent.length], [EXIT_READ_BACK_MISMATCH, true, 1]);
+
+    const held = await fold(verdictArgv, pull, 'success', { send: async () => ({ state: 'held', ok: false, status: null, verdict: 'held', run: null, dispatchedAt: null, detail: 'busy', hold: { held: [{ op: 'pr_ready', pull: 7, until: Date.UTC(2026, 11, 25, 13, 23) }], why: 'a job waited 4.1 minutes' } }) });
+    t('⭐ a landing held back while runners are scarce: exit 12, the time to send it again, no read-back and nothing written, the comment included', [held.exit, held.text.includes('HELD BACK, zero writes') && held.text.includes('2026-12-25T13:23Z') && held.text.includes('NOTHING WAS WRITTEN'), writesOf(held), held.fake.calls.map((c) => c.op)], [EXIT_CI_HELD, true, [], ['card-read']]);
 
     // The comment is judged on post-stamped's path, before anything is packed.
     const unsigned = await fold(claimArgv, queued, 'success', { files: { [CLAIM_FILE]: CLAIM.slice(SIG.length + 1) } });
