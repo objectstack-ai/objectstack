@@ -162,11 +162,12 @@ type ViewRow = Pick<LentEnvelopeRow, 'data' | 'options'>;
 /**
  * [#43329] The removals and registrations of stored view rows the hydrator
  * reports here ({@link forgetLentEnvelope}, {@link keepLentEnvelope}) from an
- * event until its relay ends. The overlay cache's generation says that a write
- * reached the store, not when it became readable: a delete inside an open
- * transaction moves it before the commit, and the relay's read in between
- * still returns the row. The delete's own heal reports it here after the
- * commit, before it takes the entry out.
+ * event until its relay ends. The overlay cache's generation does not always
+ * say when a write became readable: with that cache off there is none to ask,
+ * and a delete in a transaction another caller opened moves it before the
+ * commit and not again after it ([#44842], `retireOverlayCacheOnRollback`), so
+ * the relay's read in between still returns the row. The delete's own heal
+ * reports it here once the delete is done, before it takes the entry out.
  */
 interface ViewNotes {
     /** The names whose row was removed since the event. */
@@ -696,8 +697,9 @@ async function relayStoredViews(registry: LentEnvelopeRegistry, records: Records
             records.relayCapSaid = true;
             return;
         }
-        // The rows the overlay cache holds were read ahead of the commit that
-        // stopped the pass, under the generation its write had already moved.
+        // Where another caller opened the transaction, no commit retires the
+        // overlay cache: the rows it holds may have been read ahead of the
+        // write that stopped the pass, under the generation it had already moved.
         retireMetaOverlayCache(host.engine);
     }
     records.relayCapSaid = undefined;

@@ -198,7 +198,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "附加上下文的 JSON 序列化内容"
       },
       origin: {
-        label: "来源代码",
+        label: "来源",
         help: "通过动态写入入口添加此条目的应用代码，格式为 \"<package>/<kind>:<name>\"（例如 \"com.acme.crm/action:send_email\"）。不是通过该入口写入的条目为空。"
       },
       changed_fields: {

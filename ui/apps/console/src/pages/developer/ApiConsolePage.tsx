@@ -515,7 +515,7 @@ function ApiConsolePageBody() {
             </button>
           </div>
           {queryParams.some(p => p.enabled && p.key.trim()) && (
-            <div className="text-[10px] font-mono text-muted-foreground truncate pl-1">
+            <div className="text-[10px] font-mono text-muted-foreground truncate ps-1">
               → {effectiveUrl}
             </div>
           )}
