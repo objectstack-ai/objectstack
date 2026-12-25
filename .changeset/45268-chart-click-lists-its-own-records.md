@@ -1,7 +1,7 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/core': patch
-'@object-ui/core': minor
+'@object-ui/core': patch
 '@object-ui/plugin-charts': patch
 '@object-ui/plugin-dashboard': patch
 ---
