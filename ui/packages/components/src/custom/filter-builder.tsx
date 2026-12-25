@@ -18,6 +18,7 @@ import {
   STRUCTURED_JSON_TYPES,
   expandEmptyOperator,
   isMultiValueField,
+  isViewFilterFieldReference,
   referenceTargetOf,
 } from "@objectstack/spec/browser-safe"
 import type { ViewFilterRule } from "@objectstack/spec/ui"
@@ -973,6 +974,8 @@ export function retypeFilterValue(
       // it as a value: the text family spelled `undefined` as the string
       // `"undefined"`, and the number family threw on `.trim()`.
       if (isValueUnset(scalar)) return scalar
+      // Another field of the record is no value of any family (objectstack#45477).
+      if (isViewFilterFieldReference(scalar)) return scalar
       return convertScalarToFamily(scalar, family) ?? ""
     }
   }
@@ -1655,7 +1658,8 @@ function toFilterListEntry(value: string | number | boolean): FilterListEntry {
  */
 function normalizeToArray(value: FilterBuilderRow["value"]): FilterListEntry[] {
   if (Array.isArray(value)) return value
-  if (!isValueUnset(value)) return [toFilterListEntry(value)]
+  // A list holds values, never another field of the record (objectstack#45477).
+  if (!isValueUnset(value) && !isViewFilterFieldReference(value)) return [toFilterListEntry(value)]
   return []
 }
 

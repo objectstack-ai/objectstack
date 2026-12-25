@@ -325,3 +325,25 @@ export const LIST_VIEW_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
       'checks.',
   ],
 };
+
+export const FILTER_FIELD_COMPARISON_REFUSED_EXPLANATION: RuleExplanation = {
+  rule: 'filter-field-comparison-refused',
+  covers: 'which two fields a filter rule can compare',
+  paragraphs: [
+    'A filter rule compares two fields of one record when its `value` names a field: ' +
+      '`{ field: \'left_to_do\', operator: \'greater_than\', value: { $field: \'on_order\' } }`. The query engine ' +
+      'compares two stored fields of one kind: a number with a number, text with text, a yes/no with a yes/no, ' +
+      'a date with a date, a datetime with a datetime, a time with a time. Any other pair, and any pair with a ' +
+      'formula, a file or a list in it, is refused on every read (`400 INVALID_FILTER`), so the list opens on ' +
+      'that error.',
+    'It converts nothing: 100 JPY is greater than 2 USD to it. So two amounts are refused unless both are in ' +
+      'one currency on every record (both in the organization\'s currency, both fixed to one code, or both read ' +
+      'the same currency field), and two quantities unless both are in one unit. A plain number is comparable ' +
+      'with either. Judged on a list view\'s `filter`, its `userFilters.tabs[]` presets and the filters of a page ' +
+      'and its blocks; a filter written as a query condition (a dashboard widget, a report, a dataset) is not.',
+    'To fix it, name a stored field of the same kind. For amounts or quantities kept in each record\'s own ' +
+      'currency or unit, declare `currencyConfig.homeAmount` or `unitConfig.baseQuantity` and compare those ' +
+      'fields. A record where either field is empty never matches an ordering, so give a number that starts ' +
+      'empty a default of 0.',
+  ],
+};

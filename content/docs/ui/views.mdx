@@ -130,6 +130,35 @@ opens a filter that is exactly one group as an OR group. A filter whose group
 sits beside other conditions is applied to the list as written, but the
 builder shows it read-only, because it edits one AND or OR over flat rows.
 
+#### Comparing two fields
+
+A rule's `value` can name another field of the same record, so the list shows the
+records where the two differ in the way the rule says:
+
+```typescript
+// more is left to deliver than is already on order
+filter: [
+  { field: 'left_to_deliver', operator: 'greater_than', value: { $field: 'on_order' } },
+],
+```
+
+- The operator is one of `equals`, `not_equals`, `greater_than`, `less_than`,
+  `greater_than_or_equal`, `less_than_or_equal`, `before` and `after`.
+- Both are stored fields of the list's own object and of one kind: two numbers, two
+  dates, two texts. A formula, a list, a file and a field of a related record are
+  refused; store a formula's value in a field to compare it.
+- Two amounts have to be in one currency, and two quantities in one unit, because
+  the comparison converts nothing. For amounts kept in each record's own currency,
+  compare their [home amounts](/docs/data-modeling/currency#declaring-the-home-amount); for quantities, their
+  base quantities (`unitConfig.baseQuantity`).
+- A record where either field is empty never matches an ordering. Give a number that
+  starts empty a default of `0`.
+
+`os validate` and `os build` refuse a rule that names an unknown field
+(`list-view-field-unknown`) or two fields that cannot be compared
+(`filter-field-comparison-refused`). The same rule works in a preset tab
+(`userFilters.tabs[]`) and in the filter of a page block.
+
 ### Toolbar search (`searchableFields`)
 
 The toolbar's search box scans a set the **object** owns. A list view's
