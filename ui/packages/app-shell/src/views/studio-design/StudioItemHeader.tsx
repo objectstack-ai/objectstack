@@ -196,8 +196,10 @@ function useTabRowFade(ref: React.RefObject<HTMLElement | null>): 'none' | 'star
   const measure = React.useCallback(() => {
     const el = ref.current;
     if (!el) return;
-    const before = el.scrollLeft > 1;
-    const after = el.scrollLeft < el.scrollWidth - el.clientWidth - 1;
+    // Right to left, `scrollLeft` counts down from 0.
+    const past = Math.abs(el.scrollLeft);
+    const before = past > 1;
+    const after = past < el.scrollWidth - el.clientWidth - 1;
     setFade(before && after ? 'both' : before ? 'start' : after ? 'end' : 'none');
   }, [ref]);
   // Every render: the tabs a pillar passes can change without the row resizing.

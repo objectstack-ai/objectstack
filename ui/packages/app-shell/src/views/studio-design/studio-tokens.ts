@@ -216,6 +216,8 @@ export const STUDIO_TAB_ROW =
   '-mb-px mt-3 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ' +
   'data-[fade=end]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=start]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=end]:[mask-image:linear-gradient(to_left,#000_calc(100%_-_24px),transparent)] ' +
+  'rtl:data-[fade=start]:[mask-image:linear-gradient(to_right,#000_calc(100%_-_24px),transparent)] ' +
   'data-[fade=both]:[mask-image:linear-gradient(to_right,transparent,#000_24px,#000_calc(100%_-_24px),transparent)]';
 export const STUDIO_TAB = 'inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[13px] transition-colors';
 export const STUDIO_TAB_ACTIVE = 'border-primary font-medium text-foreground';

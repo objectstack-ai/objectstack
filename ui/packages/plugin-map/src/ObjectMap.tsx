@@ -1581,7 +1581,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                  <button
                    type="button"
                    onClick={retryMap}
-                   className="ml-2 font-medium underline hover:no-underline"
+                   className="ms-2 font-medium underline hover:no-underline"
                    data-testid="map-style-retry"
                  >
                    {t('element.map.retry', { defaultValue: 'Try the map again' })}
@@ -1603,7 +1603,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
                      type="button"
                      onClick={() => selectMarker(marker)}
                      className={cn(
-                       'block w-full px-3 py-2 text-left hover:bg-accent focus:outline-none focus-visible:bg-accent',
+                       'block w-full px-3 py-2 text-start hover:bg-accent focus:outline-none focus-visible:bg-accent',
                        marker.id === selectedMarkerId && 'bg-accent',
                      )}
                    >

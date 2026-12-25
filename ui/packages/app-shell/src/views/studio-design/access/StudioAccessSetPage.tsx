@@ -391,7 +391,7 @@ export function StudioAccessSetPage({
           {isHighPrivilege(current, declared) && <HighPrivilegeTag />}
           {loaded.fromDraft && <DraftChip />}
           {canWrite && (
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ms-auto flex items-center gap-1.5">
               <Button size="sm" variant="outline" disabled={reading} onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
                 {c('set.edit')}
               </Button>

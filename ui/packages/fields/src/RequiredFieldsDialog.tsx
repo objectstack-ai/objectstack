@@ -321,7 +321,7 @@ export function RequiredFieldsDialog({
               <label key={f.name} className="flex flex-col gap-1.5" data-required-fields-field={f.name}>
                 <span className="text-sm font-medium">
                   {f.label}
-                  <span className="text-destructive ml-0.5" aria-hidden="true">*</span>
+                  <span className="text-destructive ms-0.5" aria-hidden="true">*</span>
                 </span>
                 <FieldEditWidget
                   field={f.def as never}

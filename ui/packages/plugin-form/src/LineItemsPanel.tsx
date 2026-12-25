@@ -1048,7 +1048,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
         <CardTitle className="text-sm font-medium">{pickLocalized(schema.title, language) || t('form.lineItems.title')}</CardTitle>
         {/* Why Save is off: beside the button, on its own line on a phone. */}
         {!schema.readonly && uploadGate.uploading && (
-          <div className="order-last basis-full sm:order-none sm:ml-auto sm:basis-auto">
+          <div className="order-last basis-full sm:order-none sm:ms-auto sm:basis-auto">
             <UploadInFlightNotice gate={uploadGate} />
           </div>
         )}

@@ -64,7 +64,7 @@ export function StudioRefusalStrip({
       {detail && (
         <details data-testid="studio-refusal-detail" className="mt-1">
           <summary className="cursor-pointer select-none opacity-80">{t('engine.studio.refusal.details', locale)}</summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{detail}</pre>
+          <pre dir="auto" className="mt-1 whitespace-pre-wrap break-words font-mono opacity-90">{detail}</pre>
         </details>
       )}
     </div>

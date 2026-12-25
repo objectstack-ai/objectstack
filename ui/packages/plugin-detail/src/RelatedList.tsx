@@ -692,7 +692,7 @@ const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> =
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto h-11 sm:h-7 gap-1 text-xs shadow-none"
+          className="ms-auto h-11 sm:h-7 gap-1 text-xs shadow-none"
           data-testid="related-list-load-failed-retry"
           onClick={(e) => { e.stopPropagation(); onRetry(); }}
         >
@@ -4664,7 +4664,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             // lands on the header and the click never reaches the button.
             <button
               type="button"
-              className="flex min-w-0 cursor-pointer items-center gap-1.5 self-stretch rounded-sm text-left after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-w-0 cursor-pointer items-center gap-1.5 self-stretch rounded-sm text-start after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={{ transform: 'none' }}
               title={viewAll}
               data-related-panel-open=""
@@ -4691,7 +4691,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           {/* Drawn on hover or focus, and while the ⋯ menu is open: its
               content is portaled, so neither holds there. */}
           <span
-            className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/panel-head:opacity-100 group-focus-within/panel-head:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100"
+            className="relative z-10 ms-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/panel-head:opacity-100 group-focus-within/panel-head:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100"
             data-related-panel-controls=""
           >
             {cardChrome && <RelatedPanelHandle chrome={cardChrome} title={title} />}
@@ -4771,7 +4771,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                   {handleRowClick ? (
                     <button
                       type="button"
-                      className="min-h-11 min-w-0 truncate text-left text-primary hover:underline sm:min-h-0"
+                      className="min-h-11 min-w-0 truncate text-start text-primary hover:underline sm:min-h-0"
                       onClick={(e) => handleRowClick(row, e)}
                     >
                       {name}
@@ -4916,7 +4916,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             )}
             {showPagination && !tabGrows && (
               <div className="flex items-center justify-end gap-2">
-                <span className="mr-auto text-xs text-muted-foreground" data-related-enlarged-status="">
+                <span className="me-auto text-xs text-muted-foreground" data-related-enlarged-status="">
                   {t('detail.pageOf', { current: currentPage + 1, total: totalPages })}
                 </span>
                 <Button
@@ -4984,7 +4984,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {/* A body table says it under its header instead, where its
                 table would be (objectstack#29944). */}
             {isEmpty && !bodyTable && (
-              <span className="text-xs text-muted-foreground/70 italic ml-1 truncate">
+              <span className="text-xs text-muted-foreground/70 italic ms-1 truncate">
                 {t('detail.noRelatedRecords')}
               </span>
             )}
@@ -5122,7 +5122,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <thead>
                   <tr className="border-b border-border/60">
                     {emptyTableHeaders.map((header) => (
-                      <th key={header.key} className="h-8 px-3 text-left font-medium text-muted-foreground whitespace-nowrap">
+                      <th key={header.key} className="h-8 px-3 text-start font-medium text-muted-foreground whitespace-nowrap">
                         {header.label}
                       </th>
                     ))}

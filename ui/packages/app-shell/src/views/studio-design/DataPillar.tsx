@@ -2714,7 +2714,7 @@ export function DataPillar({
         {current && fieldSel && objLoaded && hostFieldRail(
           <StudioInspector
             testId="data-field-inspector"
-            className={inSlot ? 'w-full flex-1 border-l-0' : undefined}
+            className={inSlot ? 'w-full flex-1 border-s-0' : undefined}
             eyebrow={t(fieldSel.kind === 'group' ? 'engine.studio.data.groupProps' : 'engine.studio.data.fieldProps', locale)}
             eyebrowId={fieldRailTitleId}
             title={fieldRailHosted || groupRail ? fieldRailTitle : undefined}

@@ -3903,7 +3903,7 @@ function MetadataResourceEditPageImpl({
                       rel="noopener noreferrer"
                       className="mt-1 inline-flex items-center gap-1 text-amber-800 underline hover:text-amber-900 dark:text-amber-200 dark:hover:text-amber-100"
                     >
-                      {isZhLocale(locale) ? '查看文档' : 'View docs'} →
+                      <span>{isZhLocale(locale) ? '查看文档' : 'View docs'} <span className="rtl:inline-block rtl:-scale-x-100">→</span></span>
                     </a>
                   )}
                   {layered?.packageId && (

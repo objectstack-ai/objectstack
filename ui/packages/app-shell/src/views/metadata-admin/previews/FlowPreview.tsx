@@ -412,7 +412,7 @@ function FlowMetaHeaderRow({ items }: { items: ReadonlyArray<{ key: string; whol
           key={item.key}
           data-meta-item={item.key}
           aria-hidden={i < shown ? undefined : true}
-          className={`inline-flex shrink-0 items-center gap-x-1.5${i > 0 ? ' pl-1.5' : ''}${i < shown ? '' : ' invisible'}`}
+          className={`inline-flex shrink-0 items-center gap-x-1.5${i > 0 ? ' ps-1.5' : ''}${i < shown ? '' : ' invisible'}`}
         >
           {i > 0 && (
             <span aria-hidden className="text-muted-foreground/50">
