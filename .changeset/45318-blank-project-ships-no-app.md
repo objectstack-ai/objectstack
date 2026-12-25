@@ -1,5 +1,5 @@
 ---
-'create-objectstack': minor
+'create-objectstack': patch
 ---
 
 feat(create-objectstack): a Blank project ships no app of its own
