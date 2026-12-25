@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/rest': patch
 '@object-ui/types': patch
 '@object-ui/i18n': patch
@@ -10,7 +10,7 @@
 fix(rest): the undo of a background import runs in the background, shows its progress, and can be run again after it was cut off
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 - **What was wrong.** `POST /data/import/jobs/:jobId/undo` reverted every row inside the request: 400 rows took almost three minutes on a remote database, with no sign of progress. When the request was cut off, each later undo reported the records already deleted as failures, and the job could never read as undone.
 - **A long undo now answers before it ends.** The route waits about three seconds. An undo that has ended by then answers as before. A longer one answers `success: false, running: true` with the counts so far and goes on in the background. ⚠️ A caller that waited for a large undo to end in one request now has to poll `GET /data/import/jobs/:jobId` until `undo.state` is not `running`; `revertedAt` is set once every row is reverted.
