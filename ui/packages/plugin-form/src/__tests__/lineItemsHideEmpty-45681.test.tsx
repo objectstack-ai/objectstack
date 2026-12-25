@@ -144,6 +144,15 @@ describe('record:line_items with hideEmpty', () => {
     expect(screen.getByText(TITLE)).toBeTruthy();
   });
 
+  it('leaves the block out when only a column is withheld: the lines were read as asked', async () => {
+    const adapter = draw(NONE, {
+      columns: [...panel.columns, { name: 'grade', label: 'Grade', type: 'text' }],
+      filter: [{ field: 'qty', operator: 'equals', value: 1 }],
+    });
+    await waitFor(() => expect(adapter.find).toHaveBeenCalled());
+    await leftOut();
+  });
+
   it('CONTROL: without the key, an empty table is drawn with its title', async () => {
     draw(NONE, { hideEmpty: undefined });
     expect(await screen.findByRole('table')).toBeTruthy();

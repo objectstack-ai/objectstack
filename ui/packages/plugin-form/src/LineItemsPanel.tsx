@@ -510,6 +510,12 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     }),
     [withheld, scopeFilter, schema.columns],
   );
+  // objectstack#45681 — of those, whether the FILTER lost one. A withheld
+  // column never goes on the wire, so without this the lines were read as asked.
+  const filterLostAField = useMemo(
+    () => withheldNamesLeftOut(withheld, { filter: scopeFilter }).length > 0,
+    [withheld, scopeFilter],
+  );
   const orderBy = useMemo(
     () => convertSortToQueryParams(schema.sort),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
@@ -1092,13 +1098,13 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   // record's lines were read and there is none. A refused filter, a withheld
   // relationship, a missing parent, a load in flight and a failed read each
   // keep the block, with their own words, so none of them reads as "no lines".
-  // So does a read that went out without a withheld name: it is no answer to
-  // the filter as written, and its notice is drawn in the block.
+  // So does a read whose filter lost a withheld field: it is no answer to the
+  // filter as written, and its notice is drawn in the block.
   if (
     schema.hideEmpty === true && schema.readonly === true
     && linesRead && rows.length === 0
     && !loading && !error && !filterRefusal && !relationshipFieldWithheld
-    && withheldLeftOut.length === 0
+    && !filterLostAField
     && schema.childObject && parentId && !heldForAnotherParent
   ) {
     return null;
