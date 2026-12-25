@@ -34,6 +34,7 @@ import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 import { applyProtection, pluralToSingular } from '@objectstack/spec/shared';
 import type { SchemaRegistry } from './registry.js';
+import type { RecordHold } from './held-read.js';
 import { SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES } from './search-filter.js';
 import { ExpressionEngine, analyzeRelationshipTraversals, formulaReadOrder, isUnparseableDate } from '@objectstack/formula';
 import type { EvalError, EvalOptionLabels, EvalPermissions } from '@objectstack/formula';
@@ -4269,6 +4270,13 @@ export interface OperationContext {
    */
   driverTenantScopeCheck?: DriverTenantScopeCheck;
   /**
+   * The records a `find` / `findOne` is about to hold against other writers
+   * (`held-read.ts`): set by the engine, on that read only. An enforcement
+   * layer refuses the read, before it runs, for a caller who may read one of
+   * them and not edit it.
+   */
+  recordHold?: RecordHold;
+  /**
    * [commit a016f08b8] The INSERT post-image seam — where an enforcement layer gets to
    * judge the row that will actually be stored.
    *
@@ -4447,6 +4455,8 @@ export interface PostHookWriteImageCheck {
  */
 export interface EngineReadOptions {
   context?: ExecutionContext;
+  /** `find` / `findOne` only: hold the records answered until the transaction ends (`ReadLockOptions`, `held-read.ts`). */
+  lockRows?: boolean;
 }
 
 /**

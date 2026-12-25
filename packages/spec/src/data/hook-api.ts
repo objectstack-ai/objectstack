@@ -107,7 +107,7 @@ import type { DriverOptions } from './driver.zod';
 // Type-only, and it must stay that way, for the reason `hook.zod.ts` states at
 // its own `contracts/` import: `contracts/` already imports `data/`, so a VALUE
 // import here would close a runtime cycle. `import type` is erased.
-import type { EngineUpdateEachEntry, EngineUpdateEachResult, WriteObservabilityOptions } from '../contracts/data-engine';
+import type { EngineUpdateEachEntry, EngineUpdateEachResult, ReadLockOptions, WriteObservabilityOptions } from '../contracts/data-engine';
 import type {
   EngineTransactionInfo,
   EngineTransactionOptions,
@@ -140,15 +140,23 @@ export type HookDriverPassthroughOptions = Pick<
  *
  * `EngineQueryOptions` minus the injected `context`, minus the `top` alias and
  * minus the two tombstones, plus the driver pass-through keys the engine
- * forwards. There is NO `filter` key — spell the predicate `where`.
+ * forwards and {@link ReadLockOptions}. There is NO `filter` key — spell the
+ * predicate `where`.
  *
  * `findOne` additionally REFUSES an unpredicated query at runtime (#4419): it
  * reads a single row, so an empty predicate answers the object's FIRST row
  * rather than nothing. Say which row you want with `where`, a `search`, or an
  * `orderBy`; when any row will do, that is `find({ limit: 1 })`.
+ *
+ * `lockRows: true` holds the records the read answers until the body's
+ * transaction ends, and writes nothing. A hook body runs in the transaction of
+ * the write that fired it; an action body opens one with
+ * `ctx.api.transaction()`. A sandboxed body needs `api.write` beside
+ * `api.read` for it, because a held record makes every other writer of it wait.
  */
 export type HookQuery = Omit<EngineQueryOptions, 'context' | 'top' | 'cursor' | 'distinct'> &
-  HookDriverPassthroughOptions;
+  HookDriverPassthroughOptions &
+  ReadLockOptions;
 
 /**
  * The query bag `ctx.api.object(n).count()` accepts — `where` and the ADR-0061

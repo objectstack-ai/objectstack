@@ -578,6 +578,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
   },
+  'held-read.ts#holdRecords :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'refuses to hold records of a remote table, which no transaction covers; it reads and names no injected column',
+  },
   'predicate-write-rows.ts#reachOf :: isFederatedObject()': {
     disposition: 'not-a-read',
     why: 'leaves the condition of a write alone on a remote table; it reads and names no injected column',

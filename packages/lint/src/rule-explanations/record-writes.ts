@@ -254,8 +254,9 @@ const BODY_GATES_PARAGRAPH =
   '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
   '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
   '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
-  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
-  'with `403 INSUFFICIENT_PRIVILEGES`.';
+  '`ctx.activity.append(…)` behind `activity.append`. A `find` or `findOne` with `lockRows: true` holds its ' +
+  'records against other writers, so it needs `api.write` beside `api.read`; without it this rule warns. A ' +
+  'call the body was not granted throws at the call site with `403 INSUFFICIENT_PRIVILEGES`.';
 const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
   'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
