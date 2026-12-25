@@ -80,7 +80,7 @@ afterEach(() => {
 
 const renderMap = async (schema: Record<string, unknown>) => {
   const utils = render(<ObjectMap schema={schema as unknown as ObjectMapSchema} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   return utils;
 };
 

@@ -19,9 +19,10 @@
  *     `I18nLabel` on the contract — a plain string OR an inline per-locale map
  *     — and every one is resolved against the display language before it
  *     reaches the DOM (`43c0d1710`).
- *   - The dialog has NO close button — the user must click acknowledge.
- *     This is the whole point: a toast would let them dismiss the value
- *     before reading it.
+ *   - Only a deliberate act closes the dialog (objectstack#45165): its
+ *     button, the cross in the corner, or Escape, and all three acknowledge.
+ *     A click outside does not, so a stray click never loses a value that is
+ *     shown once.
  *   - The handler installed by ObjectView/RecordDetailView is
  *     promise-based, mirroring the ActionParamDialog pattern.
  *   - The dialog is at most 90vh tall (objectstack#45168). Its title and its
@@ -134,15 +135,13 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   return (
     <Dialog
       open={state.open}
-      // Block click-outside / Escape: the user must explicitly acknowledge.
-      onOpenChange={(open) => { if (open === false) return; /* swallow */ }}
+      // The cross and Escape arrive here; a click outside is stopped below.
+      onOpenChange={(open) => { if (!open) onAcknowledge(); }}
     >
       <DialogContent
         ref={returnFocus.contentRef}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-        // Block the X close button's intent too.
         onPointerDownOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => e.preventDefault()}
         // The scrolling region takes focus so the keyboard can scroll it, but
         // the dialog still opens on its first control. `preventScroll`: that
         // control may be far down, and the answer opens at its start.
@@ -157,7 +156,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
       >
         <DialogHeader>
           <DialogTitle>
-            {title || t('actions.resultDialog.defaultTitle') || 'Save this value now'}
+            {title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' })}
           </DialogTitle>
         </DialogHeader>
 
@@ -193,7 +192,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
 
         <DialogFooter>
           <Button onClick={onAcknowledge}>
-            {acknowledge || t('actions.resultDialog.acknowledge') || 'I have saved this'}
+            {acknowledge || t('actions.resultDialog.acknowledge', { defaultValue: 'I have saved this' })}
           </Button>
         </DialogFooter>
       </DialogContent>

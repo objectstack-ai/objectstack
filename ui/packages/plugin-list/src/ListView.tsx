@@ -4848,8 +4848,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // list not showing the code drew the amount with no symbol. Through
           // the speculative gate: a declared field this user may read. A parent
           // path's `master_detail` arrives with the expand roots above.
-          for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
-            if (!read.expand) addSpeculative(read.field);
+          // The amount a board totals on each lane (`summarizeField`) reads its
+          // cards' codes too, whether or not a card shows it (objectstack#44733).
+          const laneTotalled = [schema.kanban?.summarizeField];
+          for (const columns of [schema.columns, laneTotalled]) {
+            for (const read of shownRecordCurrencyReads(columns, objectDef?.fields)) {
+              if (!read.expand) addSpeculative(read.field);
+            }
           }
 
           // [ADR-0158] A shown quantity's unit: a `record`-mode quantity's code
@@ -4857,8 +4862,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // decimal places (`useQuantityUnit` reads both off the row). The
           // code field through the speculative gate; `organization_id` is a
           // platform column every object carries but none declares.
-          // A board draws its own card fields, which the columns need not name.
-          for (const columns of [schema.columns, schema.kanban?.columns]) {
+          // A board draws its own card fields, which the columns need not name,
+          // and totals a quantity its cards need not show.
+          for (const columns of [schema.columns, schema.kanban?.columns, laneTotalled]) {
             for (const f of shownQuantityUnitReads(columns, objectDef?.fields)) addPredicateField(f);
           }
 

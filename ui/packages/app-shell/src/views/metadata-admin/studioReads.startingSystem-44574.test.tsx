@@ -31,6 +31,8 @@ import {
   listSuggestedBindings,
   reopenSuggestedBinding,
 } from '../../services/suggestedBindingsApi';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
+import { fetchPendingDrafts, PENDING_DRAFTS_POLL_MS, usePendingDrafts } from '../../preview/usePendingDrafts';
 import { readFlowRuntimeRows } from '../studio-design/FlowOffMark';
 import { AccessExplainPanel } from './AccessExplainPanel';
 import { readAgentActivation, readCatalogLedger, writeAgentActivation, writeCatalogActivation } from './catalog-activation';
@@ -320,4 +322,107 @@ it('the poll of a running batch: one read waits at a time, and leaving ends the 
   unmount();
   await pass(30_000);
   expect(server.sent).toHaveLength(5);
+});
+
+describe('the list of pending drafts (objectstack#44574)', () => {
+  const DRAFTS = '/api/v1/meta/_drafts';
+  let ledger: unknown[] = [];
+  let tries = 0;
+  /** The system answers from the given request on, with the drafts it holds then. */
+  const upFrom = (nth: number) => () => (++tries < nth ? starting() : json({ drafts: ledger }));
+  const draft = (name: string) => ({ type: 'dashboard', name, packageId: 'app.crm' });
+  const mount = () => renderHook(() => usePendingDrafts({ packageId: 'app.crm' }));
+  const hidden = (value: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  beforeEach(() => { ledger = [draft('sales')]; tries = 0; });
+  afterEach(() => { Reflect.deleteProperty(document, 'hidden'); });
+
+  it('two readers wait for one request, sent again until the system answers', async () => {
+    server.answer = upFrom(3);
+    const surfaces = [mount(), mount()];
+    let called: unknown;
+    void fetchPendingDrafts('app.crm').then((rows) => { called = rows; }, () => {});
+    await pass(4_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([null, null]);
+    await pass(5_200);
+    expect(sentTo(DRAFTS)).toHaveLength(3);
+    expect(surfaces.map((s) => s.result.current.count)).toEqual([1, 1]);
+    expect(called).toHaveLength(1);
+  });
+
+  it.each([
+    ['a publish', () => emitMetadataRefresh()],
+    ['a saved draft', (refresh: (o: { afterSave: boolean }) => Promise<void>) => { void refresh({ afterSave: true }); }],
+  ] as const)('%s during the wait: one new request, the older one ends', async (_name, happen) => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    ledger = [draft('sales'), draft('costs')];
+    act(() => happen(result.current.refresh));
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current).toMatchObject({ count: 2, behindSave: false });
+    expect(sentTo(DRAFTS)[0].init.signal?.aborted).toBe(true);
+    await pass(20_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(2);
+  });
+
+  it('a refresh that is after no save joins the waiting request', async () => {
+    server.answer = upFrom(2);
+    const { result } = mount();
+    await pass(1_000);
+    act(() => { void result.current.refresh(); });
+    await pass(3_900);
+    expect(sentTo(DRAFTS)).toHaveLength(1);
+    await pass(200);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    expect(result.current.count).toBe(1);
+  });
+
+  it('the wait ends with its last reader, not with the first', async () => {
+    server.answer = starting;
+    const [one, two] = [mount(), mount()];
+    await pass(1_000);
+    one.unmount();
+    await pass(5_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    two.unmount();
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+  });
+
+  it('a check that waits is dropped when the tab is hidden, and asks once on the way back', async () => {
+    server.answer = upFrom(1);
+    const { result } = mount();
+    await pass(0);
+    expect(result.current.count).toBe(1);
+    server.answer = starting;
+    await pass(PENDING_DRAFTS_POLL_MS);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    hidden(true);
+    await pass(70_000);
+    expect(sentTo(DRAFTS)).toHaveLength(2);
+    ledger = [];
+    server.answer = upFrom(1);
+    hidden(false);
+    await pass(0);
+    expect(result.current.count).toBe(0);
+  });
+
+  it('a wait that ran out leaves the count unknown, and the pulse of Retry reads again', async () => {
+    server.answer = starting;
+    const { result } = mount();
+    await pass(59_000);
+    const spent = sentTo(DRAFTS).length;
+    expect(result.current.count).toBeNull();
+    server.answer = upFrom(1);
+    act(() => emitMetadataRefresh());
+    await pass(0);
+    expect(sentTo(DRAFTS)).toHaveLength(spent + 1);
+    expect(result.current.count).toBe(1);
+  });
 });

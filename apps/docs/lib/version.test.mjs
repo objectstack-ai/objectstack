@@ -1,6 +1,5 @@
-// Run by this app's `test` script: `node --test lib/version.test.mjs`.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test } from 'vitest';
 import { docsVersionInputs, latestReleaseIn } from '../docs-version-inputs.mjs';
 
 // `lib/version.ts` judges its inputs when it is loaded, so give it real ones.

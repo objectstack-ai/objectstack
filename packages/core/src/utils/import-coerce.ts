@@ -363,6 +363,17 @@ export function isBlank(value: unknown, nullValues?: string[]): boolean {
   return false;
 }
 
+/**
+ * Write `value` into `target` under `key` as an OWN enumerable property, so
+ * that every cell an import names becomes one of the built row's own columns.
+ * A check judges the row that is written: a column the input names reaches the
+ * write door as a column, answered as any other column the object does not
+ * declare, and no value enters the row except as one the row owns.
+ */
+export function defineOwnColumn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
 // ── boolean ────────────────────────────────────────────────────────
 
 // DERIVED from the spec's import-coercion vocabulary (#4173): objectui's
@@ -1240,7 +1251,7 @@ export async function coerceRow(
       errors.push({ ...res.error, field: res.error.field || key });
       continue;
     }
-    if (res.value !== undefined) data[key] = res.value;
+    if (res.value !== undefined) defineOwnColumn(data, key, res.value);
     if (res.keptOptionValues && res.keptOptionValues.length > 0) keptOptionValues[key] = res.keptOptionValues;
     if (res.inexact || isInexactInteger(rawRow[key])) inexactNumbers.push(key);
   }
