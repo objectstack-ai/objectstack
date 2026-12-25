@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-type LockRowsRefusal = 'driver-cannot-lock' | 'no-transaction' | 'driver-cannot-skip' | 'skip-without-lock';
+type LockRowsRefusal = 'driver-cannot-lock' | 'no-transaction' | 'driver-cannot-skip' | 'engine-does-not-skip';
 
 function messageFor(object: string, reason: LockRowsRefusal, driverName?: string): string {
   const driver = `its driver${driverName ? ` (${driverName})` : ''}`;
@@ -15,15 +15,16 @@ function messageFor(object: string, reason: LockRowsRefusal, driverName?: string
     case 'driver-cannot-skip':
       return `Cannot skip the locked rows of "${object}": ${driver} does not declare supports.skipLockedRows, ` +
         'so it would wait for them. Drop skipLockedRows to wait for the lock.';
-    case 'skip-without-lock':
-      return `Cannot skip the locked rows of "${object}" on a read that locks none: skipLockedRows says what a ` +
-        'locked read does with a row another transaction holds. Pass lockRows with it, or drop skipLockedRows.';
+    case 'engine-does-not-skip':
+      return `Cannot skip the locked rows of "${object}" through the engine: its writes read their own rows under a ` +
+        'lock, and would take a skipped row for one that is gone. Call the driver\'s find() with ' +
+        'skipLockedRows, or drop it to wait for the lock.';
   }
 }
 
 /**
  * The refusal of a `DriverOptions.lockRows` request the engine cannot honour,
- * and of a `DriverOptions.skipLockedRows` beside it.
+ * and of every `DriverOptions.skipLockedRows` handed to the engine.
  *
  * A lock request is a promise the caller acts on: "no other writer commits a
  * change to these rows until my transaction ends". Handing it to a driver that
@@ -37,11 +38,10 @@ function messageFor(object: string, reason: LockRowsRefusal, driverName?: string
  *   it cannot compile;
  * - no transaction reaches the driver for the call: `PRECONDITION_REQUIRED`,
  *   428 — the lock needs a unit of work, and the request carries none;
- * - the request says to skip locked rows and the driver does not declare
- *   `supports.skipLockedRows`: `NOT_IMPLEMENTED`, 501 — it would wait for the
- *   row the caller asked not to wait for;
- * - the request says to skip locked rows without `lockRows`:
- *   `PRECONDITION_REQUIRED`, 428 — a read that locks nothing skips nothing.
+ * - the request says to skip locked rows (`skipLockedRows`):
+ *   `NOT_IMPLEMENTED`, 501, on every driver — an engine write would take a
+ *   skipped row for a missing one. The text says whether the object's driver
+ *   can do it when asked directly (`supports.skipLockedRows`).
  *
  * The engine's own sender (a predicate delete's matched-row read) checks both
  * before it asks, so this is the answer only a caller's explicit `lockRows`
@@ -66,7 +66,7 @@ export class LockRowsRefusedError extends Error {
     driverName?: string,
   ) {
     super(messageFor(object, reason, driverName));
-    const unsupported = reason === 'driver-cannot-lock' || reason === 'driver-cannot-skip';
+    const unsupported = reason !== 'no-transaction';
     this.name = 'LockRowsRefusedError';
     this.code = unsupported ? 'NOT_IMPLEMENTED' : 'PRECONDITION_REQUIRED';
     this.status = unsupported ? 501 : 428;

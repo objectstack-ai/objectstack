@@ -12,13 +12,17 @@
  * rows it did not lock, is refused and not run.
  *
  * - **PostgreSQL**: nothing to establish; every supported server has the clause.
+ *   Taken from the dialect alone: another server that speaks PostgreSQL's
+ *   protocol is not measured.
  * - **MySQL family**: the SERVER decides, so its version is asked once. MySQL
  *   before 8.0.1 and MariaDB before 10.6 answer the clause with a syntax error.
  *   TiDB is the reason a version is read at all: it accepts the clause and
  *   ignores it, so another transaction's row comes back looking locked while
  *   nothing is (measured on v8.5.0).
  * - **SQLite**: one lock for the whole file and no row locks. The read takes
- *   that lock first, without waiting ({@link takeSqliteWriteLock}).
+ *   that lock first, without waiting ({@link takeSqliteWriteLock}). Through
+ *   better-sqlite3 and sql.js only: node-sqlite3 has no way to ask without
+ *   waiting out its busy timeout, so it is refused.
  * - **SQL Server and Oracle**: refused. Both can skip a locked row, but knex
  *   compiles it for neither and neither is measured here.
  *
@@ -69,6 +73,21 @@ export function mysqlServerSkipsLockedRows(version: unknown): boolean {
   return (major - since[0]! || minor - since[1]! || patch - since[2]!) >= 0;
 }
 
+/** The part of a knex instance that says which database and which binding it drives. */
+type KnexDialect = { client?: { dialect?: string; driverName?: string } };
+
+/** The SQLite bindings whose write lock can be asked for without waiting: better-sqlite3, and sql.js, which has no second connection. */
+const SQLITE_BINDINGS: ReadonlySet<string | undefined> = new Set(['better-sqlite3', 'wasm-sqlite']);
+
+/**
+ * `supports.skipLockedRows` of a driver on this knex. On MySQL it speaks for the
+ * driver: the server behind it is known only once connected.
+ */
+export function skipsLockedRows(knex: Knex): boolean {
+  const { dialect, driverName } = (knex as KnexDialect).client ?? {};
+  return dialect === 'postgresql' || dialect === 'mysql' || (dialect === 'sqlite3' && SQLITE_BINDINGS.has(driverName));
+}
+
 /** The `VERSION()` of the server behind a driver's knex: one server per driver, so it is asked once. */
 const serverVersions = new WeakMap<object, string>();
 
@@ -85,7 +104,7 @@ async function mysqlServerVersion(knex: Knex, trx: Knex.Transaction): Promise<st
 
 /** The part of a better-sqlite3 `Database` the step below drives. */
 interface SyncSqliteConnection {
-  exec(sql: string): unknown;
+  prepare(sql: string): { run(...bindings: unknown[]): unknown };
   pragma(source: string, options?: { simple: boolean }): unknown;
 }
 
@@ -102,25 +121,26 @@ interface SyncSqliteConnection {
  * On better-sqlite3 the connection's busy timeout is 0 for that one statement.
  * ⚠️ Synchronously, on the binding: as three awaited statements, two reads at
  * once in one transaction could each restore the other's 0, and every later
- * write on the connection would stop waiting. The other bindings (sql.js, whose
- * database has no second connection, and node-sqlite3) have no synchronous
- * setting: the statement runs through knex, under the timeout they have.
+ * write on the connection would stop waiting. sql.js has no such setting and
+ * nobody to wait for: its statement runs through knex.
  *
  * A transaction that read before another connection's commit can never write
  * again (`SQLITE_BUSY_SNAPSHOT`, WAL mode): no later read of it would find the
  * lock free, so it is told to start anew, `LOCK_CONFLICT` / 409.
  */
-async function takeSqliteWriteLock(sql: string, object: string, trx: Knex.Transaction): Promise<boolean> {
+async function takeSqliteWriteLock(noRow: Knex.QueryBuilder, object: string, trx: Knex.Transaction): Promise<boolean> {
   try {
     const db = await (trx.client as { acquireConnection(): Promise<Partial<SyncSqliteConnection>> }).acquireConnection();
-    if (typeof db?.pragma !== 'function' || typeof db.exec !== 'function') {
-      await trx.raw(sql);
+    if (typeof db?.pragma !== 'function' || typeof db.prepare !== 'function') {
+      await noRow;
       return true;
     }
+    const { sql, bindings } = noRow.toSQL().toNative();
+    const statement = db.prepare(sql);
     const waits = Number(db.pragma('busy_timeout', { simple: true }));
     db.pragma('busy_timeout = 0');
     try {
-      db.exec(sql);
+      statement.run(...bindings);
     } finally {
       db.pragma(`busy_timeout = ${waits}`);
     }
@@ -159,20 +179,20 @@ export async function lockableWithoutWaiting(
   // An ended transaction can lock nothing; its statement gets knex's own answer.
   if (trx.isCompleted?.()) return true;
 
-  const dialect = (this.knex as { client?: { dialect?: string } }).client?.dialect;
+  const { dialect, driverName } = (this.knex as KnexDialect).client ?? {};
+  if (!skipsLockedRows(this.knex)) throw cannotSkipRefusal(object, dialect === driverName || !driverName ? dialect ?? 'this database' : `${dialect} through ${driverName}`);
   if (dialect === 'postgresql') return true;
   if (dialect === 'mysql') {
     const version = await mysqlServerVersion(this.knex, trx);
     if (!mysqlServerSkipsLockedRows(version)) throw cannotSkipRefusal(object, `the server (version ${version || 'unknown'})`);
     return true;
   }
-  if (dialect !== 'sqlite3') throw cannotSkipRefusal(object, dialect ?? 'this database');
 
   // A rotated object's own name is a view over its shards, which no delete takes.
   const noRow = this.getBuilder(this.rotationWriteTarget(object) ?? object, options).whereRaw('0');
   this.applyTenantScope(noRow, object, options);
   try {
-    return await takeSqliteWriteLock(noRow.delete().toString(), object, trx);
+    return await takeSqliteWriteLock(noRow.delete(), object, trx);
   } catch (error) {
     if ((error as { code?: unknown }).code === StandardErrorCode.enum.LOCK_CONFLICT) throw error;
     throw this.backendStatementFault(object, error);

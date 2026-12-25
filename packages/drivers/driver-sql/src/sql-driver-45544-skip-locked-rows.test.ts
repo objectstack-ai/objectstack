@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Knex } from 'knex';
 import { SqlDriver, type SqlDriverConfig } from './sql-driver.js';
-import { mysqlServerSkipsLockedRows } from './sql-driver-skip-locked.js';
+import { mysqlServerSkipsLockedRows, skipsLockedRows } from './sql-driver-skip-locked.js';
 import { MYSQL_CELL, PG_CELL, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45544_records';
@@ -60,6 +60,11 @@ async function begin(driver: SqlDriver): Promise<Knex.Transaction> {
 /** All at once: a read that wrongly waits is freed by the holder's rollback, so its own must not come first. */
 async function endAll(): Promise<void> {
   await Promise.allSettled(open.splice(0).map(([driver, trx]) => (trx.isCompleted() ? undefined : driver.rollback(trx))));
+}
+
+/** Roll back `trx` unless its failed commit already did. */
+async function endHeld(driver: SqlDriver, trx: Knex.Transaction): Promise<void> {
+  if (!trx.isCompleted()) await driver.rollback(trx);
 }
 
 for (const cell of [PG_CELL, MYSQL_CELL]) {
@@ -226,6 +231,20 @@ describe.each(['wal', 'delete'] as const)('sqlite, two connections on one file, 
     expect(await busyTimeout(trx)).toBe(5000);
   });
 
+  if (journal === 'delete') {
+    it('a transaction that read first keeps getting nothing until the writer gives up, and then the lock', async () => {
+      const trx = await begin(driver);
+      await driver.find(T, ALL, { transaction: trx });
+      const other = await begin(holder);
+      await holder.update(T, 'a', { status: 'new' }, { transaction: other });
+      expect(await driver.find(T, ALL, skip(trx))).toEqual([]);
+      // Neither side can finish while the other holds on: the reader keeps the writer from committing.
+      await expect(holder.commit(other)).rejects.toMatchObject({ code: 'SQLITE_BUSY' });
+      await endHeld(holder, other);
+      expect(await driver.find(T, ALL, skip(trx))).toMatchObject([{ status: 'old' }, { status: 'old' }, { status: 'old' }]);
+    });
+  }
+
   if (journal === 'wal') {
     it('a transaction that read before another connection\'s commit is refused, LOCK_CONFLICT / 409', async () => {
       const trx = await begin(driver);
@@ -284,6 +303,14 @@ describe('skipLockedRows, what is refused before a statement runs (#45544)', () 
     await expect(other.find(T, ALL, { transaction: {}, lockRows: true, skipLockedRows: true })).rejects.toMatchObject({
       code: 'NOT_IMPLEMENTED', status: 501,
     });
+  });
+
+  // node-sqlite3 is not installed here, so the decision is asked directly.
+  it.each([
+    ['sqlite3', 'better-sqlite3', true], ['sqlite3', 'wasm-sqlite', true], ['sqlite3', 'sqlite3', false],
+    ['postgresql', 'pg', true], ['mysql', 'mysql2', true], ['mssql', 'mssql', false], ['oracle', 'oracledb', false],
+  ])('%s through %s: %s', (dialect, driverName, able) => {
+    expect(skipsLockedRows({ client: { dialect, driverName } } as unknown as Knex)).toBe(able);
   });
 
   it.each([

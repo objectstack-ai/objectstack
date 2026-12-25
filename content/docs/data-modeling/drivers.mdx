@@ -723,7 +723,8 @@ inside a transaction, the rows it returns stay locked until the transaction
 ends, and the read waits for a row another transaction holds. With
 `skipLockedRows` beside it, the read does not wait: it leaves that row out, and
 locks and returns the others. Both are options of the driver, for code that calls
-a driver itself; the engine's `find()` takes neither.
+a driver itself; the engine's `find()` takes neither, and the engine refuses
+`skipLockedRows` on every verb.
 
 ```typescript
 const trx = await driver.beginTransaction();
@@ -745,7 +746,7 @@ matches the rest of the condition; a plain read tells which. Do not add a
 | PostgreSQL | Leaves out that row. |
 | MySQL 8.0.1 and later, MariaDB 10.6 and later | Leaves out that row. A row that another transaction's foreign key check is using counts as held too. |
 | SQLite, Turso in local mode | Has one write lock for the whole file. While another connection is writing any row, the answer is empty. |
-| Older MySQL and MariaDB servers, TiDB, SQL Server, Oracle | Refused with `NOT_IMPLEMENTED` (501). |
+| Older MySQL and MariaDB servers, TiDB, SQL Server, Oracle, SQLite through `node-sqlite3` | Refused with `NOT_IMPLEMENTED` (501). |
 
 - Read `driver.supports.skipLockedRows` first. A driver that does not declare it
   does not know the option. On MySQL and MariaDB the first such read also checks
@@ -754,7 +755,9 @@ matches the rest of the condition; a plain read tells which. Do not add a
   `PRECONDITION_REQUIRED` (428).
 - On SQLite in WAL mode, a transaction that read something before another
   connection's commit can no longer lock anything. It is refused with
-  `LOCK_CONFLICT` (409); begin a new transaction.
+  `LOCK_CONFLICT` (409); begin a new transaction. So make the skipping read the
+  transaction's first. In a rollback journal the answer stays empty until one of
+  the two transactions ends.
 - Only row locks are skipped. A lock on the whole table, such as a schema change
   takes, is still waited for.
 

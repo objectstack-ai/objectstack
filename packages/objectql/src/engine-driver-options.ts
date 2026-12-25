@@ -574,6 +574,15 @@ export function buildDriverOptions(
     if (judged.tenantId !== undefined) declared.tenantId = judged.tenantId;
     if (judged.tenantIds !== undefined) declared.tenantIds = judged.tenantIds;
   }
+  // `skipLockedRows` never passes this hop. The engine's own locked reads are
+  // built on these options (the matched rows of a predicate write, the read
+  // under an `increment`), and a held row left out of one would read as a row
+  // that is gone. Only a caller of the driver's own `find()` can compare what
+  // came back with what it asked for.
+  if (declared?.skipLockedRows === true) {
+    const driver = this.getDriver(object);
+    throw new LockRowsRefusedError(object, driver?.supports?.skipLockedRows === true ? 'engine-does-not-skip' : 'driver-cannot-skip', driver?.name);
+  }
   // [#34373] A caller's `lockRows` is a promise it will act on, so it reaches a
   // driver only where it holds: the object's driver declares
   // `supports.lockRows`, and a transaction reaches that driver for the call
@@ -587,16 +596,6 @@ export function buildDriverOptions(
     }
     if (!hasTx && declared.transaction === undefined) {
       throw new LockRowsRefusedError(object, 'no-transaction', driver.name);
-    }
-  }
-  // The same for `skipLockedRows`, which says what a locked read does with a
-  // held row: it needs the lock, and a driver that declares the bit. A driver
-  // that does not know the key would wait for the row, or answer it unlocked.
-  if (declared?.skipLockedRows === true) {
-    if (declared.lockRows !== true) throw new LockRowsRefusedError(object, 'skip-without-lock');
-    const driver = this.getDriver(object);
-    if (driver?.supports?.skipLockedRows !== true) {
-      throw new LockRowsRefusedError(object, 'driver-cannot-skip', driver?.name);
     }
   }
   if (!hasTx && !hasTenant && !isSystem && !hasTz && !preserveAudit && !wallExempt) return declared;

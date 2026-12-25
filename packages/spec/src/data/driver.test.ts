@@ -84,8 +84,9 @@ const RETIRED_BITS = [
  * whether or not a database is switched on for it, so its presence cannot say.
  * The engine's save doors read it through `driverSupportsShortTransactions`.
  *
- * `skipLockedRows` follows it: the engine's driver-option hop
- * (`buildDriverOptions`) reads it to refuse a request the driver cannot keep.
+ * `skipLockedRows` follows it, for a caller of the driver's own `find()`. The
+ * engine's driver-option hop (`buildDriverOptions`) passes the request on to no
+ * driver, and reads the bit to say whether the driver could have kept it.
  */
 const LIVE_BITS = [
   'queryDateGranularity',
@@ -135,7 +136,7 @@ describe('DriverCapabilitiesSchema', () => {
     expect(parsed).not.toHaveProperty('aggregationFilter');
     // Absent = the engine sends no lock request with a predicate delete's read.
     expect(parsed).not.toHaveProperty('lockRows');
-    // Absent = a request to skip held rows is refused, not answered by waiting.
+    // Absent = a direct caller must not send the request: the driver does not know it.
     expect(parsed).not.toHaveProperty('skipLockedRows');
     // [#33697] Absent = the engine buckets a non-UTC zone in memory, as before the bit.
     expect(parsed).not.toHaveProperty('zonedDateBucketing');
@@ -573,8 +574,7 @@ describe('DriverOptions.lockRows', () => {
 
 // `DriverOptions.skipLockedRows` — what a locked read does with a row another
 // transaction holds. The schema judges the value only: the pairing with
-// `lockRows` is refused where a transaction is known (the engine's
-// driver-option hop, and the driver), with a status a caller can act on.
+// `lockRows` is refused where the transaction is known, in the driver.
 describe('DriverOptions.skipLockedRows', () => {
   it('keeps a boolean skipLockedRows beside lockRows', () => {
     expect(DriverOptionsSchema.parse({ lockRows: true, skipLockedRows: true })).toEqual({ lockRows: true, skipLockedRows: true });

@@ -146,8 +146,13 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * `transaction` that `lockRows` needs. A driver honours it only when it
    * declares `DriverCapabilities.skipLockedRows`. A request that cannot be kept
    * is refused, never answered by waiting: `NOT_IMPLEMENTED` (501) when the
-   * driver lacks the bit or the server behind it cannot skip a row,
+   * database or the server behind the driver cannot skip a row,
    * `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction.
+   *
+   * For code that calls a driver's `find()` itself. The engine takes the key on
+   * no verb and refuses it before any driver runs, `NOT_IMPLEMENTED` (501),
+   * whatever the driver declares: its own writes read their rows under a lock,
+   * and a held row left out there would pass for a row that is gone.
    *
    * How to read the answer. A held row is missing, and nothing says so. Ask for
    * rows by id and compare: an id that did not come back is held, or is gone,
@@ -216,10 +221,11 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `lockRows` — opt-IN for `DriverOptions.lockRows` on `find()`: the engine
  *   sends the lock request on a predicate delete's matched-row read only when
  *   the bit is set and the read runs inside a transaction.
- * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: the engine
- *   refuses the request before any driver runs when the bit is not set, and
- *   code that calls a driver directly reads it first. A bit of its own, because
- *   a driver can hold a row lock and still have no way to skip one.
+ * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: code that
+ *   calls a driver's `find()` itself reads it first. The engine passes the
+ *   request on to no driver, and reads the bit to say in its refusal whether
+ *   the driver could keep it. A bit of its own, because a driver can hold a row
+ *   lock and still have no way to skip one.
  * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
  *   update's `increment` option there when the bit is set, and refuses it
  *   (`NOT_IMPLEMENTED` / 501) when it is not. A bit and not method presence,
@@ -507,7 +513,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * it, also when nothing came back. A read that could not keep this is
    * refused: it neither waits nor answers rows it did not lock.
    *
-   * Measured for `driver-sql`:
+   * Measured for `driver-sql` (MariaDB by hand, the others by its tests):
    *
    * - PostgreSQL 16, MySQL 8.0, MariaDB 10.6: `SKIP LOCKED`, row by row. On
    *   MySQL and MariaDB another transaction's foreign key check on a row holds
@@ -518,7 +524,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    *   another connection's commit cannot lock anything any more (WAL mode): it
    *   is refused, `LOCK_CONFLICT` (409), and has to start anew.
    *
-   * SQL Server and Oracle do not declare it.
+   * SQL Server, Oracle and SQLite through `node-sqlite3` do not declare it.
    *
    * On MySQL the bit speaks for the driver, not for the server behind it, which
    * a driver knows only once connected. The first such read asks the server for
@@ -530,7 +536,7 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    *
    * Optional; absence means `false`, like `batchSchemaSync`.
    */
-  skipLockedRows: z.boolean().optional().describe('`find()` honours `DriverOptions.skipLockedRows` beside `lockRows` inside a transaction: a row another transaction holds is left out instead of waited for, and every answered row is locked (absence = false: the engine refuses the request)'),
+  skipLockedRows: z.boolean().optional().describe('`find()` honours `DriverOptions.skipLockedRows` beside `lockRows` inside a transaction: a row another transaction holds is left out instead of waited for, and every answered row is locked (absence = false: a direct caller must not send it; the engine passes it to no driver)'),
 
   /**
    * This driver's `incrementById()` changes a number by an amount, and checks

@@ -830,36 +830,45 @@ describe('[#34373] a predicate delete with a cascade locks the rows it walks', (
     expect(driver.writes[0].transaction).toBe(driver.begun[0]);
   });
 
-  // `skipLockedRows` meets the same hop: what a driver does with a held row is
-  // its promise, so a driver that does not declare it is never asked.
-  it('refuses a skipLockedRows its object\'s driver cannot honour: NOT_IMPLEMENTED / 501, nothing written', async () => {
-    const { engine, driver } = await makeEngine([loner], { lockRows: true });
+  // `skipLockedRows` never passes the hop: the engine's own locked reads take
+  // these options, and would read a held row as one that is gone.
+  it.each([
+    [{ lockRows: true }, 'driver-cannot-skip'],
+    [{ lockRows: true, skipLockedRows: true }, 'engine-does-not-skip'],
+  ])('refuses a skipLockedRows on a driver that declares %j: NOT_IMPLEMENTED / 501, nothing written', async (declares, reason) => {
+    const { engine, driver } = await makeEngine([loner], declares);
+    await engine.insert('loner', { name: 'solo' });
+    driver.reads.length = 0;
     driver.writes.length = 0;
 
     await engine.transaction(async () => {
-      await expect(engine.insert('loner', { name: 'solo' }, { lockRows: true, skipLockedRows: true } as unknown as DataEngineInsertOptions))
-        .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, object: 'loner', reason: 'driver-cannot-skip' });
+      await expect(engine.insert('loner', { name: 'second' }, { lockRows: true, skipLockedRows: true } as unknown as DataEngineInsertOptions))
+        .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, object: 'loner', reason });
     });
     expect(driver.writes).toHaveLength(0);
-    expect(driver.rowsOf('loner')).toHaveLength(0);
-  });
-
-  it('refuses a skipLockedRows without lockRows, on any driver: PRECONDITION_REQUIRED / 428, nothing written', async () => {
-    const { engine, driver } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
-    driver.writes.length = 0;
-
-    await expect(engine.insert('loner', { name: 'solo' }, { skipLockedRows: true } as unknown as DataEngineInsertOptions))
-      .rejects.toMatchObject({ code: 'PRECONDITION_REQUIRED', status: 428, object: 'loner', reason: 'skip-without-lock' });
-    expect(driver.writes).toHaveLength(0);
-  });
-
-  it('hands the two together to a driver that declares both, and refuses the skip in the find verb as an unknown option', async () => {
-    const { engine, driver } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
-    driver.writes.length = 0;
-
-    await engine.transaction(async () =>
-      engine.insert('loner', { name: 'solo' }, { lockRows: true, skipLockedRows: true } as unknown as DataEngineInsertOptions));
     expect(driver.rowsOf('loner')).toHaveLength(1);
+  });
+
+  it('refuses a skipLockedRows a before-hook adds to an update, whatever the driver declares', async () => {
+    const { engine, driver } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
+    const row = await engine.insert('loner', { name: 'solo' });
+    engine.registerHook('beforeUpdate', async (ctx: any) => {
+      ctx.input.options = { ...ctx.input.options, skipLockedRows: true };
+    }, { object: 'loner' });
+    driver.writes.length = 0;
+
+    await expect(engine.update('loner', { id: row.id, name: 'changed' }))
+      .rejects.toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501, reason: 'engine-does-not-skip' });
+    expect(driver.writes).toHaveLength(0);
+    expect(driver.rowsOf('loner')[0]).toMatchObject({ name: 'solo' });
+  });
+
+  it('refuses a skipLockedRows in the find, update and delete verbs as an unknown option', async () => {
+    const { engine } = await makeEngine([loner], { lockRows: true, skipLockedRows: true });
+    await expect(engine.update('loner', { name: 'x' }, { where: { name: 'solo' }, multi: true, skipLockedRows: true } as never))
+      .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
+    await expect(engine.delete('loner', { where: { name: 'solo' }, multi: true, skipLockedRows: true } as never))
+      .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
     await expect(engine.find('loner', { where: { name: 'solo' }, skipLockedRows: true } as unknown as EngineQueryOptions))
       .rejects.toThrow(/does not recognise option 'skipLockedRows'/);
   });
