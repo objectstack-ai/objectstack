@@ -26,6 +26,7 @@
 
 // Core Connector Protocol
 export * from './connector.zod';
+export * from './connector.metadata-form';
 
 // Connector provider contract (ADR-0097) — declarative instances → live connectors
 export * from './connector-provider';

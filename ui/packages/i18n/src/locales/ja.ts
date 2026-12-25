@@ -111,6 +111,7 @@ const ja = {
     reset: "リセット",
     confirm: "確認",
     close: "閉じる",
+    dismissNamed: '{{title}} を閉じる',
     back: "戻る",
     next: "次へ",
     previous: "前へ",
@@ -225,6 +226,21 @@ const ja = {
     submitFailed: "保存できませんでした。もう一度お試しください。",
     environmentStarting: "システムを起動しているため、この保存は送信されませんでした。入力した内容はすべて残っています。しばらくしてから、もう一度「{{button}}」をクリックしてください。",
     environmentStartingNoButton: "システムを起動しているため、この保存は送信されませんでした。入力した内容は残っています。しばらくしてから、もう一度お試しください。",
+    saveOutcome: {
+      confirming: "保存されたか確認しています",
+      checkAgain: "もう一度確認",
+      openSaved: "保存済みの内容を開く",
+      closeTitle: "保存されたか分からないまま閉じますか？",
+      closeMessage: "この内容はすでに保存されている可能性があります。もう一度入力する前に、一覧を確認してください。",
+      closeAnyway: "このまま閉じる",
+      unconfirmed: "接続が切れたため、保存されたかどうかまだ分かりません。入力した内容はすべて残っています。「{{button}}」をクリックすると、未保存の場合はここで保存されます。二重に保存されることはありません。",
+      unconfirmedList: "接続が切れたため、保存されたかどうか分かりません。もう一度試す前に一覧を確認してください。",
+      alreadySaved: "この内容はすでに保存されていますが、最新の変更は含まれていません。変更をメモしてから、保存済みの内容を開いて、もう一度入力してください。",
+      busy: "ほかのユーザーが保存中のため、保存されませんでした。しばらくしてからもう一度お試しください。",
+      interrupted: "保存が中断されたため、保存されませんでした。もう一度お試しください。",
+      tooLarge: "内容が多すぎて一度に保存できないため、保存されませんでした。行数を減らして保存してから、残りを追加してください。",
+      earlierAttempt: "前回の送信分は、すでに保存されている可能性があります。",
+    },
     saveTooLarge: "この保存には {{changes}} 件の変更が含まれていますが、一度に保存できるのは {{max}} 件までです。何も保存されていません。入力した内容はすべて残っています。{{over}} 件以上の変更を元に戻して保存してから、もう一度その変更を行ってください。",
     noPermissionToOpenRecord: "このレコードにアクセスする権限がありません。",
     recordNotFoundOrHidden: "このレコードは存在しないか、アクセスする権限がありません。",
@@ -319,6 +335,23 @@ const ja = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: '必須項目を入力',
     requiredPromptDescription: 'この変更により、以下の項目が必須になります。入力すると変更と一緒に保存されます。',
+    capabilitiesLoading: '権限項目を読み込み中…',
+    storedValue: { vector: '[ベクトル]', grid: '[表]' },
+    geolocation: {
+      locating: '位置情報を取得中…',
+      useCurrent: '現在地を使用',
+      viewOnMap: '地図で表示',
+      latitude: '緯度',
+      longitude: '経度',
+      accuracy: '精度: ±{{meters}} m',
+    },
+    signature: {
+      clear: '消去',
+      none: '署名なし',
+      hint: '上に署名してください',
+      alt: '署名',
+      captured: '署名を取得しました',
+    },
     // objectui#13461 — names for icon-only buttons in the field widgets.
     masterDetail: {
       view: '{{name}} を開く',
@@ -335,6 +368,10 @@ const ja = {
       alt: 'QR コード',
       tooLong: 'この値は長すぎるため、QR コードにできません。',
       failed: 'QR コードを描画できませんでした。非表示にしてからもう一度表示すると、再試行できます。',
+      placeholder: 'QR コードにするテキストを入力',
+      length: 'QR コードの文字数: {{count}}',
+      length_one: 'QR コードの文字数: {{count}}',
+      length_other: 'QR コードの文字数: {{count}}',
     },
     // The scan button text and lookup fields show inside the mobile shell.
     scan: {
@@ -806,9 +843,18 @@ const ja = {
     yes: "はい",
     no: "いいえ",
     systemFields: "システム",
+    rowHeight: {
+      current: '行の高さ: {{mode}}',
+      compact: 'コンパクト',
+      short: '低',
+      medium: '中',
+      tall: '高',
+      extraTall: '最高',
+    },
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "閲覧権限がありません",
+      fieldGone: "{{column}}（項目はもう存在しません）",
       sortUnsupported: "関連項目での並べ替えはまだサポートされていません",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -955,6 +1001,7 @@ const ja = {
     },
     refresh: "更新",
     loading: "レコードを読み込み中…",
+    notPermitted: 'リストを表示する権限がありません。',
     recordCount: "{{count}} 件のレコード",
     recordCount_one: "{{count}} 件のレコード",
     recordCount_other: "{{count}} 件のレコード",
@@ -975,6 +1022,13 @@ const ja = {
     sittingInQueueHint: "キューで担当者を待っているレコードのみ表示",
     userFilters: {
       allRecords: "すべてのレコード",
+      noFields: 'フィルター項目がありません',
+      removeTab: 'タブを削除',
+      removeNamedTab: 'タブ {{label}} を削除',
+      addFilterTab: 'フィルタータブを追加',
+      addTabHint: 'このタブに名前を付けてください。現在適用中のフィルターを保持し、このセッションの間だけ有効です。',
+      tabName: 'タブ名',
+      addTab: 'タブを追加',
     },
     search: "検索",
     filter: "フィルター",
@@ -1183,6 +1237,7 @@ const ja = {
     itemTitle: "タイムラインの項目",
   },
   gantt: {
+    loading: "ガントチャートを読み込み中…",
     viewMode: {
       day: "日",
       week: "週",
@@ -1307,6 +1362,7 @@ const ja = {
   },
   view: {
     editViewConfig: "ビュー設定を編集",
+    selectView: 'ビューを選択',
     showViewConfig: "ビュー設定を表示",
     rename: "名前を変更",
     duplicateView: "ビューを複製",
@@ -1648,6 +1704,7 @@ const ja = {
     preview: "プレビュー",
     submitComment: "送信 (Ctrl+Enter)",
     sendComment: "送信",
+    sendReply: "返信を送信",
     writeComment: "コメントを入力…",
     subscribedTooltip: "購読中 — クリックで解除",
     unsubscribedTooltip: "通知を購読",
@@ -1799,6 +1856,15 @@ const ja = {
     openInNewTab: "新しいタブで開く",
     history: "履歴",
     historyEmpty: "履歴はまだありません",
+    historyPopulated: '{{count}} 件の項目に入力',
+    historyPopulated_one: '{{count}} 件の項目に入力',
+    historyPopulated_other: '{{count}} 件の項目に入力',
+    notPermitted: {
+      details: '詳細を表示する権限がありません。',
+      highlights: '主要項目を表示する権限がありません。',
+      quickActions: 'クイックアクションを表示する権限がありません。',
+      relatedList: '関連リストを表示する権限がありません。',
+    },
     deleteRowTitle: "レコードを削除",
     // objectstack#35892 — the related tab: a filter that matches nothing, and its bulk delete.
     relatedNoMatches: "フィルターに一致するレコードはありません",
@@ -2296,7 +2362,7 @@ const ja = {
     },
     objectData: {
       badge: "データ",
-      description: "URL で定義されたデータの断面 — 保存済みビューには紐づいていません。",
+      description: "下の絞り込み条件に一致するレコードだけを表示しています。",
       filteredBy: "絞り込み条件",
       removeFilter: "絞り込み {{field}} を解除",
       saveAsView: "ビューとして保存",
@@ -3361,6 +3427,7 @@ const ja = {
       socialButton: "{provider} で続行",
       orText: "またはメールアドレスで続行",
       ssoButton: "SSO でサインイン",
+      ssoNoProviderText: 'このメールドメインには SSO プロバイダーが設定されていません。',
       ssoEmailRequiredText: "SSO でサインインするには、勤務先のメールアドレスを入力してください。",
       ssoOnlyDescription: "所属組織のシングルサインオンでサインインしてください",
       noSignInMethodText: "利用できるサインイン方法がありません。管理者にお問い合わせください。",
@@ -3769,6 +3836,8 @@ const ja = {
     unauthorized: "この操作を実行する権限がありません。",
     forbidden: "アクセスが拒否されました。",
     unknown: "予期しないエラーが発生しました。",
+    blockFailed: 'コンポーネントを表示できませんでした',
+    namedBlockFailed: 'コンポーネント「{{type}}」を表示できませんでした',
     // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
     // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
     apiMethodRefused: {
@@ -4556,6 +4625,7 @@ const ja = {
   user: {
     // objectui#13461 — the top bar's avatar button, which holds only the avatar.
     accountMenu: 'アカウントメニュー',
+    unnamed: 'ユーザー',
     profile: "プロフィール",
     connectAiAssistant: "AI アシスタントを接続",
     setup: "システム設定",
@@ -4797,6 +4867,7 @@ const ja = {
   shareDialog: {
     title: '{{label}}を共有',
     thisRecord: 'このレコード',
+    thisConversation: 'この会話',
     description: '誰でも（または指定したユーザーが）このレコードを開けるリンクを作成します。リンクはいつでも取り消せます。',
     whoCanAccess: 'アクセスできるユーザー',
     audienceLinkOnly: 'リンクを知っている全員',
@@ -4848,6 +4919,7 @@ const ja = {
     noMessages: 'この会話にはまだメッセージがありません。',
     sharedObject: '共有された {{object}}',
     redactedFields: '一部の項目は所有者によって非表示にされています: {{fields}}',
+    readOnlyShared: '読み取り専用 · ObjectStack で共有',
     linkedRecord: '関連レコード',
     linkedUser: '関連ユーザー',
   },
@@ -6085,6 +6157,7 @@ const ja = {
   flowRunner: {
     title: '入力',
     submitting: '送信中…',
+    noDataSource: 'このステップはオブジェクトのフォームを表示しますが、利用できるデータソースがありません。',
     saveAndContinue: '保存して続行',
     nextStep: '保存しました — 次のステップ',
     completed: 'フロー「{{flow}}」が完了しました',

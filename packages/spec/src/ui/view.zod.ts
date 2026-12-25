@@ -114,6 +114,8 @@ import {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from './view-filter-operators';
@@ -315,7 +317,9 @@ export {
   VIEW_FILTER_OPERATORS,
   VIEW_FILTER_LIST_VALUE_OPERATORS,
   VIEW_FILTER_PAIR_VALUE_OPERATORS,
+  VIEW_FILTER_FIELD_COMPARISON_OPERATORS,
   VIEW_FILTER_OPERATOR_ALIASES,
+  isViewFilterFieldReference,
   normalizeFilterOperator,
   type ViewFilterOperator,
 } from './view-filter-operators';
@@ -798,6 +802,98 @@ function checkViewFilterRuleValueShape(
   });
 }
 
+/** [#45477] What a `$field` that is no bare field name is told. */
+function viewFilterFieldReferenceNameIssue(input: unknown): string {
+  if (typeof input === 'string' && input.includes('.')) {
+    return `\`$field: "${input}"\` follows a relationship. A filter compares two fields of ONE record, and the query `
+      + 'engine reads no field through a relation here. Name a field of the view\'s own object that holds the value.';
+  }
+  return '`$field` names another field of the same record: write its name, e.g. `value: { $field: "on_order" }`.';
+}
+
+/**
+ * [#45477] A rule `value` that names ANOTHER FIELD of the same record, so the
+ * two are compared: `{ field: 'left_to_do_quantity', operator: 'greater_than',
+ * value: { $field: 'on_order_quantity' } }`.
+ *
+ * The query engine's own spelling (`FieldReferenceSchema`, `data/filter.zod.ts`)
+ * and narrower than it: `$field` only, never `addDays`, and a bare name, since
+ * the engine compiles columns of one table and refuses a dotted path on every
+ * read. Which fields may be compared is a question for the object's field map,
+ * so the build asks it (`filter-field-comparison-refused`, `@objectstack/lint`).
+ */
+export const ViewFilterFieldReferenceSchema = lazySchema(() => strictObject({
+  surface: 'this reference to another field',
+  history: 'This shape was closed from the day it was declared, so an unknown key here was never accepted.',
+  aliases: { field: '$field' },
+  guidance: {
+    addDays:
+      '`addDays` is not supported in a view filter: `value: { $field: "…" }` compares with the field as it is stored. '
+      + 'Store the shifted date in a field of its own and name that field.',
+  },
+}, {
+  // A pattern rather than a refinement, so the published JSON Schema carries it.
+  $field: z.string({ error: (issue) => viewFilterFieldReferenceNameIssue(issue.input) })
+    .regex(/^[^.]+$/, { error: (issue) => viewFilterFieldReferenceNameIssue(issue.input) })
+    .describe('The other field of the same record to compare with (a bare name, no dotted path)'),
+}).describe('Another field of the same record, compared instead of a value written in the rule'));
+
+export type ViewFilterFieldReference = z.input<typeof ViewFilterFieldReferenceSchema>;
+
+/**
+ * [#45477] What a rule's `value` answers when it tried to name another field
+ * and could not: the reference schema's own sentence (for any object, since no
+ * other branch takes one), or the one a list of fields gets. It sits on the `value` union because a union that fails says
+ * only "Invalid input" and buries the branch the author was writing for. Every
+ * other value keeps zod's answer.
+ */
+function viewFilterFieldReferenceIssue(input: unknown): string | undefined {
+  if (Array.isArray(input)) {
+    return input.some(isViewFilterFieldReference)
+      ? 'A list or a range holds values, never another field: no query compares a field with a list of fields. '
+        + 'Write one rule per field, e.g. `{ field: "left_to_do", operator: "greater_than", value: { $field: "on_order" } }`.'
+      : undefined;
+  }
+  if (typeof input !== 'object' || input === null) return undefined;
+  const verdict = ViewFilterFieldReferenceSchema.safeParse(input);
+  return verdict.success ? undefined : verdict.error.issues[0]?.message;
+}
+
+/**
+ * [#45477] Judge a rule whose `value` names another field: the operator must be
+ * one of {@link VIEW_FILTER_FIELD_COMPARISON_OPERATORS}, and the rule's own
+ * `field` a bare name too. Answers `true` when the value IS such a reference, so
+ * the two value checks below, which read a written value, are not asked.
+ */
+function checkViewFilterRuleFieldReference(
+  rule: { field?: unknown; operator?: unknown; value?: unknown },
+  ctx: z.RefinementCtx,
+): boolean {
+  if (!isViewFilterFieldReference(rule.value)) return false;
+  const operator = String(rule.operator);
+  const field = typeof rule.field === 'string' ? rule.field : '<field>';
+  if (!(VIEW_FILTER_FIELD_COMPARISON_OPERATORS as readonly string[]).includes(operator)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['value'],
+      message:
+        `Operator "${operator}" on field "${field}" cannot compare with another field (\`$field: "${rule.value.$field}"\`). `
+        + `Two fields are compared with "${VIEW_FILTER_FIELD_COMPARISON_OPERATORS.join('" / "')}". Use one of those, or `
+        + 'write the value itself.',
+    });
+  }
+  if (field.includes('.')) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['field'],
+      message:
+        `"${field}" follows a relationship, and \`value: { $field: "${rule.value.$field}" }\` compares two fields of ONE `
+        + 'record. Name a field of the view\'s own object on both sides.',
+    });
+  }
+  return true;
+}
+
 /**
  * [#19514] `icontains` takes the comparand `FILTER_TEXT_CASES` declares.
  *
@@ -970,8 +1066,13 @@ export const ViewFilterRuleSchema = lazySchema(() => strictObject({
    * The accepted SHAPE is coupled to `operator` by
    * {@link checkViewFilterRuleValueShape} (#6227, scalar arm #19514), and the
    * `icontains` COMPARAND by {@link checkViewFilterRuleTextComparand} (#19514).
+   * A value that names another field ({@link ViewFilterFieldReferenceSchema},
+   * #45477) is judged by {@link checkViewFilterRuleFieldReference} instead.
    */
-  value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.union([z.string(), z.number()]))])
+  value: z.union([
+    z.string(), z.number(), z.boolean(), z.null(), z.array(z.union([z.string(), z.number()])),
+    ViewFilterFieldReferenceSchema,
+  ], { error: (issue) => viewFilterFieldReferenceIssue(issue.input) })
     .optional().describe(
       'Filter value. The accepted SHAPE depends on the operator: `in` / `not_in` take an '
       + 'array (any length, including []), `between` takes exactly [min, max], every other '
@@ -980,13 +1081,18 @@ export const ViewFilterRuleSchema = lazySchema(() => strictObject({
       + 'One operator bounds the VALUE as well as the shape: `icontains` takes a NON-EMPTY '
       + 'STRING, the comparand the Filter Protocol conformance table declares for it — an '
       + 'empty comparand constrains nothing and a non-string one would answer a query nobody '
-      + 'wrote, and both are refused at the query path too.',
+      + 'wrote, and both are refused at the query path too. To compare the field with ANOTHER FIELD of the same '
+      + 'record instead of a value, write `{ $field: \'other_field\' }`: only on equals / not_equals / greater_than / '
+      + 'less_than / greater_than_or_equal / less_than_or_equal / before / after, and only between two fields of the '
+      + 'same kind (two numbers, two dates), never a formula. A record where either field is empty never matches '
+      + 'an ordering.',
     ),
 }).superRefine((rule, ctx) => {
   // ONE refinement calling two checks, rather than two chained `.superRefine`s:
   // zod runs every check in the chain even after one has added an issue, so a
   // chain would report an `icontains` array TWICE — once for its shape and once
   // for its comparand. The order is the order an author fixes them in.
+  if (checkViewFilterRuleFieldReference(rule, ctx)) return;
   checkViewFilterRuleValueShape(rule, ctx);
   checkViewFilterRuleTextComparand(rule, ctx);
 }).describe('View filter rule'));

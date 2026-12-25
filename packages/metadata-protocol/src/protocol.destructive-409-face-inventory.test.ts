@@ -30,14 +30,15 @@
  * gate at all, and if so what does its catch emit.
  *
  * The gate fires only when ALL of: `!request.force`, the folded type is
- * `object`, an item already exists under the target name, and the diff is
+ * `object` (or `object_extension`, which came later and is judged on its own
+ * live fields), an item already exists under the target name, and the diff is
  * non-empty. That predicate is what eliminates four of the seven.
  *
  * ⚠️ [commit 2d8b92ff1] That type list read `object` or `field` while this inventory was
  * being built, and the `field` half could not produce a finding — so the
  * enumeration above had to chase a `field` face population that does not
- * exist. The limb is now trimmed; the reachable type set is `object` alone and
- * is pinned by `protocol.destructive-gate-reachable-types.test.ts`, which also
+ * exist. The limb is now trimmed; the reachable type set (`object` and
+ * `object_extension`) is pinned by `protocol.destructive-gate-reachable-types.test.ts`, which also
  * carries the measurements for both reasons the limb was inert.
  *
  * | # | caller | type | `force` | reaches gate | face | `issues` structurally |
@@ -50,11 +51,18 @@
  * | 6 | {@link ObjectStackProtocolImplementation.duplicatePackage} | `row.type` incl. `object` | no | **yes** | `failed[].error` on a **200** | ⛔ **NO — sole carrier** |
  * | 7 | `plugin-security` permission-set projection ×4 | `'permission'` | no | no — type | n/a | n/a |
  * | 8 | `@objectstack/service-datasource` external-table import (`persistObject`) | `'object'` | never — the import route reads no `force` | **yes** | the import route's `400 EXTERNAL_IMPORT_ERROR`, message only | ⛔ **NO — sole carrier** |
+ * | 9 | `@objectstack/cloud-connection` install of a paired or the organization customization package | every item of the file | **true** for `object_extension`, none for the rest | `object` only | the install's refusal: its message and `details.refused[]` | **yes** — `details.refused[].issues` |
+ * | 10 | `writeObjectDefaultVisibility` (Setup) | `'object_extension'` | **true** on the carried-over draft | no — `force`; the published row's save changes one key and drops no field | n/a | n/a |
+ * | 11 | unmanaged package import (`writeFace: 'package-unmanaged-import'`) | every item | no | no — it writes a package that held no row when it began | n/a | n/a |
  *
  * Rows 1-3, 6 and 8 are pinned below. Rows 4, 5 and 7 are eliminated by a
  * constant in the call itself (a literal `type`, or `force: true`), which is
  * why they are argued rather than pinned: there is no runtime state that could
- * make them reach the gate.
+ * make them reach the gate. Rows 9 to 11 were added with `object_extension`:
+ * row 9's `force` is pinned in cloud-connection's
+ * `marketplace-install-local-customization-pair-install.test.ts`, row 10's in
+ * `protocol-object-default-visibility-write.test.ts`. Row 6 copies extensions
+ * too, and section 4 pins one.
  *
  * ## Why row 6 is the one that forbids the trim
  *
@@ -190,6 +198,9 @@ import { describe, expect, it } from 'vitest';
 // the shared resolver rather than re-implementing either door is what makes
 // rows 1-3 of the inventory one measurement instead of three guesses.
 import { resolveThrownHttpError } from '@objectstack/types';
+// The refusal names still-shown items with lint's judges, loaded lazily: pay
+// that first load during collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
@@ -591,6 +602,25 @@ describe('[#11015] [GUARD] the destructive remedy clause is face-aware', () => {
         expect(smuggled.failedCount).toBe(1);
         expect(smuggled.failed[0].error).toContain(DUPLICATE_REMEDY_HEAD);
         expect(smuggled.failed[0].error).not.toContain('force=true');
+    });
+
+    it('a copied `object_extension` that would drop a field the target\'s extension holds is reported the same way', async () => {
+        // An extension of an object outside the package keeps its name in the
+        // copy, so the duplicate-AGAIN save meets the target's own extension.
+        const extension = (fields: readonly string[], pkg: string): Row => row({
+            id: `row_ext_${pkg}`, type: 'object_extension', name: 'acct_account', package_id: pkg,
+            metadata: JSON.stringify({ extend: 'acct_account', fields: Object.fromEntries(fields.map((f) => [f, { type: 'text', label: f }])) }),
+        });
+        const { protocol, rows } = makeKernel({ seed: [extension(['crm_a'], PKG), extension(['crm_a', 'crm2_b'], TARGET_PKG)] });
+
+        const r = await protocol.duplicatePackage({ sourcePackageId: PKG, targetPackageId: TARGET_PKG });
+
+        expect(r).toMatchObject({ success: false, copiedCount: 0, failedCount: 1 });
+        expect(r.failed[0]).toMatchObject({ type: 'object_extension', name: 'acct_account' });
+        expect(r.failed[0].error).toContain("Field 'crm2_b' removed");
+        expect(r.failed[0].error).toContain(DUPLICATE_REMEDY_HEAD);
+        expect(r.failed[0].error).not.toContain('force=true');
+        expect(JSON.parse(rows.get(`row_ext_${TARGET_PKG}`)!.metadata).fields).toHaveProperty('crm2_b');
     });
 
     it('the OTHER faces keep the `?force=true` wording — a switch, not a global delete', async () => {

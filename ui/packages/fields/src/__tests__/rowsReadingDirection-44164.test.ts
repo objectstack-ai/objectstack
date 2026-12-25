@@ -33,11 +33,11 @@ describe('the searchable lists of the fields read with the page (objectstack#441
     expect(read(name).match(PHYSICAL_SIDE) ?? []).toEqual([]);
   });
 
-  it('RecordPickerDialog: every side but the edge a column is resized by', () => {
+  it('RecordPickerDialog: every side, the edge a column is resized by included', () => {
     const src = read('RecordPickerDialog');
-    // The drag measures the pointer from the left, so the handle stays with it.
-    expect(src.match(PHYSICAL_SIDE) ?? []).toEqual(['right-0']);
-    expect(src).toContain('absolute right-0 top-0 bottom-0 w-1 cursor-col-resize');
+    // The drag reads the direction too (objectstack#44676).
+    expect(src.match(PHYSICAL_SIDE) ?? []).toEqual([]);
+    expect(src).toContain('absolute end-0 top-0 bottom-0 w-1 cursor-col-resize');
     expect(src).toContain('<ChevronLeft className="size-4 rtl:rotate-180" />');
     expect(src).toContain('<ChevronRight className="size-4 rtl:rotate-180" />');
   });

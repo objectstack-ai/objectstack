@@ -17,6 +17,7 @@ import {
   PackageScopedNameRefusedError,
   packageScopedHolderSource,
   resolvePackageScopedHolders,
+  notAnOptionMembers,
   userTextLocalesOf,
 } from '@objectstack/core';
 import type { AIToolDefinition, AnalyticsResult, DatasetSelection } from '@objectstack/spec/contracts';
@@ -50,7 +51,7 @@ import {
 } from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import type { RowRestrictionRequest } from './dataset-row-restriction.js';
-import type { FilterOptionLabelRequest } from './dimension-labels.js';
+import type { FilterOptionLabelRequest, NotAnOptionRequest } from './dimension-labels.js';
 
 /**
  * The dataset AI tools — `list_datasets` and `query_dataset` — defined once,
@@ -811,7 +812,9 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       fields: [...new Set(filterFieldNames(raw.selection.runtimeFilter))].filter((name) => fieldLabels.has(name) || !dimensionFields.has(name)),
       locale,
     };
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels });
+    // [#45413] The filter's values that are none of their field's options, noted on the answer.
+    const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -858,6 +861,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`.
       sourceLine: composeDatasetSourceLine(provenance, sentence),
+      ...notAnOptionMembers(notAnOption.entries, sentence),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),

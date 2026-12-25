@@ -58,7 +58,7 @@ import { getCellRenderer, resolveCellRendererType, coerceToSafeValue, formatPerc
 import { resolveFieldScale } from '@objectstack/spec/browser-safe';
 import { hasCellValue } from './emptiness';
 import { ProvisionalRecordContext } from './provisionalRecord';
-import { dropFieldPredicateHidden, lazyPredicateRecord, type FieldPredicateGate } from './fieldPredicateVisibility';
+import { dropFieldPredicateHidden, recordPredicateGate, type FieldPredicateGate } from './fieldPredicateVisibility';
 import { enrichDetailField } from './fieldEnrichment';
 import { chipTakesCellRenderer } from './summaryChipRenderers';
 import { summaryChipPercentPoints } from './summaryChipPercent';
@@ -612,14 +612,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
    *
    * Render-only: the record read above keeps `schema`'s lists (a `$expand`
    * built from what is drawn would refetch whenever the verdict moved), and
-   * the verdict is the SAVED record's, as on the details body.
+   * the verdict is the saved record's, or while the record is edited in place
+   * the edited values', as on the details body.
    */
   const predicateScope = usePredicateScope();
   const drawn = React.useMemo(() => {
     const gate: FieldPredicateGate = {
       objectFields,
-      record: lazyPredicateRecord(data, objectFields),
-      scope: predicateScope,
+      gate: recordPredicateGate(data, objectFields, predicateScope, editedValues),
       where: (n) => `field '${n}' of detail-view on object '${schema.objectName ?? ''}'`,
     };
     const dropSection = <S extends { fields: unknown[] }>(section: S): S => ({
@@ -632,7 +632,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       sectionGroups: schema.sectionGroups?.map((group) => ({ ...group, sections: group.sections.map(dropSection) })),
       shows: (name: string) => dropFieldPredicateHidden([name], gate).length === 1,
     };
-  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, predicateScope]);
+  }, [schema.fields, schema.sections, schema.sectionGroups, schema.objectName, objectFields, data, editedValues, predicateScope]);
 
   // Fire onDataLoaded whenever the record changes so hosts can publish it
   // (e.g. to the navigation breadcrumb or document title).
@@ -1599,7 +1599,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       <Badge
                         key={fieldName}
                         variant="secondary"
-                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 pl-2 pr-2"
+                        className="text-xs bg-primary/10 text-primary border-transparent hover:bg-primary/15 gap-1.5 ps-2 pe-2"
                         aria-label={`${chipLabel}: ${display}`}
                         data-summary-chip={fieldName}
                       >
@@ -1608,7 +1608,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           aria-hidden
                         >
                           <span
-                            className="absolute inset-y-0 left-0 rounded-full bg-primary"
+                            className="absolute inset-y-0 start-0 rounded-full bg-primary"
                             style={{ width: `${percentValue}%` }}
                           />
                         </span>
@@ -1684,7 +1684,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <div className="flex flex-wrap items-center gap-1.5 shrink-0 w-full sm:w-auto">
             {/* Prev/Next Record Navigation */}
             {schema.recordNavigation && (
-              <div className="flex items-center gap-1 mr-2">
+              <div className="flex items-center gap-1 me-2">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -2042,7 +2042,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           {saveError && (
             <div
               role="alert"
-              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-right"
+              className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-2 py-1 max-w-md text-end"
             >
               {saveError}
             </div>

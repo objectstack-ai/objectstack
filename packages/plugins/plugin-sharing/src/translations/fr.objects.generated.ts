@@ -38,7 +38,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           user: "Utilisateur",
           group: "Groupe",
           position: "Poste",
-          unit_and_subordinates: "Unité commerciale et subordonnées"
+          unit_and_subordinates: "Unité commerciale et subordonnées",
+          business_unit: "Unité commerciale"
         }
       },
       recipient_id: {

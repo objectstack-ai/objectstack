@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { z } from 'zod';
+import { DurationSeconds } from '../shared/duration.zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { strictObject } from '../shared/strict-object';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
@@ -230,6 +231,32 @@ const sourceDeleteFields = () => ({
   deletedField: z.string().min(1).optional().describe(
     'Source field whose truthy value means the row was deleted at the source — how an incremental pull, '
     + 'which cannot see an absent row, learns of a delete',
+  ),
+});
+
+/**
+ * [ADR-0153 D2, amendment 2026-12-24] The re-read stretch of a `watermark`, in
+ * both source blocks: how far below the committed position an incremental read
+ * starts. The committed position itself never moves back. Which of the two a
+ * mapping may state follows from the type of its position, which only its
+ * objects say, so it is judged by `sourcedMappingFindings`
+ * (`./sourced-mapping.ts`) and by the pull, not by this parse. Neither key has a
+ * schema default: absent, a read starts at the committed position.
+ * Module-private: both blocks spread the one pair, so the two cannot drift apart.
+ */
+const rereadStretchFields = () => ({
+  rereadSeconds: DurationSeconds.positive().optional().describe(
+    'Read the last stretch again: each incremental pull starts this many seconds below the committed position '
+    + '(on a `date`, rounded up to a whole day), so a record stamped before that position and visible only later is '
+    + 'still found. For a `datetime` or `date` position; `rereadAmount` is the key for a number one, and a mapping '
+    + 'states at most one of them. The committed position never moves back, and a record read again updates its one copy. '
+    + 'Each pull then reads and writes every record of the stretch again and runs the target\'s automation for it, '
+    + 'so set it no longer than the delay it covers',
+  ),
+  rereadAmount: z.number().int().positive().optional().describe(
+    'The same as `rereadSeconds`, for a position that is a number: each incremental pull starts this much below the '
+    + 'committed position, in the watermark field\'s own units (a count of values on a sequence). Not for a text '
+    + 'position, which has nothing to subtract from',
   ),
 });
 
@@ -600,18 +627,21 @@ export const MappingSchema = lazySchema(() => strictObject({
       field: z.string().min(1).describe(
         'Field of the pulled record holding its last-modified timestamp. A pull that reads to its end commits '
         + 'a read position: the highest value it wrote to the target field a `fieldMapping` entry copies this '
-        + 'field onto (transform `none`), and the next pull starts there. On a `datetime` or `date` target it is '
+        + 'field onto (transform `none`), and the next pull starts there (lower with `rereadSeconds` or '
+        + '`rereadAmount`). On a `datetime` or `date` target it is '
         + 'never past the moment the read began, so a record changed while the pages are read is read by the next '
         + 'pull; a source whose clock runs behind the server\'s can still lose a change made inside that '
-        + 'difference. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
+        + 'difference, unless `rereadSeconds` covers it. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
         + 'included, a record changed after its page was read is lost to every later incremental pull when the '
-        + 'run also read a higher value. Prefer a last-modified timestamp, or pull the full set. A field no entry '
+        + 'run also read a higher value, unless `rereadAmount` covers it (a text one takes neither). Prefer a '
+        + 'last-modified timestamp, or pull the full set. A field no entry '
         + 'maps that way is refused at pull time, and so is a pulled record with no value in this field',
       ),
       param: z.string().min(1).describe(
         'Query parameter of the read action that receives that starting point; not sent while no position is '
         + 'committed. A pull refuses one that `paging.param` names too',
       ),
+      ...rereadStretchFields(),
     }).optional().describe(
       'Timestamp-incremental pull; omitted ⇒ every pull reads the full set. The position is committed once, '
       + 'after the last page: a pull that is refused or stops part-way commits nothing, and the next one reads '
@@ -761,10 +791,12 @@ export const MappingSchema = lazySchema(() => strictObject({
         'The lowest watermark value a pull reads, where the first pull (and every `full` pull) starts: an '
         + 'ISO date or date-time for a `date` / `datetime` field, an integer for an integer field',
       ),
+      ...rereadStretchFields(),
     }).describe('The field the read windows are cut on, and where the first read starts'),
     full: z.boolean().optional().describe(
       'Re-read from `watermark.start` on every run (a full pull, the one that can mark deletes by '
-      + 'absence); omitted ⇒ each run reads on from the position the last run committed',
+      + 'absence); omitted ⇒ each run reads on from the position the last run committed. Refused beside '
+      + '`rereadSeconds` or `rereadAmount`, which would move nothing',
     ),
     ...sourceDeleteFields(),
   }).optional().describe(

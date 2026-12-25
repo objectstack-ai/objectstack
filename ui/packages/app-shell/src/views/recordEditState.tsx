@@ -75,13 +75,14 @@ import {
   useDroppableRecordChanges,
   useInlineEdit,
   useOpenRowEdit,
+  usePredicateScope,
   useRecordChangesHold,
   useRecordContext,
   useReportRecordChanges,
   type RelatedRecordActionsValue,
 } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { RecordBodyTableEditorSlotContext, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
+import { RecordBodyTableEditorSlotContext, draftToWrite, useInlineEditUploadGate, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
@@ -250,7 +251,7 @@ export function RecordEditUploadNotice({ face, reason }: { face: 'row' | 'bar'; 
     <div
       // `bar`: the header portals its buttons into the same bar, so the DOM
       // order is not the drawn order. `row`: a narrow header wraps the sentence.
-      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-right leading-tight'}
+      className={face === 'bar' ? 'order-first text-center' : 'min-w-32 flex-1 text-end leading-tight'}
       data-record-edit-upload-notice={face}
     >
       <UploadInFlightNotice gate={reason ? { ...gate, reason } : gate} />
@@ -290,6 +291,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   const uploading = !!uploadGate?.uploading;
   const uploadingLabel = active && uploading ? uploadGate?.busyLabel ?? null : null;
   const pageRecord = useRecordContext();
+  const predicateScope = usePredicateScope();
   // [ADR-0162 D4] The object's `closedStates`, as the page's own object
   // definition carries it (the `RecordContextProvider` above this controller).
   const closedStates = (pageRecord?.objectSchema as { closedStates?: unknown } | undefined)?.closedStates;
@@ -419,7 +421,12 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
 
   const save = useCallback(async () => {
     if (!inline || saving || uploading || !dataSource || !objectName || recordId == null) return;
-    const draft = inline.draft;
+    // Less what the edit itself hid again (objectstack#45513).
+    const draft = draftToWrite(inline.draft, {
+      saved: pageRecord?.data as Record<string, unknown> | null | undefined,
+      objectSchema: pageRecord?.objectSchema,
+      scope: predicateScope,
+    });
     const handles = [...tablesRef.current.values()];
     inline.setError(null);
     inline.setFieldErrors(null);
@@ -503,7 +510,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
+  }, [inline, saving, uploading, dataSource, objectName, recordId, bodyTablesEditable, closedStates, pageRecord, predicateScope, finish, untouchedNotSaved, saveWithOcc, saveBatchWithOcc, t]);
 
   const cancel = useCallback(() => {
     inline?.cancel();

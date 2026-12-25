@@ -16,14 +16,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 // First loads of the source's dynamic imports, paid here at collection (`check:test-source-alias`).
+import '@object-ui/plugin-editor';
+import '@objectstack/formula';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/spec/kernel';
 import '@testing-library/jest-dom/vitest';
 
 vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCanAuthorMetadata: () => true,
+}));
+const tenancy = vi.hoisted(() => ({ posture: 'single' as 'single' | 'isolated' | 'group' }));
+vi.mock('../../../hooks/useTenancyPosture', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useTenancyPosture: () => tenancy.posture,
+}));
+const session = vi.hoisted(() => ({ isPlatformAdmin: false }));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: session }),
 }));
 
 const packageItems = vi.hoisted(() => ({
@@ -61,6 +74,8 @@ function holdTheList(): () => void {
 }
 
 beforeEach(() => {
+  tenancy.posture = 'single';
+  session.isPlatformAdmin = false;
   requested = [];
   gate = Promise.resolve();
   status = 200;
@@ -171,5 +186,32 @@ describe('a read-only package while the full list is still on the wire', () => {
     // The control: the same button is there once the package is writable.
     rerender(page(false));
     expect(screen.getByTestId(newId)).toBeInTheDocument();
+  });
+});
+
+/** objectstack#45242 — behind an organization wall the server takes these writes from the platform operator alone. */
+describe('a writable package behind an organization wall', () => {
+  it.each(['isolated', 'group'] as const)('is read-only under `%s`, but for the platform operator', (posture) => {
+    tenancy.posture = posture;
+    const { result, rerender } = renderHook(() => useStudioAccessReadOnly(CODE, false));
+    expect(result.current).toBe('walled');
+    session.isPlatformAdmin = true;
+    rerender();
+    expect(result.current).toBeNull();
+  });
+
+  it.each([
+    ['permission sets', StudioAccessSetsSection, 'studio-access-set-new'],
+    ['positions', StudioAccessPositionsSection, 'studio-access-position-new'],
+  ])('the %s page offers no New button and says why', (_page, Section, newId) => {
+    tenancy.posture = 'isolated';
+    render(
+      <MemoryRouter>
+        <Section packageId={CODE} packageName="CRM" namespace="crm" readOnly={false} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('studio-access-read-only')).toHaveAttribute('data-reason', 'walled');
+    expect(screen.getByTestId('studio-access-read-only')).toHaveTextContent(/platform operator/);
+    expect(screen.queryByTestId(newId)).toBeNull();
   });
 });

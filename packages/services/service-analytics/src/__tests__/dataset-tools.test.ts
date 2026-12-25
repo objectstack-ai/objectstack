@@ -387,8 +387,8 @@ describe('query_dataset', () => {
     expect((dataset as { name: string }).name).toBe('pipeline');
     expect(selection).toEqual({ ...input.selection, limit: 51 });
     expect(context).toBe(ME);
-    // The slots the tool hands down: the group count (`totalGroups`), [#42678] the row restriction and [#45042] the option labels.
-    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction', 'filterOptionLabels']);
+    // The slots the tool hands down: the group count (`totalGroups`), [#42678] the row restriction, [#45042] the option labels and [#45413] the values that are no option.
+    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction', 'filterOptionLabels', 'notAnOption']);
 
     expect(out.provenance).toEqual({
       kind: 'dataset',

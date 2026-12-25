@@ -55,6 +55,11 @@
  * code does not know to remove is precisely the defect above.
  */
 
+// The page loads these inside its handlers: paid here, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -120,7 +125,7 @@ const mockClient = vi.hoisted(() => ({
   list: vi.fn(async () => []),
   listDrafts: vi.fn(async () => []),
   layered: vi.fn(async () => ({ effective: PUBLISHED_PAGE, code: PUBLISHED_PAGE, editable: true, draft: storedDraft(pending.extra) })),
-  getDraft: vi.fn(async () => draftEnvelope(pending.extra)),
+  getDraft: vi.fn(async (): Promise<unknown> => draftEnvelope(pending.extra)),
   get: vi.fn(async () => null),
   saveDraft: vi.fn(async () => ({})),
 }));
@@ -173,6 +178,7 @@ vi.mock('./clientValidation.js', async (importOriginal) => {
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerBuiltinInspectors } from './inspectors';
+import { t } from './i18n';
 
 registerBuiltinInspectors();
 
@@ -270,5 +276,55 @@ describe('MetadataResourceEditPage — read decorations never reach the edit gat
     // same harness, on this same pending-draft path.
     const banner = await screen.findByTestId('metadata-validation-banner', undefined, { timeout: 4000 });
     expect(banner).toHaveTextContent(UNDECLARED_KEY);
+  });
+});
+
+describe('MetadataResourceEditPage — a pending draft that shows another package\'s object (objectstack#44714)', () => {
+  const PROSE = 'binds object "crm_customer", which is outside package "com.acme.repairs"\'s closure';
+  const served = (code: string) => {
+    pending.extra = { object: 'crm_customer' };
+    mockClient.getDraft.mockImplementation(async () => ({
+      ...draftEnvelope(pending.extra),
+      item: {
+        ...storedDraft(pending.extra),
+        _draft: true,
+        _diagnostics: { valid: false, errors: [{ path: 'object', message: PROSE, code }], warnings: [] },
+      },
+    }));
+  };
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/?package=com.acme.repairs');
+    // The block reads the package doors; what it then says is `OutsidePackageRemedy-44714.test.tsx`'s.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [] }), { status: 200 })));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('is said in the designer\'s words, with the block that leads to the dependencies', async () => {
+    served('page-object-outside-closure');
+    openEditor();
+    const banner = await screen.findByTestId('metadata-validation-banner', undefined, { timeout: 4000 });
+    expect(banner).toHaveTextContent(t('engine.studio.refusal.outsidePackage', 'en'));
+    for (const line of screen.getAllByTestId('metadata-diagnostics-item')) expect(line).not.toHaveTextContent('closure');
+    expect(banner).toContainElement(screen.getByTestId('studio-refusal-outside'));
+    expect(screen.getByTestId('metadata-diagnostics-detail')).toHaveTextContent(PROSE);
+  });
+
+  it('keeps the server\'s text under Details when no package is known', async () => {
+    window.history.replaceState(null, '', '/');
+    served('page-object-outside-closure');
+    openEditor();
+    await waitFor(() => expect(screen.getByTestId('metadata-diagnostics-detail')).toHaveTextContent(PROSE), { timeout: 4000 });
+    expect(screen.queryByTestId('studio-refusal-outside')).toBeNull();
+  });
+
+  it('another rule keeps the server\'s sentence and draws no such block', async () => {
+    served('page-field-unknown');
+    openEditor();
+    const banner = await screen.findByTestId('metadata-validation-banner', undefined, { timeout: 4000 });
+    expect(banner).toHaveTextContent(PROSE);
+    expect(screen.queryByTestId('studio-refusal-outside')).toBeNull();
   });
 });

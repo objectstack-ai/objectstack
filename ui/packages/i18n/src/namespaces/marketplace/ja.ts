@@ -55,7 +55,7 @@ const ja = {
       dismissedToast: "「{{set}}」の提案を閉じました。",
       guestUnsupported: "ここでは付与できません。Guest ポジションのセットは承認された提案から導出されません。",
       acceptedState: "「{{set}}」は、サインイン済みの全ユーザー（Everyone ポジション）向けに承認されています。",
-      notInForceState: "「{{set}}」は承認されましたが、まだ有効ではありません。このリクエストでは Everyone ポジションは変更されませんでした。理由はサーバーログに記録されています。",
+      notInForceState: "「{{set}}」は承認されましたが、有効ではないため、メンバーには何も付与されません。",
       dismissedState: "「{{set}}」は付与されていません。提案は閉じられたか、取り消されました。",
       revoke: "取り消す",
       revoking: "取り消しています…",
