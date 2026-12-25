@@ -6348,7 +6348,7 @@ const zhHant = {
       apiUnauthorized: '登入狀態已過期或已退出。請重新登入後檢視這些資料。',
       apiForbidden: '你沒有檢視這些資料的權限。',
       apiNotFound: '這些資料不存在，或者你沒有權限檢視。',
-      apiUnreachable: '暫時無法取得這些資料。請檢查網路連線後重試。',
+      apiUnreachable: '暫時無法獲取這些資料。請檢查網路連線後重試。',
       unavailable: '頁面的這一部分無法顯示。',
       unknownType: '未知的元件型別：{{type}}',
       unknownTypeSuggestion: '未知的元件型別：{{type}}。你要找的是“{{suggestion}}”嗎？',
