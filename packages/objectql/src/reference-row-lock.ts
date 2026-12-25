@@ -30,7 +30,8 @@
  * the record stays. Any number of saves hold it on one record, and an update of
  * that record goes on beside them. Inside an open transaction, each update of a
  * row that moves a total of its parent sends one statement more, to hold the
- * parent first: the lock the roll-up takes on it anyway, taken earlier.
+ * parent first: the lock the roll-up takes on it anyway, taken earlier. Here
+ * too it is two for an update that locks its own row.
  *
  * ## Where it holds nothing, and everything stays as it was
  *
@@ -172,8 +173,9 @@ export async function writeHoldingReferences<T>(
  * ReferencingWrite.rollsUpInto}) is held here too.
  *
  * A link is checked before the record it names is held: `check` is the
- * reference check, and a link it refuses holds nothing. The refusal itself, and
- * that of a record gone since, is given where the write is judged, not here.
+ * reference check, and a link it refuses holds nothing. The refusal itself is
+ * given where the write is judged, not here, and that of a record gone since by
+ * {@link writeHoldingReferences}. An error that is no refusal is thrown here.
  *
  * It holds what the payload names at that moment, and the write holds its links
  * again. For a count-up the moment is before the hooks: a link that a hook sets

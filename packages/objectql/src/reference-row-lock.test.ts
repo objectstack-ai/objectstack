@@ -215,6 +215,16 @@ describe('[#44795] a save holds the records its links name', () => {
     expect(asked).toEqual([...sent, ...sent.map((where) => where.replace('c2', 'c1'))]);
   });
 
+  it('a record deleted between the check and the first hold refuses the write', async () => {
+    const { engine, driver } = await rig();
+    driver.of('offer').set('o1', { id: 'o1', customer: 'c1', price: 1, double: 2 });
+    const hold = driver.rowHoldFor;
+    driver.rowHoldFor = (object: string, how: string) => async (query: Row, options: Row) => { driver.of('customer').delete('c2'); return hold(object, how)(query, options); };
+    await expect(engine.update('offer', { id: 'o1', customer: 'c2', price: 3 }, USER))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [{ field: 'customer', code: 'reference_not_found' }] });
+    expect(driver.calls.filter((call: string) => call.startsWith('update'))).toEqual([]);
+  });
+
   it('a link the stored row answered for is checked again once that row is locked', async () => {
     const { engine, driver } = await rig();
     driver.of('offer').set('o1', { id: 'o1', customer: 'old', price: 1, double: 2 });
