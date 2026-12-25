@@ -1344,7 +1344,7 @@ export function ObjectValidationsPanel({
     <button
       ref={headerNewRef}
       type="button"
-      className="ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+      className="ms-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
     >
       <Plus className="h-3 w-3" /> {t('engine.studio.new', locale)}
       <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -1723,7 +1723,7 @@ export function ObjectValidationsPanel({
                   type="button"
                   data-testid="rule-delete"
                   onClick={() => removeRule(sel.name!)}
-                  className="ml-auto inline-flex items-center gap-1 rounded border border-destructive/40 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10"
+                  className="ms-auto inline-flex items-center gap-1 rounded border border-destructive/40 px-2 py-1 text-[11px] text-destructive hover:bg-destructive/10"
                 >
                   <Trash2 className="h-3 w-3" /> {t('engine.studio.rules.delete', locale)}
                 </button>

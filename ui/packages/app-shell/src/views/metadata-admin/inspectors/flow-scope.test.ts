@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   connectorActionOutputKeys,
   connectorActionOutputSchema,
+  createRecordItemRefs,
   edgeSourceOutputRefs,
   flowAncestors,
   hasCommittedConnectorAction,
@@ -463,5 +464,34 @@ describe('edge scope — the source node’s own outputs are in scope on its out
     };
     expect(tokens(resolveEdgeScope(withPost, { source: 'post', target: 'done' }, undefined, REGISTRY).refs)).toEqual(['post.ok']);
     expect(tokens(resolveEdgeScope(withPost, { source: 'post', target: 'done' }).refs)).toEqual([]);
+  });
+});
+
+describe('a `create_record` over a list', () => {
+  const flow = {
+    variables: [{ name: 'people', type: 'list' }],
+    nodes: [
+      { id: 'start', type: 'start' },
+      { id: 'enroll', type: 'create_record', label: 'Enroll', config: { collection: { dialect: 'cel', source: 'people' }, iteratorVariable: 'person', indexVariable: 'i', outputVariable: 'enrolled' } },
+      { id: 'next', type: 'assignment', config: {} },
+    ],
+    edges: [{ source: 'start', target: 'enroll' }, { source: 'enroll', target: 'next' }],
+  };
+  const RESULT = ['enrolled', 'enrolled.total', 'enrolled.created', 'enrolled.refused', 'enrolled.ids', 'enrolled.refusals'];
+
+  it('offers the item and index names at the node itself and nowhere after it', () => {
+    expect(groupTokens(resolveFlowScope(flow, 'enroll'), 'loop')).toEqual(['person', 'i']);
+    expect(groupTokens(resolveFlowScope(flow, 'next'), 'loop')).toEqual([]);
+    expect(tokens(createRecordItemRefs({ id: 'c', type: 'create_record', config: { collection: [] } }))).toEqual(['item']);
+    expect(createRecordItemRefs({ id: 'c', type: 'create_record', config: { iteratorVariable: 'person' } })).toEqual([]);
+  });
+
+  it('offers the parts of its result downstream, and the output variable alone for one record', () => {
+    expect(tokens(nodeOutputRefs(flow.nodes[1]!))).toEqual(RESULT);
+    expect(tokens(nodeOutputRefs({ id: 'c', type: 'create_record', config: { outputVariable: 'lead' } }))).toEqual(['lead']);
+  });
+
+  it('offers its result on a fault edge, where one record binds nothing', () => {
+    expect(tokens(edgeSourceOutputRefs(flow, { source: 'enroll', target: 'next', type: 'fault' }))).toEqual(RESULT);
   });
 });

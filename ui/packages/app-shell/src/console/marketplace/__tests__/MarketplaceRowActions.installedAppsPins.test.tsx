@@ -17,6 +17,9 @@
  *   pack tells the operator it stays registered until a restart, or to restart.
  * - objectui#7611 — a walled uninstall refusal reaches the operator with the
  *   door's own sentence, never a bare status, and the row stays.
+ * - objectstack#45138 — a cloud-connected environment lists its own local
+ *   installs beside the control plane's, each with the actions of the list it
+ *   came from, and neither list's failure hides the other's rows.
  *
  * `marketplaceApi` is not mocked: one stubbed `fetch` answers by path over a
  * stateful install-local ledger. Text is the PACK's value for its key through
@@ -37,6 +40,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 }));
 
 import { PackagesPage } from '../../../views/metadata-admin/PackagesPage';
+import { t } from '../../../views/metadata-admin/i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 // The page's package form reaches the CEL authoring helpers and the tool
 // binding fields, which load these lazily; warmed here so their first load is paid at import, not inside a
@@ -44,6 +48,7 @@ import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtim
 import '@objectstack/formula';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 type Pack = typeof en;
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false } as const;
@@ -97,9 +102,19 @@ const reply = (status: number, body: unknown, statusText = '') =>
 /**
  * Boot the runtime with the install-local capability, then serve the package
  * list and the install-local doors over `entries`. DELETE removes the entry, as
- * the server's ledger does — unless `refuseDelete` answers it.
+ * the server's ledger does — unless `refuseDelete` answers it. `cloud` answers
+ * the control plane's list (default: not cloud-bound), `readLedger` the ledger's
+ * read, and `served` adds registry rows beside the ledger's own.
  */
-async function serve(entries: Array<Record<string, unknown>>, refuseDelete?: () => Response) {
+async function serve(
+  entries: Array<Record<string, unknown>>,
+  refuseDelete?: () => Response,
+  { cloud = () => reply(404, {}), readLedger, served = [] }: {
+    cloud?: () => Response;
+    readLedger?: () => Response;
+    served?: unknown[];
+  } = {},
+) {
   resetRuntimeConfigForTesting();
   vi.stubGlobal('fetch', vi.fn(async () => reply(200, { features: { installLocal: true } })));
   await initRuntimeConfig();
@@ -113,11 +128,11 @@ async function serve(entries: Array<Record<string, unknown>>, refuseDelete?: () 
       calls.push({ path, method });
       if (path === '/api/v1/packages') {
         const loaded = ledger.some((e) => e.manifestId === 'com.example.todo' && !e.notLoaded);
-        return reply(200, { success: true, data: { packages: loaded ? [LOADED_ROW] : [] } });
+        return reply(200, { success: true, data: { packages: [...(loaded ? [LOADED_ROW] : []), ...served] } });
       }
-      // Not cloud-bound: the marketplace slice reads the local ledger.
-      if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
+      if (path === '/api/v1/cloud-connection/installed') return cloud();
       if (path === '/api/v1/marketplace/install-local' && method === 'GET') {
+        if (readLedger) return readLedger();
         return reply(200, { success: true, data: { items: ledger, total: ledger.length } });
       }
       const del = /^\/api\/v1\/marketplace\/install-local\/([^/]+)$/.exec(path);
@@ -262,6 +277,111 @@ describe('Packages — Uninstall from a marketplace row (objectui#11645)', () =>
     expect(page).not.toContain('HTTP_403');
     expect(screen.queryByText(fill(en.marketplace.uninstall.successInList, { manifestId: 'com.example.todo' }))).toBeNull();
     expect(within(await row('com.example.todo')).getByRole('button', { name: en.marketplace.action.uninstall })).toBeEnabled();
+  });
+});
+
+describe('Packages — a cloud-connected environment keeps its local installs\' actions (objectstack#45138)', () => {
+  /** The control plane's list, as the runtime's proxy answers it on a connected environment. */
+  const connected = (...packages: unknown[]) => () =>
+    reply(200, { success: true, data: { packages, total: packages.length, connected: true } });
+  const cloudRow = (packageId: string, version: string, state: 'installed' | 'disabled' = 'installed') => ({
+    package_id: packageId, version, status: state, enabled: state === 'installed',
+  });
+  /** An app only the control plane lists, and its registry row. */
+  const PSA = 'com.acme.psa';
+  const PSA_ROW = { ...LOADED_ROW, manifest: { id: PSA, name: 'PSA', version: '2.0.0' } };
+  const down = () => reply(500, { success: false, error: { code: 'INTERNAL', message: 'the ledger is down' } });
+  const actionsOf = (r: HTMLElement) => ({
+    details: within(r).queryByRole('button', { name: en.marketplace.action.details }) !== null,
+    uninstall: within(r).queryByRole('button', { name: en.marketplace.action.uninstall }) !== null,
+  });
+  const notice = () => screen.queryByTestId('pkg-local-list-unread');
+
+  it('an app only the local ledger holds has Details and Uninstall, and Uninstall removes it by the local door', async () => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(PSA, '2.0.0')), served: [PSA_ROW] });
+    renderPackages(EN);
+
+    expect(actionsOf(await row(LOADED.manifestId))).toEqual({ details: true, uninstall: true });
+    // The control plane's own row is managed there.
+    expect(actionsOf(await row(PSA))).toEqual({ details: true, uninstall: false });
+    expect(notice()).toBeNull();
+
+    await uninstallAndConfirm(LOADED.manifestId);
+    await waitFor(() => expect(screen.queryByTestId(`pkg-row-${LOADED.manifestId}`)).toBeNull());
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([{ path: UNINSTALL_PATH(LOADED.manifestId), method: 'DELETE' }]);
+    expect(await row(PSA)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the app only the local ledger holds', LOADED.manifestId, true],
+    ['the app the control plane lists', PSA, false],
+  ])('the detail points at Uninstall in the list only where the list offers it: %s', async (_name, id, named) => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(PSA, '2.0.0')), served: [PSA_ROW] });
+    renderPackages(EN);
+
+    expect(actionsOf(await row(id)).uninstall).toBe(named);
+    fireEvent.click(await row(id));
+    await waitFor(() => {
+      const reason = screen.getByTestId('pkg-detail-readonly-reason').textContent ?? '';
+      expect(reason).toContain(t('engine.packages.detail.marketplaceReadOnly', 'en'));
+      expect(reason.includes(t('engine.packages.detail.marketplaceUninstall', 'en'))).toBe(named);
+    });
+  });
+
+  it('an app on both lists that the runtime loaded is one row, at the running version and managed by the control plane', async () => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(LOADED.manifestId, '1.1.0')) });
+    renderPackages(EN);
+
+    const r = await row(LOADED.manifestId);
+    expect(screen.getAllByTestId(`pkg-row-${LOADED.manifestId}`)).toHaveLength(1);
+    expect(within(r).getByText(LOADED_ROW.manifest.version)).toBeInTheDocument();
+    expect(within(r).queryByText('1.1.0')).toBeNull();
+    expect(actionsOf(r)).toEqual({ details: true, uninstall: false });
+  });
+
+  it('an app on both lists that the runtime did not load is one row, at the control plane\'s version and managed there', async () => {
+    await serve([REFUSED], undefined, { cloud: connected(cloudRow(REFUSED.manifestId, '3.3.0')) });
+    renderPackages(EN);
+
+    const r = await row(REFUSED.manifestId);
+    expect(screen.getAllByTestId(`pkg-row-${REFUSED.manifestId}`)).toHaveLength(1);
+    expect(within(r).getByText('3.3.0')).toBeInTheDocument();
+    expect(actionsOf(r)).toEqual({ details: true, uninstall: false });
+  });
+
+  it('a row the control plane lists as uninstalled does not hide the local install of the same app', async () => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(LOADED.manifestId, '9.9.9', 'disabled')) });
+    renderPackages(EN);
+
+    const r = await row(LOADED.manifestId);
+    expect(actionsOf(r)).toEqual({ details: true, uninstall: true });
+    expect(within(r).queryByText('9.9.9')).toBeNull();
+  });
+
+  it.each([
+    ['the door fails', () => reply(500, {})],
+    ['the runtime could not reach the control plane (connected, no rows)', connected()],
+  ])('a control-plane list that cannot be read does not hide the local actions: %s', async (_name, cloud) => {
+    await serve([LOADED], undefined, { cloud });
+    renderPackages(EN);
+    expect(actionsOf(await row(LOADED.manifestId))).toEqual({ details: true, uninstall: true });
+  });
+
+  it('a local ledger that cannot be read does not hide the control plane\'s rows, and the page says so', async () => {
+    await serve([LOADED], undefined, { cloud: connected(cloudRow(PSA, '2.0.0')), served: [PSA_ROW], readLedger: down });
+    renderPackages(EN);
+
+    expect(actionsOf(await row(PSA))).toEqual({ details: true, uninstall: false });
+    expect(actionsOf(await row(LOADED.manifestId))).toEqual({ details: false, uninstall: false });
+    expect(notice()).toHaveTextContent(t('engine.packages.installedApps.localListUnread', 'en'));
+    expect(screen.queryByTestId('packages-load-error')).toBeNull();
+  });
+
+  it('CONTROL: off the cloud the ledger is the only list, so its failure is the page\'s load error', async () => {
+    await serve([LOADED], undefined, { readLedger: down });
+    renderPackages(EN);
+    await waitFor(() => expect(screen.getByTestId('packages-load-error')).toHaveTextContent('the ledger is down'));
+    expect(notice()).toBeNull();
   });
 });
 

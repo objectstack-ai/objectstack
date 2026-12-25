@@ -13,7 +13,7 @@ import { createClient, type Client, type Transaction } from '@libsql/client';
 import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 import { driverSupportsShortTransactions, type DriverOptions } from '@objectstack/spec/data';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SaveAlreadyStoredError, WRITE_RECEIPT_TABLE } from './remote-unit-receipt.js';
+import { SaveAlreadyStoredError, WRITE_RECEIPT_TABLE, WriteReceipt } from './remote-unit-receipt.js';
 import type { ShortTransaction } from './remote-unit.js';
 import { TursoDriver } from './turso-driver.js';
 
@@ -24,7 +24,7 @@ const RECEIPT = {
   fields: { id: text, state: text, fingerprint: text, result: { type: 'textarea' }, created_at: { type: 'datetime' } },
 };
 
-type Fate = 'answer lost' | 'never sent' | 'never answered';
+type Fate = 'answer lost' | 'never sent' | 'never answered' | 'confirmed much later';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-44543-'));
 let files = 0;
@@ -36,9 +36,9 @@ let logged: string[];
 let drivers: TursoDriver[];
 
 /** A driver of its own, as one server process has it. */
-async function start(objects: unknown[] = [DOC, RECEIPT]) {
+async function start(objects: unknown[] = [DOC, RECEIPT], firstLookFails = false) {
   const client = createClient({ url });
-  const net = { commit: undefined as Fate | undefined, writes: undefined as Fate | undefined };
+  const net = { commit: undefined as Fate | undefined, writes: undefined as Fate | undefined, confirm: () => {} };
   const inside: string[][] = [];
   const sqlOf = (statement: unknown) => (typeof statement === 'string' ? statement : (statement as { sql: string }).sql);
   const through = async <T>(fate: Fate | undefined, send: () => Promise<T>): Promise<T> => {
@@ -57,10 +57,24 @@ async function start(objects: unknown[] = [DOC, RECEIPT]) {
     tx.batch = (statements) => {
       const sqls = statements.map(sqlOf);
       inside.push(sqls);
+      if (net.commit === 'confirmed much later' && sqls[sqls.length - 1] === 'COMMIT') {
+        // The database has dropped the transaction, so the receipt can be asked.
+        tx.close();
+        return new Promise((resolve) => { net.confirm = () => resolve([]); });
+      }
       return through(sqls[sqls.length - 1] === 'COMMIT' ? net.commit : undefined, () => send(statements));
     };
     return tx;
   }) as never);
+  if (firstLookFails) {
+    const execute = client.execute.bind(client) as (...args: unknown[]) => Promise<never>;
+    let failed = false;
+    vi.spyOn(client, 'execute').mockImplementation((async (...args: unknown[]) => {
+      if (failed || !sqlOf(args[0]).includes('sqlite_master')) return execute(...args);
+      failed = true;
+      throw new TypeError('fetch failed');
+    }) as never);
+  }
   const driver = new TursoDriver({ url: 'libsql://bench.turso.io', client, shortTransactions: true });
   const log = (message: string) => { logged.push(message); };
   (driver as unknown as { logger: unknown }).logger = { debug() {}, info() {}, warn: log, error: log };
@@ -204,6 +218,22 @@ describe('[#44543] the answer to COMMIT is lost', () => {
   });
 });
 
+describe('[#44543] what the receipt says', () => {
+  it('a row that is not there says nothing: neither stored nor not stored', () => {
+    expect(() => new WriteReceipt().read([[], []])).toThrow(/no row/);
+    expect(new WriteReceipt().read([[], [{ state: 'void' }]])).toEqual({ kind: 'not-stored' });
+  });
+
+  it('a COMMIT that is confirmed after the receipt said "not stored" is logged', async () => {
+    const { driver, net } = await start();
+    net.commit = 'confirmed much later';
+    expect(await refusal(save(driver, 'a', undefined, { maxHoldMs: 200 }))).toMatchObject({ code: 'ERR_TRANSACTION_ENDED' });
+    expect(logged.join('\n')).not.toContain('committed after all');
+    net.confirm();
+    await vi.waitFor(() => expect(logged.join('\n')).toContain('committed after all'));
+  });
+});
+
 describe('[#44543] a save under its caller\'s key', () => {
   const record = { object: 'doc', id: 'a', action: 'create' };
 
@@ -257,6 +287,14 @@ describe('[#44543] the table of the receipts', () => {
     await vi.advanceTimersByTimeAsync(300_000);
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain(WRITE_RECEIPT_TABLE);
+  });
+
+  it('is found missing only at the first save, when it could not be looked for before: the save is refused', async () => {
+    const { driver, inside } = await start([DOC], true);
+    expect(offers(driver)).toBe(true);
+    expect(await refusal(driver.beginShortTransaction())).toMatchObject({ code: 'NOT_IMPLEMENTED', status: 501 });
+    expect(offers(driver)).toBe(false);
+    expect(inside).toEqual([]);
   });
 
   it('is made by the schema sync of a database that is older than it', async () => {

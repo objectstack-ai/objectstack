@@ -1957,7 +1957,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
             })}
           </button>
           {unscheduledOpen && (
-            <ul className="mt-1 space-y-1 pl-6" data-calendar-unscheduled-list="">
+            <ul className="mt-1 space-y-1 ps-6" data-calendar-unscheduled-list="">
               {unscheduledRecords.map((record) => (
                 <li key={record.id} className="truncate text-sm">
                   {record.title}

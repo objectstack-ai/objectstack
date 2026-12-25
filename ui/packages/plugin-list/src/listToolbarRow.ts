@@ -17,7 +17,7 @@
  * left the view name a character or two. Now the left group dissolves into the
  * row (`contents`), the leading node is sized by its own content
  * (`basis-auto`), and whatever no longer fits beside it moves to the next
- * line, with the cluster kept at the right edge (`ml-auto`). The name keeps
+ * line, with the cluster kept at the right edge (`ms-auto`). The name keeps
  * the row's whole width before anything else does. From `sm` up, and without
  * a leading node, the row is what it was.
  *
@@ -37,7 +37,7 @@
  * button ends.
  */
 export const TOOLBAR_ROW =
-  'border-b px-2 py-1.5 sm:h-10 sm:pl-2.5 sm:pr-2 sm:py-0 flex items-center justify-between gap-1 sm:gap-2 bg-background';
+  'border-b px-2 py-1.5 sm:h-10 sm:ps-2.5 sm:pe-2 sm:py-0 flex items-center justify-between gap-1 sm:gap-2 bg-background';
 /** Added to the row below `sm` when a host passes a leading node. */
 export const TOOLBAR_ROW_LEADING_PHONE = 'max-sm:flex-wrap max-sm:gap-x-2 max-sm:gap-y-1';
 
@@ -73,4 +73,4 @@ export const TOOLBAR_CLUSTER = 'flex items-center gap-0.5 shrink-0';
 export const TOOLBAR_TEXT_TRIGGER =
   'h-7 min-w-7 gap-1 px-1.5 sm:px-2 text-sm font-normal text-muted-foreground hover:text-foreground transition-colors duration-150';
 /** Added below `sm` with a leading node: on a wrapped line the cluster keeps the right edge. */
-export const TOOLBAR_CLUSTER_LEADING_PHONE = 'max-sm:ml-auto';
+export const TOOLBAR_CLUSTER_LEADING_PHONE = 'max-sm:ms-auto';
