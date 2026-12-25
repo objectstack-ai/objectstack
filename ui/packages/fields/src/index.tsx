@@ -40,7 +40,7 @@ import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
 import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
-import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
+import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
@@ -654,7 +654,7 @@ export { formatNumberFieldValue };
  * the one formatter. Exported so a host face that draws a quantity outside a
  * cell makes the same calls.
  */
-export { QuantityText, UnitCodeText };
+export { QuantityFace, QuantityText, UnitCodeText };
 export { formatQuantity, quantityDisplayPlaces, type QuantityDisplay } from './widgets/quantity-format.js';
 export { useQuantityUnit, useStandardUnitLabel, useUnitCatalog, readUnitCatalog } from './widgets/useQuantityUnit.js';
 export { UnitCodeField } from './widgets/UnitCodeField.js';
