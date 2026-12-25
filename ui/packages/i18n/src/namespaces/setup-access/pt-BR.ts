@@ -474,6 +474,7 @@ const pt = {
         outsideAuthority: "Isto está fora do que você pode administrar; um administrador de toda a organização pode alterá-lo.",
         outsideAuthorityDetail: "Isto está fora do que você pode administrar; um administrador de toda a organização pode alterá-lo. (Servidor: {{detail}})",
         conflict: "Outra pessoa acabou de alterar os membros deste cargo; eles foram lidos de novo. Tente mais uma vez.",
+        oneRowPerPerson: "Esta pessoa já tem uma atribuição deste cargo e, por enquanto, só é possível uma por pessoa, seja qual for o departamento. Você pode alterar o departamento da atribuição existente; se ela já terminou, use “Adicionar novamente” nela. Para que uma pessoa possa ocupar o cargo em vários departamentos, quem administra o sistema precisa executar “os migrate apply” uma vez.",
         working: "Salvando…",
       },
     },

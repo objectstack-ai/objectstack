@@ -461,6 +461,7 @@ const en = {
         outsideAuthority: "This is outside what you may manage; an administrator of the whole organization can change it.",
         outsideAuthorityDetail: "This is outside what you may manage; an administrator of the whole organization can change it. (Server: {{detail}})",
         conflict: "Someone else just changed the members of this position; they have been read again. Please try once more.",
+        oneRowPerPerson: "This person already has an assignment of this position, and for now only one per person is possible, whatever the department. You can change the department of the existing assignment; if it has ended, use “Add again” on it. For a person to hold the position in several departments, whoever runs the system has to run “os migrate apply” once.",
         working: "Saving…",
       },
     },

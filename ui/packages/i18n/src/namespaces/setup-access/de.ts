@@ -461,6 +461,7 @@ const de = {
         outsideAuthority: "Das liegt außerhalb dessen, was Sie verwalten dürfen; ein Administrator der gesamten Organisation kann es ändern.",
         outsideAuthorityDetail: "Das liegt außerhalb dessen, was Sie verwalten dürfen; ein Administrator der gesamten Organisation kann es ändern. (Server: {{detail}})",
         conflict: "Jemand anderes hat gerade die Mitglieder dieser Position geändert; sie wurden neu gelesen. Bitte versuchen Sie es noch einmal.",
+        oneRowPerPerson: "Diese Person hat bereits eine Zuweisung zu dieser Position, und derzeit ist nur eine pro Person möglich, unabhängig von der Abteilung. Sie können die Abteilung der bestehenden Zuweisung ändern; ist sie beendet, nutzen Sie dort „Erneut hinzufügen“. Damit eine Person die Position in mehreren Abteilungen innehaben kann, muss die für den Betrieb des Systems zuständige Person einmal „os migrate apply“ ausführen.",
         working: "Wird gespeichert…",
       },
     },

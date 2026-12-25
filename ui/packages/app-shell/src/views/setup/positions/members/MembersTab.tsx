@@ -90,7 +90,7 @@ import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
 import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
-import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
+import { addMembers, heldToOneRow, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
 import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
 import { useMembersCopy, type MembersCopy } from './membersCopy.js';
 import {
@@ -409,6 +409,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       try {
         await adapter.batchTransaction(plan.operations);
       } catch (err) {
+        if (isRowAlreadyThere(err)) {
+          const held = await heldToOneRow(adapter, target.name, [view.row.userId], choice.businessUnitId, view.row.organizationId);
+          if (held.size > 0) return c('write.failed', { reason: c('write.oneRowPerPerson') });
+        }
         return refusalOf(err, plan, { from: label, to: target.label });
       }
       await reloadAfterWrite();

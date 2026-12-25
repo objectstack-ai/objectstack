@@ -474,6 +474,7 @@ const fr = {
         outsideAuthority: "Cela dépasse ce que vous pouvez gérer ; un administrateur de toute l’organisation peut le modifier.",
         outsideAuthorityDetail: "Cela dépasse ce que vous pouvez gérer ; un administrateur de toute l’organisation peut le modifier. (Serveur : {{detail}})",
         conflict: "Une autre personne vient de modifier les membres de ce poste ; ils ont été relus. Veuillez réessayer une fois.",
+        oneRowPerPerson: "Cette personne a déjà une affectation à ce poste et, pour l’instant, une seule est possible par personne, quel que soit le service. Vous pouvez changer le service de l’affectation existante ; si elle est terminée, utilisez « Ajouter à nouveau » sur celle-ci. Pour qu’une personne puisse occuper le poste dans plusieurs services, la personne qui gère le système doit exécuter une fois « os migrate apply ».",
         working: "Enregistrement…",
       },
     },

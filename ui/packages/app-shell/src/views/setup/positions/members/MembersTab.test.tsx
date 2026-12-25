@@ -99,7 +99,7 @@ const adapter = {
     if (object === 'sys_user_position') {
       if (readRefusal) throw readRefusal;
       const f = query?.$filter ?? {};
-      return { data: rows.filter((r) => Object.entries(f).every(([k, v]) => r[k] === v)) };
+      return { data: rows.filter((r) => Object.entries(f).every(([k, v]) => inFilter(v)?.includes(String(r[k])) ?? r[k] === v)) };
     }
     if (object === 'sys_user') {
       const ids = inFilter(query?.$filter?.id);
@@ -500,6 +500,43 @@ describe('Add members', () => {
     expect(error).toHaveTextContent('Someone else just changed the members of this position');
     expect(error).not.toHaveTextContent('duplicate key');
     expect(adapter.find.mock.calls.filter(([o]) => o === 'sys_user_position').length).toBeGreaterThan(readsBefore);
+  });
+
+  it("a database that still keeps one row per person: names the person and says what to do, not that somebody was faster (objectstack#44073)", async () => {
+    createRefusal = () => Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+    await mount();
+    await openAdd();
+    // u_2 holds the position in the East, u_5's assignment without a department has ended, u_4 has none.
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    pick('u_2');
+    pick('u_5');
+    pick('u_4');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    for (const name of ['Li Na', 'Chen Jing']) {
+      expect(error).toHaveTextContent(`${name}: This person already has an assignment of this position, and for now only one per person is possible`);
+    }
+    expect(error).toHaveTextContent('You can change the department of the existing assignment; if it has ended, use “Add again” on it.');
+    expect(error).toHaveTextContent('run “os migrate apply” once');
+    expect(error).toHaveTextContent('2 people were not added:');
+    // CONTROL: u_4 has no other row, so there somebody was faster.
+    expect(error).toHaveTextContent('Someone else just changed the members of this position');
+    expect(error).not.toHaveTextContent('Zhang Wei');
+  });
+
+  it("CONTROL: a row that appeared in the chosen department meanwhile is a concurrent add, also for a holder elsewhere", async () => {
+    createRefusal = (body) => {
+      rows.push({ id: 'up_race', organization_id: 'org_1', ...body });
+      return Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+    };
+    await mount();
+    await openAdd();
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    pick('u_2');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    const error = await screen.findByTestId('position-members-add-error');
+    expect(error).toHaveTextContent('Someone else just changed the members of this position');
+    expect(error).not.toHaveTextContent('os migrate apply');
   });
 
   it("shows a delegated administrator the server's refusal, person by person", async () => {
@@ -947,6 +984,20 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
         ['delete', 'up_8'],
         ['create', null],
       ]);
+    });
+
+    it("a database that still keeps one row per person refuses the move, and the dialog says so (objectstack#44073)", async () => {
+      // u_2 is in the East; their row of the new position names the South.
+      rows.push({ id: 'up_8', user_id: 'u_2', position: 'sales_rep', organization_id: 'org_1', business_unit_id: 'bu_south' });
+      createRefusal = () => Object.assign(new Error('duplicate key value violates unique constraint'), { code: 'UNIQUE_VIOLATION', httpStatus: 409 });
+      await mount();
+      await openMove('u_2');
+      fireEvent.click(within(option('sales_rep')).getByRole('radio'));
+      fireEvent.click(screen.getByTestId('position-members-move-confirm'));
+      const error = await screen.findByTestId('position-members-move-error');
+      expect(error).toHaveTextContent('The change was not saved: This person already has an assignment of this position');
+      expect(error).toHaveTextContent('run “os migrate apply” once');
+      expect(shownUsers()).toContain('u_2');
     });
 
     it("a delegate sees a position outside what they may assign, and cannot pick it", async () => {

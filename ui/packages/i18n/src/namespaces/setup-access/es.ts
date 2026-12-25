@@ -474,6 +474,7 @@ const es = {
         outsideAuthority: "Esto queda fuera de lo que puede administrar; puede cambiarlo un administrador de toda la organización.",
         outsideAuthorityDetail: "Esto queda fuera de lo que puede administrar; puede cambiarlo un administrador de toda la organización. (Servidor: {{detail}})",
         conflict: "Otra persona acaba de cambiar los miembros de este puesto; se han vuelto a leer. Inténtelo una vez más.",
+        oneRowPerPerson: "Esta persona ya tiene una asignación de este puesto y, por ahora, solo es posible una por persona, sea cual sea el departamento. Puede cambiar el departamento de la asignación existente; si ha finalizado, use «Agregar de nuevo» en ella. Para que una persona pueda ocupar el puesto en varios departamentos, quien administra el sistema debe ejecutar «os migrate apply» una vez.",
         working: "Guardando…",
       },
     },

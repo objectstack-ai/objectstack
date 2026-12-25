@@ -323,6 +323,23 @@ export function holdsInUnit(
   return rowsInUnit(rows, userId, unitId, organizationId).some((r) => isHolding(r, nowMs));
 }
 
+/**
+ * Whether a refused duplicate is the older rule of an upgraded database, which
+ * keeps one row per person, position and organization whatever the department,
+ * until the next safe schema sync or `os migrate apply` (objectstack#44073).
+ * `rows` are read after the refusal: nothing stands in the chosen department,
+ * so nobody was faster, and a row in another one is what was in the way.
+ */
+export function refusedByOneRowPerPerson(
+  rows: readonly MemberRow[],
+  userId: string,
+  unitId: string | null,
+  organizationId: string | null,
+): boolean {
+  const own = rows.filter((r) => r.userId === userId && (organizationId === null || r.organizationId === organizationId));
+  return own.length > 0 && rowsInUnit(own, userId, unitId, organizationId).length === 0;
+}
+
 /** One person to add, and the ended row the add takes the place of, if any. */
 export interface PlannedAddition {
   userId: string;
