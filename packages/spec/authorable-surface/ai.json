@@ -447,6 +447,7 @@
     "ai/PromptVariable:validation",
     "ai/QueryDatasetInput:datasetName",
     "ai/QueryDatasetInput:selection",
+    "ai/QueryDatasetOutput:compareDrillRanges",
     "ai/QueryDatasetOutput:delegationNarrowed",
     "ai/QueryDatasetOutput:dimensionFields",
     "ai/QueryDatasetOutput:drillRanges",

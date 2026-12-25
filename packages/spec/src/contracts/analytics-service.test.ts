@@ -133,7 +133,7 @@ describe('Analytics Service Contract', () => {
     expect(offType.rows).toEqual([]);
   });
 
-  // The four drill-through sidecars (ADR-0021 D2), declared on the answer
+  // The drill-through sidecars (ADR-0021 D2), declared on the answer
   // itself: a `queryDataset` implementation returns them against the plain
   // `AnalyticsResult`, and a caller reads each one without a cast (a read of an
   // undeclared member is a compile error, so these reads are the existence pin).
@@ -151,6 +151,7 @@ describe('Analytics Service Contract', () => {
         drillRawRows: [{ account: 'acc_1' }],
         drillRawTotals: [[{}]],
         drillRanges: [{ close_date: { field: 'close_date', gte: '2026-04-01', lt: '2026-07-01' } }],
+        compareDrillRanges: [{ close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } }],
         drillScopes: { revenue: { $and: [{ kind: 'sale' }, { amount: { $null: false } }] } },
       }),
     };
@@ -165,6 +166,8 @@ describe('Analytics Service Contract', () => {
     expect(answer.drillRawTotals?.[0]?.[0]).toEqual({});
     const range: { field: string; gte: string; lt: string } | undefined = answer.drillRanges?.[0]?.close_date;
     expect(range).toEqual({ field: 'close_date', gte: '2026-04-01', lt: '2026-07-01' });
+    const compared: typeof range = answer.compareDrillRanges?.[0]?.close_date;
+    expect(compared).toEqual({ field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' });
     const scope: FilterCondition | undefined = answer.drillScopes?.revenue;
     expect(scope).toEqual({ $and: [{ kind: 'sale' }, { amount: { $null: false } }] });
 
@@ -177,10 +180,12 @@ describe('Analytics Service Contract', () => {
       { rows: [], fields: [], drillRawTotals: [{ account: 'acc_1' }] },
       // @ts-expect-error — a `drillRanges` entry carries both bounds
       { rows: [], fields: [], drillRanges: [{ close_date: { field: 'close_date', gte: '2026-04-01' } }] },
+      // @ts-expect-error — `compareDrillRanges` is an array aligned to `rows`, not one map
+      { rows: [], fields: [], compareDrillRanges: { close_date: { field: 'close_date', gte: '2025-04-01', lt: '2025-07-01' } } },
       // @ts-expect-error — a `drillScopes` entry is a filter condition, not a string
       { rows: [], fields: [], drillScopes: { revenue: 'kind = sale' } },
     ];
-    expect(offType).toHaveLength(5);
+    expect(offType).toHaveLength(6);
   });
 
   it('should generate SQL without executing', async () => {
