@@ -150,6 +150,14 @@ class DocumentRefusal extends Error {
   }
 }
 
+/** The lines were refused together, and nothing says which one: the document is written again, line by line. */
+class LineUntold extends Error {
+  constructor(readonly fault: unknown) {
+    super('No line was named');
+    this.name = 'LineUntold';
+  }
+}
+
 /** Every write was made and the commit failed. */
 class CommitFailure extends Error {
   constructor(readonly fault: unknown) {
@@ -405,8 +413,19 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
 
   interface WrittenDocument { id: string | undefined; deleted: number; drops: Map<number, DroppedFieldsEvent[]> }
 
-  /** Write one document in the transaction `ctx` belongs to. Throws its faults, so that all of it is undone. */
-  const write = async (doc: ImportedDocument, prepared: PreparedDocument, ctx: any): Promise<WrittenDocument> => {
+  /** The option values these rows may keep, together: one call writes them all. */
+  const keptOf = (some: PreparedDocument['lines']): Record<string, string[]> => {
+    const kept: Record<string, string[]> = {};
+    for (const { read } of some) for (const [f, values] of Object.entries(read.keptOptionValues)) kept[f] = [...new Set([...(kept[f] ?? []), ...values])];
+    return kept;
+  };
+
+  /**
+   * Write one document in the transaction `ctx` belongs to. Throws its faults,
+   * so that all of it is undone. With `together`, the lines go to the engine as
+   * `runImport` sends its rows, many in one call, each with its own answer.
+   */
+  const write = async (doc: ImportedDocument, prepared: PreparedDocument, ctx: any, together: boolean): Promise<WrittenDocument> => {
     const { head, existing, lines: newLines } = prepared;
     const first = doc.rows[0]!;
     const faults: ImportRowResult[] = [];
@@ -457,10 +476,32 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const closesLast = !!existing && newLines.length > 0 && closesRecord(head.data, closedStates);
     if (!closesLast) await writeHead();
     settle();
-    for (const { row, read } of newLines) {
+    const lineOf = (read: ReadRow) => ({ ...read.data, [lines.relationshipField]: id });
+    for (let at = 0; together && at < newLines.length; at += LINE_PAGE) {
+      const some = newLines.slice(at, at + LINE_PAGE);
+      let outcomes: Awaited<ReturnType<NonNullable<ImportProtocolLike['insertManyData']>>>['outcomes'];
+      try {
+        ({ outcomes } = await p.insertManyData!({
+          object: lines.objectName, records: some.map(({ read }) => lineOf(read)), context: contextFor(ctx, keptOf(some)), ...environment,
+        }));
+      } catch (error) {
+        throw defaultIsTransientError(error) ? error : new LineUntold(error);
+      }
+      const refused = outcomes.flatMap(({ ok, error }) => (ok ? [] : [error]));
+      const lost = refused.find((error) => defaultIsTransientError(error));
+      if (lost) throw lost;
+      if (outcomes.length !== some.length || (refused.length > 0 && refused.every(isTransactionAborted))) throw new LineUntold(refused[0]);
+      outcomes.forEach(({ ok, error, droppedFields }, i) => {
+        const { row } = some[i]!;
+        if (ok) dropped(row, droppedFields);
+        else if (!isTransactionAborted(error) && !faults.some((f) => f.row === row + 1)) faults.push(toFailedResult(row + 1, error, lines.objectName));
+      });
+      if (refused.some(isTransactionAborted)) break;
+    }
+    for (const { row, read } of together ? [] : newLines) {
       const goesOn = await step(row, lines.objectName, async () => {
         const answer = await p.createData({
-          object: lines.objectName, data: { ...read.data, [lines.relationshipField]: id },
+          object: lines.objectName, data: lineOf(read),
           context: contextFor(ctx, read.keptOptionValues), ...environment,
         });
         dropped(row, responseDrops(answer));
@@ -474,11 +515,14 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   };
 
   /** Open the document's transaction, and try again as a whole when the connection failed before the commit. */
-  const store = (doc: ImportedDocument, prepared: PreparedDocument): Promise<WrittenDocument> => withTransientRetry(async () => {
+  const store = (
+    doc: ImportedDocument, prepared: PreparedDocument, together = typeof p.insertManyData === 'function',
+  ): Promise<WrittenDocument> => withTransientRetry(async () => {
     let written: WrittenDocument | undefined;
     try {
-      return await unit(baseContext, async (ctx) => (written = await write(doc, prepared, ctx)));
+      return await unit(baseContext, async (ctx) => (written = await write(doc, prepared, ctx, together)));
     } catch (error) {
+      if (error instanceof LineUntold) return store(doc, prepared, false);
       // Every write was made: the totals or the commit failed, and a commit is never sent twice.
       throw written ? new CommitFailure(error) : error;
     }
@@ -519,10 +563,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     const judge = async (some: PreparedDocument['lines']): Promise<void> => {
       let verdicts: Awaited<ReturnType<typeof verdictsOf>>;
       try {
-        const kept: Record<string, string[]> = {};
-        for (const { read } of some) for (const [f, values] of Object.entries(read.keptOptionValues)) kept[f] = [...new Set([...(kept[f] ?? []), ...values])];
         verdicts = await verdictsOf(
-          lines.objectName, some.map(({ read }) => (existing ? { ...read.data, [lines.relationshipField]: existing.id } : read.data)), 'insert', kept,
+          lines.objectName, some.map(({ read }) => (existing ? { ...read.data, [lines.relationshipField]: existing.id } : read.data)), 'insert', keptOf(some),
         );
       } catch (error) {
         // A line the engine refuses outright answers for itself, not for the others.

@@ -1,0 +1,264 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#44963] `runDocumentImport` against a store held in memory: which rows are
+ * one document, what a refusal undoes and names, and what it does when the
+ * database answers badly. The real engine, SQLite and PostgreSQL are in
+ * `packages/qa/dogfood/test/import-documents-44963.dogfood.test.ts`.
+ */
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { IMPORT_DOCUMENT_MAX_LINES, runDocumentImport, type RunDocumentImportOptions } from './import-documents.js';
+import type { ExportFieldMeta } from './import-field-meta.js';
+
+type Row = Record<string, any>;
+
+const fields = (...of: ExportFieldMeta[]) => new Map(of.map((f) => [f.name, f]));
+const ORDER = fields(
+  { name: 'no', type: 'text', label: 'Order No.' },
+  { name: 'kind', type: 'select', label: 'Kind', options: [{ label: 'Sale', value: 'sale' }, { label: 'Return', value: 'return' }] },
+  { name: 'note', type: 'text', label: 'Note' }, { name: 'status', type: 'text', label: 'Status' },
+);
+const LINE = fields({ name: 'product', type: 'text', label: 'Product' }, { name: 'qty', type: 'number', label: 'Quantity' });
+
+/** Orders and lines, with transactions that put everything back when their callback throws. */
+class Store {
+  orders: Row[] = [];
+  lines: Row[] = [];
+  calls: string[] = [];
+  opened = 0;
+  /** What the write of a line answers with, by product; thrown, or returned as the row's own outcome. */
+  refuse: (line: Row, together: boolean) => unknown = () => undefined;
+  together = true;
+
+  private of = (object: string) => (object === 'order' ? this.orders : this.lines);
+  private add(object: string, data: Row): Row {
+    const record = { ...data, id: data.id ?? `${object}-${this.of(object).length + 1}` };
+    this.of(object).push(record);
+    return record;
+  }
+
+  get protocol(): any {
+    const p: any = {
+      findData: async ({ object, query }: Row) => ({
+        records: this.of(object).filter((r) => Object.entries(query.where ?? {}).every(([f, v]) => r[f] === v))
+          .slice(query.offset ?? 0, (query.offset ?? 0) + (query.limit ?? 1000)),
+      }),
+      createData: async ({ object, data }: Row) => {
+        this.calls.push(`create ${object}`);
+        const refused = object === 'line' ? this.refuse(data, false) : undefined;
+        if (refused) throw refused;
+        const record = this.add(object, data);
+        return { id: record.id, record };
+      },
+      updateData: async ({ object, id, data }: Row) => {
+        this.calls.push(`update ${object}`);
+        return { id, record: Object.assign(this.of(object).find((r) => r.id === id)!, data) };
+      },
+      deleteData: async ({ object, id }: Row) => {
+        this.calls.push(`delete ${object}`);
+        this.lines = this.lines.filter((l) => l.id !== id);
+      },
+      insertManyData: async ({ object, records }: Row) => {
+        this.calls.push(`create ${records.length} ${object}`);
+        return {
+          outcomes: records.map((r: Row) => {
+            const error = this.refuse(r, true);
+            return error ? { ok: false, error } : { ok: true, record: this.add(object, r) };
+          }),
+        };
+      },
+    };
+    if (!this.together) delete p.insertManyData;
+    return p;
+  }
+
+  unit = async <T>(context: any, write: (ctx: any) => Promise<T>): Promise<T> => {
+    this.opened++;
+    const kept = [structuredClone(this.orders), structuredClone(this.lines)];
+    try {
+      return await write(context);
+    } catch (error) {
+      [this.orders, this.lines] = kept as [Row[], Row[]];
+      throw error;
+    }
+  };
+}
+
+let store: Store;
+beforeEach(() => { store = new Store(); });
+
+/** Import rows of `[no, kind, note, product, qty]`; a blank cell is `''`. */
+const load = (cells: Array<[no: string, kind: string, note: string, product: string, qty: string | number]>, more: Partial<RunDocumentImportOptions> = {}) =>
+  runDocumentImport({
+    p: store.protocol, unit: store.unit, objectName: 'order', documentLabel: 'Order', metaMap: ORDER, writeMode: 'upsert', matchFields: ['no'],
+    rows: cells.map(([no, kind, note]) => ({ no, kind, note })), filled: cells.map((c) => c.slice(0, 3).some((v) => v !== '')),
+    lines: {
+      objectName: 'line', relationshipField: 'order', metaMap: LINE, requiredFields: new Set(['product']),
+      rows: cells.map(([, , , product, qty]) => ({ product, qty })), filled: cells.map((c) => c.slice(3).some((v) => v !== '')),
+    },
+    dryRun: false, runAutomations: true, trimWhitespace: true, createMissingOptions: false, ...more,
+  } as RunDocumentImportOptions);
+
+const codes = (summary: { results: Row[] }) => summary.results.map((r) => r.code ?? r.action);
+const linesOf = (no: string) => store.lines.filter((l) => l.order === store.orders.find((o) => o.no === no)?.id).map((l) => l.product);
+
+describe('which rows are one document', () => {
+  it('two spellings of one value agree, and a blank after the first row says nothing', async () => {
+    const done = await load([['A', 'Sale', 'x', 'p1', 1], [' A ', 'sale', '', 'p2', 1], ['A', '', 'x', 'p3', 1]]);
+    expect(codes(done)).toEqual(['created', 'created', 'created']);
+    expect(linesOf('A')).toEqual(['p1', 'p2', 'p3']);
+    expect(store.orders).toEqual([expect.objectContaining({ no: 'A', kind: 'sale', note: 'x' })]);
+  });
+
+  it('without a key, a row that repeats the cells above goes on, and any other starts a document', async () => {
+    const done = await load(
+      [['', 'Sale', 'x', 'p1', 1], ['', 'Sale', 'x', 'p2', 1], ['', 'Sale', 'y', 'p3', 1], ['', '', '', 'p4', 1]],
+      { writeMode: 'insert', matchFields: [] },
+    );
+    expect(done.documents).toMatchObject({ total: 2, created: 2 });
+    expect(store.lines.map((l) => [l.product, l.order])).toEqual([
+      ['p1', store.orders[0]!.id], ['p2', store.orders[0]!.id], ['p3', store.orders[1]!.id], ['p4', store.orders[1]!.id],
+    ]);
+  });
+
+  it('a document with more lines than one import writes is refused before anything is read or written', async () => {
+    const many = Array.from({ length: IMPORT_DOCUMENT_MAX_LINES + 1 }, (_, i): [string, string, string, string, number] => [i ? '' : 'A', '', '', `p${i}`, 1]);
+    const done = await load([...many, ['B', '', '', 'p', 1]]);
+    expect(done.documents).toMatchObject({ created: 1, failed: 1 });
+    expect(done.results[0]).toMatchObject({ code: 'DOCUMENT_ROWS_INVALID', error: expect.stringContaining(String(IMPORT_DOCUMENT_MAX_LINES)) });
+    expect(done.results[1]).toMatchObject({ code: 'DOCUMENT_REFUSED' });
+    expect(store.orders.map((o) => o.no)).toEqual(['B']);
+  });
+});
+
+describe('writing one document', () => {
+  it('deletes the stored lines, then writes the document, then its lines; a write that closes it goes last', async () => {
+    await load([['A', '', '', 'old', 1]]);
+    store.calls = [];
+    await load([['A', '', 'open', 'p1', 1], ['', '', '', 'p2', 1]], { closedStates: { note: ['done'] } });
+    expect(store.calls).toEqual(['delete line', 'update order', 'create 2 line']);
+    store.calls = [];
+    await load([['A', '', 'done', 'p3', 1]], { closedStates: { note: ['done'] } });
+    expect(store.calls).toEqual(['delete line', 'delete line', 'create 1 line', 'update order']);
+    // A new one is written first even when it is closed from the start: its lines need it.
+    store.calls = [];
+    await load([['B', '', 'done', 'p3', 1]], { closedStates: { note: ['done'] } });
+    expect(store.calls).toEqual(['create order', 'create 1 line']);
+  });
+
+  it('names every bad line of one call, and undoes the whole document', async () => {
+    store.refuse = (line) => (line.qty > 5 ? Object.assign(new Error('too many'), { code: 'VALIDATION_FAILED' }) : undefined);
+    const done = await load([['A', '', '', 'p1', 9], ['', '', '', 'p2', 1], ['', '', '', 'p3', 9]]);
+    expect(codes(done)).toEqual(['VALIDATION_FAILED', 'DOCUMENT_REFUSED', 'VALIDATION_FAILED']);
+    expect(done.results[1]!.error).toContain('row 1, 3');
+    expect([store.orders, store.lines]).toEqual([[], []]);
+  });
+
+  it('writes line by line when the lines are refused together and nothing says which one', async () => {
+    const aborted = Object.assign(new Error('current transaction is aborted, commands ignored until end of transaction block'), { code: '25P02' });
+    const taken = Object.assign(new Error('duplicate serial'), { code: 'UNIQUE_VIOLATION' });
+    let failed = false;
+    store.refuse = (line, together) => {
+      if (together) return aborted;
+      if (failed) return aborted;
+      if (line.product !== 'p2') return undefined;
+      failed = true;
+      return taken;
+    };
+    const done = await load([['A', '', '', 'p1', 1], ['', '', '', 'p2', 1], ['', '', '', 'p3', 1]]);
+    expect(done.results.map((r) => r.code)).toEqual(['DOCUMENT_REFUSED', expect.not.stringContaining('25P02'), 'DOCUMENT_REFUSED']);
+    expect(done.results[0]!.error).toContain('row 2');
+    expect(store.opened).toBe(2);
+    expect(store.orders).toEqual([]);
+  });
+
+  it('writes line by line through a protocol that takes one record at a time', async () => {
+    store.together = false;
+    await load([['A', '', '', 'p1', 1], ['', '', '', 'p2', 1]]);
+    expect(store.calls).toEqual(['create order', 'create line', 'create line']);
+  });
+});
+
+describe('when the database answers badly', () => {
+  const lost = () => Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+
+  it('a connection lost before the commit: the whole document again, once written', async () => {
+    let first = true;
+    store.refuse = () => { if (!first) return undefined; first = false; throw lost(); };
+    const done = await load([['A', '', '', 'p1', 1], ['', '', '', 'p2', 1]]);
+    expect(done.documents).toMatchObject({ created: 1, failed: 0 });
+    expect(store.opened).toBe(2);
+    expect([store.orders.length, linesOf('A')]).toEqual([1, ['p1', 'p2']]);
+  });
+
+  it('a commit that is never confirmed is not sent again, and the rows say so', async () => {
+    let opened = 0;
+    const unit = async (ctx: any, write: any) => { opened++; await write(ctx); throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }); };
+    const done = await load([['A', '', '', 'p1', 1], ['B', '', '', 'p1', 1]], { unit });
+    expect(codes(done)).toEqual(['IMPORT_ROW_OUTCOME_UNKNOWN', 'IMPORT_ROW_OUTCOME_UNKNOWN']);
+    expect(opened).toBe(2);
+  });
+});
+
+describe('undo, progress and cancel', () => {
+  it('a new document is announced before it is written, and an undo names documents only', async () => {
+    const announced: string[][] = [];
+    const undoLog = { created: [] as string[], updated: [] };
+    const done = await load([['A', '', '', 'p1', 1], ['', '', '', 'p2', 1], ['B', '', '', 'p1', 1]], {
+      captureUndo: true, undoLog, onBeforeCreate: async (ids) => { announced.push([...ids]); },
+    });
+    expect(announced).toEqual([store.orders.map((o) => o.id)]);
+    expect(done.undoLog).toEqual({ created: store.orders.map((o) => o.id), updated: [] });
+  });
+
+  it('the log is emptied, and stored so, before the first stored document changes; it returns when that document is refused', async () => {
+    await load([['A', '', '', 'p1', 1]]);
+    const undoLog = { created: [] as string[], updated: [] };
+    const seen: string[] = [];
+    const onBeforeCreate = async (ids: readonly string[]) => { seen.push(`${ids.length} announced, ${undoLog.created.length} kept`); };
+    store.refuse = (line) => (line.product === 'bad' ? new Error('no') : undefined);
+    const refused = await load([['B', '', '', 'p1', 1], ['A', '', '', 'bad', 1]], { captureUndo: true, undoLog, onBeforeCreate });
+    expect(refused.undoLog?.created).toEqual([store.orders.find((o) => o.no === 'B')!.id]);
+    expect(seen.at(-1)).toBe('0 announced, 0 kept');
+
+    undoLog.created.length = 0;
+    const changed = await load([['C', '', '', 'p1', 1], ['A', '', '', 'p2', 1], ['D', '', '', 'p1', 1]], { captureUndo: true, undoLog, onBeforeCreate });
+    expect(changed.undoLog).toBeUndefined();
+    expect(undoLog.created).toEqual([]);
+  });
+
+  it('stops between two documents, never inside one', async () => {
+    const onProgress = vi.fn();
+    const done = await load(
+      [['A', '', '', 'p1', 1], ['', '', '', 'p2', 1], ['', '', '', 'p3', 1], ['B', '', '', 'p1', 1]],
+      { progressEvery: 2, onProgress, shouldCancel: async () => true },
+    );
+    expect(done).toMatchObject({ cancelled: true, processed: 3, created: 3, total: 4 });
+    expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ processed: 3, total: 4 }));
+    expect(linesOf('A')).toHaveLength(3);
+    expect(store.orders).toHaveLength(1);
+  });
+});
+
+describe('the dry run', () => {
+  it('judges a line by what it says itself: not by its document, nor by a rule that reads it', async () => {
+    const p = store.protocol;
+    p.validateData = vi.fn(async ({ object, data }: Row) => ({
+      results: data.map((d: Row) => {
+        const errors = object === 'order' ? [] : [
+          { field: 'order', code: 'required', message: 'Order is required' },
+          { field: 'price', code: 'required', message: 'Price is required for this kind of order' },
+          { field: '_record', code: 'rule_violation', message: 'Not on a return' },
+          ...(d.product == null ? [{ field: 'product', code: 'required', message: 'Product is required' }] : []),
+        ];
+        return { valid: errors.length === 0, errors };
+      }),
+    }));
+    const done = await load([['A', '', '', 'p1', 1], ['B', '', '', '', 1]], { dryRun: true, p });
+    expect(codes(done)).toEqual(['created', 'required']);
+    expect(done.results[1]!.error).toBe('Product is required');
+    expect(done.results[0]!.warnings).toEqual([expect.objectContaining({ code: 'judged_on_import' })]);
+    expect([store.opened, store.calls]).toEqual([0, []]);
+  });
+});
