@@ -166,7 +166,7 @@ export function organizationCustomizationTypeRefusalMessage(
     const act = verb === 'rollback' ? 'roll back' : verb;
     return `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
         + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions, permission '
-        + `sets and views only (types ${admitted}). ${instead} Nothing was ${done}.`;
+        + `sets, views and object extensions only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }
 
 /**

@@ -112,6 +112,7 @@ const OBJECTS_BY_PACKAGE = {
     'sys_verification',
     'sys_work_calendar',
     'sys_work_calendar_exception',
+    'sys_write_receipt',
   ],
   /** `@objectstack/plugin-approvals` — ADR-0019 approval-as-flow-node runtime. */
   'plugin-approvals': [

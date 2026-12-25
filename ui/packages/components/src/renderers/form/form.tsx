@@ -45,7 +45,7 @@ import React from 'react';
 import { SchemaRendererContext, usePredicateScope, useCapabilityGate, isPermissionError, extractWriteErrorMessage, extractFieldErrors, declaredUserMessage, delegationScopeMessage, isExternalWriteRefusal, notExecutedSaveMessage, unmarkedRefusalLines } from '@object-ui/react';
 import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
-import { currencyCodeFieldNames, useUsedCurrencyCodes, withUsedCurrencyCodes } from './usedCurrencyCodes';
+import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
 import { usePatchingUpdateActions } from './actionRequirements';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
@@ -4521,9 +4521,13 @@ ComponentRegistry.register('form',
                   // string); fall back to the field config itself when no
                   // metadata was stashed (standalone forms).
                   // A record-currency code field also carries the codes its
-                  // object's records already hold (`usedCurrencyCodes`).
+                  // object's records already hold (`usedCurrencyCodes`), and on
+                  // the exchange-rate form a mark that leaves the home currency out.
                   // A unit code field a quantity points at carries that pointer.
-                  field: withUnitCodePointer(withUsedCurrencyCodes(field.field || field, usedCurrencyCodes[name]), unitCodePointers.get(name)),
+                  field: withUnitCodePointer(
+                    withForeignCurrencyOnly(withUsedCurrencyCodes(field.field || field, usedCurrencyCodes[name]), schema.objectName),
+                    unitCodePointers.get(name),
+                  ),
                   ...formField,
                   inputType: fieldProps.inputType,
                   // The field's label, forwarded explicitly because the

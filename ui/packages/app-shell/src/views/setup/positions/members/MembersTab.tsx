@@ -87,6 +87,7 @@ import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
 import { setCarriesAdministratorCapability } from '../../permission-sets/permissionSetAdjustment.js';
 import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
+import { usePositionsCopy } from '../positionsCopy.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { addMembers, reasonOf, said, type AddMembersTarget } from './addMembersWrite.js';
@@ -203,7 +204,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
       parts.push(
         <span key="left" className="whitespace-nowrap text-amber-700 dark:text-amber-400">
           {' '}
-          {c('validity.left', { n: left })}
+          {c('validity.left', { count: left })}
         </span>,
       );
     }
@@ -223,6 +224,7 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
 export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
   const { c } = useMembersCopy();
+  const colon = usePositionsCopy().c('ops.colon');
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const auth = useAuth();
@@ -321,7 +323,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         c,
       });
       await reloadAfterWrite();
-      if (added.length > 0) toast.success(c('add.done', { n: added.length }));
+      if (added.length > 0) toast.success(c('add.done', { count: added.length }));
       return refusal;
     },
     [adapter, c, zone, rows, activeOrganizationId, members, name, reloadAfterWrite],
@@ -523,7 +525,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
             data-testid="position-members-add"
           >
             <Plus className="h-3.5 w-3.5" />
-            {c('add')}
+            {c('action.add')}
           </Button>
         )}
       </div>
@@ -600,7 +602,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                       <div>{v.grantedBy ?? c('none')}</div>
                       {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap align-top text-right">
+                    <TableCell className="whitespace-nowrap align-top text-end">
                       <RowActions {...rowActions(v)} wrap={false} />
                     </TableCell>
                   </TableRow>
@@ -621,13 +623,13 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
                 </div>
                 <div className="text-sm">{v.validity}</div>
                 <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
-                  {c('col.department')}: {v.department}
+                  {c('col.department')}{colon}{v.department}
                 </div>
                 <div className="text-sm">
                   <MemberNote view={v} c={c} />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {c('col.addedBy')}: {v.grantedBy ?? c('none')}
+                  {c('col.addedBy')}{colon}{v.grantedBy ?? c('none')}
                   {v.addedOn ? ` · ${v.addedOn}` : ''}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1 empty:hidden">
@@ -747,13 +749,13 @@ function RowActions({ view, c, onEdit, onReAdd, onMove, onRemove, wrap = true }:
   );
   return (
     <span className={cn('inline-flex justify-end gap-1.5', wrap ? 'flex-wrap' : 'flex-nowrap')}>
-      {onEdit && button('position-members-edit', c('edit'), onEdit)}
-      {onReAdd && button('position-members-re-add', c('reAdd'), onReAdd)}
-      {onMove && button('position-members-move', c('move'), onMove)}
+      {onEdit && button('position-members-edit', c('action.edit'), onEdit)}
+      {onReAdd && button('position-members-re-add', c('action.reAdd'), onReAdd)}
+      {onMove && button('position-members-move', c('action.move'), onMove)}
       {onRemove &&
         button(
           delegation ? 'position-members-end-early' : 'position-members-remove',
-          delegation ? c('endEarly') : c('remove'),
+          delegation ? c('action.endEarly') : c('action.remove'),
           onRemove,
         )}
     </span>
@@ -812,7 +814,7 @@ function RemoveMemberDialog({
               }
             }}
           >
-            {busy ? c('write.working') : delegation ? c('endEarly') : c('remove')}
+            {busy ? c('write.working') : delegation ? c('action.endEarly') : c('action.remove')}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

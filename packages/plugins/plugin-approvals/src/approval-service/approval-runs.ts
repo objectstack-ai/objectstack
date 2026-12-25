@@ -110,8 +110,20 @@ export interface ApprovalRunsDeps {
  */
 export type RecallEndingRuns = BranchMissingError | 'revise-window';
 
-/** The runs of an approval that opens no further request: `newerRequest` is the one a newer approval was decided on. */
-export interface RunsStoppedByNewer { newerRequest: string }
+/**
+ * The runs of an approval that opens no further request: `newerRequest` is the
+ * one a newer approval was decided on. Or, with `flow`, those that go on after
+ * an approval that is over: the one a newer approval opened.
+ */
+export interface RunsStoppedByNewer { newerRequest: string; flow?: boolean }
+
+/** A resume of a recorded outcome that is under way, as the judge of the resume reads it and answers on it. */
+export interface RecordedResume {
+  /** The run was put back at a step that was decided before. */
+  putBack: boolean;
+  /** Why the run was ended instead. */
+  ended?: string;
+}
 
 /**
  * [#43127] Who can recall a request whose run cannot be moved on. Every action
@@ -135,6 +147,8 @@ export class ApprovalRuns {
   private readonly saidStoredWindow = new Set<string>();
 
   private readonly rejectPath: RejectPathNotice;
+  /** The recorded outcomes that are resuming their runs in this process, by run ({@link resumeRecordedOutcome}). */
+  readonly recordedResumes = new Map<string, RecordedResume>();
 
   constructor(deps: ApprovalRunsDeps) {
     this.automationSlot = deps.automation;
@@ -1142,6 +1156,10 @@ export class ApprovalRuns {
    *   to keep a wire value.
    * @param windows - for a resubmit, the revise windows it may resume
    *   ({@link reviseWindowsOf}).
+   * @param putBack - the run was put back at the step the outcome was recorded
+   *   on, so a newer approval may have opened on the record since. A run that
+   *   was ended for that (`flow-after-approval.ts`) is no failure: it is
+   *   answered as not resumed, with the reason.
    */
   async resumeRecordedOutcome(
     runId: string,
@@ -1150,6 +1168,7 @@ export class ApprovalRuns {
     signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string; deciderCredential?: DeciderCredential; chainEndedBy?: DeciderCredential } & Partial<ApprovalDecisionDelegation>,
     decision: string,
     windows?: ResubmitWindows,
+    putBack = false,
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
     if (missing) return { resumed: false, resumeError: missing };
@@ -1158,6 +1177,8 @@ export class ApprovalRuns {
       // No suspension was consumed, so there is none to put back.
       throw strandedDecisionFailure(`RESUME_FAILED: ${elsewhere}`, { finalized: true, decision, runId, repairable: false });
     }
+    const resuming: RecordedResume = { putBack };
+    this.recordedResumes.set(runId, resuming);
     try {
       const bubbleStrand = await this.serviceResume(runId, { ...signal, ...(correlation !== undefined ? { correlation } : {}) });
       if (bubbleStrand) {
@@ -1181,6 +1202,7 @@ export class ApprovalRuns {
       }
       return { resumed: true };
     } catch (err: any) {
+      if (resuming.ended !== undefined) return { resumed: false, resumeError: `${what} was recorded on request ${requestId}, but ${resuming.ended}` };
       const reason = err?.message ?? String(err);
       if (ApprovalRuns.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
         this.logger?.warn?.('[approvals] resume skipped — already in progress', {
@@ -1227,6 +1249,8 @@ export class ApprovalRuns {
         `could not be resumed and is now stranded: ${reason}`,
         { finalized: true, decision, runId, repairable, ...ApprovalRuns.resumeRefusalOf(err) },
       );
+    } finally {
+      if (this.recordedResumes.get(runId) === resuming) this.recordedResumes.delete(runId);
     }
   }
 
@@ -1321,7 +1345,7 @@ export class ApprovalRuns {
     const recorded = cause === 'recall'
       ? `the recall was recorded on request ${requestId}`
       : cause === 'stop'
-        ? `the approval of request ${requestId} did not go on because a newer approval was decided on its record`
+        ? `the approval of request ${requestId} did not go on because of a newer approval on its record`
         : `request ${requestId} was cancelled because its record was deleted`;
     let batchRunId: string | undefined;
     try {
@@ -1434,10 +1458,10 @@ export class ApprovalRuns {
    *
    * ## An approval that opens no further request
    *
-   * One that a newer approval stopped ({@link RunsStoppedByNewer}) ends its runs
-   * here as such a recall does. Its chain goes through a `map` whose items are
-   * not records, as {@link voidedRunChain}'s `throughMap` says: the next item
-   * would be a step of the same approval.
+   * One that a newer approval stopped ({@link RunsStoppedByNewer}), and the flow
+   * after one, ends its runs here as such a recall does. Its chain goes through
+   * a `map` whose items are not records, as {@link voidedRunChain}'s
+   * `throughMap` says: the next item would be a step of the same approval.
    */
   async cancelRunsOfVoidedRequest(
     requestId: string,
@@ -1471,7 +1495,7 @@ export class ApprovalRuns {
       : recalled === 'revise-window'
         ? `approval request ${requestId} recalled during revision`
         : 'newerRequest' in recalled
-          ? `the approval of request ${requestId} did not go on: a newer approval was decided on the record (request '${recalled.newerRequest}')`
+          ? `${recalled.flow ? 'the flow after ' : ''}the approval of request ${requestId} did not go on: a newer approval was ${recalled.flow ? 'opened' : 'decided'} on the record (request '${recalled.newerRequest}')`
           : `approval request ${requestId} was recalled, and its step '${recalled.nodeId}' has no '${recalled.branch}' out-edge for the recall to go on`;
     const cancelled: string[] = [];
     const deepestFirst = [...chain].reverse();
