@@ -57,6 +57,9 @@ const CALLERS: Record<string, Call[]> = {
     { fn: 'percentDisplayValue', storage: 'percentScale', source: 'field in hand', why: 'PercentCellRenderer bar: percentCellScale(field)' },
     { fn: 'formatPercent', storage: 'percentScale', source: 'field in hand', why: 'PercentCellRenderer text: percentCellScale(field)' },
   ],
+  'packages/fields/src/widgets/PercentField.tsx': [
+    { fn: 'percentDisplayValue', storage: "whole ? 'whole' : 'fraction'", source: 'field in hand', why: 'the field, its box and its slider: percentScaleOf over the declared `max`' },
+  ],
   'packages/fields/src/widgets/grid-field/gridNumber.ts': [
     { fn: 'percentDisplayValue', storage: 'percentCellScale(field)', source: 'field in hand', why: 'line table cell text: the scale and max its column carries from the field' },
     { fn: 'percentDisplayValue', storage: "'fraction'", source: 'field in hand', why: 'the points typed for a share: only a column `percentCellScale` answered `fraction` for' },
@@ -70,6 +73,9 @@ const CALLERS: Record<string, Call[]> = {
   'packages/plugin-dashboard/src/recordFields.tsx': [
     { fn: 'formatPercent', storage: 'percentScale', source: 'field in hand', why: 'percentCellScale(fieldMeta) for percent/progress, else the `%` pattern (a fraction)' },
   ],
+  'packages/plugin-dashboard/src/utils.ts': [
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'the change against the period before: a quotient of two values' },
+  ],
   'packages/plugin-detail/src/DetailView.tsx': [
     { fn: 'formatPercent', storage: 'percentScale', source: 'field in hand', why: 'summary chip text: percentCellScale over the merged field bag' },
     { fn: 'summaryChipPercentPoints', storage: 'percentScale', source: 'field in hand', why: 'summary chip bar: the same answer as its text' },
@@ -77,11 +83,20 @@ const CALLERS: Record<string, Call[]> = {
   'packages/plugin-detail/src/summaryChipPercent.ts': [
     { fn: 'percentDisplayValue', storage: 'percentScale', source: 'field in hand', why: 'the chip bar: its caller passes the field storage' },
   ],
+  'packages/plugin-form/src/FormAnalytics.tsx': [
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'fill rate: a quotient of two counts' },
+  ],
   'packages/plugin-gantt/src/ObjectGantt.tsx': [
     { fn: 'formatPercent', storage: 'percentCellScale(def)', source: 'field in hand', why: 'tooltip `percent` row' },
   ],
+  'packages/plugin-grid/src/objectGridCellText.ts': [
+    { fn: 'percentDisplayValue', storage: 'scale', source: 'field in hand', why: 'the text a copied percent cell puts on the clipboard: percentCellScale(field)' },
+  ],
   'packages/plugin-grid/src/useColumnSummary.ts': [
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'percent_filled over the page: a quotient of two counts' },
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'percent_empty over the page: a quotient of two counts' },
     { fn: 'formatPercent', storage: 'percentCellScale(column)', source: 'field in hand', why: 'footer aggregate of a percent column' },
+    { fn: 'percentDisplayValue', storage: "'fraction'", source: 'stated: no field', why: 'the two percents over the whole set: the server answers a quotient of two counts' },
   ],
 };
 

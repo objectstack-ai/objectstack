@@ -12,6 +12,7 @@ import { AlertCircle, ChevronDown, ChevronRight, FileQuestion, Layers, Loader2, 
 import { matchAppBySegment, useAdapter, useMetadata, useSidebarDocsNavSlot } from '@object-ui/app-shell';
 import { MarkdownRenderer, MermaidEnlargeContext, extractToc } from '@object-ui/plugin-markdown';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useDataInvalidation } from '@object-ui/react';
 import { rewriteDocLinks } from './doc-links';
 import { conflictCandidates, readsByNameAfter } from './doc-address';
 import { DocShell } from './DocShell';
@@ -105,6 +106,8 @@ export default function DocPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'refused' | 'conflict' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [candidates, setCandidates] = useState<string[]>([]);
+  // A failed read is asked again after the connection notice's Retry (objectstack#44398).
+  const again = useDataInvalidation(state === 'error' ? 'doc' : undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -174,7 +177,7 @@ export default function DocPage() {
     return () => {
       cancelled = true;
     };
-  }, [name, packageId, adapter]);
+  }, [name, packageId, adapter, again]);
 
   // Scroll a heading into view ourselves rather than letting the browser
   // follow a bare `#id` href. When the console is served under a sub-path the

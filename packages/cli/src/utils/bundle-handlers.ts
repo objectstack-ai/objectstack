@@ -9,6 +9,8 @@
  *     becomes
  *   { …, timeoutMs: 5000, body: { language: 'js', source, capabilities: ['api.read'], timeoutMs: 5000 } }
  *
+ * A `memoryMb` beside the function moves into the body with `capabilities`.
+ *
  * ## One place, for every door
  *
  * It runs where the config is loaded (`loadConfig`, and `os serve`'s own load),
@@ -788,15 +790,16 @@ export async function bundleHandlers(
     }
     try {
       const { source, map, files, warnings: remarks } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
-      const { timeoutMs } = item;
+      const { timeoutMs, memoryMb } = item;
       const body = {
         language: 'js',
         source,
         capabilities: [...capabilities] as string[],
         // A job's limit is the job's own key, and its body refuses a second one.
         ...(slot !== 'job' && timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(memoryMb !== undefined ? { memoryMb } : {}),
       };
-      const definition = copyWith(item, { body }, ['handler', 'capabilities', ...(slot === 'action' ? ['timeoutMs'] : [])]);
+      const definition = copyWith(item, { body }, ['handler', 'capabilities', 'memoryMb', ...(slot === 'action' ? ['timeoutMs'] : [])]);
       replaced.set(item, definition);
       bundled.push({
         slot, name, file, export: from.name, bytes: Buffer.byteLength(source, 'utf8'), checksum: bodyChecksum(source),

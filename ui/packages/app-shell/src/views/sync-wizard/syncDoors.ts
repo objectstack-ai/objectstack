@@ -2,12 +2,15 @@
 
 /**
  * The server doors the sync screens ask beside the metadata ones: a
- * datasource's tables and drafts, the automation service's schedule switch, and
- * the start of a sync.
+ * datasource's tables and drafts, the connectors and their test read, the
+ * automation service's schedule switch, and the start of a sync.
  */
 
 import * as React from 'react';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import type { ConnectorSourceTrialReport, ConnectorSourceTrialRequest } from '@objectstack/spec/api';
+
+import type { Service } from './connectorSource.js';
 
 /** The capability `POST /automation/_sync-run` asks for, in the caller's current organization. */
 export const SYNC_START_CAPABILITY = 'setup.write';
@@ -50,6 +53,14 @@ export function useSyncApi(): SyncApi {
 /** Start one sync job now; answers its run while the copy goes on. */
 export const startSync = (api: SyncApi, packageId: string, job: string) =>
   api<{ runId: string; scheduled: boolean }>('/automation/_sync-run', { method: 'POST', body: { package: packageId, job } });
+
+/** The registered connectors. */
+export const readServices = (api: SyncApi): Promise<Service[]> =>
+  api<{ connectors?: Service[] }>('/automation/connectors').then((d) => d.connectors ?? []);
+
+/** Read a connector source once, before a mapping is saved; resolves whenever the source was asked. */
+export const testSource = (api: SyncApi, body: ConnectorSourceTrialRequest) =>
+  api<ConnectorSourceTrialReport>('/automation/_source-trial', { method: 'POST', body });
 
 /**
  * Whether this deployment runs jobs on their schedule. `hostOff` is the host's

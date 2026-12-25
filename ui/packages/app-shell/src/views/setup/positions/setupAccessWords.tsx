@@ -9,12 +9,11 @@
  * reads through i18next, so a counted sentence takes the plural form of that
  * language.
  *
- * Some of these dialogs also open where no frame stands: Studio, which speaks
- * two languages by ruling (objectstack#25922), and the Setup access pages that
- * still hold two-language tables of their own (the shrink-only list in
- * `../setupAccessLanguages.test.tsx`). There a word is read from the `en` and
- * `zh-Hans` catalogues by the designer locale, so a dialog speaks the language
- * of the page it opens on. The same holds with no i18next instance at all.
+ * Some of these surfaces also open where no frame stands: in Studio, which
+ * speaks two languages by ruling (objectstack#25922). There a word is read from
+ * the `en` and `zh-Hans` catalogues by the designer locale, so a dialog speaks
+ * the language of the page it opens on. The same holds with no i18next instance
+ * at all.
  *
  * ⛔ Nothing else under `views/setup/` picks a language: a page that asks
  * `isZhLocale` or `useMetadataLocale` for its words answers English in nine
@@ -79,6 +78,8 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
   accessOverview: flatGroup('accessOverview'),
+  permissionSets: flatGroup('permissionSets'),
+  datasources: flatGroup('datasources'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -95,8 +96,8 @@ export function twoLanguageSay<G extends SetupAccessGroup>(group: G, locale: str
   };
 }
 
-/** The sentence whose text is stored as a name, so nothing invisible may enter it. */
-const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
+/** The sentences whose text is stored as a name, so nothing invisible may enter it. */
+const STORED_AS_A_NAME = new Set<string>(['positions.single.label', 'permissionSets.new.nameSuffix']);
 
 /**
  * Each text value inside Unicode's own isolate marks. On a right-to-left page a
@@ -107,15 +108,33 @@ const STORED_AS_A_NAME = new Set<string>(['positions.single.label']);
  */
 const isolate = (value: string): string => `${value.includes('\u2068') ? '\u2067' : '\u2068'}${value}\u2069`;
 
+/**
+ * The choices of a native list that begin with a name. The browser finds a
+ * choice by comparing the typed letter with its first character, which an
+ * isolate mark would be, so there the name is closed by a right-to-left mark
+ * instead: the number after it stays with the page's own words. A left-to-right
+ * mark before it keeps the full stop or bracket a Latin name ends with. A name
+ * that is a phrase itself ("name (source)") gives up the marks around its first
+ * part. A name that begins with no letter keeps the isolate: its order needs it.
+ */
+const CHOICES_THAT_BEGIN_WITH_A_NAME = new Set<string>(['accessOverview.positionOption']);
+const closed = (value: string): string => {
+  // The overview's formatter stands a code point no text may hold at both ends until the sentence is read.
+  const name = value.replace(/^(\p{NChar}?)\u2068([^\u2069]*)\u2069/u, '$1$2');
+  const first = name.replace(/^\p{NChar}/u, '');
+  if (!/^\p{L}/u.test(first)) return isolate(value);
+  return /^[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(first) ? `${name}\u200F` : `${name}\u200E\u200F`;
+};
+
 /** Names in a row. On a right-to-left page, which its comma tells, each stands apart, so Latin names keep the list's order. */
 export function joinNames(names: readonly string[], separator: string): string {
   return (separator.includes('،') ? names.map(isolate) : names).join(separator);
 }
 
-function isolated(values: WordValues | undefined): WordValues | undefined {
+function isolated(values: WordValues | undefined, mark = isolate): WordValues | undefined {
   if (!values) return values;
   return Object.fromEntries(
-    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? isolate(value) : value]),
+    Object.entries(values).map(([name, value]) => [name, typeof value === 'string' ? mark(value) : value]),
   );
 }
 
@@ -144,7 +163,8 @@ export function useSetupAccessWords<G extends SetupAccessGroup>(group: G): { loc
     }
     const say: SetupAccessSay<G> = (key, values) => {
       const path = `setupAccess.${group}.${key}`;
-      return t(path, isRTL(language) && !STORED_AS_A_NAME.has(`${group}.${key}`) ? isolated(values) : values);
+      if (!isRTL(language) || STORED_AS_A_NAME.has(`${group}.${key}`)) return t(path, values);
+      return t(path, isolated(values, CHOICES_THAT_BEGIN_WITH_A_NAME.has(`${group}.${key}`) ? closed : isolate));
     };
     return { locale: language, say };
   }, [framed, t, language, designerLocale, group]);

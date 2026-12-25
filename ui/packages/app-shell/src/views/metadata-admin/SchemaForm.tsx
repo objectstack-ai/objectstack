@@ -1155,10 +1155,10 @@ export function resolveFieldFace({
   }
   if (effectiveType === 'array') {
     const itemsSchema = (effective?.items as JsonSchema | undefined) ?? {};
+    // A text box would write such a list's object back as `[object Object]`.
     if (
-      itemsSchema.type === 'string' ||
-      itemsSchema.type === 'number' ||
-      itemsSchema.type === 'integer'
+      !holdsObject &&
+      (itemsSchema.type === 'string' || itemsSchema.type === 'number' || itemsSchema.type === 'integer')
     ) {
       return { kind: 'scalar', effective };
     }
@@ -3357,7 +3357,12 @@ function CompositeField({
         widgetContext={widgetContext}
         formData={obj}
         inactiveRetained={gate === 'retained'}
-        onChange={(v) => onChange(compositeWith(obj, spec.field, v, valueSchema, specs))}
+        onChange={(v) => {
+          // An emptied list whose schema has a default goes back to it, as an
+          // emptied number box does (a connector's retried status codes).
+          const byDefault = Array.isArray(v) && v.length === 0 && !spec.required && Array.isArray(subSchema.default) && subSchema.default.length > 0;
+          onChange(compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs));
+        }}
       />
     );
   });

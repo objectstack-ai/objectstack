@@ -9,6 +9,7 @@
 import React from 'react';
 import { Avatar, AvatarFallback, AvatarImage, cn } from '@object-ui/components';
 import { X } from 'lucide-react';
+import { useFieldTranslation } from './useFieldTranslation.js';
 import {
   getPersonName,
   getPersonInitials,
@@ -66,6 +67,7 @@ export function SelectionTray({
   emptyText,
   className,
 }: SelectionTrayProps) {
+  const { t } = useFieldTranslation();
   const showHeader = !!label || (!!onClear && records.length > 0);
   return (
     <div className={cn('flex flex-col gap-1.5', className)} data-testid="selection-tray">
@@ -79,7 +81,7 @@ export function SelectionTray({
               className="text-xs text-muted-foreground transition-colors hover:text-foreground"
               data-testid="selection-clear"
             >
-              {clearLabel ?? 'Clear all'}
+              {clearLabel ?? t('lookup.clear')}
             </button>
           )}
         </div>
@@ -107,7 +109,7 @@ export function SelectionTray({
                 <button
                   type="button"
                   onClick={() => onRemove(id)}
-                  aria-label={`Remove ${name}`}
+                  aria-label={t('lookup.remove', { label: name })}
                   className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
                   <X className="size-3.5" aria-hidden />

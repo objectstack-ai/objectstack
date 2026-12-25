@@ -228,23 +228,16 @@ describe('sync purge: whose rows', () => {
         expect(started).toMatchObject({ rows: 1, left: 2 });
         expect(await h.ended(started.runId)).toMatchObject({ purged_count: 1, left_count: 2 });
         expect(await h.nos()).toEqual(['B-1', 'X-1']);
-        expect(await h.ledger.lastCommitted(theirs.scope)).toBeDefined();
     });
 
-    it('withoutPackage removes every row of the name with no package, and drops the position of every mapping of it on that target', async () => {
+    it('withoutPackage removes every row of the name with no package', async () => {
         const h = await harness();
-        const ofPackages = [await h.committed(PKG), await h.committed('com.other'), await h.committed(undefined)];
-        const elsewhere = await h.committed('com.third', ORG, 'invoice_copy');
-        const otherName = await h.committed(PKG, ORG, TARGET, 'invoices_pull');
         await h.rows(null, ['A-1', 'X-1']);
         await h.rows(PKG, ['Q-1']);
         const started = await h.purger.start(request({ package: undefined, withoutPackage: true }));
         expect(started).toMatchObject({ mapping: NAME, package: null, rows: 2, left: 0 });
         expect(await h.ended(started.runId)).toMatchObject({ status: 'completed', operation: 'purge_without_package', purged_count: 2 });
         expect(await h.nos()).toEqual(['Q-1']);
-        for (const { scope } of ofPackages) expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
-        expect(await h.ledger.lastCommitted(elsewhere.scope)).toBeDefined();
-        expect(await h.ledger.lastCommitted(otherName.scope)).toBeDefined();
     });
 
     it.each([
@@ -321,16 +314,6 @@ describe('sync purge: the rows with no source', () => {
         expect(await h.nos()).toEqual(['O-1', 'X-1', 'X-2']);
     });
 
-    it('drops every position on the object in the organization, and no other', async () => {
-        const h = await harness();
-        const dropped = [await h.committed(PKG), await h.committed(undefined), await h.committed(PKG, ORG, TARGET, 'invoices_pull')];
-        const kept = [await h.committed('com.third', ORG, 'invoice_copy'), await h.committed(PKG, OTHER_ORG)];
-        await h.rows(null, ['X-1'], unstamped);
-        await h.ended((await h.purger.start(request(WITHOUT_SOURCE))).runId);
-        for (const { scope } of dropped) expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
-        for (const { scope } of kept) expect(await h.ledger.lastCommitted(scope)).toBeDefined();
-    });
-
     it('its run row is no mapping\'s: no mapping may be called what it carries', () => {
         const named = (name: string) => MappingSchema.shape.name.safeParse(name).success;
         expect(named(NAME)).toBe(true);
@@ -392,6 +375,179 @@ describe('sync purge: the rows with no source', () => {
         expect(await h.ledger.lastCommitted(scope)).toBeDefined();
         expect(await refused(h, { ...WITHOUT_SOURCE, object: 'crm_note' })).toMatchObject({ code: 'VALIDATION_ERROR', status: 400, reason: 'target_refused' });
         expect(await refused(h, { ...WITHOUT_SOURCE, organizationId: undefined })).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, reason: 'organization_missing' });
+    });
+});
+
+describe('sync purge: the read positions on the object', () => {
+    const FORMS: Array<[string, Rec]> = [
+        ['a mapping', {}], ['a name with no package', { package: undefined, withoutPackage: true }], ['no source', WITHOUT_SOURCE],
+    ];
+    /** A batch that waits, and the way to let it go. */
+    const holdBatch = (h: Harness) => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        h.ql.registerHook('beforeDelete', async (ctx) => { if (ctx.object === TARGET) await held; });
+        return release;
+    };
+    /** A pull that has started and read, and commits when told to. */
+    const pulling = async (h: Harness, mappingPackage: string, organizationId = ORG, targetObject = TARGET, startedAt = new Date()) => {
+        const scope = { mapping: NAME, organizationId, mappingPackage };
+        const { id } = await h.ledger.open(scope, startedAt, undefined, targetObject);
+        await h.ledger.describe(id, { sourceKind: 'connector', source: 'erp', targetObject, mappingPackage });
+        return {
+            id, scope,
+            commit: () => h.ledger.commit(id, scope, '2026-02-01T00:00:00.000Z', { rows: [] } as never),
+            end: () => h.ledger.close(id, { status: 'completed', counts: { read: 0, created: 0, updated: 0, refused: 0 } }),
+        };
+    };
+
+    it.each(FORMS)('a purge of the rows of %s drops every mapping\'s, and none of another object or organization', async (_what, over) => {
+        const h = await harness();
+        const dropped = [
+            await h.committed(PKG), await h.committed('com.other'), await h.committed(undefined), await h.committed(PKG, ORG, TARGET, 'invoices_pull'),
+        ];
+        const kept = [await h.committed('com.third', ORG, 'invoice_copy'), await h.committed(PKG, OTHER_ORG)];
+        await h.rows(PKG, ['A-1']);
+        await h.rows(null, ['A-2']);
+        await h.rows(null, ['X-1'], { _sync_source: null });
+        expect(await h.ended((await h.purger.start(request(over))).runId)).toMatchObject({ status: 'completed', purged_count: 1 });
+        for (const { scope } of dropped) expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
+        for (const { scope } of kept) expect(await h.ledger.lastCommitted(scope)).toBeDefined();
+    });
+
+    it('a pull of another mapping that ran beside the purge holds no position, committed while it runs or after it', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const [during, after] = [await pulling(h, 'com.during'), await pulling(h, 'com.after')];
+        const elsewhere = [await pulling(h, 'com.during', ORG, 'invoice_copy'), await pulling(h, 'com.during', OTHER_ORG)];
+        const release = holdBatch(h);
+        const { runId } = await h.purger.start(request());
+        await during.commit();
+        expect(await h.ledger.lastCommitted(during.scope)).toBeUndefined();
+        release();
+        await h.ended(runId);
+        await after.commit();
+        for (const { id, scope } of [during, after]) {
+            expect(await h.ledger.lastCommitted(scope)).toBeUndefined();
+            // What it reached stays on its record; the rows it refused are read again with the rest.
+            expect(await h.run(id)).toMatchObject({ holds_position: false, open_refused_rows: null, watermark_committed: '2026-02-01T00:00:00.000Z' });
+        }
+        for (const { commit, scope } of elsewhere) {
+            await commit();
+            expect(await h.ledger.lastCommitted(scope)).toBeDefined();
+        }
+    });
+
+    it('a pull that starts after the purge holds its position again', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        await h.ended((await h.purger.start(request())).runId);
+        const next = await pulling(h, 'com.other');
+        await next.commit();
+        expect((await h.ledger.lastCommitted(next.scope))?.runId).toBe(next.id);
+    });
+
+    it('the clocks of the two servers do not matter: which purges had ended when the pull opened does', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const minute = 60_000;
+        // The purge's server is a minute behind the pull's: by the clocks, the purge ended before the pull started.
+        const beside = await pulling(h, 'com.beside', ORG, TARGET, new Date(Date.now() + minute));
+        await h.ended((await h.purger.start(request())).runId);
+        await beside.commit();
+        expect(await h.ledger.lastCommitted(beside.scope)).toBeUndefined();
+        // And a minute ahead of it: by the clocks, the purge ended after the pull started.
+        const next = await pulling(h, 'com.next', ORG, TARGET, new Date(Date.now() - minute));
+        await next.commit();
+        expect((await h.ledger.lastCommitted(next.scope))?.runId).toBe(next.id);
+    });
+
+    /** Run `first` once the commit's position is written, before its second read; `then` decides on every later call. */
+    const afterTheWrite = (h: Harness, first: () => Promise<unknown>, then: (call: 'find' | 'update', data: Rec) => void) => {
+        let written = false;
+        for (const call of ['find', 'update'] as const) {
+            const real = h.ql[call].bind(h.ql) as (...args: unknown[]) => Promise<unknown>;
+            vi.spyOn(h.ql, call as 'find').mockImplementation((async (...args: unknown[]) => {
+                if (written && args[0] === SYNC_RUN_OBJECT) then(call, args[1] as Rec);
+                const answer = await real(...args);
+                if (!written && call === 'update' && (args[1] as Rec).watermark_committed !== undefined) {
+                    await first();
+                    written = true;
+                }
+                return answer;
+            }) as never);
+        }
+    };
+    const silent = () => { throw new Error('the store did not answer'); };
+
+    it('a commit that cannot ask for the purges stores nothing', async () => {
+        const h = await harness();
+        const pull = await pulling(h, 'com.other');
+        const find = vi.spyOn(h.ql, 'find').mockImplementation(silent as never);
+        await expect(pull.commit()).rejects.toThrow('the store did not answer');
+        find.mockRestore();
+        expect(await h.run(pull.id)).toMatchObject({ holds_position: false, watermark_committed: null });
+    });
+
+    it.each([
+        ['the read after the write fails', 'find'],
+        ['a purge opened in between, and the write that lets it go fails', 'update'],
+    ] as const)('the position a pull stored is not held once the run is closed, where %s', async (_what, fails) => {
+        const h = await harness();
+        const pull = await pulling(h, 'com.other');
+        let armed = true;
+        // A row of a purge whose own drops are over: only the pull can let the position go.
+        const purge = () => h.ql.insert(SYNC_RUN_OBJECT, {
+            id: 'sync_between', mapping: NAME, target_object: TARGET, organization_id: ORG, operation: 'purge', status: 'completed',
+            started_at: new Date().toISOString(), ended_at: new Date().toISOString(), holds_position: false,
+        }, { context: SYSTEM } as never);
+        afterTheWrite(h, async () => { if (fails === 'update') await purge(); }, (call) => {
+            if (armed && call === fails) { armed = false; silent(); }
+        });
+        await expect(pull.commit()).rejects.toThrow('the store did not answer');
+        await pull.end();
+        vi.restoreAllMocks();
+        expect(armed).toBe(false);
+        expect(await h.ledger.lastCommitted(pull.scope)).toBeUndefined();
+        expect(await h.run(pull.id)).toMatchObject({ status: 'completed', holds_position: false, open_refused_rows: null });
+    });
+
+    it('a server that stops right after the write leaves no position a purge before it should have taken', async () => {
+        const h = await harness();
+        await h.rows(PKG, ['A-1']);
+        const pull = await pulling(h, 'com.other');
+        await h.ended((await h.purger.start(request())).runId);
+        // Nothing this process does after the write reaches the store, its close included.
+        afterTheWrite(h, async () => {}, silent);
+        await pull.commit().catch(() => {});
+        vi.restoreAllMocks();
+        await closeInterruptedSyncRuns(h.ql as never, { info() {} } as never, [pull.id]);
+        expect(await h.run(pull.id)).toMatchObject({ status: 'failed', watermark_committed: '2026-02-01T00:00:00.000Z' });
+        expect(await h.ledger.lastCommitted(pull.scope)).toBeUndefined();
+    });
+
+    it('a refused purge beside a pull that had stored a position: the next pull reads from the start', async () => {
+        const h = await harness([note('restrict')]);
+        await h.rows(PKG, ['A-1']);
+        await h.ql.insert('crm_note', { title: 'keep', order: 'r_000000' }, { context: { isSystem: true, tenantId: ORG } as never });
+        await h.committed('com.other');
+        const beside = await pulling(h, 'com.other');
+        await beside.commit();
+        expect((await h.ledger.lastCommitted(beside.scope))?.runId).toBe(beside.id);
+        expect(await refused(h)).toMatchObject({ reason: 'rows_referenced' });
+        await beside.commit();
+        expect(await h.ledger.lastCommitted(beside.scope)).toBeUndefined();
+    });
+
+    it('a purge that was refused leaves the position a pull beside it had started from', async () => {
+        const h = await harness([note('restrict')]);
+        await h.rows(PKG, ['A-1']);
+        await h.ql.insert('crm_note', { title: 'keep', order: 'r_000000' }, { context: { isSystem: true, tenantId: ORG } as never });
+        const before = await h.committed('com.other');
+        const beside = await pulling(h, 'com.other');
+        expect(await refused(h)).toMatchObject({ reason: 'rows_referenced' });
+        await beside.commit();
+        expect((await h.ledger.lastCommitted(before.scope))?.runId).toBe(before.id);
     });
 });
 

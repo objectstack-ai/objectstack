@@ -1593,9 +1593,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     if (compared && Object.keys(ranges ?? {}).length === 0) return;
     const widgetFilter = compared ? comparedWidgetFilter : drillWidgetFilter;
     const drillTitle = title || String(widget?.title ?? '');
-    // objectstack-ai/objectstack#36256 item 4 — the list shows the record's
-    // name, the fields this bucket is grouped by and the fields the measure
-    // aggregates; the reader adds the rest. A relationship path
+    // objectstack-ai/objectstack#36256 item 4 — the fields this bucket is
+    // grouped by and the fields the measure aggregates: the list shows them
+    // beside its own columns (`DrillRecordList`). A relationship path
     // (`crm_account.industry`) shows its lookup field (`crm_account`): the
     // list draws no dotted column.
     const columns = Array.from(new Set([
@@ -1797,9 +1797,9 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
               deltaToneClass(delta.direction, f?.polarity),
               (delta.direction === 'neutral' || f?.polarity === 'neutral') && 'text-muted-foreground',
             )}>
-              {delta.direction === 'up' && <ArrowUpIcon className="mr-1 h-3 w-3" />}
-              {delta.direction === 'down' && <ArrowDownIcon className="mr-1 h-3 w-3" />}
-              {delta.direction === 'neutral' && <MinusIcon className="mr-1 h-3 w-3" />}
+              {delta.direction === 'up' && <ArrowUpIcon className="me-1 h-3 w-3" />}
+              {delta.direction === 'down' && <ArrowDownIcon className="me-1 h-3 w-3" />}
+              {delta.direction === 'neutral' && <MinusIcon className="me-1 h-3 w-3" />}
               {formatMetricDeltaPercent(delta.value)}
             </span>
             <span className="min-w-0 truncate">{compareLabel}</span>
@@ -1938,7 +1938,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       // per-window header to qualify, which is exactly what stacking traded.
       const compareCaption = comparedValues.length > 0 ? (
         <caption
-          className="px-2 pb-1 text-left text-[10px] font-normal text-muted-foreground"
+          className="px-2 pb-1 text-start text-[10px] font-normal text-muted-foreground"
           data-testid="matrix-compare-caption"
         >
           {compareLabel}
@@ -1965,7 +1965,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
             <thead className="bg-muted/40">
               <tr>
                 {rowDims.map((d) => (
-                  <th key={d} className="px-2 py-1.5 text-left font-medium whitespace-nowrap">{headerLabel(d)}</th>
+                  <th key={d} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">{headerLabel(d)}</th>
                 ))}
                 {cellCols.map((cc) => (
                   <th key={`${cc.col.id}-${cc.measure}`} className="px-2 py-1.5 text-right font-medium whitespace-nowrap">{cc.header}</th>
@@ -2192,10 +2192,10 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     const totalRowLabel = tt('dashboard.total', 'Total');
     const sortIcon = (c: string) => {
       if (activeSort?.column !== c) {
-        return <ChevronsUpDown className="ml-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-50" aria-hidden="true" />;
+        return <ChevronsUpDown className="ms-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-50" aria-hidden="true" />;
       }
       const Arrow = activeSort.dir === 'asc' ? ChevronUp : ChevronDown;
-      return <Arrow className="ml-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden="true" />;
+      return <Arrow className="ms-0.5 h-3 w-3 shrink-0 text-primary" aria-hidden="true" />;
     };
 
     return (
@@ -2210,7 +2210,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                     key={c}
                     scope="col"
                     aria-sort={activeSort?.column === c ? (activeSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                    className={cn('group px-2 py-1.5 font-medium whitespace-nowrap', numeric ? 'text-right' : 'text-left')}
+                    className={cn('group px-2 py-1.5 font-medium whitespace-nowrap', numeric ? 'text-right' : 'text-start')}
                     data-testid={compareOf(c) ? 'dataset-compare-column' : undefined}
                   >
                     {/* A real button, not a click handler on the `th`: the sort

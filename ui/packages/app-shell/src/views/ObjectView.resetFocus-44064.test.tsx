@@ -18,6 +18,9 @@
  * objectstack#44351 — the same after "Save as my view" and a rename, whose
  * dialog has no control to give focus back to, and after Reset on the data
  * page, which disables its own button.
+ *
+ * objectstack#44461 — the same when that dialog is left without a save: Escape
+ * and Cancel go back to the control the dialog was opened from.
  */
 
 import * as React from 'react';
@@ -106,8 +109,7 @@ const OBJECTS = [
 ];
 
 /** A server that keeps the reader's own views. */
-function makeDataSource() {
-  const mine: Array<Record<string, unknown>> = [];
+function makeDataSource(mine: Array<Record<string, unknown>> = []) {
   return {
     find: vi.fn(async (resource: string) => (resource === 'sys_personal_view' ? { data: [...mine], total: mine.length } : { data: [], total: 0 })),
     findOne: vi.fn(async () => null),
@@ -123,8 +125,8 @@ function makeDataSource() {
 }
 
 /** The list page, opened from a link that carries a filter: the reader's draft. */
-function mountFilteredList() {
-  const dataSource = makeDataSource();
+function mountFilteredList(mine?: Array<Record<string, unknown>>) {
+  const dataSource = makeDataSource(mine);
   const params = new URLSearchParams();
   params.set(LIST_FILTER_PARAM, JSON.stringify({ logic: 'and', conditions: [{ field: 'status', operator: 'equals', value: 'done' }] }));
   render(
@@ -245,6 +247,57 @@ describe('Save as my view on the list page (objectstack#44351)', () => {
     expect(dataSource.create).toHaveBeenCalledTimes(1);
     expect(input).toHaveFocus();
   });
+});
+
+describe('leaving the name dialog without a save (objectstack#44461)', () => {
+  const leave: Array<[string, () => void]> = [
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('personal-view-name-input'), { key: 'Escape' })],
+    ['Cancel', () => {
+      act(() => screen.getByTestId('personal-view-name-cancel').focus());
+      fireEvent.click(screen.getByTestId('personal-view-name-cancel'));
+    }],
+  ];
+  const desktopAndPhone = [['desktop', 1280, 'list-draft-save'], ['phone', 390, 'list-draft-compact']] as const;
+
+  it.each(desktopAndPhone.flatMap(([face, width, trigger]) => leave.map(([key, act_]) => [face, key, width, trigger, act_] as const)))(
+    '%s, "Save as my view", %s: focus is back on the button whose menu opened it',
+    async (_face, _key, width, trigger, leaveDialog) => {
+      windowOf(width);
+      const dataSource = mountFilteredList();
+      await nameTheView(trigger);
+      leaveDialog();
+
+      await waitFor(() => expect(screen.queryByTestId('personal-view-name-dialog')).toBeNull());
+      await waitFor(() => expect(screen.getByTestId(trigger)).toHaveFocus());
+      expect(dataSource.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(desktopAndPhone.flatMap(([face, width]) => leave.map(([key, act_]) => [face, key, width, act_] as const)))(
+    '%s, Rename, %s: focus is in the name while the dialog is open, then on the view switcher (the pencil went with its menu)',
+    async (_face, _key, width, leaveDialog) => {
+      windowOf(width);
+      const dataSource = mountFilteredList([{
+        id: 'pv_mine', user_id: 'u1', object_name: OBJ, label: 'Mine',
+        config: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJ } },
+      }]);
+      const switcher = await screen.findByTestId('list-view-switcher');
+      act(() => switcher.focus());
+      fireEvent.keyDown(switcher, { key: 'Enter' });
+      fireEvent.click(switcher);
+      const pencil = await screen.findByTestId('view-switcher-rename');
+      act(() => pencil.focus());
+      fireEvent.keyDown(pencil, { key: 'Enter' });
+      fireEvent.click(pencil);
+      const input = await screen.findByTestId('personal-view-name-input');
+      await waitFor(() => expect(input).toHaveFocus());
+      leaveDialog();
+
+      await waitFor(() => expect(screen.queryByTestId('personal-view-name-dialog')).toBeNull());
+      await waitFor(() => expect(screen.getByTestId('list-view-switcher')).toHaveFocus());
+      expect(dataSource.update).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('Reset on the data page (objectstack#44351)', () => {
