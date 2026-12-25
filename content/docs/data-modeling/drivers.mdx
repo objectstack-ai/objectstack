@@ -716,6 +716,48 @@ The bound is deliberately **not configurable and not retried**. Both wait for
 measured demand: a knob added now would have to be supported forever on the
 evidence of one stall, and `os migrate apply` is re-runnable anyway.
 
+## Locked reads that do not wait
+
+A driver's `find()` takes two options that belong together. With `lockRows`,
+inside a transaction, the rows it returns stay locked until the transaction
+ends, and the read waits for a row another transaction holds. With
+`skipLockedRows` beside it, the read does not wait: it leaves that row out, and
+locks and returns the others. Both are options of the driver, for code that calls
+a driver itself; the engine's `find()` takes neither.
+
+```typescript
+const trx = await driver.beginTransaction();
+const rows = await driver.find(
+  'task',
+  { where: { id: { $in: ids } } },
+  { transaction: trx, lockRows: true, skipLockedRows: true },
+);
+const missing = ids.filter((id) => !rows.some((row) => row.id === id));
+```
+
+Nothing in the answer says that a row was left out, so ask for rows by id and
+compare. A missing id is held by another transaction, was deleted, or no longer
+matches the rest of the condition; a plain read tells which. Do not add a
+`limit`: a limited read fills up with other rows past the held ones.
+
+| Database | What the read does with a held row |
+|:---|:---|
+| PostgreSQL | Leaves out that row. |
+| MySQL 8.0.1 and later, MariaDB 10.6 and later | Leaves out that row. A row that another transaction's foreign key check is using counts as held too. |
+| SQLite, Turso in local mode | Has one write lock for the whole file. While another connection is writing any row, the answer is empty. |
+| Older MySQL and MariaDB servers, TiDB, SQL Server, Oracle | Refused with `NOT_IMPLEMENTED` (501). |
+
+- Read `driver.supports.skipLockedRows` first. A driver that does not declare it
+  does not know the option. On MySQL and MariaDB the first such read also checks
+  the server's version.
+- Without `lockRows`, or without a transaction, the request is refused with
+  `PRECONDITION_REQUIRED` (428).
+- On SQLite in WAL mode, a transaction that read something before another
+  connection's commit can no longer lock anything. It is refused with
+  `LOCK_CONFLICT` (409); begin a new transaction.
+- Only row locks are skipped. A lock on the whole table, such as a schema change
+  takes, is still waited for.
+
 ## MongoDB
 
 Configuration properties for the MongoDB driver.

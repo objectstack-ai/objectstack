@@ -589,6 +589,16 @@ export function buildDriverOptions(
       throw new LockRowsRefusedError(object, 'no-transaction', driver.name);
     }
   }
+  // The same for `skipLockedRows`, which says what a locked read does with a
+  // held row: it needs the lock, and a driver that declares the bit. A driver
+  // that does not know the key would wait for the row, or answer it unlocked.
+  if (declared?.skipLockedRows === true) {
+    if (declared.lockRows !== true) throw new LockRowsRefusedError(object, 'skip-without-lock');
+    const driver = this.getDriver(object);
+    if (driver?.supports?.skipLockedRows !== true) {
+      throw new LockRowsRefusedError(object, 'driver-cannot-skip', driver?.name);
+    }
+  }
   if (!hasTx && !hasTenant && !isSystem && !hasTz && !preserveAudit && !wallExempt) return declared;
   const opts: any = declared ?? {};
   if (hasTx && opts.transaction === undefined) {

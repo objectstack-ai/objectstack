@@ -2052,6 +2052,12 @@ export class TursoDriver extends SqlDriver {
       // `incrementById()` needs no lock (one statement), so its bit stays on.
       ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
 
+      // `skipLockedRows` rests on the SQLite file's own write lock, taken before
+      // the read. Local mode holds that file alone with the other connections to
+      // it. An embedded replica's file also takes the primary's changes from the
+      // sync, and what the lock means to that is not measured, so it is off there.
+      ...(this.transportMode === 'local' ? {} : { skipLockedRows: false }),
+
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
       // embedded-replica modes run SqlDriver's compile, and remote mode's
       // transport compiles the leaf with its own (`fixedInnerReadSQL`).

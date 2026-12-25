@@ -398,10 +398,10 @@ export class SqlDriver implements IDataDriver {
       aggregationFilter: true,
       // `find()` honours `DriverOptions.lockRows` inside a transaction
       // (`lockRowsIfAsked`), and `incrementById()` is one atomic change: measured
-      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. A subclass
-      // whose transport takes no transaction handle (TursoDriver's remote mode) is
-      // never sent the key: the engine sends it only inside a transaction.
-      lockRows: true,
+      // on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle, which
+      // refuse `skipLockedRows` (`sql-driver-skip-locked.ts`). A subclass whose
+      // transport takes no transaction handle (TursoDriver's remote mode) is never sent it.
+      lockRows: true, skipLockedRows: this.isPostgres || this.isMysql || this.isSqlite,
       atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the

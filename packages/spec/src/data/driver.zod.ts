@@ -135,6 +135,30 @@ export const DriverOptionsSchema = lazySchema(() => z.object({
    * still pending" holds for the whole unit of work.
    */
   lockRows: z.boolean().optional().describe('find() inside a transaction: lock the returned rows against concurrent writers until the transaction ends (SELECT … FOR UPDATE); honoured only by a driver declaring supports.lockRows'),
+
+  /**
+   * With `lockRows`: do not wait for a row another transaction holds. Leave it
+   * out of the answer, and lock and return the rest (SQL
+   * `SELECT … FOR UPDATE SKIP LOCKED`).
+   *
+   * It changes only what a locked read does when it meets a held row, so it is
+   * a request beside `lockRows` and never without it, and it needs the
+   * `transaction` that `lockRows` needs. A driver honours it only when it
+   * declares `DriverCapabilities.skipLockedRows`. A request that cannot be kept
+   * is refused, never answered by waiting: `NOT_IMPLEMENTED` (501) when the
+   * driver lacks the bit or the server behind it cannot skip a row,
+   * `PRECONDITION_REQUIRED` (428) without `lockRows` or without a transaction.
+   *
+   * How to read the answer. A held row is missing, and nothing says so. Ask for
+   * rows by id and compare: an id that did not come back is held, or is gone,
+   * or no longer matches the rest of `where`, and a plain read tells which. Ask
+   * without a `limit`: a limited read fills up with other rows past the held
+   * ones.
+   *
+   * It skips ROW locks. A lock on the whole table (a schema change) is still
+   * waited for.
+   */
+  skipLockedRows: z.boolean().optional().describe('With lockRows: leave out a row another transaction holds instead of waiting for it (SELECT … FOR UPDATE SKIP LOCKED); refused without lockRows, and honoured only by a driver declaring supports.skipLockedRows'),
 }));
 
 /**
@@ -192,6 +216,10 @@ const capRemoved = (key: string, mechanism: string) =>
  * - `lockRows` — opt-IN for `DriverOptions.lockRows` on `find()`: the engine
  *   sends the lock request on a predicate delete's matched-row read only when
  *   the bit is set and the read runs inside a transaction.
+ * - `skipLockedRows` — opt-IN for `DriverOptions.skipLockedRows`: the engine
+ *   refuses the request before any driver runs when the bit is not set, and
+ *   code that calls a driver directly reads it first. A bit of its own, because
+ *   a driver can hold a row lock and still have no way to skip one.
  * - `atomicIncrement` — opt-IN for `incrementById()`: the engine sends an
  *   update's `increment` option there when the bit is set, and refuses it
  *   (`NOT_IMPLEMENTED` / 501) when it is not. A bit and not method presence,
@@ -468,6 +496,41 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * Optional; absence means `false`, like `batchSchemaSync`.
    */
   lockRows: z.boolean().optional().describe('`find()` honours `DriverOptions.lockRows` inside a transaction: no other writer changes a returned row behind the transaction (it waits, or one side fails) (absence = false: the engine sends no lock request)'),
+
+  /**
+   * This driver's `find()` honours `DriverOptions.skipLockedRows` beside
+   * `lockRows` inside a transaction.
+   *
+   * The promise: the read does not wait for a row another transaction holds. It
+   * leaves that row out, and every row it does answer is locked as `lockRows`
+   * promises, with the values last committed. The transaction can go on after
+   * it, also when nothing came back. A read that could not keep this is
+   * refused: it neither waits nor answers rows it did not lock.
+   *
+   * Measured for `driver-sql`:
+   *
+   * - PostgreSQL 16, MySQL 8.0, MariaDB 10.6: `SKIP LOCKED`, row by row. On
+   *   MySQL and MariaDB another transaction's foreign key check on a row holds
+   *   it too, so that row is left out; on PostgreSQL it is not.
+   * - SQLite has one write lock for the whole file. The read takes it first,
+   *   without waiting: while another connection is writing ANY row, everything
+   *   counts as held and the answer is empty. A transaction that read before
+   *   another connection's commit cannot lock anything any more (WAL mode): it
+   *   is refused, `LOCK_CONFLICT` (409), and has to start anew.
+   *
+   * SQL Server and Oracle do not declare it.
+   *
+   * On MySQL the bit speaks for the driver, not for the server behind it, which
+   * a driver knows only once connected. The first such read asks the server for
+   * its version, and one that cannot do it (MySQL before 8.0.1, MariaDB before
+   * 10.6, TiDB) is refused `NOT_IMPLEMENTED` (501), as every later one is.
+   *
+   * A driver without the bit ignores the key when it is called directly, as
+   * with `lockRows`: a direct caller reads this bit first.
+   *
+   * Optional; absence means `false`, like `batchSchemaSync`.
+   */
+  skipLockedRows: z.boolean().optional().describe('`find()` honours `DriverOptions.skipLockedRows` beside `lockRows` inside a transaction: a row another transaction holds is left out instead of waited for, and every answered row is locked (absence = false: the engine refuses the request)'),
 
   /**
    * This driver's `incrementById()` changes a number by an amount, and checks
