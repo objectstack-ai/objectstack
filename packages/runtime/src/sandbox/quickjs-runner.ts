@@ -328,8 +328,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // The variant shares only the compiled, stateless code (D3); each call still
     // builds a new instance and a new memory.
     const mod = await newQuickJSWASMModule(await sandboxVariant());
-    const vm = mod.newContext();
-    const runtime = vm.runtime;
+    // The runtime is made apart from the context, so that `vm.dispose()` does not
+    // free it (see the end of `execute`): `mod.newContext()` would tie the two.
+    const runtime = mod.newRuntime();
+    const vm = runtime.newContext();
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(512 * 1024);
 
@@ -410,10 +412,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
 
     // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
     // contract requires each be `dispose()`d. On the settled path the runner
-    // already lets them go, which the old asyncify build tolerated — but the sync
-    // variant's `JS_FreeRuntime` aborts (`Assertion failed: list_empty`) if the
-    // context is torn down while a deferred is still pending (a timed-out
-    // never-settling host call). We track them and dispose any survivors in the
+    // already lets them go; one still pending (a timed-out never-settling host
+    // call) is a survivor. We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
     const deferreds = new HostCalls();
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
@@ -827,10 +827,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           }
         }
       }
-      // Free every host-side deferred (settled or not) — the `newPromise`
-      // contract, and mandatory before context teardown on the sync variant: a
-      // pending deferred left alive makes `JS_FreeRuntime` abort. Best-effort so
-      // one bad handle can't mask the real outcome.
+      // Free every host-side deferred (settled or not), before the context: the
+      // `newPromise` contract. Best-effort so one bad handle can't mask the real
+      // outcome.
       for (const d of deferreds) {
         if (d.alive) {
           try {
@@ -848,11 +847,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       releaseEngineRefusalHandles(vm, bodyPromise);
       crossing?.dispose();
       resultCarry?.dispose();
-      // Dispose the context — this frees its runtime + all QuickJS allocations
-      // (QuickJSWASMModule.newContext: "the runtime will be disposed when the
-      // context is disposed"). The sync `QuickJSWASMModule` has no dispose();
-      // dropping `mod` at function scope lets GC reclaim its WebAssembly instance
-      // + linear memory, preserving per-invocation isolation (ADR-0102 D2).
+      // Dispose the context, and never the runtime. Freeing the runtime runs an
+      // assertion of the engine (`list_empty(&rt->gc_obj_list)`) that aborts when
+      // the engine's own collector has left something behind, as it does once a
+      // body has built well over 100,000 objects after an `await`. The abort,
+      // thrown from here, would replace what the body answered or threw. Nothing
+      // is lost by not freeing it: all it holds lives in the linear memory of this
+      // run's own module. The sync `QuickJSWASMModule` has no dispose(); dropping
+      // `mod` at function scope lets GC reclaim its WebAssembly instance + linear
+      // memory, preserving per-invocation isolation (ADR-0102 D2).
       vm.dispose();
     }
   }
