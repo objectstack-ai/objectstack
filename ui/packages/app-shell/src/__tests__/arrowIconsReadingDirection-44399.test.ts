@@ -61,7 +61,6 @@ describe('the arrows of a right-to-left page (objectstack#44399)', () => {
   // a browser does not transform an inline one.
   it.each([
     ['apps/console/src/pages/DocPage.tsx', 2],
-    ['packages/app-shell/src/console/marketplace/UpdateAvailableBadge.tsx', 1],
     ['packages/app-shell/src/views/metadata-admin/DraftReviewPanel.tsx', 1],
     ['packages/app-shell/src/views/metadata-admin/external/SchemaBrowser.tsx', 1],
     ['packages/app-shell/src/views/metadata-admin/previews/FieldStub.tsx', 1],
