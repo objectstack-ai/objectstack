@@ -1292,6 +1292,11 @@ export class InMemoryDriver implements IDataDriver {
   // Transaction Management
   // ===================================
 
+  /**
+   * Takes no isolation level, because there is none to give: a write is in the
+   * store, and visible to everyone, as soon as it is made. A transaction here is
+   * a copy to go back to, and `rollback` puts back the whole store.
+   */
   async beginTransaction() {
     const txId = `tx_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 

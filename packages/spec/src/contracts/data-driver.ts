@@ -2,6 +2,7 @@
 
 import type { DriverOptions, DriverCapabilities } from '../data/driver.zod.js';
 import type { QueryAST } from '../data/query.zod.js';
+import type { IsolationLevel } from '../shared/enums.zod.js';
 import type { IntrospectedSchema } from './schema-diff-service.js';
 
 /**
@@ -564,9 +565,20 @@ export interface IDataDriver {
    * instead of calling this. `driverSupportsTransactions()` in
    * `data/driver.zod.ts` is the one predicate that answers the question.
    *
+   * [#44872] `isolationLevel` is a request the driver answers for. The
+   * transaction runs at that level, or at a stricter one where the database has
+   * only that (SQLite is always serializable). A level the driver cannot give is
+   * refused with `NOT_IMPLEMENTED` / 501 before anything is opened, never
+   * replaced by a weaker one. Without the option the database's own default
+   * applies, and that differs: read committed on PostgreSQL, repeatable read on
+   * MySQL, where a plain read after a lock can then answer older data.
+   *
+   * The engine asks for `read_committed`. The in-memory driver has no isolation
+   * at all and takes every request.
+   *
    * @returns A transaction handle to pass via `options.transaction`.
    */
-  beginTransaction(options?: { isolationLevel?: string }): Promise<unknown>;
+  beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<unknown>;
 
   /**
    * [ADR-0119 D4] Open a short write transaction for ONE save, on a transport
