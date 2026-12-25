@@ -178,7 +178,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         const actionResult = await (callContext ? runner.execute(action, callContext) : runner.execute(action));
         setResult(actionResult);
         if (!actionResult.success) {
-          setError(actionResult.error || 'Action failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
         return actionResult;
       } catch (err) {
@@ -191,7 +191,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         setLoading(false);
       }
     },
-    [runner],
+    [runner, translate],
   );
 
   const executeChain = useCallback(
@@ -204,7 +204,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         const actionResult = await runner.executeChain(actions, mode);
         setResult(actionResult);
         if (!actionResult.success) {
-          setError(actionResult.error || 'Chain failed');
+          setError(actionResult.error || translate('actions.failed', { defaultValue: 'Action failed' }));
         }
         return actionResult;
       } catch (err) {
@@ -217,7 +217,7 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         setLoading(false);
       }
     },
-    [runner],
+    [runner, translate],
   );
 
   const updateContext = useCallback(

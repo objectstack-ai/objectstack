@@ -315,7 +315,7 @@ import type * as M211 from './api/ai-agent-batch.zod.js';
 import type * as M212 from './ai/conversation-window.zod.js';
 
 // ---------------------------------------------------------------------------
-// 935 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 937 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -394,6 +394,7 @@ export type Iso_ai_datasetTools__DatasetToolCatalogDimensionSchema = Assert<Eq< 
 export type Iso_ai_datasetTools__DatasetToolCatalogEntrySchema = Assert<Eq< z.input< typeof M204.DatasetToolCatalogEntrySchema >, z.infer< typeof M204.DatasetToolCatalogEntrySchema > >>;
 export type Iso_ai_datasetTools__DatasetToolCatalogMeasureSchema = Assert<Eq< z.input< typeof M204.DatasetToolCatalogMeasureSchema >, z.infer< typeof M204.DatasetToolCatalogMeasureSchema > >>;
 export type Iso_ai_datasetTools__ListDatasetsOutputSchema = Assert<Eq< z.input< typeof M204.ListDatasetsOutputSchema >, z.infer< typeof M204.ListDatasetsOutputSchema > >>;
+export type Iso_ai_datasetTools__NotAnOptionSchema = Assert<Eq< z.input< typeof M204.NotAnOptionSchema >, z.infer< typeof M204.NotAnOptionSchema > >>;
 export type Iso_ai_datasetTools__QueryDatasetOutputSchema = Assert<Eq< z.input< typeof M204.QueryDatasetOutputSchema >, z.infer< typeof M204.QueryDatasetOutputSchema > >>;
 
 // ai/object-query-source.zod.ts -- plain objects, enums, literals and the filter tree, no default and no transform
@@ -1848,6 +1849,7 @@ export type Iso_ui_view__RowHeightSchema = Assert<Eq< z.input< typeof M167.RowHe
 export type Iso_ui_view__TimesheetConfigSchema = Assert<Eq< z.input< typeof M167.TimesheetConfigSchema >, z.infer< typeof M167.TimesheetConfigSchema > >>;
 export type Iso_ui_view__TreeConfigSchema = Assert<Eq< z.input< typeof M167.TreeConfigSchema >, z.infer< typeof M167.TreeConfigSchema > >>;
 export type Iso_ui_view__UserFilterFieldSchema = Assert<Eq< z.input< typeof M167.UserFilterFieldSchema >, z.infer< typeof M167.UserFilterFieldSchema > >>;
+export type Iso_ui_view__ViewFilterFieldReferenceSchema = Assert<Eq< z.input< typeof M167.ViewFilterFieldReferenceSchema >, z.infer< typeof M167.ViewFilterFieldReferenceSchema > >>;
 export type Iso_ui_view__ViewItemNameSchema = Assert<Eq< z.input< typeof M167.ViewItemNameSchema >, z.infer< typeof M167.ViewItemNameSchema > >>;
 export type Iso_ui_view__ViewKindSchema = Assert<Eq< z.input< typeof M167.ViewKindSchema >, z.infer< typeof M167.ViewKindSchema > >>;
 export type Iso_ui_view__ViewScopeSchema = Assert<Eq< z.input< typeof M167.ViewScopeSchema >, z.infer< typeof M167.ViewScopeSchema > >>;
@@ -1924,7 +1926,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 935 isomorphic pins', () => {
+  it('still declares all 937 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3139,9 +3141,17 @@ describe('ADR-0122 type-alias convention', () => {
     // a bare alias, so `HookContextSchema` needs no pin
     // (Iso_data_hook__HookContextSchema). `app-objects.test.ts` holds the type
     // with no parameter equal to the schema's input. -1 removed.
-    // 934 -> 935 is #45421: one operation's save notice in the batch answer
+    // 934 -> 935 is #45477: a filter rule's reference to another field,
+    // `ViewFilterFieldReferenceSchema` (`ui/view.zod.ts`), a closed object of
+    // one string with no default or transform
+    // (Iso_ui_view__ViewFilterFieldReferenceSchema). +1 added.
+    // 935 -> 936 is #45413: one entry of `query_dataset`'s `notAnOption`
+    // (`ai/dataset-tools.zod.ts` `NotAnOptionSchema`), a plain object of
+    // strings, scalars and one literal, no default and no transform
+    // (Iso_ai_datasetTools__NotAnOptionSchema). +1 added.
+    // 936 -> 937 is #45421: one operation's save notice in the batch answer
     // (`CrossObjectBatchNoticeSchema`), a number and a string with no default.
-    expect(pins).toHaveLength(935);
+    expect(pins).toHaveLength(937);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

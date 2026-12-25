@@ -242,7 +242,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
 
   const avatar = (size: 'sm' | 'md') => (
     <Avatar className={cn(size === 'sm' ? 'h-7 w-7' : 'h-8 w-8', 'rounded-full shrink-0')}>
-      <AvatarImage src={user?.image} alt={user?.name ?? 'User'} />
+      <AvatarImage src={user?.image} alt={user?.name ?? t('user.unnamed', { defaultValue: 'User' })} />
       <AvatarFallback className="rounded-full bg-primary text-primary-foreground text-xs">
         {getUserInitials(user)}
       </AvatarFallback>
@@ -272,7 +272,7 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
           >
             {avatar('md')}
             <span className="grid min-w-0 flex-1 text-start leading-tight">
-              <span className="truncate text-sm font-medium">{user?.name ?? 'User'}</span>
+              <span className="truncate text-sm font-medium">{user?.name ?? t('user.unnamed', { defaultValue: 'User' })}</span>
               {walledOrganization && (
                 <span className="truncate text-xs text-muted-foreground" data-testid="sidebar-account-organization">
                   {walledOrganization}
@@ -300,13 +300,13 @@ function AccountMenuView({ trigger, accountApp, features }: AccountMenuViewProps
         <DropdownMenuLabel className="p-0 font-normal">
           <div className="flex items-center gap-2 px-2 py-2">
             <Avatar className="h-8 w-8 rounded-lg">
-              <AvatarImage src={user?.image} alt={user?.name ?? 'User'} />
+              <AvatarImage src={user?.image} alt={user?.name ?? t('user.unnamed', { defaultValue: 'User' })} />
               <AvatarFallback className="rounded-lg bg-primary text-primary-foreground">
                 {getUserInitials(user)}
               </AvatarFallback>
             </Avatar>
             <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-medium">{user?.name ?? 'User'}</span>
+              <span className="truncate font-medium">{user?.name ?? t('user.unnamed', { defaultValue: 'User' })}</span>
               <span className="truncate text-xs text-muted-foreground">{user?.email ?? ''}</span>
             </div>
           </div>

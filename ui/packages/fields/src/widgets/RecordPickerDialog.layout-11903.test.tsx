@@ -152,6 +152,25 @@ describe('RecordPickerDialog — one picker, one dialog layout (objectui#11903)'
     expect(inputClasses).toContain('focus-visible:ring-2');
   });
 
+  it.each([
+    { dir: 'ltr', outward: 1 },
+    { dir: 'rtl', outward: -1 },
+  ])('a column edge dragged away from its column widens it, $dir (objectstack#44676)', async ({ dir, outward }) => {
+    document.documentElement.setAttribute('dir', dir);
+    try {
+      renderPicker();
+      await pageShown();
+      const edge = screen.getByTestId('resize-handle-email');
+      fireEvent.mouseDown(edge, { clientX: 500 });
+      fireEvent.mouseMove(document, { clientX: 500 + outward * 160 });
+      fireEvent.mouseUp(document);
+      // jsdom lays nothing out: the column starts from a width of 0.
+      expect(edge.parentElement).toHaveStyle({ width: '160px' });
+    } finally {
+      document.documentElement.removeAttribute('dir');
+    }
+  });
+
   it('point 3: every row leads with a Checkbox reflecting the pending selection', async () => {
     const { onSelect } = renderPicker({ value: ['u02'] });
     await pageShown();

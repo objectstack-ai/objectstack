@@ -36,12 +36,22 @@ vi.mock('../useMetadata.js', () => ({
   useMetadataClient: () => state.metadataClient,
 }));
 
-import { t } from '../i18n';
+import { t } from '../i18n.js';
+import { twoLanguageSay, type SetupAccessKey, type WordValues } from '../../setup/positions/setupAccessWords.js';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { DatasourceResourcePage } from './DatasourceResourcePage';
 // The designer rows this suite reads in zh live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+/** The page's own word, read from the catalogue the page draws (objectstack#44832). */
+const word = (key: SetupAccessKey<'datasources'>, locale: string, values?: WordValues) =>
+  twoLanguageSay('datasources', locale)(key, values);
 await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
@@ -86,7 +96,7 @@ async function openModeSelect(language: string, driver = tursoDriver()) {
     </I18nProvider>,
   );
   // The toolbar button speaks the designer's locale too (objectui#13460).
-  fireEvent.click(screen.getByRole('button', { name: t('engine.datasource.new', language) }));
+  fireEvent.click(screen.getByRole('button', { name: word('new', language) }));
   const label = await screen.findByText('Transport mode');
   const trigger = label.parentElement?.querySelector('[role="combobox"]');
   expect(trigger, 'the `mode` enum renders a select trigger beside its label').toBeTruthy();

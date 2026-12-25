@@ -40,7 +40,7 @@ import { foldFilterGroupToSpecRules, type FilterFoldRefusal } from './viewFilter
 import { buildViewConfigSaveBody } from './objectViewTabs.js';
 import { columnsWithSummaries, type DraftColumnSummaries } from './columnSummaryWrite.js';
 import { foldToolbarConditions, withoutUserFilterDefaults, type ListToolbarFilters } from './listToolbarFilterFold.js';
-import type { ListSortRule, ListUrlFieldGate, ListUrlState } from './userFilterUrlState.js';
+import { acceptsFilterRule, type ListSortRule, type ListUrlFieldGate, type ListUrlState } from './userFilterUrlState.js';
 import { layKanbanDraft, type KanbanDraft, type ListViewPreference } from './listDraftStore.js';
 
 /** The object a personal view is a row of. */
@@ -134,7 +134,8 @@ export function personalViewEntry(view: PersonalView): Record<string, any> {
  *   reads `null`: an any-of group beside other conditions), or an element is
  *   not a flat rule naming a field;
  * - a condition names a field `acceptField` refuses (one the object no longer
- *   declares, or the reader cannot read). The list state the panel writes is
+ *   declares, or the reader cannot read), as its own or as the second field it
+ *   compares with. The list state the panel writes is
  *   read back through that same gate, which would drop the row, and the view
  *   would then select more records than it declares.
  *
@@ -151,7 +152,8 @@ export function personalViewPanelFilters(
   if (!shown || shown.rules.length === 0) return undefined;
   const conditions: FilterBuilderRowGroup['conditions'] = [];
   for (const [i, rule] of shown.rules.entries()) {
-    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field || !acceptField(rule.field, 'filter')) return undefined;
+    if (!isRecord(rule) || typeof rule.field !== 'string' || !rule.field) return undefined;
+    if (!acceptsFilterRule({ field: rule.field, value: rule.value }, acceptField)) return undefined;
     conditions.push({
       id: `view-${i}`,
       field: rule.field,

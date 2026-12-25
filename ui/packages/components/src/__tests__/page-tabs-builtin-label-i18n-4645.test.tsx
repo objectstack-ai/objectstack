@@ -96,7 +96,7 @@ describe('page:tabs — built-in record-detail labels speak the session locale (
   for (const language of Object.keys(builtInLocales) as Array<keyof typeof builtInLocales>) {
     it(`renders the ${language} pack values for every synthesized tab`, () => {
       const { container } = renderSynthesizedStrip(language);
-      const pack = builtInLocales[language].detail as Record<string, string>;
+      const pack = builtInLocales[language].detail as unknown as Record<string, string>;
 
       expect(tabTexts(container)).toEqual(
         SYNTHESIZED_TABS.map(({ packKey }) => pack[packKey as string]),
