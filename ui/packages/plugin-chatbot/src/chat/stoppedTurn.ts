@@ -92,7 +92,7 @@ function holdsResumedAnswer(messages: readonly StoredMessage[], sent: SentTurn):
   const last = messages[messages.length - 1];
   if (!resumed || !last || last.turnId !== sent.turnId) return false;
   let words = '';
-  let ended: ResumedAnswer | undefined;
+  let ended: { words: string; turnEnd: unknown } | undefined;
   for (const part of last.parts) {
     if (part.type === 'text') words += wordsOf(part.text);
     else if (part.type.startsWith('tool-') || part.type === 'dynamic-tool') words = '';
