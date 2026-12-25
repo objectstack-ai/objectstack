@@ -515,6 +515,14 @@ const READERS: Record<string, Row> = {
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
   },
+  'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'skips',
+    why: 'the read of a record whose rate is taken over never selects an injected column a federated object does not provision',
+  },
+  'home-amount-projection.ts#namedAmountOf :: organization_id': {
+    disposition: 'skips',
+    why: 'the taken-over rate is refused across organizations, and the column is left out of the read on a federated object',
+  },
   'home-amount-recompute.ts#recomputeHomeAmounts :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',
     why: 'the recompute never selects an injected column a federated object does not provision',
@@ -990,7 +998,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     }
   }, SCAN_BUDGET_MS);
 
-  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
+  it('the sites that skip are exactly the cascade scan, its plan, the organization-delete count, the lifecycle tenant partition, the base quantity recompute, the read of a taken-over rate, the home-amount recompute, the seed keys of the upgrade plan, the record-currency backfill, the stored-expression backfill and the unit code backfill', () => {
     const skipping = new Set(
       Object.entries(READERS)
         .filter(([, row]) => row.disposition === 'skips')
@@ -1002,6 +1010,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
       'engine-cascade-planning.ts#cascadeRelationBehavior',
       'engine-cascade-planning.ts#organizationOwnedRowCounts',
       'engine-cascade-planning.ts#planCascadeAtomicity',
+      'home-amount-projection.ts#namedAmountOf',
       'home-amount-recompute.ts#recomputeHomeAmounts',
       'lifecycle/lifecycle-service.ts#tenantWindowsFor',
       'package-upgrade-seed-keys.ts#readTargets',

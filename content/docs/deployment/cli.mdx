@@ -2355,6 +2355,16 @@ amount): correct it first, or give `--field` another amount of the object.
 | `document_date_blank` | A foreign-currency amount with no document date. | Fill the document date. |
 | `home_currency_unset` | Its organization has no `localization.currency`. | Set **Setup → Company Settings → Language & Region → Default currency**. |
 | `unconvertible` | A code, amount or document date the write itself refuses. | Correct the value. |
+| `rate_source_unusable` | It takes its rate from another record (`homeAmount.rateFrom`), and that record is gone, stores no rate, or is in another currency or organization. | Correct that record, or clear the field that names it. |
+| `rate_source_loop` | Records that take their rates from each other in a circle. | Clear the field on the one that is the original. |
+
+**Records that take over another's rate** ([`rateFrom`](/docs/data-modeling/currency#reversals-and-corrections))
+are recomputed after the records they name, so a bill and its reversal move to the new rate
+together and still cancel. Under `--since` such a row counts by the document date of the
+record its rate comes from, not by its own. When the rows of another object take their rate
+from `--object`, the report names that object and counts its amounts that still store the
+older rate; the command writes none of them and exits 1 while there are any. Run it again
+with `--object` naming that object.
 
 A skipped row keeps whatever it stored, so a total over the home field leaves it out (a
 `sum` skips an empty home amount silently). That gap stays visible: the command exits 1,
