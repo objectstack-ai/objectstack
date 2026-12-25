@@ -62,11 +62,19 @@ export async function installLocalDoorFor(plugins: readonly unknown[]): Promise<
   return new MarketplaceInstallLocalPlugin({ controlPlaneUrl: marketplaceUrl || Serve.OFFLINE_CONTROL_PLANE });
 }
 
+/** Why a run that composed nothing looked at no installed package ({@link uncomposedInstalledPackagesReading}). */
+const NOTHING_COMPOSED_HERE = 'this directory has no objectstack.config.ts and no compiled artifact, and this command does '
+  + 'not cover a deployment that consists of installed apps alone. If the deployment has a project, run this from its root';
+
 /**
- * [#44990] The ledger as a run that composes NOTHING reads it: a directory with
- * neither a config nor a compiled artifact holds no deployment to register an
- * installed package on, so each record there is named as not read. The run then
- * says it looked at none of them, never that there is nothing to do.
+ * [#44990] The ledger as a run that composes NOTHING reads it. In a directory
+ * with neither a config nor a compiled artifact, `plan`, `apply` and
+ * `unmapped-columns` compose the data stack alone. That is the first documented
+ * mode of `os start` (an empty kernel, apps installed from the Console) and also
+ * what a run from the wrong directory looks like, and a composition of the
+ * platform without the project would list the columns the project adds to it as
+ * orphaned. So each record there is named as not examined, never as "nothing to
+ * do", and nothing is said against the package.
  */
 export async function uncomposedInstalledPackagesReading(): Promise<InstalledPackagesReading> {
   const { LocalManifestSource } = await import('@objectstack/cloud-connection');
@@ -84,15 +92,85 @@ export async function uncomposedInstalledPackagesReading(): Promise<InstalledPac
         id: text(entry?.manifestId),
         version: text(entry?.version),
         reason: 'not_registered',
-        message: 'this directory has no objectstack.config.ts and no compiled artifact, so no deployment was composed to '
-          + 'load it on; run this from the project root',
+        message: NOTHING_COMPOSED_HERE,
       })),
     ],
   };
 }
 
-/** Build the probe over the plugins this boot composes. */
-export async function createInstalledPackagesProbe(composed: readonly unknown[]): Promise<InstalledPackagesProbe> {
+type HookContext = {
+  hook: (name: string, handler: () => Promise<void>) => void;
+  getService: (name: string) => unknown;
+};
+type InstalledManifest = { id?: unknown; version?: unknown; defaultDatasource?: unknown; datasources?: unknown; objects?: unknown };
+type InstalledRegistry = {
+  getAllPackages?: () => Array<{ source?: unknown; manifest?: InstalledManifest }>;
+  getPackage?: (id: string) => { source?: unknown; manifest?: InstalledManifest } | undefined;
+  getObjectOwner?: (name: string) => { packageId?: unknown } | undefined;
+};
+
+/**
+ * [#44990] Connect the datasources the installed packages declare, as the served
+ * boot does after it registers each one (`connectPackageDatasources`, the one
+ * path). Through the `datasource-connection` service this boot publishes, so the
+ * connect policy, the held-back DDL and the write guard are the ones the
+ * compiled packages' datasources meet.
+ */
+async function connectInstalledDatasources(ctx: HookContext): Promise<void> {
+  const registry = (ctx.getService('objectql') as { registry?: InstalledRegistry } | undefined)?.registry;
+  const { connectPackageDatasources } = await import('@objectstack/runtime');
+  for (const { source, manifest } of registry?.getAllPackages?.() ?? []) {
+    if (source !== 'marketplace' || typeof manifest?.id !== 'string') continue;
+    const { id, version, datasources, objects } = manifest;
+    if (!Array.isArray(datasources) || datasources.length === 0) continue;
+    await connectPackageDatasources(ctx as never, {
+      appId: id,
+      source: 'os migrate',
+      datasources,
+      owned: datasources.map((datasource) => ({
+        datasource, owner: { packageId: id, ...(typeof version === 'string' ? { packageVersion: version } : {}) },
+      })),
+      objects: Array.isArray(objects) ? objects : [],
+      installed: true,
+    });
+  }
+}
+
+/**
+ * [#44990] The datasource an installed app keeps `objectName` in by its
+ * `defaultDatasource` while that datasource was asked for here and did not
+ * connect, or `null`. The engine then answers its fallback, the primary, and a
+ * plan would create the app's tables in a database they do not belong in.
+ */
+export function unavailableDefaultDatasource(
+  kernel: unknown,
+  objectName: string,
+): { package: string; datasource: string } | null {
+  const service = <T>(name: string): T | undefined => {
+    try { return (kernel as { getService?: (n: string) => T } | null)?.getService?.(name); } catch { return undefined; }
+  };
+  const engine = service<{ registry?: InstalledRegistry; resolveEffectiveDatasource?: (name: string) => string | undefined }>('objectql');
+  const registry = engine?.registry;
+  const owner = registry?.getObjectOwner?.(objectName)?.packageId;
+  const pkg = typeof owner === 'string' ? registry?.getPackage?.(owner) : undefined;
+  const datasource = pkg?.manifest?.defaultDatasource;
+  if (pkg?.source !== 'marketplace' || typeof datasource !== 'string' || datasource === 'default') return null;
+  // An answer here is a binding of the object's own, a mapping rule, or the live default datasource.
+  if (engine?.resolveEffectiveDatasource?.(objectName) !== undefined) return null;
+  const state = service<{ getConnectionState?: (name: string) => { availability?: unknown } | undefined }>('datasource-connection')
+    ?.getConnectionState?.(datasource);
+  return state === undefined || state.availability === 'available' ? null : { package: owner as string, datasource };
+}
+
+/**
+ * Build the probe over the plugins this boot composes. `connectDatasources`: the
+ * boot plans the tables of the declared datasources, so those of the installed
+ * packages are connected too.
+ */
+export async function createInstalledPackagesProbe(
+  composed: readonly unknown[],
+  options: { connectDatasources?: boolean } = {},
+): Promise<InstalledPackagesProbe> {
   // Imported here, not at the top: `serve` reaches this module's neighbours.
   const { default: Serve } = await import('../commands/serve.js');
   // The last one, as the kernel keeps the last plugin registered under a name.
@@ -113,8 +191,11 @@ export async function createInstalledPackagesProbe(composed: readonly unknown[])
       name: 'com.objectstack.cli.installed-packages-reading',
       version: '1.0.0',
       init: async (): Promise<void> => { /* the ledger is read once every plugin has declared */ },
-      start: async (ctx: { hook: (name: string, handler: () => Promise<void>) => void }): Promise<void> => {
-        ctx.hook('kernel:ready', async () => { reading = await door.registerInstalledPackagesForReading!(ctx); });
+      start: async (ctx: HookContext): Promise<void> => {
+        ctx.hook('kernel:ready', async () => {
+          reading = await door.registerInstalledPackagesForReading!(ctx);
+          if (options.connectDatasources && reading.read.length > 0) await connectInstalledDatasources(ctx);
+        });
       },
     },
     get reading(): InstalledPackagesReading | null { return reading; },
@@ -124,6 +205,7 @@ export async function createInstalledPackagesProbe(composed: readonly unknown[])
 /** One installed package that was not read, as an operator reads it. */
 export function describeInstalledPackageNotRead(pkg: InstalledPackageNotRead, ledger: string): string {
   const who = pkg.id === null ? `The install record ${pkg.file} (in ${ledger})` : `The installed package ${pkg.id}${pkg.version ? `@${pkg.version}` : ''}`;
+  if (pkg.message === NOTHING_COMPOSED_HERE) return `${who} was not examined: ${pkg.message}.`;
   const why: Record<InstalledPackageNotRead['reason'], string> = {
     unreadable_file: 'could not be read. Repair the file, or install the package again',
     incompatible_protocol: 'was built for another protocol major, and this release does not load it. Install a version built for this release',
@@ -148,7 +230,11 @@ export function describeInstalledPackagesRead({ ledger, read, notRead }: Install
 }
 
 /** What {@link installedPackagesOf} reads: a booted stack's composition. */
-type ReadComposition = { readonly installedPackages?: { readonly reading: InstalledPackagesReading | null } };
+type ReadComposition = {
+  readonly installedPackages?: { readonly reading: InstalledPackagesReading | null };
+  readonly hostConfigPath?: string | null;
+  readonly hostConfigLoaded?: boolean;
+};
 
 /**
  * [#44990] What this boot read of the installed packages: the `installedPackages`
@@ -171,9 +257,12 @@ export function unreadInstalledPackages(composition: ReadComposition): number {
 export function describeInstalledPackages(composition: ReadComposition, missing: string): { read: string; unread: string[] } {
   const reading = installedPackagesOf(composition);
   if (reading === null) {
+    const why = composition.hostConfigPath && composition.hostConfigLoaded === false
+      ? 'The host config could not be loaded'
+      : 'This composition has no install door of its own to read them through';
     return {
-      read: 'Installed packages: NOT covered. This composition has no install door of its own to read them through, so no '
-        + 'install record was looked at, and whether packages are installed on this deployment is not known here.',
+      read: `Installed packages: NOT covered. ${why}, so no install record was looked at, and whether packages are `
+        + 'installed on this deployment is not known here.',
       unread: [],
     };
   }

@@ -26,9 +26,9 @@ import {
 import { describeKeptTable, installedAppTables } from '../../utils/installed-app-columns.js';
 import {
   describeInstalledPackages,
-  incompleteAnswer,
   installedPackagesOf,
   printInstalledPackages,
+  unavailableDefaultDatasource,
 } from '../../utils/installed-packages-reading.js';
 
 /** [#44990] What this answer is missing for an installed package that could not be read. */
@@ -348,10 +348,9 @@ export default class MigrateUnmappedColumns extends Command {
         .find((o) => (o as { name?: unknown } | null)?.name === object) as { external?: unknown } | undefined;
       if (!declared) {
         const notFound = objectNotFoundError(object);
-        const incomplete = incompleteAnswer(stack.composition, `${object} is not declared`);
-        if (incomplete !== null) {
-          notFound.message += `. ${describeInstalledPackages(stack.composition, 'If it ships this object, the object is unknown here.').unread.join(' ')}`;
-        }
+        // Where the installed apps were read from, always: with another OS_HOME none is found, and this is the only answer.
+        const installed = describeInstalledPackages(stack.composition, 'If it ships this object, the object is unknown here.');
+        notFound.message += `. ${[`${installed.read.replace(/\.$/, '')}.`, ...installed.unread].join(' ')}`;
         throw notFound;
       }
 
@@ -368,9 +367,12 @@ export default class MigrateUnmappedColumns extends Command {
       // keeps one, or [#24120] the declared datasource a mapping rule routes
       // it to. The read goes to that driver, and the document names it.
       const objectDriver = stack.drivers.find((d) => d === bound) ?? null;
+      const unavailable = unavailableDefaultDatasource(stack.kernel, object);
       const outside =
         isFederatedObject(declared)
           ? 'it is federated (no managed table)'
+          : unavailable !== null
+            ? `the datasource '${unavailable.datasource}' it is kept in could not be connected here`
           : !bound
             ? 'it is bound to no driver'
             : !objectDriver

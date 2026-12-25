@@ -146,11 +146,11 @@ async function run(command: Runnable, ...argv: string[]): Promise<{ payload: any
 }
 
 /** Put the app in the install ledger; `loads: false` gives it a protocol range this release is outside of. */
-function install({ loads }: { loads: boolean }): void {
+function install({ loads, manifest = instManifest }: { loads: boolean; manifest?: Record<string, unknown> }): void {
   mkdirSync(ledger, { recursive: true });
   writeFileSync(join(ledger, `${INST}.json`), JSON.stringify({
     packageId: INST, versionId: '1.4.0', manifestId: INST, version: '1.4.0',
-    manifest: loads ? instManifest : { ...instManifest, engines: { protocol: '^3' } },
+    manifest: loads ? manifest : { ...manifest, engines: { protocol: '^3' } },
     installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'admin', withSampleData: false,
   }));
 }
@@ -288,7 +288,7 @@ describe('an installed app the release loads (#44990)', () => {
   }, CASE_TIMEOUT_MS);
 
   it('plan and apply --allow-destructive leave its field on the host table alone, and keep the leftover column of its own table', async () => {
-    const kept = [{ table: 'inst_task', column: 'legacy_note', package: INST, version: '1.4.0' }];
+    const kept = [{ table: 'inst_task', column: 'legacy_note', package: INST, version: '1.4.0', reason: 'leftover' }];
     const plan = await run(MigratePlan, '--json');
     expect(plan.payload).toMatchObject({ installedPackages: READ(), keptInstalledColumns: kept, total: 1 });
     expect(plan.payload.changes).toEqual([expect.objectContaining({ table: 'hst_deal', column: 'old_stage' })]);
@@ -309,10 +309,10 @@ describe('an installed app the release loads (#44990)', () => {
 
     // With only the kept column left there is nothing to apply, and the answer says what is still there.
     const again = await run(MigrateApply, '--allow-destructive', '--yes');
-    expect(again.printed).toContain('Nothing to apply. 1 leftover column(s) of installed apps are kept');
+    expect(again.printed).toContain('Nothing to apply. 1 column(s) of installed apps are kept');
     expect(again.printed).not.toContain('already in sync');
     const planAgain = await run(MigratePlan);
-    expect(planAgain.printed).toContain('Nothing to migrate. 1 leftover column(s) of installed apps are kept');
+    expect(planAgain.printed).toContain('Nothing to migrate. 1 column(s) of installed apps are kept');
   }, CASE_TIMEOUT_MS);
 
   it('unmapped-columns reads its table, and does not send the operator to a drop that keeps the column', async () => {
@@ -326,6 +326,49 @@ describe('an installed app the release loads (#44990)', () => {
     // The host app's own leftover keeps its remedy.
     const host = await run(MigrateUnmappedColumns, '--object', 'hst_deal');
     expect(host.printed).toContain('then run "os migrate apply --allow-destructive" to drop them');
+  }, CASE_TIMEOUT_MS);
+});
+
+describe('an installed app that brings its own datasource (#44990)', () => {
+  const STORE = 'inst_store';
+  /** `inst_note` lives there by the package's default, `inst_log` by its own binding. */
+  const installWithStore = (filename: string): void => {
+    install({ loads: true, manifest: {
+      ...instManifest,
+      defaultDatasource: STORE,
+      datasources: [{ name: STORE, label: 'Store', driver: 'sqlite', config: { filename }, autoConnect: true }],
+      objects: [
+        { name: 'inst_note', label: 'Note', sharingModel: 'private', fields: text('title') },
+        { name: 'inst_log', label: 'Log', sharingModel: 'private', datasource: STORE, fields: text('title') },
+      ],
+      objectExtensions: [], views: [], forms: [], permissions: [], positions: [], sharingRules: [],
+    } });
+  };
+  const tablesOf = async (file: string): Promise<string[]> =>
+    (await sql(file, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('inst_note', 'inst_log') ORDER BY name")).map((r) => r.name);
+
+  it('plan and apply create its tables in that datasource, and none in the primary', async () => {
+    const store = join(dir, `store-${cases}.db`);
+    installWithStore(store);
+    const planned = await run(MigratePlan, '--json');
+    expect(planned.payload.pending.filter((w: any) => /^inst_/.test(w.table)).map((w: any) => w.table).sort()).toEqual(['inst_log', 'inst_note']);
+    expect(planned.printed, planned.printed).not.toContain('is NOT in the plan below');
+
+    await run(MigrateApply, '--yes', '--json');
+    expect(await tablesOf(db)).toEqual([]);
+    expect(await tablesOf(store)).toEqual(['inst_log', 'inst_note']);
+  }, CASE_TIMEOUT_MS);
+
+  it('names the objects it did not examine when that datasource cannot be connected, and creates nothing in the primary', async () => {
+    installWithStore(dir); // a directory is no SQLite file
+    const { payload } = await run(MigrateApply, '--yes', '--json');
+    expect(payload.composition ?? payload.notes ?? payload, JSON.stringify(payload).slice(0, 600)).toBeTruthy();
+    expect(JSON.stringify(payload)).toContain(`inst_note of the installed app ${INST} is NOT in the plan below: the datasource '${STORE}'`);
+    expect(await tablesOf(db)).toEqual([]);
+
+    const asked = await run(MigrateUnmappedColumns, '--object', 'inst_note', '--json');
+    expect(asked.exitCode).toBe(1);
+    expect(asked.payload.error).toContain(`the datasource '${STORE}' it is kept in could not be connected here`);
   }, CASE_TIMEOUT_MS);
 });
 
@@ -360,8 +403,8 @@ describe('an installed app the release does not load (#44990)', () => {
     await sql(db, 'ALTER TABLE hst_deal DROP COLUMN old_stage');
     const plan = await run(MigratePlan);
     expectNamed(plan.printed);
-    // Its live field on the host table is what the plan would propose to drop: the reader is told so.
-    expect(plan.printed).toContain("a column it adds to another app's table reads as orphaned here although the app uses it");
+    expect(plan.printed).toContain(`1 column(s) that an installed app adds to these tables are KEPT`);
+    expect(plan.printed).toContain(`hst_deal.inst_score (${INST}@1.4.0)`);
 
     await sql(db, 'ALTER TABLE hst_deal DROP COLUMN inst_score');
     await run(MigrateApply, '--yes', '--json');
@@ -370,6 +413,14 @@ describe('an installed app the release does not load (#44990)', () => {
     expect(clean.printed).not.toContain('is in sync with metadata');
     const applied = await run(MigrateApply, '--yes', '--json');
     expect(applied.payload).toMatchObject({ message: 'in_sync_partial', installedPackages: NOT_READ(), keptInstalledColumns: [] });
+  }, CASE_TIMEOUT_MS);
+
+  it('apply --allow-destructive keeps the live field its install record declares, and drops the host\'s own leftover', async () => {
+    const kept = [{ table: 'hst_deal', column: 'inst_score', package: INST, version: '1.4.0', reason: 'app_not_read' }];
+    const { payload } = await run(MigrateApply, '--allow-destructive', '--yes', '--json');
+    expect(payload).toMatchObject({ installedPackages: NOT_READ(), keptInstalledColumns: kept });
+    expect(payload.applied).toEqual([expect.objectContaining({ table: 'hst_deal', column: 'old_stage' })]);
+    expect(await sql(db, 'SELECT inst_score FROM hst_deal')).toEqual([{ inst_score: 42 }]);
   }, CASE_TIMEOUT_MS);
 
   it('unmapped-columns names it when the object it was asked for is not declared', async () => {
@@ -428,9 +479,32 @@ describe('organization-ownership --apply (#44990)', () => {
   }, CASE_TIMEOUT_MS);
 });
 
+describe('where the installed apps were read from (#44990)', () => {
+  it('unmapped-columns names the directory when it finds no app there and the object is not declared', async () => {
+    // A run with another OS_HOME: nothing is unread, the ledger is just not the deployment's.
+    const { payload, exitCode } = await run(MigrateUnmappedColumns, '--object', 'inst_task', '--json');
+    expect(exitCode).toBe(1);
+    expect(payload.code).toBe('OBJECT_NOT_FOUND');
+    expect(payload.error).toContain(`Installed packages: none found in ${ledger}`);
+    expect(payload.error).toContain('OS_HOME');
+  }, CASE_TIMEOUT_MS);
+
+  it('protocol --apply names an unread app before it moves a form', async () => {
+    install({ loads: false });
+    const { printed } = await run(MigrateProtocol, '--to', '19', '--apply', '--yes');
+    expectNamed(printed);
+    expect(printed.indexOf('this answer is INCOMPLETE')).toBeLessThan(printed.indexOf('Moving the stored forms'));
+  }, CASE_TIMEOUT_MS);
+});
+
 describe('where no deployment is composed (#44990)', () => {
   it('names the recorded packages from a directory with no config and no compiled artifact, and does not say "in sync"', async () => {
-    install({ loads: true });
+    // One field on a table that a run with nothing composed still examines.
+    install({ loads: true, manifest: {
+      ...instManifest, objectExtensions: [{ extend: 'sys_metadata', fields: { inst_live: { name: 'inst_live', label: 'Live', type: 'text' } } }],
+    } });
+    await sql(db, 'ALTER TABLE sys_metadata ADD COLUMN inst_live varchar(255)');
+    await sql(db, 'ALTER TABLE sys_metadata ADD COLUMN orphan varchar(255)');
     const artifactPath = process.env.OS_ARTIFACT_PATH!;
     process.env.OS_ARTIFACT_PATH = join(dir, 'dist', 'absent.json');
     const bare = join(dir, 'bare');
@@ -442,8 +516,20 @@ describe('where no deployment is composed (#44990)', () => {
         ledger, read: [], notRead: [expect.objectContaining({ id: INST, reason: 'not_registered' })],
       });
       const { printed } = await run(MigrateApply, '--yes');
-      expect(printed).toContain('run this from the project root');
+      expect(printed).toContain(`The installed package ${INST}@1.4.0 was not examined`);
+      expect(printed).toContain('does not cover a deployment that consists of installed apps alone');
+      expect(printed).not.toContain('or install a version that loads');
       expect(printed).not.toContain('already in sync');
+      // Nothing of an installed app is offered for a drop, or dropped.
+      const { payload: applied } = await run(MigrateApply, '--allow-destructive', '--yes', '--json');
+      expect(payload.keptInstalledColumns).toEqual([
+        { table: 'sys_metadata', column: 'inst_live', package: INST, version: '1.4.0', reason: 'app_not_read' },
+      ]);
+      expect(payload.changes).toEqual([expect.objectContaining({ table: 'sys_metadata', column: 'orphan' })]);
+      expect(applied.applied).toEqual([expect.objectContaining({ table: 'sys_metadata', column: 'orphan' })]);
+      expect(await columnsOf('sys_metadata')).toContain('inst_live');
+      expect(await columnsOf('hst_deal')).toContain('inst_score');
+      expect(await columnsOf('inst_task')).toContain('legacy_note');
     } finally {
       process.env.OS_ARTIFACT_PATH = artifactPath;
     }

@@ -1313,8 +1313,12 @@ export async function bootSchemaStack(
      * moved. The boot names what it could not register in
      * `composition.installedPackages.reading`, and the caller has to say so
      * (`printInstalledPackages`, `./installed-packages-reading.ts`). Set by
-     * `os migrate record-depth` and, since #44990, by every `os migrate`
-     * command whose answer depends on what the deployment's packages declare.
+     * `os migrate record-depth` and, since #44990, by `plan`, `apply`,
+     * `unmapped-columns`, `security-catalog-overlays`, `packageless-overlays`,
+     * `stored-forms`, `protocol`, `stored-references` (and `bind`) and
+     * `organization-ownership --apply`. The other `os migrate` commands do not
+     * read these packages. With {@link composeDeclaredDatasources}, the
+     * datasources these packages declare are connected as the compiled ones are.
      */
     composeInstalledPackages?: boolean;
     /**
@@ -1492,7 +1496,9 @@ export async function bootSchemaStack(
         ...(opts.composeServedPlatform === true
           ? { servedPlatform: { artifactRequires: stack.requires, artifactStack: stack } }
           : {}),
-        ...(opts.composeInstalledPackages === true ? { installedPackages: true } : {}),
+        ...(opts.composeInstalledPackages === true
+          ? { installedPackages: true, connectInstalledDatasources: opts.composeDeclaredDatasources === true }
+          : {}),
       }).catch((error: unknown) => {
         releaseStdout();
         throw error;

@@ -514,7 +514,7 @@ require, tightens them to `NOT NULL` when you run it.
    in the plan. The plan also prints the apps it read from the deployment's
    [install ledger](/docs/deployment/cli#apps-installed-on-the-deployment) and
    the directory it read them from. If an app you installed is missing there, or
-   is named as one that could not be read, stop: the columns it added to your
+   its install record could not be read, stop: the columns it added to your
    tables would be listed as orphaned, and dropped. Otherwise run
    `os migrate apply --allow-destructive` in a terminal and answer its `[y/N]`
    prompt after reading the changes it lists. In a non-interactive shell it

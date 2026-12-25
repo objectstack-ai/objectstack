@@ -1488,9 +1488,11 @@ every change is shown by `os migrate plan` before you apply it deliberately.
 
 <Callout type="warn">
 `os migrate` sees the objects in your **compiled artifact** (run `os build`
-first) and in the apps [installed on the deployment](#apps-installed-on-the-deployment).
-It never drops a table that is absent from your metadata, and on SQLite
-it reconciles via a table rebuild (copy → swap) that preserves your data.
+first). The commands listed under [Apps installed on the
+deployment](#apps-installed-on-the-deployment), `plan` and `apply` among them,
+also see the installed apps; the others do not. `os migrate` never drops a table
+that is absent from your metadata, and on SQLite it reconciles via a table
+rebuild (copy → swap) that preserves your data.
 </Callout>
 
 #### Apps installed on the deployment
@@ -1500,29 +1502,43 @@ artifact. Its record is in the install ledger under `OS_HOME`. These commands
 read it from there, as the served deployment does, and write nothing to the
 ledger: `plan`, `apply`, `unmapped-columns`, `security-catalog-overlays`,
 `packageless-overlays`, `stored-forms`, `protocol`, `stored-references` (and
-`bind`), `organization-ownership --apply` and `record-depth`.
+`bind`), `organization-ownership --apply` and `record-depth`. The other
+`os migrate` commands, `value-shapes`, `files-to-references`, `duplicates` and
+`multi-value-columns` among them, do **not** read installed apps yet: what they
+report does not cover these apps' data.
 
 - **Run them with the deployment's own `OS_HOME`** (`os start` prints it as
   `Home`). The database does not record which apps are installed, so a run with
-  another home finds none and cannot tell. Every run prints the directory it
-  read and the apps it found there. Check that line before
+  another home finds none and cannot tell. Every run that boots names the
+  directory it read and the apps it found there. Check that line before
   `os migrate apply --allow-destructive`: a field that an unseen app added to
   one of your tables reads as orphaned.
 - **An app this release cannot load is named**, with the reason: it was built for
   another protocol major, its metadata was refused, or its record cannot be
-  read. The answer then says that it is incomplete, and never that there is
-  nothing to do.
+  read. The run then says that its answer is incomplete.
+- **A deployment that consists of installed apps alone is not covered by `plan`,
+  `apply` and `unmapped-columns`.** With no `objectstack.config.ts` and no
+  compiled artifact these three examine only the platform's metadata tables, and
+  name each installed app as not examined. Nothing is wrong with those apps.
+  The other commands read them there.
+- **A field that an app not read adds to another table is kept.** `plan` and
+  `apply` take it from the app's install record and list it with the app's name;
+  it is never dropped, with `--allow-destructive` either. A record that cannot be
+  read at all says nothing about its fields, so repair it before a destructive run.
 - **Leftover columns in an installed app's own tables are kept.** A column there
   that the app no longer declares is listed by `plan` and `apply` with the app's
   name, and `apply` does not drop it, with `--allow-destructive` either. Every
   other change to these tables is planned and applied as for your own.
+- **An app that declares its own datasource is planned against it.** If that
+  datasource cannot be connected, the app's tables there are named as not
+  examined and nothing is created for them in the primary database.
 
 Under `--json`, `installedPackages` holds the directory (`ledger`), the packages
 read (`read`) and the ones that could not be (`notRead`, each with `file`, `id`,
 `version`, `reason` and `message`). It is `null` where no install record was
 looked at, which does not mean that none is installed. `plan` and `apply` list
-the kept columns in `keptInstalledColumns`; they are never in `changes`,
-`applied` or `skipped`.
+the kept columns in `keptInstalledColumns`, with a `reason` of `leftover` or
+`app_not_read`; they are never in `changes`, `applied` or `skipped`.
 
 #### `os migrate multi-value-columns`
 

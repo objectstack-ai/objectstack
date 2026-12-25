@@ -18,6 +18,7 @@ import { isAppPluginLike } from './graft-runtime-hooks.js';
 import {
   createInstalledPackagesProbe,
   installLocalDoorFor,
+  unavailableDefaultDatasource,
   uncomposedInstalledPackagesReading,
   type InstalledPackagesProbe,
 } from './installed-packages-reading.js';
@@ -1599,6 +1600,8 @@ export async function buildSchemaMigrationPlugins(opts: {
    * `serve` would mount when {@link servedPlatform} did not compose it (#44990).
    */
   installedPackages?: boolean;
+  /** [#44990] With {@link installedPackages}: connect their declared datasources too, on a boot that plans those. */
+  connectInstalledDatasources?: boolean;
 }): Promise<SchemaMigrationComposition> {
   const cwd = opts.cwd ?? process.cwd();
   const hostConfigPath = findHostConfig(cwd);
@@ -1833,7 +1836,9 @@ export async function buildSchemaMigrationPlugins(opts: {
   // [#44990] Not on an unloadable config: the door it wires is unknown, and that
   // path is refused on its own terms.
   const installedPackages = opts.installedPackages && !(hostConfigPath && !hostConfigLoaded)
-    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins])
+    ? await createInstalledPackagesProbe([...opts.basePlugins, ...plugins], {
+        connectDatasources: opts.connectInstalledDatasources === true,
+      })
     : undefined;
   if (installedPackages?.plugin) plugins.push(installedPackages.plugin);
 
@@ -2533,6 +2538,16 @@ export async function measureComposedCoverage(
     // diff one if it wanted to. Counted apart from a real gap rather than
     // folded into it.
     if (isFederatedObject(obj)) { federated++; continue; }
+    // [#44990] Never planned against the primary the engine would fall back to.
+    const unavailable = unavailableDefaultDatasource(kernel, obj.name);
+    if (unavailable !== null) {
+      unbound++;
+      notes.push(
+        `${obj.name} of the installed app ${unavailable.package} is NOT in the plan below: the datasource `
+        + `'${unavailable.datasource}' it is kept in could not be connected here.`,
+      );
+      continue;
+    }
     const driver = engine.getDriverForObject(obj.name);
     if (!driver) { unbound++; continue; }
     if (!plannedDrivers.includes(driver)) { otherDriver++; continue; }

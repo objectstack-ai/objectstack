@@ -375,7 +375,11 @@ export default class MigrateProtocol extends Command {
       return 1;
     }
 
-    if (!json) printStep('Moving the stored forms (one transaction)…');
+    if (!json) {
+      // Named before the write, so every end below has said it.
+      this.printInstalledPackagesRead(stack);
+      printStep('Moving the stored forms (one transaction)…');
+    }
     let result: StoredFormApplyResult | undefined;
     if (!noMetadataTable) {
       result = await applyStoredFormsOf(protocol as Protocol, { actor: CEREMONY_ACTOR });
@@ -441,7 +445,8 @@ export default class MigrateProtocol extends Command {
       await emitJson({ ...header, switched: true, canSwitch: true, counts: after.precheck.counts, ceremony: ceremonyJson(result), flag, duration: timer.elapsed() });
       return 0;
     }
-    this.printPreamble(stack, reads);
+    this.printTarget(stack, reads);
+    console.log('');
     // The run that switches is the only place a removed form's body can be
     // read once the commit took its row (ruling record 7142585849, item 3).
     this.printCensus(before);
@@ -451,11 +456,19 @@ export default class MigrateProtocol extends Command {
   }
 
   private printPreamble(stack: Awaited<ReturnType<typeof bootSchemaStack>>, reads: ReturnType<typeof absentTableReads>): void {
+    this.printTarget(stack, reads);
+    this.printInstalledPackagesRead(stack);
+    console.log('');
+  }
+
+  private printTarget(stack: Awaited<ReturnType<typeof bootSchemaStack>>, reads: ReturnType<typeof absentTableReads>): void {
     printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
     if (stack.composition.hostConfigPath) printInfo(`Host config: ${chalk.white(stack.composition.hostConfigPath)}`);
     reads.notice(false);
+  }
+
+  private printInstalledPackagesRead(stack: Awaited<ReturnType<typeof bootSchemaStack>>): void {
     printInstalledPackages(stack.composition, 'The forms it ships are not known here, and a stored row that customizes one reads as the environment\'s own form.');
-    console.log('');
   }
 
   private printCensus(census: StoredFormCensus): void {

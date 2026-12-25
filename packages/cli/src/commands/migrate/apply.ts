@@ -271,8 +271,8 @@ export default class MigrateApply extends Command {
 
       // [#22579] Over every datasource this run reconciles: the primary and the
       // `telemetry` sibling, each entry applied where it was found. [#44990] Less
-      // the leftover columns of an installed app's own tables, as in the plan:
-      // what is kept never reaches the driver.
+      // the columns of installed apps (`installed-app-columns.ts`), as in the
+      // plan: what is kept never reaches the driver.
       const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
 
       // [#22581] The database this run reconciles and who named it, on every
@@ -289,8 +289,8 @@ export default class MigrateApply extends Command {
         ...(stack.telemetryDatabase !== null ? { telemetryDatabase: stack.telemetryDatabase } : {}),
         ...(schemaSyncSkipped ? { schemaSync: 'skipped' as const } : {}),
         // [#44990] …and the installed packages it was read with (`null`: no
-        // install record was looked at), and the leftover columns of their
-        // tables, which no run drops: never in `skipped`, never counted.
+        // install record was looked at), and the columns of theirs that no
+        // run drops: never in `skipped`, never counted.
         installedPackages: installedPackagesOf(stack.composition),
         keptInstalledColumns: kept,
       };
@@ -306,7 +306,7 @@ export default class MigrateApply extends Command {
         if (stack.telemetryDatabase !== null) printInfo(describeTelemetryDatabase(stack.telemetryDatabase));
         if (schemaSyncSkipped) printWarning(SKIPPED_SCHEMA_SYNC_NOTE);
         for (const note of stack.composition.notes) console.log(chalk.dim(`      ${note}`));
-        printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table reads as orphaned here although the app uses it.');
+        printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
         console.log('');
         printKeptInstalledColumns(kept);
       }
@@ -398,7 +398,7 @@ export default class MigrateApply extends Command {
         }
         const incomplete = incompleteAnswer(stack.composition, 'Nothing to apply');
         if (incomplete !== null) printWarning(incomplete);
-        else if (kept.length > 0) printSuccess(`Nothing to apply. ${kept.length} leftover column(s) of installed apps are kept (see above).`);
+        else if (kept.length > 0) printSuccess(`Nothing to apply. ${kept.length} column(s) of installed apps are kept (see above).`);
         else printSuccess('Physical schema is already in sync with metadata — nothing to apply.');
         return;
       }

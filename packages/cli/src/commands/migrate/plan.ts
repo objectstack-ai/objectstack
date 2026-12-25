@@ -288,7 +288,7 @@ export default class MigratePlan extends Command {
 
       // [#22579] Every datasource this plan covers — the primary, and the
       // `telemetry` sibling the serving boot keeps lifecycle-classed objects in.
-      // [#44990] Less the leftover columns of an installed app's own tables,
+      // [#44990] Less the columns of installed apps (`installed-app-columns.ts`),
       // which `apply` keeps: listed on their own, never as a proposed change.
       const { drift, kept } = keepInstalledAppColumns(stack, await stack.detectManagedDrift());
       const pending = stack.pendingSchemaWork;
@@ -499,7 +499,7 @@ export default class MigratePlan extends Command {
       // host config it could not load, and empty (so this block prints nothing)
       // when there was no deployment to compose.
       for (const note of stack.composition.notes) console.log(chalk.dim(`      ${withJournalNote(note)}`));
-      printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table reads as orphaned here although the app uses it.');
+      printInstalledPackages(stack.composition, 'Its own tables are not examined, and a column it adds to another app\'s table is kept only where its install record declares it.');
       console.log('');
       printKeptInstalledColumns(kept);
 
@@ -567,7 +567,7 @@ export default class MigratePlan extends Command {
               `Nothing to migrate, but ${undeclared} UNIQUE index(es) no metadata declares still refuse rows (see above).`,
             );
           } else if (kept.length > 0) {
-            printSuccess(`Nothing to migrate. ${kept.length} leftover column(s) of installed apps are kept (see above).`);
+            printSuccess(`Nothing to migrate. ${kept.length} column(s) of installed apps are kept (see above).`);
           } else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');
