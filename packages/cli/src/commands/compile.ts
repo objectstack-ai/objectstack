@@ -750,7 +750,7 @@ export default class Compile extends Command {
       //     Which rules run, on which stack tier, and why any of them is scoped
       //     is declared in `lint/authoring-rules.ts`. Do not add a call site here.
       const registered = authoringRulesFor('build');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      if (!flags.json) printStep('Running author-time rules...');
       //     [ADR-0130 D4 / option B, #15006] The UNION run judges the flattened
       //     top level. Under option B that top level is gone — `packages[]`
       //     carries every definition once — so this run's input would be an
