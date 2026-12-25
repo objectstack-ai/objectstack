@@ -475,6 +475,43 @@ const REQUEST_31898 = {
  * the address it establishes is what the `credential_use` row records, with the
  * user agent. The door reads no forwarded header itself.
  */
+describe('[#31898] the shareable-objects door hands its client facts to the key\'s use stamp', () => {
+  it('the stamp runs with the address the trust rule established from the peer, and the user agent', async () => {
+    const stamps: unknown[] = [];
+    const handed: Array<{ headers?: Record<string, unknown>; remoteAddress?: string }> = [];
+    const handlers = new Map<string, (req: unknown, res: unknown) => Promise<void>>();
+    const http = {
+      get: (path: string, handler: (req: unknown, res: unknown) => Promise<void>) => handlers.set(path, handler),
+      post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), use: vi.fn(),
+    };
+    const KEY_31898 = 'osk_shareable_objects_31898';
+    registerShareableObjectsRoutes(http as never, {
+      getEngine: () => keyEngine31898(KEY_31898, 'u_key_31898', stamps),
+      getAuth: () => ({ api: { getSession: async () => null }, resolveClientAddress: trustRule31898(handed) }) as never,
+      tenancy: undefined,
+      getI18n: () => undefined,
+      getProtocol: () => undefined,
+      listShareableObjects: () => [],
+    });
+    const res = { status: () => res, json: () => undefined, header: () => res, send: () => undefined };
+    await handlers.get(SHAREABLE_OBJECTS_ROUTE)!(
+      {
+        params: {},
+        query: {},
+        headers: { ...REQUEST_31898.headers, 'x-api-key': KEY_31898 },
+        remoteAddress: REQUEST_31898.remoteAddress,
+        method: 'GET',
+        path: SHAREABLE_OBJECTS_ROUTE,
+      },
+      res,
+    );
+    expect(handed).toHaveLength(1);
+    expect(handed[0].remoteAddress).toBe('10.0.0.5');
+    expect(handed[0].headers?.['x-forwarded-for'], 'handed over raw: the auth service decides whether it counts').toBe('198.51.100.9');
+    expect(stamps).toEqual([{ ipAddress: '203.0.113.7', userAgent: 'ci-agent/3.1' }]);
+  });
+});
+
 describe('[#45262] the labels are read in the request\'s language', () => {
   /** What the door answered before it read a language: the declared labels, in English order. */
   const DECLARED = [
@@ -538,43 +575,6 @@ describe('[#45262] the labels are read in the request\'s language', () => {
     expect(malformed.body.data.objects).toEqual(DECLARED);
     const broken = { getLocales: () => { throw new Error('i18n exploded'); }, getDefaultLocale: () => { throw new Error('i18n exploded'); } };
     expect((await door(list, { i18n: broken }).call({ bearer: 'admin' })).body.data.objects).toEqual(DECLARED);
-  });
-});
-
-describe('[#31898] the shareable-objects door hands its client facts to the key\'s use stamp', () => {
-  it('the stamp runs with the address the trust rule established from the peer, and the user agent', async () => {
-    const stamps: unknown[] = [];
-    const handed: Array<{ headers?: Record<string, unknown>; remoteAddress?: string }> = [];
-    const handlers = new Map<string, (req: unknown, res: unknown) => Promise<void>>();
-    const http = {
-      get: (path: string, handler: (req: unknown, res: unknown) => Promise<void>) => handlers.set(path, handler),
-      post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), use: vi.fn(),
-    };
-    const KEY_31898 = 'osk_shareable_objects_31898';
-    registerShareableObjectsRoutes(http as never, {
-      getEngine: () => keyEngine31898(KEY_31898, 'u_key_31898', stamps),
-      getAuth: () => ({ api: { getSession: async () => null }, resolveClientAddress: trustRule31898(handed) }) as never,
-      tenancy: undefined,
-      getI18n: () => undefined,
-      getProtocol: () => undefined,
-      listShareableObjects: () => [],
-    });
-    const res = { status: () => res, json: () => undefined, header: () => res, send: () => undefined };
-    await handlers.get(SHAREABLE_OBJECTS_ROUTE)!(
-      {
-        params: {},
-        query: {},
-        headers: { ...REQUEST_31898.headers, 'x-api-key': KEY_31898 },
-        remoteAddress: REQUEST_31898.remoteAddress,
-        method: 'GET',
-        path: SHAREABLE_OBJECTS_ROUTE,
-      },
-      res,
-    );
-    expect(handed).toHaveLength(1);
-    expect(handed[0].remoteAddress).toBe('10.0.0.5');
-    expect(handed[0].headers?.['x-forwarded-for'], 'handed over raw: the auth service decides whether it counts').toBe('198.51.100.9');
-    expect(stamps).toEqual([{ ipAddress: '203.0.113.7', userAgent: 'ci-agent/3.1' }]);
   });
 });
 

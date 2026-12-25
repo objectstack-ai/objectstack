@@ -30,9 +30,10 @@
  * ## Order
  *
  * Business objects first, then platform (system) objects; inside each group
- * by the label listed, in the request's language, then by machine name. A platform object is the one test
- * `effectiveSharingModel` already asks (`isPlatformObjectSchema`): the registry
- * marks it `isSystem`, or its name carries the platform's `sys_` prefix.
+ * by the label listed, in the request's language, then by machine name. A
+ * platform object is the one test `effectiveSharingModel` already asks
+ * (`isPlatformObjectSchema`): the registry marks it `isSystem`, or its name
+ * carries the platform's `sys_` prefix.
  */
 
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
