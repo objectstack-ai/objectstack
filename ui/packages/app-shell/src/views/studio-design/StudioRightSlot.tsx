@@ -67,12 +67,12 @@ export function StudioRightSlot({
         hidden={!shown}
         style={overlay ? undefined : { width: slotWidth.width }}
         className={cn(
-          'relative shrink-0 flex-col overflow-hidden border-l bg-background [&:not([hidden])]:flex',
-          overlay && 'fixed inset-y-0 right-0 z-40 w-[min(420px,100vw)] shadow-xl',
+          'relative shrink-0 flex-col overflow-hidden border-s bg-background [&:not([hidden])]:flex',
+          overlay && 'fixed inset-y-0 end-0 z-40 w-[min(420px,100vw)] shadow-xl',
           !overlay && !slotWidth.dragging && 'transition-[width] duration-200 ease-out',
         )}
       >
-        {/* objectstack#34725 — the left-edge resize handle, the console drawer's. */}
+        {/* objectstack#34725 — the resize handle on the edge toward the page, the console drawer's. */}
         {overlay ? null : (
           <div
             role="separator"
@@ -86,7 +86,7 @@ export function StudioRightSlot({
             onPointerDown={slotWidth.onResizePointerDown}
             onKeyDown={slotWidth.onResizeKeyDown}
             className={cn(
-              'absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary/50 focus-visible:outline-none',
+              'absolute start-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-primary/40 focus-visible:bg-primary/50 focus-visible:outline-none',
               slotWidth.dragging && 'bg-primary/50',
             )}
           />

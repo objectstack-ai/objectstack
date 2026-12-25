@@ -923,6 +923,41 @@ const calendarDisplayLocalePatches = [
   },
 ];
 
+/**
+ * The sides of the calendar follow the reading direction (objectstack#44676).
+ * In a right-to-left page a week starts on the right, so the physical corners
+ * rounded the inner edges of a range. Left to right each class computes to the
+ * side it replaces.
+ *
+ * @type {LocalPatch[]}
+ */
+const calendarReadingSidePatches = [
+  {
+    id: 'calendar-reading-side-caption-control',
+    reason: 'Puts the padding of the month and year boxes in the caption on the side the week is read from.',
+    find: 'items-center gap-1 rounded-md pl-2 pr-1 text-sm',
+    replace: 'items-center gap-1 rounded-md ps-2 pe-1 text-sm',
+  },
+  {
+    id: 'calendar-reading-side-week-ends',
+    reason: 'Puts the round corners at the two ends of a selected week on the side the week is read from.',
+    find: '[&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md',
+    replace: '[&:first-child[data-selected=true]_button]:rounded-s-md [&:last-child[data-selected=true]_button]:rounded-e-md',
+  },
+  {
+    id: 'calendar-reading-side-range-start',
+    reason: 'Puts the round corners of the first day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-l-md"',
+    replace: '"bg-accent rounded-s-md"',
+  },
+  {
+    id: 'calendar-reading-side-range-end',
+    reason: 'Puts the round corners of the last day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-r-md"',
+    replace: '"bg-accent rounded-e-md"',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
+
 /** The phone-only classes the close-touch-target family adds (objectstack#29107). */
 const PHONE_CLOSE_TOUCH_TARGET =
   'max-sm:end-1 max-sm:top-1 max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center';
@@ -1695,7 +1730,7 @@ export const LOCAL_PATCHES = {
     ...sidebarDrawerLabelPatches,
   ],
   slider: sliderThumbPassThroughPatches,
-  calendar: calendarDisplayLocalePatches,
+  calendar: [...calendarDisplayLocalePatches, ...calendarReadingSidePatches],
   'dropdown-menu': [
     ...menuRowStartPatches('dropdown-menu', { marks: 2, insets: 3 }),
     ...dropdownMenuRowTouchTargetPatches,

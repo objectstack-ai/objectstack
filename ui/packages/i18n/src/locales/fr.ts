@@ -227,6 +227,21 @@ const fr = {
     submitFailed: "Échec de l'enregistrement. Veuillez réessayer.",
     environmentStarting: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Tout ce que vous avez saisi est encore là. Cliquez à nouveau sur « {{button}} » dans un instant.",
     environmentStartingNoButton: "Le système est en cours de démarrage : cet enregistrement n'a pas été envoyé. Votre saisie est encore là. Réessayez dans un instant.",
+    saveOutcome: {
+      confirming: "Vérification de l'enregistrement",
+      checkAgain: "Vérifier à nouveau",
+      openSaved: "Ouvrir la version enregistrée",
+      closeTitle: "Fermer sans savoir si l'enregistrement a eu lieu ?",
+      closeMessage: "Ceci a peut-être déjà été enregistré. Consultez la liste avant de le saisir à nouveau.",
+      closeAnyway: "Fermer quand même",
+      unconfirmed: "La connexion a été interrompue : on ne sait pas encore si l'enregistrement a eu lieu. Toute votre saisie est encore là. Cliquez sur « {{button}} » : si rien n'a été enregistré, l'enregistrement se fait maintenant. Rien ne sera enregistré deux fois.",
+      unconfirmedList: "La connexion a été interrompue : on ne sait pas si l'enregistrement a eu lieu. Consultez la liste avant de réessayer.",
+      alreadySaved: "Ceci a déjà été enregistré, sans vos dernières modifications. Notez-les, puis ouvrez la version enregistrée et saisissez-les à nouveau.",
+      busy: "D'autres personnes enregistrent en ce moment : ceci n'a pas été enregistré. Réessayez dans un instant.",
+      interrupted: "L'enregistrement a été interrompu : ceci n'a pas été enregistré. Veuillez réessayer.",
+      tooLarge: "Trop volumineux pour être enregistré en une fois : ceci n'a pas été enregistré. Enregistrez-le avec moins de lignes, puis ajoutez les autres.",
+      earlierAttempt: "Une tentative précédente a peut-être déjà été enregistrée.",
+    },
     saveTooLarge: "Cet enregistrement contient {{changes}} modifications, et on ne peut en enregistrer que {{max}} à la fois. Rien n'a été enregistré, et tout ce que vous avez saisi est encore là. Annulez au moins {{over}} des modifications, enregistrez, puis refaites-les.",
     noPermissionToOpenRecord: "Vous n'avez pas accès à cet enregistrement.",
     recordNotFoundOrHidden: "Cet enregistrement n'existe pas, ou vous n'y avez pas accès.",
@@ -822,6 +837,7 @@ const fr = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: "Accès refusé",
+      fieldGone: "{{column}} (ce champ n’existe plus)",
       sortUnsupported: "Le tri par un champ associé n’est pas encore pris en charge",
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1202,6 +1218,7 @@ const fr = {
     itemTitle: "Élément de la chronologie",
   },
   gantt: {
+    loading: "Chargement du diagramme de Gantt…",
     viewMode: {
       day: "Jour",
       week: "Semaine",
@@ -2346,7 +2363,7 @@ const fr = {
     },
     objectData: {
       badge: "Données",
-      description: "Extrait de données défini par l'URL — non lié à une vue enregistrée.",
+      description: "Affiche uniquement les enregistrements qui correspondent aux filtres ci-dessous.",
       filteredBy: "Filtré par",
       removeFilter: "Supprimer le filtre {{field}}",
       saveAsView: "Enregistrer comme vue",

@@ -292,6 +292,14 @@ export interface DelegableScopeReport {
    * one permission set, and every set it distributes is allowlisted.
    */
   assignablePositions: string[];
+  /**
+   * The assignments the caller may take away, as `authorize` admits a removal:
+   * a row whose unit and position are both in one entry. One entry for each
+   * scope that carries `manageAssignments`, on its recorded units
+   * ({@link CoveredUnits}); `businessUnitIds` is `null`, any row of the
+   * organization, for a tenant or organization administrator.
+   */
+  removableAssignments: Array<{ businessUnitIds: string[] | null; positions: string[] }>;
 }
 
 /** What a caller of {@link DelegatedAdminGate.assert} may say of the write besides the operation context. */
@@ -1139,9 +1147,12 @@ export class DelegatedAdminGate {
    * lists here are computed by the SAME `resolveHeldScopes` /
    * `setsBoundToPosition` / containment helpers the write path enforces
    * with, so an option this report offers is one `assert()` accepts — the
-   * picker narrows, it does not decide. It says what the caller may GIVE, so a
-   * delegated scope names its current units alone ({@link CoveredUnits}): one
-   * whose own unit is switched off is listed with none, and offers no position.
+   * picker narrows, it does not decide. Its lists say what the caller may GIVE,
+   * so a delegated scope names its current units alone ({@link CoveredUnits}):
+   * one whose own unit is switched off is listed with none, and offers no
+   * position. What the caller may TAKE AWAY is `removableAssignments`, on the
+   * recorded units, scope by scope: a removal is admitted by one scope that
+   * covers both the row's unit and its position, never by two between them.
    *
    * Self-scoped by construction: the caller's own resolved sets are the
    * only input, so reading it discloses nothing beyond the authority they
@@ -1198,6 +1209,7 @@ export class DelegatedAdminGate {
     };
 
     if (isTenantLevelAdmin(this.deps.ql, sets)) {
+      const positions = await allPositions();
       return {
         isTenantAdmin: true,
         scopes: [],
@@ -1207,7 +1219,8 @@ export class DelegatedAdminGate {
         // organization has no organization to place anyone in, so it is
         // offered no unit (ADR-0123 D2).
         placeableBusinessUnitIds: organizationId ? await this.organizationBusinessUnitIds(organizationId) : [],
-        assignablePositions: await allPositions(),
+        assignablePositions: positions,
+        removableAssignments: organizationId ? [{ businessUnitIds: null, positions }] : [],
       };
     }
 
@@ -1226,11 +1239,20 @@ export class DelegatedAdminGate {
     const placing = held.filter((h) => h.scope.manageAssignments && h.units.current.size > 0);
     const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.units.current]))];
 
+    // A removal needs `manageAssignments` too, and any recorded unit.
+    const removing = held.filter((h) => h.scope.manageAssignments && h.units.recorded.size > 0);
+
     // A position is assignable when it distributes a set and at least ONE
     // placing scope allowlists every set it distributes — exactly
-    // `assertAssignmentWrite`'s test, containment check included.
+    // `assertAssignmentWrite`'s test, containment check included. A removal is
+    // the same test on the recorded units, and is kept beside the scope that
+    // passes it.
+    const speaksFor = (s: HeldScope, boundSets: readonly BoundSet[], counted: Counted): boolean =>
+      delegablePosition(boundSets) &&
+      boundSets.every((bound) => scopeAllows(s, bound) && this.assertScopeGrantContainment(bound, held, counted) === null);
     const assignablePositions: string[] = [];
-    if (placing.length > 0) {
+    const removable = removing.map((s) => ({ scope: s, positions: [] as string[] }));
+    if (removing.length > 0) {
       for (const positionName of await allPositions()) {
         let boundSets: BoundSet[];
         try {
@@ -1238,37 +1260,39 @@ export class DelegatedAdminGate {
         } catch {
           continue; // a position whose binding cannot be read is not offered
         }
-        const ok = delegablePosition(boundSets) && placing.some((s) =>
-          boundSets.every(
-            (bound) =>
-              scopeAllows(s, bound) &&
-              this.assertScopeGrantContainment(bound, held, 'current') === null,
-          ),
-        );
-        if (ok) assignablePositions.push(positionName);
+        if (placing.some((s) => speaksFor(s, boundSets, 'current'))) assignablePositions.push(positionName);
+        for (const r of removable) if (speaksFor(r.scope, boundSets, 'recorded')) r.positions.push(positionName);
       }
     }
+    const removableAssignments: DelegableScopeReport['removableAssignments'] = removable
+      .filter((r) => r.positions.length > 0)
+      .map((r) => ({ businessUnitIds: [...r.scope.units.recorded], positions: r.positions }));
 
     // [ADR-0090 D12, amended 2026-10-17] An organization administrator places
     // into every unit of its organization and assigns every position inside
     // the organization boundary — `organizationAdminFailure`'s own test, so an
-    // option offered here is one the write path admits. The ADR-0068 D2
+    // option offered here is one the write path admits. It removes on the same
+    // test, whatever unit the row names or none. The ADR-0068 D2
     // identity names carry no sets, so the boundary does not settle them; the
     // shared listing has already left them out (see `allPositions`).
     if (holdsOrganizationAdmin(this.deps.ql, sets) && organizationId) {
       for (const id of await this.organizationBusinessUnitIds(organizationId)) {
         if (!placeableBusinessUnitIds.includes(id)) placeableBusinessUnitIds.push(id);
       }
+      const inside: string[] = [];
       for (const positionName of await allPositions()) {
-        if (assignablePositions.includes(positionName)) continue;
         let failure: unknown;
         try {
           failure = await this.positionBoundaryFailure(positionName);
         } catch {
           continue; // a position whose sets cannot be read is not offered
         }
-        if (failure === null) assignablePositions.push(positionName);
+        if (failure === null) inside.push(positionName);
       }
+      for (const positionName of inside) {
+        if (!assignablePositions.includes(positionName)) assignablePositions.push(positionName);
+      }
+      if (inside.length > 0) removableAssignments.unshift({ businessUnitIds: null, positions: inside });
     }
 
     return {
@@ -1276,6 +1300,7 @@ export class DelegatedAdminGate {
       scopes,
       placeableBusinessUnitIds,
       assignablePositions,
+      removableAssignments,
     };
   }
 

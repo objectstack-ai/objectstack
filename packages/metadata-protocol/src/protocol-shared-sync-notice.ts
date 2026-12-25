@@ -252,6 +252,6 @@ const DEVELOPER_TEXT: Readonly<Record<SharedSyncRule, (job: PullJobTarget, other
         message: `Job '${job.name}' no longer fills '${job.object}', which is still filled by the same key (${keyText(job)}) by: ${others}. `
             + `The records mapping '${job.mapping}' wrote stay. One it wrote last keeps its value until another job's source sends it again, `
             + 'and is not marked when the source deletes it.',
-        hint: `To start clean, purge the records of mapping '${job.mapping}' and of each other mapping, then run the jobs that stay: a purge also makes its mapping read from the start.`,
+        hint: `To start clean, purge the records of mapping '${job.mapping}', then run the jobs that stay: a purge makes every mapping into the object read from the start.`,
     }),
 };

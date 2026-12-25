@@ -382,6 +382,38 @@ export const OrdersPullJob = defineJob({
     A mapping with `mode: 'insert'` that declares a `watermark` or a `paging`
     other than `none` is refused before it reads, since a repeated read would
     insert its records twice.
+  - **A record that shows up late can be read by reading a stretch again.** A
+    source may stamp a record and make it visible only later: a long transaction
+    that commits after the run read past its stamp, a sequence number handed out
+    early, a clock behind the server's. The stored position has passed such a
+    record, so no later incremental run reads it, and no run says so. Where that
+    can happen, declare in `watermark` how far below the stored position every
+    run starts:
+
+    ```ts
+    watermark: { field: 'updated_at', start: '2024-01-01', rereadSeconds: 600 }, // ten minutes
+    watermark: { field: 'change_seq', start: 0, rereadAmount: 500 },             // 500 of the number's own units
+    ```
+
+    Both source blocks take the keys. `rereadSeconds` is for a date-time or a date
+    (whole days there, rounded up: `600` starts one day lower) and `rereadAmount`
+    for a number. A position kept as text takes neither. The stored position never
+    moves back, and a record read again updates its one copy through `upsertKey`.
+    - **What it costs.** Every run reads and writes each record of the stretch
+      again, changed or not, counts it as updated, and runs the automations of the
+      target object for it. Keep the stretch as short as the longest delay you
+      expect, and no automation on the target that must not run twice.
+    - **What it does not cover.** A record that shows up later than the stretch is
+      still missed. A full pull stays the repair for anything older: take
+      `watermark` out of a `connectorSource` for one run, or, on a
+      `datasourceSource`, take the key out and add `full: true`, then put it back
+      when you take `full: true` out. The two together are refused, because a full
+      pull starts from `watermark.start` anyway.
+    - **Where a run starts.** The run record's `watermark_from` says where the read
+      began, with the stretch already taken off. A `datasourceSource` run never
+      starts below `watermark.start`. A `connectorSource` one has no such floor, so
+      while the position is still smaller than `rereadAmount` the number sent is
+      below zero.
 - **A row the source deleted is marked, never deleted.** Each source block
   carries `deletePolicy`: `'mark'` (the reading when the key is absent) or
   `'ignore'`, which leaves every row as it is. Under `'mark'` a pull stamps
@@ -534,20 +566,34 @@ export const OrdersPullJob = defineJob({
   - **The count and that check run before the answer**, page by page: allow up to
     20 seconds for each 100,000 rows. A caller that stops waiting does not stop the
     purge; its `sys_sync_run` row says how it went.
-  - **The mapping's read position goes too**, so its next pull reads from the
-    start and writes the source's rows again. The answer's `jobs` lists the jobs
-    that will do so. To remove the rows for good, disable those jobs first. The
-    list of rows still refused (`open_refused_rows`, below) is cleared with the
-    position: that next pull reads them again and lists the ones it still refuses.
-  - **Another mapping's position stays.** `sharedWith` lists the enabled jobs that
-    write the same rows through another mapping. Rows they also write can be among
-    the removed ones, and an incremental pull of theirs does not bring those back.
-    To bring them back, purge the rows of that mapping too, then run its job.
+  - **The read position of every mapping that fills the object goes too**, in the
+    organization, so the next pull of each one reads from the start once and writes
+    the source's rows again. On a large source that one pull takes as long as the
+    first did. The answer's `jobs` lists the jobs that pull the purged mapping, and
+    `sharedWith` the enabled jobs that write the same rows through another mapping:
+    rows of theirs can be among the removed ones, and their next pull brings them
+    back. To remove the rows for good, disable all of these jobs first. The lists of
+    rows still refused (`open_refused_rows`, below) are cleared with the positions:
+    that next pull reads them again and lists the ones it still refuses.
+  - **A pull of another mapping can run beside the purge.** Rows it had read before
+    can be among the removed ones, so the position it reaches is recorded on its run
+    but not used (`holds_position` ends false), and its next pull reads from the
+    start. That goes by which purges had ended when the pull opened its run, not by
+    the servers' clocks. A purge that is refused has the same effect on a pull beside
+    it. The position an earlier pull stored stays, and the next pull starts from that
+    one, unless the pull beside the purge had already stored one of its own (a
+    `datasourceSource` pull stores one after each window): then the next pull reads
+    from the start.
+    While a purge row a stopped server left `running` is open, no pull into the
+    object keeps the position it reaches.
+  - **Links that pointed at a removed record stay empty.** A record the source still
+    sends comes back as a new record with a new id. The purge empties a lookup with
+    `deleteBehavior: 'set_null'` when it deletes the record, and no pull fills it again.
   - **Old rows can stay.** `left` counts rows that carry the mapping's name with
     no package (above) and belong to no mapping. To remove them, send
     `{ "object": "erp_order_copy", "mapping": "orders_pull", "withoutPackage": true }`.
     That removes every row of that name with no package, whichever package's
-    mapping wrote it, and drops the read position of every mapping of that name on the object.
+    mapping wrote it.
   - **Rows with no source.** `withoutSource` counts the object's rows whose
     `_sync_source` is empty: rows pulled before the platform filled that column,
     and rows a script or another system write created. They belong to no mapping,
@@ -555,7 +601,7 @@ export const OrdersPullJob = defineJob({
     `{ "object": "erp_order_copy", "withoutSource": true }`. Nothing tells the two
     kinds apart, so both go, and a pull brings back only what its source still
     sends. It is refused while a pull or purge of any mapping into the object is
-    running, and it drops every read position on the object in the organization.
+    running.
 - **Two runs at the same moment.** A mapping runs once at a time in an
   organization, and two mappings that fill one object take turns, so no row is
   created twice.
@@ -649,7 +695,7 @@ export const OrdersPullJob = defineJob({
   with the reason), whether it checked the source's fields (`drift`: `judged`, or
   `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
-  committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
+  committed (none when it wrote only rows below the position it resumed from), and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
   (`interrupted`) at the next start. In a cluster, a server that starts leaves the
   pulls and purges the other servers are running, by the lock each of them holds
@@ -660,7 +706,7 @@ export const OrdersPullJob = defineJob({
   holding each mapping's read position.
 - **Which rows were refused, and how to clear them.** A run that reads on from a
   stored position does not ask the source again for a refused row the position has
-  passed. The run record keeps such rows visible:
+  passed, unless the row lies in the stretch the mapping reads again. The run record keeps such rows visible:
   - `refused_rows`: the first 50 rows the run refused, each with its key in the
     source, the reason code and the field. A key longer than 255 characters is cut
     and ends in a short digest. `refused_count` is the total.
@@ -714,13 +760,80 @@ export const OrdersPullJob = defineJob({
   would read, the pull answers `404` as if the mapping did not exist, as every
   other read of it does.
 
+## Testing a source before you save the mapping
+
+A `connectorSource` written by hand can go wrong without an error: a source that
+pages, read with no `paging`, copies its first page and the run says `completed`.
+`POST /api/v1/automation/_source-trial` (SDK:
+`client.automation.trialConnectorSource`) reads the source once and says what a
+pull would find:
+
+```bash
+curl -X POST "$OS_URL/api/v1/automation/_source-trial" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{ "package": "com.example.ops", "connector": "erp_api", "action": "request", "path": "/orders" }'
+```
+
+`package` is the one the mapping will belong to (`_env` for none), and the connector
+name is resolved from it, as the pull resolves it. On a `rest` connector `path` is the text
+after its base URL. On an `openapi` one `action` is an operation declared a read
+(`GET` or `HEAD`), and `path` holds the values of its path parameters by name. `query` holds fixed query parameters.
+
+- **It only reads.** A `rest` connector is asked with `GET`, and an `openapi`
+  action must be declared `effect: 'read'`. The body takes no method, header or
+  request body.
+- **It asks for little.** At most two calls and 30 seconds; the connector may send a
+  call again after a rate limit or an error, as it does for a pull. The answer
+  carries at most 20 records, with long values cut.
+- **It keeps nothing.** No record, no `sys_sync_run` row and no read position are
+  written. One log line says who tested which connector and path.
+- **Who may.** A signed-in person with both `manage_metadata` and `setup.write`,
+  who could save the mapping and start its job. Under a walled tenancy posture
+  that is the platform operator. An agent, an OAuth token and an API key are
+  refused (`403`).
+
+An answer of `200` means that the source was asked, and `outcome` says how it went:
+`records`, or for example `unauthorized` or `no_list`. An error means that it was
+not asked, and `error.details.reason` says why.
+
+| In the answer | What to do with it |
+| --- | --- |
+| `recordsPath`, `lists` | The list that was read, and the others the answer holds. Copy it to `connectorSource.recordsPath` |
+| `fields` | Each field with its type and how many records fill it. One with a `problem` cannot be copied: a field inside an object, say, or a date written as `/Date(…)/` |
+| `keys` | Fields that differ in every record of the page: candidates for the `upsertKey`. One page is no proof, so choose the source's own id |
+| `paging` | Whether every page can be read. `proven` means that the second page held new records; copy `style`, `param` and `nextPath` to `connectorSource.paging` |
+| `changeTimes` | Fields that can be the `watermark.field`, with the time to test a parameter from |
+
+**Trust `paging` only at `proven` or `complete`.** A test without `paging` that answers
+`complete` by `page` or `offset` after one call names a parameter that was not sent yet,
+and a pull sends it with its first request: send the test again with that `paging`. A
+`complete` with no `style` does not say how the source pages once it holds more. At any
+other `state` a pull would miss records, or that cannot be ruled out: `repeated` means
+that the source does not page by this parameter, `marker_missing` that no next page is
+named at `nextPath`, `second_page_empty` that the source says there is more and sent
+none, and `marker_is_link` that the next page is named by a link, which a pull cannot
+follow. Send the test again with the `paging` the source's own documentation names. A
+source that counts its pages from 0 is named (`zero_based`) only when its answer says
+so.
+
+To test the parameter that asks for changed records, send `watermark` with the
+`field`, the parameter's name as `param`, and the `testFrom` of that field as
+`from`. The test then makes one call, and `watermark.state` answers `kept`,
+`ignored` or `unproven`. A source that ignores the parameter sends every record on
+every pull.
+
 ## Adding a pull job to a running system
 
 A `pull` job is data, so it can be created, changed and deleted without a restart,
 as can the [mapping](#pulling-a-mapping) it names. In Studio, **New object → Sync
-external data** makes the external object, the synced object, the mapping and the
-job for one table of a connected database, publishes them and starts the first
-copy; the object's **Sync** tab shows its runs and starts another. Over HTTP:
+external data** makes the synced object, the mapping and the job, publishes them
+and starts the first copy; the object's **Sync** tab shows its runs and starts
+another. The source is one table of a connected database, for which the external
+object is made too, or one address or operation of a web service that a `rest` or
+`openapi` [connector](/docs/automation/connectors) describes. For a web service the
+wizard sends the [test](#testing-a-source-before-you-save-the-mapping) above and
+goes on only when it shows a way to every page, or when the person says that the
+service does not page. Over HTTP:
 
 ```bash
 curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
@@ -1026,7 +1139,11 @@ from like any other:
   `completed_at`, `duration_ms`, `attempt` (`1` for the first run, higher for
   retries and replays), `trigger` (`schedule` | `manual` | `replay`), and `error`.
 - **`sys_job`** — the per-job summary an operator reads first: `last_run_at`,
-  `last_status`, `last_error`, `run_count`, `failure_count`.
+  `last_status`, `last_error`, `run_count`, `failure_count`, and
+  `failures_in_a_row` with `failing_since` (see
+  [When a job keeps failing](#when-a-job-keeps-failing)).
+
+An administrator opens the runs under **Setup → Audit & Data → Job Runs**.
 
 `status` and `last_status` are enforced select vocabularies — `running`,
 `success`, `failed`, `timeout`, `degraded`.
@@ -1038,6 +1155,37 @@ operator note; gate on `status === 'degraded'` before treating it as a failure.
 
 Per-attempt rows can be switched off in the adapter's options, in which case
 `sys_job_run` stays empty while the `sys_job` summary counters keep updating.
+
+## When a job keeps failing
+
+After a job has failed three times in a row, the platform tells the
+administrators of the installation: an in-app message, and an email where email
+is set up. The message names the job, how often it failed, since when, and links
+to its runs. Nothing has to be declared on the job.
+
+- **One message, not one per run.** The next message about the same job comes
+  only after the job has succeeded and failed again as many times. When a job
+  works again, no message says so.
+- **What counts.** A whole run counts once, after its last retry
+  (`failure_count` counts every attempt). A run stopped by its `timeoutMs`
+  counts as failed. A `degraded` run and a run ended by a server shutdown
+  neither count nor start the count again.
+- **At most one message an hour**, on any number of servers. It lists every job
+  that is over the number and not told yet. A job that gets there later is in the
+  next message, which its own next failing run after that hour sends.
+- **Who gets it.** Every person who holds `admin_full_access` in the Default
+  Organization, and the addresses of `OS_PLATFORM_OWNER_EMAIL`. In an
+  installation that keeps its organizations apart, only those addresses, in the
+  organization that `OS_PLATFORM_OWNER_ORGANIZATION` names; without it, the
+  server's log. An administrator can mute the topic in their notification
+  preferences.
+
+**Setup → Audit & Data → Failing Jobs** switches the message off, or changes the
+number of failures.
+
+Two cases it does not see. A server that is killed in the middle of a run leaves
+that run at `running`, so it does not count as a failure. And the in-memory
+adapters (`interval`, `cron`) keep no `sys_job` rows, so they send nothing.
 
 ## Related
 

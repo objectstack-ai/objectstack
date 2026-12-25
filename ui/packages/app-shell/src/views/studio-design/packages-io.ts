@@ -283,7 +283,8 @@ export function listedPackageEntry(
  * needs a member the summary does not serve:
  *  - `manifest.dependencies`, the package walk: the object picker
  *    (`objectPickerClosure.ts`), a tool's binding targets
- *    (`ToolBindingFields.tsx`), an agent's skills (`agentSkillCatalog.ts`);
+ *    (`ToolBindingFields.tsx`), an agent's skills (`agentSkillCatalog.ts`),
+ *    a refusal about another package's object (`OutsidePackageRemedy.tsx`);
  *  - 概览, `StudioPackageOverviewPage.tsx`: `enabled`, `source`, and the
  *    manifest's `description` and `type`;
  *  - the Edit dialog of the package menu, `StudioPackageMenu.tsx`: the

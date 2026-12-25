@@ -234,6 +234,21 @@ const zh = {
     submitFailed: '保存失败，请重试。',
     environmentStarting: '系统正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「{{button}}」。',
     environmentStartingNoButton: '系统正在唤醒，这次保存没有提交。你填写的内容还在，请稍后再试。',
+    saveOutcome: {
+      confirming: '正在确认是否已保存',
+      checkAgain: '再确认一次',
+      openSaved: '打开已保存的版本',
+      closeTitle: '还不确定是否已保存，仍要关闭吗？',
+      closeMessage: '这份内容可能已经保存。重新填写之前，请先查看列表。',
+      closeAnyway: '仍要关闭',
+      unconfirmed: '连接中断，暂时无法确定是否已保存。您填写的内容都还在，请点「{{button}}」：如果还没保存，会立即保存，不会重复保存。',
+      unconfirmedList: '连接中断，无法确定是否已保存。请先查看列表，再决定是否重试。',
+      alreadySaved: '这份内容之前已经保存，但不包含您最近的修改。请先记下这些修改，再打开已保存的版本重新填写。',
+      busy: '其他人正在保存，这次没有保存。请稍后再试。',
+      interrupted: '保存被中断，这次没有保存。请重试。',
+      tooLarge: '内容太多，无法一次保存，这次没有保存。请先保存一部分明细，再补上其余的。',
+      earlierAttempt: '之前那次提交可能已经保存。',
+    },
     saveTooLarge: '这次保存包含 {{changes}} 处改动，一次最多保存 {{max}} 处。什么都没有保存，你填写的内容都还在。请先撤回至少 {{over}} 处改动并保存，再补上它们。',
     noPermissionToOpenRecord: '您没有权限查看这条记录。',
     recordNotFoundOrHidden: '这条记录不存在，或者您没有权限查看它。',
@@ -785,6 +800,7 @@ const zh = {
     // A column that shows a field of the related record.
     relatedColumn: {
       noAccess: '无权查看',
+      fieldGone: '{{column}}（字段已不存在）',
       sortUnsupported: '关联字段暂不支持',
     },
     // objectui#10881 — the grouped grid's two refusals: over a data source
@@ -1201,6 +1217,7 @@ const zh = {
     itemTitle: '时间线条目',
   },
   gantt: {
+    loading: '甘特图加载中…',
     column: {
       taskName: '任务名称',
       start: '开始',
@@ -3010,7 +3027,7 @@ const zh = {
     },
     objectData: {
       badge: '数据',
-      description: '由 URL 定义的数据切面——不绑定任何已保存视图。',
+      description: '只显示符合下方筛选条件的记录。',
       filteredBy: '筛选条件',
       removeFilter: '移除筛选 {{field}}',
       saveAsView: '另存为视图',
