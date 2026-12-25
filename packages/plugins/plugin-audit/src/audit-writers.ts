@@ -21,8 +21,6 @@ import { SECRET_MASK, collectInternalReadFields, collectMaskedReadFields, openTr
 import { runCallerOf } from '@objectstack/core';
 // [#44245] The rows of one unit of work, held and written together.
 import { auditUnitOf, createAuditUnitRows, installAuditUnitHooks, type AuditTrailTable } from './audit-unit-rows.js';
-// [#44844] Whether a transaction is around the write its rows are about.
-import { openTransactionKind as transactionAround } from '@objectstack/objectql';
 // [#24625] The mask of a mail-log row's body columns in a copy of it.
 import { maskMailLogBodyCopy } from './mail-log-body-mask.js';
 // The key-material columns no copy of a row carries (`key-material-copy.ts`).
@@ -1794,7 +1792,7 @@ export function installAuditWriters(
       return unitRows.hold(unit, caller, later, { object: ctx.object, action, auditRow, activityRow });
     }
     const sys = platformSystemApi(api) ?? api.sudo();
-    if (activityRow && transactionAround(engine, ctx.transaction) === 'none') {
+    if (activityRow && openTransactionKind(engine, ctx.transaction) === 'none') {
       const store = async (table: AuditTrailTable, row: Record<string, any>): Promise<void> => { await sys.object(table).create(row); };
       const [ledger, activity] = await Promise.allSettled([store('sys_audit_log', auditRow), store('sys_activity', activityRow)]);
       if (ledger.status === 'rejected') {
