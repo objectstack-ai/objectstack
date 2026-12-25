@@ -7,7 +7,7 @@
  * incomplete ones got wrong.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ActionRunner } from '@object-ui/core';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
 import { ApiErrorSchema, FlowFailureDetailsSchema } from '@objectstack/spec/api';
@@ -878,5 +878,55 @@ describe('apiActionFailureMessage — an api action whose service is not compose
     it('a refusal that is not about an absent service keeps its own sentence (control)', () => {
         const missingRecord = { success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Quote q_1 was not found.' } };
         expect(apiActionFailureMessage({ status: 404 }, missingRecord, 'HTTP 404', 'zh-CN')).toBe('Quote q_1 was not found.');
+    });
+});
+
+describe('apiActionFailureMessage — a crashed target reads what to do, not the server\'s fixed phrase (objectstack#45504)', () => {
+    registerBuiltInLocales();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    beforeEach(() => warn.mockClear());
+    afterAll(() => warn.mockRestore());
+
+    const crash = (error: Record<string, unknown> = {}) => ({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error', httpStatus: 500, ...error },
+    });
+
+    it('reads the sentence a crashed script action reads, in the host\'s language', () => {
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'zh-CN')).toBe(builtInLocales['zh-Hans'].actions.serverFault);
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'en')).toBe(builtInLocales.en.actions.serverFault);
+        expect(builtInLocales['zh-Hans'].actions.serverFault).toBe('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。');
+    });
+
+    it('the data store\'s withheld fault reads the same sentence', () => {
+        // The envelope, and the flat body the data routes answer.
+        for (const body of [
+            crash({ code: 'DATABASE_ERROR', message: 'Internal data error' }),
+            { code: 'DATABASE_ERROR', error: 'Internal data error' },
+        ]) {
+            expect(apiActionFailureMessage({ status: 500 }, body, 'HTTP 500', 'zh-CN')).toBe(builtInLocales['zh-Hans'].actions.serverFault);
+        }
+    });
+
+    it('a locale the registry does not carry falls back to the English sentence', () => {
+        expect(apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'xx-YY')).toBe(builtInLocales.en.actions.serverFault);
+    });
+
+    it('keeps the technical text for developers, in the console', () => {
+        apiActionFailureMessage({ status: 500 }, crash(), 'HTTP 500', 'zh-CN');
+        expect(warn).toHaveBeenCalledTimes(1);
+        const line = warn.mock.calls[0]!.join(' ');
+        expect(line).toContain('500');
+        expect(line).toContain('INTERNAL_ERROR');
+        expect(line).toContain('Internal server error');
+    });
+
+    it('CONTROL: a sentence the server wrote under the same code, or marked for the person, is kept', () => {
+        const sentence = 'The action ran out of time after 5 seconds.';
+        expect(apiActionFailureMessage({ status: 500 }, crash({ message: sentence }), 'HTTP 500', 'zh-CN')).toBe(sentence);
+        expect(apiActionFailureMessage({ status: 500 }, crash({ userMessage: '已保存，但通知没有发出。' }), 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
+        const flat = { code: 'INTERNAL_ERROR', error: 'Internal server error', userMessage: '已保存，但通知没有发出。' };
+        expect(apiActionFailureMessage({ status: 500 }, flat, 'HTTP 500', 'zh-CN')).toBe('已保存，但通知没有发出。');
+        expect(warn).not.toHaveBeenCalled();
     });
 });

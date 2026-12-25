@@ -250,7 +250,7 @@
  * filled sentence with the bundle's template, its holes drawn raw.
  */
 
-import { actionCopySource, actionErrorDetail, refusalFieldErrors } from '@object-ui/core';
+import { actionCopySource, actionErrorDetail, interpretActionResponse, refusalFieldErrors } from '@object-ui/core';
 import type { ActionResult } from '@object-ui/core';
 import { getLoadedBuiltInLocales, resolveBuiltInLanguage } from '@object-ui/i18n';
 import { declaredUserMessage, delegationScopeMessage, isPermissionError } from '@object-ui/react';
@@ -419,6 +419,39 @@ function serviceUnavailableLine(locale: string | undefined): string {
     );
 }
 
+/** The one subtree of a resident catalogue {@link serverFaultLine} reads. */
+type ServerFaultLinePack = { actions?: { serverFault?: unknown } } | undefined;
+
+/**
+ * [objectstack#45504] What a person reads when the target of a `type: 'api'`
+ * action crashed and the answer holds only the server's fixed phrase
+ * ("Internal server error"): the sentence a crashed script action reads
+ * (`actions.serverFault`, objectstack#42846) in `locale`, read from the
+ * resident catalogue as {@link serviceUnavailableLine} reads its line.
+ * `undefined` for every other answer. Core's `interpretActionResponse` decides
+ * which answers those are and names them by `errorKey`, so both action types
+ * follow one rule; its English sentence is the last resort. The phrase itself
+ * goes to the console, for a developer.
+ */
+function serverFaultLine(res: { status: number }, json: unknown, locale: string | undefined): string | undefined {
+    // The data routes answer flat, `{ code, error: '<text>' }`: read as the envelope.
+    const flat = json as { code?: unknown; error?: unknown } | null | undefined;
+    const error = (typeof flat?.error === 'string' ? { code: flat.code, message: flat.error } : flat?.error) as
+        { code: string; message: string } | undefined;
+    const outcome = interpretActionResponse({ ok: false, status: res.status }, { error }, 'Action');
+    if (outcome.errorKey === undefined || !error || refusalBodyUserMessage(json)) return undefined;
+    const { code, message } = error;
+    console.warn(`[api action] The target answered HTTP ${res.status} ${code}: ${message}`);
+    const usable = (line: unknown): string | undefined =>
+        typeof line === 'string' && line.trim() ? line : undefined;
+    const tag = locale ? resolveBuiltInLanguage(locale) : null;
+    return (
+        (tag ? usable((getLoadedBuiltInLocales()[tag] as ServerFaultLinePack)?.actions?.serverFault) : undefined)
+        ?? usable((getLoadedBuiltInLocales().en as ServerFaultLinePack)?.actions?.serverFault)
+        ?? outcome.error
+    );
+}
+
 /**
  * A failed run's message, by the record-save rule (objectstack#24914 ruling
  * B′): the flow's authored `errorMessage`, as the engine served it (rendered
@@ -544,6 +577,8 @@ function refusalBodyUserMessage(json: unknown): string | null {
  * An answer that says the target's service is absent ({@link SERVICE_ABSENT_CODE})
  * and carries no `userMessage` reads the localized
  * {@link serviceUnavailableLine} (objectstack#36840).
+ * A crash that says nothing more than the server's fixed phrase reads the
+ * localized {@link serverFaultLine} (objectstack#45504).
  * Every other answer reads {@link refusalEnvelopeMessage}: its `userMessage`
  * when it carries one, else its message (objectstack#36390).
  */
@@ -563,7 +598,7 @@ export function apiActionFailureMessage(
     if (!declaredUserMessage(envelope) && errorCodeIs(envelope, SERVICE_ABSENT_CODE)) {
         return serviceUnavailableLine(locale);
     }
-    return refusalEnvelopeMessage(json, fallback, locale);
+    return serverFaultLine(res, json, locale) ?? refusalEnvelopeMessage(json, fallback, locale);
 }
 
 /**
