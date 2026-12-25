@@ -171,6 +171,7 @@ A code-bearing plugin — a directory carrying an `objectstack.plugin.json` mani
 |---------|-------------|
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the app's seed data, and print its result or its error with the source line, its log and what it wrote |
 | `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log (a file, or standard input), from the source maps `os build` keeps in `body-maps/` beside the artifact |
 | `os lint [config]` | Check configuration for style and convention issues |
 | `os diff [before] [after]` | Compare two configurations and detect breaking changes |

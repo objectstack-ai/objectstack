@@ -5019,7 +5019,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Хеш организации, пользователя и ключа сохранения."
+        help: "С ключом вызывающей стороны: хеш организации, пользователя и этого ключа. Иначе случайный идентификатор."
       },
       state: {
         label: "Состояние",
@@ -5039,7 +5039,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       created_at: {
         label: "Создано",
-        help: "Когда началось сохранение."
+        help: "Когда была записана эта строка."
       }
     }
   },

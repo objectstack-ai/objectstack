@@ -3304,7 +3304,57 @@ emits a scoped, publishable `@objectstack/plugin-<name>`, and it lands under
 | `os verify` | The author-time rules `validate` runs, then boot the app in-process and verify it through the real HTTP stack |
 | `os test [files]` | Run Quality Protocol test scenarios against a running server |
 | `os doctor` | Check development environment health |
+| `os run <hook\|action\|job> <name>` | Run one hook, action or job once, on a new in-memory database with the seed data |
 | `os locate [log]` | Find the source file and line of a failed hook, action or job in a server log |
+
+#### `os run`
+
+Runs one hook, action or job of the app once and prints what happened, so you
+can try a function without starting the server or running the whole test suite.
+It reads the source: no build is needed.
+
+```bash
+# A hook, through the write that fires it: an insert, an update, a delete
+os run hook order_defaults --input '{"customer":{"name":"Acme"},"qty":3}'
+os run hook order_guard --record '{"number":"SO-1001"}' --input '{"status":"open"}'
+os run hook order_guard --record '{"number":"SO-1001"}'
+
+# An action, on a record and with parameters; a job
+os run action order_ship --record '{"number":"SO-1001"}' --input '{"qty":2}' --as ada@example.com
+os run job check_reorder_levels
+```
+
+```text
+hook order_guard, by an update of order 7Hk2mVt9, as the development admin
+  info  checking {"status":"open"}
+✗ refused in 41 ms
+  ORDER_CLOSED 409: SO-1001 is closed.
+  at src/logic/order.ts:18:9 (hook 'order_guard')
+     called from src/logic/guard.ts:7:3
+```
+
+- `-r, --record <id or JSON>` — The record: its id, or the field values that one record has. Ids are new in each run, so field values are easier
+- `-i, --input <JSON>` — The field values of the write, or the parameters of the action. A lookup takes an id, or the field values that one record has
+- `--as <email>` — The user to run as: an account the app declares in `demoStaff`. Without it, the development admin. A job runs as the system
+- `-a, --app <path>` — The app config (default: `objectstack.config.ts` in the current directory)
+- `--json` — The whole report as JSON, with every write
+
+<Callout type="warn">
+For a hook, `--record` without `--input` **deletes** the record. The first line of the output says so.
+</Callout>
+
+Each run boots the app on a new in-memory database, loads its seed data and
+throws all of it away at the end, so it changes no database and no two runs
+affect each other. No mail, SMS or webhook is sent, and a flow stops at a node
+that would call another system; a mail is printed as a log line. A write to an
+object on another datasource is refused. A function of the host that the app
+calls by name (`functions`) runs as it is, and can reach the network.
+
+The other hooks and flows of the app run as well, as they do on a server: the
+output lists what they wrote. Its other jobs do not. A job that is a `pull` from
+another system has no function, and is refused. The command exits 0 when the item ran and was
+accepted, and 1 when it was refused, failed, or did not run (for example, the
+hook's condition did not hold).
 
 #### `os locate`
 

@@ -31,7 +31,7 @@ const TAG_CLASS =
  * the `::after` adds, so it never reaches another tag or the draft input.
  */
 const REMOVE_CLASS =
-  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:relative max-sm:ml-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+  "ms-0.5 rounded-full text-muted-foreground hover:text-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:relative max-sm:ms-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
 
 /** The draft input's face. Below `sm` it is a 44 px touch target (objectstack#42817). */
 const DRAFT_INPUT_CLASS =

@@ -13,6 +13,8 @@ import { describe, it, expect } from 'vitest';
 import {
   DiscardPackageDraftsResponseSchema,
   ListPackageCommitsResponseSchema,
+  RevertPackageCommitRequestSchema,
+  CommitRevertConfirmationDetailsSchema,
   RevertPackageCommitResponseSchema,
   RollbackToPackageCommitResponseSchema,
   PackageExportManifestSchema,
@@ -169,6 +171,56 @@ describe('RevertPackageCommitResponseSchema declares the revert body', () => {
   it('keeps the action vocabulary closed', () => {
     const bad = { ...realResponse, reverted: [{ type: 'view', name: 'v', action: 'skipped' }] };
     expect(RevertPackageCommitResponseSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it('carries `kept` and `replaced`, each naming the item and how it was changed since', () => {
+    const changed = { type: 'view', name: 'account_pipeline', change: 'edited' as const };
+    const answer = { ...realResponse, kept: [changed], replaced: [{ ...changed, member: 'default', change: 'unknown' as const }] };
+    const result = RevertPackageCommitResponseSchema.safeParse(answer);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).toEqual(answer);
+    expect(RevertPackageCommitResponseSchema.safeParse({ ...realResponse, kept: [{ ...changed, change: 'moved' }] }).success).toBe(false);
+  });
+});
+
+describe('the per-commit revert asks before it replaces an item changed since (ADR-0067 D3)', () => {
+  it('the request takes the choice and the token, both optional, and refuses another choice', () => {
+    expect(RevertPackageCommitRequestSchema.safeParse({}).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'keep', findingSet: 'commit-revert:1' }).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'replace' }).success).toBe(true);
+    expect(RevertPackageCommitRequestSchema.safeParse({ laterEdits: 'overwrite' }).success).toBe(false);
+  });
+
+  it('the refusal names at least one finding with what, who and when, the token, and the member that answers it', () => {
+    const details = {
+      commitId: 'cmt_02',
+      findings: [{
+        type: 'view', name: 'account_pipeline', change: 'edited' as const,
+        by: 'usr_1', at: '2026-07-01T10:00:00.000Z', describe: "view 'account_pipeline' was changed after this commit.",
+      }],
+      findingSet: 'commit-revert:1',
+      confirmWith: 'laterEdits' as const,
+    };
+    const result = CommitRevertConfirmationDetailsSchema.safeParse(details);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).toEqual(details);
+    expect(CommitRevertConfirmationDetailsSchema.safeParse({ ...details, findings: [] }).success).toBe(false);
+    expect(CommitRevertConfirmationDetailsSchema.safeParse({ ...details, findings: [{ ...details.findings[0], by: null, at: null }] }).success).toBe(true);
+  });
+
+  it('a commit item records the version the commit wrote: a number, null, or nothing', () => {
+    const commits = (item: Record<string, unknown>) => ({
+      commits: [{
+        id: 'cmt_01', operation: 'apply' as const, itemCount: 1,
+        items: [{ type: 'view', name: 'account_pipeline', existedBefore: true, prevVersion: 2, ...item }],
+      }],
+    });
+    for (const item of [{ writtenVersion: 3 }, { writtenVersion: null }, {}]) {
+      const result = ListPackageCommitsResponseSchema.safeParse(commits(item));
+      expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+      if (result.success) expect(result.data).toEqual(commits(item));
+    }
+    expect(ListPackageCommitsResponseSchema.safeParse(commits({ writtenVersion: 'three' })).success).toBe(false);
   });
 });
 

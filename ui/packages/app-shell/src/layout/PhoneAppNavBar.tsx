@@ -76,7 +76,7 @@ const CELL_CLASS =
   'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
 const BADGE_CLASS =
-  'absolute top-0.5 left-1/2 ml-1.5 h-4 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white';
+  'absolute top-0.5 start-1/2 ms-1.5 h-4 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white';
 
 export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps) {
   const location = useLocation();

@@ -499,7 +499,7 @@ function StudioMenuBody({
                 }}
               >
                 <Package aria-hidden="true" data-testid="studio-menu-icon-overview" />
-                <span className={cn('min-w-0 flex-1 truncate', overview.pending !== undefined && 'pr-7')}>{overviewLabel}</span>
+                <span className={cn('min-w-0 flex-1 truncate', overview.pending !== undefined && 'pe-7')}>{overviewLabel}</span>
               </Link>
             </SidebarMenuButton>
             {overview.pending !== undefined && (
@@ -511,7 +511,7 @@ function StudioMenuBody({
                 onClick={(e) => {
                   if (!e.defaultPrevented) closeDrawer();
                 }}
-                className="absolute right-2 top-1/2 inline-flex h-[18px] min-w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-amber-400/20 px-1.5 text-[11px] font-semibold tabular-nums text-amber-700 outline-none ring-sidebar-ring hover:bg-amber-400/30 focus-visible:ring-2 dark:text-amber-300"
+                className="absolute end-2 top-1/2 inline-flex h-[18px] min-w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-amber-400/20 px-1.5 text-[11px] font-semibold tabular-nums text-amber-700 outline-none ring-sidebar-ring hover:bg-amber-400/30 focus-visible:ring-2 dark:text-amber-300"
               >
                 {overview.pending}
               </Link>
@@ -586,7 +586,7 @@ function StudioMenuBody({
                     <span className="flex-1 truncate">{t('engine.studio.menu.advanced', locale)}</span>
                   </button>
                 </div>
-                <div id={advancedId} data-testid="studio-menu-advanced" hidden={!advancedOpen} className="pl-2">
+                <div id={advancedId} data-testid="studio-menu-advanced" hidden={!advancedOpen} className="ps-2">
                   {renderGroups(tiers.advanced, 'advanced')}
                   {allTypes && renderAllTypes(allTypes)}
                 </div>
