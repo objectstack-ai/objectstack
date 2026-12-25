@@ -13,7 +13,7 @@ import { createClient, type Client, type InStatement, type ResultSet } from '@li
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { MAX_KEPT_ROWS, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
-import { isUnitStep, RemoteUnit, type ShortTransaction } from './remote-unit.js';
+import { isUnitStep, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
 let files = 0;
@@ -24,6 +24,7 @@ let unit: RemoteUnit;
 /** The requests sent, without the steps of the unit itself. */
 let sent: string[][];
 let heads: string[][];
+let readings: ShortTransactionReading[];
 
 const sqlOf = (statement: InStatement) => (typeof statement === 'string' ? statement : statement.sql);
 
@@ -36,6 +37,7 @@ beforeEach(async () => {
   ]);
   sent = [];
   heads = [];
+  readings = [];
   unit = open();
 });
 afterEach(async () => {
@@ -43,7 +45,7 @@ afterEach(async () => {
   db.close();
 });
 
-function open(): RemoteUnit {
+function open(options?: ShortTransactionOptions): RemoteUnit {
   const places = new RemoteUnitPlaces();
   return new RemoteUnit({
     open: async () => {
@@ -63,7 +65,8 @@ function open(): RemoteUnit {
     takePlace: () => places.take(),
     onHandle: () => undefined,
     onEnd: () => undefined,
-  });
+    onReading: (reading) => readings.push(reading),
+  }, options);
 }
 
 const run = (sql: string, args: InStatement extends infer S ? (S extends { args?: infer A } ? A : never) : never = [], on: ShortTransaction = unit.handle) =>
@@ -105,6 +108,8 @@ describe('[#32500] the same read inside one short transaction', () => {
     await run(QUOTE, ['q']);
     expect(await rowsOf(run(`${QUOTE} LIMIT ?`, ['q', 1]))).toEqual([{ id: 'q', total: 0 }]);
     expect(sent).toHaveLength(1);
+    await expect(run(`${QUOTE} LIMIT ?`, ['q', 1.5])).rejects.toThrow('SQLITE_MISMATCH');
+    sent.length = 1;
     await run('SELECT id FROM "quote" ORDER BY id');
     expect(await rowsOf(run('SELECT id FROM "quote" ORDER BY id LIMIT ?', [1]))).toEqual([{ id: 'q' }]);
     expect(sent).toHaveLength(3);
@@ -116,6 +121,23 @@ describe('[#32500] the same read inside one short transaction', () => {
     await unit.batch(unit.handle, both);
     await unit.batch(unit.handle, both);
     expect(sent).toEqual([[QUOTE], [QUOTE, LINES]]);
+  });
+
+  it('is no request in the reading of the host', async () => {
+    await run(QUOTE, ['q']);
+    await run(QUOTE, ['q']);
+    await unit.commit(unit.handle);
+    expect(readings).toEqual([expect.objectContaining({ requests: 2, outcome: 'committed' })]);
+  });
+
+  it('is refused when the short transaction is over', async () => {
+    await run(QUOTE, ['q']);
+    await unit.commit(unit.handle);
+    await expect(run(QUOTE, ['q'])).rejects.toMatchObject({ code: 'ERR_TRANSACTION_ENDED' });
+    unit = open({ maxHoldMs: 20 });
+    await run(QUOTE, ['q']);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await expect(run(QUOTE, ['q'])).rejects.toMatchObject({ code: 'ERR_TRANSACTION_TIME_LIMIT' });
   });
 
   it('another short transaction knows nothing of it', async () => {
@@ -145,6 +167,7 @@ describe('[#32500] what a short transaction asks again', () => {
     ['UPDATE main.quote SET total = 3 WHERE id = ?', 'behind the name of its schema'],
     ['UPDATE "main"."quote" SET total = 3 WHERE id = ?', 'behind the quoted name of its schema'],
     ['WITH x AS (SELECT 3 AS n) UPDATE quote SET total = (SELECT n FROM x) WHERE id = ?', 'behind a WITH'],
+    ['UPDATE main/**/.quote SET total = 3 WHERE id = ?', 'with a comment in the name'],
     ['/* why */ UPDATE quote SET total = 3 WHERE id = ?', 'behind a comment'],
   ])('%s', async (write) => {
     await run(QUOTE, ['q']);
@@ -191,6 +214,7 @@ describe('[#32500] what a short transaction asks again', () => {
 
   it.each([
     'SELECT random() % 10 AS v', "SELECT datetime('now') AS v", 'SELECT CURRENT_TIMESTAMP AS v', 'SELECT changes() AS v', 'SELECT last_insert_rowid() AS v',
+    `SELECT "datetime"('now') AS v`, `SELECT datetime /* now */ ('now') AS v`,
   ])('%s, every time', async (sql) => {
     await run(sql);
     await run(sql);
@@ -225,6 +249,15 @@ describe('[#32500] a schema in which a write reaches more than its table', () =>
     expect(sent).toHaveLength(1);
     await run(LINE, ['a', 7]);
     expect(await rowsOf(run(read, ['q']))).toEqual([after]);
+  });
+
+  it('a counter of AUTOINCREMENT: the same', async () => {
+    await db.execute('CREATE TABLE numbered (id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT)');
+    const last = 'SELECT seq FROM sqlite_sequence WHERE name = ?';
+    for (const seq of [1, 2]) {
+      await run(`INSERT INTO numbered (t) VALUES ('x')`);
+      expect(await rowsOf(run(last, ['numbered']))).toEqual([{ seq }]);
+    }
   });
 
   it('a foreign key that cascades: the same', async () => {

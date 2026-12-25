@@ -6,8 +6,7 @@
  *
  * One save asks the same question many times: who owns the parent, is an
  * approval open on it, does the product exist. Over HTTP each is a round trip
- * while the write lock is held; of a ten-line quote's 365 requests, 192 were a
- * read whose answer the unit had.
+ * while the write lock is held.
  *
  * It is no cache of the database, because nothing can change behind it: a unit
  * holds the write lock from its first answer to its end, so its own writes are
@@ -15,13 +14,14 @@
  * its table. The rest is forgotten where that is not enough:
  *
  *  - a schema in which a write can reach another table than the one it names (a
- *    trigger, a view, a foreign key), which {@link SCHEMA_QUESTION} asks once
+ *    trigger, a view, a foreign key, the counters of `AUTOINCREMENT`), which {@link SCHEMA_QUESTION} asks once
  *    with the first request: every write then forgets everything;
  *  - a write whose table cannot be read from its text;
  *  - a refused statement and a part that was undone: rows went back.
  *
  * An answer that depends on more than the rows (the clock, a random number) is
- * never kept, and neither is a large one.
+ * never kept, and neither is a large one. A text with a comment in it is not
+ * read any closer: nothing is kept of a read, and everything forgotten by a write.
  */
 
 import type { InStatement, ResultSet, Row } from '@libsql/client';
@@ -29,14 +29,15 @@ import { isPlainRead } from './remote-unit-parts.js';
 
 /** Whether a write can change rows of a table that its text does not name. */
 export const SCHEMA_QUESTION =
-  `SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view') OR (type = 'table' AND sql LIKE '%REFERENCES%') LIMIT 1`;
+  `SELECT 1 FROM sqlite_master WHERE type IN ('trigger', 'view') OR (type = 'table' AND (sql LIKE '%REFERENCES%' OR sql LIKE '%AUTOINCREMENT%')) LIMIT 1`;
 
 /** An answer with more rows is not kept. */
 export const MAX_KEPT_ROWS = 200;
 /** How many answers one unit keeps. */
 export const MAX_KEPT_ANSWERS = 1_000;
 
-const NOT_OF_THE_ROWS = /\b(?:random|randomblob|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)\s*\(|\bcurrent_(?:date|time|timestamp)\b/i;
+const NOT_OF_THE_ROWS = /\b(?:random|randomblob|changes|total_changes|last_insert_rowid|date|time|datetime|julianday|unixepoch|strftime|timediff)["`\]]?\s*\(|\bcurrent_(?:date|time|timestamp)\b/i;
+const COMMENT = /--|\/\*/;
 const WRITTEN_TABLE = /^\s*(?:insert(?:\s+or\s+\w+)?\s+into|replace\s+into|update(?:\s+or\s+\w+)?|delete\s+from)\s+(?:"([^"]+)"|`([^`]+)`|([a-z_]\w*))(?!["`\w]*\s*\.)/i;
 const ENDS_WITH_LIMIT = /\s+limit\s+\?\s*$/i;
 
@@ -90,15 +91,15 @@ export class UnitReads {
     if (same) return same.result;
     // The same question without its limit has the same answer when that is within the limit.
     const limit = args[args.length - 1];
-    if (!ENDS_WITH_LIMIT.test(text) || typeof limit !== 'number') return undefined;
+    if (!ENDS_WITH_LIMIT.test(text) || !Number.isInteger(limit)) return undefined;
     const whole = this.kept.get(keyOf(text.replace(ENDS_WITH_LIMIT, ''), args.slice(0, -1)));
-    return whole && whole.result.rows.length <= limit ? whole.result : undefined;
+    return whole && whole.result.rows.length <= (limit as number) ? whole.result : undefined;
   }
 
   private keep(statement: InStatement, result: ResultSet): void {
     const text = textOf(statement);
     const args = argsOf(statement);
-    if (!args || NOT_OF_THE_ROWS.test(text) || result.rows.length > MAX_KEPT_ROWS || this.kept.size >= MAX_KEPT_ANSWERS) return;
+    if (!args || NOT_OF_THE_ROWS.test(text) || COMMENT.test(text) || result.rows.length > MAX_KEPT_ROWS || this.kept.size >= MAX_KEPT_ANSWERS) return;
     if (result.rows.some((row) => Object.values(row).some((cell) => typeof cell === 'object' && cell !== null))) return;
     this.kept.set(keyOf(text, args), { words: new Set(wordsOf(text)), result: copyOf(result) });
   }
@@ -106,7 +107,7 @@ export class UnitReads {
   private wrote(text: string): void {
     const named = WRITTEN_TABLE.exec(text);
     const table = named?.[1] ?? named?.[2] ?? named?.[3];
-    if (!table || !this.writesStayInTheirTable) return this.forgetAll();
+    if (!table || COMMENT.test(text) || !this.writesStayInTheirTable) return this.forgetAll();
     const name = wordsOf(table);
     for (const [key, { words }] of this.kept) if (name.every((word) => words.has(word))) this.kept.delete(key);
   }
