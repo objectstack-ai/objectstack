@@ -151,7 +151,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
 
       # ⭐ THE QUEUE LEG JUDGES A CHANGE WITH THE BASE'S INSTRUMENTS (maintainer
       # ruling 2026-11-21, option A). The guard script, the register and its
