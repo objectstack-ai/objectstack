@@ -1309,8 +1309,9 @@ The tier stays `member`; the capability rides in `positions`. Placement is
 authorized at issuance against the issuer's `adminScope`, so a delegated admin
 can use it inside their own subtree — where the tier route was open to org
 admins only. The unit must be one of the invitation's organization and switched
-on. In a request like this one, leave `positions` out to place the person in the
-unit alone; the Console's invite dialogs ask for a unit and a position together.
+on. Leave `positions` out to place the person in the unit alone; the Console's
+invite dialogs take a unit without a position too. Positions need a unit: the
+dialogs ask for one.
 
 On acceptance the person becomes a member of the unit (a
 `sys_business_unit_member` row), and the positions become real

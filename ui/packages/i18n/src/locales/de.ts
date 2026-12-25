@@ -4412,7 +4412,7 @@ const de = {
     description: "Bitte geben Sie die erforderlichen Informationen ein, um fortzufahren.",
     selectPlaceholder: "{{label}} auswählen",
     requiredError: "{{label}} ist erforderlich",
-    placementIncomplete: "Wählen Sie auch {{label}}: Eine Zuordnung braucht eine Geschäftseinheit und mindestens eine Position – oder keins von beiden.",
+    placementIncomplete: "Wählen Sie auch {{label}}: Positionen brauchen eine Geschäftseinheit. Für eine Einladung ohne Zuordnung lassen Sie die Positionen leer.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
     carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
     preflight: {

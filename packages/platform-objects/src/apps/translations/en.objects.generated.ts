@@ -191,11 +191,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -830,11 +830,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -950,11 +950,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },

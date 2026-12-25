@@ -191,11 +191,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -830,11 +830,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -950,11 +950,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1130,11 +1130,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unité commerciale",
-            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. Vous pouvez laisser les postes vides. Seules les unités où vous pouvez placer des personnes sont listées."
           },
           positions: {
             label: "Postes",
-            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. Les postes exigent aussi une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },

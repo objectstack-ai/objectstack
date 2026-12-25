@@ -4779,7 +4779,7 @@ const zhHant = {
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇{{label}}',
     requiredError: '{{label}}為必填項',
-    placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
+    placementIncomplete: '還需選擇{{label}}：職位要和業務單元一起選。如果不安排任職，請清空職位。',
     lookupPlaceholder: '{{label}}的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
