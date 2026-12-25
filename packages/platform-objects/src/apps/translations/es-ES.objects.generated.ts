@@ -4054,6 +4054,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Errores"
       },
+      document_counts: {
+        label: "Documentos y líneas",
+        help: "Se rellena cuando termina una importación de documentos con sus líneas: cuántos documentos y cuántas líneas. Los recuentos anteriores son filas del archivo"
+      },
       write_mode: {
         label: "Modo de escritura",
         options: {

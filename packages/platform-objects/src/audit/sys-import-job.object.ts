@@ -68,7 +68,7 @@ export const SysImportJob = ObjectSchema.create({
     document_counts: Field.json({
       label: 'Documents and Lines',
       required: false,
-      description: 'Set when the import brought documents with their lines and has ended: {documents:{total,created,updated,skipped,failed}, lines:{created,deleted}}. The counts above are rows of the file',
+      description: 'Set when an import of documents with their lines has ended: how many documents and how many lines. The counts above are rows of the file',
       group: 'Progress',
     }),
 

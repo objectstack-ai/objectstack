@@ -4054,6 +4054,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "الأخطاء"
       },
+      document_counts: {
+        label: "المستندات والبنود",
+        help: "يُملأ عند انتهاء استيراد المستندات مع بنودها: عدد المستندات وعدد البنود. الأعداد أعلاه هي صفوف الملف"
+      },
       write_mode: {
         label: "وضع الكتابة",
         options: {

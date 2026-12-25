@@ -4054,6 +4054,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Erros"
       },
+      document_counts: {
+        label: "Documentos e linhas",
+        help: "Preenchido quando termina uma importação de documentos com suas linhas: quantos documentos e quantas linhas. As contagens acima são linhas do arquivo"
+      },
       write_mode: {
         label: "Modo de gravação",
         options: {

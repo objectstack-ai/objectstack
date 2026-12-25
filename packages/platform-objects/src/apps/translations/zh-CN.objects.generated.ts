@@ -4054,6 +4054,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "错误数"
       },
+      document_counts: {
+        label: "单据与明细",
+        help: "连同明细导入单据的任务结束后填写:单据有多少,明细有多少。上面的各项计数是文件的行数"
+      },
       write_mode: {
         label: "写入模式",
         options: {

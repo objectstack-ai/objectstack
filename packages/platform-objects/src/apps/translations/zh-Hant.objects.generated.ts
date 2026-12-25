@@ -4054,6 +4054,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "錯誤數"
       },
+      document_counts: {
+        label: "單據與明細",
+        help: "連同明細匯入單據的工作結束後填寫:單據有多少,明細有多少。上面的各項計數是檔案的列數"
+      },
       write_mode: {
         label: "寫入模式",
         options: {
