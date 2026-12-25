@@ -15,7 +15,7 @@ import {
   type ConversionNotice,
 } from '@objectstack/spec';
 import { loadConfig, namedExportRejectionHints } from '../utils/config.js';
-import { readFileOverlay } from '../utils/package-directories.js';
+import { packageFoldersNote, readFileOverlay } from '../utils/package-directories.js';
 import { collectSeedFiles, datasetsOf, placeSeedFiles } from '../utils/bundle-seed-files.js';
 import { collectConnectorSpecFiles, placeConnectorSpecFiles } from '../utils/bundle-connector-spec-files.js';
 import { judgeSeedRecordValues } from '../utils/seed-record-values.js';
@@ -384,9 +384,8 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
-        // Nothing in the config says these are in the build (#45442).
         if (loaded.packageFolders.length > 0) {
-          printInfo(`Loaded with no import in ${path.basename(absolutePath)}: ${loaded.packageFolders.join(', ')}. To leave one out, rename its folder.`);
+          printInfo(packageFoldersNote(path.basename(absolutePath), loaded.packageFolders));
         }
       }
       // 1c. A metadata file no import reaches — the call `os validate` makes at

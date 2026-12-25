@@ -7,7 +7,7 @@ import dotenvFlow from 'dotenv-flow';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { printHeader, printKV, printStep, printError } from '../utils/format.js';
+import { printHeader, printInfo, printKV, printStep, printError } from '../utils/format.js';
 import { redactConnectionUrl } from '../utils/connection-display.js';
 import { databaseDriverFlag } from '../utils/database-driver-flag.js';
 import {
@@ -17,7 +17,7 @@ import {
   formatMtimeGap,
 } from '../utils/dev-restart.js';
 import { writeStudioFilesChannel } from '../studio-files/plugin.js';
-import { projectPackagesOf } from '../utils/package-directories.js';
+import { packageFoldersNoteIn, projectPackagesOf } from '../utils/package-directories.js';
 import {
   isOrganizationOwnershipRequiredMessage,
   upgradeDevelopmentDatabase,
@@ -1266,9 +1266,11 @@ export default class Dev extends Command {
         // refusal. What is shown is the compile's whole output, unfiltered —
         // the lines `pnpm build` prints, in the same words — because picking
         // "the refusal" out of it would mean parsing another command's text
-        // face here. A successful compile's output is still discarded, so that
-        // path prints exactly what it did. `--verbose` keeps inheriting both
-        // streams, so the output is already on screen and nothing is repeated.
+        // face here. A successful compile's output is still discarded, but for
+        // the package folders it loaded that the config does not import: one
+        // that appears while `os dev` runs is named at the rebuild that adds
+        // it. `--verbose` keeps inheriting both streams, so the output is
+        // already on screen and nothing is repeated.
         // `maxBuffer` is raised because a pipe that fills spawnSync's 1 MiB
         // default kills the child: a large but successful compile would turn
         // into a failed one.
@@ -1307,6 +1309,8 @@ export default class Dev extends Command {
               '  ⚠ auto-restart is off (--no-restart): the running server keeps the build it booted with — restart dev to apply',
             ));
           }
+          const packageFolders = packageFoldersNoteIn(r.stdout?.toString() ?? '');
+          if (packageFolders) printInfo(packageFolders);
           const objectsNow = readArtifactObjects();
           if (objectsNow) {
             const prior = knownObjects;

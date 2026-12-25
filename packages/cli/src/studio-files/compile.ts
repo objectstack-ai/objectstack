@@ -10,13 +10,15 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import type { FileOverlay } from '../utils/package-directories.js';
+import { packageFoldersNoteIn, type FileOverlay } from '../utils/package-directories.js';
 
 export type ProjectCompile =
   | {
     ok: true;
     /** The artifact text it wrote. */
     text: string;
+    /** What it says of the package folders the config does not import. */
+    packageFolders?: string;
     /** Put the compiled artifact where the server runs from. */
     install(): Promise<void>;
     /** Remove what was compiled, installed or not. */
@@ -60,6 +62,7 @@ export async function compileProject(options: CompileProjectOptions): Promise<Pr
     return {
       ok: true,
       text,
+      packageFolders: packageFoldersNoteIn(run.output),
       dispose,
       install: async () => {
         for (const name of await fs.readdir(scratch)) {

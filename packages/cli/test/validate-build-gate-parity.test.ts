@@ -508,6 +508,7 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
     [
       'printHeader',
       'printKV',
+      'packageFoldersNote',
       'printInfo',
       'printStep',
       'printSuccess',

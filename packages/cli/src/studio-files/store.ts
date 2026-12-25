@@ -210,6 +210,7 @@ export class StudioFiles implements PackageSourceFiles {
         await this.serve(artifact, true);
         this.refusedState = undefined;
         this.options.log.info(`took the change in ${PACKAGES_DIRECTORY}/ (${Date.now() - started} ms)`);
+        if (built.packageFolders) this.options.log.info(built.packageFolders);
         for (const id of gone) this.options.log.error(`${this.directoryOf(id)} is gone; restart the server to stop serving '${id}'`);
       } finally {
         await built.dispose();

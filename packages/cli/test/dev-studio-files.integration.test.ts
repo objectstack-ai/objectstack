@@ -205,6 +205,7 @@ async function withSwitch(): Promise<void> {
   facts.filesAfterDelete = Object.keys(files(root));
   facts.viewAfterDelete = (await call(live, 'GET', at('view', `${OBJECT}.all`))).status;
   facts.records = (await call(live, 'GET', `/data/${OBJECT}`)).body?.total;
+  facts.named = live.output().split('took the change in packages/')[1];
   facts.boots = live.output().match(/Server is ready/g)?.length;
   facts.rowsAtTheEnd = stored(root);
   await stop(live);
@@ -279,6 +280,7 @@ describe('os dev --studio-files', () => {
     expect(changed(facts.files, facts.filesAfterField)).toEqual([OBJECT_FILE]);
     expect(facts.withReason).toBe('Move');
     expect(facts.byHand).toBe('Working days');
+    expect(facts.named).toContain(`Loaded with no import in objectstack.config.ts: packages/${PACKAGE}.`);
     expect(facts.records).toBe(2);
     expect(facts.boots).toBe(1);
   });

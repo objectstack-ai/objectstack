@@ -21,6 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import type { Plugin } from 'esbuild';
 import ts from 'typescript';
 import { MANIFEST_ID_PATTERN } from '@objectstack/spec/kernel';
@@ -108,6 +109,19 @@ function valueOf(node: ts.Expression, key: string): ts.Expression | undefined {
   if (!ts.isObjectLiteralExpression(literal)) return undefined;
   const property = literal.properties.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && propertyKey(p.name) === key);
   return property && unwrapExpression(property.initializer);
+}
+
+const FOLDERS_NOTE = 'Loaded with no import in ';
+
+/** What `os build` says of the folders it loaded that the config does not import: nothing in the config says they are there. */
+export function packageFoldersNote(configFile: string, folders: readonly string[]): string {
+  return `${FOLDERS_NOTE}${configFile}: ${folders.join(', ')}. To leave one out, rename its folder.`;
+}
+
+/** {@link packageFoldersNote} in what a compile printed, for `os dev`, which keeps the rest of a passing compile's output to itself. */
+export function packageFoldersNoteIn(output: string): string | undefined {
+  const line = stripVTControlCharacters(output).split('\n').find((l) => l.includes(FOLDERS_NOTE));
+  return line?.slice(line.indexOf(FOLDERS_NOTE)).trimEnd();
 }
 
 /** The esbuild plugin that reads the overlay's files from it instead of from disk. */
