@@ -61,6 +61,7 @@ describe('ObjectForm: an address with a listed part missing', () => {
     expect(input('City').getAttribute('aria-invalid')).toBe('true');
     expect(input('Street Address').getAttribute('aria-invalid')).toBe('false');
     expect(screen.getByText('Ship to must include City').className).toContain('sr-only');
+    expect(document.activeElement).toBe(input('City'));
     expect(ds.create).not.toHaveBeenCalled();
 
     type('City', 'Oslo');

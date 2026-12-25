@@ -3543,7 +3543,13 @@ ComponentRegistry.register('form',
       const target = fieldWrapper(name);
       if (target) {
         target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        const focusable = target.querySelector<HTMLElement>(
+        // An address is one field with five inputs: go to the first required
+        // part left blank. Read from the inputs, because the errors under them
+        // are not drawn yet when a refused submit asks.
+        const blankPart = target.querySelector('[data-slot="address-parts"]')
+          ? [...target.querySelectorAll<HTMLInputElement>('input[aria-required="true"]')].find((el) => el.value.trim() === '')
+          : undefined;
+        const focusable = blankPart ?? target.querySelector<HTMLElement>(
           'input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]',
         );
         focusable?.focus?.({ preventScroll: true });
