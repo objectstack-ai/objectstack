@@ -189,11 +189,11 @@ export const Invoice = ObjectSchema.create({
     // candidate list changes with it.
     //
     // `restrict`: an invoice keeps the contact it was billed to, so a contact
-    // an invoice names cannot be deleted, and the refusal says which records
-    // hold it. The default, `set_null`, would not clear it either: the clear is
-    // an update of the invoice, `no_invoice_for_churned_account` below reads
-    // through `account`, and a rule is given no related record on that update,
-    // so the delete would be refused without naming the field.
+    // an invoice names cannot be deleted, and the refusal names the invoice
+    // object and this field. The default, `set_null`, would not clear it
+    // either: `no_invoice_for_churned_account` below reads through `account`,
+    // which a rule cannot do while a delete clears references, so the delete
+    // would be refused, and the person deleting would not be told the field.
     contact: Field.lookup('showcase_contact', {
       group: 'invoice',
       label: 'Contact',
